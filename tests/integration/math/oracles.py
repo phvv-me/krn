@@ -638,7 +638,7 @@ def reference(name: str, label: str) -> Reference | None:
         function = getattr(np, spelled, None)
         return Reference("numpy", _in_type(function), exact=True) if callable(function) else None
     complex_cell = label[0] == "c"
-    if name == "spacing" and label in ("f16", "f32", "f64"):  # the gap of the type itself, not of a widening
+    if name == "spacing" and label in FLOATS:  # the gap of the type itself, not of a widening
         return Reference("numpy", _in_type(_spacing), exact=True)
     stem, _, mode = name.rpartition("_")
     if not complex_cell and mode in SIDES and stem in DIRECTED:

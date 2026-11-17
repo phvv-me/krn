@@ -68071,8 +68071,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "22baa0532b0d8240",
-     "neon": "1611b880308110f6",
+     "apple_m4": "f4b1c79b78661054",
+     "neon": "f1a45f2122595223",
      "sm_89": "564b7237d42ece06",
      "avx2": "7d3a74dc5f7ff9c7"
     }
@@ -68080,8 +68080,8 @@
    "bf16": {
     "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 4.5e+15 units, so the operands or the reference of this function need an entry before it has a bound",
     "keys": {
-     "apple_m4": "dce3ec15746f7a07",
-     "neon": "94669cc94cc1258c",
+     "apple_m4": "ad50e4d0229858e0",
+     "neon": "099330acbcec57d8",
      "sm_89": "36ff01885898c587",
      "avx2": "db73cdd63a20c6bd"
     }
@@ -68094,8 +68094,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "0765e349b1288a97",
-     "neon": "e35cb5cf10112bba",
+     "apple_m4": "f92b6b2682812e93",
+     "neon": "14aade1fa4bd4fcb",
      "sm_89": "3f168171254203cd",
      "avx2": "7572e55775e7a154"
     }
@@ -68111,8 +68111,8 @@
      "apple_m4": "f64 operands: Metal has no 64-bit float"
     },
     "keys": {
-     "apple_m4": "f4d56589e48d995c",
-     "neon": "a62e3a86467b14ed",
+     "apple_m4": "25a1974b771e5455",
+     "neon": "7173bb67a0bd3000",
      "sm_89": "442737c9cba2dd80",
      "avx2": "ad06efd1d165bfe5"
     }
@@ -68125,8 +68125,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "fae19cf2b3c5d499",
-     "neon": "043fcef1d48c7ea6",
+     "apple_m4": "f8b22cc78912cb75",
+     "neon": "d7398e7b51b0a9d9",
      "sm_89": "1db653d4a288cb58",
      "avx2": "3d6bbd62dcf18968"
     }
@@ -68139,8 +68139,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "650824e117c0ac41",
-     "neon": "4d60fac3b1982342",
+     "apple_m4": "d735df30345cd393",
+     "neon": "0723f76bb75b99b7",
      "sm_89": "fac261dacdddadae",
      "avx2": "bb30882b1910a9b9"
     }
@@ -68153,8 +68153,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "d4ae1d109b06799c",
-     "neon": "4fc3837ddb4c1ecc",
+     "apple_m4": "0dce3ec928f797ec",
+     "neon": "6ad7d03e3e34fdb7",
      "sm_89": "798a20ae72c6e8ae",
      "avx2": "efe9a81d72ca45df"
     }
@@ -68170,8 +68170,8 @@
      "apple_m4": "`spacing` of the i64 operand computes in f64, and apple_m4 has no f64; convert the operand with `x.to(T.f32)`"
     },
     "keys": {
-     "apple_m4": "31fcbadf490785cc",
-     "neon": "ea631b94cf6c42af",
+     "apple_m4": "b85b9a7c5b01b943",
+     "neon": "5762b83f98688240",
      "sm_89": "f77bab2d17363df5",
      "avx2": "17445529ce1881fd"
     }
@@ -68184,8 +68184,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "44d91841781053f3",
-     "neon": "3c43d93bdecb1ef3",
+     "apple_m4": "d6d2c7a14075e4c9",
+     "neon": "aeabd505944cde0a",
      "sm_89": "25f91163668d28c3",
      "avx2": "2409cd1a4eb23813"
     }
@@ -68198,8 +68198,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "125a562839491683",
-     "neon": "d54d73d08894ecc8",
+     "apple_m4": "1e0efc69748491db",
+     "neon": "a8aab051221b963d",
      "sm_89": "400b63191d1ced52",
      "avx2": "3fc0e78cdf124fb7"
     }
@@ -68212,8 +68212,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "e8a4ca7cd0e733c1",
-     "neon": "6c79d4ff10aa199b",
+     "apple_m4": "f6ecd7d43f8ae6f8",
+     "neon": "0e53970bc7fd9448",
      "sm_89": "66af3f9bbbf052a5",
      "avx2": "985b36f8e6eb2a75"
     }
@@ -68229,8 +68229,8 @@
      "apple_m4": "`spacing` of the u64 operand computes in f64, and apple_m4 has no f64; convert the operand with `x.to(T.f32)`"
     },
     "keys": {
-     "apple_m4": "549ffc53a20d2e4e",
-     "neon": "5bd3e1f870f3d620",
+     "apple_m4": "684f230934d90ffe",
+     "neon": "3ca3292de9aeb776",
      "sm_89": "bf428604c7557ba3",
      "avx2": "e738a15855f8d482"
     }
@@ -68243,8 +68243,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "31c6b1476db6c1f9",
-     "neon": "e7999d336ee7b5b7",
+     "apple_m4": "8e591f0d420eb346",
+     "neon": "9ec42e7846c3b995",
      "sm_89": "ab2a11f49504eb6d",
      "avx2": "fd86110939174ded"
     }
@@ -68254,8 +68254,8 @@
      "*": "spacing takes x: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
     },
     "keys": {
-     "apple_m4": "744c3bf3aae56e0e",
-     "neon": "744c3bf3aae56e0e",
+     "apple_m4": "8f882263652c1bac",
+     "neon": "8f882263652c1bac",
      "sm_89": "744c3bf3aae56e0e",
      "avx2": "744c3bf3aae56e0e"
     }
@@ -68265,8 +68265,8 @@
      "*": "spacing takes x: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
     },
     "keys": {
-     "apple_m4": "0845b37a6154566d",
-     "neon": "0845b37a6154566d",
+     "apple_m4": "34b48f7a592bf3f0",
+     "neon": "34b48f7a592bf3f0",
      "sm_89": "7435f0f5299d4aa2",
      "avx2": "7435f0f5299d4aa2"
     }
