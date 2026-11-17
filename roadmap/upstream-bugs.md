@@ -32,3 +32,12 @@ States: **seen** (observed through krn, not reduced), **reduced** (a file withou
 | T1 | ty: an overload with a bare type variable in a union with a generic class | astral-sh/ty#4984 | sent 2026-11-09; the maintainer's workaround is applied |
 | T2 | ty: an earlier report of the same family | astral-sh/ty#4983 | closed: fixed in ty 0.0.104 |
 | T3 | ty: check time grows exponentially with the nesting depth of calls to an overloaded generic function | [astral-sh/ty#5041](https://github.com/astral-sh/ty/issues/5041) | sent 2026-11-16; a fix was merged the same day (about 20 times faster at 8 nested layers, by the maintainer's comment) and the issue stays open, since deep nesting is still slow. It is in no release yet (krn runs ty 0.0.104 of 2026-11-13): on the next release, upgrade, time `krn-ty`, and loosen its 600 s bound in `mb.toml` if it holds |
+
+### Libraries the benchmark compares with {#upstream-libraries}
+
+Found by the math cases of the benchmark (#surface-compare). Nothing here is ours to send unless the last column says so.
+
+| # | Finding | Link | State |
+|---|---|---|---|
+| L1 | MLX: `mx.expm1` on the Apple GPU is up to 665 units of the last place off in `f32` (at x = 19.4; 3.1 units on its CPU), and `mx.erf` 5 to 13 units for arguments above 0.93: the argument reduction drops the low part of ln 2 | ml-explore/mlx#4765, filed by another user | closed 2026-10-31, after the last release (0.32.4, 2026-10-14), so the MLX row of `E1_expm1` fails until the next release; reproduced twice on 0.32.4 (`/tmp/krn/issues/1-mlx-expm1`), nothing to send |
+| L2 | JAX on the CPU: `sinh` and `cosh` 7 to 8.5 units, `exp2` 15 units near the top of [-30, 30], in `f32` | not searched | measured by one lane, not verified; search before anything is sent |

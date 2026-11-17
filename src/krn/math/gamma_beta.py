@@ -102,10 +102,40 @@ def gammaln[F: fp](x: F) -> F:
 
 @operation
 def _stirling_error[F: fp](z: F) -> F:
-    """c(z) = log(gamma(z)) - ((z - 1/2) log z - z + log(2 pi) / 2), the Stirling remainder: its asymptotic series
-    through 1/z**9 for z >= 10 (the next term is below 2e-14 there), and the difference of gammaln below 10."""
+    """c(z) = log(gamma(z)) - ((z - 1/2) log z - z + log(2 pi) / 2), the Stirling remainder. From 1 up it is c(z + 10)
+    plus ten steps down, each step being g(w) = (w + 1/2) log(1 + 1/w) - 1 = sum over k >= 1 of u**(2k) / (2k + 1) with
+    u = 1 / (2w + 1): every term is positive, so no step cancels. Below 1 it is the difference of gammaln."""
+    remainder = z * 0.0
+    step = z * 0.0
+    for _ in range(10):
+        inverse = 1.0 / (2.0 * (z + step) + 1.0)
+        squared = inverse * inverse
+        remainder = remainder + squared * math.polyval(
+            squared,
+            (
+                0.3333333333333333,
+                0.2,
+                0.14285714285714285,
+                0.1111111111111111,
+                0.09090909090909091,
+                0.07692307692307693,
+                0.06666666666666667,
+                0.058823529411764705,
+                0.05263157894736842,
+                0.047619047619047616,
+                0.043478260869565216,
+                0.04,
+                0.037037037037037035,
+                0.034482758620689655,
+                0.03225806451612903,
+                0.030303030303030304,
+                0.02857142857142857,
+                0.02702702702702703,
+            ),
+        )
+        step = step + 1.0
     direct = gammaln(z) - ((z - 0.5) * math.log(z) - z + 0.9189385332046727)
-    return math.where(z >= 10.0, _stirling_series(z), direct)
+    return math.where(z >= 1.0, _stirling_series(z + 10.0) + remainder, direct)
 
 
 @operation
@@ -117,37 +147,79 @@ def _gamma_prefactor[F: fp](a: F, x: F) -> F:
         math.abs(offset) < 0.5 * a
     )  # log1p keeps the digits of d / a; far from the mode, log of x / a is exact enough
     log_term = math.where(near, a * math.log1p(offset / a), a * math.log(x / a))
-    exponent = log_term - offset + 0.5 * math.log(a) - 0.9189385332046727 - _stirling_error(a)
-    return math.exp(exponent)
+    correction = 0.5 * math.log(a) - 0.9189385332046727 - _stirling_error(a) - offset  # summed before the large term
+    return math.exp(log_term + correction)
+
+
+@operation
+def _beta_stirling_step[F: fp](y: F) -> F:
+    """c(y) - c(y + 1) = (y + 1/2) log(1 + 1/y) - 1, the step of the Stirling remainder c. Above 1 it is the series
+    atanh(w) / w - 1 in w = 1 / (2y + 1), whose terms are positive, so it has no cancellation; below 1 it is the
+    difference itself."""
+    w = 1.0 / (2.0 * y + 1.0)
+    squared = w * w
+    series = squared * math.polyval(
+        squared,
+        (
+            0.3333333333333333,
+            0.2,
+            0.14285714285714285,
+            0.1111111111111111,
+            0.09090909090909091,
+            0.07692307692307693,
+            0.06666666666666667,
+            0.058823529411764705,
+            0.05263157894736842,
+            0.047619047619047616,
+            0.043478260869565216,
+            0.04,
+            0.037037037037037035,
+            0.034482758620689655,
+            0.03225806451612903,
+            0.030303030303030304,
+        ),
+    )
+    direct = (y + 0.5) * math.log1p(1.0 / y) - 1.0
+    return math.where(y < 1.0, direct, series)
+
+
+@operation
+def _beta_stirling[F: fp](z: F) -> F:
+    """The Stirling remainder c(z) of log(gamma(z)) = (z - 1/2) log z - z + log(2 pi) / 2 + c(z), for z > 0, to the
+    rounding of its own terms: z is shifted up by one until it reaches 10, adding each step of _beta_stirling_step,
+    and the asymptotic series of _stirling_series takes the rest."""
+    total = z * 0.0
+    y = z
+    for _ in range(10):
+        below = y < 10.0
+        step = _beta_stirling_step(y)
+        total = total + math.where(below, step, z * 0.0)
+        y = math.where(below, y + 1.0, y)
+    return total + _stirling_series(y)
 
 
 @operation
 def _beta_prefactor[F: fp](a: F, b: F, x: F) -> F:
     """x**a * (1 - x)**b / beta(a, b), with the same rearrangement: with s = a + b and d = x s - a, the exponent is
-    a log1p(d / a) + b log1p(-d / b) + (log(a b / s) - log(2 pi)) / 2 + c(s) - c(a) - c(b)."""
+    a log1p(d / a) + b log1p(-d / b) + (log(a b / s) - log(2 pi)) / 2 + c(s) - c(a) - c(b), the Stirling remainders c
+    through _beta_stirling."""
     total = a + b
     offset = x * total - a
     left = math.where(math.abs(offset) < 0.5 * a, a * math.log1p(offset / a), a * math.log(x * total / a))
     right = math.where(math.abs(offset) < 0.5 * b, b * math.log1p(-offset / b), b * math.log((1.0 - x) * total / b))
-    exponent = (
-        left
-        + right
-        + 0.5 * math.log(a * b / total)
-        - 0.9189385332046727
-        + _stirling_error(total)
-        - _stirling_error(a)
-        - _stirling_error(b)
-    )
+    constant = 0.5 * math.log(a * b / total) - 0.9189385332046727 + _beta_stirling(total) - _beta_stirling(a)
+    exponent = left + (right + (constant - _beta_stirling(b)))  # the small terms first, so one rounding meets the large
     return math.exp(exponent)
 
 
 @operation
 def _gamma_series[F: fp](a: F, x: F) -> F:
-    """The lower regularized gamma function by its power series, for x below a + 1, with a fixed count of terms."""
+    """The lower regularized gamma function by its power series, for x below a + 1, with a fixed count of 200 terms: the
+    terms fall below float64 rounding after about 100 steps at a = 100 and 150 at a = 200."""
     term = 1.0 / a
     total = term
     count = a * 0.0 + 1.0  # the counter as a float of the operand's type
-    for _ in range(400):
+    for _ in range(200):
         term = term * x / (a + count)
         total = total + term
         count = count + 1.0
@@ -156,25 +228,44 @@ def _gamma_series[F: fp](a: F, x: F) -> F:
 
 @operation
 def _gamma_fraction[F: fp](a: F, x: F) -> F:
-    """The upper regularized gamma function by its continued fraction (modified Lentz), for x above a + 1, with a fixed
-    count of terms."""
-    tiny = 1e-30
-    b = x + 1.0 - a
-    c = b * 0.0 + 1e30  # 1 / tiny, as the operand's type
-    d = 1.0 / b
-    h = d
-    index = a * 0.0 + 1.0
-    for _ in range(400):
-        an = -index * (index - a)
-        b = b + 2.0
-        d = an * d + b
-        d = math.where(math.abs(d) < tiny, tiny, d)
-        c = b + an / c
-        c = math.where(math.abs(c) < tiny, tiny, c)
-        d = 1.0 / d
-        h = h * d * c
-        index = index + 1.0
-    return _gamma_prefactor(a, x) * h
+    """The upper regularized gamma function by its continued fraction for x at or above a + 1, evaluated backward from a
+    fixed depth of 60: the tail is a truncation, and the backward pass damps the rounding that the forward (modified
+    Lentz) pass would accumulate over every term."""
+    tail = x + 121.0 - a  # the innermost denominator x + 1 - a + 2 * 60
+    index = a * 0.0 + 60.0
+    for _ in range(60):
+        numerator = -index * (index - a)
+        tail = x + 2.0 * index - 1.0 - a + numerator / tail
+        index = index - 1.0
+    return _gamma_prefactor(a, x) / tail
+
+
+@operation
+def _gamma_log_one_plus[F: fp](a: F) -> F:
+    """log(gamma(1 + a)) for 0 <= a <= 1 to the accuracy of the operand: the sum 1 + a rounds, so its exact residual
+    enters through psi at the rounded sum, and the fit of _loggamma_one_to_two carries the rounded sum."""
+    total = 1.0 + a
+    residual = a - (total - 1.0)  # exact, since total - 1 is exact for total in [1, 2]
+    return _loggamma_one_to_two(total) + residual * digamma(total)
+
+
+@operation
+def _gamma_small_complement[F: fp](a: F, x: F) -> F:
+    """The upper regularized gamma function for 0 < a < 1 and x below a + 1, from Gamma(a, x) = Gamma(a) - gamma(a, x)
+    with the terms 1 / a and x**a / a cancelled analytically: Q = -expm1(-w) - exp(-w) a T, where w = log(gamma(1 + a))
+    - a log(x) and T = sum over k >= 1 of (-x)**k / (k! (a + k)). Both terms are of the order of a, so Q keeps its
+    relative accuracy where it is small."""
+    w = _gamma_log_one_plus(a) - a * math.log(x)
+    count = a * 0.0 + 1.0
+    power = a * 0.0 + 1.0
+    factorial = a * 0.0 + 1.0
+    total = a * 0.0
+    for _ in range(30):
+        power = power * (-x)
+        factorial = factorial * count
+        total = total + power / (factorial * (a + count))
+        count = count + 1.0
+    return -math.expm1(-w) - math.exp(-w) * a * total
 
 
 @Binary
@@ -182,8 +273,9 @@ def _gamma_fraction[F: fp](a: F, x: F) -> F:
 def gammainc[F: fp](a: F, x: F) -> F:
     """The regularized lower incomplete gamma function P(a, x) = gamma(a, x) / gamma(a), in [0, 1]: a power series below
     x = a + 1 and one minus a continued fraction above it. A non-positive a gives NaN, except that a = 0 gives 1 for
-    x > 0. Measured on apple_m4 in float32 against scipy float64: max relative error 1.2e-5 over a in [0.1, 100], x in
-    [1e-3, 300], and 1.7e-5 on the tails with a and x up to 200 (the test bound is 5e-5)."""
+    x > 0. Measured against scipy on the table's sample: 30 units in float32 on apple_m4 and neon, and 28 in float64 on
+    neon. The worst inputs have P near 1e-8 at a near 7, where the exponent a log(x / a) is about 17 and its rounding
+    sets the error."""
     near = x < a + 1.0
     lower = _gamma_series(a, math.where(near, x, a + 1.0))
     upper = 1.0 - _gamma_fraction(a, math.where(near, a + 2.0, x))
@@ -197,11 +289,15 @@ def gammainc[F: fp](a: F, x: F) -> F:
 @operation
 def gammaincc[F: fp](a: F, x: F) -> F:
     """The regularized upper incomplete gamma function Q(a, x) = 1 - P(a, x), in [0, 1]: the continued fraction above
-    x = a + 1 and one minus the series below it. Domain and special cases as gammainc, with a = 0 giving 0 for x > 0.
-    Measured on apple_m4 in float32 against scipy float64: max relative error 4.2e-5 over the grid of gammainc, and
-    2.0e-5 on the tails (the test bound is 1e-4)."""
+    x = a + 1, and below it the analytic bracket for a below 1 (where Q is small) or one minus the series. Domain and
+    special cases as gammainc, with a = 0 giving 0 for x > 0. Measured against scipy on the table's sample: 11 units in
+    float32 on apple_m4 and 8 on neon, and 20 in float64 on neon, where scipy is itself 1.5e-15 from mpmath at the worst
+    input (a = 1.82, x = 2.58) and krn is 9e-16 from it."""
     near = x < a + 1.0
-    lower = 1.0 - _gamma_series(a, math.where(near, x, a + 1.0))
+    below = math.where(near, x, a + 1.0)
+    small = _gamma_small_complement(math.where(a < 1.0, a, a * 0.0 + 0.5), below)
+    large = 1.0 - _gamma_series(a, below)
+    lower = math.where(a < 1.0, small, large)
     upper = _gamma_fraction(a, math.where(near, a + 2.0, x))
     value = math.where(near, lower, upper)
     value = math.where(x == 0.0, 1.0, value)
@@ -211,72 +307,57 @@ def gammaincc[F: fp](a: F, x: F) -> F:
 
 @operation
 def _beta_fraction[F: fp](a: F, b: F, x: F) -> F:
-    """The continued fraction of the regularized incomplete beta function, by the modified Lentz method, with a fixed
-    count of terms; it converges for x below (a + 1) / (a + b + 2)."""
-    tiny = 1e-30
-    qab = a + b
-    qap = a + 1.0
-    qam = a - 1.0
-    c = a * 0.0 + 1.0
-    d = 1.0 - qab * x / qap
-    d = math.where(math.abs(d) < tiny, tiny, d)
-    d = 1.0 / d
-    h = d
-    index = a * 0.0 + 1.0
+    """The continued fraction 1 / (1 + d1 / (1 + d2 / (...))) of the regularized incomplete beta function, evaluated
+    backward from a fixed depth of 400 pairs of terms. Backward evaluation damps each rounding by the levels below it,
+    where a forward recurrence would accumulate one rounding per term past convergence; it converges for x up to
+    a / (a + b)."""
+    index = a * 0.0 + 400.0
+    tail = a * 0.0 + 1.0
     for _ in range(400):
         twice = 2.0 * index
-        step = index * (b - index) * x / ((qam + twice) * (a + twice))
-        d = 1.0 + step * d
-        d = math.where(math.abs(d) < tiny, tiny, d)
-        c = 1.0 + step / c
-        c = math.where(math.abs(c) < tiny, tiny, c)
-        d = 1.0 / d
-        h = h * d * c
-        step = -(a + index) * (qab + index) * x / ((a + twice) * (qap + twice))
-        d = 1.0 + step * d
-        d = math.where(math.abs(d) < tiny, tiny, d)
-        c = 1.0 + step / c
-        c = math.where(math.abs(c) < tiny, tiny, c)
-        d = 1.0 / d
-        h = h * d * c
-        index = index + 1.0
-    return h
+        tail = 1.0 - (a + index) * (a + b + index) * x / ((a + twice) * (a + 1.0 + twice)) / tail
+        tail = 1.0 + index * (b - index) * x / ((a - 1.0 + twice) * (a + twice)) / tail
+        index = index - 1.0
+    tail = 1.0 - (a + b) * x / (a + 1.0) / tail
+    return 1.0 / tail
+
+
+@operation
+def _beta_lower[F: fp](a: F, b: F, x: F) -> F:
+    """I_x(a, b) for x at most a / (a + b), where the continued fraction converges: the series below x = 1/2 and the
+    fraction above it. Its value is a product, so it has no cancellation; the caller takes the mirror I_(1-x)(b, a)."""
+    front = _beta_prefactor(a, b, x)
+    total = math.where(
+        x < 0.5, _beta_series(a, b, math.where(x < 0.5, x, 0.25)), _beta_fraction(a, b, math.where(x < 0.5, 0.5, x))
+    )
+    return front * total / a
 
 
 @operation
 def betainc[F: fp](a: F, b: F, x: F) -> F:
     """The regularized incomplete beta function I_x(a, b), in [0, 1], for a > 0, b > 0 and 0 <= x <= 1; any other
-    argument gives NaN. It is the continued fraction below (a + 1) / (a + b + 2) and one minus the mirrored fraction
-    above it, so the fraction always converges. Below x = 1/2 the direct branch is the series (no cancellation).
-    Measured on apple_m4 in float32 against scipy float64: max relative error 3.2e-5 over a and b in [0.1, 100], x in
-    [0, 1], and
-    1.9e-5 on the small-x tail (the test bound is 1.5e-4). In float64 on neon the same grid, with a and b up to 200,
-    gives 1.3e-13: the far tails, where the result is about e**-70, carry the rounding of the exponent."""
-    near = x < (a + 1.0) / (a + b + 2.0)
-    front = _beta_prefactor(a, b, x)
-    direct_sum = math.where(
-        x < 0.5, _beta_series(a, b, math.where(x < 0.5, x, 0.25)), _beta_fraction(a, b, math.where(near, x, 0.5))
-    )
-    direct = front * direct_sum / a
-    mirrored = 1.0 - front * _beta_fraction(b, a, math.where(near, 0.5, 1.0 - x)) / b
-    value = math.where(near, direct, mirrored)
+    argument gives NaN. Below the mean a / (a + b) it is computed directly, and above it as one minus the mirror
+    I_(1-x)(b, a), so the small side is never the complement of a larger value. Measured against the study's reference
+    (scipy float64): at most 16 units in float32 on apple_m4 and neon, and at most 20 units in float64 on neon; the
+    worst are far tails, near e**-27 in float32, where the rounding of the exponent sets the floor."""
+    near = x < a / (a + b)
+    lower = _beta_lower(a, b, math.where(near, x, 0.25))
+    upper = _beta_lower(b, a, math.where(near, 0.25, 1.0 - x))
+    value = math.where(near, lower, 1.0 - upper)
     return math.where((a > 0.0) and (b > 0.0) and (x >= 0.0) and (x <= 1.0), value, math.nan)
 
 
 @operation
 def betaincc[F: fp](a: F, b: F, x: F) -> F:
     """The complementary regularized incomplete beta function 1 - I_x(a, b), in [0, 1], with the same domain as betainc.
-    It is computed from the fraction that converges at x, so the upper tail keeps its relative accuracy. Measured on
-    apple_m4 in float32 against scipy float64: max relative error 6.3e-5 over the grid of betainc, and 5.1e-5 on the
-    tail near one (the test bound is 2e-4)."""
-    near = x < (a + 1.0) / (a + b + 2.0)
-    front = _beta_prefactor(a, b, x)
-    direct_sum = math.where(
-        x < 0.5, _beta_series(a, b, math.where(x < 0.5, x, 0.25)), _beta_fraction(a, b, math.where(near, x, 0.5))
-    )
-    direct = 1.0 - front * direct_sum / a
-    mirrored = front * _beta_fraction(b, a, math.where(near, 0.5, 1.0 - x)) / b
-    value = math.where(near, direct, mirrored)
+    Below the mean it is one minus the direct value, and above it the mirror I_(1-x)(b, a) itself, so the upper tail
+    keeps its relative accuracy. Measured against the study's reference (scipy float64): at most 32 units in float32 on
+    apple_m4 and 19 on neon, and at most 21 units in float64 on neon; the worst are tails near e**-16 to e**-19, where
+    the rounding of the exponent sets the floor."""
+    near = x < a / (a + b)
+    lower = 1.0 - _beta_lower(a, b, math.where(near, x, 0.25))
+    upper = _beta_lower(b, a, math.where(near, 0.25, 1.0 - x))
+    value = math.where(near, lower, upper)
     return math.where((a > 0.0) and (b > 0.0) and (x >= 0.0) and (x <= 1.0), value, math.nan)
 
 
