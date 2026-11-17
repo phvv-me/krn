@@ -48,6 +48,20 @@ def _series_2f1[F: fp](a: F, b: F, c: F, z: F) -> F:
 
 
 @operation
+def _series_2f1_long[F: fp](a: F, b: F, c: F, z: F) -> F:
+    """The sum over n of (a)_n (b)_n z**n / ((c)_n n!), by 3000 fixed terms: the Gauss series for z up to 0.99, whose
+    terms fall only like 0.99**n."""
+    term = z * 0.0 + 1.0
+    total = term
+    index = z * 0.0
+    for _ in range(3000):
+        term = term * (a + index) * (b + index) * z / ((c + index) * (index + 1.0))
+        total = total + term
+        index = index + 1.0
+    return total
+
+
+@operation
 def hyp0f1[F: fp](b: F, z: F) -> F:
     """The confluent hypergeometric limit function 0F1(; b; z) = sum over n of z**n / ((b)_n n!), for b that is not a
     non-positive integer. The series has no cancellation for z >= 0; for a large negative z the alternating terms cancel
@@ -72,28 +86,40 @@ def hyp1f1[F: fp](a: F, b: F, x: F) -> F:
 def hyp2f1[F: fp](a: F, b: F, c: F, z: F) -> F:
     """The Gauss hypergeometric function 2F1(a, b; c; z), for z below one and c that is not a non-positive integer. For
     z below -1/2 Pfaff's transformation (1 - z)**-a 2F1(a, c - b; c; z / (z - 1)) brings the argument into (0, 2/3].
-    The fixed 600-term series is summed for z up to 0.9; above 0.9 the result is NaN, since the series is not summed to
-    precision there. Measured on apple_m4 in float32 against scipy float64 over a in [0.2, 5], b and c in [0.5, 6],
-    z in [-4, 0.9]: relative error 8.4e-4; the test bound is relative 2e-3 with an absolute floor of 1e-6."""
+    For z between 0.9 and one the connection formula about z = 1 (DLMF 15.8.4) sums two series in w = 1 - z. Its gamma
+    factors cancel badly, and are infinite at exact integers, so within 0.1 of an integer c - a - b Euler's
+    transformation (1 - z)**(c - a - b) 2F1(c - a, c - b; c; z), summed by 3000 terms, is used instead. NaN at z of one
+    or above.
+    Measured on apple_m4 in float32 against scipy float64 over a in [0.2, 5], b and c in [0.5, 6], z in [-4, 0.9]:
+    relative error 8.4e-4; the test bound is relative 2e-3 with an absolute floor of 1e-6. Against mpmath over the
+    study's sample for z in (0.9, 0.95]: relative error 2.4e-6 in float32 and 2.8e-15 in float64; at z = 0.99 it is
+    1.3e-5 in float32 and 5e-7 in float64 (the latter near c - a - b of 8)."""
     direct = _series_2f1(a, b, c, math.where(z < -0.5, z * 0.0, z))
     pfaff_z = math.where(z < -0.5, z / (z - 1.0), z * 0.0)
     pfaff = math.exp(-a * math.log(1.0 - z)) * _series_2f1(a, c - b, c, pfaff_z)
     value = math.where(z < -0.5, pfaff, direct)
-    return math.where(z <= 0.9, value, math.nan)
+    gap = c - a - b
+    w = 1.0 - z
+    power = math.exp(gap * math.log(w))
+    first = math.gamma(c) * math.gamma(gap) / (math.gamma(c - a) * math.gamma(c - b))
+    second = power * math.gamma(c) * math.gamma(-gap) / (math.gamma(a) * math.gamma(b))
+    connected = first * _series_2f1(a, b, 1.0 - gap, w) + second * _series_2f1(c - a, c - b, gap + 1.0, w)
+    euler = power * _series_2f1_long(c - a, c - b, c, z)
+    near_one = math.where(math.abs(gap - math.round(gap)) < 0.1, euler, connected)
+    return math.where(z <= 0.9, value, math.where(z < 1.0, near_one, math.nan))
 
 
 @operation
 def hyperu[F: fp](a: F, b: F, z: F) -> F:
     """Tricomi's confluent hypergeometric function U(a, b, z), for a > 0 and z > 0, by its integral (DLMF 13.4.4):
     U = exp(-gammaln(a)) integral over t > 0 of exp(-z t) t**(a - 1) (1 + t)**(b - a - 1). With t = exp(u) the integrand
-    is exp(e(u)) with e(u) = a u - z exp(u) + c softplus(u), c = b - a - 1, whose mode moves with b and z, so the grid
-    is centred on the mode, found by bisection on e'(u) = a + c expit(u) - z exp(u). The grid runs 40 / a + 12 below
-    the mode and past the point where z exp(u) is about 60, with 320 trapezoid points: the error is about
-    exp(-2 pi**2 / h) for the step h relative to the width of the integrand. The terms are e(u) - e(mode), all at most
-    zero, so nothing cancels. NaN outside a > 0 and z > 0. Measured in float32 against scipy float64 over a in
-    [0.5, 20], b in [-2, 10] and z in [0.25, 100], corners included: maximum relative error 4.7e-6 on apple_m4 and on
-    neon; the test bound is relative 1e-5 with an absolute floor of 1e-6. Outside that box the formula holds but is
-    unmeasured."""
+    is exp(e(u)) with e(u) = a u - z exp(u) + c softplus(u), c = b - a - 1, whose mode is found by bisection on
+    e'(u) = a + c expit(u) - z exp(u). The substitution u = mode + sinh(theta) makes both tails decay
+    double-exponentially in theta, so no grid has to reach 40 / a below the mode (the left tail of t**(a - 1) decays
+    only like exp(a u)), and 641 trapezoid points on theta in [-9, 9] resolve the bump. The exponents e(u) - e(mode)
+    are at most zero, so nothing cancels. NaN outside a > 0 and z > 0. Measured against mpmath over the study's sample
+    (a in (0.05, 8), b in (-4, 4), z in (0.05, 8)): maximum relative error 4e-6 in float32 on apple_m4 and neon, and
+    6e-15 in float64 on neon; the test bound is relative 1e-5 with an absolute floor of 1e-6."""
     c = b - a - 1.0
     top = math.log((a + math.abs(c) + 1.0) / z) + 10.0
     low_bound = top * 0.0 - 60.0
@@ -104,16 +130,14 @@ def hyperu[F: fp](a: F, b: F, z: F) -> F:
         low_bound = math.where(slope > 0.0, middle, low_bound)
         high_bound = math.where(slope > 0.0, high_bound, middle)
     peak = (low_bound + high_bound) * 0.5
-    far = math.log(60.0 / z)
-    low = peak - (40.0 / a + 12.0)
-    high = math.where(peak > far, peak, far) + 2.0
-    step = (high - low) / 320.0
     peak_exponent = a * peak - z * math.exp(peak) + c * math.softplus(peak)
+    step = a * 0.0 + 0.028125
     total = a * 0.0
     index = a * 0.0
-    for _ in range(321):
-        u = low + index * step
-        total = total + math.exp(a * u - z * math.exp(u) + c * math.softplus(u) - peak_exponent)
+    for _ in range(641):
+        theta = (index - 320.0) * step
+        u = peak + math.sinh(theta)
+        total = total + math.exp(a * u - z * math.exp(u) + c * math.softplus(u) - peak_exponent) * math.cosh(theta)
         index = index + 1.0
     value = math.exp(peak_exponent - math.gammaln(a)) * step * total
     return math.where((a > 0.0) and (z > 0.0), value, math.nan)

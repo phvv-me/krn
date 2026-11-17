@@ -21,6 +21,7 @@ from krn._internals.forms import (
     Rounded,
     RoundedQuotient,
     Unary,
+    Wholed,
 )
 from krn._internals.operation import (
     FLOAT32_64,
@@ -313,7 +314,7 @@ from krn.types.classes import Class
 from krn.types.numbers.floating import fp
 from krn.types.numbers.integer import Integer, Packed, i8, i8x4, i16, i16x2, i64, u1, u8, u8x4, u16, u16x2, u64
 from krn.types.numbers.scalar import Ordered, Scalar
-from krn.types.rounding import rd, rn, ru, rz
+from krn.types.rounding import ra, rd, rn, ru, rz
 
 Γ = gamma  # the standard symbol of the gamma function: the same operation, so Γ(n + 1) is n!
 pi: float = _math.pi
@@ -3592,25 +3593,15 @@ def checked_abs[X: Integer](x: X | Tile[X]) -> X | Tile[X]:
     intercepted_by_capture("math.checked_abs")
 
 
-@overload
-def round[T: Scalar](x: T) -> T: ...
-
-
-@overload
-def round[T: Scalar, D: Rank](x: Tile[T, D]) -> Tile[T, D]: ...
-
-
-@overload
-def round[T: Scalar, D: Rank](x: Tensor[T, D]) -> Tensor[T, D]: ...
-
-
+@Wholed
 @compose(_round_float, Target, operands=FLOATS | {PY_FLOAT})
 @operation
 def round[X: Scalar](
     x: X | Tile[X] | Tensor[X],
 ) -> X | Tile[X] | Tensor[X]:
-    """Round half to even, as Python's `round` does, keeping a float's type; an integer is already whole. Ties away from
-    zero are `round_away`."""
+    """Round half to even, as Python's `round` does, keeping a float's type; an integer is already whole.
+
+    With a mode, `round(x, T.rd)` is `floor`, `T.ru` is `ceil`, `T.rz` is `trunc`, and `T.ra` is `round_away`."""
     return x
 
 
@@ -4275,6 +4266,7 @@ def _register_modes() -> None:
     selects("rounding", {rd: rounded.fma_rd, ru: rounded.fma_ru, rz: rounded.fma_rz}, default=rn)(fma)
     selects("rounding", {rd: rounded.recip_rd, ru: rounded.recip_ru, rz: rounded.recip_rz}, default=rn)(recip)
     selects("rounding", {rd: rounded.sqrt_rd, ru: rounded.sqrt_ru, rz: rounded.sqrt_rz}, default=rn)(sqrt)
+    selects("rounding", {rd: floor, ru: ceil, rz: trunc, ra: round_away}, default=rn)(round)
 
 
 _register_modes()

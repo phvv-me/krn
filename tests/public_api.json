@@ -1637,7 +1637,7 @@
       },
       "nearbyint": {
         "defined_in": "krn.math",
-        "kind": "function"
+        "kind": "value"
       },
       "nextafter": {
         "defined_in": "krn.math",
@@ -1817,7 +1817,7 @@
       },
       "rint": {
         "defined_in": "krn.math",
-        "kind": "function"
+        "kind": "value"
       },
       "rnorm3d": {
         "defined_in": "krn.math.cuda_names",
@@ -1889,7 +1889,7 @@
       },
       "round": {
         "defined_in": "krn.math",
-        "kind": "function"
+        "kind": "value"
       },
       "rsqrt": {
         "defined_in": "krn.math",
@@ -2775,6 +2775,10 @@
       },
       "quiet": {
         "defined_in": "krn.types.classes",
+        "kind": "value"
+      },
+      "ra": {
+        "defined_in": "krn.types.rounding",
         "kind": "value"
       },
       "rd": {

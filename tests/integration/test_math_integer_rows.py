@@ -3,7 +3,13 @@
 
 A rounding leaves an integer as it is, an extremum picks an operand, a test of a float's special values has one answer,
 and `fmod` is C's truncated remainder, all in the operand's own type: no value is converted to a float on the way. A
-function whose result leaves the integers is refused by name."""
+float function of an integer operand converts it to the float type the rule gives it (checked for 64 bits), and is
+refused by name where the device has no such float."""
+
+import importlib.util
+import sys
+from pathlib import Path
+from types import ModuleType
 
 import numpy as np
 import pytest
@@ -78,10 +84,30 @@ def whole_arithmetic[I: T.Integer](x: Vector[I], y: Vector[I], out: Matrix[I]) -
         out[2, i] = math.fma(x[i], y[i], x[i])
 
 
-@kernel
-def root_of_an_integer(x: Vector[T.i32], out: Vector[T.i32]) -> None:
-    for i in items(x.shape[0]):
-        out[i] = math.sqrt(x[i])
+def power_of(label: str, result: str, directory: Path) -> ModuleType:
+    """The module of a kernel `out[i] = math.pow(base[i], exponent[i])` over the integer type `label`, into `result`.
+
+    The kernel is written as source and loaded, as the math class tests load theirs: a float function of an integer
+    operand is a call the static type checkers cannot type, so the kernel stays out of the checked sources."""
+    text = (
+        "from krn import Vector, items, kernel, math\n"
+        "from krn import types as T\n"
+        "\n"
+        "\n"
+        "@kernel\n"
+        f"def power(base: Vector[T.{label}], exponent: Vector[T.{label}], out: Vector[T.{result}]) -> None:\n"
+        "    for i in items(base.shape[0]):\n"
+        "        out[i] = math.pow(base[i], exponent[i])\n"
+    )
+    path = directory / f"power_{label}.py"
+    path.write_text(text)
+    spec = importlib.util.spec_from_file_location(f"krn_integer_rows_power_{label}", path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"no loader for the generated kernel {path}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
 
 
 def operands(dtype: type[np.integer]) -> tuple[np.ndarray, np.ndarray]:
@@ -128,11 +154,35 @@ def test_a_one_bit_integer_takes_the_same_rows_on_every_device() -> None:
         assert np.array_equal(out, x | y) and finite.all(), (device.target.arch, out, finite)
 
 
-def test_a_function_that_leaves_the_integers_is_refused_by_name_on_every_device() -> None:
-    x = np.arange(4, dtype=np.int32)
+def test_a_float_function_of_an_integer_computes_in_the_float_of_its_width_on_every_device(tmp_path: Path) -> None:
+    base = np.array([2, -3, 5, 7], np.int32)
+    exponent = np.array([3, 2, 0, -1], np.int32)
+    power = power_of("i32", "f32", tmp_path).power
     for device in krn.devices():
-        with pytest.raises(CaptureError, match=r"sqrt takes x: F bound to fp.*convert it with \.to"):
-            root_of_an_integer[device](x, np.zeros_like(x))
+        out = np.zeros(4, np.float32)
+        power[device](base, exponent, out)
+        want = np.power(base.astype(np.float32), exponent.astype(np.float32))
+        assert np.allclose(out, want, rtol=1e-6, atol=0), (device.target.arch, out)
+        with pytest.raises(OverflowError, match="i32 value is not held exactly by f32"):
+            power[device](np.array([2**24 + 1], np.int32), np.ones(1, np.int32), np.zeros(1, np.float32))
+
+
+def test_a_wide_integer_converts_to_f64_when_it_is_held_exactly_and_overflows_otherwise_on_every_device(
+    tmp_path: Path,
+) -> None:
+    exact = np.array([0, 1, -3, 2**40, -(2**53)], np.int64)
+    ones = np.ones(exact.size, np.int64)
+    power = power_of("i64", "f64", tmp_path).power
+    for device in krn.devices():
+        if krn.Feature.FLOAT64 not in device.target.features:
+            with pytest.raises(CaptureError, match=r"`pow` of the i64 operand computes in f64"):
+                power[device](exact, ones, np.zeros(exact.size, np.float64))
+            continue
+        out = np.zeros(exact.size, np.float64)
+        power[device](exact, ones, out)
+        assert np.allclose(out, exact.astype(np.float64), rtol=1e-12, atol=0), (device.target.arch, out)
+        with pytest.raises(OverflowError, match="i64 value is not held exactly by f64"):
+            power[device](np.array([2**53 + 1], np.int64), np.ones(1, np.int64), np.zeros(1, np.float64))
 
 
 @pytest.mark.parametrize("dtype", DTYPES, ids=lambda dtype: dtype.__name__)

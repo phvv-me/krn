@@ -81,7 +81,7 @@ from .numbers.integer import (
     uint,
 )
 from .numbers.scalar import L, Ordered, Scalar
-from .rounding import Rounding, rd, rn, ru, rz
+from .rounding import Rounding, ra, rd, rn, ru, rz
 
 name = name_of
 Float = FloatingPoint
@@ -296,6 +296,7 @@ __all__ = [
     "normal",
     "positive",
     "quiet",
+    "ra",
     "rd",
     "rn",
     "ru",

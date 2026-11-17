@@ -263,6 +263,20 @@ F16X2, BF16X2 = packed(F16), packed(BF16)
 C64, C128 = complex_of(F32), complex_of(F64)
 INTEGERS = frozenset({U1, U8, U16, U32, U64, sint(8), sint(16), I32, I64})  # the integers the general functions take
 HALF = frozenset({F16, BF16})  # the half precision floats
+# the float an integer operand of a float function converts to: the float of its own width, and f16 for the
+# integers of 8 bits and fewer, which have no float of their width that computes; a value the float does not hold
+# exactly raises in the kernel (owner, 2026-11-17)
+FLOAT_OF = {
+    U1: F16,
+    U8: F16,
+    sint(8): F16,
+    U16: F16,
+    sint(16): F16,
+    U32: F32,
+    I32: F32,
+    U64: F64,
+    I64: F64,
+}
 PACKED_DTYPES: dict[type, Dtype] = {
     integer.i8x4: I8X4,
     integer.u8x4: U8X4,

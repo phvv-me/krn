@@ -319,10 +319,10 @@ def assoc_laguerre[F: fp](x: F, n: i32 | int, k: F) -> F:
 
 
 @operation
-def _assoc_legendre_nonnegative[F: fp](n: i32 | int, m: i32 | int, x: F) -> F:
-    """P_n^m(x) for m >= 0: the diagonal (-1)**m (2m - 1)!! (1 - x**2)**(m / 2), then the recurrence in n,
-    (k - m) P_k = (2k - 1) x P_(k-1) - (k + m - 1) P_(k-2). Zero for m > n, and NaN outside [-1, 1]."""
-    root = math.sqrt(1.0 - x * x)
+def _assoc_legendre_nonnegative[F: fp](n: i32 | int, m: i32 | int, x: F, root: F) -> F:
+    """P_n^m(x) for m >= 0, where root = (1 - x**2)**(1/2) is passed in so that an angle supplies its sine without
+    the cancellation of 1 - cos**2: the diagonal (-1)**m (2m - 1)!! root**m, then the recurrence in n,
+    (k - m) P_k = (2k - 1) x P_(k-1) - (k + m - 1) P_(k-2). Zero for m > n."""
     diagonal = x * 0.0 + 1.0
     odd = x * 0.0 + 1.0
     order = x * 0.0
@@ -357,9 +357,16 @@ def assoc_legendre_p[F: fp](n: i32 | int, m: i32 | int, x: F) -> F:
         order = order + 1.0
     odd = math.floor(order * 0.5) * 2.0 != order
     sign = math.where(odd, x * 0.0 - 1.0, x * 0.0 + 1.0)
-    ratio = math.exp(math.gammaln(count - order + 1.0) - math.gammaln(count + order + 1.0))
-    mirrored = sign * ratio * _assoc_legendre_nonnegative(n, -m, x)
-    value = math.where(m < 0, mirrored, _assoc_legendre_nonnegative(n, m, x))
+    # (n + |m|)! / (n - |m|)! as the product of the whole numbers between, one rounding per factor
+    product = x * 0.0 + 1.0
+    factor = count - order + 1.0
+    for _ in range(-2 * m):
+        product = product * factor
+        factor = factor + 1.0
+    ratio = 1.0 / product
+    root = math.sqrt(1.0 - x * x)
+    mirrored = sign * ratio * _assoc_legendre_nonnegative(n, -m, x, root)
+    value = math.where(m < 0, mirrored, _assoc_legendre_nonnegative(n, m, x, root))
     return math.where(order > count, x * 0.0, value)
 
 
@@ -367,8 +374,9 @@ def assoc_legendre_p[F: fp](n: i32 | int, m: i32 | int, x: F) -> F:
 def sph_legendre_p[F: fp](n: i32 | int, m: i32 | int, theta: F) -> F:
     """The normalized associated Legendre function of scipy.special.sph_legendre_p: sqrt((2n + 1) / (4 pi) (n - |m|)! /
     (n + |m|)!) P_n^m(cos theta), zero for |m| > n. For a negative order the sign (-1)**|m| applies once, and the
-    normalization is that of |m|, as scipy has it. Measured on n <= 8 and -4 <= m <= 8: relative 2.4e-4 in float32 on
-    apple_m4 and 4.2e-5 on neon."""
+    normalization is that of |m|, as scipy has it. The sine is |sin theta|, so the value is even in theta as cos theta
+    is. Measured with the measure tool on n <= 8, orders -9 to 8 and the wide sample of theta: largest relative error
+    4.1e-6 in float32 on apple_m4 and 2.7e-6 on neon."""
     count = theta * 0.0
     for _ in range(n):
         count = count + 1.0
@@ -382,7 +390,9 @@ def sph_legendre_p[F: fp](n: i32 | int, m: i32 | int, theta: F) -> F:
     ratio = math.exp(0.5 * (math.gammaln(count - order + 1.0) - math.gammaln(count + order + 1.0)))
     norm = math.sqrt((2.0 * count + 1.0) / 12.566370614359172) * ratio
     x = math.cos(theta)
-    value = norm * math.where(m < 0, sign * _assoc_legendre_nonnegative(n, -m, x), _assoc_legendre_nonnegative(n, m, x))
+    root = math.abs(math.sin(theta))
+    mirrored = sign * _assoc_legendre_nonnegative(n, -m, x, root)
+    value = norm * math.where(m < 0, mirrored, _assoc_legendre_nonnegative(n, m, x, root))
     return math.where(order > count, theta * 0.0, value)
 
 

@@ -175,6 +175,19 @@ class Cell:
     label: str
     directory: Path
 
+    def converted(self, device: krn.host.Device, operands: Sequence[np.ndarray]) -> str:
+        """The float type the integer operands of the cell convert to on the device, or "" where they do not.
+
+        operands: one array of shape (n,) for each vector parameter. A cell of a float or complex type, one the
+        device refuses and one whose first result is no float do not convert."""
+        if self.label in FLOATS or self.label[0] == "c":
+            return ""
+        try:
+            first = self._result_types(device, tuple(operands))[0]
+        except Refused, LookupError:  # refused, or a result the probe does not bind: `run` reports it
+            return ""
+        return first if first in FLOATS else ""
+
     def operand_types(self) -> tuple[str, ...]:
         """The type name of each vector operand, in the order of the parameters that take a vector."""
         return tuple(

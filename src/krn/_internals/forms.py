@@ -348,3 +348,21 @@ class Fused(Form):
         rounding: Rounding = NEAREST,
     ) -> Scalar | Tile | Tensor:
         return self.function(a, b, c)
+
+
+class Wholed(Form):
+    """An operation of one scalar, Tile or Tensor that makes its value whole, on the side `rounding` names.
+
+    `rounding` is a constant of `krn.types`: `round(x, T.rd)`. The default `T.rn` rounds half to even, as Python."""
+
+    @overload
+    def __call__[T: Scalar](self, x: T, rounding: Rounding = NEAREST) -> T: ...
+
+    @overload
+    def __call__[T: Scalar, D: Rank](self, x: Tile[T, D], rounding: Rounding = NEAREST) -> Tile[T, D]: ...
+
+    @overload
+    def __call__[T: Scalar, D: Rank](self, x: Tensor[T, D], rounding: Rounding = NEAREST) -> Tensor[T, D]: ...
+
+    def __call__(self, x: Scalar | Tile | Tensor, rounding: Rounding = NEAREST) -> Scalar | Tile | Tensor:
+        return self.function(x)

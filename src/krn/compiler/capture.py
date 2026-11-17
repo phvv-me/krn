@@ -95,6 +95,7 @@ from .dtypes import (
     BF16,
     F32,
     F64,
+    FLOAT_OF,
     HALF,
     I32,
     I64,
@@ -576,7 +577,12 @@ COLLECTIVE_FILE = Path(__file__).resolve().parents[1] / "frontend" / "groups" / 
 # The kernels of a conversion with a rounding mode, by the side each rounds to: a float made whole, a float that
 # becomes another float, and an integer that becomes a float.
 ROUNDED_FILE = Path(__file__).resolve().parents[1] / "math" / "rounded_conversions.py"
-WHOLE = {Rounding.DOWN: "whole_down", Rounding.UP: "whole_up", Rounding.NEAREST: "whole_even"}
+WHOLE = {
+    Rounding.DOWN: "whole_down",
+    Rounding.UP: "whole_up",
+    Rounding.NEAREST: "whole_even",
+    Rounding.AWAY: "whole_away",
+}
 NARROWED = {Rounding.DOWN: "float_down", Rounding.UP: "float_up", Rounding.ZERO: "float_inward"}
 COUNTED = {Rounding.DOWN: "counted_down", Rounding.UP: "counted_up", Rounding.ZERO: "counted_inward"}
 
@@ -709,6 +715,21 @@ def union_members(annotation: ast.expr) -> list[ast.expr]:
     if isinstance(annotation, ast.BinOp) and isinstance(annotation.op, ast.BitOr):
         return [*union_members(annotation.left), *union_members(annotation.right)]
     return [annotation]
+
+
+def bound_classes(module: Module, members: Sequence[ast.expr]) -> list[Sketch | None]:
+    """The classes that the members of a type parameter's bound name, a union flattened into its members."""
+    resolved = [module.sketch(member) for member in members]
+    return [cls for bound in resolved for cls in (get_args(bound) if isinstance(bound, UnionType) else (bound,))]
+
+
+def integer_result(module: Module, fn: ast.FunctionDef) -> bool:
+    """Whether the return annotation of a function names an integer type, as `ilogb(x) -> i32` does."""
+    return fn.returns is not None and any(
+        is_sketch_type(found := module.sketch(part)) and from_sketch(found).is_int
+        for part in ast.walk(fn.returns)
+        if isinstance(part, ast.Name)
+    )
 
 
 def generic_union(fn: ast.FunctionDef, annotation: ast.expr | None) -> bool:
@@ -3786,7 +3807,12 @@ class Builder:
                 f"`{function.__name__}` reads `{selection.parameter}` when the kernel is captured, so it is a constant "
                 f"of krn.types ({selection.kind.__name__}), got {given}",
             )
-        chosen, constants = selection.choose(mode)
+        try:
+            chosen, constants = selection.choose(mode)
+        except KeyError:
+            raise self.error(
+                written or node, f"`{function.__name__}` has no row for `{selection.parameter}` {mode.name}"
+            ) from None
         operands = self.operands_in_order(function, names, selection.parameter, node)
         added = [ast.keyword(arg=name, value=ast.Constant(value)) for name, value in constants.items()]
         call = ast.Call(node.func, operands, added)
@@ -3865,7 +3891,10 @@ class Builder:
                 node,
                 None,
                 lower=lambda args: self.lower_operation(
-                    function, self.wider_arguments(function, args, node, narrow), node, pushed
+                    function,
+                    self.wider_arguments(function, self.float_arguments(function, args, node), node, narrow),
+                    node,
+                    pushed,
                 ),
             )
         finally:
@@ -3891,6 +3920,66 @@ class Builder:
             self.convert(wide, arg, node) if isinstance(arg, Expr) and element_dtype(arg.type) == half else arg
             for arg in args
         ]
+
+    def float_arguments(
+        self, function: FunctionType, args: list[Binding | None], node: ast.Call
+    ) -> list[Binding | None]:
+        """The arguments of a float function whose bound refuses an integer operand, each such operand converted to the
+        float that `FLOAT_OF` gives it, the widest of them for every operand of the call. A call with a float operand of
+        another type, a row of its own for the integer, or an integer result keeps its arguments and its refusal."""
+        module, definition = self.definition_of_function(function)
+        if integer_result(module, definition):
+            return args
+        typevars = {p.name: p for p in definition.type_params if isinstance(p, ast.TypeVar)}
+        site, family = self.module.span(node), type(self.target)
+        found = []
+        for index, (param, value) in enumerate(zip(parameters(definition), args, strict=True)):
+            if isinstance(value, Expr) and (bound := self.element_binding(module, param, value, set(typevars), site)):
+                found.append((index, value, *bound))
+        integers = [
+            (index, value, dtype)
+            for index, value, name, dtype in found
+            if dtype.is_int
+            and not self.admits(module, typevars[name], dtype)
+            and not operation.has_row_for(function, dtype, family)
+            and not operation.refuses_type(function, dtype, family)
+        ]
+        if not integers:
+            return args
+        target = max((FLOAT_OF[dtype] for _, _, dtype in integers), key=lambda float_type: float_type.bits)
+        if any(dtype.is_float and dtype != target for _, _, _, dtype in found):
+            return args
+        source = integers[0][2]
+        if target == F64 and not self.target.has(Feature.FLOAT64):
+            raise self.error(
+                node,
+                f"`{function.__name__}` of the {source} operand computes in {target}, and {self.target.arch} has no "
+                f"{target}; convert the operand with `x.to(T.f32)`",
+            )
+        converted = list(args)
+        for index, value, _ in integers:
+            converted[index] = self.float_operand(value, target, node)
+        sources = ", ".join(sorted({str(dtype) for _, _, dtype in integers}))
+        text = f"{function.__qualname__} on {self.target.arch}: converted {sources} to {target}"
+        self.routes.append(Route(name=function.__qualname__, kind="converted", text=text, span=site))
+        return converted
+
+    def float_operand(self, value: Expr, target: Dtype, node: ast.Call) -> Expr:
+        """An integer operand converted to the float `target` of its call.
+
+        Where the float has fewer significant bits than the integer has value bits, the conversion is checked: the
+        float converts back, and a value that does not come back as itself raises OverflowError."""
+        digits = value.dtype.bits - int(value.dtype.kind is Kind.SINT)
+        if digits <= target.man + 1:  # the float holds every value of the integer type
+            return self.convert(target, value, node)
+        span = self.module.span(node)
+        operand = self.temporary(value)
+        wide = self.convert(target, operand, node)
+        back = self.checked(Cast(operand.type, wide, span=span), explicit=True)
+        changed = Binary(retype(operand.type, U1), Op.NE, back, operand, span=span)
+        message = f"{value.dtype} value is not held exactly by {target}"
+        self.out.append(self.failure(Check(changed, OverflowError, message), span))
+        return wide
 
     def rounded_back(self, result: Binding | None, half: Dtype, node: ast.Call) -> Binding | None:
         """The result of a call computed through a wider type, rounded once to the operand's type; a part of the result
@@ -4273,17 +4362,10 @@ class Builder:
         `Integer` integers, `Ordered` both and `Scalar` any, and a union bound admits either member. A Python number
         adopts the type of its operand, so it is never refused here."""
         typevar = next(p for p in fn.type_params if isinstance(p, ast.TypeVar) and p.name == name)
-        if typevar.bound is None or dtype.is_py:
+        if typevar.bound is None or self.admits(module, typevar, dtype):
             return
         members = union_members(typevar.bound)
-        resolved = [module.sketch(member) for member in members]
-        bounds = [cls for bound in resolved for cls in (get_args(bound) if isinstance(bound, UnionType) else (bound,))]
-        sketch = to_sketch(dtype)
-        for bound in bounds:
-            if get_origin(bound) is not None and sketch == bound:  # a parameterized member such as u32 is one dtype
-                return
-            if isinstance(bound, type) and issubclass(get_origin(sketch) or sketch, bound):
-                return
+        bounds = bound_classes(module, members)
         admitted = " or ".join(BOUND_WORDS.get(ast.unparse(member), ast.unparse(member)) for member in members)
         hint = (
             "f32"
@@ -4299,6 +4381,18 @@ class Builder:
             f"{fn.name} takes {param.arg}: {name} bound to {ast.unparse(typevar.bound)}, which admits {admitted} types "
             f"only; the argument is {dtype}. Instead: convert it with .to(T.{hint})",
         )
+
+    def admits(self, module: Module, typevar: ast.TypeVar, dtype: Dtype) -> bool:
+        """Whether the bound of a type parameter admits the number type `dtype`, or no bound is written."""
+        if typevar.bound is None or dtype.is_py:
+            return True
+        sketch = to_sketch(dtype)
+        for bound in bound_classes(module, union_members(typevar.bound)):
+            if get_origin(bound) is not None and sketch == bound:  # a parameterized member such as u32 is one dtype
+                return True
+            if isinstance(bound, type) and issubclass(get_origin(sketch) or sketch, bound):
+                return True
+        return False
 
     def expand(
         self,
@@ -5819,6 +5913,12 @@ class Builder:
         plain = nearest and not self.rounds_twice(source, dtype)
         if plain or (source.is_float and source == dtype):
             return self.user_convert(dtype, base, node)
+        if mode is Rounding.AWAY:
+            raise self.error(
+                node,
+                f"ties away from zero (T.ra) is defined for a conversion to an integer only, and {source} to {dtype} "
+                "is a float: use T.rn, T.rd, T.ru or T.rz",
+            )
         if source.is_float:
             return self.call_rounded(NARROWED[mode], [base, node.args[0]], node)
         # the nearest kernel converts through float32, and holds the value in the range of that type

@@ -2,10 +2,11 @@
 
 A conversion rounds in 3 places: a float to an integer, a float to a float that does not hold it, and an integer to a
 float with fewer bits than the integer. `x.to(T)` truncates in the first and rounds to nearest in the other 2; a mode
-(`T.rn`, `T.rd`, `T.ru`, `T.rz`) names another side. A float becomes whole on its side before it converts. A float or
-an integer that becomes a float converts to nearest and steps one float where the nearest one lies on the wrong side,
-which the conversion back shows exactly: a value of the narrower type is always a value of the wider one. Capture
-inlines each kernel here by name (`rounded_convert` in `compiler/capture.py`); none is public.
+(`T.rn`, `T.rd`, `T.ru`, `T.rz`) names another side, and `T.ra`, ties away from zero, names one only for a float to an
+integer. A float becomes whole on its side before it converts. A float or an integer that becomes a float converts to
+nearest and steps one float where the nearest one lies on the wrong side, which the conversion back shows exactly: a
+value of the narrower type is always a value of the wider one. Capture inlines each kernel here by name
+(`rounded_convert` in `compiler/capture.py`); none is public.
 """
 
 from .. import math
@@ -27,6 +28,11 @@ def whole_up[F: fp](x: F) -> F:
 @kernel
 def whole_even[F: fp](x: F) -> F:
     return math.rint(x)
+
+
+@kernel
+def whole_away[F: fp](x: F) -> F:
+    return math.round_away(x)
 
 
 @kernel

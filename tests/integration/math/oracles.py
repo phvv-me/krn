@@ -245,7 +245,7 @@ FINER: dict[str, Callable[..., Exact]] = {
     "jv": mpmath.besselj, "yv": mpmath.bessely, "iv": mpmath.besseli, "kv": mpmath.besselk,
     "jn": mpmath.besselj, "yn": mpmath.bessely, "kn": mpmath.besselk,
     "i0e": _scaled_first(0), "i1e": _scaled_first(1),
-    "hyp0f1": mpmath.hyp0f1, "hyp1f1": mpmath.hyp1f1,
+    "hyp0f1": mpmath.hyp0f1, "hyp1f1": mpmath.hyp1f1, "hyp2f1": mpmath.hyp2f1, "hyperu": mpmath.hyperu,
     "kl_div": lambda x, y: x * mpmath.log(x / y) - x + y,
 }  # fmt: skip
 FINER |= {f"eval_{name}": function for name, function in FINER.items() if hasattr(scipy.special, f"eval_{name}")}

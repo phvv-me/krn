@@ -30,7 +30,7 @@ from krn.errors import CaptureError
 from tests.helpers.exact_grid import step
 
 from .cells import CALLED_FROM, FLOATS, INTEGERS, NUMPY, Cell, Refused, Role, Table
-from .domains import DOMAINS, RANGES, STEPPED, WHOLE_KINDS, WIDE
+from .domains import DOMAINS, RANGES, STEPPED, WIDE
 from .ledger import CREDIBLE, Ledger, route_of
 from .oracles import Reference, reference
 
@@ -236,16 +236,15 @@ class Measurement:
     def operands(self, cell: Cell) -> tuple[np.ndarray, ...]:
         """The operands of a cell: the kind `domains` names for each, else the wide sample of its type.
 
-        A kind of whole numbers applies to an integer cell too. Any other kind is one of real values, so an integer
-        cell keeps its wide sample there, and a complex cell keeps it everywhere."""
+        A kind applies to an integer cell too, which draws the whole numbers of its range, since an integer operand
+        of a float function converts to a float. A complex cell keeps its wide sample everywhere."""
         slots = [slot for slot in cell.signature.slots if slot.role in (Role.TYPED, Role.FIXED)]
         size = self.sample.of(cell.label, 0).shape[0]
         kinds = DOMAINS.get(cell.signature.name, ())
-        real = cell.label in FLOATS
         operands = []
         for position, (slot, label) in enumerate(zip(slots, cell.operand_types(), strict=True)):
             kind = kinds[position] if position < len(kinds) else WIDE
-            if kind and (real or kind in WHOLE_KINDS) and cell.label[0] != "c":
+            if kind and cell.label[0] != "c":  # an integer cell draws whole numbers of the same range
                 operands.append(self.sample.within(label, position, size, kind))
             elif slot.role is Role.TYPED:
                 operands.append(self.sample.of(label, position))
@@ -257,6 +256,10 @@ class Measurement:
         """The record of a cell on a device. `timed` adds the launches that measure its speed."""
         operands = self.operands(cell)
         name, label, arch = cell.signature.name, cell.label, device.target.arch
+        if floating := cell.converted(device, operands):
+            # an integer converts to a float by a checked cast: the operands are held to the values the float holds
+            digits = ml_dtypes.finfo(FLOATS[floating]).nmant + 1
+            operands = tuple(self._exact(operand, digits) for operand in operands)
         with warnings.catch_warnings(record=True) as seen:
             warnings.simplefilter("always")
             started = time.perf_counter()
@@ -273,11 +276,19 @@ class Measurement:
             steps=max((int(found[1]) for found in map(STEPS.search, [notes]) if found), default=0),
             first_seconds=round(first, 4), elements_per_second=self.speed(cell, device, operands) if timed else 0.0,
         )  # fmt: skip
+        given = operands
+        if label[0] in "iu" and got[0].dtype.kind == "f":
+            # an integer operand of a float function: the function's reference in the float its operand converts to
+            floating = next(name for name, dtype in FLOATS.items() if dtype == got[0].dtype.type)
+            source = reference(name, floating)
+            given = tuple(
+                operand.astype(got[0].dtype) if operand.dtype.kind in "iub" else operand for operand in operands
+            )
         if source is None:
             return replace(lowered, reason="no library has this function under its name")
         errors = Errors()
         try:
-            wants = source.values(*cell.arguments(operands))
+            wants = source.values(*cell.arguments(given))
             for result, want in zip(got, wants, strict=True):
                 errors.add(result, want, operands)
         except FAILURES as error:  # a reference that cannot take the operands leaves the cell unmeasured
@@ -317,6 +328,15 @@ class Measurement:
             for held, want, other in zip(moved, wants, shifted, strict=True):
                 self._widen(held, want, other)
         return moved
+
+    @staticmethod
+    def _exact(operand: np.ndarray, digits: int) -> np.ndarray:
+        """An integer array of shape (n,) held to the whole numbers a float of `digits` significant bits holds."""
+        if operand.dtype.kind not in "iu":
+            return operand
+        info = np.iinfo(operand.dtype)
+        high = min(1 << digits, int(info.max))
+        return np.clip(operand, max(-high, int(info.min)), high).astype(operand.dtype)
 
     @staticmethod
     def _widen(held: list[mpmath.mpf], want: np.ndarray, other: np.ndarray) -> None:

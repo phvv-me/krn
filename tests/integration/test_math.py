@@ -51,11 +51,15 @@ def test_a_half_precision_operand_is_computed_in_f32_and_rounded_once_on_every_d
         assert abs(int(out.view(np.int16)[0]) - int(want.view(np.int16)[0])) <= 1, (device, out, want)
 
 
-def test_a_float_literal_never_takes_an_integer_base_type_on_every_device() -> None:
+def test_a_float_literal_takes_the_float_of_an_integer_base_on_every_device() -> None:
+    """The i32 base converts to f32, the float of its width, and the literal takes f32, never the integer type."""
+    n = np.array([3], np.int32)
     for device in krn.devices():
-        with pytest.raises(CaptureError, match="pow") as refused:
-            capture(callers.entry_pow_integer_base, target=device)
-        assert "i32" in str(refused.value) and "float" in str(refused.value), str(refused.value)
+        widened = [route.text for route in capture(callers.entry_pow_integer_base, target=device).routes]
+        assert any("converted i32 to f32" in text for text in widened), (device, widened)
+        out = np.zeros(1, np.float32)
+        callers.entry_pow_integer_base[device](n, out, launch=Items(1))
+        assert out[0] == 9.0, (device, out)
 
 
 FLT_MIN = float(np.finfo(np.float32).tiny)
