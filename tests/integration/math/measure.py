@@ -5,9 +5,10 @@ from, and the error of the device's result in units of the last place of the res
 percentile and the median over a seeded sample with the edges of the type. It also holds the seconds of the first
 launch (compilation included) and the elements a second of a later one, by the host's clock.
 
-A record also holds the key of the cell on the device (`Cell.key`), which the ledger keeps: a cell whose key is
-the ledger's computes what was measured, so `changed` lists the cells a change to krn reached and
-`--changed` measures only those again.
+A record also holds a key, which the ledger keeps: the key of the cell's program on the device (`Cell.key`)
+joined with its references and its operands. A cell whose key is the ledger's computes what was measured,
+against what it was measured with, so `changed` lists the cells a change to krn, to a reference or to the
+sample reached, and `--changed` measures only those again.
 
 Run from the root of krn.py:
     python -m tests.integration.math.measure --out tmp/bench/math-<host>.jsonl
@@ -15,6 +16,7 @@ Run from the root of krn.py:
     python -m tests.integration.math.measure ledger tmp/bench/math-<host>.jsonl tmp/bench/math-<card>.jsonl
 """
 
+import hashlib
 import json
 import logging
 import re
@@ -263,11 +265,27 @@ class Measurement:
                 operands.append(self.sample.small(label, position, size))
         return tuple(operands)
 
+    def key(self, cell: Cell, device: krn.host.Device) -> str:
+        """The key of a record: the cell's program on the device, its references and its operands."""
+        return self.joined(cell.key(device), cell)
+
+    def joined(self, program: str, cell: Cell) -> str:
+        """`program`, the key of a cell's program on a device, joined with what the cell is measured against: the
+        references of its function, in its own type and in the float types (an integer cell of a float function is
+        judged by the float reference), and its operands. A change to any of the three has the cell measured again."""
+        digest = hashlib.sha256(program.encode())
+        for label in dict.fromkeys((cell.label, *FLOATS)):
+            source = reference(cell.signature.name, label)
+            digest.update(b"" if source is None else source.digest.encode())
+        for operand in self.operands(cell):
+            digest.update(operand.tobytes())
+        return digest.hexdigest()[:16]
+
     def record(self, cell: Cell, device: krn.host.Device, source: Reference | None, *, timed: bool = True) -> Record:
         """The record of a cell on a device. `timed` adds the launches that measure its speed."""
         operands = self.operands(cell)
         name, label, arch = cell.signature.name, cell.label, device.target.arch
-        key = cell.key(device)
+        key = self.key(cell, device)
         if floating := cell.converted(device, operands):
             # an integer converts to a float by a checked cast: the operands are held to the values the float holds
             digits = ml_dtypes.finfo(FLOATS[floating]).nmant + 1
@@ -407,7 +425,12 @@ def _function_keys(function: str) -> list[tuple[str, str, str]]:
     with TemporaryDirectory() as directory, warnings.catch_warnings():
         warnings.simplefilter("ignore")
         cells = [cell for cell in _table().cells(Path(directory)) if cell.signature.name == function]
-        return [(cell.label, device.target.arch, cell.key(device)) for cell in cells for device in krn.devices()]
+        measurement = Measurement(Sample())
+        return [
+            (cell.label, device.target.arch, measurement.key(cell, device))
+            for cell in cells
+            for device in krn.devices()
+        ]
 
 
 def stale(names: Sequence[str], jobs: int) -> list[tuple[str, str, str]]:

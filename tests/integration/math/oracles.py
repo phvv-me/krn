@@ -6,10 +6,12 @@ is exact enough for the types below `f64` and marks an `f64` cell as measured ag
 cell is computed by NumPy in the type itself, since an integer wraps at its width.
 """
 
+import inspect
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from fractions import Fraction
+from functools import cache, cached_property
 
 import ml_dtypes
 import mpmath
@@ -24,6 +26,7 @@ from .cells import FLOATS
 mpmath.mp.dps = 40
 MP = mpmath.mp
 type Exact = mpmath.mpf | mpmath.mpc
+type Computed = Exact | np.ndarray | np.generic | float | int | tuple[Exact, ...] | tuple[np.ndarray, ...]
 
 
 def _real(value: Exact) -> Exact:
@@ -88,6 +91,16 @@ def _positive_difference(x: Exact, y: Exact) -> Exact:
     if mpmath.isnan(x) or mpmath.isnan(y):
         return mpmath.mpf("nan")
     return x - y if x > y else mpmath.mpf(0)
+
+
+def _kl_div(x: Exact, y: Exact) -> Exact:
+    """x log(x / y) - x + y for positive x and y, y where x is zero and y is not negative, and infinity elsewhere,
+    as scipy.special.kl_div defines it."""
+    if mpmath.isnan(x) or mpmath.isnan(y):
+        return mpmath.nan
+    if x > 0 and y > 0:
+        return x * mpmath.log(x / y) - x + y
+    return y if x == 0 and y >= 0 else mpmath.inf
 
 
 def _integer(value: Exact) -> bool:
@@ -246,7 +259,7 @@ FINER: dict[str, Callable[..., Exact]] = {
     "jn": mpmath.besselj, "yn": mpmath.bessely, "kn": mpmath.besselk,
     "i0e": _scaled_first(0), "i1e": _scaled_first(1),
     "hyp0f1": mpmath.hyp0f1, "hyp1f1": mpmath.hyp1f1, "hyp2f1": mpmath.hyp2f1, "hyperu": mpmath.hyperu,
-    "kl_div": lambda x, y: x * mpmath.log(x / y) - x + y,
+    "kl_div": _kl_div,
 }  # fmt: skip
 FINER |= {f"eval_{name}": function for name, function in FINER.items() if hasattr(scipy.special, f"eval_{name}")}
 FINER |= {
@@ -377,6 +390,31 @@ class Reference:
         with warnings.catch_warnings(), np.errstate(all="ignore"):
             warnings.simplefilter("ignore")
             return self.function(*operands)
+
+    @cached_property
+    def digest(self) -> str:
+        """What the reference computes, as text: the source of each function of this module it reaches, the name of
+        each library function, and the versions of mpmath and SciPy. A record keeps it in its key, so a cell is
+        measured again when its reference changes."""
+        return "\n".join((self.source, mpmath.__version__, scipy.__version__, *_described(self.function, set())))
+
+
+def _described(function: Callable[..., Computed], seen: set[int]) -> Iterator[str]:
+    """The text of a function a reference calls: its source, and that of each function it closes over or names, where
+    this module wrote it; its name where a library did."""
+    if id(function) in seen:
+        return
+    seen.add(id(function))
+    code = getattr(function, "__code__", None)
+    if code is None or getattr(function, "__module__", None) != __name__:
+        yield f"{getattr(function, '__module__', '')}.{getattr(function, '__name__', type(function).__name__)}"
+        return
+    yield inspect.getsource(function)
+    closed = [cell.cell_contents for cell in getattr(function, "__closure__", None) or ()]
+    named = [getattr(function, "__globals__", {}).get(name) for name in code.co_names]
+    for reached in (*closed, *named):
+        if callable(reached) and not isinstance(reached, type):
+            yield from _described(reached, seen)
 
 
 def _mpmath(
@@ -538,6 +576,7 @@ def _float_extras(name: str, label: str) -> Callable[..., Exact] | None:
     return (held | plain).get(name)
 
 
+@cache
 def reference(name: str, label: str) -> Reference | None:
     """The reference of `math.<name>` for a cell of the type `label`, or None where no library has the function."""
     name = ALIASES.get(name, name)
