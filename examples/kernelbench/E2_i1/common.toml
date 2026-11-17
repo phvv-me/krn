@@ -1,0 +1,37 @@
+# Special function folder E2, i1: modified Bessel function of order 1 of float32 values in [-20.0, 20.0], one library call
+# per language. The folder compares krn.math.i1 with the same function of SciPy, PyTorch, JAX and CuPy on one device and
+# one input.
+title = "i1"
+topics = ["elementwise", "special", "i1"]
+seed = 20261117
+
+[sizes.kb]
+n = 67108864
+
+# One sixteenth of kb's bytes.
+[sizes.mid]
+n = 4194304
+
+[sizes.small]
+n = 4096
+
+[check]
+batch = "n"
+
+[inputs.x]
+dtype = "float32"
+shape = ["n"]
+distribution = "uniform"
+low = -20.0
+high = 20.0
+
+# The results change sign at 0 and grow to 4e7 at the ends, so this folder checks a relative error and no absolute one.
+[tolerance]
+rtol = 0.000005
+atol = 0.0
+
+# One i1 an element. Bytes are one read and one write of each four-byte element.
+[work]
+unit = "op"
+ops = "n"
+bytes = "8 * n"

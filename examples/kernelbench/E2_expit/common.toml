@@ -1,0 +1,37 @@
+# Special function folder E2, expit: logistic sigmoid of float32 values in [-30.0, 30.0], one library call per language.
+# The folder compares krn.math.expit with the same function of SciPy, PyTorch, MLX, JAX and CuPy on one device and one
+# input. MLX calls the same function mx.sigmoid.
+title = "expit"
+topics = ["elementwise", "special", "expit"]
+seed = 20261117
+
+[sizes.kb]
+n = 67108864
+
+# One sixteenth of kb's bytes.
+[sizes.mid]
+n = 4194304
+
+[sizes.small]
+n = 4096
+
+[check]
+batch = "n"
+
+[inputs.x]
+dtype = "float32"
+shape = ["n"]
+distribution = "uniform"
+low = -30.0
+high = 30.0
+
+# The results stay in (0, 1) and shrink to 9e-14 at -30, so this folder checks a relative error and no absolute one.
+[tolerance]
+rtol = 0.000005
+atol = 0.0
+
+# One expit an element. Bytes are one read and one write of each four-byte element.
+[work]
+unit = "op"
+ops = "n"
+bytes = "8 * n"

@@ -1,0 +1,38 @@
+# Special function folder E2, j0: Bessel function of the first kind of order 0 of float32 values in [-50.0, 50.0], one
+# library call per language. The folder compares krn.math.j0 with the same function of SciPy, PyTorch and CuPy on one
+# device and one input. JAX has no j0 in jax.scipy.special, so it has no file here.
+title = "j0"
+topics = ["elementwise", "special", "j0"]
+seed = 20261117
+
+[sizes.kb]
+n = 67108864
+
+# One sixteenth of kb's bytes.
+[sizes.mid]
+n = 4194304
+
+[sizes.small]
+n = 4096
+
+[check]
+batch = "n"
+
+[inputs.x]
+dtype = "float32"
+shape = ["n"]
+distribution = "uniform"
+low = -50.0
+high = 50.0
+
+# The results pass through zero at the roots of j0, where a relative tolerance means nothing, so this folder checks an
+# absolute error and no relative one.
+[tolerance]
+rtol = 0.0
+atol = 0.000005
+
+# One j0 an element. Bytes are one read and one write of each four-byte element.
+[work]
+unit = "op"
+ops = "n"
+bytes = "8 * n"
