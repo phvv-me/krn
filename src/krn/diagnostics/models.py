@@ -1,25 +1,16 @@
-from abc import ABC, abstractmethod
-from dataclasses import dataclass
 from typing import Literal
 
-from krn.hw.devices import Device
+from krn._internals.dataclass import value
 
-type Vendor = Literal["nvidia", "amd", "apple", "intel"]
+type Vendor = Literal["nv", "amd", "apple", "intel"]
+type Severity = Literal["note", "warning", "error"]
+type Fact = int | float
 
 
-@dataclass(frozen=True, kw_only=True)
+@value
 class Diagnostic:
     id: str
-    severity: Literal["note", "warning", "error"]
+    severity: Severity
     message: str
     suggested_fix: str
     targets: tuple[Vendor, ...]
-
-
-@dataclass(frozen=True, kw_only=True)
-class Rule(ABC):
-    target: Device
-
-    @abstractmethod
-    def evaluate(self) -> tuple[Diagnostic, ...]:
-        """Evaluate against the target facts supplied at construction."""

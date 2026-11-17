@@ -9,7 +9,7 @@ waits for it, and a plan must exist before a graph capture (`capturable`): measu
 a plan made while another stream captures leaves the library unable to enqueue into that capture.
 CSR, COO and square row-major BSR blocks use signed 32-bit indices, so dimensions and stored counts above INT_MAX
 are refused. Ell lacks sliced-ELL offsets and uses zero rather than -1 padding; Dense is not a sparse format.
-Only documented storage/compute pairs and bitwise deterministic algorithms under STABLE are accepted.
+Only documented storage/compute pairs and bitwise deterministic algorithms under REPEATABLE are accepted.
 Source: https://docs.nvidia.com/cuda/cusparse/index.html (cusparseSpMV, cusparseSpMM).
 """
 
@@ -17,25 +17,27 @@ import ctypes
 import weakref
 from collections import OrderedDict
 from contextlib import ExitStack
-from dataclasses import dataclass
 from functools import cache
 from typing import ClassVar
+
+from krn._internals.dataclass import node
 
 try:
     from nvmath.bindings import cusparse
 except ImportError, OSError:
     cusparse = None
 
-from krn.data.sparse import Bsr, Coo, Csr, Rows
-from krn.facts.targets import Nvidia, Target
+from krn.compiler.contract import Reproducibility
+from krn.facts.targets import Target
 from krn.frontend.memory import Vector
-from krn.frontend.numerics import FloatingPoint, bf16, f16, f32, f64, name_of, u8
+from krn.linalg.sparse import NM, Bsr, Coo, Csr, Rows
 from krn.runtime.api import Device, Stream
+from krn.types.numbers.floating import FloatingPoint, bf16, f16, f32, f64, name_of
+from krn.types.numbers.integer import u8
 
-from . import lib_nvidia as nv
-from .lib import (
+from . import lib_nv as nv
+from .candidates import (
     Declined,
-    Determinism,
     Op,
     Origin,
     Problem,
@@ -72,7 +74,7 @@ def version() -> int:
         raise RuntimeError(str(error)) from error
 
 
-@dataclass(frozen=True, slots=True)
+@node
 class Algorithm:
     name: str
     layouts: tuple[str, ...]
@@ -107,7 +109,7 @@ SPMM_ALGORITHMS = {
 }
 
 
-@dataclass(frozen=True, slots=True)
+@node
 class _Key:
     op: Op
     layout: str
@@ -117,8 +119,8 @@ class _Key:
     pattern: tuple[int, ...]
 
 
-def pattern_of(matrix: Rows | Coo) -> tuple[Vector, ...]:
-    """The index tensors that preprocessing is tied to."""
+def pattern_of(matrix: Rows | Coo | NM) -> tuple[Vector, ...]:
+    """The index tensors that preprocessing is tied to. An NM matrix has none in cuSPARSE's sense, so it is refused."""
     match matrix:
         case Csr() | Bsr():
             return matrix.indptr, matrix.indices
@@ -161,8 +163,9 @@ class Plan:
         scalar = ctypes.c_double if compute == f64 else ctypes.c_float
         self.alpha, self.beta = scalar(1), scalar(0)
         self.pattern = pattern_of(operands.matrix)
-        self.owner: int | None = None  # the stream that runs on the active buffer
-        self.spare: dict[int, Vector[u8]] = {}
+        # the owner is held, not weak: once it died, a new stream would take the active buffer under its queued work
+        self.owner: Stream | None = None  # the stream that runs on the active buffer
+        self.spare: weakref.WeakKeyDictionary[Stream, Vector[u8]] = weakref.WeakKeyDictionary()
         with ExitStack() as resources, nv.relaxed_capture():
             session.on(device.default_stream)
             self._matrix(problem, operands)
@@ -190,7 +193,7 @@ class Plan:
             self.active_address = nv.address(self.active)
             if problem.layout == "Csr" and (problem.op is Op.SPMV or algorithm.name in ("csr_alg1", "csr_alg3")):
                 self._call(session.handle, self.active_address, preprocess=True)
-            nv.synchronize(device.default_stream)
+            nv.sync(device.default_stream)
             self._finalizer = weakref.finalize(self, resources.pop_all().close)
 
     def _matrix(self, problem: Problem, operands: SpmvOperands | SpmmOperands) -> None:
@@ -286,18 +289,17 @@ class Plan:
             mm = self.api.sp_mm_preprocess if preprocess else self.api.sp_mm
             mm(*self._mm_arguments(handle), buffer)
 
-    def buffer(self, stream: Stream, cuda_stream: int) -> int:
+    def buffer(self, stream: Stream) -> Vector[u8]:
         """The scratch for a stream: the active buffer for the first one, a buffer of its own for any other."""
-        if self.owner in (None, cuda_stream):
-            self.owner = cuda_stream
-            return self.active_address
+        if self.owner is None or self.owner is stream:
+            self.owner = stream
+            return self.active
         try:
-            return nv.address(self.spare[cuda_stream])
+            return self.spare[stream]
         except KeyError:
-            spare = self.spare[cuda_stream] = nv.allocate(stream.device, self.size)
-            return nv.address(spare)
+            return self.spare.setdefault(stream, nv.allocate(stream.device, self.size))
 
-    def run(self, handle: int, operands: SpmvOperands | SpmmOperands, buffer: int) -> None:
+    def run(self, handle: int, operands: SpmvOperands | SpmmOperands, buffer: Vector[u8]) -> None:
         addresses = (
             nv.address(operands.matrix.values),
             nv.address(operands.x),
@@ -316,7 +318,7 @@ class Plan:
             if addresses[2] != self.addresses[2]:
                 self.api.dn_mat_set_values(self.ym, addresses[2])
         self.addresses = addresses
-        self._call(handle, buffer)
+        self._call(handle, nv.address(buffer))
 
 
 class Session:
@@ -363,7 +365,9 @@ class Session:
                 self.plans.popitem(last=False)
         self.plans.move_to_end(key)
         self.on(stream)
-        plan.run(self.handle, operands, plan.buffer(stream, nv.handle(stream)))
+        buffer = plan.buffer(stream)
+        plan.run(self.handle, operands, buffer)
+        stream.keep(*pattern_of(operands.matrix), operands.matrix.values, operands.x, operands.out, buffer)
 
     def _plan(
         self,
@@ -395,11 +399,12 @@ def wheel_unavailable() -> str | None:
 
 class _Cusparse:
     origin = Origin.VENDOR
-    algorithm: ClassVar[str] = "default"
+    guarantees = frozenset({Reproducibility.NATIVE, Reproducibility.REPEATABLE})  # refuses non-deterministic algorithms
+    algorithm_name: ClassVar[str] = "default"  # not `algorithm`: Candidate.algorithm is the method the tuner calls
     op: ClassVar[Op]
 
     def unavailable(self, target: Target) -> str | None:
-        if not isinstance(target, Nvidia):
+        if "cusparse" not in target.libraries:
             return f"cuSPARSE multiplies NVIDIA device memory, and {target.arch} is not NVIDIA"
         return wheel_unavailable()
 
@@ -414,11 +419,11 @@ class _Cusparse:
 
     def algorithm_for(self, problem: Problem) -> Algorithm:
         table = SPMV_ALGORITHMS if self.op is Op.SPMV else SPMM_ALGORITHMS
-        name = self.algorithm
+        name = self.algorithm_name
         if name == "default":
             if problem.layout == "Bsr":
                 name = "bsr_alg1"
-            elif problem.options.determinism is Determinism.STABLE:
+            elif problem.contract.reproducibility is Reproducibility.REPEATABLE:
                 name = "coo_alg2" if problem.layout == "Coo" else "csr_alg2" if self.op is Op.SPMV else "csr_alg3"
         return table[name]
 
@@ -440,8 +445,8 @@ class _Cusparse:
         algorithm = self.algorithm_for(problem)
         if problem.layout not in algorithm.layouts:
             return f"cuSPARSE {algorithm.name} takes {', '.join(algorithm.layouts)}, not {problem.layout}"
-        if problem.options.determinism is Determinism.STABLE and not algorithm.deterministic:
-            return f"cuSPARSE {algorithm.name} is not bitwise deterministic under STABLE"
+        if problem.contract.reproducibility is Reproducibility.REPEATABLE and not algorithm.deterministic:
+            return f"cuSPARSE {algorithm.name} is not bitwise deterministic under REPEATABLE"
         return None
 
 
@@ -460,47 +465,47 @@ class CusparseSpmm(_Cusparse, SpmmCandidate):
 
 
 class SpmvCsrAlg1(CusparseSpmv):
-    name, algorithm, contender = "cusparse:csr_alg1", "csr_alg1", True
+    name, algorithm_name, contender = "cusparse:csr_alg1", "csr_alg1", True
 
 
 class SpmvCsrAlg2(CusparseSpmv):
-    name, algorithm, contender = "cusparse:csr_alg2", "csr_alg2", True
+    name, algorithm_name, contender = "cusparse:csr_alg2", "csr_alg2", True
 
 
 class SpmvCooAlg1(CusparseSpmv):
-    name, algorithm, contender = "cusparse:coo_alg1", "coo_alg1", True
+    name, algorithm_name, contender = "cusparse:coo_alg1", "coo_alg1", True
 
 
 class SpmvCooAlg2(CusparseSpmv):
-    name, algorithm, contender = "cusparse:coo_alg2", "coo_alg2", True
+    name, algorithm_name, contender = "cusparse:coo_alg2", "coo_alg2", True
 
 
 class SpmmCsrAlg1(CusparseSpmm):
-    name, algorithm, contender = "cusparse:csr_alg1", "csr_alg1", True
+    name, algorithm_name, contender = "cusparse:csr_alg1", "csr_alg1", True
 
 
 class SpmmCsrAlg2(CusparseSpmm):
-    name, algorithm, contender = "cusparse:csr_alg2", "csr_alg2", True
+    name, algorithm_name, contender = "cusparse:csr_alg2", "csr_alg2", True
 
 
 class SpmmCsrAlg3(CusparseSpmm):
-    name, algorithm, contender = "cusparse:csr_alg3", "csr_alg3", True
+    name, algorithm_name, contender = "cusparse:csr_alg3", "csr_alg3", True
 
 
 class SpmmCooAlg1(CusparseSpmm):
-    name, algorithm, contender = "cusparse:coo_alg1", "coo_alg1", True
+    name, algorithm_name, contender = "cusparse:coo_alg1", "coo_alg1", True
 
 
 class SpmmCooAlg2(CusparseSpmm):
-    name, algorithm, contender = "cusparse:coo_alg2", "coo_alg2", True
+    name, algorithm_name, contender = "cusparse:coo_alg2", "coo_alg2", True
 
 
 class SpmmCooAlg3(CusparseSpmm):
-    name, algorithm, contender = "cusparse:coo_alg3", "coo_alg3", True
+    name, algorithm_name, contender = "cusparse:coo_alg3", "coo_alg3", True
 
 
 class SpmmCooAlg4(CusparseSpmm):
-    name, algorithm, contender = "cusparse:coo_alg4", "coo_alg4", True
+    name, algorithm_name, contender = "cusparse:coo_alg4", "coo_alg4", True
 
 
 CANDIDATES = [

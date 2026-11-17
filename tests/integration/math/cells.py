@@ -1,0 +1,300 @@
+"""The cells of the math table: a function of `krn.math`, a number type, and the generated kernel that runs the pair.
+
+A parameter of the function is one of 4 things, read from its annotation: a value of the type under test, a value of
+a type the function fixes (`ldexp` takes an `i32` exponent), a Python `int` that capture reads as a constant, or a
+Python `float`. The kernel takes a vector for each of the first 2 and a number for each of the others, and stores each
+result to a vector of the type capture gives it, so a function that returns a flag, a count or a pair needs no table.
+"""
+
+import ast
+import importlib.util
+import inspect
+import sys
+from annotationlib import Format
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
+from enum import StrEnum, auto
+from functools import cached_property
+from pathlib import Path
+from types import ModuleType
+from typing import cast
+
+import ml_dtypes
+import numpy as np
+
+import krn
+from krn import math
+from krn import types as T
+from krn._internals.forms import underlying
+from krn._internals.operation import registered, selection_of
+from krn.debug import capture
+from krn.errors import CaptureError, TargetError
+
+# the number types of the table, each with the NumPy type that holds its values on the host
+# ml_dtypes declares bfloat16 as a plain `np.generic`, though it is a float type that NumPy arrays hold: the cast
+# says what its stubs leave out, so the grid helpers take it as they take float16
+BFLOAT16 = cast("type[np.floating]", ml_dtypes.bfloat16)
+FLOATS: dict[str, type[np.floating]] = {"f16": np.float16, "bf16": BFLOAT16, "f32": np.float32, "f64": np.float64}
+INTEGERS: dict[str, type[np.integer]] = {
+    "i8": np.int8, "i16": np.int16, "i32": np.int32, "i64": np.int64, "u8": np.uint8, "u16": np.uint16,
+    "u32": np.uint32, "u64": np.uint64,
+}  # fmt: skip
+NUMPY: dict[str, type[np.generic]] = {
+    **FLOATS, **INTEGERS, "u1": np.bool_, "c64": np.complex64, "c128": np.complex128,
+}  # fmt: skip
+PACKED = ("i8x4", "u8x4", "i16x2", "u16x2", "f16x2", "bf16x2")  # words a function may fix a parameter to
+GENERIC = frozenset({"Scalar", "Ordered", "Integer", "FloatingPoint", "Float", "cfp"})
+CONTAINERS = frozenset({"Tile", "Tensor", "Rank", "Vector", "Matrix", "float", "int", "bool", "None"})
+RESULT = "cell_result"  # the local each result is bound to, which no body of `krn.math` names
+CALLED_FROM = ", called from "  # what the compiler appends to a reason: the file and line of the call
+SELECTOR, NUMBER = 3, 1.5  # the Python integer and the Python float a cell passes
+MODES: dict[type, tuple[str, ...]] = {  # the constants of `krn.types` a mode is measured with, a cell each
+    T.Rounding: ("rd", "ru", "rz"),
+    T.Class: ("nan", "inf", "finite", "normal", "subnormal", "zero", "negative", "positive"),
+}
+RESULT_TYPES: dict[tuple[str, str, str], tuple[str, ...]] = {}  # function, type and target, then each result's type
+
+
+class Role(StrEnum):
+    """What a parameter of a function takes in a cell."""
+
+    TYPED = auto()  # a value of the type under test
+    FIXED = auto()  # a value of a type the function names
+    SELECTOR = auto()  # a Python integer, a constant at capture
+    NUMBER = auto()  # a Python float
+
+
+@dataclass(frozen=True)
+class Slot:
+    """One required parameter: its name in the kernel, its role, and the type name a FIXED one takes."""
+
+    name: str
+    role: Role
+    fixed: str = ""
+
+
+class Refused(Exception):
+    """A cell the compiler refuses for a target: `reason` is the compiler's own text."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason.split(CALLED_FROM)[0]  # without the path of the generated kernel
+
+
+@dataclass(frozen=True)
+class Signature:
+    """How a public name of `krn.math` is called in a cell, or why it has no cell.
+
+    A function with a mode has a cell for each value the table measures: `add_rd` is `math.add(x, y, T.rd)`, and
+    `is_nan` is `math.is_(x, T.nan)`. `function` is then the public name and `mode` the constant."""
+
+    name: str
+    slots: tuple[Slot, ...] = ()
+    results: int = 1
+    skipped: str = ""
+    function: str = ""
+    mode: str = ""
+
+    @classmethod
+    def of(cls, name: str) -> Signature:
+        """The signature of `math.<name>`, read from its annotations as strings."""
+        function = getattr(math, name)
+        if not callable(function):
+            return cls(name, skipped="a constant")
+        try:
+            signature = inspect.signature(function, annotation_format=Format.STRING)
+        except TypeError, ValueError:
+            return cls(name, skipped="no signature to read")
+        slots: list[Slot] = []
+        for parameter in signature.parameters.values():
+            positional = parameter.kind in (parameter.POSITIONAL_ONLY, parameter.POSITIONAL_OR_KEYWORD)
+            if not positional or parameter.default is not parameter.empty:
+                continue
+            written = "" if parameter.annotation is parameter.empty else str(parameter.annotation)
+            slot = cls._slot(f"a{len(slots)}", written)
+            if slot is None:
+                return cls(name, skipped=f"a parameter is annotated {written}, which is no scalar of a cell")
+            slots.append(slot)
+        if not any(slot.role is Role.TYPED for slot in slots):
+            return cls(name, skipped="no parameter takes the type under test")
+        returned = "" if signature.return_annotation is signature.empty else str(signature.return_annotation)
+        return cls(name, tuple(slots), cls._count(returned))
+
+    @classmethod
+    def all_of(cls, name: str) -> list[Signature]:
+        """The signature of `math.<name>`, and one for each measured value of its mode if it has one.
+
+        A mode with no default leaves only those."""
+        plain = cls.of(name)
+        function = underlying(getattr(math, name))
+        if function is None or plain.skipped or not registered(function):
+            return [plain]
+        selection = selection_of(function)
+        if selection is None:
+            return [plain]
+        joined = name if name.endswith("_") else f"{name}_"
+        moded = [
+            replace(plain, name=joined + value, function=name, mode=f"T.{value}") for value in MODES[selection.kind]
+        ]
+        return moded if selection.default is None else [plain, *moded]
+
+    @staticmethod
+    def _slot(name: str, written: str) -> Slot | None:
+        """The slot of a parameter annotated `written`, or None where no cell can pass it.
+
+        A name that `krn.types` does not hold is a type parameter of the function, which takes the type under test."""
+        if "type[" in written:
+            return None
+        if written in ("int", "float"):
+            return Slot(name, Role.SELECTOR if written == "int" else Role.NUMBER)
+        nodes = [node for node in ast.walk(ast.parse(written or "None", mode="eval")) if isinstance(node, ast.Name)]
+        mentioned = [node.id for node in sorted(nodes, key=lambda node: node.col_offset)]  # in the order written
+        names = [found for found in mentioned if found not in CONTAINERS]
+        fixed = next((known for known in names if known in NUMPY or known in PACKED), "")
+        if fixed:
+            return Slot(name, Role.FIXED, fixed)
+        if all(found in GENERIC or not hasattr(T, found) for found in names):
+            return Slot(name, Role.TYPED)
+        return None
+
+    @staticmethod
+    def _count(returned: str) -> int:
+        """How many values a call returns: the length of a tuple annotation, else 1."""
+        if not returned.startswith("tuple["):
+            return 1
+        node = ast.parse(returned, mode="eval").body
+        inner = node.slice if isinstance(node, ast.Subscript) else node
+        return len(inner.elts) if isinstance(inner, ast.Tuple) else 1
+
+
+@dataclass(frozen=True)
+class Cell:
+    """A function in one number type: `label` is a key of `NUMPY`, and `directory` holds the generated kernels."""
+
+    signature: Signature
+    label: str
+    directory: Path
+
+    def operand_types(self) -> tuple[str, ...]:
+        """The type name of each vector operand, in the order of the parameters that take a vector."""
+        return tuple(
+            self.label if slot.role is Role.TYPED else slot.fixed
+            for slot in self.signature.slots
+            if slot.role in (Role.TYPED, Role.FIXED)
+        )
+
+    def run(self, device: krn.host.Device, operands: tuple[np.ndarray, ...]) -> tuple[np.ndarray, ...]:
+        """The results of the function over `operands` on a device: one array of shape (n,) a result.
+
+        operands: one array of shape (n,) for each entry of `operand_types`, of that type's NumPy dtype.
+        It raises `Refused` where the compiler refuses the cell for the device's target."""
+        types = self._result_types(device, operands)
+        kernel = vars(self._module(types))["cell"]
+        outs = tuple(np.zeros(operands[0].shape[0], self._numpy(name)) for name in types)
+        try:
+            kernel[device](*self.arguments(operands), *outs)
+        except TargetError as error:
+            raise Refused(error.reason) from error
+        return outs
+
+    def arguments(self, operands: Sequence[np.ndarray]) -> list[np.ndarray | int | float]:
+        """The arguments of a launch in parameter order: a vector, the selector or the number for each slot.
+
+        operands: one array of shape (n,) for each vector parameter, of that parameter's NumPy type."""
+        vectors = iter(operands)
+        numbers: dict[Role, int | float] = {Role.SELECTOR: SELECTOR, Role.NUMBER: NUMBER}
+        return [
+            next(vectors) if slot.role in (Role.TYPED, Role.FIXED) else numbers[slot.role]
+            for slot in self.signature.slots
+        ]
+
+    def _result_types(self, device: krn.host.Device, operands: tuple[np.ndarray, ...]) -> tuple[str, ...]:
+        """The type name of each result, read once a target from a captured kernel that only binds them."""
+        key = (self.signature.name, self.label, device.target.arch)
+        if key not in RESULT_TYPES:
+            RESULT_TYPES[key] = self._captured_types(device, operands)
+        return RESULT_TYPES[key]
+
+    def _captured_types(self, device: krn.host.Device, operands: Sequence[np.ndarray]) -> tuple[str, ...]:
+        probe = vars(self._module(None))["cell"]
+        try:
+            captured = capture(probe, *self.arguments(tuple(operand[:1] for operand in operands)), target=device)
+        except TargetError as error:
+            raise Refused(error.reason) from error
+        except CaptureError as error:
+            raise Refused(error.message.split("error: ")[-1]) from error
+        found = {var.name: str(var.type) for var in captured.locals}
+        return tuple(found[f"{RESULT}{index}"] for index in range(self.signature.results))
+
+    @staticmethod
+    def _numpy(name: str) -> type[np.generic]:
+        return NUMPY.get(name, np.uint32)  # a packed word is 32 bits on the host
+
+    def _module(self, results: tuple[str, ...] | None) -> ModuleType:
+        """The module that holds the kernel `cell`.
+
+        It is the probe that binds the results, or the kernel that stores them."""
+        stem = f"cell_{self.signature.name}_{self.label}_{'probe' if results is None else '_'.join(results)}"
+        name = f"krn_math_{stem}"
+        if name in sys.modules:
+            return sys.modules[name]
+        path = self.directory / f"{stem}.py"
+        path.write_text(self._source(results))
+        spec = importlib.util.spec_from_file_location(name, path)
+        if spec is None or spec.loader is None:
+            raise ImportError(f"no loader for the generated kernel {path}")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        spec.loader.exec_module(module)
+        return module
+
+    def _source(self, results: tuple[str, ...] | None) -> str:
+        """The text of the kernel.
+
+        `results` names the type of each output, and None binds each result to a local."""
+        types = iter(self.operand_types())
+        parameters, arguments, first = [], [], ""
+        for slot in self.signature.slots:
+            if slot.role in (Role.TYPED, Role.FIXED):
+                parameters.append(f"{slot.name}: Vector[T.{next(types)}]")
+                arguments.append(f"{slot.name}[i]")
+                first = first or slot.name
+            else:
+                parameters.append(f"{slot.name}: {'int' if slot.role is Role.SELECTOR else 'float'}")
+                arguments.append(slot.name)
+        bound = ", ".join(f"{RESULT}{index}" for index in range(self.signature.results))
+        arguments += [self.signature.mode] if self.signature.mode else []
+        called = self.signature.function or self.signature.name
+        lines = [f"        {bound} = math.{called}({', '.join(arguments)})"]
+        for index, name in enumerate(results or ()):
+            parameters.append(f"out{index}: Vector[T.{name}]")
+            lines.append(f"        out{index}[i] = {RESULT}{index}")
+        return (
+            "from krn import T, Vector, items, kernel, math\n\n\n@kernel\n"
+            f"def cell({', '.join(parameters)}) -> None:\n    for i in items({first}.shape[0]):\n"
+            + "\n".join(lines)
+            + "\n"
+        )
+
+
+class Table:
+    """Every public name of `krn.math` with its signature, in the order of `math.__all__`, and after a function
+    with a mode a signature for each measured value of it."""
+
+    @cached_property
+    def by_name(self) -> dict[str, Signature]:
+        return {signature.name: signature for signature in self.signatures}
+
+    @cached_property
+    def signatures(self) -> tuple[Signature, ...]:
+        return tuple(signature for name in math.__all__ for signature in Signature.all_of(name))
+
+    def cells(self, directory: Path) -> list[Cell]:
+        """A cell for each function that has a signature and each number type, written under `directory`."""
+        return [
+            Cell(signature, label, directory)
+            for signature in self.signatures
+            if not signature.skipped
+            for label in NUMPY
+            if hasattr(T, label)
+        ]

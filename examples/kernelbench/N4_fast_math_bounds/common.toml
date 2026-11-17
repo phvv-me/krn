@@ -1,0 +1,42 @@
+# Correctness folder N4: the approximate reciprocal square root, fast.rsqrt, over float32 values in [0.5, 1000]. Each device
+# that prints an approximate form must stay within the ULP bound that the form states for itself (Approximation.ulp in the
+# krn source). A target with no approximate form refuses fast.rsqrt by name: that item is skipped as unsupported.
+title = "Approximate reciprocal square root: within the bound its form states, per device; refused where no form exists"
+topics = ["fast math", "accuracy", "ulp", "approximate forms"]
+seed = 20261113
+
+[sizes.kb]
+n = 1048576
+
+[sizes.mid]
+n = 65536
+
+[sizes.small]
+n = 4096
+
+[check]
+batch = "n"
+
+[inputs.x]
+dtype = "float32"
+shape = ["n"]
+distribution = "uniform"
+low = 0.5
+high = 1000.0
+
+# The bound is per device, asserted in _krn.py from the stated ULP. This manifest tolerance covers 4 float32 ULP relative,
+# the loosest bound any device states for this function, so the NumPy float32 variant passes it too.
+[tolerance]
+rtol = 0.00000024
+atol = 0.0
+
+[work]
+unit = "op"
+ops = "n"
+bytes = "8 * n"
+
+[provenance.krn]
+source = "krn.fast.math.rsqrt: the approximate form each device prints, with its stated bound"
+
+[provenance.numpy]
+source = "numpy float32 1 / sqrt(x), against the float64 reference of common.py"

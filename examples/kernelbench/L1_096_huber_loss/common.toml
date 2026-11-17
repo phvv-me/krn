@@ -1,0 +1,47 @@
+# KernelBench level 1, problem 96: the smooth L1 (Huber) loss with beta 1, the mean over all elements of 0.5 d^2 where
+# |d| < 1 and |d| - 0.5 elsewhere, for d = predictions - targets, of two float32 batches of 32768 x 32768 at kb.
+# KernelBench scales its predictions by one random scalar; this folder draws both batches -1 to 1, so both branches are
+# taken. The output is one scalar, so a sampled check cannot compute it: mid and kb check the whole output where it fits
+# kbench's memory budget and are timed only past it, and small checks the full mean.
+title = "Huber loss"
+kernelbench_level = 1
+kernelbench_id = 96
+topics = ["losses", "reduction", "atomics"]
+seed = 20261111
+
+[sizes.kb]
+batch = 32768
+dim = 32768
+
+[sizes.mid]
+batch = 4096
+dim = 32768
+
+[sizes.small]
+batch = 3
+dim = 70
+
+[inputs.predictions]
+dtype = "float32"
+shape = ["batch", "dim"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[inputs.targets]
+dtype = "float32"
+shape = ["batch", "dim"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[tolerance]
+rtol = 0.001
+atol = 0.00001
+
+# A few FLOP per element (subtract, absolute value, compare, multiply, add); both inputs are read once, at four bytes
+# each.
+[work]
+unit = "FLOP"
+ops = "4 * batch * dim"
+bytes = "8 * batch * dim"

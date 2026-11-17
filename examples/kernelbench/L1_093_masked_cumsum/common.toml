@@ -1,0 +1,49 @@
+# KernelBench level 1, problem 93: the cumulative sum along dimension 1 of x times a boolean mask, for a float32 batch of 32768
+# rows of 32768. KernelBench draws a random boolean mask; the loader draws floats, so this folder draws a uniform mask and
+# takes an element as kept when its draw is at least one half, which keeps half the elements at random, as KernelBench does.
+# KernelBench draws x from 0 to 1; this folder keeps that draw, so the prefix sums grow monotonically and the check is relative.
+title = "Masked cumulative sum"
+kernelbench_level = 1
+kernelbench_id = 93
+topics = ["scans", "masks"]
+seed = 20261111
+
+[sizes.kb]
+batch = 32768
+length = 32768
+
+[sizes.mid]
+batch = 4096
+length = 32768
+
+[sizes.small]
+batch = 3
+length = 70
+
+[check]
+batch = "batch"
+
+[inputs.x]
+dtype = "float32"
+shape = ["batch", "length"]
+distribution = "uniform"
+low = 0.0
+high = 1.0
+
+[inputs.mask]
+dtype = "float32"
+shape = ["batch", "length"]
+distribution = "uniform"
+low = 0.0
+high = 1.0
+
+# The same bound as the unmasked cumsum (problem 89); a masked element adds nothing, so the sums stay below the unmasked ones.
+[tolerance]
+rtol = 0.0001
+atol = 0.00001
+
+# One compare and, when kept, one add per element; both inputs are read once and the prefixes are written once.
+[work]
+unit = "FLOP"
+ops = "2 * batch * length"
+bytes = "12 * batch * length"

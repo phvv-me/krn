@@ -1,5 +1,6 @@
 import functools
 import inspect
+import threading
 import time
 from typing import TYPE_CHECKING, cast
 
@@ -11,6 +12,7 @@ if TYPE_CHECKING:
 
 
 _active: Profiler | None = None
+_LOCK = threading.Lock()  # the slot is checked and set in one step, so two starts on two threads cannot both take it
 type SpanToken = tuple[Profiler, int, int] | None
 
 
@@ -22,16 +24,18 @@ def active() -> Profiler | None:
 def activate(session: Profiler) -> None:
     """Route dormant spans to `session` until it is deactivated."""
     global _active
-    if _active is not None:
-        raise RuntimeError("only one Profiler may be active in a process")
-    _active = session
+    with _LOCK:
+        if _active is not None:
+            raise RuntimeError("only one Profiler may be active in a process")
+        _active = session
 
 
 def deactivate(session: Profiler) -> None:
     """Stop routing spans when `session` owns the active slot."""
     global _active
-    if _active is session:
-        _active = None
+    with _LOCK:
+        if _active is session:
+            _active = None
 
 
 def start(name: str) -> SpanToken:

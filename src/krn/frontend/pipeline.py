@@ -22,14 +22,14 @@ runnable toy engine that obeys it (15 tests, both interpreter builds) is in note
 
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
 from enum import StrEnum, auto
 
-from krn.facts.targets import CPU, Apple, Target
+from krn._internals.dataclass import node
+from krn.facts.targets import Target
 from krn.runtime.api import Device, Event, Stream
+from krn.types.numbers.scalar import Scalar
 
-from .memory import Tensor
-from .numerics import Scalar
+from .memory import Vector
 
 
 class Ticket[R = None](Event):
@@ -132,7 +132,7 @@ class Move(StrEnum):
     MAP = auto()  # the device reads host memory in place (small data, mapped or unified addressing)
 
 
-@dataclass(frozen=True, slots=True)
+@node
 class Memory:
     """What the machine's memory allows. It comes from the facts of the machine, never from the program.
 
@@ -146,7 +146,7 @@ class Memory:
     @classmethod
     def of(cls, target: Target) -> Memory:
         """The default for a target: shared on Apple silicon and CPUs, discrete elsewhere unless facts say otherwise."""
-        return cls(shared=isinstance(target, Apple | CPU), can_map=True)
+        return cls(shared=target.unified_memory, can_map=True)
 
 
 def route(source: Place, destination: Place, memory: Memory, *, small: bool = False) -> Move:
@@ -161,15 +161,15 @@ def route(source: Place, destination: Place, memory: Memory, *, small: bool = Fa
 PINNED = Place.PINNED
 
 
-@dataclass(frozen=True, slots=True)
+@node
 class Moved[T: Scalar]:
     """The result of a transfer: the view the consumer must read and the event that says it is ready."""
 
-    view: Tensor[T, int]
+    view: Vector[T]
     ready: Event
 
 
-@dataclass(frozen=True, slots=True)
+@node
 class Transfer:
     """Moves a tensor between places by the route the machine's memory allows; elided routes touch no engine.
 
@@ -182,8 +182,8 @@ class Transfer:
 
     def __call__[T: Scalar](
         self,
-        destination: Tensor[T, int],
-        source: Tensor[T, int],
+        destination: Vector[T],
+        source: Vector[T],
         after: Event,
         *,
         source_place: Place,

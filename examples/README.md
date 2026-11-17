@@ -1,146 +1,230 @@
----
-type: Reference
-title: "krn examples"
-description: "Runnable examples of krn in five folders by complexity, each with a title, a short teaching text, a level, topics and prerequisites that the release spec and the website guides read."
-generated: { by: agent:claude, at: 2026-11-03T16:00:00+00:00 }
----
-# examples
+# Examples
 
-Start at the top and stop where you have what you need. The folders are the levels and the files are numbered inside a
-folder in order of difficulty, so each file needs only the files before it. Every example is a runnable script, and the
-test suite runs all of them on the CPU backend and, where the example launches kernels, on this Mac's GPU (and on a CUDA
-card when there is one). They import only `krn` and the public modules listed in `tests/test_public_surface.py`
-(`krn.errors`, `krn.emulate`, `krn.compiler.api`, `krn.frontend.atomic`, `krn.data.sparse`, `krn.data.sparse_build`
-and the documented library modules), never `krn._internals` and never another example.
+Every example is one file that runs by itself. `working/` holds the ones that run on an NVIDIA card or the Apple GPU today, and each one that a target refuses says so by name; `planned/` holds the ones that wait on a missing feature, each saying what it waits on, and the design sketches.
 
-Run one from the repository root. Most examples read their results back through numpy views, which the CPU backend
-gives, so they select it with `KRN_TARGET` (the test suite sets `avx512`, and an AVX2 machine uses `avx2`):
+Files are numbered `NNN_<group>_<what_it_does>`. The hundreds digit is the group, in learning order, and numbers are shared by both folders, so a planned example keeps its place in the sequence.
 
-```bash
-KRN_TARGET=avx512 mb run python examples/01_first_kernels/01_saxpy.py
-KRN_TARGET=avx512 mb run python examples/03_memory_and_sync/05_warp_shuffles.py
+## Run one
+
+Examples launch on the GPU, so run them on a card host. On every host the workspace sits in `~/.mb-jobs`:
+
+```sh
+ssh silo
+cd ~/.mb-jobs
+mb run --env krn python krn/krn.py/examples/working/000_baseline_hash_integers_on_a_device.py
 ```
 
-## How a file is written
+On crimson, GPU 0 belongs to another service: `mb run --env krn env CUDA_VISIBLE_DEVICES=1 python ...`. A notebook runs headless with `mb run --env krn jupyter execute <file>.ipynb`, or in an editor with Jupyter support pointed at the krn env's Python.
 
-The docstring is a teaching text: a title on the first line, three to eight lines that explain the idea, and a block of
-metadata at the end in exactly this form, which `scripts/build_spec.py` parses and the website reads.
+The Mac (Apple M4 Pro) runs the same files on its Apple GPU, through AIR and Metal, from the workspace root: `mb run --env krn python krn/krn.py/examples/working/000_baseline_hash_integers_on_a_device.py`. Apple has no CUDA, so an example that needs NVIDIA's tools or intrinsics says so by name rather than passing silently; the Apple column of the index shows which examples those are.
 
-```text
-Level: 2
-Topics: tiles, strict arithmetic
-Needs: 01_first_kernels/01_saxpy
+Each example prints one `[device <arch>]` line and checks its results against an independent reference (NumPy, Python integers, a closed form), so a run that exits 0 is a run whose numbers matched.
+
+## Working
+
+The card columns come from the last clean run of every example under Nsight Systems (2026-11-08, one source snapshot, jobs crimson 2212, pedro-cvlab 1618, silo 266), which counts the GPU kernels each one launched. Examples 000, 100, 220, 520 and 600 changed or were added after that run (they return their arrays under the new return grammar), so their card cells wait for a card run. Nsight's default summary does not count kernels inside a graph: node tracing on silo counted 6 for the three replays of 805. 920's kernels run in a compute-sanitizer child, and memcheck's reports prove them. 905 compiles and reads back its artifacts without a launch.
+
+### 0xx baseline
+
+Install, devices, targets and settings: the first kernels
+
+| Example | What it shows | RTX 3090 | RTX 4090 | RTX 5080 |
+| --- | --- | --- | --- | --- |
+| [`000_baseline_hash_integers_on_a_device.py`](working/000_baseline_hash_integers_on_a_device.py) | Hash integers on a device: a NumPy array goes in, a device tensor comes out, then both arguments live on the device | not re-run since it returned its array | not re-run since it returned its array | not re-run since it returned its array |
+| [`005_baseline_run_a_hash_and_a_float_kernel_on_every_device.py`](working/005_baseline_run_a_hash_and_a_float_kernel_on_every_device.py) | Run a hash and a float kernel on every NVIDIA device of the session and compare each device with NumPy | pass, 2 GPU kernels | pass, 2 GPU kernels | pass, 2 GPU kernels |
+| [`010_baseline_discover_targets_in_four_levels.py`](working/010_baseline_discover_targets_in_four_levels.py) | Survey the NVIDIA, AMD and Apple targets in four levels: library, hardware, emitted source and execution | pass, 1 GPU kernel | pass, 1 GPU kernel | pass, 1 GPU kernel |
+| [`015_baseline_read_and_change_settings.py`](working/015_baseline_read_and_change_settings.py) | Settings and devices: read what the machine is, change a settings group for one block, and pin a card for one block | pass, 1 GPU kernel | pass, 1 GPU kernel | pass, 1 GPU kernel |
+
+### 1xx language
+
+The kernel language: SIMT and tile styles, stores, fluent chains, Python control flow, helpers, device exceptions
+
+| Example | What it shows | RTX 3090 | RTX 4090 | RTX 5080 |
+| --- | --- | --- | --- | --- |
+| [`100_language_write_saxpy_in_the_simt_style.py`](working/100_language_write_saxpy_in_the_simt_style.py) | SAXPY in the SIMT style, and what strict arithmetic asks of the code you write | not re-run since it returned its array | not re-run since it returned its array | not re-run since it returned its array |
+| [`105_language_write_elementwise_array_kernels.py`](working/105_language_write_elementwise_array_kernels.py) | Elementwise array kernels: `x + y` and `x.sqrt()` return new arrays with the inputs unchanged, and a literal length refuses a length-4 array by name | not run on the cards yet | not run on the cards yet | not run on the cards yet |
+| [`169_language_return_whole_array_expressions.py`](working/169_language_return_whole_array_expressions.py) | Whole-array expressions return new arrays: `x + y`, `2 * x - y.relu()` and `(x * x).sqrt()` are one loop, a longer operand is refused at launch by name, and two element types are refused at capture | not run on the cards yet | not run on the cards yet | not run on the cards yet |
+| [`110_language_write_gelu_with_a_bias_in_tile_style.py`](working/110_language_write_gelu_with_a_bias_in_tile_style.py) | GELU with a bias in the tile style: a slice read is a load, a slice write a store | pass, 1 GPU kernel | pass, 1 GPU kernel | pass, 1 GPU kernel |
+| [`115_language_chain_tile_methods_and_update_in_place.ipynb`](working/115_language_chain_tile_methods_and_update_in_place.ipynb) | Torch-style tile methods: chain them, and update in place with a trailing underscore | pass, 3 GPU kernels | pass, 3 GPU kernels | pass, 3 GPU kernels |
+| [`120_language_mutate_arrays_and_tiles_with_stores.py`](working/120_language_mutate_arrays_and_tiles_with_stores.py) | Array and tile mutation: a separate output leaves x unchanged, and only an explicit tile store changes x | pass, 2 GPU kernels | pass, 2 GPU kernels | pass, 2 GPU kernels |
+| [`125_language_view_a_transpose_without_copying.py`](working/125_language_view_a_transpose_without_copying.py) | Transpose views: a kernel reads `x.T` through its strides with no copy, checked against NumPy's `.T`, and a write through `base.T` reaches the base | not run on the cards yet | not run on the cards yet | not run on the cards yet |
+| [`130_language_chain_a_fluent_expression.py`](working/130_language_chain_a_fluent_expression.py) | Fluent chains: one expression per element, `explain` names each step and region, and a temporary is refused | pass, 4 GPU kernels | pass, 4 GPU kernels | pass, 4 GPU kernels |
+| [`135_language_fold_and_zip_with_python_vocabulary.py`](working/135_language_fold_and_zip_with_python_vocabulary.py) | Python's vocabulary inside a kernel: folds, zip, reversed ranges, enumerate and comprehensions, checked against NumPy | pass, 4 GPU kernels | pass, 4 GPU kernels | pass, 4 GPU kernels |
+| [`140_language_match_break_and_guards_in_kernels.py`](working/140_language_match_break_and_guards_in_kernels.py) | Control flow in kernels: match on runtime values, types and the target, break with else, guards and a running maximum | pass, 8 GPU kernels | pass, 8 GPU kernels | pass, 8 GPU kernels |
+| [`145_language_factor_kernels_into_helper_functions.py`](working/145_language_factor_kernels_into_helper_functions.py) | Helper functions in kernels: itertools and generators over each matrix row, and closures that see their scope | pass, 5 GPU kernels | pass, 5 GPU kernels | pass, 5 GPU kernels |
+| [`155_language_name_a_specialization.py`](working/155_language_name_a_specialization.py) | Named specialization: a kernel argument picks the code (`fn=square`), and a partial binds constants, each its own specialization, checked against NumPy | not run on the cards yet | not run on the cards yet | not run on the cards yet |
+| [`160_language_recover_lanes_with_device_exceptions.py`](working/160_language_recover_lanes_with_device_exceptions.py) | Exceptions in kernels: handlers recover lanes, uncaught errors reach the host, and `finally` runs on every lane | pass, 5 GPU kernels | pass, 5 GPU kernels | pass, 5 GPU kernels |
+
+### 2xx numerics
+
+Numbers: bit tricks, strict and fast math against error contracts, accumulators, reproducible sums
+
+| Example | What it shows | RTX 3090 | RTX 4090 | RTX 5080 |
+| --- | --- | --- | --- | --- |
+| [`200_numerics_count_bits_and_use_scalar_math.py`](working/200_numerics_count_bits_and_use_scalar_math.py) | Integer bit tricks, scalar math and the integer and fused-multiply-add contracts a kernel relies on | pass, 6 GPU kernels | pass, 6 GPU kernels | pass, 6 GPU kernels |
+| [`205_numerics_measure_math_against_error_contracts.py`](working/205_numerics_measure_math_against_error_contracts.py) | Strict and fast math measured on the card against float64, with the bounds each operation states | pass, 8 GPU kernels | pass, 8 GPU kernels | pass, 8 GPU kernels |
+| [`210_numerics_sum_rows_with_explicit_accumulators.py`](working/210_numerics_sum_rows_with_explicit_accumulators.py) | Row sums and means with explicit accumulators: `Acc=` and `D=` choose the accumulator and the result apart | pass, 8 GPU kernels | pass, 8 GPU kernels | pass, 8 GPU kernels |
+| [`215_numerics_request_reproducible_sums.py`](working/215_numerics_request_reproducible_sums.py) | One cancellation-heavy sum under native, repeatable and portable requests, and the four refusals that bound them | pass, 5 GPU kernels | pass, 5 GPU kernels | pass, 5 GPU kernels |
+| [`220_numerics_total_into_a_one_element_vector.py`](working/220_numerics_total_into_a_one_element_vector.py) | Totals into a one-element vector: `full` starts it at 0, atomics add each item into it, and `.item()` reads it | not run yet | not run yet | not run yet |
+
+### 3xx diagnostics
+
+Mistakes and their messages: failures, compile errors, the lowering
+
+| Example | What it shows | RTX 3090 | RTX 4090 | RTX 5080 |
+| --- | --- | --- | --- | --- |
+| [`300_diagnostics_render_a_useful_failure.py`](working/300_diagnostics_render_a_useful_failure.py) | Failures a caller can read: a missing target feature and a refused launch, rendered plainly | pass, 1 GPU kernel | pass, 1 GPU kernel | pass, 1 GPU kernel |
+| [`305_diagnostics_read_compile_errors.py`](working/305_diagnostics_read_compile_errors.py) | Compile-time errors that name the missing feature, its line and the targets that would work, before any launch | pass, capture only | pass, capture only | pass, capture only |
+| [`309_diagnostics_fast_math_prints_the_precise_form_on_the_cpu.py`](working/309_diagnostics_fast_math_prints_the_precise_form_on_the_cpu.py) | Fast math runs on every device: the CPU has no approximate form, so it prints the precise function of the same name, within its stated ULP bound; `math.dp4a` runs everywhere too. |
+| [`310_diagnostics_inspect_the_lowering.py`](working/310_diagnostics_inspect_the_lowering.py) | Inspectable lowering: the typed IR of a kernel as text, and the NVVM text the card compiles, from one inspection | pass, 1 GPU kernel | pass, 1 GPU kernel | pass, 1 GPU kernel |
+| [`315_diagnostics_render_errors_with_rich.py`](working/315_diagnostics_render_errors_with_rich.py) | Three real failures, rendered by Rich the way an application shows them: a refused setting, a target refusal and a capture refusal | not run on the cards yet | not run on the cards yet | not run on the cards yet |
+
+### 4xx threads
+
+Threads working together: atomics, hashing, hash tables, block and warp reductions, SIMD lanes, scans
+
+| Example | What it shows | RTX 3090 | RTX 4090 | RTX 5080 |
+| --- | --- | --- | --- | --- |
+| [`400_threads_update_memory_with_atomics.py`](working/400_threads_update_memory_with_atomics.py) | Atomic updates on the card: histograms, a running maximum, a wrapping ticket counter and a lock | pass, 6 GPU kernels | pass, 6 GPU kernels | pass, 6 GPU kernels |
+| [`405_threads_find_a_bin_outside_the_array_with_the_sanitizer.py`](working/405_threads_find_a_bin_outside_the_array_with_the_sanitizer.py) | Find a bin outside the array with the sanitizer: an unchecked histogram update past the end runs, and the sanitizer names it (on an Apple GPU through its store, since the validation layer does not check atomics) | not run on the cards yet | not run on the cards yet | not run on the cards yet |
+| [`410_threads_hash_keys_with_hashlib.py`](working/410_threads_hash_keys_with_hashlib.py) | Non-cryptographic hashes on the card: a 64-bit mixer checked against Python integers, and an ordered chain of hashes | pass, 5 GPU kernels | pass, 5 GPU kernels | pass, 5 GPU kernels |
+| [`415_threads_store_keys_in_fixed_hash_tables.py`](working/415_threads_store_keys_in_fixed_hash_tables.py) | Fixed integer hash tables on the card: a set and a map, batched, with counts and a refusal when full | pass, 7 GPU kernels | pass, 7 GPU kernels | pass, 7 GPU kernels |
+| [`420_threads_reduce_a_block_through_shared_memory.py`](working/420_threads_reduce_a_block_through_shared_memory.py) | A block-wide sum and vote through shared memory and barriers, run on the card, thread by thread | pass, 2 GPU kernels | pass, 2 GPU kernels | pass, 2 GPU kernels |
+| [`425_threads_exchange_values_between_warp_lanes.py`](working/425_threads_exchange_values_between_warp_lanes.py) | Warp collectives on the card: a butterfly sum, an inclusive scan, a ballot and a vote, checked per warp against NumPy | pass, 3 GPU kernels | pass, 3 GPU kernels | pass, 3 GPU kernels |
+| [`430_threads_reduce_and_scan_with_cooperative_groups.py`](working/430_threads_reduce_and_scan_with_cooperative_groups.py) | Cooperative groups on the card: tile sums and a block scan with the collectives of a group, over ragged input | pass, 2 GPU kernels | pass, 2 GPU kernels | pass, 2 GPU kernels |
+| [`435_threads_add_saturating_simd_lanes.py`](working/435_threads_add_saturating_simd_lanes.py) | One NVIDIA SIMD instruction on the card, `vaddss4`: signed 8-bit lanes added with saturation, checked lane by lane | pass, 1 GPU kernel | pass, 1 GPU kernel | pass, 1 GPU kernel |
+| [`440_threads_scan_and_compact_tile_block_and_array.py`](working/440_threads_scan_and_compact_tile_block_and_array.py) | Scan and compaction on the card: prefix sums over a tile, a block and an array, then a stable compaction | pass, 9 GPU kernels | pass, 9 GPU kernels | pass, 9 GPU kernels |
+
+### 5xx tiles
+
+Tiles: block templates, convolution, long-row softmax, shared memory, top-k
+
+| Example | What it shows | RTX 3090 | RTX 4090 | RTX 5080 |
+| --- | --- | --- | --- | --- |
+| [`445_threads_find_an_unguarded_read_past_the_end_with_the_sanitizer.py`](working/445_threads_find_an_unguarded_read_past_the_end_with_the_sanitizer.py) | Find an unguarded read past the end with the sanitizer: a copy reading x[i] for every lane runs, and the sanitizer names each read past the end | not run on the cards yet | not run on the cards yet | not run on the cards yet |
+| [`500_tiles_pool_blocks_with_max_and_mean.py`](working/500_tiles_pool_blocks_with_max_and_mean.py) | Pool blocks with `x[...].max[2, 2]()`, `.mean[0.5, 0.5]()` and a rank-3 window, one launched block per input tile | pass, 6 GPU kernels | pass, 6 GPU kernels | pass, 6 GPU kernels |
+| [`505_tiles_keep_the_block_shape.py`](working/505_tiles_keep_the_block_shape.py) | Keep the block shape: `softmax[1, 8]` normalizes each run of 8 columns, and `map_[2, 2]` centers blocks in place | pass, 4 GPU kernels | pass, 4 GPU kernels | pass, 4 GPU kernels |
+| [`510_tiles_convolve_with_pad_and_conv.py`](working/510_tiles_convolve_with_pad_and_conv.py) | A same-size 3 by 3 convolution with `x[...].pad[1, 1](0.0).conv[3, 3](w)`: a weighted sum over every window | pass, 2 GPU kernels | pass, 2 GPU kernels | pass, 2 GPU kernels |
+| [`515_tiles_write_a_row_softmax.py`](working/515_tiles_write_a_row_softmax.py) | Row softmax: one block takes a row as a tile of eight columns, shifted by its maximum, with the invalid lane of a seven-column row ignored | not run on the cards yet | not run on the cards yet | not run on the cards yet |
+| [`520_tiles_softmax_rows_longer_than_a_tile.py`](working/520_tiles_softmax_rows_longer_than_a_tile.py) | Softmax for rows longer than a tile, with no padding value and no mask | not re-run since it returned its array | not re-run since it returned its array | not re-run since it returned its array |
+| [`525_tiles_normalize_a_layer.py`](working/525_tiles_normalize_a_layer.py) | Layer normalization: each row is centered, scaled by its population standard deviation and weighted, with a ragged eight-column tile | not run on the cards yet | not run on the cards yet | not run on the cards yet |
+| [`550_tiles_transpose_through_shared_memory.py`](working/550_tiles_transpose_through_shared_memory.py) | Shared transpose at two row strides: each block stages an 8 by 8 tile in shared memory, then writes it transposed | pass, 4 GPU kernels | pass, 4 GPU kernels | pass, 4 GPU kernels |
+| [`555_tiles_transpose_and_choose_a_layout.py`](working/555_tiles_transpose_and_choose_a_layout.py) | Transpose into a new layout: `x.T` stays a view and `.copy()` makes the transposed layout dense, and a kernel over each agrees with NumPy | not run on the cards yet | not run on the cards yet | not run on the cards yet |
+| [`560_tiles_multiply_ragged_matrices_in_shared_tiles.py`](working/560_tiles_multiply_ragged_matrices_in_shared_tiles.py) | Ragged matmul: C = A @ B through block-shared 8 by 8 tiles, unpadded, since the packed 8-word stride is conflict free | pass, 2 GPU kernels | pass, 2 GPU kernels | pass, 2 GPU kernels |
+| [`570_tiles_keep_the_top_k_of_each_row.py`](working/570_tiles_keep_the_top_k_of_each_row.py) | Top-k on fragments: keep the k largest of each row of an 8 by 32 tile, exactly k with ties to the lowest column, and zero the rest | not re-run since the tie rule changed | not re-run since the tie rule changed | not re-run since the tie rule changed |
+
+### 6xx dense
+
+Dense linear algebra and attention: GEMMs, factorizations, precision, flash and online attention
+
+| Example | What it shows | RTX 3090 | RTX 4090 | RTX 5080 |
+| --- | --- | --- | --- | --- |
+| [`600_dense_write_a_tiled_gemm.py`](working/600_dense_write_a_tiled_gemm.py) | Write a tiled GEMM, C = A @ B with float16 inputs and float32 accumulation, and check a ragged shape | not re-run since it returned its array | not re-run since it returned its array | not re-run since it returned its array |
+| [`610_dense_write_one_gemm_as_a_template.py`](working/610_dense_write_one_gemm_as_a_template.py) | A GEMM written once as a template: configuration in brackets, data in parentheses, float type by the target | pass, 2 GPU kernels | pass, 2 GPU kernels | pass, 2 GPU kernels |
+| [`620_dense_call_the_vendor_matmul_when_faster.py`](working/620_dense_call_the_vendor_matmul_when_faster.py) | One `lib.matmul` call picks a vendor library or our kernel, `explain_matmul` names the choice, and a bias-GELU feed-forward block is checked against NumPy | not run on the cards yet | not run on the cards yet | not run on the cards yet |
+| [`625_dense_halve_the_lower_triangle_of_a_tile.py`](working/625_dense_halve_the_lower_triangle_of_a_tile.py) | The Phi operator of the Cholesky adjoint: `tril_half_diagonal` keeps the lower triangle of a tile and halves its diagonal, checked exactly against NumPy at four sizes | not run on the cards yet | not run on the cards yet | not run on the cards yet |
+| [`630_dense_resolve_the_precision_ladder.py`](working/630_dense_resolve_the_precision_ladder.py) | Resolve the precision ladder per target, store weights in the rung the machine keeps natively, and refuse a pin outside the ladder | not run on the cards yet | not run on the cards yet | not run on the cards yet |
+| [`635_dense_update_in_scaled_low_precision.py`](working/635_dense_update_in_scaled_low_precision.py) | A scaled low precision update, C - (U V^T) times the scales, from e4m3 operands with float32 accumulation, checked exactly | not run on the cards yet | not run on the cards yet | not run on the cards yet |
+| [`645_dense_pipeline_gemm_with_async_copies.py`](working/645_dense_pipeline_gemm_with_async_copies.py) | A pipelined GEMM at two stage depths, one deeper than the K tiles, and an explicit WarpSpecialized schedule refused by name before launch | not run on the cards yet | not run on the cards yet | not run on the cards yet |
+| [`650_dense_compute_flash_attention.py`](working/650_dense_compute_flash_attention.py) | Flash attention 1, forward: softmax(Q K^T / sqrt(d)) V in one pass over the keys and values | pass, 2 GPU kernels | pass, 2 GPU kernels | pass, 2 GPU kernels |
+| [`655_dense_stream_attention_online.py`](working/655_dense_stream_attention_online.py) | Online attention: a running maximum, sum and product per query row, streamed over key tiles, with a ragged tail | not run on the cards yet | not run on the cards yet | not run on the cards yet |
+| [`660_dense_customize_attention_scores.py`](working/660_dense_customize_attention_scores.py) | Flexible attention: score and mask callbacks are kernel arguments, and partials bind the bias and the documents, checked against float64 NumPy | not run on the cards yet | not run on the cards yet | not run on the cards yet |
+| [`665_dense_split_decoding_states.py`](working/665_dense_split_decoding_states.py) | Split decoding states: two partial attention outputs merge through their log-sum-exp into the attention over all their keys | not run on the cards yet | not run on the cards yet | not run on the cards yet |
+| [`670_dense_attend_over_jagged_sequences.py`](working/670_dense_attend_over_jagged_sequences.py) | Jagged attention: each document attends over its own rows from runtime offsets, and an empty document writes nothing | not run on the cards yet | not run on the cards yet | not run on the cards yet |
+
+### 7xx workloads
+
+Workloads: sparse formats, gathers and scatters, 2:4 sparsity, text spans
+
+| Example | What it shows | RTX 3090 | RTX 4090 | RTX 5080 |
+| --- | --- | --- | --- | --- |
+| [`700_workloads_multiply_sparse_formats.py`](working/700_workloads_multiply_sparse_formats.py) | Sparse matrices in four layouts multiplied by `lib.spmv`, `lib.spmm`, a warp-per-row kernel and a sampled product | pass, 20 GPU kernels | pass, 20 GPU kernels | pass, 20 GPU kernels |
+| [`705_workloads_gather_scatter_sparse_vectors.py`](working/705_workloads_gather_scatter_sparse_vectors.py) | Sparse vectors as kernels of a few lines: gather, scatter, axpy and a dot product into one cell | pass, 5 GPU kernels | pass, 5 GPU kernels | pass, 5 GPU kernels |
+| [`710_workloads_prune_to_2_4_sparsity.py`](working/710_workloads_prune_to_2_4_sparsity.py) | 2:4 structured sparsity: keep the two largest of every four weights, record where they were, and multiply with them | pass, 2 GPU kernels | pass, 2 GPU kernels | pass, 2 GPU kernels |
+| [`715_workloads_cut_text_spans_into_tiles.py`](working/715_workloads_cut_text_spans_into_tiles.py) | Cut text spans into tiles: a thread counts each span's tiles, a warp cuts each span, a thread places the slots | pass, 3 GPU kernels | pass, 3 GPU kernels | pass, 3 GPU kernels |
+| [`720_workloads_integrate_with_callable_quadrature.py`](working/720_workloads_integrate_with_callable_quadrature.py) | Callable quadrature: a fixed Gauss-Legendre rule integrates the function a kernel argument names, checked against closed forms and float64 | not run on the cards yet | not run on the cards yet | not run on the cards yet |
+
+### 8xx launch
+
+Getting work to the device: streams and asyncio, graphs, launch cost, profiler notices
+
+| Example | What it shows | RTX 3090 | RTX 4090 | RTX 5080 |
+| --- | --- | --- | --- | --- |
+| [`800_launch_overlap_device_and_python_work.py`](working/800_launch_overlap_device_and_python_work.py) | Overlapping device work and Python work with async/await: six batches of a GEMM and its GELU, one stream per task | pass, 12 GPU kernels | pass, 12 GPU kernels | pass, 12 GPU kernels |
+| [`801_launch_await_a_launch_from_asyncio.py`](working/801_launch_await_a_launch_from_asyncio.py) | Await a launch from asyncio: `await device.record()` suspends the task until the work queued on the device has run | pass, 2 GPU kernels | pass, 2 GPU kernels | pass, 2 GPU kernels |
+| [`805_launch_replay_launches_as_a_graph.py`](working/805_launch_replay_launches_as_a_graph.py) | Record a GEMM and its bias with GELU once as a device graph, then replay it with one call | pass, 3 graph replays | pass, 3 graph replays | pass, 3 graph replays |
+| [`810_launch_time_a_launch_with_benchmark.ipynb`](working/810_launch_time_a_launch_with_benchmark.ipynb) | Timing a launch with `benchmark`: warm-up calls, one sample per timed run, and a synchronized end for each sample | pass, 7 GPU kernels | pass, 7 GPU kernels | pass, 7 GPU kernels |
+| [`815_launch_keep_python_out_of_the_launch_loop.py`](working/815_launch_keep_python_out_of_the_launch_loop.py) | Keeping the Python in the loop out of the way: three paths for one saxpy, each timed with benchmark samples | pass, 26 GPU kernels | pass, 26 GPU kernels | pass, 26 GPU kernels |
+| [`820_launch_read_profiler_notices_and_device_readings.py`](working/820_launch_read_profiler_notices_and_device_readings.py) | Profiler notices and device readings: a feature the machine refuses is a notice, a reading it lacks is an error | pass, 2 GPU kernels | pass, 2 GPU kernels | pass, 2 GPU kernels |
+
+### 9xx debugging
+
+Debugging on the device: printf and assert, line info and artifacts, compute-sanitizer
+
+| Example | What it shows | RTX 3090 | RTX 4090 | RTX 5080 |
+| --- | --- | --- | --- | --- |
+| [`900_debugging_print_and_assert_on_the_device.ipynb`](working/900_debugging_print_and_assert_on_the_device.ipynb) | print and assert inside a kernel on the device: device printf, an assert that fails one lane, and the lines written at the next sync | pass, 2 GPU kernels | pass, 2 GPU kernels | pass, 2 GPU kernels |
+| [`905_debugging_read_line_info_and_saved_artifacts.py`](working/905_debugging_read_line_info_and_saved_artifacts.py) | Line information and saved artifacts of a device build: the NVVM text, the PTX and the SASS each name the Python line | pass, compiles and saves artifacts, no launch | pass, compiles and saves artifacts, no launch | pass, compiles and saves artifacts, no launch |
+| [`910_debugging_stop_in_a_kernel_with_breakpoint.py`](working/910_debugging_stop_in_a_kernel_with_breakpoint.py) | breakpoint() inside a kernel: the NVIDIA device trap in its full debug build, and on an Apple GPU the breakpoint refused by name; the values run with `PYTHONBREAKPOINT=0` | not run on the cards yet | not run on the cards yet | not run on the cards yet |
+| [`920_debugging_run_compute_sanitizer_on_a_launch.py`](working/920_debugging_run_compute_sanitizer_on_a_launch.py) | Run compute-sanitizer on a real launch: memcheck finds the read past the end of a tensor the device does not check | pass, launches under compute-sanitizer | pass, launches under compute-sanitizer | pass, launches under compute-sanitizer |
+| [`925_debugging_detect_a_barrier_deadlock.py`](working/925_debugging_detect_a_barrier_deadlock.py) | Two paths of a block at two different barriers: a deadlock that krn refuses before launch, read with `explain`, and the fixed kernel run on the card | not run on the cards yet | not run on the cards yet | not run on the cards yet |
+| [`930_debugging_attach_to_a_running_process.py`](working/930_debugging_attach_to_a_running_process.py) | Attach to a running process: on macOS the attach is refused by name without the task-port entitlement, and the child's stack dump on SIGUSR1 and the in-process snapshot are shown | not run on the cards yet | not run on the cards yet | not run on the cards yet |
+
+## Planned
+
+| Example | What it will show | Waits on |
+| --- | --- | --- |
+| [`150_language_launch_kernels_as_bound_methods.md`](planned/150_language_launch_kernels_as_bound_methods.md) | Kernel methods | kernel values as host arguments, refused at `runtime/launcher.py:180` (#callable-binding); the receiver binds now, and a kernel that returns a value waits on #return-contract |
+| [`627_dense_factor_and_solve_a_tile.md`](planned/627_dense_factor_and_solve_a_tile.md) | Cholesky factor and triangular solve of one tile, as masked sweeps with a named refusal for a non-positive pivot or a zero diagonal | the refusal: no tile operation raises by name yet (#linalg-tile-factor, #tile-refusal) |
+| [`640_dense_multiply_block_scaled_nvfp4.md`](planned/640_dense_multiply_block_scaled_nvfp4.md) | Block scaled matrix multiplication | the block-scaled tile product, its `dequantize` and the `QMatrix` tile read (#quant-products, #quant-block), none built: the tile methods were removed until they lower; the NVFP4 codecs `quantize_nvfp4` and `dequantize_nvfp4` exist on whole tensors |
+| [`915_debugging_dump_locals_for_an_agent.py`](planned/915_debugging_dump_locals_for_an_agent.py) | Breakpoints an agent can use: a hook that writes the locals to a file and carries on | the agentic stop records of #debug-gdb: a `breakpoint()` in a device kernel stops only under cuda-gdb, and no Python hook runs at that stop, so no `breakpoint-N.json` is written |
+
+## Example contract
+
+Every example, existing or planned, states its case before it is built (C1 to C6), asserts it when it runs (A1 to A6) and reports the levels it reached when it finishes. A2, A5 and A6 are enforced by `tests/examples/contract.py`, which runs in `krn-test`; A4 is enforced by the example harness; the rest is review.
+
+Case record, one row per case:
+
+- **C1 Input.** The tiny visible input as literals, plus the larger family as generator, shape, value range and seed.
+- **C2 Types and levels.** Input, accumulator and output dtypes; the levels it claims (`inspect`, `capture`, `device`) and, for `device`, the architectures.
+- **C3 Oracle.** A computation independent of krn's own code path: NumPy, Python `int`, `fractions`, `decimal`, `mpmath` or a hand-derived constant, held in at least twice the precision of the output or exact. Another krn backend is an agreement check, labeled as such, never the oracle of a numeric claim.
+- **C4 Metric and threshold.** `==` for integers, text, indices and booleans; otherwise one named metric (max absolute, max relative, ULP, normalized residual) and a threshold written as a formula in the dtype's epsilon, the accumulation length and the magnitudes, for example `4 * eps(f16) * sqrt(K) * max|a| * max|b|`, fixed before the first run. A threshold changed after a failure cites the failure.
+- **C5 Conditioning.** What makes the error large (cancellation, magnitude range, operator condition number, near ties, subnormals) and the inputs chosen to hit it, or the reason the input is well conditioned.
+- **C6 Failures.** Each expected failure as `trigger -> error class + message fragment`, raised before device work, and at least one boundary: empty or zero extent, ragged tail, extreme index or value, dtype limit, or an unavailable target.
+
+Script rules:
+
+- **A1 Visible first.** It logs the tiny input and its checked output before any generated or large input.
+- **A2 Assert, then report.** Every comparison is an `assert` or `numpy.testing.assert_*` executed before the line that logs success; a comparison whose value is only logged (`bool(np.allclose(...))`, `matches: %s`) is a defect, so a false comparison fails the script instead of printing `False`. The assertion reads a kernel output or a produced artifact: `isinstance(device, ...)` and a kernel's own `static_assert` do not count, and `inspect` and `capture` examples assert the facts they print, not that they ran.
+- **A3 Failures asserted.** `try: ... except ErrorClass as error: assert fragment in str(error)` with `else: raise AssertionError("expected ErrorClass")`; the exact class, never `Exception`.
+- **A4 Levels.** Every report line starts with the level that produced it, `[inspect]`, `[capture]` or `[device sm_120a]`, and the highest level named is the highest that executed. A level that cannot run here logs `[device] skipped: <reason>` and does not count as run. A target name in generated code is `capture`, not `device`.
+- **A5 Visible and observed.** Logging is configured under `__main__` so the report prints. Timings, seeds, metric values and thresholds are logged as observations (`max abs error 3.1e-4 <= 4.0e-3`), the seed always, and never compared with a frozen transcript.
+- **A6 Exit status.** A failed check or an unexpected exception ends the script non-zero; there is no bare `except` and no `except Exception`. An `AssertionError` is caught only to assert that a kernel's own `assert` fired.
+
+Levels and the evidence each one supports:
+
+| Level | What ran | Evidence for a target |
+| --- | --- | --- |
+| `inspect` | reads metadata only: targets, flags, catalog, settings, command lines | declared |
+| `capture` | kernel captured or emitted to IR or source, vendor compiler named when it ran | compile-tested |
+| `device` | launched on a GPU; the report names vendor, arch and device from the device object | device-tested on that arch |
+
+Worked record, `working/baseline/installation/01_installed_kernel.py`: C1 `arange(n)` for n = 1 and 17 (17 is the ragged length); C2 f32 to f32, level `device`; C3 NumPy `source + 2`; C4 `==`, because integers below 2^24 add exactly; C5 well conditioned by construction; C6 the ragged length is the boundary, and it has no failure case yet. It asserts before it logs (A2).
+
+Raw runs go to the Mainboard lake; the docs keep small sanitized outputs, plots or aggregate receipts.
+
+## Planned array API
+
+```python
+@kernel
+def square_root(x: Vector[T.f32]) -> Vector[T.f32]:
+    return x.sqrt()  # planned new-array allocation
+
+
+x.sqrt_()  # in a kernel, updates the storage of a whole array parameter; `return x.sqrt()` stays planned
+x.sum(D=T.f64, Acc=T.f32)  # planned f32 accumulation followed by f64 output
 ```
 
-`Level` is the number of the folder, `Topics` are comma separated, and `Needs` lists example ids (the path without
-`.py`) or `none`. The build stops when a block is missing, a level disagrees with its folder, or a need is not an
-example.
+Current tile methods require explicit stores. Tile `sqrt_()` updates a tile value; it does not itself mutate array storage.
 
-## Conventions the examples follow
-
-- **One decorator.** `@kernel` marks device code. Capture classifies entry points, callees, configurations and constant
-  folding by use. A guarded helper runs only when its guard is true.
-- **Config in brackets, data in parentheses.** `gemm(a, b, c)` uses the configuration defaults and infers geometry from
-  the body. `gemm[Tiling(bm=64, bn=128)](a, b, c)` chooses a configuration; `launch=` overrides geometry.
-- **Groups, not a flat root.** `from krn import T, host, targets, formats, linalg, catalog, debug` and the kernel
-  language at the root. `T.f16`, `T.fp.min`, `T.acc(T.f16)` are types and selectors; `host.Device`, `host.Settings`
-  the Python around the kernels; `targets.Nvidia`, `targets.Target.of("sm_100a")` the hardware tables.
-- **Python-style names for asynchronous variants.** A name with a synchronous twin gets the async one with an `a`
-  prefix, as `aiter` and `anext` do. A name with no synchronous twin keeps the plain name.
-- **Say what the compiler can decide as `AUTO`.** `pipelined(K, bk)` yields K tiles as slices and picks the stage count
-  and the schedule from the target; a number or a schedule you pass is a request that the compiler checks.
-- **Tiles have torch-like methods.** `x.exp()`, `x.exp_()` in place on a named tile, `.softmax()`, `.sum(keepdims=True)`.
-- **Python's statements keep their meaning in a kernel.** `breakpoint()`, `print(...)` and `assert` are the device
-  versions (see `03_memory_and_sync/03_print_assert_bounds` and `05_systems/02_breakpoints`).
-
-## Level 1, first kernels
-
-Write a kernel, run it, read the machine and the errors.
-
-| File | What it teaches | Topics | Needs |
-| --- | --- | --- | --- |
-| [`01_first_kernels/01_saxpy.py`](01_first_kernels/01_saxpy.py) | SAXPY in the SIMT style, and what strict arithmetic asks of the code you write | SIMT, strict arithmetic, launch geometry | none |
-| [`01_first_kernels/02_gelu.py`](01_first_kernels/02_gelu.py) | GELU with a bias in the tile style: a slice read is a load, a slice write a store | tiles, tile methods, configuration, invalid lanes | `01_saxpy` |
-| [`01_first_kernels/03_settings.py`](01_first_kernels/03_settings.py) | Settings and targets: ask what the machine is, then change one setting for one block | settings, targets, precision ladder | none |
-| [`01_first_kernels/04_compile_errors.py`](01_first_kernels/04_compile_errors.py) | Compile-time errors that name the missing feature, the line and the targets that would work | diagnostics, TargetError, capture, targets | `01_saxpy` |
-
-## Level 2, tiles and types
-
-The tile style, number types, and the Python a kernel can use.
-
-| File | What it teaches | Topics | Needs |
-| --- | --- | --- | --- |
-| [`02_tiles_and_types/01_softmax_rows.py`](02_tiles_and_types/01_softmax_rows.py) | Softmax for rows longer than a tile, with no padding value and no mask | tiles, reductions, invalid lanes, chunked loops | `02_gelu` |
-| [`02_tiles_and_types/02_tile_methods.py`](02_tiles_and_types/02_tile_methods.py) | Torch-style tile methods: chain them, and update in place with a trailing underscore | tile methods, reductions, in-place updates | `02_gelu` |
-| [`02_tiles_and_types/03_bit_tricks.py`](02_tiles_and_types/03_bit_tricks.py) | Integer bit tricks and scalar math helpers: popcount, reversed bits, fma, cbrt | integer types, bit intrinsics, math helpers | `01_saxpy` |
-| [`02_tiles_and_types/04_python_in_kernels.py`](02_tiles_and_types/04_python_in_kernels.py) | Python's own vocabulary inside a kernel: folds, enumerate, zip, register sequences and match | Python vocabulary, generators, register sequences, match | `01_saxpy` |
-| [`02_tiles_and_types/05_helper_functions.py`](02_tiles_and_types/05_helper_functions.py) | Helper functions in kernels: itertools generators that cost what the hand-written loop costs | helper functions, itertools, generators | `04_python_in_kernels` |
-
-## Level 3, memory and synchronization
-
-Atomics, shared memory, barriers and warps, with the emulator to see them.
-
-| File | What it teaches | Topics | Needs |
-| --- | --- | --- | --- |
-| [`03_memory_and_sync/01_histogram_atomics.py`](03_memory_and_sync/01_histogram_atomics.py) | Atomic updates: a histogram, a running maximum, a wrapping ticket counter and a lock | atomics, CPU backend, atomic plan | `01_saxpy` |
-| [`03_memory_and_sync/02_block_reduction.py`](03_memory_and_sync/02_block_reduction.py) | A block-wide sum through shared memory and barriers, run thread by thread in the emulator | shared memory, barriers, block votes, emulator | `01_saxpy` |
-| [`03_memory_and_sync/03_print_assert_bounds.py`](03_memory_and_sync/03_print_assert_bounds.py) | print, assert and out-of-bounds checks in a kernel | print, assert, bounds checks, emulator | `02_block_reduction` |
-| [`03_memory_and_sync/04_deadlock.py`](03_memory_and_sync/04_deadlock.py) | Two paths of a block at two different barriers: the emulator reports the deadlock | barriers, deadlock, emulator | `02_block_reduction` |
-| [`03_memory_and_sync/05_warp_shuffles.py`](03_memory_and_sync/05_warp_shuffles.py) | Warp collectives: a butterfly sum, an inclusive scan, a ballot and a vote | warps, shuffles, ballot, votes, emulator | `02_block_reduction` |
-| [`03_memory_and_sync/06_cooperative_groups.py`](03_memory_and_sync/06_cooperative_groups.py) | Cooperative groups: tile sums and a block scan with the collectives of a group | cooperative groups, reductions, scans, emulator | `05_warp_shuffles` |
-| [`03_memory_and_sync/07_intrinsic_catalog.py`](03_memory_and_sync/07_intrinsic_catalog.py) | Every device intrinsic with its spelling on NVIDIA, AMD, Apple and the CPU | intrinsics, catalog, vendors | `05_warp_shuffles` |
-
-## Level 4, libraries and performance
-
-GEMM, dispatch by target and precision, vendor libraries, sparse matrices, a real application.
-
-| File | What it teaches | Topics | Needs |
-| --- | --- | --- | --- |
-| [`04_libraries/01_gemm_tiles.py`](04_libraries/01_gemm_tiles.py) | GEMM from the algorithm alone: Tilus's minimal Blackwell matmul, written once for every target | GEMM, tiles, pipelined loops, tensor cores | `02_gelu` |
-| [`04_libraries/02_gemm_selectors.py`](04_libraries/02_gemm_selectors.py) | A GEMM written once as a template: configuration in brackets, data in parentheses, float type by the target | templates, configuration, float type selectors, targets | `01_gemm_tiles` |
-| [`04_libraries/03_gemm_variants.py`](04_libraries/03_gemm_variants.py) | One GEMM, five implementations, picked by what the machine can do | families, dispatch by target, capabilities, audit | `02_gemm_selectors` |
-| [`04_libraries/04_precision_ladder.py`](04_libraries/04_precision_ladder.py) | One linear layer that stores its weights as FP4 where the machine has FP4 and widens gracefully elsewhere | precision ladders, FP4, FP8, policies, formats | `02_gemm_selectors` |
-| [`04_libraries/05_vendor_matmul.py`](04_libraries/05_vendor_matmul.py) | One call that reaches cuBLASLt, hipBLASLt, Accelerate or oneDNN when they are better, and our kernels when not | vendor libraries, dispatch, lib.matmul, measured selection | `01_gemm_tiles` |
-| [`04_libraries/06_sparse.py`](04_libraries/06_sparse.py) | Sparse vectors and matrices as kernels of a few lines: CSR, Ellpack, blocked CSR, COO and 2:4 sparsity | sparse formats, SpMV, atomics, warp reductions | `01_histogram_atomics`, `05_warp_shuffles` |
-| [`04_libraries/07_cutok_tiles.py`](04_libraries/07_cutok_tiles.py) | cutok's Tiles rebuilt: spans cut into tiles, a warp to a span and a lane to a tile | structs of arrays, warp per item, real application | `05_warp_shuffles` |
-| [`04_libraries/08_flash_attention.py`](04_libraries/08_flash_attention.py) | Flash attention 1 forward: the online softmax over the key tiles of every head, causal masks and ragged sequences in one kernel of about twenty lines | attention, online softmax, batched heads, causal masks, ragged tiles | `01_gemm_tiles` |
-
-## Level 5, systems
-
-Debugging for people and agents, compile flags, streams, graphs and launch cost.
-
-| File | What it teaches | Topics | Needs |
-| --- | --- | --- | --- |
-| [`05_systems/01_emulator_vs_backend.py`](05_systems/01_emulator_vs_backend.py) | The emulator against the backend: a differential test in ten lines | emulator, differential testing, launch inference | `02_block_reduction` |
-| [`05_systems/02_breakpoints.py`](05_systems/02_breakpoints.py) | breakpoint() inside a kernel: stop, look at the locals of one thread, step through the kernel's own lines | breakpoints, pdb, emulator | `01_emulator_vs_backend` |
-| [`05_systems/03_agent_breakpoints.py`](05_systems/03_agent_breakpoints.py) | Breakpoints an agent can use: a hook that writes the locals to a file and carries on | breakpoints, agents, PYTHONBREAKPOINT, recorded locals | `02_breakpoints` |
-| [`05_systems/04_line_info_artifacts.py`](05_systems/04_line_info_artifacts.py) | Line information and saved artifacts: generated code that points back at the Python line that wrote it | line info, artifacts, compile flags, inspection | `01_saxpy` |
-| [`05_systems/05_native_debuggers.py`](05_systems/05_native_debuggers.py) | Command lines for the native tools: cuda-gdb, compute-sanitizer, rocgdb and the Metal validation layers | native debuggers, sanitizers, cuda-gdb, rocgdb | `04_line_info_artifacts` |
-| [`05_systems/06_compile_flags.py`](05_systems/06_compile_flags.py) | Compiler flags per backend: the C++ standard each toolchain accepts, and the options that refuse a target | compile options, flags, settings, TargetError | `03_settings` |
-| [`05_systems/07_cpu_backend.py`](05_systems/07_cpu_backend.py) | Run for real: eight batches of GEMM then SAXPY on the CPU backend, eager, as async tasks and as graph replays | CPU backend, streams, tasks, graphs, free-threaded Python | `01_gemm_tiles` |
-| [`05_systems/08_async_streams.py`](05_systems/08_async_streams.py) | Overlapping device work and Python work with async/await, for the free-threaded build of Python | async launches, streams, TaskGroup, free-threaded Python | `07_cpu_backend` |
-| [`05_systems/09_graphs.py`](05_systems/09_graphs.py) | Record a sequence of launches once and replay it with one call: a graph on CUDA, HIP, Metal and CPUs | graphs, replay, typed recording, CPU task DAG | `07_cpu_backend` |
-| [`05_systems/10_fast_launch.py`](05_systems/10_fast_launch.py) | Keeping the Python in the loop out of the way: the slow, fast and bound launch paths | launch overhead, bind, rebind, specialization cache | `07_cpu_backend` |
-| [`05_systems/11_attach_to_process.py`](05_systems/11_attach_to_process.py) | Attach to a process that is already running, ask it what it is doing, and dump its stacks when it is stuck | attach, snapshot, stuck processes, remote debugging | `07_cpu_backend` |
-
-## Not here
-
-Four kinds of file left this folder in the regrouping of 2026-11-03, because they do not run or are not teaching
-examples. The [public API roadmap](../ROADMAP.html#language) tracks their remaining blockers.
-
-- `experiments/sketch/` holds the typed design sketches: API shapes the type checkers verify and capture cannot lower
-  yet (`@intrinsic` with a lowering per vendor, `async def` kernels, abstract epilogues, `linalg.cholesky` with a
-  backward, the serving engine contracts, a warp `argmax`), and the small kernels the test suite and the benchmarks
-  capture. Move a sketch back into a level folder when it runs.
-- `experiments/library_checks/` holds the checks of the data and helper libraries (UTF-8 strings, nullable columns, the
-  `krn.itertools` helpers against their originals). They build programs through compiler internals, so they wait for a
-  default launcher in `krn.data`. `tests/examples` still runs them.
-
-## Check
-
-```bash
-mb run lint                                  # ruff, ty and pyrefly over src, tests, examples and experiments
-mb run pytest -q tests/examples tests/test_public_surface.py
-```
-
-Only Python 3.14 is supported. A kernel body is captured, not executed.
+The planned topic catalogue adds scan/compaction, layout, normalization, special functions, sampled integration, text units, document offsets, sparse duplicates, solver breakdowns, refinement, eigenspaces and search failures. Each lesson has a small input, expected outcome, failure case and primary reference in its milestone page.

@@ -1,0 +1,47 @@
+# KernelBench level 1, problem 100: the hinge loss, the mean over all elements of max(0, 1 - predictions * targets), of
+# two float32 batches of 32768 x 32768 at kb. KernelBench draws its targets as -1 or +1; this folder draws them -1 to 1,
+# since a uniform loader cannot draw signs. The formula is the same for any target, so the check is of the problem's
+# formula. The output is one scalar, so a sampled check cannot compute it: mid and kb check the whole output where it
+# fits kbench's memory budget and are timed only past it, and small checks the full mean.
+title = "Hinge loss"
+kernelbench_level = 1
+kernelbench_id = 100
+topics = ["losses", "reduction", "atomics"]
+seed = 20261111
+
+[sizes.kb]
+batch = 32768
+dim = 32768
+
+[sizes.mid]
+batch = 4096
+dim = 32768
+
+[sizes.small]
+batch = 3
+dim = 70
+
+[inputs.predictions]
+dtype = "float32"
+shape = ["batch", "dim"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[inputs.targets]
+dtype = "float32"
+shape = ["batch", "dim"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[tolerance]
+rtol = 0.001
+atol = 0.00001
+
+# Three FLOP per element (multiply, subtract, clamp) and the add of the mean; both inputs are read once, at four bytes
+# each.
+[work]
+unit = "FLOP"
+ops = "4 * batch * dim"
+bytes = "8 * batch * dim"

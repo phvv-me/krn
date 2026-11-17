@@ -1,0 +1,45 @@
+# Correctness folder F1: float conversions over every 16-bit pattern (65536 codes, from kbench's `codes` distribution). Each
+# row is one pattern and the columns are: float16 widened to float32 (exact), float16 narrowed to bfloat16 with ties to
+# even and widened back to float32, and bfloat16 widened to float32 (exact). Integer and saturating conversions are not
+# in this folder yet.
+title = "Convert every 16-bit float pattern: float16 and bfloat16 to float32, float16 to bfloat16 with ties to even"
+topics = ["dtype conversions", "rounding to nearest even", "exhaustive", "bfloat16"]
+seed = 20261113
+
+[sizes.kb]
+codes = 65536
+
+[sizes.mid]
+codes = 65536
+
+[sizes.small]
+codes = 65536
+
+# Every row is checked at every size class. NaN patterns compare equal to any NaN: payloads are not part of the contract.
+[check]
+batch = "codes"
+equal_nan = true
+samples = 65536
+
+[inputs.codes]
+dtype = "uint16"
+shape = ["codes"]
+distribution = "codes"
+low = 0.0
+high = 65535.0
+
+# Widening is exact, and bfloat16 narrowing rounds to nearest even, so every row is bit exact: no tolerance.
+[tolerance]
+rtol = 0.0
+atol = 0.0
+
+[work]
+unit = "op"
+ops = "codes"
+bytes = "10 * codes"
+
+[provenance.krn]
+source = "written for krn: .to(T.f32) from float16 and from bfloat16, and .to(T.bf16) followed by .to(T.f32)"
+
+[provenance.numpy]
+source = "ml_dtypes float16 and bfloat16 views and astype, with ml_dtypes' round to nearest even"

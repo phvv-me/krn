@@ -1,12 +1,12 @@
-from dataclasses import dataclass
+from krn._internals.dataclass import value
 
-from ...hw.devices.base import Device, Telemetry
+from ...hw.devices.base import Adapter, Sensors
 from .meter import Meter
 
 _BYTES_PER_GIB = 2**30
 
 
-@dataclass(frozen=True, kw_only=True)
+@value
 class Diagnosis:
     """One-line hardware verdict for a metered trial.
 
@@ -29,7 +29,7 @@ class Diagnosis:
     def diagnose(
         cls,
         meter: Meter,
-        gpu: Device | None,
+        gpu: Adapter | None,
         *,
         headroom_pct: float = 5.0,
         util_floor: int = 25,
@@ -57,7 +57,7 @@ class Diagnosis:
     def of(
         cls,
         meter: Meter,
-        gpu: Telemetry,
+        gpu: Sensors,
         *,
         capacity_gb: float | None,
         headroom_pct: float = 5.0,

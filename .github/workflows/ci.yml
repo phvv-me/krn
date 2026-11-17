@@ -5,14 +5,23 @@ on:
   workflow_call: # publish.yml runs this exact gate on main before publishing
   workflow_dispatch: # manual runs (e.g. to validate main directly between releases)
 
+# A superseded pull request run is cancelled; a release run (workflow_call, push) never is.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   test:
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
-        python: ["3.14"]
+        include:
+          - { os: ubuntu-24.04, python: "3.14" }
+          - { os: ubuntu-24.04-arm, python: "3.14" }
+          - { os: macos-15, python: "3.14" }
+          - { os: ubuntu-24.04, python: "3.14t" }
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       # A published package stands on its own, so the bootstrap is the official uv action and
@@ -26,8 +35,37 @@ jobs:
       # environment and never prune it, so the extras stay installed for the whole job.
       # Keep the matrix inside `requires-python`, since uv refuses an interpreter below it.
       - run: uv sync --extra dev
-      - run: uv run ruff check src tests examples experiments
-      - run: uv run ruff format --check src tests examples experiments
-      - run: uv run ty check src tests examples experiments
+      - name: Require genuinely free-threaded imports
+        if: matrix.python == '3.14t'
+        run: |
+          uv run python - <<'PY'
+          import sys
+          import sysconfig
+          import krn
+          import numpy
+          assert sysconfig.get_config_var("Py_GIL_DISABLED") == 1
+          assert not sys._is_gil_enabled(), "an imported dependency enabled the GIL"
+          PY
+      - run: uv run ruff check src tests examples
+      - run: uv run ruff format --check src tests examples
+      - run: uv run ty check src tests examples
       - run: uv run pyrefly check
-      - run: uv run pytest -m "not hardware" --cov-report=json:coverage.json
+      - run: uv run pytest -m "not hardware" --cov-report=json:${{ runner.temp }}/coverage.json --junitxml=${{ runner.temp }}/tests.xml
+      - name: Verify an installed wheel outside the checkout
+        shell: bash
+        run: |
+          uv build --wheel --out-dir "$RUNNER_TEMP/krn-dist"
+          uv venv --python '${{ matrix.python }}' "$RUNNER_TEMP/krn-installed"
+          uv pip install --python "$RUNNER_TEMP/krn-installed/bin/python" "$RUNNER_TEMP"/krn-dist/*.whl
+          cp examples/working/baseline/installation/01_installed_kernel.py "$RUNNER_TEMP/krn-smoke.py"
+          cd "$RUNNER_TEMP"
+          KRN_TARGET=avx512 "$RUNNER_TEMP/krn-installed/bin/python" krn-smoke.py
+      - name: Retain campaign receipts for lake collection
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: checks-${{ matrix.os }}-${{ matrix.python }}
+          retention-days: 7
+          path: |
+            ${{ runner.temp }}/coverage.json
+            ${{ runner.temp }}/tests.xml

@@ -1,9 +1,9 @@
-from dataclasses import dataclass
+from krn._internals.dataclass import value
 
 from ...result.models import ProcessReading
 
 
-@dataclass(frozen=True, kw_only=True)
+@value
 class SpanMeasurement:
     """Completed span data summarized when a result is requested."""
 

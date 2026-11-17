@@ -12,7 +12,7 @@ compare them (`accumulate`, `running_max`, `running_min`) take f32, since a stat
 from collections.abc import Iterator
 
 from krn import Matrix, Vector, kernel
-from krn.frontend.types import Idx, Scalar, f32, u32
+from krn.types import Idx, Scalar, f32, u32
 
 
 @kernel
@@ -76,14 +76,14 @@ def running_min(x: Vector[f32], start: u32 | int, stop: u32 | int) -> Iterator[f
 @kernel
 def groupby[K: Scalar](keys: Vector[K], start: u32 | int, stop: u32 | int) -> Iterator[tuple[K, Idx, Idx]]:
     """Adjacent equal keys as (key, run_start, run_stop), without allocating groups or accepting a key function."""
-    i = start
-    while i < stop:
-        key = keys[i]
-        j = i + 1
-        while j < stop and keys[j] == key:
-            j += 1
-        yield key, i, j
-        i = j
+    run_stop = start
+    for i in range(start, stop):
+        if i >= run_stop:
+            key = keys[i]
+            run_stop = i + 1
+            while run_stop < stop and keys[run_stop] == key:
+                run_stop += 1
+            yield key, i, run_stop
 
 
 @kernel

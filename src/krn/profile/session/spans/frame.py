@@ -1,19 +1,20 @@
-from collections import deque
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import field
 
-from ...result.models import ProcessReading
+from krn._internals.dataclass import value
+
+from .samples import BoundedSamples
 
 _MAXLEN = 4096
 
 
-@dataclass(frozen=True, kw_only=True)
+@value
 class SpanFrame:
-    """One live span with a bounded, mutable telemetry buffer."""
+    """One live span with a bounded, mutable telemetry buffer whose evictions are counted."""
 
     name: str
     path: str
     thread: int
     device_start_ns: int
     finish_marker: Callable[[], None] | None
-    samples: deque[ProcessReading] = field(default_factory=lambda: deque(maxlen=_MAXLEN))
+    samples: BoundedSamples = field(default_factory=lambda: BoundedSamples(_MAXLEN))

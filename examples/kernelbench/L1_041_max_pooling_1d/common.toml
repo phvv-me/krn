@@ -1,0 +1,43 @@
+# KernelBench level 1, problem 41: 1D max pooling of float32 input of 64 x 192 x 65536, with kernel 8, stride 1, padding 4,
+# dilation 3, and no ceil mode or indices. KernelBench draws torch.rand (0 to 1); this folder draws -1 to 1, so the
+# maximum is a negative value whenever the window holds only negatives, and the padding (-inf) must never win.
+title = "Max pooling 1D"
+kernelbench_level = 1
+kernelbench_id = 41
+topics = ["pooling", "window"]
+seed = 20261111
+
+[sizes.kb]
+batch = 64
+features = 192
+length = 65536
+
+[sizes.mid]
+batch = 8
+features = 192
+length = 65536
+
+[sizes.small]
+batch = 3
+features = 2
+length = 70
+
+[check]
+batch = "batch"
+
+[inputs.x]
+dtype = "float32"
+shape = ["batch", "features", "length"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[tolerance]
+rtol = 0.0001
+atol = 0.000001
+
+# One compare per window tap: kernel taps for each output, about one output per input element at stride 1.
+[work]
+unit = "FLOP"
+ops = "batch * features * length * 8"
+bytes = "8 * batch * features * length"

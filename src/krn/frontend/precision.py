@@ -13,16 +13,13 @@ Settings pin a rung per ladder or set a floor. A pinned rung must also meet the 
 a precision choice can never silently bypass it.
 """
 
-from dataclasses import dataclass
 from enum import StrEnum, auto
 
-from krn.compiler.errors import TargetError
-from krn.data.formats import BF16, FP16, FP32, BlockFormat, FloatFormat
+from krn._internals.dataclass import node
+from krn.errors import TargetError
 from krn.facts.targets import Dtype, Target
+from krn.quantization import Format, Plain16, Plain32, PlainBF16
 from krn.runtime.settings import Policy, Settings, current_settings
-
-from .memory import Matrix, QMatrix
-from .numerics import f32, todo
 
 
 class Route(StrEnum):
@@ -30,38 +27,30 @@ class Route(StrEnum):
     DECODE = auto()  # codes are stored narrow and widened to `compute` in registers
 
 
-@dataclass(frozen=True, slots=True)
-class Resolution[F: BlockFormat]:
+@node
+class Resolution[F: Format]:
     """The outcome for one ladder on one target. `reason` lists why the rungs above `storage` were skipped."""
 
     ladder: str
     storage: F
-    compute: FloatFormat | BlockFormat
+    compute: Format
     route: Route
     reason: str
 
-    def quantize(self, weights: Matrix[f32]) -> QMatrix[F]:
-        """Convert float32 weights to the storage format, computing scales per block."""
-        return todo()
-
     def __str__(self) -> str:
-        return f"{self.ladder}: store {self.storage.name}, multiply {_name(self.compute)} ({self.route}); {self.reason}"
+        return f"{self.ladder}: store {self.storage.name}, multiply {self.compute.name} ({self.route}); {self.reason}"
 
 
-def _name(fmt: FloatFormat | BlockFormat) -> str:
-    return fmt.name if isinstance(fmt, BlockFormat) else f"e{fmt.exp_bits}m{fmt.man_bits}"
-
-
-def _decode_target(target: Target) -> FloatFormat:
+def _decode_target(target: Target) -> Format:
     """The format a decoded product runs in: float16 if the unit multiplies it, else bfloat16, else float32."""
-    for token, fmt in ((Dtype.F16, FP16), (Dtype.BF16, BF16)):
+    for token, fmt in ((Dtype.F16, Plain16()), (Dtype.BF16, PlainBF16())):
         if token in target.mma:
             return fmt
-    return FP32
+    return Plain32()
 
 
-@dataclass(frozen=True, slots=True)
-class Ladder[F: BlockFormat]:
+@node
+class Ladder[F: Format]:
     """Formats from narrow to wide by element bits.
 
     Among equal widths the earlier rung is preferred (NVFP4 before MXFP4, since its scales are finer). Construction
@@ -120,9 +109,7 @@ class Ladder[F: BlockFormat]:
     def _pinned(self, target: Target, pin: str) -> Resolution[F]:
         match [rung for rung in self.rungs if rung.name == pin]:
             case [rung]:
-                route = Route.NATIVE if target.mma_native(rung) else Route.DECODE
-                compute = rung if route is Route.NATIVE else _decode_target(target)
-                return Resolution(self.name, rung, compute, route, f"pinned to {pin} by precision.pins")
+                return self._outcome(target, rung, [], f"pinned to {pin} by precision.pins")
             case _:
                 names = [rung.name for rung in self.rungs]
                 raise LookupError(f"ladder {self.name!r} has no rung {pin!r}; rungs: {names}")

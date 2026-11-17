@@ -3,18 +3,38 @@
 `krn._internals.compat.analyze.analyze` builds a matrix from probes; `dumps` and `loads` write and read its JSON.
 """
 
-from .model import Evidence, Feature, Hardware, Matrix, Measurement, Status, Support, dumps, loads
+from .model import (
+    Evidence,
+    Feature,
+    Hardware,
+    Level,
+    Matrix,
+    Reproducibility,
+    Result,
+    Run,
+    Scope,
+    Status,
+    Support,
+    dumps,
+    legal,
+    loads,
+)
 from .requires import Requires
 
 __all__ = [
     "Evidence",
     "Feature",
     "Hardware",
+    "Level",
     "Matrix",
-    "Measurement",
+    "Reproducibility",
     "Requires",
+    "Result",
+    "Run",
+    "Scope",
     "Status",
     "Support",
     "dumps",
+    "legal",
     "loads",
 ]

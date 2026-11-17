@@ -47,10 +47,11 @@ jobs:
         with:
           python-version: "3.14"
       - if: steps.tag.outputs.new == 'true'
-        run: uv build
+        run: uv build --out-dir "${{ runner.temp }}/krn-dist"
       - if: steps.tag.outputs.new == 'true'
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
+          packages-dir: ${{ runner.temp }}/krn-dist/
           skip-existing: true # idempotent: a re-run after a partial failure won't error
 
       - if: steps.tag.outputs.new == 'true'

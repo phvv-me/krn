@@ -1,33 +1,23 @@
 # One-call bottleneck reporting: run a callable, say where the GPU time went.
 
-from collections import Counter
 from collections.abc import Sequence
-from dataclasses import dataclass
+
+from krn._internals.dataclass import value
 
 from .._constants import BYTES_PER_GB, NANOSECONDS_PER_MILLISECOND
 from ..enums import Activity, Bound
-from ..launches import LaunchRecord
 from ..result import DeviceEvidence, Profile
 from ..result.models import known_max, known_mean
 from ..trace import BottleneckReport, HotKernel, KernelTrace
 
 
-def _fully_counted(record: LaunchRecord) -> bool:
-    """Whether every arithmetic operation and payload byte of `record` is known and dtype-attributed."""
-    return (
-        record.flops is not None
-        and record.bytes_moved is not None
-        and sum(record.flops_by_dtype.values()) == record.flops
-    )
-
-
-@dataclass(frozen=True, kw_only=True)
+@value
 class KernelStat:
     """One kernel name's aggregate over the run: its share and representative shape.
 
     The shape fields come from the last-seen launch of the name, since launches of one name
-    share a config. occupancy_pct: threads per block over the hardware max of 1024, a proxy,
-    since the CUPTI activity record carries the launch config but not achieved occupancy.
+    share a config. block_fill_pct: threads per block over the 1024-thread block cap, a launch-shape ratio that
+    is not occupancy, since the CUPTI activity record carries the launch config but no resident-warp count.
     """
 
     name: str
@@ -38,13 +28,13 @@ class KernelStat:
     grid: str
     block: str
     threads_per_block: int
-    occupancy_pct: float
+    block_fill_pct: float
     registers: int
     static_shared_mem: int
     dynamic_shared_mem: int
 
 
-@dataclass(frozen=True, kw_only=True)
+@value
 class ProfileReport:
     """Structured bottleneck verdict for one profiled callable.
 
@@ -57,6 +47,8 @@ class ProfileReport:
         how much HBM the work needed.
     kernels: the per-kernel breakdown, hottest first.
     unavailable: activity-kind labels the device could not trace.
+    activity_gap: why device activity was not collected though the default asked for it, empty when it was or was not
+        asked for.
     device_evidence: whether device evidence was asked for and came back, so an empty verdict
         never reads like a real one.
     """
@@ -81,6 +73,8 @@ class ProfileReport:
     avg_compute_util_pct: float | None = None
     kernels: tuple[KernelStat, ...] = ()
     unavailable: tuple[str, ...] = ()
+    activity_gap: str = ""
+    foreign_records: int = 0
 
     @classmethod
     def from_profile(
@@ -98,7 +92,9 @@ class ProfileReport:
         supported/requested: the `Activity` values the device offered and the run asked for;
             their difference becomes `unavailable`, so a partial trace is visible.
         """
-        split = BottleneckReport.from_traces((), profile.kernels, profile.memcpys, top=len(profile.kernels))
+        split = BottleneckReport.from_traces(
+            (), profile.kernels, profile.memcpys, top=len(profile.kernels), fit=profile.clock_fit
+        )
         kernels = cls._kernels(profile.kernels, split.hot_kernels)
         mem_util, gpu_util = cls._utilization(profile)
         peak_memory, avg_memory = cls._memory(profile)
@@ -109,9 +105,7 @@ class ProfileReport:
             iterations=iterations,
             dominant_kernel=kernels[0].name if kernels else "",
             dominant_share_pct=kernels[0].share_pct if kernels else 0.0,
-            bound=cls._roofline(profile)
-            if profile.launches
-            else cls._classify(
+            bound=cls._classify(
                 kernel_ns=split.total_kernel_ns,
                 memcpy_ns=copy_ns,
                 mem_util=mem_util,
@@ -124,9 +118,7 @@ class ProfileReport:
             compute_pct=split.compute_pct,
             memcpy_pct=split.memcpy_pct,
             # Bytes per nanosecond equals GB/s.
-            achieved_bandwidth_gbps=profile.efficiency().achieved_gbs
-            if profile.launches
-            else (split.total_memcpy_bytes / copy_ns if copy_ns > 0 else None),
+            achieved_bandwidth_gbps=split.total_memcpy_bytes / copy_ns if copy_ns > 0 else None,
             peak_bandwidth_gbps=peak_bandwidth_gbps
             if peak_bandwidth_gbps is not None
             else (profile.peak.memory_bandwidth_gbs if profile.peak is not None else None),
@@ -136,32 +128,9 @@ class ProfileReport:
             avg_compute_util_pct=gpu_util,
             kernels=kernels,
             unavailable=cls._unavailable(supported=supported, requested=requested),
+            activity_gap=profile.activity_gap,
+            foreign_records=profile.foreign_records,
         )
-
-    @staticmethod
-    def _roofline(profile: Profile) -> Bound:
-        """Memory- or compute-bound by which ceiling takes longer over every launch.
-
-        Each dtype's arithmetic runs at that dtype's own peak, so mixed precision adds its compute times.
-        Unknown work, arithmetic without a known dtype, or a dtype without a ceiling gives UNKNOWN.
-        """
-        peak = profile.peak
-        if peak is None or peak.memory_bandwidth_gbs is None or not profile.launches:
-            return Bound.UNKNOWN
-        if any(not _fully_counted(r) for r in profile.launches):
-            return Bound.UNKNOWN
-        ops: Counter[str] = Counter()
-        for record in profile.launches:
-            ops.update(record.flops_by_dtype)
-        if any(count and dtype not in peak.flops for dtype, count in ops.items()):
-            return Bound.UNKNOWN
-        payload = sum(r.bytes_moved for r in profile.launches if r.bytes_moved is not None)
-        # GFLOP/s is flops per nanosecond and GB/s is bytes per nanosecond, so both quotients are times in ns.
-        compute_ns = sum(count / peak.flops[dtype] for dtype, count in ops.items() if count)
-        memory_ns = payload / peak.memory_bandwidth_gbs
-        if compute_ns == 0 and memory_ns == 0:
-            return Bound.UNKNOWN
-        return Bound.COMPUTE if compute_ns >= memory_ns else Bound.MEMORY
 
     @staticmethod
     def _classify(*, kernel_ns: int, memcpy_ns: int, mem_util: float | None, gpu_util: float | None) -> Bound:
@@ -186,7 +155,7 @@ class ProfileReport:
                 grid=shape[hot.name].grid,
                 block=shape[hot.name].block,
                 threads_per_block=shape[hot.name].threads_per_block,
-                occupancy_pct=shape[hot.name].occupancy_pct,
+                block_fill_pct=shape[hot.name].block_fill_pct,
                 registers=shape[hot.name].registers,
                 static_shared_mem=shape[hot.name].static_shared_mem,
                 dynamic_shared_mem=shape[hot.name].dynamic_shared_mem,
@@ -233,6 +202,12 @@ class ProfileReport:
         notes = []
         if self.device_evidence is DeviceEvidence.ABSENT:
             notes.append("no device evidence collected: asked for it and observed none")
+        if self.device_evidence is DeviceEvidence.INCOMPLETE:
+            notes.append("incomplete device evidence: some launch spans have no device record")
+        if self.foreign_records:
+            notes.append(
+                f"{self.foreign_records} device records of work krn did not launch, counted and not attributed"
+            )
         if self.peak_memory_bytes:
             notes.append(f"peak memory {self.peak_memory_bytes / BYTES_PER_GB:.3f} GB")
         if self.peak_bandwidth_gbps and self.achieved_bandwidth_gbps is not None:
@@ -243,6 +218,8 @@ class ProfileReport:
             )
         if self.unavailable:
             notes.append(f"unavailable on this device: {', '.join(self.unavailable)}")
+        if self.activity_gap:
+            notes.append(f"device activity unavailable: {self.activity_gap}")
         return "\n" + "\n".join(notes) if notes else ""
 
     def report(self) -> str:

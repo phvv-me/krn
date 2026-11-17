@@ -1,0 +1,76 @@
+# KernelBench level 1, problem 50: a 2D convolution with stride 4, padding 2, dilation 1 and one group, no bias, of a float32
+# input of 256 x 3 x 224 x 224 with 96 output channels and an 11 by 11 kernel. The output is 55 by 55. The KernelBench file is
+# named for a square input and square kernel, but the model is the strided, padded first layer of AlexNet; this folder keeps
+# the KernelBench name and states the model here. KernelBench keeps the weights as module state; this folder draws them as an
+# input of shape out x in x kernel x kernel, uniform -1 to 1. KernelBench draws torch.rand (0 to 1) for the input; this folder
+# draws -1 to 1. Each image is independent, so a sampled check over the batch axis is exact.
+title = "Standard 2D convolution, square input and square kernel, strided and padded"
+kernelbench_level = 1
+kernelbench_id = 50
+topics = ["convolution", "windows", "strided", "padded"]
+seed = 20261111
+
+[sizes.kb]
+batch = 256
+in_channels = 3
+out_channels = 96
+kernel = 11
+height = 224
+width = 224
+out_height = 55
+out_width = 55
+stride = 4
+padding = 2
+
+# One eighth of kb's batch: the same channels and planes.
+[sizes.mid]
+batch = 32
+in_channels = 3
+out_channels = 96
+kernel = 11
+height = 224
+width = 224
+out_height = 55
+out_width = 55
+stride = 4
+padding = 2
+
+[sizes.small]
+batch = 2
+in_channels = 3
+out_channels = 4
+kernel = 11
+height = 31
+width = 27
+out_height = 7
+out_width = 6
+stride = 4
+padding = 2
+
+[check]
+batch = "batch"
+
+[inputs.x]
+dtype = "float32"
+shape = ["batch", "in_channels", "height", "width"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[inputs.w]
+dtype = "float32"
+shape = ["out_channels", "in_channels", "kernel", "kernel"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+# Each output sums in_channels times kernel squared products of magnitude about one-third: up to 363 terms, in float32.
+[tolerance]
+rtol = 0.001
+atol = 0.0001
+
+# Two FLOP per multiply-add: out_channels times the output plane times in_channels times kernel squared.
+[work]
+unit = "FLOP"
+ops = "2 * batch * out_channels * out_height * out_width * in_channels * kernel * kernel"
+bytes = "4 * (batch * in_channels * height * width + out_channels * in_channels * kernel * kernel + batch * out_channels * out_height * out_width)"

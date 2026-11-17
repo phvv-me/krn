@@ -1,59 +1,34 @@
-"""Backend choices and their reasons, resolved once per specialization.
+"""Schedule defaults, lane and thread rules, and rows that explain a kernel's regions, steps, routes and numerics."""
 
-Configuration defaults are handled by Settings.configuration. User callees have already been expanded at capture;
-inlining here controls only the helpers emitted by a renderer.
-"""
+from collections.abc import Iterator
 
-from collections.abc import Sequence
-from dataclasses import dataclass, fields, replace
-from enum import StrEnum, auto
-from itertools import combinations
+from krn._internals.dataclass import node
+from krn.facts.targets import REDUCTION_WARP
+from krn.runtime.settings import Settings
 
-from krn.facts.targets import CPU, Target
-from krn.frontend.geometry import Blocks, Geometry
-from krn.runtime.settings import Mode, Settings
-
+from ..errors import Span, TargetError
 from . import ir
-from .debug import Explanation as Explanation
-from .numerics import explain as explain_numerics
+from .space import spelled
+from .validity import children, lane_exchange, walk
 
 MAX_THREADS = 1024
-WARP = 32  # the width of a reduction warp on every target: a wave of 64 reduces as two logical warps
+WARP = REDUCTION_WARP  # the width of a reduction warp on every target: a wave of 64 reduces as two logical warps
 
 
-@dataclass(frozen=True, slots=True)
+@node
 class Defaults:
-    """The values the rule of `experiments/heuristics_bench.py` chose (notes/round10/fe3-status.md section 4)."""
+    """Historical heuristic defaults; the source study is archived in the Mainboard lake."""
 
     inline_limit: int = 64
     element_threads: int = 256
     tile_threads: int = 128
-    unroll: int = 2  # items per thread of an `items` loop: the C backend and the CUDA family both scored best at 2
+    unroll: int = 2  # items per thread of an `items` loop: the CUDA family scored best at 2
 
 
 DEFAULTS = Defaults()
 
 
-class Inlining(StrEnum):
-    """How a renderer spells a helper function. `INLINE` is each backend's own historical spelling for a small helper,
-    `ALWAYS` is the hardest the backend has (`always_inline`), used internally by renderers."""
-
-    ALWAYS = auto()
-    INLINE = auto()
-    PLAIN = auto()
-    NEVER = auto()
-
-
-@dataclass(frozen=True, slots=True)
-class Choice[T]:
-    """A decision and its reason. `explicit` says launch geometry chose it, not a rule."""
-
-    value: T
-    why: str
-    explicit: bool = False
-
-
-@dataclass(frozen=True, slots=True)
+@node
 class Extent:
     """The bytes a call touches in one tensor, for dependencies and the restrict variant."""
 
@@ -66,133 +41,140 @@ class Extent:
         return (self.write or other.write) and max(self.low, other.low) < min(self.high, other.high)
 
 
-def aliased(extents: Sequence[Extent]) -> bool:
-    return any(left.conflicts(right) for left, right in combinations(extents, 2))
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class Decisions:
-    kernel: str
-    target: str
-    settings: Settings
-    inline: Choice[Mode]
-    inline_limit: Choice[int]
-    restrict: Choice[bool]
-    const: Choice[bool]
-    block: Choice[int]
-    launch_bounds: Choice[int | None]
-    maxregs: Choice[int | None]
-    unroll: Choice[int]
-    lanes: Choice[int]
-    numerics: Choice[tuple[str, ...]] = Choice((), "strict arithmetic; explicit calls only")
-
-    def helper(self, size: int) -> Inlining:
-        # Capture expands user callees; these qualifiers apply only to emitted helpers.
-        if self.inline.value is Mode.ALWAYS:
-            return Inlining.ALWAYS
-        if self.inline.value is Mode.NEVER:
-            return Inlining.NEVER
-        limit = self.inline_limit.value
-        return Inlining.INLINE if size <= limit else Inlining.PLAIN if size <= 8 * limit else Inlining.NEVER
-
-    def rows(self) -> list[tuple[str, str, str]]:
-        return [
-            (field.name, str(choice.value), choice.why)
-            for field in fields(self)
-            if isinstance(choice := getattr(self, field.name), Choice)
-        ]
-
-    def floor(self, threads: int) -> Decisions:
-        if threads <= self.block.value:
-            return self
-        if self.block.explicit:
-            raise ValueError(f"{self.block.why}: tile product needs {threads} threads")
-        return replace(
-            self,
-            block=Choice(threads, f"tile product needs {threads} threads"),
-            launch_bounds=replace(self.launch_bounds, value=threads)
-            if self.launch_bounds.value is not None
-            else self.launch_bounds,
-        )
-
-
 def space_text(axis: ir.Axis) -> str:
-    def expression(value: ir.Expr) -> str:
-        match value:
-            case ir.Dim(tensor=tensor, axis=dimension):
-                return f"{'.'.join(tensor.path)}.shape[{dimension}]"
-            case ir.Param(path=path):
-                return ".".join(path)
-            case ir.Const(value=constant):
-                return str(constant)
-            case ir.Cast(operand=inner):
-                return expression(inner)
-            case ir.Binary(op=op, lhs=left, rhs=right):
-                return f"({expression(left)} {op.value} {expression(right)})"
-        return str(value)
-
-    extents = ", ".join(expression(value) for value in axis.extents)
+    extents = ", ".join(spelled(value) for value in axis.extents)
     return f"{axis.grid}: items({extents})" if axis.strided else f"{axis.grid}: tile {axis.tile} of {extents}"
 
 
-def check_lanes(width: int) -> int:
-    """The lanes of a tile reduction: a power of two below the warp width or a multiple of it, so that no warp is
-    part way populated."""
-    if (width < WARP and width > 0 and width & (width - 1) == 0) or (width > 0 and width % WARP == 0):
-        return width
-    raise ValueError(
-        f"launch threads={width}: a tile reduction needs 1, 2, 4, 8 or 16 threads, or a multiple of {WARP}"
+def valid_lanes(width: int) -> bool:
+    """Whether a tile reduction can tree over `width` lanes: a power of two below the warp width or a multiple of it, so
+    that no warp is part way populated."""
+    return (width < WARP and width > 0 and width & (width - 1) == 0) or (width > 0 and width % WARP == 0)
+
+
+def admit_whole_warps(kernel: ir.Kernel, threads: int) -> None:
+    """Refuse a block of threads that ends in a partial warp under `block.sum`. The reduction reads one slot per warp,
+    so the partial warp's total drops out of the sum without a sign."""
+    if kernel.whole_warps is None or threads % kernel.whole_warps.lanes == 0:
+        return
+    lanes = kernel.whole_warps.lanes
+    raise TargetError(
+        f"launch threads={threads} for the block collective of `{kernel.name}`",
+        kernel.whole_warps.target,
+        f"a block of {threads} threads ends in a partial warp of {threads % lanes} lanes, and the collective reads "
+        f"whole warps of {lanes} lanes",
+        f"launch a multiple of {lanes} threads, such as {-(-threads // lanes) * lanes}",
     )
 
 
-def lanes(launch: Geometry | None) -> Choice[int]:
-    """The lanes that reduce a tile axis on every target, the emulator and the C backend included: the block of an
-    explicit launch, else the tile default. The order of a float sum depends on it (notes/spec/numerics.md)."""
-    if isinstance(launch, Blocks) and launch.threads is not None:
-        return Choice(launch.threads, f"launch={launch}", True)
-    return Choice(DEFAULTS.tile_threads, "rule: tile kernel default block")
-
-
 def threads(kernel: ir.Kernel, settings: Settings) -> int:
-    """The inferred block before the C backend's one-thread tile convention or an explicit launch.
+    """The inferred block before the CPU's one-thread tile default or an explicit launch.
 
     Only tile kernels take the smaller block: their loops stride by `blockDim`, while a kernel with `shared_array` is
     written against a block size (`shared_array(f32, 256)`), so it keeps the element default (`I`, owner rule: the
     heuristic never changes what a kernel's own text assumes)."""
-    return DEFAULTS.tile_threads if kernel.tiled else DEFAULTS.element_threads
+    chosen = settings.schedule
+    if kernel.tiled:
+        return chosen.tile_threads or DEFAULTS.tile_threads
+    return chosen.element_threads or DEFAULTS.element_threads
 
 
-def decide(
-    kernel: ir.Kernel,
-    target: Target,
-    settings: Settings,
-    *,
-    aliased: bool | None = None,
-    launch: Geometry | None = None,
-) -> Decisions:
-    settings.validate(target)
-    block = Choice(threads(kernel, settings), "rule: tile kernel" if kernel.tiled else "rule: element kernel")
-    if isinstance(target, CPU) and kernel.tiled:
-        block = Choice(1, "the C backend runs a tile as one thread")
-    if isinstance(launch, Blocks) and launch.threads is not None:
-        block = Choice(launch.threads, f"launch={launch}", True)
-    if not isinstance(target, CPU) and not 0 < block.value <= MAX_THREADS:
-        raise ValueError(f"launch={block.value}: expected positive threads, at most {MAX_THREADS}")
-    return Decisions(
-        kernel=kernel.name,
-        target=target.arch,
-        settings=settings,
-        inline=Choice(Mode.AUTO, "rule: helper size"),
-        inline_limit=Choice(DEFAULTS.inline_limit, "rule: helper size"),
-        restrict=Choice(False, "rule: measured default never"),
-        const=Choice(True, "rule: read-only parameters"),
-        block=block,
-        launch_bounds=Choice(
-            block.value if launch is not None and not isinstance(target, CPU) else None,
-            "launch=" + str(launch) if launch is not None else "rule: launch unknown",
-        ),
-        maxregs=Choice(None, "rule: compiler register allocation"),
-        unroll=Choice(DEFAULTS.unroll, "rule: measured items per thread"),
-        lanes=lanes(launch),
-        numerics=Choice(explain_numerics(kernel, target), "explicit call-site numerical contracts"),
+def _expressions(e: ir.Expr) -> Iterator[ir.Expr]:
+    yield e
+    for child in children(e):
+        yield from _expressions(child)
+
+
+def step_rows(kernel: ir.Kernel) -> tuple[tuple[str, str, str], ...]:
+    """One row per fluent step in the order written: the method with its line and column, and how it joins the chain."""
+    ends = {node.span for node in _boundaries(kernel)}
+    return tuple(
+        (f"step {number}", f"{step.name} at {step.span.line}:{step.span.col}", _joins(step, ends))
+        for number, step in enumerate(kernel.steps, 1)
     )
+
+
+def route_rows(kernel: ir.Kernel) -> tuple[tuple[str, str, str], ...]:
+    """One row per operation call in capture order: the operation, its span, the route the lowering table takes for it
+    (native, built or composed), and the table's own account of the call on this target."""
+    return tuple(
+        (f"route {number}", f"{route.name} ({route.kind}) at {route.span.line}:{route.span.col}", route.text)
+        for number, route in enumerate(kernel.routes, 1)
+    )
+
+
+def _joins(step: ir.Step, ends: set[Span]) -> str:
+    """How a step joins the chain. A step that ends the elementwise region is named by its region row, not as joined."""
+    if step.name.endswith("_"):
+        return "in place: stores back into its receiver"
+    if step.span in ends:
+        return "a region boundary: its region row gives why"
+    return "joins its consumer's expression"
+
+
+def _boundaries(kernel: ir.Kernel) -> list[ir.Stmt | ir.Expr]:
+    """The region boundaries in evaluation order: a named binding, a matrix product, or a step that reads other
+    elements."""
+    found: list[ir.Stmt | ir.Expr] = []
+    for statement in walk(kernel.body):
+        if isinstance(statement, ir.TileAssign | ir.Accumulate):
+            found.append(statement)
+        found.extend(node for root in children(statement) for node in ir.boundaries(root, lane_exchange))
+    return found
+
+
+def region_rows(kernel: ir.Kernel) -> tuple[tuple[str, str, str], ...]:
+    """One row per region boundary in evaluation order. Each ends its consumer's expression, so each row states why."""
+    found = _boundaries(kernel)
+    if not found:
+        return (("regions", "none", "one elementwise region: every step is one expression per element"),)
+    rows: list[tuple[str, str, str]] = []
+    for number, item in enumerate(found, 1):
+        what, why = _region(item)
+        rows.append((f"region {number}", f"{what} at {item.span.line}:{item.span.col}", why))
+    return tuple(rows)
+
+
+def contract_row(kernel: ir.Kernel) -> tuple[str, str, str]:
+    """The numeric contract the kernel froze at capture, which no setting may change afterwards."""
+    contract = kernel.contract
+    return (
+        "contract",
+        f"reproducibility {contract.reproducibility}, reduction order {contract.reduction_order}, "
+        f"contraction {contract.contraction}",
+        "frozen at capture: no setting changes it after the kernel is captured",
+    )
+
+
+def relayout_rows(kernel: ir.Kernel) -> tuple[tuple[str, str, str], ...]:
+    """One row per relayout site the kernel inserts, in evaluation order: where it sits and what it moves between."""
+    found = [
+        node
+        for statement in walk(kernel.body)
+        for root in children(statement)
+        for node in _expressions(root)
+        if isinstance(node, ir.Relayout)
+    ]
+    sites = {node.span: node for node in found}  # a tile used twice inlines its relayout at each use, one site
+    return tuple(
+        (
+            f"relayout {number}",
+            f"{node.source.kind.name.lower()} to {node.layout.kind.name.lower()} at {node.span.line}:{node.span.col}",
+            "moves elements between lanes through shared memory, between two barriers the relayout carries",
+        )
+        for number, node in enumerate(sites.values(), 1)
+    )
+
+
+def _region(node: ir.Stmt | ir.Expr) -> tuple[str, str]:
+    """What a region boundary is, and why it ends the expression of its consumer."""
+    match node:
+        case ir.TileAssign(var=var):
+            return f"binding of tile `{var.name}`", "stages a tile variable: one block buffer and one barrier"
+        case ir.Accumulate():
+            return ir.describe(node), "stages its operands: a region of its own"
+        case ir.Reduce():
+            return ir.describe(node), "its result is staged behind a barrier, and later steps form a new region"
+        case ir.Relayout():
+            return ir.describe(node), "moves elements between lanes through shared memory, so it is a region of its own"
+    return ir.describe(node), "reads elements other than its own, so it needs a region of its own"

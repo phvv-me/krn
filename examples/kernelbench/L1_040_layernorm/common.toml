@@ -1,0 +1,209 @@
+# KernelBench level 1, problem 40: LayerNorm over the three trailing dimensions of a float32 batch, normalized_shape
+# (features, dim1, dim2) with eps 1e-5, on uniform values in [0, 1).
+title = "LayerNorm over three trailing dimensions"
+kernelbench_level = 1
+kernelbench_id = 40
+topics = ["normalization", "multi-axis", "reductions", "tiles", "chunked loops", "two passes"]
+seed = 20261111
+
+[sizes.kb]
+batch = 16
+features = 64
+dim1 = 256
+dim2 = 256
+
+# One eighth of kb's bytes: the same sample of 64 by 256 by 256, an eighth of the batch.
+[sizes.mid]
+batch = 2
+features = 64
+dim1 = 256
+dim2 = 256
+
+[sizes.small]
+batch = 3
+features = 5
+dim1 = 7
+dim2 = 9
+
+# Mid and kb check 8 rows of the batch axis, the first and the last always, drawn with the seed; small checks every row.
+[check]
+batch = "batch"
+
+[inputs.x]
+dtype = "float32"
+shape = ["batch", "features", "dim1", "dim2"]
+distribution = "uniform"
+low = 0.0
+high = 1.0
+
+# Each sample sums 4194304 values in float32 over chunks. Its mean and variance carry about 1e-6 relative error, which
+# the normalized value sees scaled by the inverse standard deviation, about 3.5 for uniform input.
+[tolerance]
+rtol = 0.0001
+atol = 0.0001
+# Agreement: versions inside `ulp` spacings of float32 from the float64 reference differ from each other by at
+# most twice it, and a version outside is `loose`. Eight times the smallest error any version reached at mid on
+# the M4 Pro and the RTX 4090 (2.17, torch on Apple M4 Pro, 2026-11-15), raised to a power of two, and at least 8.
+ulp = 32
+
+# Per element: one addition for the sum, a subtraction, a multiplication and an addition for the variance, then a
+# subtraction and a multiplication to normalize. Traffic counts the minimum: one read and one write at four bytes each.
+[work]
+unit = "FLOP"
+ops = "6 * batch * features * dim1 * dim2"
+bytes = "8 * batch * features * dim1 * dim2"
+
+[provenance.torch]
+source = "KernelBench level1/40_LayerNorm.py, Model.forward: nn.LayerNorm(normalized_shape=(features, dim1, dim2)), weight 1 and bias 0 at initialization"
+
+[provenance.krn]
+source = "written for krn: the mean and centered sum of squares of one row, one block per row whose 1024 lanes share the row and meet in block reductions"
+
+[provenance.triton]
+source = "https://github.com/triton-lang/triton"
+path = "python/tutorials/05-layer-norm.py"
+revision = "58c0b9ae2f888da313b3124b5d4ddfe13823922e"
+license = "MIT"
+adapted = "the forward kernel _layer_norm_fwd_fused with the sample streamed in 16384-element blocks in three passes (mean, centered sum of squares, normalize); the affine weight and bias and the saved statistics removed, since the module's weight is 1 and bias 0; no autograd"
+
+[provenance.mlx]
+source = "https://github.com/ml-explore/mlx"
+path = "python/src/fast.cpp"
+revision = "fc344c986c4169d99f76b5d95ae6b4a58a359a63"
+license = "MIT"
+adapted = "mx.fast.layer_norm over the flattened trailing axes with no weight or bias (the module's 1 and 0), then a reshape"
+strictness = "float32; eps 1e-5 as the module; MLX's fused normalization kernel on the GPU"
+
+[provenance.taichi]
+source = "https://github.com/taichi-dev/taichi"
+path = "python/taichi/lang/ops.py"
+revision = "ba0e81dce559fb63a5958bf82feb1d00c55c02fe"
+license = "Apache-2.0"
+adapted = "four kernels: strided-lane sums, centered squares against the per-sample mean, per-sample mean and rstd, then the normalizing write; no affine step"
+strictness = "ti.init(fast_math=False); f32 partial sums over 256 lanes; eps 1e-5"
+
+[provenance.warp]
+source = "https://github.com/NVIDIA/warp"
+path = "warp/_src/builtins.py"
+revision = "fef20ee6eddb6bd3b51f36845def738bf876b177"
+license = "Apache-2.0"
+adapted = "the same four kernels as the Taichi version, with wp.sqrt for the rstd"
+strictness = 'wp.set_module_options({"fast_math": False}); f32 partial sums; eps 1e-5'
+
+[provenance.cuda]
+source = "https://github.com/NVIDIA/numba-cuda"
+path = "numba_cuda/numba/cuda/tests/doc_examples/test_reduction.py"
+revision = "a665c187a9c09c50470e6b15a4948cfb288be740"
+license = "BSD-2-Clause"
+adapted = "test_reduction.py's shared-memory reduction with sequential addressing, run as three passes over 256 blocks per sample (partial sums, centered squares, normalize); each block reduces the 256 partials itself, so there is no host round trip; no affine step (weight 1, bias 0); numba-cuda's doc examples have no LayerNorm"
+strictness = "fastmath off; float32 throughout; the sums are 256-thread trees over 256 block partials, so their order differs from the float64 reference within the stated tolerance; libNVVM's default fma=1 may contract a multiply-add, not disabled"
+
+[provenance.numba]
+source = "https://github.com/numba/numba"
+path = "docs/source/user/parallel.rst"
+revision = "cdfb64df2388e1eedceb9e212e2843ea6edb263c"
+license = "BSD-2-Clause"
+adapted = "prange over samples; the mean and the centered sum of squares accumulated in float32 over 1024-element chunks with the chunk totals added in order, because one sequential float32 sum over 4194304 values is estimated to drift about 5e-5 relative; no affine step; numba's docs have no LayerNorm"
+strictness = "fastmath=False; float32 arithmetic with chunked accumulation in the stated order; no fused multiply-add expected; not run on the machine yet"
+
+[provenance.helion]
+source = "https://github.com/pytorch/helion"
+path = "examples/layer_norm.py"
+revision = "bfa02d4f2fbca70758b57ab3825c164dff8bce5a"
+license = "BSD-3-Clause"
+adapted = "layer_norm_fwd with the sample split into 16384-element tiles in three passes (mean, centered sum of squares, normalize) instead of one whole-row load; weight 1 and bias 0, so no affine step; a fixed Config of 1 row by 16384 columns and 8 warps; no autotuning"
+strictness = "_triton_config_enable_fp_fusion False through hl.register_tunable and the Config; fast_math off by default"
+
+[provenance.tilelang]
+source = "https://github.com/tile-ai/tilelang"
+path = "examples/norm/layernorm.py"
+revision = "348e8072a824e217caf6d09c70272a8a5661c25f"
+license = "MIT"
+adapted = "the three statistics of the upstream layernorm computed by one thread per sample in 1024-element chunks, since the upstream tile reductions are not on Metal; weight and bias removed; float32"
+strictness = "no pass_configs set; sqrt and divide come from the device math library"
+
+[provenance.cute]
+source = "https://github.com/NVIDIA/cutlass"
+path = "examples/python/CuTeDSL/notebooks/3_kernels/01_softmax.ipynb"
+revision = "b2f249acd20392beeb16f5e5a31f4f1a4e38b3bd"
+license = "BSD-3-Clause"
+adapted = "the block reduction of the softmax notebook (warp shuffle tree, one partial per warp in shared memory, two barriers) applied to sums; one block per row of 4194304 contiguous values; three passes (mean, centered sum of squares, normalize); no affine step"
+strictness = "exact float32: cute.math.sqrt at its default rounding; CuTe contracts a*b+c to fma by default and no switch was found in the DSL source, not checked"
+
+[provenance.cutile]
+source = "https://github.com/NVIDIA/cutile-python"
+path = "samples/LayerNorm.py"
+revision = "5fe1aef19a12a74978590f13c96efe9a09133c43"
+license = "Apache-2.0"
+adapted = "the three passes of layer_norm_fwd (mean, masked centered sum of squares, normalize) with one row of 4194304 values per block and 1024-wide tiles; eps is an argument; the affine step, the saved statistics and the backward kernels are removed"
+strictness = "exact float32: ct.sqrt at its default rounding and float32 division by N; contraction not checked"
+
+[provenance.jax]
+source = "https://github.com/jax-ml/jax, tag jax-v0.12.0.1"
+path = "jax/_src/nn/functions.py"
+revision = "dc4af684446e65ee98eee8090e1ff6f8211473fb"
+license = "Apache-2.0"
+adapted = "jax.nn.standardize over axes 1, 2 and 3 with epsilon 1e-5 and algorithm stable, inside a jax.jit function"
+strictness = "float32 throughout; the stable algorithm is the two-pass centered variance; XLA may reorder the reductions"
+
+[provenance.cupy]
+source = "https://github.com/cupy/cupy, tag v14.2.0"
+path = "cupy/_statistics/meanvar.py"
+revision = "dc1552a32f5489bdf6a5a721dfd952a92d47d934"
+license = "MIT"
+adapted = "x.mean and x.var over axes 1, 2 and 3 with keepdims, then (x - mean) / sqrt(var + 1e-5), with the null stream synchronized"
+strictness = "float32 reductions through CuPy's ndarray methods; the reduction order and variance algorithm are CuPy's"
+
+[provenance.pallas]
+source = "https://github.com/jax-ml/jax, tag jax-v0.12.0.1"
+path = "jax/experimental/pallas/ops/gpu/layer_norm.py"
+revision = "dc4af684446e65ee98eee8090e1ff6f8211473fb"
+license = "Apache-2.0"
+adapted = "the upstream forward kernel's three passes (mean, centered sum of squares, normalize) over 4096-element blocks streamed with fori_loop and vector carries, one program per sample through jax.vmap; the affine weight, bias and saved statistics are dropped"
+strictness = "float32 throughout with the centered variance; rsqrt is libdevice rsqrtf; the upstream module is deprecated at jax 0.12.0.1"
+
+[provenance.mojo]
+source = "https://github.com/modular/modular"
+path = "max/examples/gpu-functions/reduction.mojo"
+revision = "c0bfec57fa8aca77ff5ba47dbdc1940d5ce0ad47"
+license = "Apache-2.0 with LLVM exceptions"
+adapted = "one block of 256 threads per sample; three passes (mean, centered sum of squares, normalize) with the partials reduced through shared memory and a final 256-term pass by thread 0; the affine step removed, since the module's weight is 1 and bias 0"
+strictness = "--fp-mode contract=off at build time: exact two-rounding float32"
+
+[provenance.julia]
+source = "https://github.com/JuliaGPU/Metal.jl and https://github.com/JuliaGPU/CUDA.jl"
+path = "examples/vadd.jl (launch form only)"
+revision = "Metal.jl 8699d19edef679e35a96eca58bdc7e0305eeec97; CUDA.jl 3d6a3523d01d0e8c227e5cea499d27a3ea04c342"
+license = "MIT"
+adapted = "written for this version: one threadgroup of 256 threads per sample, strided sums and a final pass through threadgroup memory; the backend shim as in L1_001"
+strictness = "no @fastmath; Metal and CUDA may contract a multiply-add, not switched off"
+
+[unsupported]
+taichi = "unsupported: taichi 1.7.4 has no Python 3.14 wheel or sdist (cp39 to cp313 only), so it cannot install in bench-metal"
+
+[provenance.torch_compile]
+source = "https://github.com/pytorch/pytorch, torch 2.15.0+cu132 as locked in the bench environment"
+path = "torch.compile(mode='max-autotune-no-cudagraphs', dynamic=False) of this folder's _torch.py program"
+revision = "2.15.0+cu132"
+license = "BSD-3-Clause"
+adapted = "the eager F.layer_norm compiled once per size class outside the timed call; the body's first call compiles, the protocol's warmup then times the compiled graph; CUDA graphs off"
+strictness = "float32 throughout; Inductor keeps float32 math with no fast-math switch and may reorder the reductions"
+tuning = "max-autotune searches GEMM templates only, so this program has no template to search: Inductor's own heuristics build the kernels in the first call, and no config search is claimed"
+
+[provenance.triton_autotune]
+source = "https://github.com/triton-lang/triton"
+path = "python/tutorials/05-layer-norm.py (the fused forward kernel)"
+revision = "58c0b9ae2f888da313b3124b5d4ddfe13823922e"
+license = "MIT"
+adapted = "the untuned three-pass row kernel with @triton.autotune over block size and warp count, keyed by the row length; the weight and bias are the module's 1 and 0, so the affine step is left out"
+strictness = "fp32 throughout as the untuned version; eps 1e-5; no fast-math switch"
+tuning = "8 configs: BLOCK 2048, 4096, 8192 and 16384 by num_warps 4 and 8, keyed by n_cols; 16384 is the tutorial's MAX_FUSED_SIZE for float32, and the tutorial has no config set; tuned once per row length in the first call, outside timing"
+
+[provenance.helion_autotune]
+source = "https://github.com/pytorch/helion"
+path = "examples/layer_norm.py"
+revision = "bfa02d4f2fbca70758b57ab3825c164dff8bce5a"
+license = "BSD-3-Clause"
+adapted = "the untuned three-pass layer norm with its fixed Config removed, so the default autotuner searches the tile sizes on the first call; autotune_effort quick"
+strictness = "_triton_config_enable_fp_fusion is registered with EnumFragment((False,)), so the search has one value and cannot enable FMA contraction"
+tuning = "Helion 1.5.2 (bench environment), default autotuner LFBOTreeSearch at autotune_effort quick, with the quick profile's caps in helion/autotuner/effort_profile.py and no time budget; Helion's local cache keeps the chosen config per shape and hardware, so a rerun on the same host reuses it; candidates are benchmarked in-process (autotune_benchmark_subprocess False), since the per-candidate subprocess copies the kb input and ran out of memory on the 24 GB card"

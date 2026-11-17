@@ -1,0 +1,322 @@
+; krn 0.0.1, kernel relu, target apple_m4, as built for the launch
+target datalayout = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32"
+target triple = "air64_v29-apple-macosx27.0.1"
+
+define void @relu(i8 addrspace(1)* readonly nocapture %x, i8 addrspace(1)* noalias nocapture %y, i8 addrspace(2)* %krn.block, <3 x i32> %krn.threadgroup_position_in_grid, <3 x i32> %krn.threadgroups_per_grid, <3 x i32> %krn.threads_per_threadgroup, <3 x i32> %krn.thread_position_in_threadgroup) !dbg !5 {
+krn.entry:
+  %x_n0.base = bitcast i8 addrspace(2)* %krn.block to i64 addrspace(2)*
+  %x_n0.slot = getelementptr i64, i64 addrspace(2)* %x_n0.base, i64 0
+  %x_n0 = load i64, i64 addrspace(2)* %x_n0.slot, align 8
+  %x_n1.base = bitcast i8 addrspace(2)* %krn.block to i64 addrspace(2)*
+  %x_n1.slot = getelementptr i64, i64 addrspace(2)* %x_n1.base, i64 1
+  %x_n1 = load i64, i64 addrspace(2)* %x_n1.slot, align 8
+  %x_off.base = bitcast i8 addrspace(2)* %krn.block to i64 addrspace(2)*
+  %x_off.slot = getelementptr i64, i64 addrspace(2)* %x_off.base, i64 4
+  %x_off = load i64, i64 addrspace(2)* %x_off.slot, align 8
+  %y_n0.base = bitcast i8 addrspace(2)* %krn.block to i64 addrspace(2)*
+  %y_n0.slot = getelementptr i64, i64 addrspace(2)* %y_n0.base, i64 5
+  %y_n0 = load i64, i64 addrspace(2)* %y_n0.slot, align 8
+  %y_n1.base = bitcast i8 addrspace(2)* %krn.block to i64 addrspace(2)*
+  %y_n1.slot = getelementptr i64, i64 addrspace(2)* %y_n1.base, i64 6
+  %y_n1 = load i64, i64 addrspace(2)* %y_n1.slot, align 8
+  %y_off.base = bitcast i8 addrspace(2)* %krn.block to i64 addrspace(2)*
+  %y_off.slot = getelementptr i64, i64 addrspace(2)* %y_off.base, i64 9
+  %y_off = load i64, i64 addrspace(2)* %y_off.slot, align 8
+  %y_s1 = add i64 0, 1
+  %y_s0 = mul i64 %y_s1, %y_n1
+  %x_s1 = add i64 0, 1
+  %x_s0 = mul i64 %x_s1, %x_n1
+  %"items().slot" = alloca i64, !dbg !6
+  %"items().grid.slot" = alloca i1, !dbg !6
+  %"items().grid.row.slot" = alloca i64, !dbg !6
+  %"items().grid.col.slot" = alloca i64, !dbg !6
+  %"items().grid.base.slot" = alloca i64, !dbg !6
+  %"items().grid.limit.slot" = alloca i64, !dbg !6
+  %r.slot = alloca i64, !dbg !6
+  %c.slot = alloca i64, !dbg !6
+  %x_2.slot = alloca float, !dbg !6
+  %t.1 = extractelement <3 x i32> %krn.threadgroup_position_in_grid, i64 0, !dbg !7
+  %t.2 = extractelement <3 x i32> %krn.threadgroup_position_in_grid, i64 1, !dbg !7
+  %t.3 = extractelement <3 x i32> %krn.threadgroup_position_in_grid, i64 2, !dbg !7
+  %t.4 = extractelement <3 x i32> %krn.threadgroups_per_grid, i64 0, !dbg !7
+  %t.5 = extractelement <3 x i32> %krn.threadgroups_per_grid, i64 1, !dbg !7
+  %t.6 = mul i32 %t.2, %t.4, !dbg !7
+  %t.7 = mul i32 %t.3, %t.4, !dbg !7
+  %t.8 = mul i32 %t.7, %t.5, !dbg !7
+  %t.9 = add i32 %t.1, %t.6, !dbg !7
+  %t.10 = add i32 %t.9, %t.8, !dbg !7
+  %t.11 = zext i32 %t.10 to i64, !dbg !7
+  %t.12 = extractelement <3 x i32> %krn.threads_per_threadgroup, i64 0, !dbg !7
+  %t.13 = extractelement <3 x i32> %krn.threads_per_threadgroup, i64 1, !dbg !7
+  %t.14 = mul i32 %t.12, %t.13, !dbg !7
+  %t.15 = extractelement <3 x i32> %krn.threads_per_threadgroup, i64 2, !dbg !7
+  %t.16 = mul i32 %t.14, %t.15, !dbg !7
+  %t.17 = zext i32 %t.16 to i64, !dbg !7
+  %t.18 = mul i64 %t.11, %t.17, !dbg !7
+  %t.19 = extractelement <3 x i32> %krn.thread_position_in_threadgroup, i64 0, !dbg !7
+  %t.20 = extractelement <3 x i32> %krn.thread_position_in_threadgroup, i64 1, !dbg !7
+  %t.21 = extractelement <3 x i32> %krn.thread_position_in_threadgroup, i64 2, !dbg !7
+  %t.22 = extractelement <3 x i32> %krn.threads_per_threadgroup, i64 0, !dbg !7
+  %t.23 = extractelement <3 x i32> %krn.threads_per_threadgroup, i64 1, !dbg !7
+  %t.24 = mul i32 %t.20, %t.22, !dbg !7
+  %t.25 = mul i32 %t.21, %t.22, !dbg !7
+  %t.26 = mul i32 %t.25, %t.23, !dbg !7
+  %t.27 = add i32 %t.19, %t.24, !dbg !7
+  %t.28 = add i32 %t.27, %t.26, !dbg !7
+  %t.29 = zext i32 %t.28 to i64, !dbg !7
+  %t.30 = add i64 %t.18, %t.29, !dbg !7
+  store i64 %t.30, i64* %"items().slot", !dbg !7
+  %t.31 = extractelement <3 x i32> %krn.threadgroups_per_grid, i64 1, !dbg !8
+  %t.32 = zext i32 %t.31 to i64, !dbg !8
+  %t.33 = icmp eq i64 %t.32, %x_n0, !dbg !8
+  %t.34 = extractelement <3 x i32> %krn.threadgroups_per_grid, i64 2, !dbg !8
+  %t.35 = zext i32 %t.34 to i64, !dbg !8
+  %t.36 = icmp eq i64 %t.35, 1, !dbg !8
+  %t.37 = and i1 %t.33, %t.36, !dbg !8
+  %t.38 = extractelement <3 x i32> %krn.threadgroups_per_grid, i64 0, !dbg !8
+  %t.39 = zext i32 %t.38 to i64, !dbg !8
+  %t.40 = extractelement <3 x i32> %krn.threads_per_threadgroup, i64 0, !dbg !8
+  %t.41 = extractelement <3 x i32> %krn.threads_per_threadgroup, i64 1, !dbg !8
+  %t.42 = mul i32 %t.40, %t.41, !dbg !8
+  %t.43 = extractelement <3 x i32> %krn.threads_per_threadgroup, i64 2, !dbg !8
+  %t.44 = mul i32 %t.42, %t.43, !dbg !8
+  %t.45 = zext i32 %t.44 to i64, !dbg !8
+  %t.46 = mul i64 %t.39, %t.45, !dbg !8
+  %t.47 = mul i64 %t.46, 4, !dbg !8
+  %t.48 = icmp sge i64 %t.47, %x_n1, !dbg !8
+  %t.49 = and i1 %t.37, %t.48, !dbg !8
+  store i1 %t.49, i1* %"items().grid.slot", !dbg !8
+  %t.50 = extractelement <3 x i32> %krn.threadgroup_position_in_grid, i64 1, !dbg !8
+  %t.51 = zext i32 %t.50 to i64, !dbg !8
+  store i64 %t.51, i64* %"items().grid.row.slot", !dbg !8
+  %t.52 = extractelement <3 x i32> %krn.threadgroup_position_in_grid, i64 0, !dbg !8
+  %t.53 = zext i32 %t.52 to i64, !dbg !8
+  %t.54 = extractelement <3 x i32> %krn.threads_per_threadgroup, i64 0, !dbg !8
+  %t.55 = extractelement <3 x i32> %krn.threads_per_threadgroup, i64 1, !dbg !8
+  %t.56 = mul i32 %t.54, %t.55, !dbg !8
+  %t.57 = extractelement <3 x i32> %krn.threads_per_threadgroup, i64 2, !dbg !8
+  %t.58 = mul i32 %t.56, %t.57, !dbg !8
+  %t.59 = zext i32 %t.58 to i64, !dbg !8
+  %t.60 = mul i64 %t.53, %t.59, !dbg !8
+  %t.61 = extractelement <3 x i32> %krn.thread_position_in_threadgroup, i64 0, !dbg !8
+  %t.62 = extractelement <3 x i32> %krn.thread_position_in_threadgroup, i64 1, !dbg !8
+  %t.63 = extractelement <3 x i32> %krn.thread_position_in_threadgroup, i64 2, !dbg !8
+  %t.64 = extractelement <3 x i32> %krn.threads_per_threadgroup, i64 0, !dbg !8
+  %t.65 = extractelement <3 x i32> %krn.threads_per_threadgroup, i64 1, !dbg !8
+  %t.66 = mul i32 %t.62, %t.64, !dbg !8
+  %t.67 = mul i32 %t.63, %t.64, !dbg !8
+  %t.68 = mul i32 %t.67, %t.65, !dbg !8
+  %t.69 = add i32 %t.61, %t.66, !dbg !8
+  %t.70 = add i32 %t.69, %t.68, !dbg !8
+  %t.71 = zext i32 %t.70 to i64, !dbg !8
+  %t.72 = add i64 %t.60, %t.71, !dbg !8
+  %t.73 = mul i64 %t.72, 4, !dbg !8
+  store i64 %t.73, i64* %"items().grid.col.slot", !dbg !8
+  %t.74 = load i64, i64* %"items().grid.row.slot", !dbg !8
+  %t.75 = mul i64 %t.74, %x_n1, !dbg !8
+  store i64 %t.75, i64* %"items().grid.base.slot", !dbg !8
+  %t.76 = load i1, i1* %"items().grid.slot", !dbg !8
+  %t.77 = load i1, i1* %"items().grid.slot", !dbg !8
+  %t.78 = load i64, i64* %"items().grid.col.slot", !dbg !8
+  %t.79 = icmp slt i64 %t.78, %x_n1, !dbg !8
+  %t.80 = and i1 %t.77, %t.79, !dbg !8
+  %t.81 = load i64, i64* %"items().grid.base.slot", !dbg !8
+  %t.82 = load i64, i64* %"items().grid.col.slot", !dbg !8
+  %t.83 = add i64 %t.81, %t.82, !dbg !8
+  %t.84 = mul i64 %x_n0, %x_n1, !dbg !8
+  %t.85 = select i1 %t.80, i64 %t.83, i64 %t.84, !dbg !8
+  %t.86 = load i64, i64* %"items().slot", !dbg !8
+  %t.87 = select i1 %t.76, i64 %t.85, i64 %t.86, !dbg !8
+  store i64 %t.87, i64* %"items().slot", !dbg !8
+  %t.88 = load i1, i1* %"items().grid.slot", !dbg !8
+  %t.89 = load i64, i64* %"items().grid.col.slot", !dbg !8
+  %t.90 = icmp slt i64 %t.89, %x_n1, !dbg !8
+  %t.91 = and i1 %t.88, %t.90, !dbg !8
+  %t.92 = load i64, i64* %"items().grid.base.slot", !dbg !8
+  %t.93 = load i64, i64* %"items().grid.col.slot", !dbg !8
+  %t.94 = add i64 %t.92, %t.93, !dbg !8
+  %t.95 = add i64 %t.94, 4, !dbg !8
+  %t.96 = load i64, i64* %"items().grid.base.slot", !dbg !8
+  %t.97 = add i64 %t.96, %x_n1, !dbg !8
+  %t.98 = icmp slt i64 %t.95, %t.97, !dbg !8
+  %t.99 = load i64, i64* %"items().grid.base.slot", !dbg !8
+  %t.100 = load i64, i64* %"items().grid.col.slot", !dbg !8
+  %t.101 = add i64 %t.99, %t.100, !dbg !8
+  %t.102 = add i64 %t.101, 4, !dbg !8
+  %t.103 = load i64, i64* %"items().grid.base.slot", !dbg !8
+  %t.104 = add i64 %t.103, %x_n1, !dbg !8
+  %t.105 = select i1 %t.98, i64 %t.102, i64 %t.104, !dbg !8
+  %t.106 = mul i64 %x_n0, %x_n1, !dbg !8
+  %t.107 = select i1 %t.91, i64 %t.105, i64 %t.106, !dbg !8
+  store i64 %t.107, i64* %"items().grid.limit.slot", !dbg !8
+  %t.108 = load i1, i1* %"items().grid.slot", !dbg !7
+  br i1 %t.108, label %if.then.109, label %if.else.110, !dbg !7
+if.then.109:
+  br label %while.head.112, !dbg !7
+while.head.112:
+  %t.115 = load i64, i64* %"items().slot", !dbg !7
+  %t.116 = load i64, i64* %"items().grid.limit.slot", !dbg !7
+  %t.117 = icmp slt i64 %t.115, %t.116, !dbg !7
+  br i1 %t.117, label %while.body.113, label %while.end.114, !dbg !7
+while.body.113:
+  %t.118 = load i64, i64* %"items().grid.row.slot", !dbg !8
+  store i64 %t.118, i64* %r.slot, !dbg !8
+  %t.119 = load i64, i64* %"items().slot", !dbg !8
+  %t.120 = load i64, i64* %"items().grid.base.slot", !dbg !8
+  %t.121 = sub i64 %t.119, %t.120, !dbg !8
+  store i64 %t.121, i64* %c.slot, !dbg !8
+  %t.122 = load i64, i64* %r.slot, !dbg !9
+  %t.123 = load i64, i64* %c.slot, !dbg !9
+  %t.124 = mul i64 %t.122, %x_s0, !dbg !9
+  %t.125 = add i64 %x_off, %t.124, !dbg !9
+  %t.126 = mul i64 %t.123, %x_s1, !dbg !9
+  %t.127 = add i64 %t.125, %t.126, !dbg !9
+  %t.128 = mul i64 %t.127, 4, !dbg !9
+  %t.129 = getelementptr i8, i8 addrspace(1)* %x, i64 %t.128, !dbg !9
+  %t.130 = bitcast i8 addrspace(1)* %t.129 to float addrspace(1)*, !dbg !9
+  %t.131 = load float, float addrspace(1)* %t.130, align 4, !dbg !9
+  store float %t.131, float* %x_2.slot, !dbg !9
+  %t.132 = load i64, i64* %r.slot, !dbg !10
+  %t.133 = load i64, i64* %c.slot, !dbg !10
+  %t.134 = load float, float* %x_2.slot, !dbg !10
+  %t.135 = fcmp olt float %t.134, 0x0000000000000000, !dbg !10
+  %t.136 = load float, float* %x_2.slot, !dbg !10
+  %t.137 = select i1 %t.135, float 0x0000000000000000, float %t.136, !dbg !10
+  %t.138 = mul i64 %t.132, %y_s0, !dbg !10
+  %t.139 = add i64 %y_off, %t.138, !dbg !10
+  %t.140 = mul i64 %t.133, %y_s1, !dbg !10
+  %t.141 = add i64 %t.139, %t.140, !dbg !10
+  %t.142 = mul i64 %t.141, 4, !dbg !10
+  %t.143 = getelementptr i8, i8 addrspace(1)* %y, i64 %t.142, !dbg !10
+  %t.144 = bitcast i8 addrspace(1)* %t.143 to float addrspace(1)*, !dbg !10
+  store float %t.137, float addrspace(1)* %t.144, align 4, !dbg !10
+  %t.145 = load i64, i64* %"items().slot", !dbg !7
+  %t.146 = add i64 %t.145, 1, !dbg !7
+  store i64 %t.146, i64* %"items().slot", !dbg !7
+  br label %while.head.112, !dbg !7
+while.end.114:
+  br label %if.end.111, !dbg !11
+if.else.110:
+  br label %while.head.147, !dbg !7
+while.head.147:
+  %t.150 = load i64, i64* %"items().slot", !dbg !7
+  %t.151 = load i64, i64* %"items().grid.limit.slot", !dbg !7
+  %t.152 = icmp slt i64 %t.150, %t.151, !dbg !7
+  br i1 %t.152, label %while.body.148, label %while.end.149, !dbg !7
+while.body.148:
+  %t.153 = load i64, i64* %"items().slot", !dbg !7
+  %t.154 = icmp eq i64 %x_n1, 0, !dbg !7
+  %t.155 = icmp eq i64 %t.153, -9223372036854775808, !dbg !7
+  %t.156 = icmp eq i64 %x_n1, -1, !dbg !7
+  %t.157 = and i1 %t.155, %t.156, !dbg !7
+  %t.158 = or i1 %t.154, %t.157, !dbg !7
+  %t.159 = select i1 %t.158, i64 1, i64 %x_n1, !dbg !7
+  %t.160 = sdiv i64 %t.153, %t.159, !dbg !7
+  %t.161 = srem i64 %t.153, %t.159, !dbg !7
+  %t.162 = xor i64 %t.161, %t.159, !dbg !7
+  %t.163 = icmp ne i64 %t.161, 0, !dbg !7
+  %t.164 = icmp slt i64 %t.162, 0, !dbg !7
+  %t.165 = and i1 %t.163, %t.164, !dbg !7
+  %t.166 = sub i64 %t.160, 1, !dbg !7
+  %t.167 = select i1 %t.165, i64 %t.166, i64 %t.160, !dbg !7
+  store i64 %t.167, i64* %r.slot, !dbg !7
+  %t.168 = load i64, i64* %"items().slot", !dbg !7
+  %t.169 = icmp eq i64 %x_n1, 0, !dbg !7
+  %t.170 = icmp eq i64 %t.168, -9223372036854775808, !dbg !7
+  %t.171 = icmp eq i64 %x_n1, -1, !dbg !7
+  %t.172 = and i1 %t.170, %t.171, !dbg !7
+  %t.173 = or i1 %t.169, %t.172, !dbg !7
+  %t.174 = select i1 %t.173, i64 1, i64 %x_n1, !dbg !7
+  %t.175 = sdiv i64 %t.168, %t.174, !dbg !7
+  %t.176 = srem i64 %t.168, %t.174, !dbg !7
+  %t.177 = xor i64 %t.176, %t.174, !dbg !7
+  %t.178 = icmp ne i64 %t.176, 0, !dbg !7
+  %t.179 = icmp slt i64 %t.177, 0, !dbg !7
+  %t.180 = and i1 %t.178, %t.179, !dbg !7
+  %t.181 = add i64 %t.176, %t.174, !dbg !7
+  %t.182 = select i1 %t.180, i64 %t.181, i64 %t.176, !dbg !7
+  store i64 %t.182, i64* %c.slot, !dbg !7
+  %t.183 = load i64, i64* %r.slot, !dbg !9
+  %t.184 = load i64, i64* %c.slot, !dbg !9
+  %t.185 = mul i64 %t.183, %x_s0, !dbg !9
+  %t.186 = add i64 %x_off, %t.185, !dbg !9
+  %t.187 = mul i64 %t.184, %x_s1, !dbg !9
+  %t.188 = add i64 %t.186, %t.187, !dbg !9
+  %t.189 = mul i64 %t.188, 4, !dbg !9
+  %t.190 = getelementptr i8, i8 addrspace(1)* %x, i64 %t.189, !dbg !9
+  %t.191 = bitcast i8 addrspace(1)* %t.190 to float addrspace(1)*, !dbg !9
+  %t.192 = load float, float addrspace(1)* %t.191, align 4, !dbg !9
+  store float %t.192, float* %x_2.slot, !dbg !9
+  %t.193 = load i64, i64* %r.slot, !dbg !10
+  %t.194 = load i64, i64* %c.slot, !dbg !10
+  %t.195 = load float, float* %x_2.slot, !dbg !10
+  %t.196 = fcmp olt float %t.195, 0x0000000000000000, !dbg !10
+  %t.197 = load float, float* %x_2.slot, !dbg !10
+  %t.198 = select i1 %t.196, float 0x0000000000000000, float %t.197, !dbg !10
+  %t.199 = mul i64 %t.193, %y_s0, !dbg !10
+  %t.200 = add i64 %y_off, %t.199, !dbg !10
+  %t.201 = mul i64 %t.194, %y_s1, !dbg !10
+  %t.202 = add i64 %t.200, %t.201, !dbg !10
+  %t.203 = mul i64 %t.202, 4, !dbg !10
+  %t.204 = getelementptr i8, i8 addrspace(1)* %y, i64 %t.203, !dbg !10
+  %t.205 = bitcast i8 addrspace(1)* %t.204 to float addrspace(1)*, !dbg !10
+  store float %t.198, float addrspace(1)* %t.205, align 4, !dbg !10
+  %t.206 = load i64, i64* %"items().slot", !dbg !7
+  %t.207 = extractelement <3 x i32> %krn.threadgroups_per_grid, i64 0, !dbg !7
+  %t.208 = extractelement <3 x i32> %krn.threadgroups_per_grid, i64 1, !dbg !7
+  %t.209 = mul i32 %t.207, %t.208, !dbg !7
+  %t.210 = extractelement <3 x i32> %krn.threadgroups_per_grid, i64 2, !dbg !7
+  %t.211 = mul i32 %t.209, %t.210, !dbg !7
+  %t.212 = zext i32 %t.211 to i64, !dbg !7
+  %t.213 = extractelement <3 x i32> %krn.threads_per_threadgroup, i64 0, !dbg !7
+  %t.214 = extractelement <3 x i32> %krn.threads_per_threadgroup, i64 1, !dbg !7
+  %t.215 = mul i32 %t.213, %t.214, !dbg !7
+  %t.216 = extractelement <3 x i32> %krn.threads_per_threadgroup, i64 2, !dbg !7
+  %t.217 = mul i32 %t.215, %t.216, !dbg !7
+  %t.218 = zext i32 %t.217 to i64, !dbg !7
+  %t.219 = mul i64 %t.212, %t.218, !dbg !7
+  %t.220 = add i64 %t.206, %t.219, !dbg !7
+  store i64 %t.220, i64* %"items().slot", !dbg !7
+  br label %while.head.147, !dbg !7
+while.end.149:
+  br label %if.end.111, !dbg !11
+if.end.111:
+  ret void, !dbg !6
+}
+!air.kernel = !{!21}
+!air.version = !{!22}
+!air.language_version = !{!23}
+!air.compile_options = !{!24, !25}
+!llvm.module.flags = !{!26, !27, !28, !29, !30, !31, !32}
+!1 = !DIFile(filename: "/Users/pedro/Developer/projects/krn/krn.py/examples/kernelbench/L1_019_relu/_krn.py", directory: "/Users/pedro/Developer/projects/krn/krn.py/examples/kernelbench/L1_019_relu")
+!2 = distinct !DICompileUnit(language: DW_LANG_Python, file: !1, producer: "krn", isOptimized: false, runtimeVersion: 0, emissionKind: DebugDirectivesOnly)
+!3 = !{i32 1, !"Debug Info Version", i32 3}
+!4 = !DISubroutineType(types: !{})
+!5 = distinct !DISubprogram(name: "relu", scope: !1, file: !1, line: 10, type: !4, scopeLine: 10, spFlags: DISPFlagDefinition, unit: !2)
+!6 = !DILocation(line: 10, column: 1, scope: !5)
+!7 = !DILocation(line: 11, column: 5, scope: !5)
+!8 = !DILocation(line: 11, column: 17, scope: !5)
+!9 = !DILocation(line: 12, column: 29, scope: !5)
+!10 = !DILocation(line: 12, column: 9, scope: !5)
+!11 = !DILocation(line: 0, scope: !5)
+!12 = !{}
+!13 = !{i32 0, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_name", !"float"}
+!14 = !{i32 1, !"air.buffer", !"air.location_index", i32 1, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_name", !"float"}
+!15 = !{i32 2, !"air.buffer", !"air.buffer_size", i32 80, !"air.location_index", i32 2, i32 1, !"air.read", !"air.address_space", i32 2, !"air.arg_type_name", !"ulong"}
+!16 = !{i32 3, !"air.threadgroup_position_in_grid", !"air.arg_type_name", !"uint3", !"air.arg_name", !"threadgroup_position_in_grid"}
+!17 = !{i32 4, !"air.threadgroups_per_grid", !"air.arg_type_name", !"uint3", !"air.arg_name", !"threadgroups_per_grid"}
+!18 = !{i32 5, !"air.threads_per_threadgroup", !"air.arg_type_name", !"uint3", !"air.arg_name", !"threads_per_threadgroup"}
+!19 = !{i32 6, !"air.thread_position_in_threadgroup", !"air.arg_type_name", !"uint3", !"air.arg_name", !"thread_position_in_threadgroup"}
+!20 = !{!13, !14, !15, !16, !17, !18, !19}
+!21 = !{void (i8 addrspace(1)*, i8 addrspace(1)*, i8 addrspace(2)*, <3 x i32>, <3 x i32>, <3 x i32>, <3 x i32>)* @relu, !12, !20}
+!22 = !{i32 2, i32 9, i32 0}
+!23 = !{!"Metal", i32 4, i32 1, i32 0}
+!24 = !{!"air.compile.denorms_disable"}
+!25 = !{!"air.compile.fast_math_disable"}
+!26 = !{i32 1, !"wchar_size", i32 4}
+!27 = !{i32 7, !"air.max_device_buffers", i32 31}
+!28 = !{i32 7, !"air.max_constant_buffers", i32 31}
+!29 = !{i32 7, !"air.max_threadgroup_buffers", i32 31}
+!30 = !{i32 7, !"air.max_textures", i32 128}
+!31 = !{i32 7, !"air.max_read_write_textures", i32 8}
+!32 = !{i32 7, !"air.max_samplers", i32 16}

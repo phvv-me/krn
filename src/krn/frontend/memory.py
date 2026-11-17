@@ -2,7 +2,8 @@
 
 A tensor is indexed like a numpy array. Scalar indices read and write one element (the SIMT path), and slices read and
 write tiles, so `c[rows, cols] = a[rows, k : k + bk] @ b[k : k + bk, cols]` needs no load or store call. A slice
-extent must be a compile-time constant (`lo : lo + C`, or `block.index().x.tile(C)`). Elements past the edge of a tensor
+extent must be a compile-time constant (`lo : lo + C`, or `block.index().x.tile(C)`); a runtime stop takes its constant
+capacity from `bounded(lo, stop, C)`. Elements past the edge of a tensor
 are *invalid lanes*: they read as zero, take part in nothing (a reduction skips them, an elementwise operation keeps
 them invalid, a matrix product counts them as zero) and are not stored, so there is no mask to forget. Scalar indexing
 is typed up to rank 3 in this sketch.
@@ -10,248 +11,74 @@ is typed up to rank 3 in this sketch.
 A bare int axis or parameter is a runtime value; compile-time values come only from literals, target facts and
 Const fields.
 
-Shape-carrying classes use classic invariant TypeVars. PEP 695 parameters get an inferred variance, and a covariant
-shape lets ty widen a contraction dimension to a union (K = 64 | 32) and accept a mismatch. Invariance makes `mma`
-reject mismatched dims in both checkers. Elementwise operations take any shape through a method-scoped `*S`, so
-broadcasting stays legal and is checked by the compiler. `int` means a runtime dimension and a Literal pins it.
+A tensor or a tile carries its rank as a literal, `Tensor[E, L[2]]` (the same as `Matrix[E]`), and its extents are
+runtime values, so no type names an extent and `int` is never a type argument. A rank that nothing fixes is `Rank`, the
+default. Elementwise operations keep the rank of their operand through a method-scoped `D: Rank`, so broadcasting stays
+legal, and a mismatched rank is refused by both checkers (`tests/typing/variance_bad.py`).
 """
 
-from collections.abc import Callable, Generator, Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from enum import StrEnum, auto
 from types import CapsuleType
-from typing import TYPE_CHECKING, Generic, Literal, Protocol, TypeVar, TypeVarTuple, overload
+from typing import TYPE_CHECKING, NoReturn, Protocol, overload, runtime_checkable
+from typing import Literal as L
 
-from krn.data.formats import BlockFormat
-
-from ._ops import TensorOps, TileOps
-from .numerics import (
-    FloatingPoint,
-    Idx,
-    Integer,
-    Scalar,
-    Selector,
-    bf16,
-    f8e4m3fn,
-    f8e5m2,
-    f16,
-    f32,
-    i32,
-    todo,
-    u8,
-)
+from ..quantization import BlockFormat
+from ..types.numbers.floating import FloatingPoint, Selector, f32
+from ..types.numbers.integer import Integer, i32, u8
+from ..types.numbers.scalar import Scalar
+from .declarations import intercepted_by_capture
 from .records import AUTO, Auto, Const, struct
+from .tensor import Tensor
+from .tile import Rank, Tile
 
 if TYPE_CHECKING:
-    import numpy as np
+    from ..runtime.api import Device
 
-T = TypeVar("T", bound=Scalar | bool)
-F = TypeVar("F", bound=BlockFormat)
-Shape = TypeVarTuple("Shape")
+type DeviceArg = Device | int | str | None  # None is the device `krn.device()` names
 
-
-class Tile(TileOps[T, *Shape]):
-    """A block-cooperative value. Element access exists only through the operations below."""
-
-    dtype: type[T]
-
-    def __add__[*S](self, other: Tile[T, *S] | T | float) -> Tile[T, *Shape]:
-        return todo()
-
-    def __sub__[*S](self, other: Tile[T, *S] | T | float) -> Tile[T, *Shape]:
-        return todo()
-
-    def __mul__[*S](self, other: Tile[T, *S] | T | float) -> Tile[T, *Shape]:
-        return todo()
-
-    def __truediv__[*S](self, other: Tile[T, *S] | T | float) -> Tile[T, *Shape]:
-        return todo()
-
-    def __neg__(self) -> Tile[T, *Shape]:
-        return todo()
-
-    def transpose[M, N](self: Tile[T, M, N]) -> Tile[T, N, M]:
-        """The transpose of a matrix tile: element (i, j) of the result is element (j, i) of the operand."""
-        return todo()
-
-    def __lt__[*S](self, other: Tile[T, *S] | T | float) -> Tile[bool, *Shape]:
-        """Elementwise comparisons give bool tiles, which `where` and `&` consume."""
-        return todo()
-
-    def __le__[*S](self, other: Tile[T, *S] | T | float) -> Tile[bool, *Shape]:
-        return todo()
-
-    def __gt__[*S](self, other: Tile[T, *S] | T | float) -> Tile[bool, *Shape]:
-        return todo()
-
-    def __ge__[*S](self, other: Tile[T, *S] | T | float) -> Tile[bool, *Shape]:
-        return todo()
-
-    def map(self, fn: Callable[[T], T]) -> Tile[T, *Shape]:
-        """Apply a scalar device function (a `@kernel` function or an `@intrinsic`) to every element."""
-        return todo()
-
-    def quantize[Q: BlockFormat](self, fmt: Q) -> QTile[Q, *Shape]:
-        """Convert to a block-scaled format, computing the scales from the data (dynamic quantization)."""
-        return todo()
-
-    def __radd__(self, other: T | float) -> Tile[T, *Shape]:
-        return todo()
-
-    def __rsub__(self, other: T | float) -> Tile[T, *Shape]:
-        return todo()
-
-    def __rmul__(self, other: T | float) -> Tile[T, *Shape]:
-        return todo()
-
-    def __rtruediv__(self, other: T | float) -> Tile[T, *Shape]:
-        return todo()
-
-    @overload
-    def __matmul__[M, N, K](self: Tile[f16, M, K], other: Tile[f16, K, N]) -> Tile[f32, M, N]: ...
-    @overload
-    def __matmul__[M, N, K](self: Tile[bf16, M, K], other: Tile[bf16, K, N]) -> Tile[f32, M, N]: ...
-    @overload
-    def __matmul__[M, N, K](self: Tile[f32, M, K], other: Tile[f32, K, N]) -> Tile[f32, M, N]: ...
-    @overload
-    def __matmul__[M, N, K](self: Tile[f16, M, K], other: Tile[bf16, K, N]) -> Tile[f32, M, N]: ...
-    @overload
-    def __matmul__[M, N, K](self: Tile[bf16, M, K], other: Tile[f16, K, N]) -> Tile[f32, M, N]: ...
-    @overload
-    def __matmul__[M, N, K](self: Tile[f16, M, K], other: Tile[f32, K, N]) -> Tile[f32, M, N]: ...
-    @overload
-    def __matmul__[M, N, K](self: Tile[f32, M, K], other: Tile[f16, K, N]) -> Tile[f32, M, N]: ...
-    @overload
-    def __matmul__[M, N, K](self: Tile[bf16, M, K], other: Tile[f32, K, N]) -> Tile[f32, M, N]: ...
-    @overload
-    def __matmul__[M, N, K](self: Tile[f32, M, K], other: Tile[bf16, K, N]) -> Tile[f32, M, N]: ...
-    @overload
-    def __matmul__[M, N, K](self: Tile[f8e4m3fn, M, K], other: Tile[f8e4m3fn, K, N]) -> Tile[f32, M, N]: ...
-    @overload
-    def __matmul__[M, N, K](self: Tile[f8e4m3fn, M, K], other: Tile[f8e5m2, K, N]) -> Tile[f32, M, N]: ...
-    @overload
-    def __matmul__[M, N, K](self: Tile[f8e5m2, M, K], other: Tile[f8e4m3fn, K, N]) -> Tile[f32, M, N]: ...
-    @overload
-    def __matmul__[M, N, K](self: Tile[f8e5m2, M, K], other: Tile[f8e5m2, K, N]) -> Tile[f32, M, N]: ...
-    @overload
-    def __matmul__[F: FloatingPoint, M, N, K](
-        self: Tile[F, M, K], other: Tile[F, K, N]
-    ) -> Tile[FloatingPoint, M, N]: ...
-    def __matmul__[M, N, K](self, other: Tile[T, K, N]) -> Tile[f32, M, N] | Tile[FloatingPoint, M, N]:
-        """Product with the default accumulator: float32 for fp8, f16, bf16 and f32.
-
-        `acc += a @ b` compiles to one multiply-accumulate on the matrix unit of the target. A bare `a @ b` is the same
-        product into a fresh float32 tile, so `s = q @ k.transpose()` needs no zeros.
-        """
-        return todo()
-
-    @overload
-    def to[U: Scalar](self, dtype: type[U]) -> Tile[U, *Shape]: ...
-    @overload
-    def to(self, dtype: Selector) -> Tile[FloatingPoint, *Shape]: ...
-    def to[U: Scalar](self, dtype: type[U] | Selector) -> Tile[U, *Shape] | Tile[FloatingPoint, *Shape]:
-        """Convert every element. A selector such as `T.fp.min` converts to whatever the target resolves it to."""
-        return todo()
-
-    def mma[A: Scalar, M, N, K](
-        self: Tile[T, M, K],
-        other: Tile[T, K, N],
-        acc: Tile[A, M, N],
-        *,
-        promote_every: int | None = None,
-    ) -> Tile[A, M, N]:
-        """Matrix multiply-accumulate with a declared accumulator: acc + self @ other.
-
-        The instruction is picked per (operand format, accumulator, target): wgmma or tcgen05 on NVIDIA, MFMA on
-        AMD, a cooperative tensor on Apple, an emulated decode-then-multiply where no native form exists.
-        `promote_every` moves the partial sum into float32 registers every that many elements of K, which Hopper
-        needs for FP8 (a 13-bit fused total) and Blackwell does not.
-        """
-        return todo()
+HOST_FACTORIES: dict[
+    str, Callable[..., Tensor]
+] = {}  # the host forms of the names below, filled by krn.runtime.factories
 
 
-class QTile(Generic[F, *Shape]):
-    """A tile of block-scaled codes. Only `@`, `mma` and `dequantize` consume it."""
+def kernel_form_on_host(name: str, form: str, host: str) -> TypeError:
+    """The refusal of a kernel form called on the host, which says what the form makes in a kernel and what to call on
+    the host."""
+    return TypeError(
+        f"`{name}({form})` makes a register tile or a returned array inside a @kernel function; "
+        f"on the host, call `{host}`"
+    )
+
+
+class QTile[F: BlockFormat, R: Rank = Rank]:
+    """A tile of block-scaled codes: the type sketch of the block-scaled operations, which are not built. They wait for
+    #quant-products, and the class folds into `Tile` with the element formats (CONTRIBUTING rule 46)."""
 
     fmt: F
 
-    def __matmul__[M, N, K](self: QTile[F, M, K], other: QTile[F, K, N]) -> Tile[f32, M, N]:
-        """Block-scaled product with float32 accumulation. Both operands carry the same format F."""
-        return todo()
 
-    def dequantize[U: Scalar](self, dtype: type[U]) -> Tile[U, *Shape]:
-        return todo()
-
-    def mma[M, N, K](
-        self: QTile[F, M, K],
-        other: QTile[F, K, N],
-        acc: Tile[f32, M, N],
-        *,
-        promote_every: int | None = None,
-    ) -> Tile[f32, M, N]:
-        """Block-scaled multiply-accumulate. Both operands carry the same format F, or the checker rejects it."""
-        return todo()
-
-
-class Tensor(TensorOps[T, *Shape]):
-    """A strided view of global memory. Scalar indices are the SIMT path, slices are the tile path."""
-
-    shape: tuple[int, ...]
-    dtype: type[T]
-
-    def to_host(self) -> np.ndarray:
-        """Copy to host storage after the caller has ordered pending writes."""
-        raise NotImplementedError
-
-    @overload
-    def __getitem__(self, index: Idx) -> T: ...
-    @overload
-    def __getitem__(self, index: tuple[Idx, Idx]) -> T: ...
-    @overload
-    def __getitem__(self, index: tuple[Idx, Idx, Idx]) -> T: ...
-    @overload
-    def __getitem__(self, index: slice) -> Tile[T, *Shape]: ...
-    @overload
-    def __getitem__(self, index: tuple[Idx, slice] | tuple[slice, Idx]) -> Tile[T, int]: ...
-    @overload
-    def __getitem__(self, index: tuple[slice, slice]) -> Tile[T, *Shape]: ...
-    @overload
-    def __getitem__(self, index: tuple[Idx, slice, slice]) -> Tile[T, int, int]: ...
-    def __getitem__(self, index: Idx | slice | tuple[Idx | slice, ...]) -> T | Tile[T, int] | Tile[T, *Shape]:
-        """Slices keep the axes of the tensor, so a tile of `Tensor[f16, M, K]` is a `Tile[f16, M, K]`."""
-        return todo()
-
-    @overload
-    def __setitem__(self, index: Idx | tuple[Idx, Idx] | tuple[Idx, Idx, Idx], value: T | int | float) -> None: ...
-    @overload
-    def __setitem__(self, index: tuple[Idx, slice] | tuple[slice, Idx], value: Tile[T, int]) -> None: ...
-    @overload
-    def __setitem__(self, index: slice | tuple[slice, slice], value: Tile[T, *Shape]) -> None: ...
-    @overload
-    def __setitem__(self, index: tuple[Idx, slice, slice], value: Tile[T, int, int]) -> None: ...
-    def __setitem__(
-        self,
-        index: Idx | slice | tuple[Idx | slice, ...],
-        value: T | int | float | Tile[T, int] | Tile[T, *Shape],
-    ) -> None:
-        return todo()
-
-
+@runtime_checkable
 class SupportsDLPack(Protocol):
     """The DLPack exchange standard that torch, jax, numpy and cupy implement, the one place a Protocol is right."""
 
-    def __dlpack__(self, *, stream: int | None = None) -> CapsuleType: ...
+    def __dlpack__(
+        self,
+        *,
+        stream: int | None = None,
+        max_version: tuple[int, int] | None = None,
+        dl_device: tuple[int, int] | None = None,
+        copy: bool | None = None,
+    ) -> CapsuleType: ...
     def __dlpack_device__(self) -> tuple[int, int]: ...
 
 
-def from_dlpack[T: Scalar](source: SupportsDLPack, dtype: type[T]) -> Tensor[T, int, int]:
-    """Wrap a framework tensor without copying. The dtype is checked against the exporter's."""
-    return todo()
-
-
-type Vector[T: Scalar | bool, N = int] = Tensor[T, N]
-type Matrix[T: Scalar, R = int, C = int] = Tensor[T, R, C]
-type Tensor3[T: Scalar, A = int, B = int, C = int] = Tensor[T, A, B, C]
+# Deviation until step 5: the trailing parameters carry the static extents a launch checks (`Vector[f32, 4]`), and are
+# not part of the type; step 5 moves them to `Annotated` metadata, as CONTRIBUTING rule 45 specifies.
+type Vector[E: Scalar, N = int] = Tensor[E, L[1]]
+type Matrix[E: Scalar, R = int, C = int] = Tensor[E, L[2]]
+type Tensor3[E: Scalar, A = int, B = int, C = int] = Tensor[E, L[3]]
 
 
 @struct
@@ -260,94 +87,173 @@ class QMatrix[F: BlockFormat]:
 
     fmt: Const[F]
     shape: tuple[int, int]
-    codes: Tensor[u8, int, int]
-    scales: Tensor[u8, int, int]
-    tensor_scale: Tensor[f32, int]
-
-    def __getitem__(self, index: tuple[slice, slice]) -> QTile[F, int, int]:
-        """The codes and scales of a tile, not decoded: only `@`, `mma` and `dequantize` read them."""
-        return todo()
+    codes: Matrix[u8]
+    scales: Matrix[u8]
+    tensor_scale: Vector[f32]
 
 
 class Space(StrEnum):
-    """Where a tile lives. The default is the cheapest place the target offers; a kernel names another on purpose."""
+    """Where storage lives: the launch tensors, or a tile in registers, local, shared, cluster-shared or tensor memory.
+    The facts each space promises are in `krn.compiler.memory_model`.
 
+    A literal name and its member are the same space, and every factory accepts both through `of`. A tile's default is
+    the cheapest place the target offers; a kernel names another on purpose.
+    """
+
+    GLOBAL = auto()  # launch tensors, inputs and outputs, allocated by the host before the launch runs
     REGISTERS = auto()
     SHARED = auto()
     TENSOR_MEMORY = auto()  # per-SM accumulator memory of Blackwell datacenter parts, a capture error elsewhere
+    LOCAL = auto()  # per-thread memory that the compiler may place in global memory when registers run out
+    CLUSTER_SHARED = auto()  # the shared memory of every block in a cluster, addressed across blocks
+
+    @classmethod
+    def of(cls, name: str) -> Space:
+        """The space a name or a member stands for. An unknown name raises and lists the names there are."""
+        try:
+            return cls(name)
+        except ValueError:
+            raise ValueError(f"unknown space {name!r}: expected one of {', '.join(cls)}") from None
+
+    @classmethod
+    def on_chip(cls) -> str:
+        """The spaces a tile or scratch array lives in, as messages name them: every space but global."""
+        return ", ".join(space.value.replace("_", " ") for space in cls if space is not cls.GLOBAL)
+
+
+type SpaceName = L["global", "registers", "shared", "tensor_memory", "local", "cluster_shared"]
 
 
 @overload
-def zeros[U: Scalar, *S](dtype: type[U], *extent: int, space: Space = Space.REGISTERS) -> Tile[U, *S]: ...
+def empty[E: Scalar](shape: int, dtype: type[E] | None = None, *, device: DeviceArg = None) -> Tensor[E, L[1]]: ...
 @overload
-def zeros[*S](dtype: Selector, *extent: int, space: Space = Space.REGISTERS) -> Tile[FloatingPoint, *S]: ...
-def zeros[U: Scalar, *S](
-    dtype: type[U] | Selector, *extent: int, space: Space = Space.REGISTERS
-) -> Tile[U, *S] | Tile[FloatingPoint, *S]:
-    """A tile of zeros. The dtype may be a type or a selector such as `acc(f16)` or `fp.min`."""
-    return todo()
+def empty[E: Scalar, R: Rank](
+    shape: tuple[int, ...], dtype: type[E] | None = None, *, device: DeviceArg = None
+) -> Tensor[E, R]: ...
+def empty(shape: int | tuple[int, ...], dtype: type[Scalar] | None = None, *, device: DeviceArg = None) -> Tensor:
+    """A returned array of a kernel body: `out = empty(x.shape, dtype=T.f32)` is planned by the host for each launch and
+    filled by the body, which writes each element once. `dtype` is optional: the first typed store gives it otherwise.
+    On the host it is uninitialized memory of `shape` on `device`, float32 unless `dtype` names another type."""
+    if not isinstance(shape, int | tuple):
+        raise kernel_form_on_host("empty", "dtype, shape", "krn.empty(shape, dtype=..., device=...)")
+    return HOST_FACTORIES["empty"](shape, dtype=dtype, device=device)
 
 
 @overload
-def full[U: Scalar, *S](dtype: type[U], value: float, *extent: int) -> Tile[U, *S]: ...
+def empty_like[E: Scalar, R: Rank](
+    x: Tensor[E, R], dtype: None = None, *, device: DeviceArg = None
+) -> Tensor[E, R]: ...
 @overload
-def full[*S](dtype: Selector, value: float, *extent: int) -> Tile[FloatingPoint, *S]: ...
-def full[U: Scalar, *S](dtype: type[U] | Selector, value: float, *extent: int) -> Tile[U, *S] | Tile[FloatingPoint, *S]:
-    return todo()
+def empty_like[E: Scalar, U: Scalar, R: Rank](
+    x: Tensor[E, R], dtype: type[U], *, device: DeviceArg = None
+) -> Tensor[U, R]: ...
+def empty_like(x: Tensor, dtype: type[Scalar] | None = None, *, device: DeviceArg = None) -> Tensor:
+    """A returned array of a kernel body with the shape of the array `x`, and `x`'s element type unless `dtype` names
+    another; see `empty`. On the host, uninitialized memory with the shape and dtype of `x` on `device`."""
+    if isinstance(x, type | Selector):
+        raise kernel_form_on_host("empty_like", "dtype, x", "krn.empty_like(x, dtype=..., device=...)")
+    return HOST_FACTORIES["empty_like"](x, dtype=dtype, device=device)
 
 
-class Pending[T]:
-    """The result of an asynchronous copy or multiply that has been issued and not yet awaited.
-
-    Inside an `async def` kernel, `await pending` is the wait that makes the data usable: `cp.async.wait_group` on
-    Ampere and Ada, an mbarrier wait on Hopper and Blackwell (TMA), a `s_waitcnt` on AMD, a threadgroup barrier on
-    Apple, nothing on a CPU. The compiler sinks the await as late as the data dependences allow, which is the
-    software pipeline.
-    """
-
-    def __await__(self) -> Generator[None, None, T]:
-        return todo()
-
-
-class Ring[T: Scalar, *S]:
-    """A ring of tile-sized slots in shared memory that connects a producer role to a consumer role.
-
-    `await ring.put(tile)` waits for a free slot and issues the copy into it; `await ring.get()` waits for a full slot
-    and returns its tile. On Hopper and Blackwell the two waits are mbarrier phases (the "empty" and "full" barriers
-    of a TMA pipeline), on AMD and Ampere they are `s_waitcnt` and `cp.async.wait_group` counters, on a CPU a plain
-    queue of stack tiles. The programmer writes the producer and the consumer; the phase parity bookkeeping that Gluon,
-    TLX and Mosaic GPU leave in user code is the ring's.
-    """
-
-    async def put(self, tile: Tile[T, *S]) -> None:
-        return todo()
-
-    async def get(self) -> Tile[T, *S]:
-        return todo()
+@overload
+def zeros[U: Scalar, R: Rank](
+    dtype: type[U], /, *extent: int, space: Space | SpaceName = Space.REGISTERS
+) -> Tile[U, R]: ...
+@overload
+def zeros[R: Rank](
+    dtype: Selector, /, *extent: int, space: Space | SpaceName = Space.REGISTERS
+) -> Tile[FloatingPoint, R]: ...
+@overload
+def zeros[E: Scalar, R: Rank](
+    shape: int | tuple[int, ...], /, *, dtype: type[E] | None = None, device: DeviceArg = None
+) -> Tensor[E, R]: ...
+def zeros(
+    shape_or_dtype: type[Scalar] | Selector | int | tuple[int, ...],
+    /,
+    *extent: int,
+    space: Space | SpaceName = Space.REGISTERS,
+    dtype: type[Scalar] | None = None,
+    device: DeviceArg = None,
+) -> Tile | Tensor:
+    """A tile of zeros in a kernel body; the dtype may be a type or a selector such as `acc(f16)` or `fp.mmax(16)`. On
+    the host, `zeros(shape, dtype=..., device=...)` is a tensor of zeros on `device`, float32 unless `dtype` names
+    another."""
+    if not isinstance(shape_or_dtype, int | tuple) or extent or space != Space.REGISTERS:
+        raise kernel_form_on_host("zeros", "dtype, *extent", "krn.zeros(shape, dtype=..., device=...)")
+    return HOST_FACTORIES["zeros"](shape_or_dtype, dtype=dtype, device=device)
 
 
-def ring[T: Scalar](dtype: type[T], stages: int | Auto, rows: int, cols: int) -> Ring[T, int, int]:
-    """Allocate a ring of `stages` slots of `rows` x `cols` elements in shared memory (`AUTO`: from the target)."""
-    return todo()
+@overload
+def full[E: Scalar, R: Rank](
+    shape_or_dtype: int | tuple[int, ...],
+    value: bool | int | float,
+    *,
+    dtype: type[E] | None = None,
+    device: DeviceArg = None,
+) -> Tensor[E, R]: ...
+@overload
+def full[U: Scalar, R: Rank](
+    shape_or_dtype: type[U], value: float, *extent: int, space: Space | SpaceName = Space.REGISTERS
+) -> Tile[U, R]: ...
+@overload
+def full[R: Rank](
+    shape_or_dtype: Selector, value: float, *extent: int, space: Space | SpaceName = Space.REGISTERS
+) -> Tile[FloatingPoint, R]: ...
+def full(
+    shape_or_dtype: type[Scalar] | Selector | int | tuple[int, ...],
+    value: bool | int | float,
+    *extent: int,
+    space: Space | SpaceName = Space.REGISTERS,
+    dtype: type[Scalar] | None = None,
+    device: DeviceArg = None,
+) -> Tile | Tensor:
+    """A tile of `value`, a Python number converted to the dtype with its range check, in registers or shared memory.
+    With a shape, `out = full(x.shape, value, dtype=T.f32)` is a returned array that the host fills before the launch,
+    so the body may write part of it or accumulate into it; its `dtype` is keyword-only and required in a kernel body.
+    On the host, `full(shape, value, dtype=..., device=...)` is a tensor of `shape` filled with `value` on `device`."""
+    if not isinstance(shape_or_dtype, int | tuple) or extent or space != Space.REGISTERS:
+        raise kernel_form_on_host("full", "dtype, value, *extent", "krn.full(shape, value, dtype=..., device=...)")
+    return HOST_FACTORIES["full"](shape_or_dtype, value, dtype=dtype, device=device)
 
 
-def copy[T: Scalar, *S](source: Tile[T, *S]) -> Pending[Tile[T, *S]]:
-    """Issue the load of a slice without waiting for it: `a_next = copy(a[rows, ks])`, then `await a_next`."""
-    return todo()
+@overload
+def eye[U: Scalar](dtype: type[U], rows: int, cols: int, /, offset: int = 0) -> Tile[U, L[2]]: ...
+@overload
+def eye(dtype: Selector, rows: int, cols: int, /, offset: int = 0) -> Tile[FloatingPoint, L[2]]: ...
+@overload
+def eye[E: Scalar](
+    rows: int, cols: int | None = None, /, *, dtype: type[E] | None = None, device: DeviceArg = None
+) -> Tensor[E, L[2]]: ...
+def eye(
+    dtype_or_rows: type[Scalar] | Selector | int,
+    rows_or_cols: int | None = None,
+    cols: int | None = None,
+    /,
+    offset: int = 0,
+    *,
+    dtype: type[Scalar] | None = None,
+    device: DeviceArg = None,
+) -> Tile | Tensor:
+    """A rank-two register tile with ones where the column is the row plus `offset`, and zeros elsewhere. On the host,
+    `eye(n, m=None, dtype=..., device=...)` is the identity-like matrix of `n` rows and `m` columns on `device`."""
+    if not isinstance(dtype_or_rows, int) or cols is not None or offset:
+        raise kernel_form_on_host("eye", "dtype, rows, cols, offset", "krn.eye(n, m=None, dtype=..., device=...)")
+    return HOST_FACTORIES["eye"](dtype_or_rows, rows_or_cols, dtype=dtype, device=device)
 
 
-def maximum[T: Scalar, *S](a: Tile[T, *S], b: Tile[T, *S]) -> Tile[T, *S]:
-    """Elementwise maximum. Invalid lanes (outside the tensor) stay invalid and never win."""
-    return todo()
-
-
-def minimum[T: Scalar, *S](a: Tile[T, *S], b: Tile[T, *S]) -> Tile[T, *S]:
-    return todo()
+def copy[T: Scalar, R: Rank](source: Tile[T, R]) -> NoReturn:
+    """Issue the load of a slice without waiting for it: `a_next = copy(a[rows, ks])`, then `await a_next`. Asynchronous
+    copies are not lowered yet (#memory-async), so a kernel that calls it is refused at capture; on the host there is no
+    load to issue."""
+    raise TypeError("copy issues an asynchronous load inside a @kernel function; async kernels are not lowered yet")
 
 
 @dataclass(frozen=True)
 class Uniform:
     """Every warp loads and computes: a multi-stage ring of asynchronous copies (cp.async, direct-to-LDS)."""
+
+
+UNIFORM = Uniform()
 
 
 @dataclass(frozen=True)
@@ -367,32 +273,55 @@ class PingPong:
 
 type Schedule = Uniform | WarpSpecialized | PingPong
 
-UNIFORM = Uniform()
-
-
-def where[*S, E: Scalar](
-    condition: Tile[bool, *S], x: Tile[E, *S] | int | float, y: Tile[E, *S] | int | float
-) -> Tile[E, *S]:
-    """Elementwise `x` where the condition holds and `y` elsewhere; the operands broadcast like `+`."""
-    return todo()
-
 
 @overload
-def arange(extent: int, axis: int = 0, *, rank: Literal[1] = 1, start: int | Integer = 0) -> Tile[i32, int]: ...
+def arange(extent: int, axis: int = 0, /, *, rank: L[1] = 1, start: int | Integer = 0) -> Tile[i32, L[1]]: ...
 @overload
-def arange(extent: int, axis: int = 0, *, rank: Literal[2], start: int | Integer = 0) -> Tile[i32, int, int]: ...
+def arange(extent: int, axis: int = 0, /, *, rank: L[2], start: int | Integer = 0) -> Tile[i32, L[2]]: ...
+@overload
+def arange[E: Scalar](
+    start: int | float,
+    stop: int | float | None = None,
+    step: int | float = 1,
+    /,
+    *,
+    dtype: type[E] | None = None,
+    device: DeviceArg = None,
+) -> Tensor[E, L[1]]: ...
 def arange(
-    extent: int, axis: int = 0, *, rank: int = 1, start: int | Integer = 0
-) -> Tile[i32, int] | Tile[i32, int, int]:
+    extent_or_start: int | float,
+    axis_or_stop: int | float | None = None,
+    step: int | float = 1,
+    /,
+    *,
+    rank: int | None = None,
+    start: int | Integer | None = None,
+    dtype: type[Scalar] | None = None,
+    device: DeviceArg = None,
+) -> Tile | Tensor:
     """An int32 tile of rank `rank` that is `extent` long along `axis` and 1 elsewhere, holding `start` plus the index
     along `axis`. `arange(bq, 0, rank=2, start=q0)` is a column of query positions, `arange(bk, 1, rank=2)` a row of key
-    positions, and their comparison a causal mask."""
-    return todo()
+    positions, and their comparison a causal mask. On the host,
+    `arange(start, stop=None, step=1, dtype=..., device=...)`
+    is the torch-like range: int64 for ints and float32 for floats, unless `dtype` names another type."""
+    if rank is not None or start is not None:
+        raise kernel_form_on_host(
+            "arange", "extent, axis, rank, start", "krn.arange(start, stop, step, dtype=..., device=...)"
+        )
+    return HOST_FACTORIES["arange"](extent_or_start, axis_or_stop, step, dtype=dtype, device=device)
 
 
 def chunks(extent: int, tile: int) -> Iterator[slice]:
-    """The tiles of an axis in order, as slices, with no overlap of loads and compute: `for cs in chunks(N, bn)`."""
-    return todo()
+    """The tiles of an axis in order, as slices, with no overlap of loads and compute: `for cs in chunks(N, bn)`. It is
+    the iterable of a kernel loop, which #api-exports dispatches; on the host it has no sequence to yield."""
+    raise TypeError("chunks is the iterable of a kernel for loop: `for cs in chunks(N, bn)` inside a @kernel function")
+
+
+def bounded(start: int | Integer, stop: int | Integer, capacity: int) -> slice:
+    """The tile of `capacity` lanes from `start`, with the lanes at or past `stop` invalid: `x[r, bounded(k, K, bk)]`.
+    A dot counts invalid operand lanes as zero and a store skips them. `capacity` is the tile width, a capture-time
+    constant; `stop` may be a runtime value, which `start:stop` cannot take without a capacity."""
+    intercepted_by_capture("bounded")
 
 
 def pipelined(
@@ -405,4 +334,4 @@ def pipelined(
     (`Uniform` where there is no bulk copy, `WarpSpecialized` where there is). A value you pass is a request, not a
     hint: the compiler rejects a schedule the target cannot run (`WarpSpecialized` needs `Feature.BULK_COPY`).
     """
-    return todo()
+    intercepted_by_capture("pipelined")

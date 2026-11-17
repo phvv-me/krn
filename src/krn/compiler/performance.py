@@ -1,20 +1,16 @@
 """Warnings about computed compiler facts, independent of compiler choices."""
 
 import warnings
-from dataclasses import dataclass
 from threading import RLock
 
+from krn._internals.dataclass import value
 from krn.runtime.settings import Warn
 
-from .errors import Span
+from ..errors import PerformanceWarning, Span
 from .ir import Kernel
 
 
-class PerformanceWarning(UserWarning):
-    """A computed kernel resource or launch fact exceeds a configurable budget."""
-
-
-@dataclass(frozen=True, kw_only=True)
+@value
 class Facts:
     registers: int | None = None
     spilled_bytes: int | None = None
@@ -99,7 +95,7 @@ def check(kernel: Kernel, target: str, limits: Warn, facts: Facts) -> None:
         warn_once(kernel.name, target, kind, message, PerformanceWarning, kernel.span)
 
 
-@dataclass(frozen=True, kw_only=True)
+@value
 class Compilation:
     cubin: bytes
     registers: int | None = None

@@ -1,0 +1,4 @@
+#!/bin/sh
+# Lint, format and both type checkers must pass before a commit; about ten seconds.
+# Enable once per clone: git config core.hooksPath .githooks
+exec mb run --timeout 300 --env krn krn-fast

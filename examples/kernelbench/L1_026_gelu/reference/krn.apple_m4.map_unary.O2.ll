@@ -1,0 +1,257 @@
+; krn 0.0.1, kernel map_unary, target apple_m4, after metal-opt -O2
+; ModuleID = '<stdin>'
+source_filename = "<stdin>"
+target datalayout = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32"
+target triple = "air64_v29-apple-macosx27.0.1"
+
+; Function Attrs: mustprogress nocallback nofree nosync nounwind readnone speculatable willreturn
+declare float @llvm.copysign.f32(float, float) #0
+
+declare float @air.exp.f32(float) local_unnamed_addr
+
+define void @map_unary(i8 addrspace(1)* nocapture readonly %x, i8 addrspace(1)* noalias nocapture writeonly %out, i8 addrspace(2)* nocapture readonly %krn.block, <3 x i32> %krn.threadgroup_position_in_grid, <3 x i32> %krn.threadgroups_per_grid, <3 x i32> %krn.threads_per_threadgroup, <3 x i32> %krn.thread_position_in_threadgroup) local_unnamed_addr {
+krn.entry:
+  %x_off.slot = getelementptr i8, i8 addrspace(2)* %krn.block, i64 16
+  %0 = bitcast i8 addrspace(2)* %x_off.slot to i64 addrspace(2)*
+  %x_off = load i64, i64 addrspace(2)* %0, align 8
+  %out_n0.slot = getelementptr i8, i8 addrspace(2)* %krn.block, i64 24
+  %1 = bitcast i8 addrspace(2)* %out_n0.slot to i64 addrspace(2)*
+  %out_n0 = load i64, i64 addrspace(2)* %1, align 8
+  %out_off.slot = getelementptr i8, i8 addrspace(2)* %krn.block, i64 40
+  %2 = bitcast i8 addrspace(2)* %out_off.slot to i64 addrspace(2)*
+  %out_off = load i64, i64 addrspace(2)* %2, align 8
+  %t.1 = extractelement <3 x i32> %krn.threadgroup_position_in_grid, i64 0
+  %t.2 = extractelement <3 x i32> %krn.threadgroup_position_in_grid, i64 1
+  %t.3 = extractelement <3 x i32> %krn.threadgroup_position_in_grid, i64 2
+  %t.4 = extractelement <3 x i32> %krn.threadgroups_per_grid, i64 0
+  %t.5 = extractelement <3 x i32> %krn.threadgroups_per_grid, i64 1
+  %t.8 = mul i32 %t.5, %t.3
+  %reass.add = add i32 %t.8, %t.2
+  %reass.mul = mul i32 %reass.add, %t.4
+  %t.10 = add i32 %reass.mul, %t.1
+  %t.11 = zext i32 %t.10 to i64
+  %t.12 = extractelement <3 x i32> %krn.threads_per_threadgroup, i64 0
+  %t.13 = extractelement <3 x i32> %krn.threads_per_threadgroup, i64 1
+  %t.14 = mul i32 %t.12, %t.13
+  %t.15 = extractelement <3 x i32> %krn.threads_per_threadgroup, i64 2
+  %t.16 = mul i32 %t.14, %t.15
+  %t.17 = zext i32 %t.16 to i64
+  %t.18 = mul nuw i64 %t.11, %t.17
+  %t.19 = extractelement <3 x i32> %krn.thread_position_in_threadgroup, i64 0
+  %t.20 = extractelement <3 x i32> %krn.thread_position_in_threadgroup, i64 1
+  %t.21 = extractelement <3 x i32> %krn.thread_position_in_threadgroup, i64 2
+  %t.26 = mul i32 %t.21, %t.13
+  %reass.add6 = add i32 %t.26, %t.20
+  %reass.mul7 = mul i32 %reass.add6, %t.12
+  %t.28 = add i32 %reass.mul7, %t.19
+  %t.29 = zext i32 %t.28 to i64
+  %t.30 = add nuw i64 %t.18, %t.29
+  %t.354 = icmp slt i64 %t.30, %out_n0
+  br i1 %t.354, label %while.body.32.lr.ph, label %while.end.33
+
+while.body.32.lr.ph:                              ; preds = %krn.entry
+  %t.293 = mul i32 %t.4, %t.5
+  %t.294 = extractelement <3 x i32> %krn.threadgroups_per_grid, i64 2
+  %t.295 = mul i32 %t.293, %t.294
+  %t.296 = zext i32 %t.295 to i64
+  %t.303 = mul nuw i64 %t.17, %t.296
+  br label %while.body.32
+
+while.body.32:                                    ; preds = %while.body.32.lr.ph, %while.body.32
+  %i.slot.05 = phi i64 [ %t.30, %while.body.32.lr.ph ], [ %t.304, %while.body.32 ]
+  %t.38 = add i64 %i.slot.05, %x_off
+  %t.39 = shl i64 %t.38, 2
+  %t.40 = getelementptr i8, i8 addrspace(1)* %x, i64 %t.39
+  %t.41 = bitcast i8 addrspace(1)* %t.40 to float addrspace(1)*
+  %t.42 = load float, float addrspace(1)* %t.41, align 4
+  %t.45 = fmul float %t.42, 0x3FE6A09E60000000
+  %3 = tail call float @llvm.fabs.f32(float %t.45)
+  %t.51 = fmul float %t.45, %t.45
+  %t.56 = fmul float %t.51, 0x3EF8EAD620000000
+  %4 = fsub float 0xBF77A29120000000, %t.56
+  %t.58 = fmul float %t.51, %4
+  %t.59 = fadd float %t.58, 0xBF9D2A51E0000000
+  %t.60 = fmul float %t.51, %t.59
+  %t.61 = fadd float %t.60, 0xBFD4CD7D60000000
+  %t.62 = fmul float %t.51, %t.61
+  %t.63 = fadd float %t.62, 0x3FC06EBA80000000
+  %t.69 = fmul float %t.51, 0x3ED09C4340000000
+  %5 = fsub float 0x3F215DC920000000, %t.69
+  %t.71 = fmul float %t.51, %5
+  %t.72 = fadd float %t.71, 0x3F74D022C0000000
+  %t.73 = fmul float %t.51, %t.72
+  %t.74 = fadd float %t.73, 0x3FB0A54C60000000
+  %t.75 = fmul float %t.51, %t.74
+  %t.76 = fadd float %t.75, 0x3FD97779C0000000
+  %t.77 = fmul float %t.51, %t.76
+  %t.78 = fadd float %t.77, 1.000000e+00
+  %t.82 = fdiv float %t.63, %t.78
+  %t.83 = fadd float %t.82, 1.000000e+00
+  %t.84 = fmul float %3, %t.83
+  %t.87 = fadd float %3, -1.000000e+00
+  %t.94 = fmul float %t.87, 0x3F61BF3800000000
+  %6 = fsub float 0x3FA22A3660000000, %t.94
+  %t.96 = fmul float %t.87, %6
+  %t.97 = fadd float %t.96, 0xBFBC639840000000
+  %t.98 = fmul float %t.87, %t.97
+  %t.99 = fadd float %t.98, 0x3FD45FCA80000000
+  %t.100 = fmul float %t.87, %t.99
+  %t.101 = fadd float %t.100, 0xBFD7D24100000000
+  %t.102 = fmul float %t.87, %t.101
+  %t.103 = fadd float %t.102, 0x3FDA8D00A0000000
+  %t.104 = fmul float %t.87, %t.103
+  %t.105 = fadd float %t.104, 0xBF6359B8C0000000
+  %t.112 = fmul float %t.87, 0x3F888B5460000000
+  %t.113 = fadd float %t.112, 0x3F8BEDC260000000
+  %t.114 = fmul float %t.87, %t.113
+  %t.115 = fadd float %t.114, 0x3FC02660E0000000
+  %t.116 = fmul float %t.87, %t.115
+  %t.117 = fadd float %t.116, 0x3FB2635CE0000000
+  %t.118 = fmul float %t.87, %t.117
+  %t.119 = fadd float %t.118, 0x3FE14AF0A0000000
+  %t.120 = fmul float %t.87, %t.119
+  %t.121 = fadd float %t.120, 0x3FBB3E6620000000
+  %t.122 = fmul float %t.87, %t.121
+  %t.123 = fadd float %t.122, 1.000000e+00
+  %t.126 = fdiv float %t.105, %t.123
+  %t.127 = fadd float %t.126, 0x3FEB0AC160000000
+  %t.130 = fcmp olt float %3, 2.800000e+01
+  %t.133 = fdiv float 1.000000e+00, %3
+  %t.134 = fmul float %t.133, 0.000000e+00
+  %t.135 = fadd float %t.134, 2.800000e+01
+  %t.136 = select i1 %t.130, float %3, float %t.135
+  %t.139 = fmul float %t.136, %t.136
+  %t.140 = fdiv float 1.000000e+00, %t.139
+  %t.148 = fmul float %t.140, 0x4023A0EFC0000000
+  %7 = fsub float 0xC054526560000000, %t.148
+  %t.150 = fmul float %t.140, %7
+  %t.151 = fadd float %t.150, 0xC067135CE0000000
+  %t.152 = fmul float %t.140, %t.151
+  %t.153 = fadd float %t.152, 0xC0644CB180000000
+  %t.154 = fmul float %t.140, %t.153
+  %t.155 = fadd float %t.154, 0xC04F300AE0000000
+  %t.156 = fmul float %t.140, %t.155
+  %t.157 = fadd float %t.156, 0xC0251E0440000000
+  %t.158 = fmul float %t.140, %t.157
+  %t.159 = fadd float %t.158, 0xBFE63416E0000000
+  %t.160 = fmul float %t.140, %t.159
+  %t.161 = fadd float %t.160, 0xBF84341260000000
+  %t.170 = fmul float %t.140, 0x3FAEEFF2E0000000
+  %8 = fsub float 0x401A47EF80000000, %t.170
+  %t.172 = fmul float %t.140, %8
+  %t.173 = fadd float %t.172, 0x405B28A3E0000000
+  %t.174 = fmul float %t.140, %t.173
+  %t.175 = fadd float %t.174, 0x407AD02160000000
+  %t.176 = fmul float %t.140, %t.175
+  %t.177 = fadd float %t.176, 0x40842B1920000000
+  %t.178 = fmul float %t.140, %t.177
+  %t.179 = fadd float %t.178, 0x407B290DE0000000
+  %t.180 = fmul float %t.140, %t.179
+  %t.181 = fadd float %t.180, 0x4061350C60000000
+  %t.182 = fmul float %t.140, %t.181
+  %t.183 = fadd float %t.182, 0x4033A6B9C0000000
+  %t.184 = fmul float %t.140, %t.183
+  %t.185 = fadd float %t.184, 1.000000e+00
+  %t.192 = fmul float %t.140, 0x407E384EA0000000
+  %9 = fsub float 0xC090045CE0000000, %t.192
+  %t.194 = fmul float %t.140, %9
+  %t.195 = fadd float %t.194, 0xC083EC8820000000
+  %t.196 = fmul float %t.140, %t.195
+  %t.197 = fadd float %t.196, 0xC064145D40000000
+  %t.198 = fmul float %t.140, %t.197
+  %t.199 = fadd float %t.198, 0xC031C20960000000
+  %t.200 = fmul float %t.140, %t.199
+  %t.201 = fadd float %t.200, 0xBFE993BA80000000
+  %t.202 = fmul float %t.140, %t.201
+  %t.203 = fadd float %t.202, 0xBF84341240000000
+  %t.211 = fmul float %t.140, 0x403670E240000000
+  %10 = fsub float 0x407DA874E0000000, %t.211
+  %t.213 = fmul float %t.140, %10
+  %t.214 = fadd float %t.213, 0x40A3F219C0000000
+  %t.215 = fmul float %t.140, %t.214
+  %t.216 = fadd float %t.215, 0x40A8FFB760000000
+  %t.217 = fmul float %t.140, %t.216
+  %t.218 = fadd float %t.217, 0x409802EB20000000
+  %t.219 = fmul float %t.140, %t.218
+  %t.220 = fadd float %t.219, 0x40745CAE20000000
+  %t.221 = fmul float %t.140, %t.220
+  %t.222 = fadd float %t.221, 0x403E568B20000000
+  %t.223 = fmul float %t.140, %t.222
+  %t.224 = fadd float %t.223, 1.000000e+00
+  %t.226 = fcmp olt float %t.136, 0x4006DB6DC0000000
+  %t.229 = fdiv float %t.161, %t.185
+  %t.232 = fdiv float %t.203, %t.224
+  %t.233 = select i1 %t.226, float %t.229, float %t.232
+  %t.235 = fmul float %t.136, 4.097000e+03
+  %t.239 = fsub float %t.235, %t.136
+  %t.240 = fsub float %t.235, %t.239
+  %11 = fneg float %t.240
+  %t.244 = fmul float %t.240, %11
+  %t.245 = tail call float @air.exp.f32(float %t.244)
+  %t.246 = fmul float %t.245, 0x3FE23BA940000000
+  %t.249 = fsub float %t.240, %t.136
+  %t.252 = fadd float %t.136, %t.240
+  %t.253 = fmul float %t.249, %t.252
+  %t.255 = fadd float %t.253, %t.233
+  %t.256 = tail call float @air.exp.f32(float %t.255)
+  %t.257 = fmul float %t.246, %t.256
+  %t.259 = fdiv float %t.257, %t.136
+  %t.260 = fadd float %t.259, -1.000000e+00
+  %t.261 = fneg float %t.260
+  %t.263 = fcmp olt float %3, 8.437500e-01
+  %t.266 = fcmp olt float %3, 1.250000e+00
+  %t.269 = select i1 %t.266, float %t.127, float %t.261
+  %t.270 = select i1 %t.263, float %t.84, float %t.269
+  %t.273 = fcmp uno float %t.45, 0.000000e+00
+  %t.277 = tail call float @llvm.copysign.f32(float %t.270, float %t.45)
+  %t.278 = select i1 %t.273, float %t.45, float %t.277
+  %t.279 = fadd float %t.278, 1.000000e+00
+  %t.282 = fmul float %t.42, 5.000000e-01
+  %t.284 = fmul float %t.282, %t.279
+  %t.286 = add i64 %i.slot.05, %out_off
+  %t.287 = shl i64 %t.286, 2
+  %t.288 = getelementptr i8, i8 addrspace(1)* %out, i64 %t.287
+  %t.289 = bitcast i8 addrspace(1)* %t.288 to float addrspace(1)*
+  store float %t.284, float addrspace(1)* %t.289, align 4
+  %t.304 = add i64 %i.slot.05, %t.303
+  %t.35 = icmp slt i64 %t.304, %out_n0
+  br i1 %t.35, label %while.body.32, label %while.end.33
+
+while.end.33:                                     ; preds = %while.body.32, %krn.entry
+  ret void
+}
+
+; Function Attrs: nocallback nofree nosync nounwind readnone speculatable willreturn
+declare float @llvm.fabs.f32(float) #1
+
+attributes #0 = { mustprogress nocallback nofree nosync nounwind readnone speculatable willreturn }
+attributes #1 = { nocallback nofree nosync nounwind readnone speculatable willreturn }
+
+!air.kernel = !{!0}
+!air.version = !{!10}
+!air.language_version = !{!11}
+!air.compile_options = !{!12, !13, !14}
+!llvm.module.flags = !{!15, !16, !17, !18, !19, !20, !21}
+
+!0 = !{void (i8 addrspace(1)*, i8 addrspace(1)*, i8 addrspace(2)*, <3 x i32>, <3 x i32>, <3 x i32>, <3 x i32>)* @map_unary, !1, !2}
+!1 = !{}
+!2 = !{!3, !4, !5, !6, !7, !8, !9}
+!3 = !{i32 0, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_name", !"float"}
+!4 = !{i32 1, !"air.buffer", !"air.location_index", i32 1, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_name", !"float"}
+!5 = !{i32 2, !"air.buffer", !"air.buffer_size", i32 48, !"air.location_index", i32 2, i32 1, !"air.read", !"air.address_space", i32 2, !"air.arg_type_name", !"ulong"}
+!6 = !{i32 3, !"air.threadgroup_position_in_grid", !"air.arg_type_name", !"uint3", !"air.arg_name", !"threadgroup_position_in_grid"}
+!7 = !{i32 4, !"air.threadgroups_per_grid", !"air.arg_type_name", !"uint3", !"air.arg_name", !"threadgroups_per_grid"}
+!8 = !{i32 5, !"air.threads_per_threadgroup", !"air.arg_type_name", !"uint3", !"air.arg_name", !"threads_per_threadgroup"}
+!9 = !{i32 6, !"air.thread_position_in_threadgroup", !"air.arg_type_name", !"uint3", !"air.arg_name", !"thread_position_in_threadgroup"}
+!10 = !{i32 2, i32 9, i32 0}
+!11 = !{!"Metal", i32 4, i32 1, i32 0}
+!12 = !{!"air.compile.denorms_disable"}
+!13 = !{!"air.compile.fast_math_disable"}
+!14 = !{!"air.compile.framebuffer_fetch_disable"}
+!15 = !{i32 1, !"wchar_size", i32 4}
+!16 = !{i32 7, !"air.max_device_buffers", i32 31}
+!17 = !{i32 7, !"air.max_constant_buffers", i32 31}
+!18 = !{i32 7, !"air.max_threadgroup_buffers", i32 31}
+!19 = !{i32 7, !"air.max_textures", i32 128}
+!20 = !{i32 7, !"air.max_read_write_textures", i32 8}
+!21 = !{i32 7, !"air.max_samplers", i32 16}

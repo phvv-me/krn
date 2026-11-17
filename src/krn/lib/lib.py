@@ -1,14 +1,17 @@
-"""One call reaches the best implementation on the machine: a vendor library, one of our kernels, or the host.
+"""One call reaches the best implementation on the machine: a vendor library or one of our kernels.
+
+The root `lib` names this dispatch module; the dense and sparse algebra it routes to is the package `krn.linalg`.
 
     lib.matmul(a, b, epilogue=Epilogue.BIAS_GELU, bias=bias)
     lib.spmv(csr, x)
 
-A sparse matrix is a struct of dense tensors (`krn.data.sparse`), and a vendor sparse library is one more candidate
+A sparse matrix is a struct of dense tensors (`krn.linalg.sparse`), and a vendor sparse library is one more candidate
 next to our kernels, which run every format.
 
-Candidates are classes in vendor adapter modules (`lib_cublaslt`, `lib_cusparse`, `lib_hipblaslt`, `lib_mps`,
-`lib_cpu`, `lib_ours`), imported by name when the machine lists their library, or when it is NVIDIA, whose wheels the
-loader cannot see: a candidate that cannot run says why in `unavailable` or `refusal`, and one that finds out only
+Candidates are classes in vendor adapter modules (`lib_cublaslt`, `lib_cusparse`, `lib_mps`, `lib_ours`), imported by
+name when the machine lists their library, or when it is NVIDIA, whose wheels the loader cannot see. A library whose
+adapter is planned gets a `Planned` candidate that refuses by name. A candidate that cannot run says why in
+`unavailable` or `refusal`, and one that finds out only
 while planning raises `Declined`. A `contender` is a variant (one cuSPARSE algorithm, one of our two SpMV kernels) that
 no static order picks and the tuner times against the leaders on the caller's own operands.
 
@@ -18,275 +21,70 @@ Each dispatch reads the current immutable snapshot; library filters have no envi
 
 import asyncio
 import logging
+import os
 import sys
-from abc import ABC, abstractmethod
+import weakref
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from enum import StrEnum, auto
 from functools import cache
-from importlib import import_module
-from pathlib import Path
+from math import prod
 from threading import Thread
-from typing import TYPE_CHECKING, ClassVar, Self, overload
+from typing import TYPE_CHECKING, overload
 
+from krn._devices.access import require_stream_owner
+from krn._internals.dataclass import node
 from krn.cache.tuning import TuningDb as TuningDb
-from krn.compiler.errors import PrecisionWarning, Span, TargetError
+from krn.compiler.arithmetic_spec import ArithmeticSpec
+from krn.compiler.contract import NumericContract, Reproducibility
+from krn.compiler.envelope import Envelope
 from krn.compiler.performance import warn_once
-from krn.facts.targets import Nvidia, Target
+from krn.compiler.resolve import OperationRequirement, Realized, resolve
+from krn.errors import PrecisionWarning, Span, TargetError
+from krn.facts.targets import Target, all_targets
 from krn.frontend.memory import Matrix, Tensor, Vector
-from krn.frontend.numerics import FloatingPoint, name_of, product_type
 from krn.hw.system import System
-from krn.runtime.api import Device, Stream, current_stream, default_device
+from krn.runtime.api import Device, Stream, current_stream, default_device, place
 from krn.runtime.settings import Settings, current_settings, retained
+from krn.types.numbers.floating import FloatingPoint, f32, f64, fp, name_of, product_type
 
 if TYPE_CHECKING:
-    from krn.data.sparse import Coo, Rows
+    from krn.linalg.sparse import N2M4, NM, Coo, Rows
+
+from . import lib_cublaslt, lib_cusparse, lib_mps, lib_ours
+from .candidates import (
+    PLANNED,
+    Candidate,
+    Compute,
+    Declined,
+    Epilogue,
+    LibOptions,
+    LibraryTargetError,
+    MatmulCandidate,
+    Mode,
+    Op,
+    Operands,
+    OperationOperands,
+    Precision,
+    Problem,
+    SpmmCandidate,
+    SpmmOperands,
+    SpmvCandidate,
+    SpmvOperands,
+)
+from .candidates import (
+    NoCandidate as NoCandidate,
+)
 
 log = logging.getLogger(__name__)
 TUNE_MILLISECONDS = 20.0  # the length of one timed window of the tuner
 TUNE_WINDOWS = 4
 
 
-class Op(StrEnum):
-    MATMUL = auto()
-    CHOLESKY = auto()
-    SOLVE_TRIANGULAR = auto()
-    FFT = auto()
-    SPMV = auto()
-    SPMM = auto()
+# The vendor libraries a target must list in `Target.libraries` to use: a library outside this set has no vendor limit.
+VENDOR_LIBRARIES = frozenset({"cublaslt", "cusparse", "hipblaslt", "mps", "mkl", "onednn"})
 
 
-class Mode(StrEnum):
-    """The library filter. VENDOR and OURS filter the candidates by origin, AUTO leaves it to the policy."""
-
-    AUTO = auto()
-    VENDOR = auto()
-    OURS = auto()
-    CUBLASLT = auto()
-    CUBLAS = auto()
-    CUSPARSE = auto()
-    HIPBLASLT = auto()
-    ACCELERATE = auto()
-    MPS = auto()
-    MKL = auto()
-    ONEDNN = auto()
-    HOST = auto()
-
-
-class Origin(StrEnum):
-    VENDOR = auto()
-    OURS = auto()
-    HOST = auto()
-
-
-class Epilogue(StrEnum):
-    """Fused after the multiply. cuBLASLt has no SILU epilogue (nvmath 1.0 header): there only ours fuses it."""
-
-    NONE = auto()
-    BIAS = auto()
-    RELU = auto()
-    GELU = auto()
-    BIAS_RELU = auto()
-    BIAS_GELU = auto()
-    SILU = auto()
-
-
-class Determinism(StrEnum):
-    ANY = auto()
-    STABLE = auto()  # bitwise equal run to run on one machine, one library version
-
-
-class Compute(StrEnum):
-    STRICT = auto()  # the accumulator the dtypes name
-    TF32 = auto()  # cuBLAS 32F_FAST_TF32, oneDNN fpmath tf32, MPS relaxed precision
-    EMULATED = auto()  # cuBLAS BF16x9 (fp32) and fixed-point (fp64), Ozaki schemes
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class LibOptions:
-    """Plan-time options. The target fills the defaults; `numerics_key` is the part that changes results or algorithms.
-
-    workspace_bytes: cuBLASLt maximum workspace for the heuristic; hipBLASLt defaults to 0, so it must be set.
-    sm_count: carve the multiply to this many SMs or CUs (nvmath `sm_count_target`), 0 for all.
-    candidates: heuristic results kept for autotuning, not keyed.
-    threads: CPU threads, 0 for all cores; keyed for tuning only.
-    """
-
-    determinism: Determinism = Determinism.ANY
-    workspace_bytes: int = 32 << 20
-    sm_count: int = 0
-    candidates: int = 8
-    threads: int = 0
-
-    @property
-    def numerics_key(self) -> tuple[str, int, int]:
-        return (
-            self.determinism,
-            self.workspace_bytes,
-            self.sm_count,
-        )
-
-    @classmethod
-    def of(cls, target: Target) -> Self:
-        small = isinstance(target, Nvidia) and target.sm < 90  # cuBLAS docs: 4 MiB below sm_90, 32 MiB from sm_90 on
-        return cls(workspace_bytes=(4 << 20) if small else 32 << 20)
-
-
-@dataclass(frozen=True, slots=True)
-class OperationOperands(ABC):
-    """The operands of one operation: its inputs and the `out` it writes.
-
-    A subclass declares `out = field()`, which replaces the abstract property when the class is created (the dataclass
-    then removes the assignment, so the field has no default and keeps its place in the positional order).
-    """
-
-    @property
-    @abstractmethod
-    def out(self) -> Tensor: ...
-
-    def private(self, device: Device) -> Self:
-        """Share inputs with the caller, but isolate writes made by the measuring thread."""
-        return replace(self, out=device.empty(self.out.dtype, *self.out.shape))
-
-
-@dataclass(frozen=True, slots=True)
-class Operands[A: FloatingPoint, B: FloatingPoint = A, Y: FloatingPoint = A](OperationOperands):
-    """The tensors of a multiply by role: `a` (m, k), `b` (k, n), the result `out` (m, n), the optional `bias` (n),
-    which has the type of the result. `Operands[S]` is the uniform case."""
-
-    a: Matrix[A]
-    b: Matrix[B]
-    out: Matrix[Y] = field()
-    bias: Vector[Y] | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class SpmvOperands[A: FloatingPoint, X: FloatingPoint, Y: FloatingPoint](OperationOperands):
-    """`out = matrix @ x`: a sparse matrix (rows, columns) times a dense vector (columns) into a vector (rows)."""
-
-    matrix: Rows[A] | Coo[A]
-    x: Vector[X]
-    out: Vector[Y] = field()
-
-
-@dataclass(frozen=True, slots=True)
-class SpmmOperands[A: FloatingPoint, X: FloatingPoint, Y: FloatingPoint](OperationOperands):
-    """`out = matrix @ x`: a sparse matrix (rows, columns) times a dense matrix (columns, n) into a matrix (rows, n)."""
-
-    matrix: Rows[A] | Coo[A]
-    x: Matrix[X]
-    out: Matrix[Y] = field()
-
-
-@dataclass(frozen=True, slots=True)
-class Problem:
-    """shape is (m, n, k) for a multiply, (rows, columns, stored entries[, n]) for a sparse one, whose `layout` names
-    the format (`Csr`, `Ell`, `Bsr`, `Coo`)."""
-
-    op: Op
-    dtypes: tuple[type[FloatingPoint], ...]
-    shape: tuple[int, ...]
-    options: LibOptions
-    epilogue: Epilogue = Epilogue.NONE
-    batch: int = 1
-    layout: str = ""
-    precision: Compute = Compute.STRICT
-
-    @property
-    def bucket(self) -> tuple[int, ...]:
-        """Powers of two, but dims up to 64 stay exact: decode-sized rows select other kernels."""
-        return tuple(d if d <= 64 else 1 << (d - 1).bit_length() for d in self.shape)
-
-
-class Candidate[O: OperationOperands](ABC):
-    """One implementation of one operation: who it is and what it refuses. The class of its operation adds `run`,
-    which only enqueues and never synchronizes. Machine-wide inability to run belongs in `unavailable`, while
-    `refusal` describes unsupported problems."""
-
-    name: ClassVar[str]
-    op: ClassVar[Op]
-    origin: ClassVar[Origin]
-    version: ClassVar[str] = ""  # fallback for adapters without a runtime library version query
-    precisions: ClassVar[frozenset[Compute]] = frozenset({Compute.STRICT})
-    contender: ClassVar[bool] = False  # a variant that only the tuner and a stored winner pick, never the static order
-
-    def unavailable(self, target: Target) -> str | None:
-        """Why this implementation cannot run on the machine at all, or None if available."""
-        return None
-
-    def capturable(self, problem: Problem, operands: O | None) -> bool:
-        """Whether `run` may enqueue these operands while a graph is being captured, which allows no planning of
-        its own: a vendor adapter answers whether it has planned them already. Without operands, whether it ever can."""
-        return True
-
-    def library_version(self) -> str:
-        return self.version
-
-    @abstractmethod
-    def refusal(self, problem: Problem, target: Target) -> str | None:
-        """Why this candidate cannot run the problem (dtype, layout, epilogue, architecture), or None if it can."""
-
-    @abstractmethod
-    def run(self, problem: Problem, operands: O, stream: Stream) -> None: ...
-
-
-class MatmulCandidate(Candidate[Operands]):
-    @abstractmethod
-    def run(self, problem: Problem, operands: Operands, stream: Stream) -> None: ...
-
-
-class SpmvCandidate(Candidate[SpmvOperands]):
-    @abstractmethod
-    def run(self, problem: Problem, operands: SpmvOperands, stream: Stream) -> None: ...
-
-
-class SpmmCandidate(Candidate[SpmmOperands]):
-    @abstractmethod
-    def run(self, problem: Problem, operands: SpmmOperands, stream: Stream) -> None: ...
-
-
-class NoCandidate(LookupError):
-    """Every candidate refused. The message lists each refusal, so the fix (install a wheel, relax a flag) is in it."""
-
-
-class LibraryTargetError(TargetError, NoCandidate):
-    """An explicit library choice cannot run on this target."""
-
-
-class Declined(RuntimeError):
-    """Raised by `Candidate.run` before it enqueues anything when planning shows that it cannot take the problem after
-    all (a vendor library answers NOT_SUPPORTED). The call falls to the next candidate, and the reason joins the list
-    that `NoCandidate` prints."""
-
-
-PREFERENCE: Mapping[tuple[Op, str], tuple[str, ...]] = {
-    (Op.MATMUL, "nvidia"): ("cublaslt", "ours", "host"),
-    (Op.MATMUL, "amd"): ("hipblaslt", "ours", "host"),
-    (Op.MATMUL, "apple"): (
-        "ours",
-        "mps",
-        "accelerate",
-    ),  # MLX also keeps its own steel kernels over MPS on the GPU
-    (Op.MATMUL, "cpu"): ("onednn", "mkl", "ours"),
-    (Op.CHOLESKY, "nvidia"): ("cusolver", "ours", "host"),
-    (Op.CHOLESKY, "apple"): (
-        "accelerate",
-        "ours",
-    ),  # MPSMatrixDecompositionCholesky is the GPU option, not the default
-    # Sparse, from `experiments/sparse_bench.py` on an RTX 5080 (`notes/round9/vendor-candidates-status.md`).
-    # The rule: the main candidate with the lower geometric mean time over the ten matrices goes first, and a difference
-    # under the 10 percent of the tuner is a tie that the vendor wins. SpMV: cuSPARSE default over ours is 1.09, a tie.
-    # SpMM with 16 columns: 2.05 (ours is faster on 9 of 10, not on long rows), so ours goes first.
-    # Either way the tuner then times every cuSPARSE algorithm and both our SpMV kernels on the caller's own matrix.
-    # Accelerate is 1 to 14 times faster than our one thread per launch on the CPU.
-    (Op.SPMV, "nvidia"): ("cusparse", "ours", "host"),
-    (Op.SPMM, "nvidia"): ("ours", "cusparse", "host"),
-    (Op.SPMV, "cpu"): ("accelerate", "ours", "host"),
-    (Op.SPMM, "cpu"): ("accelerate", "ours", "host"),
-}
-
-
-@dataclass(frozen=True, slots=True)
+@node
 class Choice:
     """What accepts a problem, worked out once: `eligible` is every candidate that takes it (variants included), `pool`
     those that count for the default, in the static order of the target, and `key` is where its winner is stored."""
@@ -296,6 +94,22 @@ class Choice:
     eligible: tuple[Candidate, ...]
     pool: tuple[Candidate, ...]
     key: str
+
+
+@node
+class Measurement:
+    """One timed candidate of a contest: the tuning key it belongs to, the algorithm it ran (`Candidate.algorithm`), the
+    numerical policy it ran under (the contract key) and its milliseconds per call."""
+
+    key: str
+    algorithm: str
+    policy: str
+    milliseconds: float
+
+
+def _bit_exact(guarantee: Reproducibility) -> bool:
+    """Whether a launch promises its bits: REPEATABLE and PORTABLE do, NATIVE does not."""
+    return guarantee.rank >= Reproducibility.REPEATABLE.rank
 
 
 @dataclass(slots=True)
@@ -309,15 +123,27 @@ class Dispatcher:
     tune: str = "lazy"
     seen: dict[str, int] = field(default_factory=dict)
     measuring: list[Thread] = field(default_factory=list)
+    measurements: list[Measurement] = field(default_factory=list)
+    failed: BaseException | None = None  # a measuring thread's failure, raised on the caller's next launch
     choices: dict[tuple[type[Candidate], Problem], Choice] = field(default_factory=dict)
     declined: dict[tuple[type[Candidate], Problem], dict[str, str]] = field(default_factory=dict)
+    scope: NumericContract = field(default_factory=NumericContract)
+    streams: weakref.WeakSet[Stream] = field(default_factory=weakref.WeakSet)  # the streams launches have used so far
 
     def launch[O: OperationOperands](
         self, kind: type[Candidate[O]], problem: Problem, operands: O, stream: Stream
     ) -> None:
         """Choose, then enqueue on `stream`; a candidate that declines while planning is skipped from then on."""
+        if (failure := self.failed) is not None:
+            self.failed = None
+            raise failure
+        problem = self.resolved(problem)
         while True:
             candidate = self.choose(kind, problem, capturing=stream.capturing, operands=operands)
+            streams = len(self.streams | {stream})
+            self._refuse_streams(candidate, problem, streams)  # refuses before anything is enqueued
+            if problem.arithmetic is not None:
+                self._effective(candidate, problem)  # refuses before anything is enqueued
             try:
                 candidate.run(problem, operands, stream)
             except Declined as reason:
@@ -325,7 +151,78 @@ class Dispatcher:
                 self.choices.pop((kind, problem), None)
                 log.info("lib: %s declined %s: %s", candidate.name, problem.op, reason)
             else:
+                self.streams.add(stream)  # counted only once it has enqueued, so a refused launch leaves no trace
                 return
+
+    def resolved(self, problem: Problem) -> Problem:
+        """The problem whose requirement is what the scope and that requirement realize together, so every candidate,
+        cache key and adapter reads one contract."""
+        realized = resolve(self.scope, problem.requirement)
+        request = problem.requirement or OperationRequirement()
+        return replace(
+            problem,
+            requirement=replace(request, reproducibility=realized.guarantee, invariance=realized.invariance),
+        )
+
+    def realized(self, kind: type[Candidate], problem: Problem) -> Realized:
+        """What `choose` would run for the problem and what it guarantees, planned without enqueuing anything. A launch
+        that promises its bits also reports the envelope they depend on."""
+        problem = self.resolved(problem)
+        candidate = self.choose(kind, problem, capturing=False)
+        self._refuse_streams(candidate, problem, len(self.streams))
+        realized = resolve(self.scope, problem.requirement)
+        choice = self.choices[kind, problem]
+        tuning = candidate.name if self._stored(choice, choice.eligible, problem) is candidate else "static"
+        envelope = self._envelope(candidate, problem, tuning) if _bit_exact(realized.guarantee) else None
+        effective = self._effective(candidate, problem)
+        return replace(realized, operation=problem.op, algorithm=candidate.name, envelope=envelope, effective=effective)
+
+    def _refuse_streams(self, candidate: Candidate, problem: Problem, streams: int) -> None:
+        """Refuse a launch whose contract the `streams` it shares break, naming the setting that restores it."""
+        if reason := candidate.stream_refusal(problem, streams, os.environ):
+            raise TargetError(
+                f"{problem.op} reproducibility={problem.contract.reproducibility}",
+                self.target.arch,
+                reason,
+                "launch on one stream, or set the environment variable the reason names",
+            )
+
+    def _effective(self, candidate: Candidate, problem: Problem) -> ArithmeticSpec:
+        """The arithmetic the route realizes under the process environment. An explicit arithmetic request that it does
+        not confirm, by a different value or by an unknown one, is refused, and the message names the environment."""
+        effective = candidate.effective(problem, os.environ)
+        if problem.arithmetic is None or not (violated := problem.arithmetic.violated_by(effective)):
+            return effective
+        environment = ", ".join(f"{name}={value}" for name, value in effective.environment or ()) or "none"
+        labels = [
+            f"{field} unstated" if getattr(effective, field) is None else f"{field} different" for field in violated
+        ]
+        entry = candidate.opaque(problem, self.target)
+        vendor = "" if entry is None else f"; {entry.name} runs inside one vendor instruction: {entry.documented}"
+        raise TargetError(
+            f"{problem.op} arithmetic",
+            self.target.arch,
+            f"{candidate.name} does not confirm {', '.join(violated)} ({', '.join(labels)}) "
+            f"with environment {environment}{vendor}",
+            "request only the arithmetic this route realizes, or unset the variable named above",
+        )
+
+    def _envelope(self, candidate: Candidate, problem: Problem, tuning: str) -> Envelope:
+        """The live values of this call that its bits depend on. The dispatcher holds no device, so the toolchain and
+        driver read "not probed"; the streams this dispatcher has launched on give the stream assumption."""
+        streams = len(self.streams)
+        return Envelope(
+            algorithm=candidate.name,
+            target=self.target.arch,
+            compiler="not probed",
+            driver="not probed",
+            library=candidate.library_version(),
+            workspace_bytes=problem.options.workspace_bytes,
+            stream="single" if streams <= 1 else f"{streams} streams",
+            threads=problem.options.threads,
+            lanes=0,
+            tuning=tuning,
+        )
 
     def choose[O: OperationOperands](
         self,
@@ -339,7 +236,8 @@ class Dispatcher:
 
         kind: the class of candidates that run the operation (`MatmulCandidate`, `SpmvCandidate`, `SpmmCandidate`).
         """
-        order = PREFERENCE.get((problem.op, self.target.vendor), ())
+        problem = self.resolved(problem)
+        order = self.target.library_preference.get(problem.op, ())
         choice = self.choices.get((kind, problem))
         if choice is None or choice.candidates is not self.candidates or choice.order != order:
             choice = self.choices[kind, problem] = self._accepted(kind, problem, order)
@@ -350,21 +248,43 @@ class Dispatcher:
             if not pool:
                 names = ", ".join(c.name for c in choice.pool)
                 raise NoCandidate(f"{problem.op}: {names} cannot enqueue while a graph is captured; run once before")
-        winner = self.tuning.winners.get(choice.key)
-        if winner and (match := next((c for c in eligible if c.name == winner), None)):
-            return match
+        if (stored := self._stored(choice, eligible, problem)) is not None:
+            return stored
         self.seen[choice.key] = seen = self.seen.get(choice.key, 0) + 1
         if (
             operands is not None
             and len(eligible) > 1
             and not capturing
+            and not _bit_exact(problem.contract.reproducibility)  # timings differ between runs, so the winner would too
             and (self.tune == "eager" or (self.tune == "lazy" and seen == 8))
         ):
             contest = [*pool, *(c for c in eligible if c.contender)]
-            thread = Thread(target=self._measure, args=(choice.key, problem, contest, operands), daemon=True)
+            thread = Thread(target=self._measured, args=(choice.key, problem, contest, operands), daemon=True)
             self.measuring.append(thread)
             thread.start()  # the caller never waits
         return pool[0]
+
+    def _stored(self, choice: Choice, eligible: Sequence[Candidate], problem: Problem) -> Candidate | None:
+        """The candidate the stored winner names, if it is eligible for this call and, under a bit-exact contract, was
+        measured in the envelope this launch runs in. A winner that no longer takes the problem at all is dropped."""
+        stored = self.tuning.winners.get(choice.key)
+        if stored is None:
+            return None
+        if match := next((c for c in eligible if c.name == stored), None):
+            if not _bit_exact(problem.contract.reproducibility):
+                return match
+            if self.tuning.envelopes.get(choice.key) == self._envelope(match, problem, stored).key:
+                return match
+            log.info(
+                "lib: %s's stored winner for %s was measured in another envelope; the static choice stands",
+                stored,
+                problem.op,
+            )
+        elif all(c.name != stored for c in choice.eligible):
+            # a graph capture filters a candidate out of `eligible` without disqualifying it, so only `choice` decides
+            log.info("lib: %s is no longer eligible for %s; its stored winner is dropped", stored, problem.op)
+            self.tuning.drop(choice.key)
+        return None
 
     def _accepted[O: OperationOperands](
         self, kind: type[Candidate[O]], problem: Problem, order: tuple[str, ...]
@@ -379,30 +299,23 @@ class Dispatcher:
                 if problem.precision not in c.precisions
                 else None
             )
+            or c.contract_refusal(problem.contract)
             or c.refusal(problem, self.target)
             for c in candidates
         }
         mode = self.per_op.get(problem.op, self.mode)
         library = "cublaslt" if mode is Mode.CUBLAS else mode.value
-        vendors = {
-            "cublaslt": ("nvidia",),
-            "cusparse": ("nvidia",),
-            "hipblaslt": ("amd",),
-            "accelerate": ("apple", "cpu"),
-            "mps": ("apple",),
-            "mkl": ("cpu",),
-            "onednn": ("cpu",),
-        }
-        if library in vendors and self.target.vendor not in vendors[library]:
-            alternatives = ", ".join(PREFERENCE.get((problem.op, self.target.vendor), ("ours", "host")))
+        if library in VENDOR_LIBRARIES and library not in self.target.libraries:
+            served = ", ".join(sorted({t.vendor for t in all_targets() if library in t.libraries}))
+            alternatives = ", ".join(self.target.library_preference.get(problem.op, ("ours",)))
             raise LibraryTargetError(
                 f"lib.{problem.op}={mode}",
                 self.target.arch,
-                f"{library} supports {', '.join(vendors[library])} targets, not {self.target.vendor}",
+                f"{library} supports {served} targets, not {self.target.vendor}",
                 f"use lib.mode=auto or one of {alternatives}",
             )
         wanted = [c for c in candidates if refused[c.name] is None]
-        if not wanted and problem.precision is not Compute.STRICT:
+        if not wanted and problem.precision.reduced:
             raise TargetError(
                 f"matmul precision={problem.precision}",
                 self.target.arch,
@@ -435,20 +348,39 @@ class Dispatcher:
             raise NoCandidate(message)
         names = ",".join(name_of(d) for d in problem.dtypes)
         shape = f"{problem.bucket}|{problem.precision}|{problem.options.numerics_key}|{problem.options.threads}"
-        key = f"{self.fingerprint}|{self.target.arch}|{problem.op}|{names}|{shape}|{problem.layout}|{problem.epilogue}"
+        key = (
+            f"{self.fingerprint}|{self.target.arch}|{problem.op}|{names}|{shape}|{problem.layout}|{problem.epilogue}"
+            f"|{problem.contract.key}|{problem.arithmetic}"
+        )
         return Choice(self.candidates, order, tuple(eligible), tuple(pool), key)
+
+    def _measured[O: OperationOperands](
+        self, key: str, problem: Problem, contest: Sequence[Candidate[O]], operands: O
+    ) -> None:
+        """`_measure` on the thread `choose` starts. A failure would die with that thread, so it is kept instead, and
+        the caller's thread raises it, with the traceback the measuring thread recorded, at its next launch."""
+        try:
+            self._measure(key, problem, contest, operands)
+        except BaseException as error:
+            log.exception("lib: a measurement of %s failed on its thread", problem.op)
+            self.failed = error
 
     def _measure[O: OperationOperands](
         self, key: str, problem: Problem, contest: Sequence[Candidate[O]], operands: O
     ) -> None:
-        """Time the contest, the static choice first, on a private stream outside any capture; persist the winner."""
+        """Time the contest, the static choice first, on a private stream outside any capture; persist the winner and
+        keep a record of every timing with its algorithm and numerical policy."""
         times = asyncio.run(self._time_all(problem, contest, operands))
+        algorithms = {c.name: c.algorithm(problem, operands) for c in contest if c.name in times}
+        self.measurements += [
+            Measurement(key, algorithms[name], problem.contract.key, ms) for name, ms in times.items()
+        ]
         if not (contest := [c for c in contest if c.name in times]):
             return  # every candidate declined; the call itself raises when it runs
         best = min(contest, key=lambda c: times[c.name])
         if times[best.name] > 0.9 * times[contest[0].name]:
             best = contest[0]  # within 10 percent is noise: keep the static preference of the target
-        self.tuning.put(key, best.name)
+        self.tuning.put(key, best.name, self._envelope(best, problem, best.name).key)
         log.info("lib: %s %s -> %s %s", problem.op, problem.bucket, best.name, times)
 
     async def _time_all[O: OperationOperands](
@@ -470,10 +402,12 @@ class Dispatcher:
     async def _window[O: OperationOperands](
         self, candidate: Candidate[O], problem: Problem, operands: O, stream: Stream
     ) -> float | None:
-        """Milliseconds per call of the best timed window of a candidate, or None if it declines the problem."""
+        """Milliseconds per call of the best timed window of a candidate, or None if it declines the problem. A refusal
+        of the candidate's own kernel while it is timed is a decline too: one contender that cannot run the problem
+        leaves the contest to the others, and an exception would end the whole measurement without a winner."""
         try:
             candidate.run(problem, operands, stream)  # warm-up: plans and workspaces stay out of the timing
-        except Declined as reason:
+        except (Declined, TargetError) as reason:
             log.info("lib: %s declined %s while timing: %s", candidate.name, problem.op, reason)
             return None
         begin = stream.record()
@@ -499,36 +433,52 @@ def fingerprint(candidates: Mapping[Op, Sequence[Candidate]]) -> str:
 _snapshots: dict[str, Settings] = {}
 
 
-def dispatcher() -> Dispatcher:
+def dispatcher(target: Target) -> Dispatcher:
+    """The dispatch for a call on `target`, the device the call runs on, not the machine's default."""
     snapshot = current_settings()
     _snapshots[snapshot.key] = snapshot
-    return _dispatcher(snapshot.key)
+    return _dispatcher(snapshot.key, target)
 
 
 @cache
-def _dispatcher(key: str) -> Dispatcher:
+def _dispatcher(key: str, target: Target) -> Dispatcher:
     """Built on the first call from the facts of the machine; adapters load only for libraries the loader finds, and
     the NVIDIA ones on every NVIDIA machine, whose wheels the loader cannot see: each says in `unavailable` if its is
     missing."""
     snapshot = _snapshots[key]
     machine = System.detect()
-    adapters = {
-        "hipblaslt": "lib_hipblaslt", "mkl_rt": "lib_mkl", "dnnl": "lib_onednn",
-        "Accelerate": "lib_accelerate", "MetalPerformanceShaders": "lib_mps",
-    }  # fmt: skip
-    modules = ["lib_ours", "lib_host"] + [m for lib, m in adapters.items() if lib in machine.libraries]
-    if machine.target.vendor == "nvidia":
-        modules += ["lib_cublaslt", "lib_cusparse"]
+    listed: list[Candidate] = [*lib_ours.CANDIDATES]  # each adapter lists its instances
+    if "MetalPerformanceShaders" in machine.libraries:
+        listed += lib_mps.CANDIDATES
+    if "cublaslt" in target.libraries:
+        listed += lib_cublaslt.CANDIDATES
+    if "cusparse" in target.libraries:
+        listed += lib_cusparse.CANDIDATES
+    # a planned candidate is refused by name when the machine lists its library
+    listed += [candidate for candidate in PLANNED if candidate.library in machine.libraries]
     found: dict[Op, list[Candidate]] = {op: [] for op in Op}
-    for name in modules:
-        for candidate in import_module(f".{name}", __package__).CANDIDATES:  # each adapter lists its instances
-            found[candidate.op].append(candidate)
+    for candidate in listed:
+        found[candidate.op].append(candidate)
     mode = Mode(snapshot.lib.mode)
     per_op = {op: Mode(value) for op in Op if (value := getattr(snapshot.lib, op.value)) is not None}
-    root = snapshot.cache.dir or Path.home() / ".cache" / "krn"
-    tuning = TuningDb(root / "lib_tuning.json")
+    tuning = TuningDb(snapshot.cache.path / "lib_tuning.json")
     tune = snapshot.lib.tune
-    return Dispatcher(machine.target, found, tuning, mode, per_op, fingerprint(found), tune)
+    return Dispatcher(
+        target,
+        found,
+        tuning,
+        mode,
+        per_op,
+        fingerprint(found),
+        tune,
+        scope=NumericContract.of(snapshot.numerics),
+    )
+
+
+def _call_device(*arguments: Tensor | Vector | None) -> Device:
+    """The device a library call runs on: the one its device tensors live on, refused by name when they live on several
+    (`place` names them), and the default device when no argument is a device tensor."""
+    return place(tuple(argument for argument in arguments if argument is not None))
 
 
 def _warn_reduced_accumulation(precision: Compute, arch: str, caller: Span) -> None:
@@ -537,104 +487,164 @@ def _warn_reduced_accumulation(precision: Compute, arch: str, caller: Span) -> N
         f"matmul precision={precision}",
         arch,
         "reduced-accumulation",
-        "explicit library precision; TF32 truncates input mantissas; emulated schemes change intermediate arithmetic; "
+        "explicit library precision; TF32 truncates input mantissas; split schemes change intermediate arithmetic; "
         "no uniform ulp bound; use precision=Compute.STRICT for full f32 inputs and accumulation",
         PrecisionWarning,
         caller,
     )
 
 
+def _matmul_problem[A: fp, B: fp](
+    a: Matrix[A],
+    b: Matrix[B],
+    dtype: type[FloatingPoint],
+    target: Target,
+    precision: Compute,
+    epilogue: Epilogue,
+    options: LibOptions | None,
+    requirement: OperationRequirement | None,
+) -> Problem:
+    problem = Problem(
+        Op.MATMUL,
+        (a.dtype, b.dtype, dtype),
+        (a.shape[0], b.shape[1], a.shape[1]),
+        options or LibOptions.of(target, precision),
+        epilogue,
+        precision=precision,
+        requirement=requirement,
+    )
+    _refuse_precision(problem, target)
+    return problem
+
+
+def _refuse_precision(problem: Problem, target: Target) -> None:
+    """Refuse FP64 emulation off NVIDIA Ampere (sm_80) and newer, and a mantissa count that no emulated float64 multiply
+    reads, by name: the emulation is cuBLASLt's fixed-point scheme."""
+    emulated_f64 = problem.precision is Compute.EMULATED and problem.dtypes == (f64, f64, f64)
+    if emulated_f64 and not target.fp64_emulation:
+        raise TargetError(
+            "matmul precision=emulated",
+            target.arch,
+            "FP64 emulation needs an NVIDIA tensor-core device (Ampere, sm_80, or newer)",
+            'use precision="exact" for native float64, or run this multiply on an NVIDIA Ampere-or-newer device',
+        )
+    if problem.options.mantissa_bits and not emulated_f64:
+        raise TargetError(
+            f"matmul mantissa_bits={problem.options.mantissa_bits}",
+            target.arch,
+            f"mantissa_bits sets the bit count of FP64 emulation, and precision={problem.precision} on "
+            f"{'/'.join(name_of(d) for d in problem.dtypes)} does not run it",
+            'set precision="emulated" with float64 operands, or leave mantissa_bits at 0',
+        )
+
+
 @overload
-def matmul[S: FloatingPoint](
+def matmul[S: fp](
     a: Matrix[S],
     b: Matrix[S],
     *,
-    precision: Compute = Compute.STRICT,
+    precision: Precision = Compute.EXACT,
     epilogue: Epilogue = Epilogue.NONE,
     bias: Vector[S] | None = None,
     out: None = None,
     options: LibOptions | None = None,
+    requirement: OperationRequirement | None = None,
 ) -> Matrix[S]: ...
 @overload
-def matmul[A: FloatingPoint, B: FloatingPoint](
+def matmul[A: fp, B: fp](
     a: Matrix[A],
     b: Matrix[B],
     *,
-    precision: Compute = Compute.STRICT,
+    precision: Precision = Compute.EXACT,
     epilogue: Epilogue = Epilogue.NONE,
-    bias: Vector[FloatingPoint] | None = None,
+    bias: Vector[fp] | None = None,
     out: None = None,
     options: LibOptions | None = None,
-) -> Matrix[FloatingPoint]: ...
+    requirement: OperationRequirement | None = None,
+) -> Matrix[fp]: ...
 @overload
-def matmul[A: FloatingPoint, B: FloatingPoint, Y: FloatingPoint](
+def matmul[A: fp, B: fp, Y: fp](
     a: Matrix[A],
     b: Matrix[B],
     *,
-    precision: Compute = Compute.STRICT,
+    precision: Precision = Compute.EXACT,
     epilogue: Epilogue = Epilogue.NONE,
     bias: Vector[Y] | None = None,
     out: Matrix[Y],
     options: LibOptions | None = None,
+    requirement: OperationRequirement | None = None,
 ) -> Matrix[Y]: ...
 @retained
-def matmul[A: FloatingPoint, B: FloatingPoint, Y: FloatingPoint](
-    a: Matrix[A],
-    b: Matrix[B],
+def matmul(
+    a: Matrix,
+    b: Matrix,
     *,
-    precision: Compute = Compute.STRICT,
+    precision: Precision = Compute.EXACT,
     epilogue: Epilogue = Epilogue.NONE,
-    bias: Vector[Y] | None = None,
-    out: Matrix[Y] | None = None,
+    bias: Vector | None = None,
+    out: Matrix | None = None,
     options: LibOptions | None = None,
-) -> Matrix[Y] | Matrix[FloatingPoint]:
+    requirement: OperationRequirement | None = None,
+) -> Matrix:
     """a @ b with an optional fused epilogue, enqueued on the current stream. Allocates `out` when it is not given,
     in the type that holds both inputs (the type itself for two equal ones).
 
-    precision=Compute.STRICT uses full input precision and accumulation. TF32 and
-    EMULATED are explicit operation choices, never library defaults; an unsupported
-    choice raises TargetError instead of falling through to a different computation.
+    precision="exact" (the default) runs each routine's own arithmetic, with no warning. "strict" asks for full input
+    precision and accumulation. "tf32" and "emulated" are explicit operation choices, never library defaults. On
+    float64 operands "emulated" runs cuBLASLt's FP64 emulation on NVIDIA Ampere and newer, with the mantissa control of
+    `options.mantissa_bits` (0 for the library's dynamic control). An unsupported choice raises TargetError instead of
+    falling through to a different computation.
+    requirement strengthens the scope's reproducibility for this call only; a weaker one raises SettingError.
     """
-    device = default_device()
+    device = _call_device(a, b, bias, out)
     stream = current_stream.get() or device.default_stream
-    if precision is not Compute.STRICT:
+    require_stream_owner(stream.device, device)
+    precision = Compute(precision)
+    result = out if out is not None else device._empty(product_type(a.dtype, b.dtype), a.shape[0], b.shape[1])
+    problem = _matmul_problem(a, b, result.dtype, device.target, precision, epilogue, options, requirement)
+    if precision.reduced:  # after the refusals, so a mode a target cannot run is refused without a warning first
         caller = sys._getframe(2)  # frame 1 is the retained wrapper; the user's call is frame 2
         _warn_reduced_accumulation(precision, device.target.arch, Span(caller.f_code.co_filename, caller.f_lineno, 1))
-    result = out if out is not None else device.empty(product_type(a.dtype, b.dtype), a.shape[0], b.shape[1])
-    shape = (a.shape[0], b.shape[1], a.shape[1])
-    problem = Problem(
-        Op.MATMUL,
-        (a.dtype, b.dtype, result.dtype),
-        shape,
-        options or LibOptions.of(device.target),
-        epilogue,
-        precision=precision,
-    )
-    operands: Operands = Operands(a, b, result, bias)
-    dispatcher().launch(MatmulCandidate, problem, operands, stream)
+    operands = Operands(a, b, result, bias)
+    dispatcher(device.target).launch(MatmulCandidate, problem, operands, stream)
     return result
 
 
+@retained
+def explain_matmul[A: fp, B: fp](
+    a: Matrix[A],
+    b: Matrix[B],
+    *,
+    precision: Precision = Compute.EXACT,
+    epilogue: Epilogue = Epilogue.NONE,
+    options: LibOptions | None = None,
+    requirement: OperationRequirement | None = None,
+) -> Realized:
+    """What `matmul` with these arguments would run and guarantee, planned without enqueuing anything. The bias is
+    left out: choosing a candidate never reads it, and explaining builds no plan. The result type is the one `matmul`
+    allocates for these inputs."""
+    device = _call_device(a, b)
+    problem = _matmul_problem(
+        a, b, product_type(a.dtype, b.dtype), device.target, Compute(precision), epilogue, options, requirement
+    )
+    return dispatcher(device.target).realized(MatmulCandidate, problem)
+
+
 @overload
-def spmv[A: FloatingPoint, X: FloatingPoint](
+def spmv[A: fp, X: fp](
     matrix: Rows[A] | Coo[A], x: Vector[X], *, out: None = None, options: LibOptions | None = None
-) -> Vector[FloatingPoint]: ...
+) -> Vector[fp]: ...
 @overload
-def spmv[A: FloatingPoint, X: FloatingPoint, Y: FloatingPoint](
+def spmv[A: fp, X: fp, Y: fp](
     matrix: Rows[A] | Coo[A], x: Vector[X], *, out: Vector[Y], options: LibOptions | None = None
 ) -> Vector[Y]: ...
 @retained
-def spmv[A: FloatingPoint, X: FloatingPoint, Y: FloatingPoint](
-    matrix: Rows[A] | Coo[A],
-    x: Vector[X],
-    *,
-    out: Vector[Y] | None = None,
-    options: LibOptions | None = None,
-) -> Vector[Y] | Vector[FloatingPoint]:
+def spmv(matrix: Rows | Coo, x: Vector, *, out: Vector | None = None, options: LibOptions | None = None) -> Vector:
     """matrix @ x for a sparse matrix of any format, enqueued on the current stream. Allocates `out` when not given."""
-    device = default_device()
+    device = _call_device(matrix.values, x, out)
     stream = current_stream.get() or device.default_stream
-    result = out if out is not None else device.empty(product_type(matrix.values.dtype, x.dtype), int(matrix.rows))
+    require_stream_owner(stream.device, device)
+    result = out if out is not None else device._empty(product_type(matrix.values.dtype, x.dtype), int(matrix.rows))
     shape = (int(matrix.rows), int(matrix.columns), matrix.values.shape[0])
     problem = Problem(
         Op.SPMV,
@@ -643,41 +653,35 @@ def spmv[A: FloatingPoint, X: FloatingPoint, Y: FloatingPoint](
         options or LibOptions.of(device.target),
         layout=type(matrix).__name__,
     )
-    dispatcher().launch(SpmvCandidate, problem, SpmvOperands(matrix, x, result), stream)
+    dispatcher(device.target).launch(SpmvCandidate, problem, SpmvOperands(matrix, x, result), stream)
     return result
 
 
 @overload
-def spmm[A: FloatingPoint, X: FloatingPoint](
-    matrix: Rows[A] | Coo[A], x: Matrix[X], *, out: None = None, options: LibOptions | None = None
-) -> Matrix[FloatingPoint]: ...
+def spmm[A: fp, X: fp](
+    matrix: Rows[A] | Coo[A] | NM[A, N2M4], x: Matrix[X], *, out: None = None, options: LibOptions | None = None
+) -> Matrix[fp]: ...
 @overload
-def spmm[A: FloatingPoint, X: FloatingPoint, Y: FloatingPoint](
-    matrix: Rows[A] | Coo[A], x: Matrix[X], *, out: Matrix[Y], options: LibOptions | None = None
+def spmm[A: fp, X: fp, Y: fp](
+    matrix: Rows[A] | Coo[A] | NM[A, N2M4], x: Matrix[X], *, out: Matrix[Y], options: LibOptions | None = None
 ) -> Matrix[Y]: ...
 @retained
-def spmm[A: FloatingPoint, X: FloatingPoint, Y: FloatingPoint](
-    matrix: Rows[A] | Coo[A],
-    x: Matrix[X],
-    *,
-    out: Matrix[Y] | None = None,
-    options: LibOptions | None = None,
-) -> Matrix[Y] | Matrix[FloatingPoint]:
-    """matrix @ x for a sparse matrix of any format and a dense matrix, enqueued on the current stream."""
-    device = default_device()
+def spmm(matrix: Rows | Coo | NM, x: Matrix, *, out: Matrix | None = None, options: LibOptions | None = None) -> Matrix:
+    """matrix @ x for a sparse matrix of any format or a 2:4 `NM` matrix, and a dense matrix, enqueued on the current
+    stream. The 2:4 product writes f32, whatever its operands."""
+    device = _call_device(matrix.values, x, out)
     stream = current_stream.get() or device.default_stream
-    result = (
-        out
-        if out is not None
-        else device.empty(product_type(matrix.values.dtype, x.dtype), int(matrix.rows), x.shape[1])
-    )
-    shape = (int(matrix.rows), int(matrix.columns), matrix.values.shape[0], x.shape[1])
+    require_stream_owner(stream.device, device)
+    layout = type(matrix).__name__
+    dtype = f32 if layout == "NM" else product_type(matrix.values.dtype, x.dtype)
+    result = out if out is not None else device._empty(dtype, int(matrix.rows), x.shape[1])
+    shape = (int(matrix.rows), int(matrix.columns), prod(matrix.values.shape), x.shape[1])
     problem = Problem(
         Op.SPMM,
         (matrix.values.dtype, x.dtype, result.dtype),
         shape,
         options or LibOptions.of(device.target),
-        layout=type(matrix).__name__,
+        layout=layout,
     )
-    dispatcher().launch(SpmmCandidate, problem, SpmmOperands(matrix, x, result), stream)
+    dispatcher(device.target).launch(SpmmCandidate, problem, SpmmOperands(matrix, x, result), stream)
     return result

@@ -1,0 +1,146 @@
+// The textual IR of krn, grammar 25: one rule per production that irtext.py reads, as docs/ir-grammar.md states them.
+// A word is a name wherever the reader takes a name, so a variable may be called `block` or `tile`; `true`, `false`,
+// `inf` and `nan` are never names. Enum members and dtypes are names too, and the reader checks them, as it checks
+// the tables that earlier text declares (parameters, shared arrays and variables). A list is `(x ("," x)*)?`, and an
+// absent optional rule is `[rule]`, which leaves a None child.
+
+program: "krn" "-" "ir" "grammar" INT kernel*
+
+kernel: "kernel" name "(" parameters ")" [tiled] [cooperative] [writes] [space] arch contract [errors] "{" kernel_body "}" span
+parameters: (parameter ("," parameter)*)?
+parameter: name ":" param_type
+tiled: "tiled"
+cooperative: "cooperative"
+writes: "writes" "{" (path ("," path)*)? "}"
+space: "space" "(" (axis ("," axis)*)? ")"
+axis: "axis" name "tile" INT "extents" "(" exprs ")" [strided]
+strided: "strided"
+arch: "arch" name
+contract: "contract" "(" "reproducibility" "=" name "," "invariance" "=" flags "," "contraction" "=" name "," "order" "=" name ")"
+flags: name ("|" name)*
+errors: "errors" "slots" INT "classes" STRING "sites" STRING
+kernel_body: (local_decl | tile_decl | shared_decl | statement)*
+local_decl: "var" name ":" value_type span
+tile_decl: "tile" name ":" value_type span
+shared_decl: "shared" path "[" INT "]" ":" param_type
+
+?statement: assign | accumulate | store | copy_issue | copy_complete | consume | release | for_loop
+          | while_loop | if_stmt | sync | effect | breakpoint | print_stmt | raise_stmt | try_stmt | reraise
+block: statement*
+assign: name "=" expr span
+accumulate: name "+=" expr "@" expr "[" "acc" "=" dtype "]" span
+store: tensor_ref "[" exprs "]" "=" expr span
+copy_issue: "copy_issue" tensor_ref "from" expr stage span
+copy_complete: "copy_complete" tensor_ref stage span
+consume: "consume" tensor_ref stage span
+release: "release" tensor_ref stage span
+stage: "at" "(" "stage" "=" INT "," "gen" "=" expr "," "scope" "=" name ")"
+for_loop: "for" name ":" dtype span "in" "range" "(" expr "," expr "," INT ")" [pipelined] "{" block "}" span
+pipelined: "pipelined" "(" "stages" "=" INT ")"
+while_loop: "while" expr [items] "{" block "}" span
+items: "items" name
+if_stmt: "if" expr "{" block "}" [else_block] span
+else_block: "else" "{" block "}"
+sync: "sync" span
+effect: "effect" expr span
+breakpoint: "breakpoint" "(" ")" span
+print_stmt: "print" "(" printables ")" span
+printables: (printable ("," printable)*)?
+printable: STRING | expr
+raise_stmt: "raise" STRING [when] "(" exprs ")" [chain] [generated] span
+when: "when" expr
+chain: "from" "none" -> chain_none
+     | "from" "handler" INT -> chain_handler
+generated: "generated"
+try_stmt: "try" "{" block "}" handlers [else_block] [finally_block] span
+handlers: handler*
+handler: "except" classes [alias] "{" block "}" span
+classes: path | "(" (path ("," path)*)? ")"
+alias: "as" name
+finally_block: "finally" "{" block "}"
+reraise: "reraise" depth [empty] span
+depth: "none" | INT
+empty: "empty" STRING
+
+expr: core ":" value_type span
+?core: binary | unary | const | var | zeros | full | local | wrapping_cast | bitcast | neg | param
+     | reference | ring_read | reduction | atomic | blocked | pad | unfold | repeat | conv | reshape | fragment
+     | from_fragment | relayout | dim | select | transpose | arange | slice | call
+binary: "(" expr binop expr ")"
+!binop: "+" | "-" | "*" | "/" | "%" | "&" | "|" | "^" | "<<" | ">>" | "<" | "<=" | ">" | ">=" | "==" | "!="
+      | "&&" | "||"
+unary: unary_op expr
+!unary_op: "!" | "~"
+const: literal
+?literal: boolean | signed
+!boolean: "true" | "false"
+!signed: "-"? number
+!number: INT | DECIMAL | "inf" | "nan"
+var: name
+zeros: "zeros" "(" [name] ")"
+full: "full" "(" literal ["," name] ")"
+local: "local" "(" name "," expr "," expr ")"
+wrapping_cast: "wrapping_cast" "(" dtype "," expr ")"
+bitcast: "bitcast" "(" dtype "," expr ")"
+neg: "neg" expr
+param: "param" path
+reference: tensor_ref "[" exprs "]"
+ring_read: "ring_read" tensor_ref "at" "(" "stage" "=" INT "," "gen" "=" expr ")" tensor_ref "[" exprs "]"
+reduction: "reduce" "." name "[" "acc" "=" dtype "," "dtype" "=" dtype [serving] "]" "(" expr "," "axis" "=" INT "," "keepdims" "=" boolean ")"
+serving: "," "serves" "=" name
+atomic: "atomic" "." name "(" tensor_ref "[" exprs "]" "," expr [compare] ")" "[" "scope" "=" name "]"
+compare: "," expr
+blocked: "blocked" "." name "[" "block" "=" integers "," "step" "=" integers "," "dilation" "=" integers "]" "(" expr ")"
+pad: "pad" "[" "before" "=" INT "," "after" "=" INT "," "fill" "=" signed "]" "(" expr ")"
+unfold: "unfold" "[" "size" "=" INT "," "step" "=" INT "]" "(" expr ")"
+repeat: "repeat" "[" "factors" "=" integers "]" "(" expr ")"
+conv: "conv" "[" "block" "=" integers "]" "(" expr "," expr ")"
+reshape: "reshape" "(" expr ")"
+fragment: "fragment" "(" expr "," "register" "=" INT "," layout ")"
+from_fragment: "from_fragment" "(" layout ("," expr)* ")"
+relayout: "relayout" "(" expr "," "from" "=" layout "," "to" "=" layout ")"
+dim: "dim" "(" tensor_ref "," INT ")"
+select: "select" "(" expr "," expr "," expr ")"
+transpose: "transpose" "(" expr ")"
+arange: "arange" "(" "axis" "=" INT "," "start" "=" expr ")"
+slice: "slice" "(" "start" "=" expr [stop] [squeeze] ")"
+stop: "," "stop" "=" expr
+squeeze: "," "squeeze"
+call: path "(" exprs ")"
+layout: "layout" "(" "shape" "=" integers "," "lanes" "=" INT "," "registers" "=" INT "," layout_kind ")"
+!layout_kind: "blocked" | "cyclic"
+integers: "[" (INT ("," INT)*)? "]"
+exprs: (expr ("," expr)*)?
+
+?value_type: tile_type | slice_type | dtype
+tile_type: "tile" "<" dtype "," integers ["," layout_kind] ">"
+slice_type: "slice" "<" INT ">"
+?param_type: tensor_type | struct_type | dtype
+tensor_type: "tensor" "<" dtype "," INT ">"
+struct_type: "struct" name "{" (field ("," field)*)? "}"
+field: name ":" param_type
+dtype: name
+path: name ("." name)*
+tensor_ref: name ["[" INT "]"] ("." name)+
+span: SPAN [via]
+via: "via" "(" span ("," span)* ")"
+
+!name: NAME | "krn" | "ir" | "grammar" | "kernel" | "tiled" | "cooperative" | "writes" | "space" | "arch"
+     | "axis" | "tile" | "extents" | "strided" | "contract" | "reproducibility" | "invariance" | "contraction"
+     | "order" | "errors" | "slots" | "classes" | "sites" | "var" | "shared" | "copy_issue" | "from"
+     | "copy_complete" | "consume" | "release" | "at" | "stage" | "gen" | "scope" | "for" | "in" | "range"
+     | "pipelined" | "stages" | "while" | "items" | "if" | "else" | "sync" | "effect" | "breakpoint" | "print"
+     | "raise" | "when" | "generated" | "try" | "except" | "as" | "finally" | "reraise" | "none" | "handler"
+     | "empty" | "acc" | "dtype" | "serves" | "keepdims" | "step" | "block" | "dilation" | "before" | "after"
+     | "fill" | "size" | "factors" | "register" | "to" | "start" | "stop" | "squeeze" | "zeros" | "full" | "local"
+     | "neg" | "param" | "ring_read" | "reduce" | "atomic" | "blocked" | "pad" | "unfold" | "repeat" | "conv"
+     | "wrapping_cast" | "bitcast" | "reshape" | "fragment" | "from_fragment" | "relayout" | "dim" | "select"
+     | "transpose" | "arange" | "slice" | "wrapping_add" | "wrapping_sub" | "wrapping_mul" | "mul_overflows"
+     | "layout" | "shape" | "lanes" | "registers" | "cyclic" | "tensor" | "struct" | "via"
+
+SPAN: /@[^\s:@(),]+:\d+:\d+/
+STRING: /"(?:[^"\\]|\\.)*"/
+DECIMAL: /\d+(?:\.\d+(?:e[+-]?\d+)?|e[+-]?\d+)/
+INT: /\d+/
+NAME: /[A-Za-z_][A-Za-z0-9_]*/
+%ignore /\s+/

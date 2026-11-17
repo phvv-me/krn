@@ -12,14 +12,16 @@ import platform
 import struct
 import sys
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
+from types import TracebackType
 from typing import Self
 
 from patos import value_dispatch
 
-from ....compiler.errors import TargetError
+from krn._internals.dataclass import value
+
+from ....errors import TargetError
 from ....hw.libraries import Libraries, LibraryHandle
 from ....hw.platforms import otherwise, system_key
 
@@ -114,7 +116,18 @@ def core_pmus(root: Path = PMU_ROOT) -> dict[str, int]:
     return {name: kind for name, kind in found.items() if kind is not None}
 
 
-@dataclass(frozen=True, kw_only=True)
+def require_pmu(pmus: Mapping[str, int]) -> None:
+    """Refuse when no CPU core PMU exists to count with: macOS and VMs without one have none."""
+    if not pmus:
+        raise TargetError(
+            "hardware counters",
+            "CPU",
+            "no CPU core PMU is under /sys/bus/event_source/devices (macOS and VMs without a PMU have none)",
+            "profile on a Linux host with a PMU; the launch's wall and process CPU time are recorded without counters",
+        )
+
+
+@value
 class Reading:
     """A counter's value with the time it was enabled and the time it held a hardware slot.
 
@@ -192,7 +205,7 @@ def _open_linux(kind: int, config: int, *, pid: int, cpu: int, feature: str) -> 
     return descriptor
 
 
-@dataclass(frozen=True, kw_only=True)
+@value
 class Counter:
     """One open event on one PMU, read through its file descriptor."""
 
@@ -240,13 +253,7 @@ class HardwareCounters:
         self._counters: list[Counter] = []
 
     def __enter__(self) -> Self:
-        if not self.pmus:
-            raise TargetError(
-                "hardware counters",
-                "CPU",
-                "no CPU core PMU is under /sys/bus/event_source/devices (macOS and VMs without a PMU have none)",
-                "profile on Linux with a PMU, or use the wall-clock launch timing that the CPU profiler records",
-            )
+        require_pmu(self.pmus)
         hybrid = len(self.pmus) > 1
         try:
             for pmu, kind in self.pmus.items():
@@ -260,7 +267,9 @@ class HardwareCounters:
             raise
         return self
 
-    def __exit__(self, *exc: object) -> None:
+    def __exit__(
+        self, exc_type: type[BaseException] | None, exc: BaseException | None, traceback: TracebackType | None
+    ) -> None:
         try:
             for counter in self._counters:
                 counter.control(IOC_DISABLE)

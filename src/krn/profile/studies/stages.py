@@ -1,7 +1,8 @@
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
 
-from ...hw.devices.base import Device
+from krn._internals.dataclass import value
+
+from ...hw.devices.base import Adapter
 from .._logging import logger
 from ..benchmark import BenchSample, benchmark
 from ..enums import Activity
@@ -12,7 +13,7 @@ from ..spans import span
 _US_PER_MS = 1e3
 
 
-@dataclass(frozen=True, kw_only=True)
+@value
 class StageProfile:
     """Result of `profile_stages`: wall-clock per stage and an optional deep trace.
 
@@ -46,7 +47,7 @@ class StageProfile:
 def profile_stages[T, S](
     cases: Mapping[str, Callable[[], T]],
     *,
-    gpu: Device | None = None,
+    gpu: Adapter | None = None,
     sync: Callable[[], S] | None = None,
     trace: bool | Activity = False,
     iters: int = 5,
@@ -69,13 +70,12 @@ def _trace_stages[T, S](
     cases: Mapping[str, Callable[[], T]],
     trace: bool | Activity,
     sync: Callable[[], S] | None,
-    gpu: Device | None,
+    gpu: Adapter | None,
 ) -> Profile:
     with Profiler(
         gpus=(gpu,) if gpu is not None else (),
         features=Profiler.Feature.SPANS | Profiler.Feature.ACTIVITY,
         activities=trace if isinstance(trace, Activity) else Activity.ALL,
-        native=True,
     ) as profiler:
         for name, fn in cases.items():
             _trace_stage(name, fn, sync)

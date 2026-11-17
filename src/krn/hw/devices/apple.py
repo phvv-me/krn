@@ -1,7 +1,9 @@
 """Metal identity and limits; IOKit supplies the GPU core count."""
 
+import time
+from collections.abc import Callable
 from dataclasses import replace
-from functools import cached_property
+from functools import cache, cached_property
 from typing import TYPE_CHECKING
 
 from krn.facts.targets import Target
@@ -19,13 +21,16 @@ try:
 except ImportError:
     mlx = None
 
-from .. import apple_native as native
+from ..apple import GPUActivity, GPUCounters, native
 from ..enums import Vendor
-from .base import Availability, DeviceLimits, DeviceMemory, Probe, ReadingDevice, Telemetry, availability
+from ..libraries import LibraryNotFound
+from .base import Availability, DeviceLimits, DeviceMemory, Probe, ReadingAdapter, Sensors, availability, positive
+
+_OFF = "the GPU was powered off for the whole window, so it ran at no clock"
 
 
-def _reading() -> Telemetry:
-    reading = Telemetry(
+def _reading() -> Sensors:
+    reading = Sensors(
         temperature_c=native.gpu_temperature(),
         memory_used_bytes=native.registry_int("PerformanceStatistics", "In use system memory"),
         utilization_percent=native.registry_int("PerformanceStatistics", "Device Utilization %"),
@@ -35,24 +40,47 @@ def _reading() -> Telemetry:
     )
 
 
-class AppleDevice(ReadingDevice):
+def _counted(reading: Sensors, activity: GPUActivity, top: float) -> Sensors:
+    """`reading` with what the counters read over one window: power, energy and the time at each clock."""
+    counted = Sensors(
+        power_w=activity.watts,
+        energy_j=activity.joules,
+        clock_mhz=activity.clock_mhz,
+        max_clock_mhz=top,
+        clock_residency=activity.residency,
+        window_s=activity.seconds,
+        unavailable={} if activity.clock_mhz is not None else {"clock_mhz": _OFF},
+    )
+    return reading.updated(counted.attributed("ioreport"))
+
+
+@cache
+def _counters() -> GPUCounters | None:
+    """The process's subscription to the GPU's counters, or None on a host that gives none."""
+    try:
+        return GPUCounters()
+    except OSError, LibraryNotFound, AttributeError, ValueError:
+        return None
+
+
+class AppleAdapter(ReadingAdapter):
     """Metal working-set memory is a budget, not dedicated VRAM."""
 
-    @cached_property
-    def coherent(self) -> bool | None:
-        # Apple Silicon unified memory is cache coherent; an arbitrary Metal
-        # GPU's unified allocation flag alone does not establish this.
-        # https://developer.apple.com/documentation/metal/choosing-a-resource-storage-mode-for-apple-gpus
-        return self.memory.unified
-
-    def sample(self, *, interval: float) -> Telemetry:
-        power = native.gpu_power(interval=interval)
-        reading = self.telemetry()
-        return replace(
-            reading,
-            power_w=power,
-            sources={**reading.sources, **({"power_w": "ioreport"} if power is not None else {})},
+    def during(self, work: Callable[[], None], every: float | None = None) -> Sensors:
+        """The sensors with the power, the energy and the time at each clock of exactly the run of `work`."""
+        counters = _counters()
+        if counters is None:
+            return super().during(work, every)
+        parts = counters.during(work, every)
+        top = max(counters.clocks_mhz)
+        whole = _counted(self.telemetry(), GPUActivity.merged(parts), top)
+        return (
+            whole if every is None else replace(whole, slices=tuple(_counted(Sensors(), part, top) for part in parts))
         )
+
+    def sample(self, *, interval: float) -> Sensors:
+        positive(interval)
+        return self.during(lambda: time.sleep(interval))
 
     @cached_property
     def target(self) -> Target | None:
@@ -63,13 +91,13 @@ class AppleDevice(ReadingDevice):
             return None
 
 
-class AppleProbe(Probe[ReadingDevice]):
+class AppleProbe(Probe[ReadingAdapter]):
     def available(self) -> Availability:
         if Metal is None:
             return Availability(available=False, reason="Metal: import unavailable")
         return availability("Metal", Metal.MTLCreateSystemDefaultDevice)
 
-    def discover(self) -> tuple[ReadingDevice, ...]:
+    def discover(self) -> tuple[ReadingAdapter, ...]:
         if Metal is None:
             return ()
         default = Metal.MTLCreateSystemDefaultDevice()
@@ -78,7 +106,7 @@ class AppleProbe(Probe[ReadingDevice]):
             devices = (default,)
         return tuple(self._device(device, index) for index, device in enumerate(devices))
 
-    def _device(self, device: MTLDevice, index: int) -> ReadingDevice:
+    def _device(self, device: MTLDevice, index: int) -> ReadingAdapter:
         brand = device.name()
         vendor = next(
             (
@@ -87,22 +115,21 @@ class AppleProbe(Probe[ReadingDevice]):
                     ("Apple", Vendor.APPLE),
                     ("AMD", Vendor.AMD),
                     ("Intel", Vendor.INTEL),
-                    ("NVIDIA", Vendor.NVIDIA),
+                    ("NVIDIA", Vendor.NV),
                 )
                 if brand.startswith(prefix)
             ),
             Vendor.UNKNOWN,
         )
         if vendor != Vendor.APPLE:
-            return ReadingDevice(
+            return ReadingAdapter(
                 vendor=vendor,
                 index=index,
                 name=brand,
-                uuid=str(device.registryID()),
+                registry_id=device.registryID(),
                 source="metal",
-                memory_facts=DeviceMemory(
-                    total=device.recommendedMaxWorkingSetSize(), unified=device.hasUnifiedMemory()
-                ),
+                integrated=device.hasUnifiedMemory(),
+                memory_facts=DeviceMemory(total=device.recommendedMaxWorkingSetSize()),
                 limit_facts=DeviceLimits(
                     max_threads_per_block=device.maxThreadsPerThreadgroup().width,
                     shared_memory_per_block=device.maxThreadgroupMemoryLength(),
@@ -110,23 +137,27 @@ class AppleProbe(Probe[ReadingDevice]):
             )
         return self._apple(device, index)
 
-    def _apple(self, device: MTLDevice, index: int) -> AppleDevice:
+    def _apple(self, device: MTLDevice, index: int) -> AppleAdapter:
         family = max((family for family in range(7, 12) if device.supportsFamily_(1000 + family)), default=0)
         brand = device.name()
         generation = next(iter(brand.partition("Apple M")[2].split()), "")
         architecture = f"apple_m{generation}" if generation.isdigit() else None
         info = _mlx_info()
         mlx_name, mlx_arch = info.get("device_name"), info.get("architecture")
-        return AppleDevice(
+        # Unified memory is the Metal runtime's own report that the GPU shares the CPU's memory, and Apple GPUs keep it
+        # cache coherent; the chip generation is not read.
+        unified = device.hasUnifiedMemory()
+        return AppleAdapter(
             vendor=Vendor.APPLE,
             index=index,
             name=mlx_name if isinstance(mlx_name, str) else device.name(),
-            uuid=str(device.registryID()),
+            registry_id=device.registryID(),
             architecture=mlx_arch if isinstance(mlx_arch, str) else architecture,
+            integrated=unified,
+            coherence_facts=unified,
             source="metal",
             memory_facts=DeviceMemory(
                 total=_integer(info.get("memory_size")) or device.recommendedMaxWorkingSetSize(),
-                unified=device.hasUnifiedMemory(),
                 recommended_working_set=_integer(info.get("max_recommended_working_set_size"))
                 or device.recommendedMaxWorkingSetSize(),
                 max_buffer_length=_integer(info.get("max_buffer_length")),
@@ -136,8 +167,7 @@ class AppleProbe(Probe[ReadingDevice]):
                 max_threads_per_block=device.maxThreadsPerThreadgroup().width,
                 shared_memory_per_block=device.maxThreadgroupMemoryLength(),
             ),
-            capabilities=frozenset({f"apple-family-{family}"} if family else set())
-            | frozenset({"fp16", "unified-memory"} if device.hasUnifiedMemory() else {"fp16"}),
+            capabilities=frozenset({f"apple-family-{family}"} if family else set()) | {"fp16"},
             telemetry_reader=_reading,
         )
 

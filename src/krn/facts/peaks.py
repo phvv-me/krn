@@ -6,11 +6,12 @@ An absent dtype is unknown, not zero or an assertion of lack of support.
 """
 
 from collections.abc import Mapping
-from dataclasses import dataclass
 from types import MappingProxyType
 
+from krn._internals.dataclass import value
 
-@dataclass(frozen=True, kw_only=True)
+
+@value
 class ArchitectureRates:
     operations_per_cycle: Mapping[str, float]
     reference: str
@@ -55,6 +56,7 @@ _CDNA3 = ArchitectureRates(
 
 RATES: Mapping[str, ArchitectureRates | None] = MappingProxyType(
     {
+        "sm_75": None,  # Turing rates not yet audited.
         "sm_80": _GA100,
         "sm_86": _GA102,
         "sm_89": None,  # Ada accumulation-mode rates not yet audited.
@@ -75,6 +77,9 @@ RATES: Mapping[str, ArchitectureRates | None] = MappingProxyType(
         "avx2": None,
         "avx512": None,
         "spr": None,
+        "neon": None,
+        # Xe-LP rates are not audited here: the UHD 770 has no matrix unit, and its FP32 rate is not cited.
+        "xe_lp": None,
     }
 )
 

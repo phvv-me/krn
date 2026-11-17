@@ -1,0 +1,73 @@
+# KernelBench level 1, problem 1 in float64: the square product C = A @ B of two float64 N x N matrices, N = 2048. This
+# is the float64 twin of L1_001, so the emulated route and native FP64 meet the same operands and the same shapes.
+title = "Square matrix multiplication in float64"
+kernelbench_level = 1
+kernelbench_id = 1
+topics = ["matrix multiplication", "library call", "fp64 emulation"]
+seed = 20261112
+
+[sizes.kb]
+m = 2048
+k = 2048
+n = 2048
+
+# Mid keeps kb's row length and K and takes a quarter of A's rows, which are the output rows.
+[sizes.mid]
+m = 512
+k = 2048
+n = 2048
+
+# Small is ragged on every axis, so the edge tiles are part of the product, as in L1_001.
+[sizes.small]
+m = 50
+k = 70
+n = 38
+
+# Mid and kb check 8 rows of A's leading axis, the first and the last always, drawn with the seed. Small checks every
+# entry.
+[check]
+batch = "m"
+
+[inputs.a]
+dtype = "float64"
+shape = ["m", "k"]
+distribution = "uniform"
+low = 0.0
+high = 1.0
+
+[inputs.b]
+dtype = "float64"
+shape = ["k", "n"]
+distribution = "uniform"
+low = 0.0
+high = 1.0
+
+# Every product is positive and each entry sums K terms near 1/4, so the relative error of an entry is the error of
+# its dot product, with no cancellation to hide it. The bound is 4500 float64 epsilons. A probe on normal operands of
+# this shape measured a normwise error of 4.2e-15 for native FP64 and 1.3e-16 for the dynamic emulation at 2048.
+[tolerance]
+rtol = 1e-12
+atol = 0.0
+
+# Two FLOP per multiply-add over m k n. A and B are read once and C is written once, at eight bytes per element.
+[strictness]
+torch = "float64 operands; torch.matmul runs cuBLAS DGEMM, native FP64, with no TF32 (TF32 applies to float32 only)"
+krn_library = "precision=\"emulated\": cuBLASLt FP64 fixed-point emulation, strategy EAGER, dynamic mantissa control, on NVIDIA Ampere and newer; a host call, the folder writes no kernel"
+nvmath = "COMPUTE_64F_EMULATED_FIXEDPOINT, the library's default emulation strategy; the library chooses between emulation and native FP64"
+
+[work]
+unit = "FLOP"
+ops = "2 * m * k * n"
+bytes = "8 * (m * k + k * n + m * n)"
+
+[provenance.torch]
+source = "KernelBench level1/1_Square_matrix_multiplication_.py, Model.forward: torch.matmul(A, B), with float64 inputs"
+adapted = "torch.matmul on float64 CUDA tensors, one call, timed with its synchronization"
+
+[provenance.krn_library]
+source = "lib.matmul(a, b, precision=\"emulated\"), the library route on float64 device tensors; no written krn emulation exists, so this folder has no krn kernel version"
+
+[provenance.nvmath]
+source = "https://github.com/NVIDIA/nvmath-python, tag v1.0.0; docs: https://docs.nvidia.com/cuda/nvmath-python/"
+path = "examples/linalg/advanced/matmul/example04_stateful_torch.py (plan and execute)"
+adapted = "Matmul(a, b, c) on float64 torch CUDA tensors with c as the inplace output and beta 0.0, planned once before the timed call; the timed region is execute() alone"

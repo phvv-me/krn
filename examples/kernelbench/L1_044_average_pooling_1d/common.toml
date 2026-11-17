@@ -1,0 +1,44 @@
+# KernelBench level 1, problem 44: 1D average pooling of float32 input of 64 x 128 x 65536, with kernel 8, stride 1 and
+# padding 4. Torch counts the padding as zeros (count_include_pad), so every window divides by the kernel size 8.
+# KernelBench draws torch.rand (0 to 1); this folder draws -1 to 1.
+title = "Average pooling 1D"
+kernelbench_level = 1
+kernelbench_id = 44
+topics = ["pooling", "window"]
+seed = 20261111
+
+[sizes.kb]
+batch = 64
+channels = 128
+length = 65536
+
+# One eighth of kb's bytes: the same rows of 65536, an eighth of the batch.
+[sizes.mid]
+batch = 8
+channels = 128
+length = 65536
+
+[sizes.small]
+batch = 3
+channels = 2
+length = 70
+
+[check]
+batch = "batch"
+
+[inputs.x]
+dtype = "float32"
+shape = ["batch", "channels", "length"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[tolerance]
+rtol = 0.0001
+atol = 0.000001
+
+# One add per window tap and one divide per output: eight taps for each output, about one output per input element.
+[work]
+unit = "FLOP"
+ops = "batch * channels * length * 9"
+bytes = "8 * batch * channels * length"

@@ -1,0 +1,37 @@
+# GPU MODE problem 3, Histogram: counts of n integer codes in [0, 256), out[b] = number of codes equal to b. kb is 2^24,
+# mid 2^21, small 1000 (ragged). kernelbench_level = 0 means "not a KernelBench level": GPU MODE problems carry it so the
+# folder layout and the harness stay the same. Counts are integers, so the tolerance admits no difference.
+title = "Histogram of byte codes"
+kernelbench_level = 0
+kernelbench_id = 3
+topics = ["atomics", "histogram"]
+seed = 20261111
+
+[sizes.kb]
+n = 16777216
+
+[sizes.mid]
+n = 2097152
+
+[sizes.small]
+n = 1000
+
+[check]
+batch = "n"
+
+# The codes are float32 values in [0, 256), truncated to their byte code in every version, so each bin is one integer.
+[inputs.codes]
+dtype = "float32"
+shape = ["n"]
+distribution = "uniform"
+low = 0.0
+high = 256.0
+
+[tolerance]
+rtol = 0.0
+atol = 0.5
+
+[work]
+unit = "OP"
+ops = "n"
+bytes = "8 * n"

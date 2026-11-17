@@ -1,0 +1,55 @@
+# KernelBench level 1, problem 99: the triplet margin loss with margin 1, the mean over rows of max(0, d(a, p) - d(a, n)
+# + 1), where d is the Euclidean distance of the difference plus eps 1e-6, as torch's pairwise distance computes it,
+# over rows of 8192 features. KernelBench scales its anchors by one random scalar; this folder draws all three batches
+# -1 to 1. The output is one scalar, so a sampled check cannot compute it: mid and kb check the whole output where it
+# fits kbench's memory budget and are timed only past it, and small checks the full mean.
+title = "Triplet margin loss"
+kernelbench_level = 1
+kernelbench_id = 99
+topics = ["losses", "reduction", "distances"]
+seed = 20261111
+
+[sizes.kb]
+batch = 32768
+dim = 8192
+
+[sizes.mid]
+batch = 4096
+dim = 8192
+
+[sizes.small]
+batch = 3
+dim = 70
+
+[inputs.anchor]
+dtype = "float32"
+shape = ["batch", "dim"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[inputs.positive]
+dtype = "float32"
+shape = ["batch", "dim"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[inputs.negative]
+dtype = "float32"
+shape = ["batch", "dim"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+# Each distance is near seventy and the loss is a difference of two of them, so float32 cancellation is near 1e-5
+# absolute.
+[tolerance]
+rtol = 0.001
+atol = 0.0001
+
+# Per feature: a subtraction, an add of eps and a square for each of the two distances; three inputs read once.
+[work]
+unit = "FLOP"
+ops = "6 * batch * dim"
+bytes = "12 * batch * dim"

@@ -1,21 +1,21 @@
 """The binary record of one log call: a LOG envelope, then the call's scalar values in its slots.
 
 The envelope is the shared record layout of krn._internals.records, so a device writes these bytes and `decode_record`
-reads a device record as it reads an emulated one. A call's level is not in its record: the site it names carries it.
+reads them the same way. A call's level is not in its record: the site it names carries it.
 """
 
 from collections.abc import Sequence
-from dataclasses import dataclass
 
 import numpy as np
 
-from krn.compiler.errors import SettingError
+from krn._internals.dataclass import value
+from krn.errors import SettingError
 
 from .._internals.records import Envelope, RecordFormatError, RecordKind, Scalar, envelope_dtype, slot_value, slot_word
 from .sites import LogSite, SiteTable
 
 
-@dataclass(frozen=True, kw_only=True)
+@value
 class Coordinates:
     """Where a record was written: its position in the ring, and the block and thread that wrote it."""
 
@@ -24,7 +24,7 @@ class Coordinates:
     thread: int
 
 
-@dataclass(frozen=True, kw_only=True)
+@value
 class Record:
     """A decoded record: its site, where it was written, and its scalar values and raw 64-bit words in field order."""
 

@@ -1,0 +1,3042 @@
+{
+  "modules": {
+    "krn": {
+      "AUTO": {
+        "defined_in": "krn.frontend.records",
+        "kind": "value"
+      },
+      "Aligned": {
+        "defined_in": "krn.layout",
+        "kind": "value"
+      },
+      "AmbiguousVariant": {
+        "defined_in": "krn.frontend.variants",
+        "kind": "class"
+      },
+      "Auto": {
+        "defined_in": "krn.frontend.records",
+        "kind": "class"
+      },
+      "BackendCompile": {
+        "defined_in": "krn.runtime.settings",
+        "kind": "class"
+      },
+      "Blocks": {
+        "defined_in": "krn.frontend.geometry",
+        "kind": "class"
+      },
+      "Cache": {
+        "defined_in": "krn.runtime.settings",
+        "kind": "class"
+      },
+      "ColMajor": {
+        "defined_in": "krn.layout",
+        "kind": "value"
+      },
+      "Compile": {
+        "defined_in": "krn.runtime.settings",
+        "kind": "class"
+      },
+      "Const": {
+        "defined_in": "krn.frontend.records",
+        "kind": "value"
+      },
+      "Differentiable": {
+        "defined_in": "krn.lib.autodiff",
+        "kind": "class"
+      },
+      "Errors": {
+        "defined_in": "krn.runtime.settings",
+        "kind": "class"
+      },
+      "Family": {
+        "defined_in": "krn.frontend.variants",
+        "kind": "class"
+      },
+      "Feature": {
+        "defined_in": "krn.facts.targets",
+        "kind": "class"
+      },
+      "Geometry": {
+        "defined_in": "krn.frontend.geometry",
+        "kind": "value"
+      },
+      "Invariance": {
+        "defined_in": "krn.compiler.contract",
+        "kind": "class"
+      },
+      "Items": {
+        "defined_in": "krn.frontend.geometry",
+        "kind": "class"
+      },
+      "Kernel": {
+        "defined_in": "krn.frontend.kernel",
+        "kind": "class"
+      },
+      "Layout": {
+        "defined_in": "krn.layout",
+        "kind": "class"
+      },
+      "Lib": {
+        "defined_in": "krn.runtime.settings",
+        "kind": "class"
+      },
+      "Log": {
+        "defined_in": "krn.runtime.settings",
+        "kind": "class"
+      },
+      "Mask": {
+        "defined_in": "krn.frontend.scopes",
+        "kind": "value"
+      },
+      "Matrix": {
+        "defined_in": "krn.frontend.memory",
+        "kind": "value"
+      },
+      "Numerics": {
+        "defined_in": "krn.runtime.settings",
+        "kind": "class"
+      },
+      "OUT": {
+        "defined_in": "krn.frontend.kernel",
+        "kind": "value"
+      },
+      "PerformanceWarning": {
+        "defined_in": "krn.errors",
+        "kind": "class"
+      },
+      "PingPong": {
+        "defined_in": "krn.frontend.memory",
+        "kind": "class"
+      },
+      "Portable": {
+        "defined_in": "krn.facts.portability",
+        "kind": "class"
+      },
+      "Precision": {
+        "defined_in": "krn.runtime.settings",
+        "kind": "class"
+      },
+      "PrecisionWarning": {
+        "defined_in": "krn.errors",
+        "kind": "class"
+      },
+      "QMatrix": {
+        "defined_in": "krn.frontend.memory",
+        "kind": "class"
+      },
+      "QTile": {
+        "defined_in": "krn.frontend.memory",
+        "kind": "class"
+      },
+      "Reproducibility": {
+        "defined_in": "krn.compiler.contract",
+        "kind": "class"
+      },
+      "RowMajor": {
+        "defined_in": "krn.layout",
+        "kind": "value"
+      },
+      "Run": {
+        "defined_in": "krn.runtime.settings",
+        "kind": "class"
+      },
+      "Schedule": {
+        "defined_in": "krn.frontend.memory",
+        "kind": "value"
+      },
+      "Settings": {
+        "defined_in": "krn.runtime.settings",
+        "kind": "class"
+      },
+      "Space": {
+        "defined_in": "krn.frontend.memory",
+        "kind": "class"
+      },
+      "SupportsDLPack": {
+        "defined_in": "krn.frontend.memory",
+        "kind": "class"
+      },
+      "T": {
+        "defined_in": "data",
+        "kind": "value"
+      },
+      "Tensor": {
+        "defined_in": "krn.frontend.tensor",
+        "kind": "class"
+      },
+      "Tile": {
+        "defined_in": "krn.frontend.tile",
+        "kind": "class"
+      },
+      "Tiles": {
+        "defined_in": "krn.frontend.geometry",
+        "kind": "class"
+      },
+      "Uniform": {
+        "defined_in": "krn.frontend.memory",
+        "kind": "class"
+      },
+      "Vector": {
+        "defined_in": "krn.frontend.memory",
+        "kind": "value"
+      },
+      "Warn": {
+        "defined_in": "krn.runtime.settings",
+        "kind": "class"
+      },
+      "WarpSpecialized": {
+        "defined_in": "krn.frontend.memory",
+        "kind": "class"
+      },
+      "arange": {
+        "defined_in": "krn.frontend.memory",
+        "kind": "function"
+      },
+      "asarray": {
+        "defined_in": "krn.runtime.factories",
+        "kind": "function"
+      },
+      "atomic": {
+        "defined_in": "krn.frontend.atomic",
+        "kind": "value"
+      },
+      "bitcast": {
+        "defined_in": "krn.math.bits",
+        "kind": "function"
+      },
+      "block": {
+        "defined_in": "data",
+        "kind": "value"
+      },
+      "block_op": {
+        "defined_in": "krn.frontend.blocks",
+        "kind": "function"
+      },
+      "bounded": {
+        "defined_in": "krn.frontend.memory",
+        "kind": "function"
+      },
+      "catalog": {
+        "defined_in": "data",
+        "kind": "value"
+      },
+      "cg": {
+        "defined_in": "data",
+        "kind": "value"
+      },
+      "chunks": {
+        "defined_in": "krn.frontend.memory",
+        "kind": "function"
+      },
+      "cluster": {
+        "defined_in": "data",
+        "kind": "value"
+      },
+      "config": {
+        "defined_in": "krn.runtime.settings",
+        "kind": "value"
+      },
+      "configure": {
+        "defined_in": "krn.runtime.settings",
+        "kind": "function"
+      },
+      "copy": {
+        "defined_in": "krn.frontend.memory",
+        "kind": "function"
+      },
+      "debug": {
+        "defined_in": "data",
+        "kind": "value"
+      },
+      "device": {
+        "defined_in": "krn.runtime.api",
+        "kind": "function"
+      },
+      "devices": {
+        "defined_in": "krn.runtime.api",
+        "kind": "function"
+      },
+      "differentiable": {
+        "defined_in": "krn.lib.autodiff",
+        "kind": "function"
+      },
+      "ein": {
+        "defined_in": "krn.frontend.tensor",
+        "kind": "function"
+      },
+      "empty": {
+        "defined_in": "krn.frontend.memory",
+        "kind": "function"
+      },
+      "empty_like": {
+        "defined_in": "krn.frontend.memory",
+        "kind": "function"
+      },
+      "eye": {
+        "defined_in": "krn.frontend.memory",
+        "kind": "function"
+      },
+      "family": {
+        "defined_in": "krn.frontend.variants",
+        "kind": "function"
+      },
+      "full": {
+        "defined_in": "krn.frontend.memory",
+        "kind": "function"
+      },
+      "full_like": {
+        "defined_in": "krn.runtime.factories",
+        "kind": "function"
+      },
+      "grid": {
+        "defined_in": "data",
+        "kind": "value"
+      },
+      "host": {
+        "defined_in": "data",
+        "kind": "value"
+      },
+      "items": {
+        "defined_in": "krn.frontend.iteration",
+        "kind": "function"
+      },
+      "kernel": {
+        "defined_in": "krn.frontend.kernel",
+        "kind": "function"
+      },
+      "lib": {
+        "defined_in": "data",
+        "kind": "value"
+      },
+      "linalg": {
+        "defined_in": "data",
+        "kind": "value"
+      },
+      "log": {
+        "defined_in": "data",
+        "kind": "value"
+      },
+      "ones": {
+        "defined_in": "krn.runtime.factories",
+        "kind": "function"
+      },
+      "ones_like": {
+        "defined_in": "krn.runtime.factories",
+        "kind": "function"
+      },
+      "pipelined": {
+        "defined_in": "krn.frontend.memory",
+        "kind": "function"
+      },
+      "requires": {
+        "defined_in": "krn.frontend.kernel",
+        "kind": "function"
+      },
+      "rng": {
+        "defined_in": "data",
+        "kind": "value"
+      },
+      "shared_array": {
+        "defined_in": "krn.frontend.scopes",
+        "kind": "function"
+      },
+      "simd": {
+        "defined_in": "data",
+        "kind": "value"
+      },
+      "sleep": {
+        "defined_in": "krn.frontend.scopes",
+        "kind": "function"
+      },
+      "static_assert": {
+        "defined_in": "krn.frontend.kernel",
+        "kind": "function"
+      },
+      "static_warn": {
+        "defined_in": "krn.frontend.kernel",
+        "kind": "function"
+      },
+      "struct": {
+        "defined_in": "krn.frontend.records",
+        "kind": "function"
+      },
+      "target": {
+        "defined_in": "krn.facts.targets",
+        "kind": "value"
+      },
+      "targets": {
+        "defined_in": "data",
+        "kind": "value"
+      },
+      "tensor": {
+        "defined_in": "krn.runtime.factories",
+        "kind": "function"
+      },
+      "thread": {
+        "defined_in": "data",
+        "kind": "value"
+      },
+      "warp": {
+        "defined_in": "data",
+        "kind": "value"
+      },
+      "zeros": {
+        "defined_in": "krn.frontend.memory",
+        "kind": "function"
+      },
+      "zeros_like": {
+        "defined_in": "krn.runtime.factories",
+        "kind": "function"
+      }
+    },
+    "krn.debug": {
+      "ABC": {
+        "defined_in": "abc",
+        "kind": "class"
+      },
+      "Artifact": {
+        "defined_in": "krn.debug",
+        "kind": "class"
+      },
+      "CALLEE_NOTE": {
+        "defined_in": "data",
+        "kind": "value"
+      },
+      "CUDAGdb": {
+        "defined_in": "krn.debug",
+        "kind": "class"
+      },
+      "ComputeSanitizer": {
+        "defined_in": "krn.debug",
+        "kind": "class"
+      },
+      "Debug": {
+        "defined_in": "krn.debug",
+        "kind": "class"
+      },
+      "Debugger": {
+        "defined_in": "krn.debug",
+        "kind": "class"
+      },
+      "Described": {
+        "defined_in": "krn.debug",
+        "kind": "class"
+      },
+      "Explanation": {
+        "defined_in": "krn.debug",
+        "kind": "class"
+      },
+      "Failure": {
+        "defined_in": "krn.debug",
+        "kind": "class"
+      },
+      "INVALID_ACCESS": {
+        "defined_in": "re",
+        "kind": "value"
+      },
+      "Inspection": {
+        "defined_in": "krn.debug",
+        "kind": "class"
+      },
+      "Json": {
+        "defined_in": "krn.debug",
+        "kind": "value"
+      },
+      "LAUNCH": {
+        "defined_in": "data",
+        "kind": "value"
+      },
+      "Location": {
+        "defined_in": "krn.debug",
+        "kind": "class"
+      },
+      "Mapping": {
+        "defined_in": "collections.abc",
+        "kind": "class"
+      },
+      "Path": {
+        "defined_in": "pathlib",
+        "kind": "class"
+      },
+      "RAISED": {
+        "defined_in": "data",
+        "kind": "value"
+      },
+      "SUMMARY": {
+        "defined_in": "re",
+        "kind": "value"
+      },
+      "Sanitizer": {
+        "defined_in": "krn.debug",
+        "kind": "class"
+      },
+      "SanitizerReport": {
+        "defined_in": "krn.debug",
+        "kind": "class"
+      },
+      "SanitizerTool": {
+        "defined_in": "krn.debug",
+        "kind": "class"
+      },
+      "Self": {
+        "defined_in": "typing",
+        "kind": "value"
+      },
+      "Sequence": {
+        "defined_in": "collections.abc",
+        "kind": "class"
+      },
+      "SettingError": {
+        "defined_in": "krn.errors",
+        "kind": "class"
+      },
+      "ShaderValidation": {
+        "defined_in": "krn.debug",
+        "kind": "class"
+      },
+      "Snapshot": {
+        "defined_in": "krn.debug",
+        "kind": "class"
+      },
+      "StrEnum": {
+        "defined_in": "enum",
+        "kind": "class"
+      },
+      "TYPE_CHECKING": {
+        "defined_in": "data",
+        "kind": "value"
+      },
+      "Target": {
+        "defined_in": "krn.facts.targets",
+        "kind": "class"
+      },
+      "abstractmethod": {
+        "defined_in": "abc",
+        "kind": "function"
+      },
+      "asdict": {
+        "defined_in": "dataclasses",
+        "kind": "function"
+      },
+      "attach": {
+        "defined_in": "krn.debug",
+        "kind": "function"
+      },
+      "auto": {
+        "defined_in": "enum",
+        "kind": "class"
+      },
+      "capture": {
+        "defined_in": "krn.debug",
+        "kind": "function"
+      },
+      "emit": {
+        "defined_in": "krn.debug",
+        "kind": "function"
+      },
+      "field": {
+        "defined_in": "dataclasses",
+        "kind": "function"
+      },
+      "inspect_kernel": {
+        "defined_in": "krn.debug",
+        "kind": "function"
+      },
+      "install": {
+        "defined_in": "krn.debug",
+        "kind": "function"
+      },
+      "locate": {
+        "defined_in": "krn.debug",
+        "kind": "function"
+      },
+      "node": {
+        "defined_in": "krn._internals.dataclass",
+        "kind": "function"
+      },
+      "pending": {
+        "defined_in": "krn.debug",
+        "kind": "function"
+      },
+      "signature": {
+        "defined_in": "krn._internals.annotations",
+        "kind": "function"
+      },
+      "snapshot": {
+        "defined_in": "krn.debug",
+        "kind": "function"
+      },
+      "value": {
+        "defined_in": "krn._internals.dataclass",
+        "kind": "function"
+      },
+      "watch": {
+        "defined_in": "krn.debug",
+        "kind": "function"
+      }
+    },
+    "krn.log": {
+      "get": {
+        "defined_in": "krn.log",
+        "kind": "function"
+      }
+    },
+    "krn.math": {
+      "abs": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "abs_diff": {
+        "defined_in": "krn.math",
+        "kind": "function"
+      },
+      "absolute": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "acos": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "acosh": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "add": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "agm": {
+        "defined_in": "krn.math.gamma_beta",
+        "kind": "function"
+      },
+      "ai_zeros": {
+        "defined_in": "krn.math.zeros",
+        "kind": "function"
+      },
+      "airy": {
+        "defined_in": "krn.math.airy",
+        "kind": "function"
+      },
+      "airy_ai": {
+        "defined_in": "krn.math.airy",
+        "kind": "function"
+      },
+      "airye": {
+        "defined_in": "krn.math.airy",
+        "kind": "function"
+      },
+      "angle": {
+        "defined_in": "krn.math.elementwise",
+        "kind": "value"
+      },
+      "arccos": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "arccosh": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "arcsin": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "arcsinh": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "arctan": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "arctan2": {
+        "defined_in": "krn.math",
+        "kind": "function"
+      },
+      "arctanh": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "asin": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "asinh": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "assoc_laguerre": {
+        "defined_in": "krn.math.polynomials",
+        "kind": "function"
+      },
+      "assoc_legendre_p": {
+        "defined_in": "krn.math.polynomials",
+        "kind": "function"
+      },
+      "atan": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "atan2": {
+        "defined_in": "krn.math",
+        "kind": "function"
+      },
+      "atanh": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "avg": {
+        "defined_in": "krn.math",
+        "kind": "function"
+      },
+      "bdtr": {
+        "defined_in": "krn.math.distributions",
+        "kind": "function"
+      },
+      "bdtrc": {
+        "defined_in": "krn.math.distributions",
+        "kind": "function"
+      },
+      "beta": {
+        "defined_in": "krn.math.gamma_beta",
+        "kind": "value"
+      },
+      "betainc": {
+        "defined_in": "krn.math.gamma_beta",
+        "kind": "function"
+      },
+      "betaincc": {
+        "defined_in": "krn.math.gamma_beta",
+        "kind": "function"
+      },
+      "betainccinv": {
+        "defined_in": "krn.math.gamma_beta",
+        "kind": "function"
+      },
+      "betaincinv": {
+        "defined_in": "krn.math.gamma_beta",
+        "kind": "function"
+      },
+      "betaln": {
+        "defined_in": "krn.math.gamma_beta",
+        "kind": "value"
+      },
+      "bfe": {
+        "defined_in": "krn.math",
+        "kind": "function"
+      },
+      "bfi": {
+        "defined_in": "krn.math",
+        "kind": "function"
+      },
+      "bi_zeros": {
+        "defined_in": "krn.math.zeros",
+        "kind": "function"
+      },
+      "binom": {
+        "defined_in": "krn.math.gamma_beta",
+        "kind": "function"
+      },
+      "bitcast": {
+        "defined_in": "krn.math.bits",
+        "kind": "function"
+      },
+      "bitwise_count": {
+        "defined_in": "krn.frontend.scopes",
+        "kind": "function"
+      },
+      "boxcox": {
+        "defined_in": "krn.math.information",
+        "kind": "value"
+      },
+      "boxcox1p": {
+        "defined_in": "krn.math.information",
+        "kind": "value"
+      },
+      "brev": {
+        "defined_in": "krn.frontend.scopes",
+        "kind": "function"
+      },
+      "bswap16": {
+        "defined_in": "krn.math.integer_ops",
+        "kind": "function"
+      },
+      "bswap32": {
+        "defined_in": "krn.math.integer_ops",
+        "kind": "function"
+      },
+      "bswap64": {
+        "defined_in": "krn.math.integer_ops",
+        "kind": "function"
+      },
+      "byte_perm": {
+        "defined_in": "krn.math",
+        "kind": "function"
+      },
+      "cbrt": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "cdiv": {
+        "defined_in": "krn.math",
+        "kind": "function"
+      },
+      "ceil": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "chdtr": {
+        "defined_in": "krn.math.distributions",
+        "kind": "function"
+      },
+      "chdtrc": {
+        "defined_in": "krn.math.distributions",
+        "kind": "function"
+      },
+      "chebyc": {
+        "defined_in": "krn.math.polynomials",
+        "kind": "function"
+      },
+      "chebys": {
+        "defined_in": "krn.math.polynomials",
+        "kind": "function"
+      },
+      "chebyshev_polynomial_t": {
+        "defined_in": "krn.math.polynomials",
+        "kind": "function"
+      },
+      "chebyshev_polynomial_u": {
+        "defined_in": "krn.math.polynomials",
+        "kind": "function"
+      },
+      "chebyshev_polynomial_v": {
+        "defined_in": "krn.math.polynomials",
+        "kind": "function"
+      },
+      "chebyshev_polynomial_w": {
+        "defined_in": "krn.math.polynomials",
+        "kind": "function"
+      },
+      "chebyt": {
+        "defined_in": "krn.math.polynomials",
+        "kind": "function"
+      },
+      "chebyu": {
+        "defined_in": "krn.math.polynomials",
+        "kind": "function"
+      },
+      "checked_abs": {
+        "defined_in": "krn.math",
+        "kind": "function"
+      },
+      "checked_add": {
+        "defined_in": "krn.math",
+        "kind": "function"
+      },
+      "checked_cast": {
+        "defined_in": "krn.math",
+        "kind": "function"
+      },
+      "checked_mul": {
+        "defined_in": "krn.math",
+        "kind": "function"
+      },
+      "checked_neg": {
+        "defined_in": "krn.math",
+        "kind": "function"
+      },
+      "checked_shl": {
+        "defined_in": "krn.math",
+        "kind": "function"
+      },
+      "checked_sub": {
+        "defined_in": "krn.math",
+        "kind": "function"
+      },
+      "clip": {
+        "defined_in": "krn.math",
+        "kind": "function"
+      },
+      "clz": {
+        "defined_in": "krn.frontend.scopes",
+        "kind": "function"
+      },
+      "comb": {
+        "defined_in": "krn.math.combinatorics",
+        "kind": "function"
+      },
+      "conj": {
+        "defined_in": "krn.math.elementwise",
+        "kind": "value"
+      },
+      "conjugate": {
+        "defined_in": "krn.math.elementwise",
+        "kind": "value"
+      },
+      "copysign": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "cos": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "cosdg": {
+        "defined_in": "krn.math.trig_degrees",
+        "kind": "value"
+      },
+      "cosh": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "cosm1": {
+        "defined_in": "krn.math.trig_degrees",
+        "kind": "value"
+      },
+      "cospi": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "cotdg": {
+        "defined_in": "krn.math.trig_degrees",
+        "kind": "value"
+      },
+      "dawsn": {
+        "defined_in": "krn.math.erf_family",
+        "kind": "function"
+      },
+      "deg2rad": {
+        "defined_in": "krn.math.elementwise",
+        "kind": "value"
+      },
+      "degrees": {
+        "defined_in": "krn.math.elementwise",
+        "kind": "value"
+      },
+      "deinterleave_bits": {
+        "defined_in": "krn.math",
+        "kind": "function"
+      },
+      "digamma": {
+        "defined_in": "krn.math.gamma_beta",
+        "kind": "value"
+      },
+      "diric": {
+        "defined_in": "krn.math.trig_degrees",
+        "kind": "value"
+      },
+      "div": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "double_as_longlong": {
+        "defined_in": "krn.math.bits",
+        "kind": "function"
+      },
+      "dp2a_hi": {
+        "defined_in": "krn.math",
+        "kind": "function"
+      },
+      "dp2a_lo": {
+        "defined_in": "krn.math",
+        "kind": "function"
+      },
+      "dp4a": {
+        "defined_in": "krn.math",
+        "kind": "function"
+      },
+      "e": {
+        "defined_in": "data",
+        "kind": "value"
+      },
+      "ellip_harm": {
+        "defined_in": "krn.math.ellipsoidal",
+        "kind": "function"
+      },
+      "ellip_harm_2": {
+        "defined_in": "krn.math.ellipsoidal",
+        "kind": "function"
+      },
+      "ellip_normal": {
+        "defined_in": "krn.math.ellipsoidal",
+        "kind": "function"
+      },
+      "ellipe": {
+        "defined_in": "krn.math.elliptic",
+        "kind": "value"
+      },
+      "ellipeinc": {
+        "defined_in": "krn.math.elliptic",
+        "kind": "value"
+      },
+      "ellipj": {
+        "defined_in": "krn.math.elliptic",
+        "kind": "function"
+      },
+      "ellipk": {
+        "defined_in": "krn.math.elliptic",
+        "kind": "value"
+      },
+      "ellipkinc": {
+        "defined_in": "krn.math.elliptic",
+        "kind": "value"
+      },
+      "ellipkm1": {
+        "defined_in": "krn.math.elliptic",
+        "kind": "function"
+      },
+      "elliprc": {
+        "defined_in": "krn.math.elliptic",
+        "kind": "function"
+      },
+      "elliprd": {
+        "defined_in": "krn.math.elliptic",
+        "kind": "function"
+      },
+      "elliprf": {
+        "defined_in": "krn.math.elliptic",
+        "kind": "function"
+      },
+      "elliprg": {
+        "defined_in": "krn.math.elliptic",
+        "kind": "function"
+      },
+      "elliprj": {
+        "defined_in": "krn.math.elliptic",
+        "kind": "function"
+      },
+      "entr": {
+        "defined_in": "krn.math.information",
+        "kind": "value"
+      },
+      "erf": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "erfc": {
+        "defined_in": "krn.math",
+        "kind": "function"
+      },
+      "erfcinv": {
+        "defined_in": "krn.math.erf_family",
+        "kind": "function"
+      },
+      "erfcx": {
+        "defined_in": "krn.math.erf_family",
+        "kind": "function"
+      },
+      "erfi": {
+        "defined_in": "krn.math.erf_family",
+        "kind": "function"
+      },
+      "erfinv": {
+        "defined_in": "krn.math.erf_family",
+        "kind": "function"
+      },
+      "eval_chebyc": {
+        "defined_in": "krn.math.polynomials",
+        "kind": "function"
+      },
+      "eval_chebys": {
+        "defined_in": "krn.math.polynomials",
+        "kind": "function"
+      },
+      "eval_chebyt": {
+        "defined_in": "krn.math.polynomials",
+        "kind": "function"
+      },
+      "eval_chebyu": {
+        "defined_in": "krn.math.polynomials",
+        "kind": "function"
+      },
+      "eval_gegenbauer": {
+        "defined_in": "krn.math.polynomials",
+        "kind": "function"
+      },
+      "eval_genlaguerre": {
+        "defined_in": "krn.math.polynomials",
+        "kind": "function"
+      },
+      "eval_hermite": {
+        "defined_in": "krn.math.polynomials",
+        "kind": "function"
+      },
+      "eval_hermitenorm": {
+        "defined_in": "krn.math.polynomials",
+        "kind": "function"
+      },
+      "eval_jacobi": {
+        "defined_in": "krn.math.polynomials",
+        "kind": "function"
+      },
+      "eval_laguerre": {
+        "defined_in": "krn.math.polynomials",
+        "kind": "function"
+      },
+      "eval_legendre": {
+        "defined_in": "krn.math.polynomials",
+        "kind": "function"
+      },
+      "eval_sh_chebyt": {
+        "defined_in": "krn.math.polynomials",
+        "kind": "function"
+      },
+      "eval_sh_chebyu": {
+        "defined_in": "krn.math.polynomials",
+        "kind": "function"
+      },
+      "eval_sh_jacobi": {
+        "defined_in": "krn.math.polynomials",
+        "kind": "function"
+      },
+      "eval_sh_legendre": {
+        "defined_in": "krn.math.polynomials",
+        "kind": "function"
+      },
+      "exp": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "exp1": {
+        "defined_in": "krn.math.exponential_integrals",
+        "kind": "value"
+      },
+      "exp10": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "exp2": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "expi": {
+        "defined_in": "krn.math.exponential_integrals",
+        "kind": "value"
+      },
+      "expit": {
+        "defined_in": "krn.math.normal",
+        "kind": "value"
+      },
+      "expm1": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "expn": {
+        "defined_in": "krn.math.exponential_integrals",
+        "kind": "value"
+      },
+      "exprel": {
+        "defined_in": "krn.math.information",
+        "kind": "value"
+      },
+      "fabs": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "factorial": {
+        "defined_in": "krn.math.combinatorics",
+        "kind": "function"
+      },
+      "factorial2": {
+        "defined_in": "krn.math.combinatorics",
+        "kind": "function"
+      },
+      "factorialk": {
+        "defined_in": "krn.math.combinatorics",
+        "kind": "function"
+      },
+      "fdim": {
+        "defined_in": "krn.math.cuda_names",
+        "kind": "value"
+      },
+      "fdtr": {
+        "defined_in": "krn.math.distributions",
+        "kind": "function"
+      },
+      "fdtrc": {
+        "defined_in": "krn.math.distributions",
+        "kind": "function"
+      },
+      "ffs": {
+        "defined_in": "krn.frontend.scopes",
+        "kind": "function"
+      },
+      "float_as_int": {
+        "defined_in": "krn.math.bits",
+        "kind": "function"
+      },
+      "float_as_uint": {
+        "defined_in": "krn.math.bits",
+        "kind": "function"
+      },
+      "float_power": {
+        "defined_in": "krn.math.elementwise",
+        "kind": "value"
+      },
+      "floor": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "fma": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "fmax": {
+        "defined_in": "krn.math.elementwise",
+        "kind": "value"
+      },
+      "fmin": {
+        "defined_in": "krn.math.elementwise",
+        "kind": "value"
+      },
+      "fmod": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "fns": {
+        "defined_in": "krn.math.integer_ops",
+        "kind": "function"
+      },
+      "fresnel": {
+        "defined_in": "krn.math.fresnel",
+        "kind": "function"
+      },
+      "frexp": {
+        "defined_in": "krn.math.elementwise",
+        "kind": "value"
+      },
+      "funnelshift_l": {
+        "defined_in": "krn.math",
+        "kind": "function"
+      },
+      "funnelshift_lc": {
+        "defined_in": "krn.math",
+        "kind": "function"
+      },
+      "funnelshift_r": {
+        "defined_in": "krn.math",
+        "kind": "function"
+      },
+      "funnelshift_rc": {
+        "defined_in": "krn.math",
+        "kind": "function"
+      },
+      "gamma": {
+        "defined_in": "krn.math.gamma_function",
+        "kind": "function"
+      },
+      "gammainc": {
+        "defined_in": "krn.math.gamma_beta",
+        "kind": "value"
+      },
+      "gammaincc": {
+        "defined_in": "krn.math.gamma_beta",
+        "kind": "value"
+      },
+      "gammainccinv": {
+        "defined_in": "krn.math.gamma_beta",
+        "kind": "value"
+      },
+      "gammaincinv": {
+        "defined_in": "krn.math.gamma_beta",
+        "kind": "value"
+      },
+      "gammaln": {
+        "defined_in": "krn.math.gamma_beta",
+        "kind": "function"
+      },
+      "gammasgn": {
+        "defined_in": "krn.math.gamma_beta",
+        "kind": "value"
+      },
+      "gcd": {
+        "defined_in": "krn.math.elementwise",
+        "kind": "function"
+      },
+      "gdtr": {
+        "defined_in": "krn.math.distributions",
+        "kind": "function"
+      },
+      "gdtrc": {
+        "defined_in": "krn.math.distributions",
+        "kind": "function"
+      },
+      "gegenbauer": {
+        "defined_in": "krn.math.polynomials",
+        "kind": "function"
+      },
+      "gelu": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "genlaguerre": {
+        "defined_in": "krn.math.polynomials",
+        "kind": "function"
+      },
+      "hadd": {
+        "defined_in": "krn.math.integer_ops",
+        "kind": "function"
+      },
+      "heaviside": {
+        "defined_in": "krn.math.elementwise",
+        "kind": "value"
+      },
+      "hermite": {
+        "defined_in": "krn.math.polynomials",
+        "kind": "function"
+      },
+      "hermite_polynomial_h": {
+        "defined_in": "krn.math.polynomials",
+        "kind": "function"
+      },
+      "hermite_polynomial_he": {
+        "defined_in": "krn.math.polynomials",
+        "kind": "function"
+      },
+      "hermitenorm": {
+        "defined_in": "krn.math.polynomials",
+        "kind": "function"
+      },
+      "huber": {
+        "defined_in": "krn.math.information",
+        "kind": "value"
+      },
+      "hyp0f1": {
+        "defined_in": "krn.math.hypergeometric",
+        "kind": "function"
+      },
+      "hyp1f1": {
+        "defined_in": "krn.math.hypergeometric",
+        "kind": "function"
+      },
+      "hyp2f1": {
+        "defined_in": "krn.math.hypergeometric",
+        "kind": "function"
+      },
+      "hyperu": {
+        "defined_in": "krn.math.hypergeometric",
+        "kind": "function"
+      },
+      "hypot": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "i0": {
+        "defined_in": "krn.math.bessel",
+        "kind": "value"
+      },
+      "i0e": {
+        "defined_in": "krn.math.bessel",
+        "kind": "value"
+      },
+      "i1": {
+        "defined_in": "krn.math.bessel",
+        "kind": "value"
+      },
+      "i1e": {
+        "defined_in": "krn.math.bessel",
+        "kind": "value"
+      },
+      "ilogb": {
+        "defined_in": "krn.math.exponent_rounding",
+        "kind": "function"
+      },
+      "imag": {
+        "defined_in": "krn.math.elementwise",
+        "kind": "value"
+      },
+      "inf": {
+        "defined_in": "data",
+        "kind": "value"
+      },
+      "int_as_float": {
+        "defined_in": "krn.math.bits",
+        "kind": "function"
+      },
+      "interleave_bits": {
+        "defined_in": "krn.math",
+        "kind": "function"
+      },
+      "inv_boxcox": {
+        "defined_in": "krn.math.information",
+        "kind": "value"
+      },
+      "inv_boxcox1p": {
+        "defined_in": "krn.math.information",
+        "kind": "value"
+      },
+      "is_": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "isfinite": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "isinf": {
+        "defined_in": "krn.math.elementwise",
+        "kind": "value"
+      },
+      "isnan": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "iv": {
+        "defined_in": "krn.math.bessel",
+        "kind": "value"
+      },
+      "j0": {
+        "defined_in": "krn.math.bessel",
+        "kind": "value"
+      },
+      "j1": {
+        "defined_in": "krn.math.bessel",
+        "kind": "value"
+      },
+      "jacobi": {
+        "defined_in": "krn.math.polynomials",
+        "kind": "function"
+      },
+      "jn": {
+        "defined_in": "krn.math.bessel",
+        "kind": "value"
+      },
+      "jn_zeros": {
+        "defined_in": "krn.math.zeros",
+        "kind": "function"
+      },
+      "jnjnp_zeros": {
+        "defined_in": "krn.math.zeros",
+        "kind": "function"
+      },
+      "jnp_zeros": {
+        "defined_in": "krn.math.zeros",
+        "kind": "function"
+      },
+      "jnyn_zeros": {
+        "defined_in": "krn.math.zeros",
+        "kind": "function"
+      },
+      "jv": {
+        "defined_in": "krn.math.bessel_jy",
+        "kind": "value"
+      },
+      "k0": {
+        "defined_in": "krn.math.bessel",
+        "kind": "value"
+      },
+      "k1": {
+        "defined_in": "krn.math.bessel",
+        "kind": "value"
+      },
+      "kl_div": {
+        "defined_in": "krn.math.information",
+        "kind": "value"
+      },
+      "kn": {
+        "defined_in": "krn.math.bessel",
+        "kind": "value"
+      },
+      "kv": {
+        "defined_in": "krn.math.bessel",
+        "kind": "value"
+      },
+      "laguerre": {
+        "defined_in": "krn.math.polynomials",
+        "kind": "function"
+      },
+      "laguerre_polynomial_l": {
+        "defined_in": "krn.math.polynomials",
+        "kind": "function"
+      },
+      "lambertw": {
+        "defined_in": "krn.math.lambert",
+        "kind": "function"
+      },
+      "lambertw_minus_one": {
+        "defined_in": "krn.math.lambert",
+        "kind": "function"
+      },
+      "lcm": {
+        "defined_in": "krn.math.elementwise",
+        "kind": "function"
+      },
+      "ldexp": {
+        "defined_in": "krn.math",
+        "kind": "function"
+      },
+      "legendre": {
+        "defined_in": "krn.math.polynomials",
+        "kind": "function"
+      },
+      "legendre_p": {
+        "defined_in": "krn.math.polynomials",
+        "kind": "function"
+      },
+      "legendre_polynomial_p": {
+        "defined_in": "krn.math.polynomials",
+        "kind": "function"
+      },
+      "llrint": {
+        "defined_in": "krn.math.exponent_rounding",
+        "kind": "function"
+      },
+      "llround": {
+        "defined_in": "krn.math.exponent_rounding",
+        "kind": "function"
+      },
+      "log": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "log10": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "log1p": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "log2": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "log_expit": {
+        "defined_in": "krn.math.normal",
+        "kind": "value"
+      },
+      "log_ndtr": {
+        "defined_in": "krn.math.normal",
+        "kind": "value"
+      },
+      "logaddexp": {
+        "defined_in": "krn.math.elementwise",
+        "kind": "value"
+      },
+      "logaddexp2": {
+        "defined_in": "krn.math.elementwise",
+        "kind": "value"
+      },
+      "logb": {
+        "defined_in": "krn.math.exponent_rounding",
+        "kind": "function"
+      },
+      "loggamma": {
+        "defined_in": "krn.math.gamma_beta",
+        "kind": "function"
+      },
+      "logit": {
+        "defined_in": "krn.math.normal",
+        "kind": "value"
+      },
+      "longlong_as_double": {
+        "defined_in": "krn.math.bits",
+        "kind": "function"
+      },
+      "lop3": {
+        "defined_in": "krn.math",
+        "kind": "function"
+      },
+      "lpmv": {
+        "defined_in": "krn.math.legendre_degree",
+        "kind": "function"
+      },
+      "lqmn": {
+        "defined_in": "krn.math.legendre_q",
+        "kind": "function"
+      },
+      "lqn": {
+        "defined_in": "krn.math.legendre_q",
+        "kind": "function"
+      },
+      "lrint": {
+        "defined_in": "krn.math.exponent_rounding",
+        "kind": "function"
+      },
+      "lround": {
+        "defined_in": "krn.math.exponent_rounding",
+        "kind": "function"
+      },
+      "mathieu_a": {
+        "defined_in": "krn.math.mathieu",
+        "kind": "function"
+      },
+      "mathieu_b": {
+        "defined_in": "krn.math.mathieu",
+        "kind": "function"
+      },
+      "mathieu_cem": {
+        "defined_in": "krn.math.mathieu",
+        "kind": "function"
+      },
+      "mathieu_sem": {
+        "defined_in": "krn.math.mathieu",
+        "kind": "function"
+      },
+      "max": {
+        "defined_in": "krn.math",
+        "kind": "function"
+      },
+      "min": {
+        "defined_in": "krn.math",
+        "kind": "function"
+      },
+      "modf": {
+        "defined_in": "krn.math.elementwise",
+        "kind": "value"
+      },
+      "morton2": {
+        "defined_in": "krn.math",
+        "kind": "function"
+      },
+      "mul": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "mul24": {
+        "defined_in": "krn.math.integer_ops",
+        "kind": "function"
+      },
+      "mul64hi": {
+        "defined_in": "krn.math.integer_ops",
+        "kind": "function"
+      },
+      "mulhi": {
+        "defined_in": "krn.math.integer_ops",
+        "kind": "function"
+      },
+      "multigammaln": {
+        "defined_in": "krn.math.gamma_beta",
+        "kind": "function"
+      },
+      "nan": {
+        "defined_in": "data",
+        "kind": "value"
+      },
+      "nbdtr": {
+        "defined_in": "krn.math.distributions",
+        "kind": "function"
+      },
+      "nbdtrc": {
+        "defined_in": "krn.math.distributions",
+        "kind": "function"
+      },
+      "ndtr": {
+        "defined_in": "krn.math.normal",
+        "kind": "value"
+      },
+      "ndtri": {
+        "defined_in": "krn.math.normal",
+        "kind": "value"
+      },
+      "ndtri_exp": {
+        "defined_in": "krn.math.normal",
+        "kind": "value"
+      },
+      "nearbyint": {
+        "defined_in": "krn.math",
+        "kind": "function"
+      },
+      "nextafter": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "norm3d": {
+        "defined_in": "krn.math.cuda_names",
+        "kind": "function"
+      },
+      "norm4d": {
+        "defined_in": "krn.math.cuda_names",
+        "kind": "function"
+      },
+      "obl_ang1": {
+        "defined_in": "krn.math.spheroidal",
+        "kind": "function"
+      },
+      "obl_ang1_cv": {
+        "defined_in": "krn.math.spheroidal",
+        "kind": "function"
+      },
+      "obl_cv": {
+        "defined_in": "krn.math.spheroidal",
+        "kind": "function"
+      },
+      "owens_t": {
+        "defined_in": "krn.math.normal",
+        "kind": "function"
+      },
+      "pack": {
+        "defined_in": "krn.math",
+        "kind": "function"
+      },
+      "pbdv": {
+        "defined_in": "krn.math.parabolic_cylinder",
+        "kind": "function"
+      },
+      "pbvv": {
+        "defined_in": "krn.math.parabolic_cylinder",
+        "kind": "function"
+      },
+      "pbwa": {
+        "defined_in": "krn.math.parabolic_w",
+        "kind": "function"
+      },
+      "pdtr": {
+        "defined_in": "krn.math.distributions",
+        "kind": "function"
+      },
+      "pdtrc": {
+        "defined_in": "krn.math.distributions",
+        "kind": "function"
+      },
+      "perm": {
+        "defined_in": "krn.math.combinatorics",
+        "kind": "function"
+      },
+      "pi": {
+        "defined_in": "data",
+        "kind": "value"
+      },
+      "poch": {
+        "defined_in": "krn.math.gamma_beta",
+        "kind": "value"
+      },
+      "polygamma": {
+        "defined_in": "krn.math.gamma_beta",
+        "kind": "value"
+      },
+      "popc": {
+        "defined_in": "krn.frontend.scopes",
+        "kind": "function"
+      },
+      "pow": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "powm1": {
+        "defined_in": "krn.math.gamma_beta",
+        "kind": "value"
+      },
+      "pro_ang1": {
+        "defined_in": "krn.math.spheroidal",
+        "kind": "function"
+      },
+      "pro_ang1_cv": {
+        "defined_in": "krn.math.spheroidal",
+        "kind": "function"
+      },
+      "pro_cv": {
+        "defined_in": "krn.math.spheroidal",
+        "kind": "function"
+      },
+      "pseudo_huber": {
+        "defined_in": "krn.math.information",
+        "kind": "value"
+      },
+      "psi": {
+        "defined_in": "krn.math.gamma_beta",
+        "kind": "value"
+      },
+      "rad2deg": {
+        "defined_in": "krn.math.elementwise",
+        "kind": "value"
+      },
+      "radian": {
+        "defined_in": "krn.math.trig_degrees",
+        "kind": "function"
+      },
+      "radians": {
+        "defined_in": "krn.math.elementwise",
+        "kind": "value"
+      },
+      "rcbrt": {
+        "defined_in": "krn.math.cuda_names",
+        "kind": "value"
+      },
+      "real": {
+        "defined_in": "krn.math.elementwise",
+        "kind": "value"
+      },
+      "recip": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "rel_entr": {
+        "defined_in": "krn.math.information",
+        "kind": "value"
+      },
+      "relu": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "remainder": {
+        "defined_in": "krn.math.remainder",
+        "kind": "function"
+      },
+      "remquo": {
+        "defined_in": "krn.math.remainder",
+        "kind": "function"
+      },
+      "replace_eq": {
+        "defined_in": "krn.math",
+        "kind": "function"
+      },
+      "replace_ge": {
+        "defined_in": "krn.math",
+        "kind": "function"
+      },
+      "replace_gt": {
+        "defined_in": "krn.math",
+        "kind": "function"
+      },
+      "replace_le": {
+        "defined_in": "krn.math",
+        "kind": "function"
+      },
+      "replace_lt": {
+        "defined_in": "krn.math",
+        "kind": "function"
+      },
+      "replace_nan": {
+        "defined_in": "krn.math",
+        "kind": "function"
+      },
+      "replace_ne": {
+        "defined_in": "krn.math",
+        "kind": "function"
+      },
+      "rgamma": {
+        "defined_in": "krn.math.gamma_beta",
+        "kind": "value"
+      },
+      "rhypot": {
+        "defined_in": "krn.math.cuda_names",
+        "kind": "value"
+      },
+      "rint": {
+        "defined_in": "krn.math",
+        "kind": "function"
+      },
+      "rnorm3d": {
+        "defined_in": "krn.math.cuda_names",
+        "kind": "function"
+      },
+      "rnorm4d": {
+        "defined_in": "krn.math.cuda_names",
+        "kind": "function"
+      },
+      "roots_chebyc": {
+        "defined_in": "krn.math.roots",
+        "kind": "function"
+      },
+      "roots_chebys": {
+        "defined_in": "krn.math.roots",
+        "kind": "function"
+      },
+      "roots_chebyt": {
+        "defined_in": "krn.math.roots",
+        "kind": "function"
+      },
+      "roots_chebyu": {
+        "defined_in": "krn.math.roots",
+        "kind": "function"
+      },
+      "roots_gegenbauer": {
+        "defined_in": "krn.math.roots",
+        "kind": "function"
+      },
+      "roots_genlaguerre": {
+        "defined_in": "krn.math.roots",
+        "kind": "function"
+      },
+      "roots_hermite": {
+        "defined_in": "krn.math.roots",
+        "kind": "function"
+      },
+      "roots_hermitenorm": {
+        "defined_in": "krn.math.roots",
+        "kind": "function"
+      },
+      "roots_jacobi": {
+        "defined_in": "krn.math.roots",
+        "kind": "function"
+      },
+      "roots_laguerre": {
+        "defined_in": "krn.math.roots",
+        "kind": "function"
+      },
+      "roots_legendre": {
+        "defined_in": "krn.math.roots",
+        "kind": "function"
+      },
+      "roots_sh_chebyt": {
+        "defined_in": "krn.math.roots",
+        "kind": "function"
+      },
+      "roots_sh_chebyu": {
+        "defined_in": "krn.math.roots",
+        "kind": "function"
+      },
+      "roots_sh_jacobi": {
+        "defined_in": "krn.math.roots",
+        "kind": "function"
+      },
+      "roots_sh_legendre": {
+        "defined_in": "krn.math.roots",
+        "kind": "function"
+      },
+      "round": {
+        "defined_in": "krn.math",
+        "kind": "function"
+      },
+      "rsqrt": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "sad": {
+        "defined_in": "krn.math.integer_ops",
+        "kind": "function"
+      },
+      "saturating_add": {
+        "defined_in": "krn.math",
+        "kind": "function"
+      },
+      "saturating_sub": {
+        "defined_in": "krn.math",
+        "kind": "function"
+      },
+      "scalbln": {
+        "defined_in": "krn.math",
+        "kind": "function"
+      },
+      "scalbn": {
+        "defined_in": "krn.math",
+        "kind": "function"
+      },
+      "sh_chebyt": {
+        "defined_in": "krn.math.polynomials",
+        "kind": "function"
+      },
+      "sh_chebyu": {
+        "defined_in": "krn.math.polynomials",
+        "kind": "function"
+      },
+      "sh_jacobi": {
+        "defined_in": "krn.math.polynomials",
+        "kind": "function"
+      },
+      "sh_legendre": {
+        "defined_in": "krn.math.polynomials",
+        "kind": "function"
+      },
+      "shichi": {
+        "defined_in": "krn.math.exponential_integrals",
+        "kind": "function"
+      },
+      "shifted_chebyshev_polynomial_t": {
+        "defined_in": "krn.math.polynomials",
+        "kind": "function"
+      },
+      "shifted_chebyshev_polynomial_u": {
+        "defined_in": "krn.math.polynomials",
+        "kind": "function"
+      },
+      "shifted_chebyshev_polynomial_v": {
+        "defined_in": "krn.math.polynomials",
+        "kind": "function"
+      },
+      "shifted_chebyshev_polynomial_w": {
+        "defined_in": "krn.math.polynomials",
+        "kind": "function"
+      },
+      "sici": {
+        "defined_in": "krn.math.exponential_integrals",
+        "kind": "function"
+      },
+      "sigmoid": {
+        "defined_in": "krn.math",
+        "kind": "function"
+      },
+      "sign": {
+        "defined_in": "krn.math.elementwise",
+        "kind": "value"
+      },
+      "signbit": {
+        "defined_in": "krn.math.elementwise",
+        "kind": "value"
+      },
+      "silu": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "sin": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "sinc": {
+        "defined_in": "krn.math.trig_degrees",
+        "kind": "value"
+      },
+      "sincos": {
+        "defined_in": "krn.math.elementwise",
+        "kind": "value"
+      },
+      "sincospi": {
+        "defined_in": "krn.math.cuda_names",
+        "kind": "value"
+      },
+      "sindg": {
+        "defined_in": "krn.math.trig_degrees",
+        "kind": "value"
+      },
+      "sinh": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "sinpi": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "softplus": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "spacing": {
+        "defined_in": "krn.math.elementwise",
+        "kind": "value"
+      },
+      "spence": {
+        "defined_in": "krn.math.exponential_integrals",
+        "kind": "value"
+      },
+      "sph_legendre_p": {
+        "defined_in": "krn.math.polynomials",
+        "kind": "function"
+      },
+      "sqrt": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "square": {
+        "defined_in": "krn.math.elementwise",
+        "kind": "value"
+      },
+      "stdtr": {
+        "defined_in": "krn.math.distributions",
+        "kind": "function"
+      },
+      "stirling2": {
+        "defined_in": "krn.math.combinatorics",
+        "kind": "function"
+      },
+      "sub": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "sum": {
+        "defined_in": "krn.frontend.iteration",
+        "kind": "function"
+      },
+      "tan": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "tandg": {
+        "defined_in": "krn.math.trig_degrees",
+        "kind": "value"
+      },
+      "tanh": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "tanpi": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "tau": {
+        "defined_in": "data",
+        "kind": "value"
+      },
+      "trunc": {
+        "defined_in": "krn.math",
+        "kind": "value"
+      },
+      "uhadd": {
+        "defined_in": "krn.math.integer_ops",
+        "kind": "function"
+      },
+      "uint_as_float": {
+        "defined_in": "krn.math.bits",
+        "kind": "function"
+      },
+      "umul24": {
+        "defined_in": "krn.math.integer_ops",
+        "kind": "function"
+      },
+      "umul64hi": {
+        "defined_in": "krn.math.integer_ops",
+        "kind": "function"
+      },
+      "umulhi": {
+        "defined_in": "krn.math.integer_ops",
+        "kind": "function"
+      },
+      "unpack": {
+        "defined_in": "krn.math",
+        "kind": "function"
+      },
+      "usad": {
+        "defined_in": "krn.math.integer_ops",
+        "kind": "function"
+      },
+      "voigt_profile": {
+        "defined_in": "krn.math.voigt",
+        "kind": "function"
+      },
+      "vsads": {
+        "defined_in": "krn.math.integer_ops",
+        "kind": "function"
+      },
+      "vsadu": {
+        "defined_in": "krn.math.integer_ops",
+        "kind": "function"
+      },
+      "where": {
+        "defined_in": "krn.math",
+        "kind": "function"
+      },
+      "wrightomega": {
+        "defined_in": "krn.math.lambert",
+        "kind": "function"
+      },
+      "xlog1py": {
+        "defined_in": "krn.math.information",
+        "kind": "value"
+      },
+      "xlogy": {
+        "defined_in": "krn.math.information",
+        "kind": "value"
+      },
+      "y0": {
+        "defined_in": "krn.math.bessel",
+        "kind": "value"
+      },
+      "y0_zeros": {
+        "defined_in": "krn.math.zeros",
+        "kind": "function"
+      },
+      "y1": {
+        "defined_in": "krn.math.bessel",
+        "kind": "value"
+      },
+      "y1_zeros": {
+        "defined_in": "krn.math.zeros",
+        "kind": "function"
+      },
+      "y1p_zeros": {
+        "defined_in": "krn.math.zeros",
+        "kind": "function"
+      },
+      "yn": {
+        "defined_in": "krn.math.bessel",
+        "kind": "value"
+      },
+      "yn_zeros": {
+        "defined_in": "krn.math.zeros",
+        "kind": "function"
+      },
+      "ynp_zeros": {
+        "defined_in": "krn.math.zeros",
+        "kind": "function"
+      },
+      "yv": {
+        "defined_in": "krn.math.bessel_jy",
+        "kind": "value"
+      },
+      "zeta": {
+        "defined_in": "krn.math.gamma_beta",
+        "kind": "value"
+      },
+      "zetac": {
+        "defined_in": "krn.math.gamma_beta",
+        "kind": "value"
+      },
+      "\u0393": {
+        "defined_in": "krn.math.gamma_function",
+        "kind": "function"
+      }
+    },
+    "krn.quantization": {
+      "ABC": {
+        "defined_in": "abc",
+        "kind": "class"
+      },
+      "BF16": {
+        "defined_in": "krn.quantization",
+        "kind": "value"
+      },
+      "BlockFormat": {
+        "defined_in": "krn.quantization",
+        "kind": "class"
+      },
+      "ClassVar": {
+        "defined_in": "typing",
+        "kind": "value"
+      },
+      "E2M1": {
+        "defined_in": "krn.quantization",
+        "kind": "value"
+      },
+      "E2M3": {
+        "defined_in": "krn.quantization",
+        "kind": "value"
+      },
+      "E3M2": {
+        "defined_in": "krn.quantization",
+        "kind": "value"
+      },
+      "E4M3": {
+        "defined_in": "krn.quantization",
+        "kind": "value"
+      },
+      "E4M3FN": {
+        "defined_in": "krn.quantization",
+        "kind": "value"
+      },
+      "E4M3FNUZ": {
+        "defined_in": "krn.quantization",
+        "kind": "value"
+      },
+      "E5M2": {
+        "defined_in": "krn.quantization",
+        "kind": "value"
+      },
+      "E5M2FNUZ": {
+        "defined_in": "krn.quantization",
+        "kind": "value"
+      },
+      "E8M0": {
+        "defined_in": "krn.quantization",
+        "kind": "value"
+      },
+      "FP16": {
+        "defined_in": "krn.quantization",
+        "kind": "value"
+      },
+      "FP32": {
+        "defined_in": "krn.quantization",
+        "kind": "value"
+      },
+      "FP8FN": {
+        "defined_in": "krn.quantization",
+        "kind": "class"
+      },
+      "FP8FNUZ": {
+        "defined_in": "krn.quantization",
+        "kind": "class"
+      },
+      "FloatFormat": {
+        "defined_in": "krn.quantization",
+        "kind": "class"
+      },
+      "Format": {
+        "defined_in": "krn.quantization",
+        "kind": "class"
+      },
+      "Int4": {
+        "defined_in": "krn.quantization",
+        "kind": "class"
+      },
+      "IntFormat": {
+        "defined_in": "krn.quantization",
+        "kind": "class"
+      },
+      "MXFP4": {
+        "defined_in": "krn.quantization",
+        "kind": "class"
+      },
+      "MXFP8": {
+        "defined_in": "krn.quantization",
+        "kind": "class"
+      },
+      "NVFP4": {
+        "defined_in": "krn.quantization",
+        "kind": "class"
+      },
+      "Plain": {
+        "defined_in": "krn.quantization",
+        "kind": "class"
+      },
+      "Plain16": {
+        "defined_in": "krn.quantization",
+        "kind": "class"
+      },
+      "Plain32": {
+        "defined_in": "krn.quantization",
+        "kind": "class"
+      },
+      "PlainBF16": {
+        "defined_in": "krn.quantization",
+        "kind": "class"
+      },
+      "Record": {
+        "defined_in": "krn._internals.dataclass",
+        "kind": "class"
+      },
+      "ScalePlacement": {
+        "defined_in": "krn.quantization",
+        "kind": "class"
+      },
+      "Special": {
+        "defined_in": "krn.quantization",
+        "kind": "class"
+      },
+      "Storage": {
+        "defined_in": "krn.quantization",
+        "kind": "class"
+      },
+      "StrEnum": {
+        "defined_in": "enum",
+        "kind": "class"
+      },
+      "TYPE_CHECKING": {
+        "defined_in": "data",
+        "kind": "value"
+      },
+      "UE5M3": {
+        "defined_in": "krn.quantization",
+        "kind": "value"
+      },
+      "abstractmethod": {
+        "defined_in": "abc",
+        "kind": "function"
+      },
+      "auto": {
+        "defined_in": "enum",
+        "kind": "class"
+      },
+      "cached_property": {
+        "defined_in": "functools",
+        "kind": "class"
+      },
+      "dataclass": {
+        "defined_in": "dataclasses",
+        "kind": "function"
+      },
+      "import_module": {
+        "defined_in": "importlib",
+        "kind": "function"
+      },
+      "mx4": {
+        "defined_in": "krn.quantization",
+        "kind": "class"
+      },
+      "mx8": {
+        "defined_in": "krn.quantization",
+        "kind": "class"
+      },
+      "nv4": {
+        "defined_in": "krn.quantization",
+        "kind": "class"
+      }
+    },
+    "krn.testing": {
+      "assert_close": {
+        "defined_in": "krn.testing",
+        "kind": "function"
+      },
+      "each_device": {
+        "defined_in": "krn.testing",
+        "kind": "function"
+      },
+      "label": {
+        "defined_in": "krn.testing",
+        "kind": "function"
+      },
+      "on_each_device": {
+        "defined_in": "krn.testing",
+        "kind": "function"
+      },
+      "refuses": {
+        "defined_in": "krn.testing",
+        "kind": "function"
+      }
+    },
+    "krn.types": {
+      "B": {
+        "defined_in": "krn.types.numbers.integer",
+        "kind": "value"
+      },
+      "C": {
+        "defined_in": "typing",
+        "kind": "value"
+      },
+      "Class": {
+        "defined_in": "krn.types.classes",
+        "kind": "class"
+      },
+      "Float": {
+        "defined_in": "krn.types.numbers.floating",
+        "kind": "class"
+      },
+      "FloatInfo": {
+        "defined_in": "krn.types.info",
+        "kind": "class"
+      },
+      "FloatingPoint": {
+        "defined_in": "krn.types.numbers.floating",
+        "kind": "class"
+      },
+      "Idx": {
+        "defined_in": "krn.types.numbers.integer",
+        "kind": "value"
+      },
+      "IntInfo": {
+        "defined_in": "krn.types.info",
+        "kind": "class"
+      },
+      "Integer": {
+        "defined_in": "krn.types.numbers.integer",
+        "kind": "class"
+      },
+      "L": {
+        "defined_in": "typing",
+        "kind": "value"
+      },
+      "N": {
+        "defined_in": "krn.types.numbers.integer",
+        "kind": "class"
+      },
+      "Packed": {
+        "defined_in": "krn.types.numbers.integer",
+        "kind": "class"
+      },
+      "R": {
+        "defined_in": "krn.types.numbers.scalar",
+        "kind": "class"
+      },
+      "Rounding": {
+        "defined_in": "krn.types.rounding",
+        "kind": "class"
+      },
+      "Scalar": {
+        "defined_in": "krn.types.numbers.scalar",
+        "kind": "class"
+      },
+      "Selector": {
+        "defined_in": "krn.types.numbers.floating",
+        "kind": "class"
+      },
+      "Z": {
+        "defined_in": "krn.types.numbers.integer",
+        "kind": "class"
+      },
+      "acc": {
+        "defined_in": "krn.types.numbers.floating",
+        "kind": "function"
+      },
+      "bf16": {
+        "defined_in": "krn.types.numbers.floating",
+        "kind": "value"
+      },
+      "bf16x2": {
+        "defined_in": "krn.types.numbers.floating",
+        "kind": "class"
+      },
+      "c128": {
+        "defined_in": "krn.types.numbers.floating",
+        "kind": "value"
+      },
+      "c32": {
+        "defined_in": "krn.types.numbers.floating",
+        "kind": "value"
+      },
+      "c64": {
+        "defined_in": "krn.types.numbers.floating",
+        "kind": "value"
+      },
+      "cfp": {
+        "defined_in": "krn.types.numbers.floating",
+        "kind": "class"
+      },
+      "e8m0": {
+        "defined_in": "krn.types.numbers.floating",
+        "kind": "value"
+      },
+      "f16": {
+        "defined_in": "krn.types.numbers.floating",
+        "kind": "value"
+      },
+      "f16x2": {
+        "defined_in": "krn.types.numbers.floating",
+        "kind": "class"
+      },
+      "f32": {
+        "defined_in": "krn.types.numbers.floating",
+        "kind": "value"
+      },
+      "f4e2m1": {
+        "defined_in": "krn.types.numbers.floating",
+        "kind": "value"
+      },
+      "f4e2m1x2": {
+        "defined_in": "krn.types.numbers.floating",
+        "kind": "class"
+      },
+      "f64": {
+        "defined_in": "krn.types.numbers.floating",
+        "kind": "value"
+      },
+      "f6e2m3": {
+        "defined_in": "krn.types.numbers.floating",
+        "kind": "value"
+      },
+      "f6e3m2": {
+        "defined_in": "krn.types.numbers.floating",
+        "kind": "value"
+      },
+      "f8e4m3fn": {
+        "defined_in": "krn.types.numbers.floating",
+        "kind": "value"
+      },
+      "f8e4m3fnuz": {
+        "defined_in": "krn.types.numbers.floating",
+        "kind": "value"
+      },
+      "f8e5m2": {
+        "defined_in": "krn.types.numbers.floating",
+        "kind": "value"
+      },
+      "f8e5m2fnuz": {
+        "defined_in": "krn.types.numbers.floating",
+        "kind": "value"
+      },
+      "finite": {
+        "defined_in": "krn.types.classes",
+        "kind": "value"
+      },
+      "fn": {
+        "defined_in": "krn.types.numbers.floating",
+        "kind": "class"
+      },
+      "fnu": {
+        "defined_in": "krn.types.numbers.floating",
+        "kind": "class"
+      },
+      "fnuz": {
+        "defined_in": "krn.types.numbers.floating",
+        "kind": "class"
+      },
+      "fp": {
+        "defined_in": "krn.types.numbers.floating",
+        "kind": "class"
+      },
+      "i16": {
+        "defined_in": "krn.types.numbers.integer",
+        "kind": "value"
+      },
+      "i16x2": {
+        "defined_in": "krn.types.numbers.integer",
+        "kind": "class"
+      },
+      "i2": {
+        "defined_in": "krn.types.numbers.integer",
+        "kind": "value"
+      },
+      "i3": {
+        "defined_in": "krn.types.numbers.integer",
+        "kind": "value"
+      },
+      "i32": {
+        "defined_in": "krn.types.numbers.integer",
+        "kind": "value"
+      },
+      "i4": {
+        "defined_in": "krn.types.numbers.integer",
+        "kind": "value"
+      },
+      "i64": {
+        "defined_in": "krn.types.numbers.integer",
+        "kind": "value"
+      },
+      "i8": {
+        "defined_in": "krn.types.numbers.integer",
+        "kind": "value"
+      },
+      "i8x4": {
+        "defined_in": "krn.types.numbers.integer",
+        "kind": "class"
+      },
+      "ieee": {
+        "defined_in": "krn.types.numbers.floating",
+        "kind": "class"
+      },
+      "inf": {
+        "defined_in": "krn.types.classes",
+        "kind": "value"
+      },
+      "info": {
+        "defined_in": "krn.types.info",
+        "kind": "function"
+      },
+      "is_instance": {
+        "defined_in": "krn.types",
+        "kind": "function"
+      },
+      "mbf16": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "mbf16x2": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "mc128": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "mc32": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "mc64": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "me8m0": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "mf16": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "mf16x2": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "mf32": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "mf4e2m1": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "mf64": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "mf6e2m3": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "mf6e3m2": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "mf8e4m3fn": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "mf8e4m3fnuz": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "mf8e5m2": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "mf8e5m2fnuz": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "mfp": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "mi16": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "mi16x2": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "mi2": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "mi3": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "mi32": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "mi4": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "mi64": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "mi8": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "mi8x4": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "mint": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "mu1": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "mu16": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "mu16x2": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "mu2": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "mu3": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "mu32": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "mu4": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "mu5": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "mu6": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "mu64": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "mu7": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "mu8": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "mu8x4": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "name": {
+        "defined_in": "krn.types.numbers.floating",
+        "kind": "function"
+      },
+      "nan": {
+        "defined_in": "krn.types.classes",
+        "kind": "value"
+      },
+      "negative": {
+        "defined_in": "krn.types.classes",
+        "kind": "value"
+      },
+      "nonan": {
+        "defined_in": "krn.types.numbers.floating",
+        "kind": "class"
+      },
+      "normal": {
+        "defined_in": "krn.types.classes",
+        "kind": "value"
+      },
+      "positive": {
+        "defined_in": "krn.types.classes",
+        "kind": "value"
+      },
+      "quiet": {
+        "defined_in": "krn.types.classes",
+        "kind": "value"
+      },
+      "rd": {
+        "defined_in": "krn.types.rounding",
+        "kind": "value"
+      },
+      "rn": {
+        "defined_in": "krn.types.rounding",
+        "kind": "value"
+      },
+      "ru": {
+        "defined_in": "krn.types.rounding",
+        "kind": "value"
+      },
+      "rz": {
+        "defined_in": "krn.types.rounding",
+        "kind": "value"
+      },
+      "signaling": {
+        "defined_in": "krn.types.classes",
+        "kind": "value"
+      },
+      "sint": {
+        "defined_in": "krn.types.numbers.integer",
+        "kind": "class"
+      },
+      "subnormal": {
+        "defined_in": "krn.types.classes",
+        "kind": "value"
+      },
+      "u1": {
+        "defined_in": "krn.types.numbers.integer",
+        "kind": "value"
+      },
+      "u16": {
+        "defined_in": "krn.types.numbers.integer",
+        "kind": "value"
+      },
+      "u16x2": {
+        "defined_in": "krn.types.numbers.integer",
+        "kind": "class"
+      },
+      "u2": {
+        "defined_in": "krn.types.numbers.integer",
+        "kind": "value"
+      },
+      "u3": {
+        "defined_in": "krn.types.numbers.integer",
+        "kind": "value"
+      },
+      "u32": {
+        "defined_in": "krn.types.numbers.integer",
+        "kind": "value"
+      },
+      "u4": {
+        "defined_in": "krn.types.numbers.integer",
+        "kind": "value"
+      },
+      "u5": {
+        "defined_in": "krn.types.numbers.integer",
+        "kind": "value"
+      },
+      "u6": {
+        "defined_in": "krn.types.numbers.integer",
+        "kind": "value"
+      },
+      "u64": {
+        "defined_in": "krn.types.numbers.integer",
+        "kind": "value"
+      },
+      "u7": {
+        "defined_in": "krn.types.numbers.integer",
+        "kind": "value"
+      },
+      "u8": {
+        "defined_in": "krn.types.numbers.integer",
+        "kind": "value"
+      },
+      "u8x4": {
+        "defined_in": "krn.types.numbers.integer",
+        "kind": "class"
+      },
+      "uint": {
+        "defined_in": "krn.types.numbers.integer",
+        "kind": "class"
+      },
+      "vbf16": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "vbf16x2": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "vc128": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "vc32": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "vc64": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "ve8m0": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "vf16": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "vf16x2": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "vf32": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "vf4e2m1": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "vf64": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "vf6e2m3": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "vf6e3m2": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "vf8e4m3fn": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "vf8e4m3fnuz": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "vf8e5m2": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "vf8e5m2fnuz": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "vfp": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "vi16": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "vi16x2": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "vi2": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "vi3": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "vi32": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "vi4": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "vi64": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "vi8": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "vi8x4": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "vint": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "vu1": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "vu16": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "vu16x2": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "vu2": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "vu3": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "vu32": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "vu4": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "vu5": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "vu6": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "vu64": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "vu7": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "vu8": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "vu8x4": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "zero": {
+        "defined_in": "krn.types.classes",
+        "kind": "value"
+      }
+    }
+  },
+  "reserved": {
+    "krn.nn": {
+      "owner": "nn-heads"
+    },
+    "krn.unicode": {
+      "owner": "text"
+    }
+  }
+}

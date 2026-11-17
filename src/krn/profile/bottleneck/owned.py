@@ -5,6 +5,8 @@ import inspect
 from collections.abc import Sequence
 from types import CodeType, FunctionType, ModuleType
 
+from ..._internals.forms import underlying
+
 
 def module_codes(modules: Sequence[str]) -> set[CodeType]:
     """Find owned function bodies, including nested functions but not comprehensions.
@@ -22,19 +24,20 @@ def module_codes(modules: Sequence[str]) -> set[CodeType]:
 
 
 def owned_codes(module: ModuleType) -> tuple[CodeType, ...]:
-    """Return unique unwrapped function bodies owned by a module or its classes."""
+    """Return unique unwrapped function bodies owned by a module or its classes; an operation form owns the function it
+    wraps."""
     owned = [
-        value
+        root
         for value in module.__dict__.values()
-        if isinstance(value, FunctionType | type) and value.__module__ == module.__name__
+        if isinstance(root := underlying(value) or value, FunctionType | type) and root.__module__ == module.__name__
     ]
-    functions = [value for value in owned if isinstance(value, FunctionType)]
+    functions = [root for root in owned if isinstance(root, FunctionType)]
     methods = [
-        member.__func__ if isinstance(member, staticmethod | classmethod) else member
+        function
         for cls in owned
         if isinstance(cls, type)
         for member in cls.__dict__.values()
-        if isinstance(member, FunctionType | staticmethod | classmethod)
+        if (function := underlying(member.__func__ if isinstance(member, staticmethod | classmethod) else member))
     ]
     return tuple(
         dict.fromkeys(

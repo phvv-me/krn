@@ -1,4 +1,5 @@
 import sys
+import threading
 from contextlib import ExitStack
 from contextvars import ContextVar
 from typing import TYPE_CHECKING
@@ -14,6 +15,7 @@ if TYPE_CHECKING:
     from ..spans import SpanToken
 
 _tracer: Tracer | None = None
+_TRACER_LOCK = threading.Lock()  # detection runs once: the first thread to ask detects, the rest read its result
 _tool_id = sys.monitoring.PROFILER_ID
 _codes: tuple[CodeType, ...] = ()
 _frames: ContextVar[list[SpanToken] | None] = ContextVar("krn_auto_spans", default=None)
@@ -26,9 +28,10 @@ def tracer(*, present: frozenset[Vendor] = frozenset()) -> Tracer:
         counts, since detection never repeats for the life of the process.
     """
     global _tracer
-    if _tracer is None:
-        _tracer = Tracer.detect(present=present)
-    return _tracer
+    with _TRACER_LOCK:
+        if _tracer is None:
+            _tracer = Tracer.detect(present=present)
+        return _tracer
 
 
 def _open_frames() -> list[SpanToken]:

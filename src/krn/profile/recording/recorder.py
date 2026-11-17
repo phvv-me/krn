@@ -24,6 +24,7 @@ class SpanRecorder:
 
     collection: Collection
     dropped: int
+    dropped_samples: int
     frames: dict[int, SpanFrame]
     lock: threading.Lock
     measurements: deque[SpanMeasurement]
@@ -47,6 +48,7 @@ class SpanRecorder:
         self.lock = threading.Lock()
         self.next_token = 0
         self.dropped = 0
+        self.dropped_samples = 0
         self.frames = {}
         self.measurements = deque(maxlen=collection.max_spans)
         self.windows = deque(maxlen=collection.max_spans)
@@ -54,9 +56,10 @@ class SpanRecorder:
     def _measured(self, frame: SpanFrame, *, wall_ns: int) -> None:
         """Keep the closed span's wall time and device samples.
 
-        A boundary sample stands in when the sampler took none.
+        A boundary sample stands in when the sampler took none. Samples the span's bounded buffer evicted are counted.
         """
         samples = list(frame.samples)
+        self.dropped_samples += frame.samples.dropped
         if not samples and self.collection.features & Feature.DEVICE:
             boundary = self.snapshot(frame.path)
             samples = [boundary] if boundary is not None else []
@@ -85,6 +88,7 @@ class SpanRecorder:
                 end_ns=self.tracer.timestamp(),
                 wall_ns=wall_ns,
                 clock=self.tracer.clock(),
+                thread=frame.thread,
             )
         )
 

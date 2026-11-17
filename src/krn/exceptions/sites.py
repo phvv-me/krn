@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from functools import cached_property
 from typing import Self
 
+from krn._internals.dataclass import value
+
 from .._internals.records import JSON, Message, Scalar, Site, SiteTable, Tag
 from .._internals.records.jsonio import json_int, json_list, json_text
 
@@ -13,7 +15,7 @@ from .._internals.records.jsonio import json_int, json_list, json_text
 type ArgTag = Tag | Message
 
 
-@dataclass(frozen=True, kw_only=True)
+@value
 class RaiseSite(Site):
     """One `raise` in a kernel: its class id and its constructor arguments, one tag per argument, in order.
 
@@ -39,11 +41,17 @@ class RaiseSite(Site):
         return tuple(_argument(argument, runtime) for argument in self.arg_tags)
 
     def to_dict(self) -> dict[str, JSON]:
-        return {**super().to_dict(), "class_id": self.class_id, "arg_tags": [_tag_json(tag) for tag in self.arg_tags]}
+        return {
+            **super().to_dict(),
+            "id": self.id,
+            "class_id": self.class_id,
+            "arg_tags": [_tag_json(tag) for tag in self.arg_tags],
+        }
 
     @classmethod
     def from_dict(cls, item: dict[str, JSON]) -> Self:
         return cls(
+            id=json_int(item, "id"),
             kernel=json_text(item, "kernel"),
             file=json_text(item, "file"),
             line=json_int(item, "line"),
@@ -53,8 +61,16 @@ class RaiseSite(Site):
         )
 
 
+@dataclass(eq=True, init=False, repr=False)
 class ErrorSiteTable(SiteTable[RaiseSite]):
-    """The raise sites of a program: a raise with the same kernel, position, class and arguments keeps its id."""
+    """The raise sites of a program: a raise with the same kernel, position, class and arguments keeps its id.
+    Equality compares the sites in id order, under the same ids."""
+
+    _sites: list[RaiseSite]  # the entries equality compares; SiteTable.__init__ sets them
+
+    def __hash__(self) -> int:
+        """Hashed by its sites: an interned site changes the value, so hash a table once its kernel is captured."""
+        return hash(tuple(self._sites))
 
     def add(
         self,

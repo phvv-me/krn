@@ -3,16 +3,18 @@
 import ast
 import inspect
 import textwrap
-from annotationlib import Format
 from collections.abc import Hashable
-from dataclasses import MISSING, Field, dataclass, field, fields, make_dataclass
+from dataclasses import MISSING, Field, field, fields, make_dataclass
 from types import BuiltinFunctionType, FunctionType, MethodDescriptorType, NoneType, WrapperDescriptorType
 from typing import TYPE_CHECKING, cast
+
+from krn._internals.annotations import signature
+from krn._internals.dataclass import value
 
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance
 
-from .schemas import SCHEMAS, Schema, is_builtin
+from .schemas import ADMITTED, REFUSED, SCHEMAS, Category, Schema, is_builtin
 
 type Member = Hashable | list | dict | set
 
@@ -30,21 +32,36 @@ HOOKS = (
     "__class_getitem__",
 )
 ALLOWED = "only `self.name = x` and `super().__init__(x, ...)` are allowed, with each x a parameter or a constant"
+PAYLOAD_RULE = (
+    "a raise passes positional arguments only, each an int, float or bool scalar expression (one record word), a "
+    "constant str, or an f-string of scalars (a float states its format, {x:.3f}), with at most errors.slots scalar "
+    "words per raise; keywords, *args, a runtime str, tensors, tiles, structs and any other object are refused"
+)
+# CaptureError prefixes the span, so the text formats only the barrier; with the prefix it reads as the roadmap states.
+EXIT_REFUSAL = (
+    "this raise can end some lanes of a block while the others wait at the barrier at {barrier}; "
+    "move the check after the barrier, make its condition block-uniform, or handle the error before the barrier"
+)
 
 
-@dataclass(frozen=True, kw_only=True)
+@value
 class Reason:
-    """Why a class cannot be raised on a device: `text` names the construct that cannot run there."""
+    """Why a class cannot be raised on a device: `text` names the construct that cannot run there.
+
+    category is set when the class's builtin base is refused, and None when its construction path is.
+    """
 
     text: str
+    category: Category | None = None
 
 
 def device_safe(cls: type[BaseException]) -> Reason | None:
     """None when a kernel may raise cls on a device, else the first construct that cannot run there.
 
-    The construction path is the metaclass, every constructor hook and Python __init__ in the MRO, the calls each
-    __init__ makes to its parent, and the class attributes an instance reads or writes. A dataclass's generated code is
-    accepted only when its bytecode equals what dataclasses generates for the same fields.
+    A builtin base must be in ADMITTED; any other is refused with its REFUSED category. The construction path is the
+    metaclass, every constructor hook and Python __init__ in the MRO, the calls each __init__ makes to its parent, and
+    the class attributes an instance reads or writes. A dataclass's generated code is accepted only when its bytecode
+    equals what dataclasses generates for the same fields.
     """
     return _ConstructionPath(cls).reason()
 
@@ -55,8 +72,7 @@ class _ConstructionPath:
     def __init__(self, cls: type[BaseException]) -> None:
         self._cls = cls
         self._python = [klass for klass in cls.__mro__ if not is_builtin(klass)]
-        self._terminal = next(klass for klass in cls.__mro__ if is_builtin(klass))
-        self._schema = SCHEMAS.get(self._terminal)
+        self._terminal = next(klass for klass in cls.__mro__ if is_builtin(klass) and issubclass(klass, BaseException))
 
     def reason(self) -> Reason | None:
         if type(self._cls) is not type:
@@ -64,11 +80,8 @@ class _ConstructionPath:
                 text=f"{self._cls.__qualname__} has metaclass {type(self._cls).__qualname__}, "
                 "which runs Python code when the class is called"
             )
-        if self._schema is None:
-            return Reason(
-                text=f"{self._terminal.__qualname__} has no device constructor schema, so a kernel cannot raise "
-                f"{self._cls.__qualname__}"
-            )
+        if self._terminal not in ADMITTED:
+            return _refused(self._cls, self._terminal)
         return self._hooks() or self._inits() or self._attributes()
 
     def _hooks(self) -> Reason | None:
@@ -98,21 +111,20 @@ class _ConstructionPath:
         return self._signature(klass, init) or self._body(klass, init)
 
     def _signature(self, klass: type, init: FunctionType) -> Reason | None:
-        parameters = list(inspect.signature(init, annotation_format=Format.FORWARDREF).parameters.values())
+        parameters = list(signature(init).parameters.values())
         if not parameters or parameters[0].kind not in _POSITIONAL:
             return Reason(text=f"{klass.__qualname__}.__init__ must take self as a positional parameter")
         for parameter in parameters[1:]:
             if parameter.kind not in _POSITIONAL:
                 return Reason(
-                    text=f"{klass.__qualname__}.__init__ parameter '{parameter.name}' is not positional; "
-                    "a device raise passes positional arguments only"
+                    text=f"{klass.__qualname__}.__init__ parameter '{parameter.name}' is not positional; {PAYLOAD_RULE}"
                 )
             if parameter.annotation is inspect.Parameter.empty:
                 return Reason(text=f"{klass.__qualname__}.__init__ parameter '{parameter.name}' is not annotated")
             if parameter.annotation not in PARAMETER_TYPES:
                 return Reason(
                     text=f"{klass.__qualname__}.__init__ parameter '{parameter.name}' is annotated "
-                    f"{parameter.annotation!r}; a device error takes int, float, bool, or a constant str"
+                    f"{parameter.annotation!r}; {PAYLOAD_RULE}"
                 )
         return None
 
@@ -131,8 +143,9 @@ class _ConstructionPath:
         arguments = [*function.args.posonlyargs, *function.args.args]
         self_name = arguments[0].arg
         parameters = {argument.arg for argument in arguments[1:]}
+        schema = SCHEMAS[self._terminal]
         for statement in function.body:
-            if not _device_statement(statement, self_name, parameters, self._schema):
+            if not _device_statement(statement, self_name, parameters, schema):
                 return Reason(
                     text=f"{klass.__qualname__}.__init__ statement '{ast.unparse(statement)}' at line "
                     f"{statement.lineno} runs code on a device; {ALLOWED}"
@@ -141,18 +154,24 @@ class _ConstructionPath:
 
     def _attributes(self) -> Reason | None:
         for klass in self._python:
-            for name, value in vars(klass).items():
-                if _dunder(name) or isinstance(value, FunctionType):
+            for name, item in vars(klass).items():
+                if _dunder(name) or isinstance(item, FunctionType):
                     continue
-                if not _constant(value):
+                if not _constant(item):
                     return Reason(
-                        text=f"{klass.__qualname__}.{name} is a {type(value).__name__}; a device class may hold only "
+                        text=f"{klass.__qualname__}.{name} is a {type(item).__name__}; a device class may hold only "
                         "int, float, bool, str, or None constants"
                     )
         return None
 
 
 _POSITIONAL = (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+
+
+def _refused(cls: type[BaseException], terminal: type[BaseException]) -> Reason:
+    category = REFUSED[terminal]
+    through = "" if cls is terminal else f" through its builtin base {terminal.__qualname__}"
+    return Reason(text=f"{cls.__qualname__} is refused as {category}{through}", category=category)
 
 
 def _c_callable(value: Member) -> bool:
@@ -163,7 +182,7 @@ def _dunder(name: str) -> bool:
     return name.startswith("__") and name.endswith("__")
 
 
-def _device_statement(statement: ast.stmt, self_name: str, parameters: set[str], schema: Schema | None) -> bool:
+def _device_statement(statement: ast.stmt, self_name: str, parameters: set[str], schema: Schema) -> bool:
     match statement:
         case ast.Pass() | ast.Expr(value=ast.Constant(value=str())):
             return True
@@ -176,7 +195,7 @@ def _device_statement(statement: ast.stmt, self_name: str, parameters: set[str],
                 keywords=[],
             )
         ):
-            return schema is not None and schema.accepts(len(args)) and all(_plain(a, parameters) for a in args)
+            return schema.accepts(len(args)) and all(_plain(a, parameters) for a in args)
     return False
 
 

@@ -1,0 +1,108 @@
+"""A host scan of a device tensor matches NumPy: `softmax` and `cumsum` over every axis, negative ones included, of
+rank-2 and rank-3 tensors with extents ragged against 64-wide tiles, on every device `krn.devices()` lists. A float32
+and a float16 softmax match a float64 reference to their rounding and keep their type; a float32 and an int32 cumsum
+match NumPy, and an int32 cumsum wraps in its own type."""
+
+import numpy as np
+import pytest
+
+import krn
+
+SHAPES = [(70, 67), (3, 70, 67)]
+
+
+def _softmax_reference(a: np.ndarray, axis: int) -> np.ndarray:
+    b = a.astype(np.float64)
+    e = np.exp(b - b.max(axis=axis, keepdims=True))
+    return e / e.sum(axis=axis, keepdims=True)
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+@pytest.mark.parametrize(("dtype", "rtol", "atol"), [(np.float32, 1e-4, 1e-6), (np.float16, 2**-9, 2**-14)])
+def test_softmax_matches_numpy_on_every_axis_and_device(
+    shape: tuple[int, ...], dtype: type[np.generic], rtol: float, atol: float
+) -> None:
+    rng = np.random.default_rng(0)  # seed 0
+    a = (4 * rng.standard_normal(shape)).astype(dtype)
+    for device in krn.devices():
+        x = krn.tensor(a, device=device)
+        for axis in range(-len(shape), len(shape)):
+            result = x.softmax(axis=axis)
+            assert result.shape == shape
+            assert result.numpy().dtype == dtype
+            np.testing.assert_allclose(result.numpy(), _softmax_reference(a, axis), rtol=rtol, atol=atol)
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+@pytest.mark.parametrize("dtype", [np.float32, np.int32])
+def test_cumsum_matches_numpy_on_every_axis_and_device(shape: tuple[int, ...], dtype: type[np.generic]) -> None:
+    rng = np.random.default_rng(0)  # seed 0
+    a = rng.standard_normal(shape).astype(dtype) if dtype is np.float32 else rng.integers(-50, 50, shape, dtype=dtype)
+    for device in krn.devices():
+        x = krn.tensor(a, device=device)
+        for axis in range(-len(shape), len(shape)):
+            result = x.cumsum(axis=axis)
+            expected = np.cumsum(a, axis=axis, dtype=np.float64)
+            assert result.shape == shape
+            np.testing.assert_allclose(result.numpy(), expected, rtol=1e-4, atol=1e-4)
+
+
+def test_integer_cumsum_wraps_in_its_own_type_on_every_device() -> None:
+    a = np.full((2, 3), 2**30, dtype=np.int32)  # the running sum passes 2**31 at its second term and wraps
+    expected = np.cumsum(a, axis=1, dtype=np.int32)
+    for device in krn.devices():
+        result = krn.tensor(a, device=device).cumsum(axis=1)
+        assert result.numpy().dtype == np.int32
+        np.testing.assert_array_equal(result.numpy(), expected)
+
+
+def test_cumprod_exclusive_reverse_and_masked_cumsum_match_numpy_on_every_axis_and_device() -> None:
+    """The scan variants over every axis of a ragged rank-3 float tensor, against float64 NumPy: a running product, an
+    exclusive sum (the elements before each position), a reverse sum (from the end), and a masked sum (the elements the
+    mask holds add, the others add nothing). An int32 exclusive, reverse and product match exactly."""
+    rng = np.random.default_rng(11)  # seed 11
+    a = rng.uniform(0.9, 1.1, (3, 70, 67)).astype(np.float32)  # near 1, so a product of 70 terms stays in range
+    keep = rng.random((3, 70, 67)) < 0.6
+    reference64 = a.astype(np.float64)
+    for device in krn.devices():
+        x, mask = krn.tensor(a, device=device), krn.tensor(keep, device=device)
+        for axis in (0, 1, 2, -1):
+            np.testing.assert_allclose(
+                x.cumprod(axis=axis).numpy(), np.cumprod(reference64, axis=axis), rtol=1e-4, err_msg=f"cumprod {axis}"
+            )
+            np.testing.assert_allclose(
+                x.cumsum(axis, exclusive=True).numpy(),
+                np.cumsum(reference64, axis=axis) - reference64,
+                rtol=1e-4,
+                atol=1e-4,
+                err_msg=f"exclusive {axis}",
+            )
+            np.testing.assert_allclose(
+                x.cumsum(axis, reverse=True).numpy(),
+                np.flip(np.cumsum(np.flip(reference64, axis), axis), axis),
+                rtol=1e-4,
+                atol=1e-4,
+                err_msg=f"reverse {axis}",
+            )
+            np.testing.assert_allclose(
+                x.cumsum(axis, where=mask).numpy(),
+                np.cumsum(np.where(keep, reference64, 0.0), axis=axis),
+                rtol=1e-4,
+                atol=1e-4,
+                err_msg=f"masked {axis}",
+            )
+        ints = rng.integers(-3, 4, (5, 130)).astype(np.int32)
+        y = krn.tensor(ints, device=device)
+        np.testing.assert_array_equal(y.cumsum(1, exclusive=True).numpy(), np.cumsum(ints, 1) - ints)
+        np.testing.assert_array_equal(y.cumsum(1, reverse=True).numpy(), np.flip(np.cumsum(np.flip(ints, 1), 1), 1))
+        np.testing.assert_array_equal(y.cumprod(1).numpy(), np.cumprod(ints.astype(np.int64), 1).astype(np.int32))
+
+
+def test_exclusive_reverse_and_masked_options_do_not_combine() -> None:
+    """Each option is one scan of its own, so combining them is refused by name before any launch."""
+    x = np.ones((4, 4), np.float32)
+    for device in krn.devices():
+        with pytest.raises(TypeError, match="exclusive reverse cumsum is not built"):
+            krn.tensor(x, device=device).cumsum(1, exclusive=True, reverse=True)
+        with pytest.raises(TypeError, match="masked cumsum takes no exclusive or reverse option"):
+            krn.tensor(x, device=device).cumsum(1, reverse=True, where=krn.tensor(x > 0, device=device))

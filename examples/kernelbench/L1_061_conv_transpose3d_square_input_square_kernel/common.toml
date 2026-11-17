@@ -1,0 +1,70 @@
+# KernelBench level 1, problem 61: a 3D transposed convolution, stride 1, padding 0, output padding 0, groups 1 and no bias, of a
+# float32 input of 8 x 48 x 64 x 64 x 64 with 48 output channels and a cubic 3 kernel. KernelBench keeps the weights as module
+# state; this folder draws them as an input of shape in x out x kd x kh x kw, uniform -1 to 1. KernelBench draws torch.rand
+# (0 to 1) for the input; this folder draws -1 to 1. Each sample is independent, so a sampled check over the batch is exact.
+title = "Transposed 3D convolution, square input and square kernel"
+kernelbench_level = 1
+kernelbench_id = 61
+topics = ["convolution", "transposed", "3d"]
+seed = 20261111
+
+[sizes.kb]
+batch = 8
+in_channels = 48
+out_channels = 48
+kernel_d = 3
+kernel_h = 3
+kernel_w = 3
+depth = 64
+height = 64
+width = 64
+
+[sizes.mid]
+batch = 1
+in_channels = 48
+out_channels = 48
+kernel_d = 3
+kernel_h = 3
+kernel_w = 3
+depth = 64
+height = 64
+width = 64
+
+[sizes.small]
+batch = 2
+in_channels = 3
+out_channels = 4
+kernel_d = 3
+kernel_h = 3
+kernel_w = 3
+depth = 4
+height = 5
+width = 6
+
+[check]
+batch = "batch"
+
+[inputs.x]
+dtype = "float32"
+shape = ["batch", "in_channels", "depth", "height", "width"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[inputs.w]
+dtype = "float32"
+shape = ["in_channels", "out_channels", "kernel_d", "kernel_h", "kernel_w"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+# Each output sums in_channels times 27 products of magnitude about one-third: up to 1296 terms.
+[tolerance]
+rtol = 0.001
+atol = 0.0001
+
+# Two FLOP per multiply-add: each input element meets every output channel and every kernel position once.
+[work]
+unit = "FLOP"
+ops = "2 * batch * in_channels * out_channels * depth * height * width * kernel_d * kernel_h * kernel_w"
+bytes = "4 * (batch * in_channels * depth * height * width + in_channels * out_channels * kernel_d * kernel_h * kernel_w + batch * out_channels * (depth + kernel_d - 1) * (height + kernel_h - 1) * (width + kernel_w - 1))"

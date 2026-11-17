@@ -1,41 +1,37 @@
-"""Every device intrinsic with its spelling per vendor, and where numba-cuda-mlir's `cuda` namespace lands in it.
+"""Every device intrinsic, the vendors that lower it, and where numba-cuda-mlir's `cuda` namespace lands in it.
 
-A lowering is a format string over the operands `{0} {1} {2}`: `{ll}` is `ll` for a 64-bit operand and empty for 32 bits,
-`{bits}` the operand width, `{s}` is the operand kind (u, s, or f), `{f}` is `f` for float32, `{warp}` the lane count and `{full}` the mask of all
-lanes. An empty string means the vendor has no spelling and the capture refuses the call, naming the target; the
-`note` of the entry says what would be needed. The CUDA and C columns are compiled by the prototype (NVRTC and clang);
-the HIP and MSL columns are written from the vendors' documentation and not yet compiled, so they are a plan.
-
-The tables are data, not code paths: the prototype's renderers read their strings from here, and `COVERAGE` is what
-the tests check against the reference page of numba-cuda-mlir 0.6.0 (the names of its `cuda` namespace, copied from
-nvidia.github.io/numba-cuda-mlir/latest/reference/kernel.html on 2026-10-31).
+A row lists the vendors with a lowering (`lowered`) and, among them, the ones whose lowering is a software sequence
+(`composed`). A row on a vendor outside `lowered` is refused, and the message names the target. The table holds no
+source text: each backend writes its own instructions from the row name. `NUMBA_CUDA_MLIR` is the list of names of
+numba-cuda-mlir 0.6.0 that the tests check against (copied from nvidia.github.io/numba-cuda-mlir/latest/reference/
+kernel.html on 2026-10-31).
 """
 
 import math
 import re
 import struct
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import field
 from fractions import Fraction
 from functools import partial, reduce
 from operator import and_, or_, xor
 
-from krn.compiler.errors import TargetError
+from krn._internals.dataclass import node
 from krn.frontend.atomic import OPERANDS, AtomicOp
 
-from .targets import Feature, Nvidia, Target
+from .targets import Feature, Target, all_targets
 
 type Number = int | float | bool
 type Reference = Callable[..., Number | tuple[Number, ...]]
 
 
-@dataclass(frozen=True, slots=True)
+@node
 class Param:
     name: str
     kind: str
 
 
-@dataclass(frozen=True, slots=True)
+@node
 class Signature:
     params: tuple[Param, ...]
     result: str
@@ -57,99 +53,48 @@ def sig(text: str, *, T: str = "") -> Signature:
     )
 
 
-class SpellError(LookupError):
-    """A target or operand list cannot instantiate a catalog template."""
-
-
-class IntrinsicTargetError(TargetError, SpellError):
-    """A catalog intrinsic has no implementation for the selected target."""
-
-
-@dataclass(frozen=True, slots=True)
+@node
 class Entry:
     name: str
     summary: str
-    nvidia: str
-    amd: str
-    apple: str
-    cpu: str
+    lowered: frozenset[str]  # the vendors that lower the row; any other target refuses the call
     feature: Feature | None = None
     note: str = ""
     numba: tuple[str, ...] = field(default=())  # the names in numba-cuda-mlir this entry covers
-    helper: str | Mapping[str, str] = ""
+    composed: frozenset[str] = frozenset()  # the vendors among `lowered` whose lowering is a software sequence
     signature: Signature | None = None
     reference: Reference | None = None
     sm: int = 0
     parts: tuple[str, ...] = ()
     atomic: tuple[AtomicOp, str] | None = None
+    collective: bool = False  # every lane of its group must reach it: a barrier, or a lane-exchanging operation
+    impure: bool = (
+        False  # changes state that a second evaluation would repeat: a write, an arrival, a fence or a collective
+    )
 
-    def lowering(self, target: Target) -> str:
-        if isinstance(target, Nvidia) and target.sm < self.sm:
-            return ""
-        return getattr(self, target.vendor)
-
-    def helper_for(self, vendor: str) -> str:
-        return self.helper if isinstance(self.helper, str) else self.helper.get(vendor, self.helper.get("*", ""))
-
-
-def _axes(name: str, summary: str, nvidia: str, amd: str, apple: str, cpu: dict[str, str], numba: str) -> list[Entry]:
-    return [
-        Entry(
-            f"{name}.{a}",
-            summary,
-            nvidia.format(a=a),
-            amd.format(a=a),
-            apple.format(a=a),
-            cpu[a],
-            numba=(f"{numba}.{a}",),
+    def lowers(self, target: Target) -> bool:
+        """The target's printer spells the row, and the target's level meets the minimum the row names (no minimum on
+        a target without a level)."""
+        return target.dialect in {_PRINTERS[vendor] for vendor in self.lowered} and (
+            target.level is None or target.level >= self.sm
         )
-        for a in "xyz"
-    ]
+
+    def available_on(self, target: Target) -> bool:
+        """The feature this entry needs is present and the target lowers the row, the test capture and admission share."""
+        return (self.feature is None or target.has(self.feature)) and self.lowers(target)
 
 
-_LOCKSTEP = (
-    "the C backend runs the threads of a block one after the other, so lanes cannot exchange values; the emulator can"
-)
-_THREAD_RANK = "(threadIdx.x + threadIdx.y * blockDim.x + threadIdx.z * blockDim.x * blockDim.y)"
-_BLOCK_RANK = "(blockIdx.x + blockIdx.y * gridDim.x + blockIdx.z * gridDim.x * gridDim.y)"
-_BLOCK_THREADS = "(blockDim.x * blockDim.y * blockDim.z)"
-_GRID_BLOCKS = "(gridDim.x * gridDim.y * gridDim.z)"
-_MSL_THREAD_RANK = "(_thread.x + _thread.y * _blockdim.x + _thread.z * _blockdim.x * _blockdim.y)"
-_MSL_BLOCK_RANK = "(_block.x + _block.y * _griddim.x + _block.z * _griddim.x * _griddim.y)"
-_MSL_BLOCK_THREADS = "(_blockdim.x * _blockdim.y * _blockdim.z)"
-_MSL_GRID_BLOCKS = "(_griddim.x * _griddim.y * _griddim.z)"
-_C_BLOCK_RANK = "((unsigned)(bx + by * gx + bz * gx * gy))"
-_GRID_SYNC = """__device__ unsigned long long _grid_arrived;
-__device__ void _grid_sync() {
-    __syncthreads();
-    if (threadIdx.x == 0 && threadIdx.y == 0 && threadIdx.z == 0) {
-        __threadfence();
-        unsigned long long blocks = (unsigned long long)gridDim.x * gridDim.y * gridDim.z;
-        unsigned long long ticket = atomicAdd(&_grid_arrived, 1ull);
-        unsigned long long goal = (ticket / blocks + 1) * blocks;
-        while (*(volatile unsigned long long*)&_grid_arrived < goal) {}
-        __threadfence();
-    }
-    __syncthreads();
-}"""
+_ALL_VENDORS = frozenset({"nv", "amd", "apple", "cpu", "intel"})
+_PRINTERS = {target.vendor: target.dialect for target in all_targets()}  # the printer each vendor's row is spelled by
+_NV_ONLY = frozenset({"nv"})  # NVIDIA SIMD rows: `krn.lang.nv` SIMD and the dot products krn.math prints on NVIDIA
+
+
+def _axes(name: str, summary: str, lowered: frozenset[str], numba: str) -> list[Entry]:
+    return [Entry(f"{name}.{a}", summary, lowered, numba=(f"{numba}.{a}",)) for a in "xyz"]
+
+
+_LOCKSTEP = "a backend that runs the threads of a block one after the other cannot exchange values"
 _CLUSTER_NOTE = "clusters need NVIDIA cluster instructions and a cluster launch"
-_WARP_REDUCE_AMD = """@inline unsigned _warp_reduce(unsigned x, unsigned long long mask, int op, int signed_word) {
-    unsigned result = 0;
-    int first = 1;
-    for (int lane = 0; lane < 64; ++lane) {
-        unsigned y = __shfl(x, lane, 64);
-        if ((mask >> lane) & 1ull) {
-            if (first) { result = y; first = 0; }
-            else if (op == 0) result += y;
-            else if (op == 1) result = (signed_word ? (int)y < (int)result : y < result) ? y : result;
-            else if (op == 2) result = (signed_word ? (int)y > (int)result : y > result) ? y : result;
-            else if (op == 3) result &= y;
-            else if (op == 4) result |= y;
-            else result ^= y;
-        }
-    }
-    return result;
-}"""
 
 
 def _warp_reduce_reference(op: str, *values: int, bits: int, kind: str) -> int:
@@ -274,7 +219,7 @@ def _math_reference(name: str, *values: Number, bits: int, kind: str) -> Number 
                 except OverflowError:
                     return math.copysign(math.inf, x * float(values[1]))
             return _rounded_reference("fma", "rn", *values, bits=bits, kind=kind)
-        case "reciprocal":
+        case "recip":
             return math.copysign(math.inf, x) if x == 0 else 1 / x
         case "rsqrt":
             return math.copysign(math.inf, x) if x == 0 else math.nan if x < 0 else 1 / math.sqrt(x)
@@ -337,6 +282,9 @@ def _math_reference(name: str, *values: Number, bits: int, kind: str) -> Number 
     }
     if name in {"log", "log2", "log10"} and x == 0:
         return -math.inf
+    if name == "pow" and x == 0 and values[1] < 0:
+        odd = float(values[1]).is_integer() and int(values[1]) % 2 == 1
+        return -math.inf if odd and math.copysign(1.0, x) < 0 else math.inf
     try:
         return functions[name](*values)
     except ValueError:
@@ -398,16 +346,11 @@ def _dot_reference(name: str, a: int, b: int, c: int, *, bits: int, kind: str) -
     return c & 0xFFFFFFFF
 
 
-_SIMD_ROWS = (
-    ("vadd", "x+y"), ("vsub", "x-y"), ("vaddss", "x+y"), ("vaddus", "x+y"),
-    ("vsubss", "x-y"), ("vsubus", "x-y"), ("vabsdiffs", "x>y ? x-y : y-x"), ("vabsdiffu", "x>y ? x-y : y-x"),
-    ("vmaxs", "x>y ? x : y"), ("vmaxu", "x>y ? x : y"), ("vmins", "x<y ? x : y"), ("vminu", "x<y ? x : y"),
-    ("vavgs", "(x+y+(x+y>=0))>>1"), ("vavgu", "(x+y+1)>>1"), ("vhaddu", "(x+y)>>1"),
-    ("vneg", "-x"), ("vnegss", "-x"), ("vabs", "x<0 ? -x : x"), ("vabsss", "x<0 ? -x : x"),
-    *((prefix+name, f"x{relation}y") for prefix in ("vcmp", "vset") for name, relation in (
-        ("eq", "=="), ("ne", "!="), ("ges", ">="), ("geu", ">="), ("gts", ">"), ("gtu", ">"),
-        ("les", "<="), ("leu", "<="), ("lts", "<"), ("ltu", "<"),
-    )),
+_SIMD_NAMES = (
+    "vadd", "vsub", "vaddss", "vaddus", "vsubss", "vsubus", "vabsdiffs", "vabsdiffu", "vmaxs", "vmaxu", "vmins",
+    "vminu", "vavgs", "vavgu", "vhaddu", "vneg", "vnegss", "vabs", "vabsss",
+    *(prefix + name for prefix in ("vcmp", "vset")
+      for name in ("eq", "ne", "ges", "geu", "gts", "gtu", "les", "leu", "lts", "ltu")),
 )  # fmt: skip
 SIMD_UNARY = ("vneg", "vnegss", "vabs", "vabsss")
 
@@ -483,6 +426,25 @@ def _packed_encode(value: float, bf: bool) -> int:
     return sign | (0x7F80 if exponent > 127 else ((exponent + 127) << 7) | (rounded - 128))
 
 
+def _fused(a: float, b: float, c: float, bf: bool) -> float:
+    """a * b + c rounded once to the lane type. binary64 holds the product but may round the sum a second time, which
+    can land on a midpoint of the lane type, so a finite sum is rounded from its exact value. An exact zero keeps the
+    sign binary64 gives it."""
+    if not all(map(math.isfinite, (a, b, c))):
+        return math.fma(a, b, c)
+    exact = Fraction(a) * Fraction(b) + Fraction(c)
+    if exact == 0:
+        return math.fma(a, b, c)
+    precision, least = (8, -133) if bf else (11, -24)
+    magnitude = abs(exact)
+    exponent = magnitude.numerator.bit_length() - magnitude.denominator.bit_length()
+    if Fraction(2) ** exponent > magnitude:
+        exponent -= 1
+    quantum = Fraction(2) ** max(exponent - precision + 1, least)
+    rounded = float(round(magnitude / quantum) * quantum)
+    return rounded if exact > 0 else -rounded
+
+
 def _packed_reference(op: str, bf: bool, *values: Number, bits: int, kind: str) -> Number:
     if op == "pack":
         return _packed_encode(float(values[0]), bf) | _packed_encode(float(values[1]), bf) << 16
@@ -504,7 +466,7 @@ def _packed_reference(op: str, bf: bool, *values: Number, bits: int, kind: str) 
             case "mul":
                 value = a * args[1]
             case "fma":
-                value = math.fma(a, args[1], args[2])
+                value = _fused(a, args[1], args[2], bf)
             case "min":
                 value = args[1] if math.isnan(a) else a if math.isnan(args[1]) else min(a, args[1])
             case "max":
@@ -521,259 +483,113 @@ def _packed_reference(op: str, bf: bool, *values: Number, bits: int, kind: str) 
     return result
 
 
+# The precise Metal function of each libm name krn lowers, read by the AIR printer and by the catalog alike. Metal's fast
+# forms (air.fast_*) are never used: a row named `fast.<name>` prints the precise `<name>` function on Apple, which the
+# AIR dialect resolves by dropping `fast_`, so the two targets differ in the bits of a result, never in its accuracy
+# class. A name missing here has no precise Metal function, and is refused.
+METAL_LIBM: Mapping[str, str] = {
+    "exp": "air.exp", "exp2": "air.exp2", "exp10": "air.exp10", "log": "air.log", "log2": "air.log2",
+    "log10": "air.log10", "sin": "air.sin", "cos": "air.cos", "tan": "air.tan", "asin": "air.asin",
+    "acos": "air.acos", "atan": "air.atan", "atan2": "air.atan2", "tanh": "air.tanh", "pow": "air.pow",
+    "rsqrt": "air.rsqrt", "fmod": "air.fmod", "nextafter": "air.nextafter", "ldexp": "air.ldexp",
+    "copysign": "llvm.copysign", "round": "air.round", "sinh": "air.sinh", "cosh": "air.cosh", "asinh": "air.asinh",
+    "acosh": "air.acosh", "atanh": "air.atanh", "sinpi": "air.sinpi", "cospi": "air.cospi", "tanpi": "air.tanpi",
+}  # fmt: skip
+
+# The C library's precise float functions the host CPU backend calls, by the names krn gives them: float32 is `name` with
+# an `f` appended. A name missing here has no C library form that the backend lowers, and is refused.
+HOST_LIBM: frozenset[str] = frozenset(
+    {
+        "exp", "exp2", "exp10", "log", "log2", "log10", "pow", "sin", "cos", "tan", "asin", "acos", "atan", "atan2",
+        "sinh", "cosh", "tanh", "asinh", "acosh", "atanh", "floor", "ceil", "trunc", "round", "fabs", "fmod", "sqrt",
+        "cbrt", "hypot", "erf", "erfc", "log1p", "expm1", "copysign", "nextafter",
+    }
+)  # fmt: skip
+# `sinpi`, `cospi` and `tanpi` are not among them: no host libm exports them, and the sine of x times a rounded pi is
+# not their value at a whole x or a large one, so `krn.math` gives the CPU rows that reduce x first
+
+# The libm names libdevice has no function of, so NVIDIA prints none for them and the operation composes the result
+LIBDEVICE_LACKS: frozenset[str] = frozenset({"tanpi"})
+
+
+def _metal_lowers(name: str) -> frozenset[str]:
+    """The vendor that lowers a libm name on Metal: Apple, when `METAL_LIBM` names its precise function."""
+    return frozenset({"apple"}) if name in METAL_LIBM else frozenset()
+
+
 ENTRIES: tuple[Entry, ...] = (
-    *_axes("thread.index", "thread inside its block", "threadIdx.{a}", "threadIdx.{a}", "_thread.{a}",
-           {"x": "((unsigned)tx)", "y": "0u", "z": "0u"}, "threadIdx"),
-    *_axes("block.index", "block inside the grid", "blockIdx.{a}", "blockIdx.{a}", "_block.{a}",
-           {a: f"((unsigned)b{a})" for a in "xyz"}, "blockIdx"),
-    *_axes("block.dim", "threads per block", "blockDim.{a}", "blockDim.{a}", "_blockdim.{a}",
-           {"x": "((unsigned)bdim)", "y": "1u", "z": "1u"}, "blockDim"),
-    *_axes("grid.dim", "blocks per axis", "gridDim.{a}", "gridDim.{a}", "_griddim.{a}",
-           {a: f"((unsigned)g{a})" for a in "xyz"}, "gridDim"),
-    Entry("block.thread_rank", "linear thread rank inside the block", _THREAD_RANK, _THREAD_RANK,
-          _MSL_THREAD_RANK, "((unsigned)tx)"),
-    Entry("block.num_threads", "threads in the block", _BLOCK_THREADS, _BLOCK_THREADS,
-          _MSL_BLOCK_THREADS, "((unsigned)bdim)"),
-    Entry("grid.block_rank", "linear block rank inside the grid", _BLOCK_RANK, _BLOCK_RANK,
-          _MSL_BLOCK_RANK, _C_BLOCK_RANK),
-    Entry("grid.num_blocks", "blocks in the grid", _GRID_BLOCKS, _GRID_BLOCKS,
-          _MSL_GRID_BLOCKS, "((unsigned)(gx * gy * gz))"),
-    Entry("grid.thread_rank", "global linear thread rank",
-          f"((unsigned long long){_BLOCK_RANK} * {_BLOCK_THREADS} + {_THREAD_RANK})",
-          f"((unsigned long long){_BLOCK_RANK} * {_BLOCK_THREADS} + {_THREAD_RANK})",
-          f"((ulong){_MSL_BLOCK_RANK} * {_MSL_BLOCK_THREADS} + {_MSL_THREAD_RANK})",
-          f"((unsigned long long){_C_BLOCK_RANK} * bdim + tx)", numba=("grid",)),
-    Entry("grid.num_threads", "threads in the grid",
-          f"((unsigned long long)gridDim.x * gridDim.y * gridDim.z * {_BLOCK_THREADS})",
-          f"((unsigned long long)gridDim.x * gridDim.y * gridDim.z * {_BLOCK_THREADS})",
-          f"((ulong)_griddim.x * _griddim.y * _griddim.z * {_MSL_BLOCK_THREADS})",
-          "((unsigned long long)gx * gy * gz * bdim)", numba=("gridsize",)),
-    Entry("warp.size", "lanes per warp", "{warp}", "{warp}", "{warp}", "{warp}", numba=("warpsize",)),
-    Entry("warp.lane", "lane inside the warp", f"({_THREAD_RANK} % {{warp}})", f"({_THREAD_RANK} % {{warp}})", "_lane",
-          "((unsigned)tx % {warp})", numba=("laneid",)),
-    Entry("warp.index", "warp inside the block", f"({_THREAD_RANK} / {{warp}})", f"({_THREAD_RANK} / {{warp}})", "_simdgroup",
-          "((unsigned)tx / {warp})"),
-    Entry("block.sync", "barrier for the block", "__syncthreads()", "__syncthreads()",
-          "threadgroup_barrier(mem_flags::mem_threadgroup)", "(void)0", numba=("syncthreads",)),
-    Entry("block.count", "barrier that counts the threads with a true predicate", "__syncthreads_count({0})",
-          "__syncthreads_count({0})", "", "", note="Metal needs a simd_sum plus threadgroup memory; the C backend is sequential",
-          numba=("syncthreads_count",)),
-    Entry("block.all", "barrier that ands a predicate over the block", "__syncthreads_and({0})", "__syncthreads_and({0})",
-          "", "", note="as block.count", numba=("syncthreads_and",)),
-    Entry("block.any", "barrier that ors a predicate over the block", "__syncthreads_or({0})", "__syncthreads_or({0})",
-          "", "", note="as block.count", numba=("syncthreads_or",)),
-    Entry("grid.sync", "barrier for the whole grid", "_grid_sync()", "_grid_sync()", "", "",
-          note="needs a cooperative launch with every block resident; Metal and C have no grid barrier",
-          numba=("cg.this_grid", "cg.GridGroup.sync"), helper=_GRID_SYNC),
-    *(Entry(f"cluster.{field}.{axis}", f"cluster {field} along {axis}", f"_cluster_{field}_{axis}()", "", "", "",
-            Feature.CLUSTERS, _CLUSTER_NOTE, sm=90,
-            helper={"nvidia": f'__device__ unsigned _cluster_{field}_{axis}() {{ unsigned v; asm volatile("mov.u32 %0, %%{register}.{axis};" : "=r"(v)); return v; }}'})
-      for field, register in (("dim_blocks", "cluster_nctaid"), ("block_index", "cluster_ctaid")) for axis in "xyz"),
-    *(Entry(f"cluster.{name}", f"{name} at the cluster barrier", f"_cluster_{name}()", "", "", "",
-            Feature.CLUSTERS, _CLUSTER_NOTE, sm=90,
-            helper={"nvidia": f'__device__ void _cluster_{name}() {{ asm volatile("barrier.cluster.{name}.aligned;" ::: "memory"); }}'})
+    *_axes("thread.index", "thread inside its block", _ALL_VENDORS, "threadIdx"),
+    *_axes("block.index", "block inside the grid", _ALL_VENDORS, "blockIdx"),
+    *_axes("block.dim", "threads per block", _ALL_VENDORS, "blockDim"),
+    *_axes("grid.dim", "blocks per axis", _ALL_VENDORS, "gridDim"),
+    Entry("block.thread_rank", "linear thread rank inside the block", frozenset({"nv", "amd", "apple", "cpu", "intel"})),
+    Entry("block.num_threads", "threads in the block", frozenset({"nv", "amd", "apple", "cpu", "intel"})),
+    Entry("grid.block_rank", "linear block rank inside the grid", frozenset({"nv", "amd", "apple", "cpu", "intel"})),
+    Entry("grid.num_blocks", "blocks in the grid", frozenset({"nv", "amd", "apple", "cpu", "intel"})),
+    Entry("grid.thread_rank", "global linear thread rank", frozenset({"nv", "amd", "apple", "cpu", "intel"}), numba=("grid",)),
+    Entry("grid.num_threads", "threads in the grid", frozenset({"nv", "amd", "apple", "cpu", "intel"}), numba=("gridsize",)),
+    Entry("warp.size", "lanes per warp", frozenset({"nv", "amd", "apple", "cpu"}), numba=("warpsize",)),
+    Entry("warp.lane", "lane inside the warp", frozenset({"nv", "amd", "apple", "cpu"}), numba=("laneid",)),
+    Entry("warp.index", "warp inside the block", frozenset({"nv", "amd", "apple", "cpu"})),
+    Entry("block.sync", "barrier for the block", frozenset({"nv", "amd", "apple", "cpu", "intel"}), numba=("syncthreads",), collective=True, impure=True),
+    Entry("block.count", "barrier that counts the threads with a true predicate", frozenset({"nv", "amd", "apple", "cpu"}), note="Apple has no counting barrier: each simdgroup's ballot is counted, and the warps' counts are summed through threadgroup memory; the CPU backend does the same with one lane per warp, through the same slots", numba=("syncthreads_count",), collective=True, impure=True),
+    Entry("block.all", "barrier that ands a predicate over the block", frozenset({"nv", "amd", "apple", "cpu"}), note="Apple takes it from the warps' counts, as block.count does; the CPU backend takes it the same way", numba=("syncthreads_and",), collective=True, impure=True),
+    Entry("block.any", "barrier that ors a predicate over the block", frozenset({"nv", "amd", "apple", "cpu"}), note="Apple takes it from the warps' counts, as block.count does; the CPU backend takes it the same way", numba=("syncthreads_or",), collective=True, impure=True),
+    Entry("grid.sync", "barrier for the whole grid", frozenset({"nv", "amd"}), note="needs a cooperative launch with every block resident; Metal and the CPU have no grid barrier", numba=("cg.this_grid", "cg.GridGroup.sync"), collective=True, impure=True, composed=frozenset({"nv", "amd"})),
+    *(Entry(f"cluster.{field}.{axis}", f"cluster {field} along {axis}", frozenset({"nv"}), Feature.CLUSTERS, _CLUSTER_NOTE, sm=90, composed=frozenset({"nv"}))
+      for field in ("dim_blocks", "block_index") for axis in "xyz"),
+    *(Entry(f"cluster.{name}", f"{name} at the cluster barrier", frozenset({"nv"}), Feature.CLUSTERS, _CLUSTER_NOTE, sm=90, collective=True, impure=True, composed=frozenset({"nv"}))
       for name in ("arrive", "wait")),
-    Entry("cluster.block_rank", "block rank inside the cluster", "_cluster_block_rank()", "", "", "",
-          Feature.CLUSTERS, note=_CLUSTER_NOTE,
-          helper='__device__ unsigned _cluster_block_rank() { unsigned v; asm volatile("mov.u32 %0, %%cluster_ctarank;" : "=r"(v)); return v; }'),
-    Entry("cluster.num_blocks", "blocks inside the cluster", "_cluster_num_blocks()", "", "", "",
-          Feature.CLUSTERS, note=_CLUSTER_NOTE,
-          helper='__device__ unsigned _cluster_num_blocks() { unsigned v; asm volatile("mov.u32 %0, %%cluster_nctarank;" : "=r"(v)); return v; }'),
-    Entry("cluster.sync", "barrier for the cluster", "_cluster_sync()", "", "", "",
-          Feature.CLUSTERS, note=_CLUSTER_NOTE,
-          helper='__device__ void _cluster_sync() { asm volatile("barrier.cluster.arrive.aligned; barrier.cluster.wait.aligned;" ::: "memory"); }'),
-    Entry("thread.fence_block", "order memory for the block", "__threadfence_block()", "__threadfence_block()",
-          "atomic_thread_fence(mem_flags::mem_threadgroup, memory_order_seq_cst, thread_scope_threadgroup)",
-          "__atomic_thread_fence(__ATOMIC_SEQ_CST)", numba=("threadfence_block",)),
-    Entry("thread.fence_device", "order memory for the device", "__threadfence()", "__threadfence()",
-          "atomic_thread_fence(mem_flags::mem_device, memory_order_seq_cst, thread_scope_device)",
-          "__atomic_thread_fence(__ATOMIC_SEQ_CST)", numba=("threadfence",)),
-    Entry("thread.fence_system", "order memory across devices and the host", "__threadfence_system()", "__threadfence_system()",
-          "atomic_thread_fence(mem_flags::mem_device, memory_order_seq_cst, thread_scope_device)",
-          "__atomic_thread_fence(__ATOMIC_SEQ_CST)", note="Metal has no system scope; the device fence is the strongest",
-          numba=("threadfence_system",)),
-    *(Entry(f"thread.{name}", summary, nvidia, amd, "", "",
-            note="Metal exposes no cycle counter; the host reads time with its own clock",
-            helper={"nvidia": '__device__ unsigned long long _globaltimer() { unsigned long long v; asm volatile("mov.u64 %0, %%globaltimer;" : "=l"(v)); return v; }'} if name == "globaltimer" else "")
-      for name, summary, nvidia, amd in (
-          ("clock", "low 32 bits of the cycle counter", "(unsigned)clock()", "(unsigned)__builtin_readcyclecounter()"),
-          ("clock64", "cycle counter", "(unsigned long long)clock64()", "__builtin_readcyclecounter()"),
-          ("globaltimer", "device timer in nanoseconds", "_globaltimer()", "__builtin_readsteadycounter()"),
-      )),
-    *(Entry(f"thread.fence_acq_rel_{scope}", f"acquire-release memory fence for {scope}",
-            f'asm volatile("fence.acq_rel.{ptx};" ::: "memory")',
-            f'__builtin_amdgcn_fence(__ATOMIC_ACQ_REL, "{amd}")',
-            f"atomic_thread_fence(mem_flags::mem_{space}, memory_order_seq_cst, thread_scope_{metal})",
-            "__atomic_thread_fence(__ATOMIC_ACQ_REL)",
-            note="Metal lowers acq_rel to seq_cst; system uses the device fence")
-      for scope, ptx, amd, space, metal in (
-          ("block", "cta", "workgroup", "threadgroup", "threadgroup"),
-          ("device", "gpu", "agent", "device", "device"),
-          ("system", "sys", "", "device", "device"),
-      )),
-    Entry("thread.fence_proxy_async", "order generic and async proxy memory accesses",
-          'asm volatile("fence.proxy.async;" ::: "memory")', "", "", "", sm=90,
-          note="the async proxy fence is an NVIDIA instruction"),
-    *(Entry(f"warp.reduce_{op}", f"{op} reduction over the member lanes of a mask",
-            "({word})" + f"__reduce_{op}_sync((unsigned)({{1}}), " + ("(unsigned)({0})" if op in ("and", "or", "xor") else "{0}") + ")",
-            f"({{word}})_warp_reduce((unsigned)({{0}}), {{1}}, {code}, {{signed}})",
-            f"simd_{metal}(select(({{word}})({identity}), {{0}}, (({{1}} >> _lane) & 1ul) != 0))",
-            "", Feature.WARP_VOTE, _LOCKSTEP, sm=80, helper={"amd": _WARP_REDUCE_AMD},
-            reference=partial(_warp_reduce_reference, op))
-      for code, (op, metal, identity) in enumerate((
-          ("add", "sum", "0"), ("min", "min", "{imax}"), ("max", "max", "{imin}"),
-          ("and", "and", "-1"), ("or", "or", "0"), ("xor", "xor", "0"),
-      ))),
-    Entry("warp.sync", "barrier for the lanes of a mask", "__syncwarp((unsigned)({0}))", "__builtin_amdgcn_wave_barrier()",
-          "simdgroup_barrier(mem_flags::mem_threadgroup)", "", Feature.WARP_VOTE, _LOCKSTEP, numba=("syncwarp",)),
-    Entry("warp.active_mask", "lanes executing now", "(unsigned long long)__activemask()", "__builtin_amdgcn_read_exec()",
-          "(ulong)simd_active_threads_mask()", "", Feature.WARP_VOTE, _LOCKSTEP, numba=("activemask",)),
-    Entry("warp.ballot", "mask of lanes with a true predicate", "(unsigned long long)__ballot_sync((unsigned)({1}), {0})",
-          "(__ballot({0}) & ({1}))", "((ulong)simd_ballot({0}) & ({1}))", "", Feature.WARP_VOTE, _LOCKSTEP, numba=("ballot_sync",)),
-    Entry("warp.all", "predicate true in every lane", "__all_sync((unsigned)({1}), {0})",
-          "((__ballot({0}) & ({1})) == (({1}) & __builtin_amdgcn_read_exec()))",
-          "(((ulong)simd_ballot({0}) & ({1})) == (({1}) & (ulong)simd_active_threads_mask()))",
-          "", Feature.WARP_VOTE, _LOCKSTEP, numba=("all_sync",)),
-    Entry("warp.any", "predicate true in some lane", "__any_sync((unsigned)({1}), {0})",
-          "((__ballot({0}) & ({1})) != 0ull)", "(((ulong)simd_ballot({0}) & ({1})) != 0ul)",
-          "", Feature.WARP_VOTE, _LOCKSTEP, numba=("any_sync",)),
-    Entry("warp.eq", "predicate equal in every lane",
-          "(__ballot_sync((unsigned)({1}), {0}) == 0u || __ballot_sync((unsigned)({1}), {0}) == (unsigned)({1}))",
-          "((__ballot({0}) & ({1})) == 0ull || (__ballot({0}) & ({1})) == (({1}) & __builtin_amdgcn_read_exec()))",
-          "(((ulong)simd_ballot({0}) & ({1})) == 0ul || ((ulong)simd_ballot({0}) & ({1})) == (({1}) & (ulong)simd_active_threads_mask()))", "", Feature.WARP_VOTE, _LOCKSTEP, numba=("eq_sync",)),
-    Entry("warp.shfl", "value of another lane", "__shfl_sync((unsigned)({3}), {0}, {1}, {2})", "__shfl({0}, {1}, {2})",
-          "simd_shuffle({0}, ushort((_lane / ({2})) * ({2}) + (({1}) % ({2}))))", "", Feature.WARP_SHUFFLE, _LOCKSTEP,
-          numba=("shfl_sync",)),
-    Entry("warp.shfl_up", "value of lane - delta", "__shfl_up_sync((unsigned)({3}), {0}, {1}, {2})",
-          "__shfl_up({0}, {1}, {2})", "simd_shuffle({0}, ushort((_lane % ({2})) >= ({1}) ? _lane - ({1}) : _lane))",
-          "", Feature.WARP_SHUFFLE, _LOCKSTEP, numba=("shfl_up_sync",)),
-    Entry("warp.shfl_down", "value of lane + delta", "__shfl_down_sync((unsigned)({3}), {0}, {1}, {2})",
-          "__shfl_down({0}, {1}, {2})", "simd_shuffle({0}, ushort((_lane % ({2})) + ({1}) < ({2}) ? _lane + ({1}) : _lane))",
-          "", Feature.WARP_SHUFFLE, _LOCKSTEP,
-          numba=("shfl_down_sync",)),
-    Entry("warp.shfl_xor", "value of lane ^ mask", "__shfl_xor_sync((unsigned)({3}), {0}, {1}, {2})",
-          "__shfl_xor({0}, {1}, {2})",
-          "simd_shuffle({0}, ushort(((_lane ^ ({1})) / ({2})) == (_lane / ({2})) ? (_lane ^ ({1})) : _lane))",
-          "", Feature.WARP_SHUFFLE, _LOCKSTEP,
-          numba=("shfl_xor_sync",)),
-    Entry("warp.match_any", "lanes holding the same value", "(unsigned long long)__match_any_sync((unsigned)({1}), {0})",
-          "(unsigned long long)__match_any_sync((unsigned long long)({1}), {0})", "", "", Feature.WARP_VOTE,
-          "HIP text comes from the HIP reference and is not compiled; Metal needs a portable loop of shuffles",
-          numba=("match_any_sync",)),
-    Entry("warp.match_all", "mask when all lanes hold the same value",
-          "([&]() {{ int _pred; return (unsigned long long)__match_all_sync((unsigned)({1}), {0}, &_pred); }}())",
-          "([&]() {{ int _pred; return (unsigned long long)__match_all_sync((unsigned long long)({1}), {0}, &_pred); }}())",
-          "", "", Feature.WARP_VOTE,
-          "HIP text comes from the HIP reference and is not compiled; the predicate comes back through a local",
-          numba=("match_all_sync",)),
-    *(Entry(f"warp.lanemask_{suffix}", f"lanes {summary} this one",
-            formula.replace("LANE", f"({_THREAD_RANK} % {{warp}})"),
-            formula.replace("LANE", f"({_THREAD_RANK} % {{warp}})"), formula.replace("LANE", "_lane"),
-            formula.replace("LANE", "((unsigned)tx % {warp})"),
-            numba=("lanemask_lt",) if suffix == "lt" else ())
-      for suffix, summary, formula in (
-          ("lt", "below", "((1ull << LANE) - 1ull)"),
-          ("le", "at or below", "(0xffffffffffffffffull >> (63 - LANE))"),
-          ("eq", "equal to", "(1ull << LANE)"),
-          ("ge", "at or above", "({full}ull ^ ((1ull << LANE) - 1ull))"),
-          ("gt", "above", "({full}ull ^ (0xffffffffffffffffull >> (63 - LANE)))"),
-      )),
-    Entry("popcount", "bits set", "__popc{ll}({0})", "__popc{ll}({0})", "popcount({0})", "__builtin_popcount{ll}({0})",
-          numba=("popc",)),
-    Entry("reverse_bits", "bit pattern reversed", "__brev{ll}({0})", "__brev{ll}({0})", "reverse_bits({0})",
-          "__builtin_bitreverse{bits}({0})", numba=("brev",)),
-    Entry("leading_zeros", "zero bits above the top set bit", "__clz{ll}({0})", "__clz{ll}({0})", "clz({0})",
-          "({0} ? __builtin_clz{ll}({0}) : {bits})", numba=("clz",)),
-    Entry("first_set", "lowest set bit counting from 1", "__ffs{ll}({0})", "__ffs{ll}({0})", "({0} ? ctz({0}) + 1 : 0)",
-          "__builtin_ffs{ll}({0})", numba=("ffs",)),
-    Entry("fma", "fused multiply add", "fma{f}({0}, {1}, {2})", "fma{f}({0}, {1}, {2})", "fma({0}, {1}, {2})",
-          "__builtin_fma{f}({0}, {1}, {2})", numba=("fma", "fp16.hfma"), reference=partial(_math_reference, "fma")),
-    Entry("cbrt", "cube root", "cbrt{f}({0})", "cbrt{f}({0})", "copysign(pow(fabs({0}), 1.0f / 3.0f), {0})",
-          "__builtin_cbrt{f}({0})", numba=("cbrt",)),
-    Entry("log10", "base 10 logarithm", "log10{f}({0})", "log10{f}({0})", "log10({0})", "__builtin_log10{f}({0})",
-          numba=("fp16.hlog10",)),
-    Entry("exp10", "10 to the power x", "exp10{f}({0})", "exp10{f}({0})", "exp10({0})", "__builtin_exp10{f}({0})",
-          numba=("fp16.hexp10",)),
-    Entry("trunc", "round toward zero", "trunc{f}({0})", "trunc{f}({0})", "trunc({0})", "__builtin_trunc{f}({0})",
-          numba=("fp16.htrunc",)),
-    Entry("sleep", "suspend the thread", "__nanosleep((unsigned)({0}))", "__builtin_amdgcn_s_sleep(({0}) / 64 + 1)",
-          "(void)({0})", "(void)({0})", note="AMD sleeps in units of 64 clocks; Metal and the CPU return at once",
-          numba=("nanosleep",)),
-    Entry("breakpoint", "stop in the debugger", 'asm volatile("brkpt;")', "__builtin_debugtrap()", "", "__builtin_debugtrap()",
-          note="Metal has no breakpoint instruction; use the Xcode shader debugger or the emulator"),
-    Entry("trap", "abort the kernel", "__trap()", "__builtin_trap()", "", "__builtin_trap()",
-          note="Metal has no trap; an assert there prints and returns"),
-    Entry("copysign", "magnitude of x with the sign of y", "copysign{f}({0}, {1})", "copysign{f}({0}, {1})",
-          "copysign({0}, {1})", "__builtin_copysign{f}({0}, {1})", reference=partial(_math_reference, "copysign")),
-    Entry("ldexp", "x times 2 to the power n", "ldexp{f}({0}, (int)({1}))", "ldexp{f}({0}, (int)({1}))",
-          "ldexp({0}, int({1}))", "__builtin_ldexp{f}({0}, (int)({1}))", reference=partial(_math_reference, "ldexp")),
+    Entry("cluster.block_rank", "block rank inside the cluster", frozenset({"nv"}), Feature.CLUSTERS, note=_CLUSTER_NOTE, composed=frozenset({"nv"})),
+    Entry("cluster.num_blocks", "blocks inside the cluster", frozenset({"nv"}), Feature.CLUSTERS, note=_CLUSTER_NOTE, composed=frozenset({"nv"})),
+    Entry("cluster.sync", "barrier for the cluster", frozenset({"nv"}), Feature.CLUSTERS, note=_CLUSTER_NOTE, collective=True, impure=True, composed=frozenset({"nv"})),
+    Entry("thread.fence_block", "order memory for the block", frozenset({"nv", "amd", "apple", "cpu", "intel"}), numba=("threadfence_block",), impure=True),
+    Entry("thread.fence_device", "order memory for the device", frozenset({"nv", "amd", "apple", "cpu", "intel"}), numba=("threadfence",), impure=True),
+    Entry("thread.fence_system", "order memory across devices and the host", frozenset({"nv", "amd", "apple", "cpu"}), note="Metal has no system scope; the device fence is the strongest", numba=("threadfence_system",), impure=True),
+    *(Entry(f"thread.{name}", summary, frozenset({"nv", "amd"}), note="Metal exposes no cycle counter; the host reads time with its own clock", composed=frozenset({"nv"}) if name == "globaltimer" else frozenset())
+      for name, summary in (("clock", "low 32 bits of the cycle counter"), ("clock64", "cycle counter"), ("globaltimer", "device timer in nanoseconds"))),
+    *(Entry(f"thread.fence_acq_rel_{scope}", f"acquire-release memory fence for {scope}", frozenset({"nv", "amd", "apple", "cpu"}), note="Apple passes the order to air.atomic.fence, and no difference between the orders was observed on the M4; system uses the device fence", impure=True)
+      for scope in ("block", "device", "system")),
+    Entry("thread.fence_proxy_async", "order generic and async proxy memory accesses", frozenset({"nv"}), sm=90, note="the async proxy fence is an NVIDIA instruction", impure=True),
+    *(Entry(f"warp.reduce_{op}", f"{op} reduction over the member lanes of a mask", frozenset({"nv", "amd", "apple", "cpu"}), Feature.WARP_VOTE, _LOCKSTEP, collective=True, impure=True, sm=80, reference=partial(_warp_reduce_reference, op), composed=frozenset({"amd"}))
+      for op in ("add", "min", "max", "and", "or", "xor")),
+    Entry("warp.sync", "barrier for the lanes of a mask", frozenset({"nv", "amd", "apple"}), Feature.WARP_VOTE, _LOCKSTEP, collective=True, impure=True, numba=("syncwarp",)),
+    Entry("warp.active_mask", "lanes executing now", frozenset({"nv", "amd"}), Feature.WARP_VOTE, f"{_LOCKSTEP}; Metal has no spelling for the NVIDIA lane mask, so pass mask= from warp.ballot(predicate) computed before the branch", collective=True, impure=True, numba=("activemask",)),
+    Entry("warp.ballot", "mask of lanes with a true predicate", frozenset({"nv", "amd", "apple", "cpu"}), Feature.WARP_VOTE, _LOCKSTEP, collective=True, impure=True, numba=("ballot_sync",)),
+    Entry("warp.all", "predicate true in every lane", frozenset({"nv", "amd", "apple", "cpu"}), Feature.WARP_VOTE, _LOCKSTEP, collective=True, impure=True, numba=("all_sync",)),
+    Entry("warp.any", "predicate true in some lane", frozenset({"nv", "amd", "apple", "cpu"}), Feature.WARP_VOTE, _LOCKSTEP, collective=True, impure=True, numba=("any_sync",)),
+    Entry("warp.eq", "predicate equal in every lane", frozenset({"nv", "amd", "apple"}), Feature.WARP_VOTE, _LOCKSTEP, collective=True, impure=True, numba=("eq_sync",)),
+    Entry("warp.shfl", "value of another lane", frozenset({"nv", "amd", "apple", "cpu"}), Feature.WARP_SHUFFLE, _LOCKSTEP, collective=True, impure=True, numba=("shfl_sync",)),
+    Entry("warp.shfl_up", "value of lane - delta", frozenset({"nv", "amd", "apple", "cpu"}), Feature.WARP_SHUFFLE, _LOCKSTEP, collective=True, impure=True, numba=("shfl_up_sync",)),
+    Entry("warp.shfl_down", "value of lane + delta", frozenset({"nv", "amd", "apple", "cpu"}), Feature.WARP_SHUFFLE, _LOCKSTEP, collective=True, impure=True, numba=("shfl_down_sync",)),
+    Entry("warp.shfl_xor", "value of lane ^ mask", frozenset({"nv", "amd", "apple", "cpu"}), Feature.WARP_SHUFFLE, _LOCKSTEP, collective=True, impure=True, numba=("shfl_xor_sync",)),
+    Entry("warp.match_any", "lanes holding the same bit pattern", frozenset({"nv", "amd"}), Feature.WARP_VOTE, "Apple has no lane-match instruction: match the lanes with a loop of warp shuffles, which is portable", numba=("match_any_sync",), collective=True, impure=True),
+    Entry("warp.match_all", "mask when all lanes hold the same bit pattern", frozenset({"nv", "amd"}), Feature.WARP_VOTE, "HIP text comes from the HIP reference and is not compiled; the predicate comes back through a local", numba=("match_all_sync",), collective=True, impure=True),
+    *(Entry(f"warp.lanemask_{suffix}", f"lanes {summary} this one", frozenset({"nv", "amd", "apple", "cpu"}), numba=("lanemask_lt",) if suffix == "lt" else ())
+      for suffix, summary in (("lt", "below"), ("le", "at or below"), ("eq", "equal to"), ("ge", "at or above"), ("gt", "above"))),
+    Entry("popcount", "bits set", frozenset({"nv", "amd", "apple", "cpu", "intel"}), numba=("popc",)),
+    Entry("reverse_bits", "bit pattern reversed", frozenset({"nv", "amd", "apple", "cpu", "intel"}), numba=("brev",), composed=frozenset({"intel"})),
+    Entry("leading_zeros", "zero bits above the top set bit", frozenset({"nv", "amd", "apple", "cpu", "intel"}), numba=("clz",)),
+    Entry("first_set", "lowest set bit counting from 1", frozenset({"nv", "amd", "apple", "cpu", "intel"}), numba=("ffs",)),
+    Entry("fma", "fused multiply add", frozenset({"nv", "apple", "cpu"}), numba=("fma", "fp16.hfma"), reference=partial(_math_reference, "fma")),
+    Entry("cbrt", "cube root", frozenset({"nv", "amd", "apple", "cpu", "intel"}), composed=frozenset({"apple"}), numba=("cbrt",)),
+    Entry("log10", "base 10 logarithm", frozenset({"nv", "amd", "apple", "cpu", "intel"}), numba=("fp16.hlog10",)),
+    Entry("exp10", "10 to the power x", frozenset({"nv", "amd", "apple", "cpu", "intel"}), numba=("fp16.hexp10",)),
+    Entry("sleep", "suspend the thread", frozenset({"nv", "amd", "cpu"}), sm=70, note="AMD sleeps in units of 64 clocks; the CPU returns at once; Metal has no thread sleep and refuses the call by name", numba=("nanosleep",), impure=True),
+    Entry("breakpoint", "stop in the debugger", frozenset({"nv", "amd", "cpu"}), note="Metal has no breakpoint instruction; use the Xcode shader debugger", impure=True),
+    Entry("trap", "abort the kernel", frozenset({"nv", "amd", "cpu"}), note="Metal has no trap; a failed assert raises AssertionError through the failure record instead", impure=True),
+    Entry("ldexp", "x times 2 to the power n", frozenset({"nv", "amd", "apple", "cpu", "intel"}), reference=partial(_math_reference, "ldexp")),
 )  # fmt: skip
 
-_ERF_HELPERS = """@inline float _family_erfcx(float x) {
-    float z = __builtin_fabsf(x), t = 1.0f / (1.0f + 0.5f*z);
-    float p = -1.26551223f+t*(1.00002368f+t*(0.37409196f+t*(0.09678418f+t*(-0.18628806f+
-        t*(0.27886807f+t*(-1.13520398f+t*(1.48851587f+t*(-0.82215223f+t*0.17087277f))))))));
-    float r = t * __builtin_expf(p);
-    return x < 0 ? 2.0f * __builtin_expf(x*x) - r : r;
-}
-@inline float _family_erfc(float x) {
-    float z = __builtin_fabsf(x), r = _family_erfcx(z) * __builtin_expf(-z*z);
-    return x < 0 ? 2.0f - r : r;
-}
-@inline float _family_erf(float x) {
-    float q = x*x;
-    return __builtin_fabsf(x) < 0.5f ? x*1.1283791670955126f*(1.0f-q/3.0f+q*q/10.0f-
-        q*q*q/42.0f+q*q*q*q/216.0f-q*q*q*q*q/1320.0f) : (x < 0 ? _family_erfc(-x)-1.0f : 1.0f-_family_erfc(x));
-}
-@inline float _family_erfinv(float x) {
-    if (__builtin_fabsf(x) == 1.0f) return __builtin_copysignf(__builtin_inff(), x);
-    float w = -__builtin_logf((1.0f-x)*(1.0f+x)), p;
-    if (w < 5.0f) {
-        w -= 2.5f; p = 2.81022636e-08f; p = 3.43273939e-07f+p*w; p = -3.5233877e-06f+p*w;
-        p = -4.39150654e-06f+p*w; p = 0.00021858087f+p*w; p = -0.00125372503f+p*w;
-        p = -0.00417768164f+p*w; p = 0.246640727f+p*w; p = 1.50140941f+p*w;
-    } else {
-        w = __builtin_sqrtf(w)-3.0f; p = -0.000200214257f; p = 0.000100950558f+p*w;
-        p = 0.00134934322f+p*w; p = -0.00367342844f+p*w; p = 0.00573950773f+p*w;
-        p = -0.0076224613f+p*w; p = 0.00943887047f+p*w; p = 1.00167406f+p*w; p = 2.83297682f+p*w;
-    }
-    return p*x;
-}
-@inline float _family_erfcinv(float x) { return _family_erfinv(1.0f-x); }
-"""
-_METAL_ERF = _ERF_HELPERS
-for _function in ("fabs", "exp", "log", "sqrt", "copysign"):
-    _METAL_ERF = _METAL_ERF.replace(f"__builtin_{_function}f", f"metal::{_function}")
-_METAL_ERF = _METAL_ERF.replace("__builtin_inff()", "INFINITY")
-_METAL_NEXT = """@inline float _family_nextafter(float x, float y) {
-    if (isnan(x) || isnan(y)) return x+y;
-    if (x == y) return y;
-    unsigned u = as_type<unsigned>(x);
-    if (x == 0.0f) return as_type<float>((as_type<unsigned>(y) & 0x80000000u) | 1u);
-    u += ((y > x) == (x > 0.0f)) ? 1u : (unsigned)-1;
-    return as_type<float>(u);
-}"""
-_METAL_HYPOT = """@inline float _family_hypot(float x, float y) {
-    float m = max(fabs(x), fabs(y)), n = min(fabs(x), fabs(y));
-    if (isinf(x) || isinf(y)) return INFINITY;
-    if (isnan(x) || isnan(y)) return x+y;
-    if (m == 0.0f) return m;
-    float r = n/m; return m*sqrt(1.0f+r*r);
-}"""
-_FREXP_HELPERS = """@inline float _family_frexpf(float x) { int e; return __builtin_frexpf(x, &e); }
-@inline int _family_exponentf(float x) { int e; __builtin_frexpf(x, &e); return e; }
-@inline double _family_frexp(double x) { int e; return __builtin_frexp(x, &e); }
-@inline int _family_exponent(double x) { int e; __builtin_frexp(x, &e); return e; }"""
-_METAL_FREXP = """@inline float _family_frexpf(float x) { int e; return x == 0.0f ? x : metal::frexp(x, e); }
-@inline int _family_exponentf(float x) { int e; metal::frexp(x, e); return e; }"""
 _LIBM_ROWS = (
     ("erf", "x: T", "error function"),
     ("erfc", "x: T", "complementary error function"),
     ("erfinv", "x: T", "inverse error function"),
     ("erfcinv", "x: T", "inverse complementary error function"),
     ("erfcx", "x: T", "scaled complementary error function"),
+    ("expm1", "x: T", "exponential minus one"),
+    ("log1p", "x: T", "logarithm of one plus x"),
     ("rsqrt", "x: T", "reciprocal square root"),
-    ("tan", "x: T", "tangent"),
     ("asin", "x: T", "inverse sine"),
     ("acos", "x: T", "inverse cosine"),
     ("atan", "x: T", "inverse tangent"),
@@ -782,250 +598,68 @@ _LIBM_ROWS = (
     ("fmod", "x: T, y: T", "truncated division remainder"),
     ("nextafter", "x: T, y: T", "next representable value toward y"),
 )
-# No AMD column: no HIP spelling of these has been verified against the compiler, so capture refuses fast.* on AMD.
-_FAST_ROWS = (
-    ("exp", "__expf({0})", "__builtin_expf({0})"),
-    ("exp10", "__exp10f({0})", "__builtin_exp10f({0})"),
-    ("log", "__logf({0})", "__builtin_logf({0})"),
-    ("log2", "__log2f({0})", "__builtin_log2f({0})"),
-    ("log10", "__log10f({0})", "__builtin_log10f({0})"),
-    ("sin", "__sinf({0})", "__builtin_sinf({0})"),
-    ("cos", "__cosf({0})", "__builtin_cosf({0})"),
-    ("tan", "__tanf({0})", "__builtin_tanf({0})"),
-    ("pow", "__powf({0}, {1})", "__builtin_powf({0}, {1})"),
-    ("div", "__fdividef({0}, {1})", "(({0})/({1}))"),
-    ("sqrt", "_fast_sqrt_f32({0})", "__builtin_sqrtf({0})"),
-    ("rsqrt", "_fast_rsqrt_f32({0})", "(1.0f / __builtin_sqrtf({0}))"),
-    ("reciprocal", "_fast_reciprocal_f32({0})", "(1.0f / ({0}))"),
-    ("exp2", "_fast_exp2_f32({0})", "__builtin_exp2f({0})"),
-    ("tanh", "_fast_tanh_f32({0})", "__builtin_tanhf({0})"),
-)
-_FAST_HELPERS: dict[str, str] = {
-    "sqrt": '@inline float _fast_sqrt_f32(float x) { float y; asm("sqrt.approx.f32 %0, %1;" : "=f"(y) : "f"(x)); return y; }',
-    "rsqrt": '@inline float _fast_rsqrt_f32(float x) { float y; asm("rsqrt.approx.f32 %0, %1;" : "=f"(y) : "f"(x)); return y; }',
-    "reciprocal": '@inline float _fast_reciprocal_f32(float x) { float y; asm("rcp.approx.f32 %0, %1;" : "=f"(y) : "f"(x)); return y; }',
-    "exp2": '@inline float _fast_exp2_f32(float x) { float y; asm("ex2.approx.f32 %0, %1;" : "=f"(y) : "f"(x)); return y; }',
-    "tanh": '@inline float _fast_tanh_f32(float x) { float y; asm("tanh.approx.f32 %0, %1;" : "=f"(y) : "f"(x)); return y; }',
-}
-_FAST_CPU_HELPERS = {
-    name: f"@inline float _fast_{name}_f32(float x"
-    + (", float y" if name in {"div", "pow"} else "")
-    + ") { return "
-    + cpu.format("x", "y")
-    + "; }"
-    for name, _, cpu in _FAST_ROWS
-}
-
-_BIT_HELPERS = """@inline unsigned _family_bfe_u32(unsigned x, unsigned p, unsigned n) {
-    p &= 255u; n &= 255u;
-    if (!n || p >= 32u) return 0u;
-    n = n < 32u - p ? n : 32u - p;
-    return (x >> p) & (n == 32u ? ~0u : (1u << n) - 1u);
-}
-@inline int _family_bfe_s32(int x, unsigned p, unsigned n) {
-    p &= 255u; n &= 255u;
-    if (!n) return 0;
-    p = p < 31u ? p : 31u;
-    n = n < 32u - p ? n : 32u - p;
-    return (int)((unsigned)x << (32u - p - n)) >> (32u - n);
-}
-@inline unsigned long long _family_bfe_u64(unsigned long long x, unsigned p, unsigned n) {
-    p &= 255u; n &= 255u;
-    if (!n || p >= 64u) return 0ull;
-    n = n < 64u - p ? n : 64u - p;
-    return (x >> p) & (n == 64u ? ~0ull : (1ull << n) - 1ull);
-}
-@inline long long _family_bfe_s64(long long x, unsigned p, unsigned n) {
-    p &= 255u; n &= 255u;
-    if (!n) return 0;
-    p = p < 63u ? p : 63u;
-    n = n < 64u - p ? n : 64u - p;
-    return (long long)((unsigned long long)x << (64u - p - n)) >> (64u - n);
-}
-@inline unsigned _family_bfi_u32(unsigned a, unsigned b, unsigned p, unsigned n) {
-    p &= 255u; n &= 255u;
-    if (!n || p >= 32u) return b;
-    n = n < 32u - p ? n : 32u - p;
-    unsigned mask = (n == 32u ? ~0u : (1u << n) - 1u) << p;
-    return (b & ~mask) | ((a << p) & mask);
-}
-@inline unsigned long long _family_bfi_u64(unsigned long long a, unsigned long long b, unsigned p, unsigned n) {
-    p &= 255u; n &= 255u;
-    if (!n || p >= 64u) return b;
-    n = n < 64u - p ? n : 64u - p;
-    unsigned long long mask = (n == 64u ? ~0ull : (1ull << n) - 1ull) << p;
-    return (b & ~mask) | ((a << p) & mask);
-}
-@inline unsigned _family_perm(unsigned x, unsigned y, unsigned selector) {
-    unsigned long long pair = ((unsigned long long)y<<32) | x;
-    unsigned result = 0;
-    for (unsigned i=0; i<4; ++i) {
-        unsigned s = (selector>>(4*i))&15u, b = (unsigned)(pair>>(8*(s&7u)))&255u;
-        result |= ((s&8u) ? (b&128u ? 255u : 0u) : b) << (8*i);
-    }
-    return result;
-}
-@inline unsigned _family_funnel(unsigned lo, unsigned hi, unsigned shift, int left, int clamp) {
-    unsigned s = clamp ? (shift > 32 ? 32 : shift) : shift&31u;
-    unsigned long long pair = ((unsigned long long)hi<<32) | lo;
-    return (unsigned)(left ? (pair<<s)>>32 : pair>>s);
-}
-@inline unsigned _family_lop3(unsigned a, unsigned b, unsigned c, unsigned table) {
-    unsigned r = 0;
-    if (table & 1u) r |= ~a & ~b & ~c;
-    if (table & 2u) r |= ~a & ~b & c;
-    if (table & 4u) r |= ~a & b & ~c;
-    if (table & 8u) r |= ~a & b & c;
-    if (table & 16u) r |= a & ~b & ~c;
-    if (table & 32u) r |= a & ~b & c;
-    if (table & 64u) r |= a & b & ~c;
-    if (table & 128u) r |= a & b & c;
-    return r;
-}"""
-_CUDA_BITS = (
-    "\n".join(
-        f"@inline {ctype} _family_bfe_{sign}{width}({ctype} x, unsigned p, unsigned n) {{ {ctype} r; "
-        f'asm("bfe.{sign}{width} %0, %1, %2, %3;" : "={constraint}"(r) : "{constraint}"(x), "r"(p & 255u), "r"(n & 255u)); return r; }}'
-        for width, unsigned, signed, constraint in (
-            (32, "unsigned", "int", "r"),
-            (64, "unsigned long long", "long long", "l"),
-        )
-        for sign, ctype in (("u", unsigned), ("s", signed))
-    )
-    + "\n"
-    + "\n".join(
-        f"@inline {ctype} _family_bfi_u{width}({ctype} x, {ctype} b, unsigned p, unsigned n) {{ {ctype} r; "
-        f'asm("bfi.b{width} %0, %1, %2, %3, %4;" : "={constraint}"(r) : "{constraint}"(x), "{constraint}"(b), "r"(p & 255u), "r"(n & 255u)); return r; }}'
-        for width, ctype, constraint in ((32, "unsigned", "r"), (64, "unsigned long long", "l"))
-    )
-    + '\ntemplate<unsigned table> @inline unsigned _family_lop3(unsigned a, unsigned b, unsigned c) { unsigned r; asm("lop3.b32 %0, %1, %2, %3, %4;" : "=r"(r) : "r"(a), "r"(b), "r"(c), "n"(table)); return r; }'
-    + '\n@inline unsigned _family_byte_perm(unsigned x, unsigned y, unsigned s) { unsigned r; asm("prmt.b32 %0, %1, %2, %3;" : "=r"(r) : "r"(x), "r"(y), "r"(s)); return r; }'
-)
 _BIT_ROWS = (
-    (
-        "bfe",
-        "x: T, pos: u32, length: u32 -> T",
-        "u32 i32 u64 i64",
-        "_family_bfe_{s}{bits}({0}, {1}, {2})",
-        "_family_bfe_{s}{bits}({0}, {1}, {2})",
-    ),
-    (
-        "bfi",
-        "insert: T, base: T, pos: u32, length: u32 -> T",
-        "u32 u64",
-        "_family_bfi_u{bits}({0}, {1}, {2}, {3})",
-        "_family_bfi_u{bits}({0}, {1}, {2}, {3})",
-    ),
-    (
-        "byte_perm",
-        "x: u32, y: u32, selector: u32 -> u32",
-        "",
-        "_family_byte_perm({0}, {1}, {2})",
-        "_family_perm({0}, {1}, {2})",
-    ),
+    ("bfe", "x: T, pos: u32, length: u32 -> T", "u32 i32 u64 i64"),
+    ("bfi", "insert: T, base: T, pos: u32, length: u32 -> T", "u32 u64"),
+    ("byte_perm", "x: u32, y: u32, selector: u32 -> u32", ""),
     *(
-        (
-            name,
-            "lo: u32, hi: u32, shift: u32 -> u32",
-            "",
-            f"__{name}({{0}}, {{1}}, {{2}})",
-            f"_family_funnel({{0}}, {{1}}, {{2}}, {int(name.startswith('funnelshift_l'))}, {int(name.endswith('c'))})",
-        )
+        (name, "lo: u32, hi: u32, shift: u32 -> u32", "")
         for name in ("funnelshift_l", "funnelshift_lc", "funnelshift_r", "funnelshift_rc")
     ),
-    (
-        "lop3",
-        "a: u32, b: u32, c: u32, table: const -> u32",
-        "",
-        "_family_lop3<{3}>({0}, {1}, {2})",
-        "_family_lop3({0}, {1}, {2}, {3})",
-    ),
+    ("lop3", "a: u32, b: u32, c: u32, table: const -> u32", ""),
 )
-_DOT_HELPER = """@inline unsigned _family_dot(unsigned a, unsigned b, unsigned c, int sign, int mode) {
-    unsigned width = mode ? 16 : 8, count = mode ? 2 : 4, start = mode == 2 ? 2 : 0;
-    for (unsigned i=0; i<count; ++i) {
-        int x = (int)((a>>(width*i))&((1u<<width)-1u)), y = (int)((b>>(8*(i+start)))&255u);
-        if (sign) { x = (x^(1<<(width-1)))-(1<<(width-1)); y = (y^128)-128; }
-        c += (unsigned)(x*y);
-    }
-    return c;
-}"""
-_SIMD_HELPER = (
-    """@inline unsigned _family_simd(unsigned a, unsigned b, unsigned lanes, unsigned op) {
-    unsigned width = 32/lanes, mask = (1u<<width)-1u, result = 0;
-    for (unsigned i=0; i<lanes; ++i) {
-        int x = (int)((a>>(i*width))&mask), y = (int)((b>>(i*width))&mask), v = 0;
-        switch (op) {
-"""
-    + "\n".join(
-        f"        case {i}: "
-        + (
-            "x = (x^(1<<(width-1)))-(1<<(width-1)); y = (y^(1<<(width-1)))-(1<<(width-1)); "
-            if (name.endswith("s") and not name.endswith("us")) or name in ("vabs", "vneg")
-            else ""
-        )
-        + f"v = {expression}; "
-        + ("v = v ? (int)mask : 0; " if name.startswith("vcmp") else "")
-        + (
-            "v = v < -(1<<(width-1)) ? -(1<<(width-1)) : v > (1<<(width-1))-1 ? (1<<(width-1))-1 : v; "
-            if name.endswith("ss")
-            else ""
-        )
-        + ("v = v < 0 ? 0 : v > (int)mask ? (int)mask : v; " if name.endswith("us") else "")
-        + "break;"
-        for i, (name, expression) in enumerate(_SIMD_ROWS)
-    )
-    + "\n        }\n        result |= ((unsigned)v&mask)<<(i*width);\n    }\n    return result;\n}"
-)
+# the rows NVIDIA composes from PTX bit instructions; funnelshift is one CUDA intrinsic
+_BIT_NV_WRAPPED = ("bfe", "bfi", "lop3", "byte_perm")
+
+
+COMPOSED_ON_APPLE = frozenset(
+    {"erf", "erfc", "expm1", "hypot", "log1p"}
+)  # Apple composites (krn.math), no precise Metal form
 
 
 def _libm_entry(name: str, params: str, summary: str) -> Entry:
-    operands = ", ".join(f"{{{i}}}" for i in range(params.count(":")))
-    call = f"{name}{{f}}({operands})"
     single = name in ("erfinv", "erfcinv", "erfcx")
-    metal_helper = {"hypot": _METAL_HYPOT, "nextafter": _METAL_NEXT}.get(
-        name, _METAL_ERF if single or name in ("erf", "erfc") else ""
+    apple_composite = name in COMPOSED_ON_APPLE
+    lowered = (
+        frozenset({"nv", "amd", "cpu"})
+        | _metal_lowers(name)
+        | (frozenset({"apple"}) if apple_composite else frozenset())
+        | (frozenset() if single else frozenset({"intel"}))
     )
-    cpu = (
-        f"_family_{name}({operands})"
-        if single
-        else "(1.0 / __builtin_sqrt{f}({0}))"
-        if name == "rsqrt"
-        else f"__builtin_{call}"
+    composed = (frozenset({"cpu"}) if single else frozenset()) | (
+        frozenset({"apple"}) if apple_composite else frozenset()
     )
     return Entry(
         f"libm.{name}",
         summary,
-        call,
-        call,
-        f"_family_{name}({operands})" if metal_helper else f"metal::{name}({operands})",
-        cpu,
+        lowered,
         signature=sig(f"{params} -> T", T="f32" if single else "f32 f64"),
         reference=partial(_math_reference, name),
-        helper={"cpu": _ERF_HELPERS if single else "", "apple": metal_helper},
         note="Metal uses portable f32 helpers where its library has no function; no Metal double",
+        composed=composed,
     )
 
 
 ENTRIES += (
     *(_libm_entry(*row) for row in _LIBM_ROWS),
-    *(Entry(f"libm._{name}", "component of a tuple result", f"{function}{{f}}({{0}})", f"{function}{{f}}({{0}})", f"metal::{function}({{0}})", f"__builtin_{function}{{f}}({{0}})", reference=partial(_math_reference, function)) for name, function in (("sin", "sin"), ("cos", "cos"))),
-    *(Entry(f"libm._{name}", "component of frexp", f"{function}{{f}}({{0}})", f"{function}{{f}}({{0}})", f"{function}f({{0}})", f"{function}{{f}}({{0}})", reference=partial(_math_reference, name), helper={"*": _FREXP_HELPERS, "nvidia": _FREXP_HELPERS.replace("__builtin_", ""), "apple": _METAL_FREXP}) for name, function in (("frexp_mantissa", "_family_frexp"), ("frexp_exponent", "_family_exponent"))),
-    Entry("libm.sincos", "sine and cosine", "", "", "", "", signature=sig("x: T -> T", T="f32 f64"), reference=partial(_math_reference, "sincos"), parts=("libm._sin", "libm._cos")),
-    Entry("libm.frexp", "mantissa and signed exponent", "", "", "", "", signature=sig("x: T -> T", T="f32 f64"), reference=partial(_math_reference, "frexp"), parts=("libm._frexp_mantissa", "libm._frexp_exponent")),
-    *(Entry(f"fast.{name}", f"approximate {name}", cuda, "",
-            "fast::divide({0}, {1})" if name == "div" else "fast::divide(1.0f, {0})" if name == "reciprocal" else f"fast::{name}({{0}}" + (", {1})" if name == "pow" else ")"), f"_fast_{name}_f32({{0}}" + (", {1})" if name in ("pow", "div") else ")"),
-            signature=sig("x: T, y: T -> T" if name in ("pow", "div") else "x: T -> T", T="f32"), reference=partial(_math_reference, name),
-            helper={"nvidia": _FAST_HELPERS.get(name, ""), "cpu": _FAST_CPU_HELPERS[name]}, sm=75 if name == "tanh" else 0,
-            note="explicit call-site approximation; CPU and emulator use precise math") for name, cuda, cpu in _FAST_ROWS),
-    *(Entry(f"bits.{name}", "PTX bit manipulation semantics", cuda, portable, portable, portable,
-            signature=sig(signature, T=types), reference=partial(_bit_reference, name), helper={"nvidia": _CUDA_BITS if name in ("bfe", "bfi", "lop3", "byte_perm") else "", "*": _BIT_HELPERS}, note="PRMT sign replication requires inline PTX; CUDA __byte_perm masks selector bits" if name == "byte_perm" else "") for name, signature, types, cuda, portable in _BIT_ROWS),
-    *(Entry(f"simd.{name}", "packed integer dot product with wrapping accumulation", f"__{name}({{0}}, {{1}}, {{2}})", portable, portable, portable,
-            signature=sig("a: T, b: T, c: T -> T", T="i32 u32"), reference=partial(_dot_reference, name), helper={"nvidia": "", "*": _DOT_HELPER}, sm=61,
-            note="AMD uses the portable helper to avoid optional dot-product target features") for mode, name in enumerate(("dp4a", "dp2a_lo", "dp2a_hi")) for portable in (f"_family_dot({{0}}, {{1}}, {{2}}, '{{s}}' == 's', {mode})",)),
-    *(Entry(f"simd.{name}{lanes}", "packed lane operation", f"__{name}{lanes}({{0}}" + (")" if name in SIMD_UNARY else ", {1})"), portable, portable, portable,
-            signature=sig("a: u32 -> u32" if name in SIMD_UNARY else "a: u32, b: u32 -> u32"), reference=partial(_simd_reference, name, lanes), helper={"nvidia": "", "*": _SIMD_HELPER}, note="CUDA signed averages round ties away from zero; unsigned averages round up" if name in ("vavgs", "vavgu") else "")
-      for i, (name, _) in enumerate(_SIMD_ROWS) for lanes in (2, 4) for portable in (f"_family_simd({{0}}, {'0' if name in SIMD_UNARY else '{1}'}, {lanes}, {i})",)),
+    *(Entry(f"libm._{name}", "component of a tuple result", frozenset({"nv", "amd", "apple", "cpu"}), reference=partial(_math_reference, function)) for name, function in (("sin", "sin"), ("cos", "cos"))),
+    *(Entry(f"libm._{name}", "component of frexp", frozenset({"nv", "amd", "apple", "cpu"}), reference=partial(_math_reference, name), composed=frozenset({"nv", "amd", "apple", "cpu"}))
+      for name in ("frexp_mantissa", "frexp_exponent")),
+    Entry("libm.sincos", "sine and cosine", frozenset(), signature=sig("x: T -> T", T="f32 f64"), reference=partial(_math_reference, "sincos"), parts=("libm._sin", "libm._cos")),
+    Entry("libm.frexp", "mantissa and signed exponent", frozenset(), signature=sig("x: T -> T", T="f32 f64"), reference=partial(_math_reference, "frexp"), parts=("libm._frexp_mantissa", "libm._frexp_exponent")),
+    *(Entry(f"bits.{name}", "PTX bit manipulation semantics", frozenset({"nv", "amd", "apple", "cpu"}),
+            signature=sig(signature, T=types), reference=partial(_bit_reference, name),
+            note="PRMT sign replication requires inline PTX; CUDA __byte_perm masks selector bits" if name == "byte_perm" else "",
+            composed=frozenset({"amd", "apple", "cpu"} | ({"nv"} if name in _BIT_NV_WRAPPED else set())))
+      for name, signature, types in _BIT_ROWS),
+    *(Entry(f"simd.{name}", "packed integer dot product with wrapping accumulation", _NV_ONLY,
+            signature=sig("a: T, b: T, c: T -> T", T="i32 u32"), reference=partial(_dot_reference, name), sm=61)
+      for name in ("dp4a", "dp2a_lo", "dp2a_hi")),
+    *(Entry(f"simd.{name}{lanes}", "packed lane operation", _NV_ONLY,
+            signature=sig("a: u32 -> u32" if name in SIMD_UNARY else "a: u32, b: u32 -> u32"),
+            reference=partial(_simd_reference, name, lanes),
+            note="CUDA signed averages round ties away from zero; unsigned averages round up" if name in ("vavgs", "vavgu") else "")
+      for name in _SIMD_NAMES for lanes in (2, 4)),
 )  # fmt: skip
 
 _VIDEO_NOTE = (
@@ -1051,18 +685,6 @@ def _video_shape(name: str) -> tuple[bool, int, int]:
     assert match is not None
     halves = match["width"] == "16x2"
     return match["sign"] == "s", 16 if halves else 32, 2 if halves else 1
-
-
-def _video_helper(name: str, part: str) -> str:
-    """The device function of one result of a predicated `__vi*` call: it calls the instruction with its predicates."""
-    ctype = "int" if "_s32" in name else "unsigned"
-    halves = name.endswith("16x2")
-    pointers, declared = ("&p, &q", "bool p, q;") if halves else ("&p", "bool p;")
-    if part == "value":
-        body, result = f"return __{name}(a, b, {pointers});", ctype
-    else:
-        body, result = f"__{name}(a, b, {pointers}); return {'q' if part == 'pred_lo' else 'p'};", "bool"
-    return f"@inline {result} _family_{name}_{part}({ctype} a, {ctype} b) {{ {declared} {body} }}"
 
 
 def _video_reference(name: str, *values: int, bits: int, kind: str) -> int:
@@ -1134,13 +756,10 @@ def _video_part(name: str, part: str) -> Entry:
     return Entry(
         f"simd.{name}.{part}",
         "component of a predicated video SIMD result",
-        f"_family_{name}_{part}({{0}}, {{1}})",
-        "",
-        "",
-        "",
-        helper={"nvidia": _video_helper(name, part)},
+        frozenset({"nv"}),
         reference=reference,
         note=_VIDEO_NOTE,
+        composed=frozenset({"nv"}),
     )
 
 
@@ -1149,10 +768,7 @@ _VIDEO_ROWS = (
         Entry(
             f"simd.{name}",
             "video SIMD: max or min of the sums and a third operand, per lane",
-            f"__{name}({{0}}, {{1}}, {{2}})",
-            "",
-            "",
-            "",
+            frozenset({"nv"}),
             signature=_video_signature(name, 3),
             reference=partial(_video_reference, name),
             note=_VIDEO_NOTE,
@@ -1163,10 +779,7 @@ _VIDEO_ROWS = (
         Entry(
             f"simd.{name}",
             "video SIMD: max or min of two operands, then clamped at zero, per lane",
-            f"__{name}({{0}}, {{1}})",
-            "",
-            "",
-            "",
+            frozenset({"nv"}),
             signature=_video_signature(name, 2),
             reference=partial(_video_reference, name),
             note=_VIDEO_NOTE,
@@ -1177,10 +790,7 @@ _VIDEO_ROWS = (
         Entry(
             f"simd.{name}",
             "video SIMD: max or min of two operands, with the comparison of each lane as predicates",
-            "",
-            "",
-            "",
-            "",
+            frozenset(),
             signature=_video_signature(name, 2),
             parts=tuple(f"simd.{name}.{part}" for part in _video_parts(name)),
             note=_VIDEO_NOTE,
@@ -1192,10 +802,7 @@ _VIDEO_ROWS = (
         Entry(
             f"simd.{name}",
             "sum of the absolute differences of the lanes, one unsigned result",
-            f"__{name}({{0}}, {{1}})",
-            "",
-            "",
-            "",
+            frozenset({"nv"}),
             signature=sig("a: u32, b: u32 -> u32"),
             reference=partial(_sad_reference, name),
             note="NVIDIA SIMD instruction; no other target has it",
@@ -1205,76 +812,6 @@ _VIDEO_ROWS = (
 )
 ENTRIES += _VIDEO_ROWS
 
-_PACKED_HELPERS = """@inline unsigned _family_float_word(float x) { union { float f; unsigned u; } v; v.f=x; return v.u; }
-@inline float _family_word_float(unsigned x) { union { float f; unsigned u; } v; v.u=x; return v.f; }
-@inline float _family_unpack(unsigned word, int bf) {
-    unsigned h = word&65535u;
-    if (bf) return _family_word_float(h<<16);
-    unsigned s = (h&32768u)<<16, e = (h>>10)&31u, m = h&1023u;
-    if (e == 31) return _family_word_float(s|0x7f800000u|(m<<13));
-    if (e == 0) {
-        if (!m) return _family_word_float(s);
-        e=113; while (!(m&1024u)) { m<<=1; --e; } m &= 1023u;
-    } else e += 112;
-    return _family_word_float(s|(e<<23)|(m<<13));
-}
-@inline unsigned _family_round(float x, float residual, int bf) {
-    unsigned word = _family_float_word(x), sign = (word>>16)&32768u, a = word&0x7fffffffu;
-    if (a >= 0x7f800000u) return sign | (bf ? 32640u : 31744u) | (a > 0x7f800000u ? (bf ? 64u : 512u) : 0u);
-    int exponent = (int)(a>>23)-127;
-    unsigned mantissa = (a&0x7fffffu) | (exponent == -127 ? 0u : 0x800000u);
-    unsigned shift = bf ? 16 : (exponent < -14 ? (unsigned)(-exponent-1) : 13u);
-    if (!bf && exponent > 15) return sign|31744u;
-    if (shift > 31) return sign;
-    unsigned q = mantissa>>shift, remainder = mantissa&((1u<<shift)-1u), tie = 1u<<(shift-1);
-    int direction = residual == 0 ? 0 : ((residual > 0) == (x > 0) ? 1 : -1);
-    if (remainder > tie || (remainder == tie && (direction > 0 || (!direction && (q&1u))))) ++q;
-    if (bf) return sign |
-        (((a&0xffffu) > 32768u || ((a&0xffffu) == 32768u && (direction > 0 || (!direction && ((a>>16)&1u))))) ? ((a>>16)+1u)&32767u : (a>>16)&32767u);
-    return sign | (exponent < -14 ? q : ((unsigned)(exponent+14)<<10)+q);
-}
-@inline unsigned _family_pack(float lo, float hi, int bf) {
-    return _family_round(lo, 0.0f, bf) | (_family_round(hi, 0.0f, bf)<<16);
-}
-@inline unsigned _family_packed(unsigned a, unsigned b, unsigned c, int bf, int op) {
-    unsigned result = 0;
-    for (unsigned lane=0; lane<2; ++lane) {
-        unsigned raw = (a>>(16*lane))&65535u, packed;
-        float x = _family_unpack(raw, bf), y = _family_unpack(b>>(16*lane), bf), z = _family_unpack(c>>(16*lane), bf);
-        if (op == 6) packed = raw^32768u;
-        else if (op == 7) packed = raw&32767u;
-        else if (op == 4 || op == 5) {
-            unsigned other = (b>>(16*lane))&65535u, infinity = bf ? 32640u : 31744u;
-            int nan_raw = (raw&32767u) > infinity, nan_other = (other&32767u) > infinity;
-            unsigned key_raw = (raw&32768u) ? 32767u-(raw&32767u) : 32768u+(raw&32767u);
-            unsigned key_other = (other&32768u) ? 32767u-(other&32767u) : 32768u+(other&32767u);
-            packed = nan_raw && nan_other ? (bf ? 32704u : 32256u) : nan_raw ? other : nan_other ? raw
-                : ((op == 4 ? key_raw <= key_other : key_raw >= key_other) ? raw : other);
-        } else {
-            double exact = op == 0 ? (double)x+y : op == 1 ? (double)x-y : op == 2 ? (double)x*y : __builtin_fma((double)x,(double)y,(double)z);
-            float v = (float)exact, residual = (float)(exact-(double)v);
-            packed = _family_round(v, residual, bf);
-        }
-        result |= packed<<(16*lane);
-    }
-    return result;
-}"""
-_METAL_PACKED = (
-    _PACKED_HELPERS.replace("union { float f; unsigned u; } v; v.f=x; return v.u;", "return as_type<unsigned>(x);")
-    .replace("union { float f; unsigned u; } v; v.u=x; return v.f;", "return as_type<float>(x);")
-    .replace(
-        "    unsigned result = 0;\n    for (unsigned lane=0",
-        "    #pragma metal fp math_mode(safe)\n    unsigned result = 0;\n    for (unsigned lane=0",
-    )
-    .replace(
-        "double exact = op == 0 ? (double)x+y : op == 1 ? (double)x-y : op == 2 ? (double)x*y : __builtin_fma((double)x,(double)y,(double)z);\n            float v = (float)exact, residual = (float)(exact-(double)v);",
-        "float p = x*y, v = op == 0 ? x+y : op == 1 ? x-y : op == 2 ? p : metal::fma(x,y,z), residual = 0.0f;\n"
-        "            if (op == 0 || op == 1) { float t = op == 0 ? y : -y; float q = v-x; residual = (x-(v-q))+(t-q); }\n"
-        "            else if (op == 2) residual = metal::fma(x,y,-v);\n"
-        "            else { float q = v-p; residual = ((p-(v-q))+(z-q))+metal::fma(x,y,-p);\n"
-        "                if ((_family_float_word(p)&0x7f800000u) == 0x7f800000u) residual = 0.0f; }",
-    )
-)
 _PACKED_ROWS = (
     ("add", "a: u32, b: u32 -> u32"),
     ("sub", "a: u32, b: u32 -> u32"),
@@ -1290,80 +827,29 @@ _PACKED_ROWS = (
 )
 
 
-def _packed_cuda(bf: bool) -> str:
-    """PTX helpers carry words in registers, with no CUDA half headers."""
-    format_ = "bf16x2" if bf else "f16x2"
-    prefix = "_family_bf" if bf else "_family_half"
-    expressions = (
-        (
-            "add",
-            "a,b,c",
-            "{ .reg .b32 k; mov.b32 k, 0x3f803f80; fma.rn.bf16x2 %0, %1, k, %2; }"
-            if bf
-            else "add.rn.f16x2 %0, %1, %2;",
-        ),
-        (
-            "sub",
-            "b,a,c" if bf else "a,b,c",
-            "{ .reg .b32 k; mov.b32 k, 0xbf80bf80; fma.rn.bf16x2 %0, %1, k, %2; }"
-            if bf
-            else "sub.rn.f16x2 %0, %1, %2;",
-        ),
-        (
-            "mul",
-            "a,b,c",
-            "{ .reg .b32 k; mov.b32 k, 0x80008000; fma.rn.bf16x2 %0, %1, %2, k; }"
-            if bf
-            else "mul.rn.f16x2 %0, %1, %2;",
-        ),
-        ("fma", "a,b,c", f"fma.rn.{format_} %0, %1, %2, %3;"),
-        ("min", "a,b,c", f"min.{format_} %0, %1, %2;"),
-        ("max", "a,b,c", f"max.{format_} %0, %1, %2;"),
-        ("neg", "a,b,c", f"neg.{format_} %0, %1;"),
-        ("abs", "a,b,c", f"abs.{format_} %0, %1;"),
-    )
-    helpers: list[str] = [
-        f'@inline unsigned {prefix}_{op}(unsigned a, unsigned b, unsigned c) {{ unsigned r; asm("{instruction}" : "=r"(r) : '
-        + ", ".join(f'"r"({arg})' for arg in args.split(",")[: 1 if op in ("neg", "abs") else 3 if op == "fma" else 2])
-        + "); return r; }"
-        for op, args, instruction in expressions
-    ]
-    helpers.append(
-        f'@inline unsigned {prefix}_pack(float lo, float hi) {{ unsigned r; asm("cvt.rn.{format_}.f32 %0, %2, %1;" : "=r"(r) : "f"(lo), "f"(hi)); return r; }}'
-    )
-    for name, shift in (("low", 0), ("high", 16)):
-        body = (
-            f"return __uint_as_float((x{'>>16' if shift else ''})<<16);"
-            if bf
-            else (
-                f'unsigned h = (x>>{shift})&65535u; float r; asm("{{ .reg .b16 h; mov.b16 h, %1; cvt.f32.f16 %0, h; }}" : "=f"(r) : "h"((unsigned short)h)); return r;'
-            )
-        )
-        helpers.append(f"@inline float {prefix}_{name}(unsigned x) {{ {body} }}")
-    return "\n".join(helpers)
-
-
 ENTRIES += tuple(
-    Entry(f"{module}.{name}", "packed pair with round-to-nearest-even arithmetic", cuda, portable, portable, portable,
-          signature=sig(signature), reference=partial(_packed_reference, name, bf), sm=80,
-          helper={"nvidia": _packed_cuda(bf), "apple": _METAL_PACKED, "*": _PACKED_HELPERS})
+    Entry(f"{module}.{name}", "packed pair with round-to-nearest-even arithmetic", frozenset({"nv", "amd", "apple", "cpu"}), signature=sig(signature), reference=partial(_packed_reference, name, bf), sm=80, composed=frozenset({"amd", "apple", "cpu"}))
     for module, bf in (("half2", False), ("bfloat162", True))
-    for op, (name, signature) in enumerate(_PACKED_ROWS)
-    for prefix in ("_family_bf" if bf else "_family_half",)
-    for cuda in (f"{prefix}_{name}({{0}}" + (", {1})" if name == "pack" else ")" if name in ("low", "high") else f", {'{1}' if op < 6 else '0'}, {'{2}' if name == 'fma' else '0'})"),)
-    for portable in (f"_family_pack({{0}}, {{1}}, {int(bf)})" if name == "pack" else f"_family_unpack({{0}}{'>>16' if name == 'high' else ''}, {int(bf)})" if name in ("low", "high") else f"_family_packed({{0}}, {'{1}' if op < 6 else '0'}, {'{2}' if name == 'fma' else '0'}, {int(bf)}, {op})",)
+    for name, signature in _PACKED_ROWS
 )  # fmt: skip
 
+# The atomics the Intel backend lowers to one built-in on block scope; INC and DEC have none there.
+INTEL_BLOCK_ATOMICS = frozenset(
+    {
+        AtomicOp.ADD,
+        AtomicOp.SUB,
+        AtomicOp.AND,
+        AtomicOp.OR,
+        AtomicOp.XOR,
+        AtomicOp.EXCH,
+        AtomicOp.MAX,
+        AtomicOp.MIN,
+        AtomicOp.CAS,
+    }
+)
+
 ENTRIES += tuple(
-    Entry(f"atomic_{scope}.{op}" + ("_" if op in (AtomicOp.AND, AtomicOp.OR) else ""),
-          f"{scope}-scope atomic {op}, returning the old value",
-          f"atomic{op.name if op is AtomicOp.CAS else str(op).capitalize()}_{scope}(&{{0}}, " + ("{1}, {2})" if op is AtomicOp.CAS else "{1})"),
-          (f'__builtin_amdgcn_atomic_{op}32(&{{0}}, {{1}}, __ATOMIC_RELAXED, "' + ("workgroup" if scope == "block" else "") + '")') if op in (AtomicOp.INC, AtomicOp.DEC) else
-          "__hip_atomic_" + ("exchange" if op is AtomicOp.EXCH else "compare_exchange_strong" if op is AtomicOp.CAS else f"fetch_{op}") + "(&{0}, " + ("&{1}, {2}, __ATOMIC_RELAXED, " if op is AtomicOp.CAS else "{1}, ") + "__ATOMIC_RELAXED, __HIP_MEMORY_SCOPE_" + ("WORKGROUP" if scope == "block" else "SYSTEM") + ")",
-          "_atomic_{0}", "_atomic_{0}",
-          signature=sig("target: out T, " + ("expected: T, value: T" if op is AtomicOp.CAS else "limit: T" if op in (AtomicOp.INC, AtomicOp.DEC) else "value: T") + " -> T", T=" ".join(sorted(OPERANDS[op]))),
-          atomic=(op, scope),
-          note="Metal uses its unscoped helper: device memory is device wide and threadgroup memory is block wide; C runs sequentially")
+    Entry(f"atomic_{scope}.{op}" + ("_" if op in (AtomicOp.AND, AtomicOp.OR) else ""), f"{scope}-scope atomic {op}, returning the old value", frozenset(({"nv", "amd"} if scope == "system" else {"nv", "amd", "apple", "cpu"}) | ({"intel"} if scope == "block" and op in INTEL_BLOCK_ATOMICS else set())), signature=sig("target: out T, " + ("expected: T, value: T" if op is AtomicOp.CAS else "limit: T" if op in (AtomicOp.INC, AtomicOp.DEC) else "value: T") + " -> T", T=" ".join(sorted(OPERANDS[op]))), atomic=(op, scope), impure=True, note="Metal uses its unscoped helper: device memory is device wide and threadgroup memory is block wide; the CPU runs sequentially. System scope has no Metal or host form (system-wide coherence)")
     for scope in ("block", "system") for op in AtomicOp
 )  # fmt: skip
 
@@ -1372,133 +858,44 @@ def _cache_reference(x: Number, *, bits: int, kind: str) -> Number:
     return x
 
 
+# The Metal and host printers refuse these hints by name, so neither lowers them (probed on apple_m4 and neon,
+# 2026-11-13); ldca and stwb are the two both lower, and the prefetches are no-ops on both. The row stays on nv and amd.
+_METAL_AND_HOST_REFUSE_CACHE_HINT = frozenset({"ldg", "ldcg", "ldcs", "ldlu", "ldcv", "stcg", "stcs", "stwt"})
+
+
+def _cache_lowered(name: str) -> frozenset[str]:
+    if name in _METAL_AND_HOST_REFUSE_CACHE_HINT:
+        return frozenset({"nv", "amd"})
+    return frozenset({"nv", "amd", "apple", "cpu"})
+
+
 ENTRIES += (
-    *(Entry(f"cache.{name}", f"{name} load hint", f"__{name}(&{{0}})",
-            "__builtin_nontemporal_load(&{0})" if name in ("ldcs", "ldlu") else "({0})", "({0})", "({0})",
-            signature=sig("x: ref T -> T", T="i32 u32 i64 u64 f32 f64"), reference=_cache_reference,
-            note="a cache hint never changes the value; non-NVIDIA backends may use a plain load")
+    *(Entry(f"cache.{name}", f"{name} load hint", _cache_lowered(name), signature=sig("x: ref T -> T", T="i32 u32 i64 u64 f32 f64"), reference=_cache_reference, note="a cache hint never changes the value; non-NVIDIA backends may use a plain load")
       for name in ("ldg", "ldcg", "ldca", "ldcs", "ldlu", "ldcv")),
-    *(Entry(f"cache.{name}", f"{name} store hint", f"__{name}(&{{0}}, {{1}})",
-            "__builtin_nontemporal_store({1}, &{0})" if name in ("stcs", "stwt") else "({0} = {1})",
-            "({0} = {1})", "({0} = {1})",
-            signature=sig("x: out T, value: T -> None", T="i32 u32 i64 u64 f32 f64"),
-            note="a cache hint never changes the value; non-NVIDIA backends may use a plain store")
+    *(Entry(f"cache.{name}", f"{name} store hint", _cache_lowered(name), signature=sig("x: out T, value: T -> None", T="i32 u32 i64 u64 f32 f64"), note="a cache hint never changes the value; non-NVIDIA backends may use a plain store", impure=True)
       for name in ("stcg", "stcs", "stwb", "stwt")),
-    *(Entry(f"cache.prefetch_l{level}", f"prefetch to L{level} cache hint", f"_prefetch_l{level}(&{{0}})",
-            "(void)0", "(void)0", "__builtin_prefetch(&{0})",
-            signature=sig("x: ref T -> None", T="i32 u32 i64 u64 f32 f64"),
-            helper={"nvidia": f'template<class T> __device__ void _prefetch_l{level}(const T* p) {{ asm volatile("prefetch.global.L{level} [%0];" :: "l"(p)); }}'},
-            note="prefetch is a hint; AMD and Metal deliberately use a no-op")
+    *(Entry(f"cache.prefetch_l{level}", f"prefetch to L{level} cache hint", frozenset({"nv", "amd", "apple", "cpu"}), signature=sig("x: ref T -> None", T="i32 u32 i64 u64 f32 f64"), note="no-op on apple and cpu: prefetch is a hint; AMD also uses a no-op", composed=frozenset({"nv"}))
       for level in (1, 2)),
 )  # fmt: skip
 
-_ASYNC_COPY_CUDA = """template<int Bytes, class T> __device__ void _async_copy(T* dst, const T* src) {
-    unsigned shared = (unsigned)__cvta_generic_to_shared(dst);
-    asm volatile("cp.async.ca.shared.global [%0], [%1], %2;" :: "r"(shared), "l"(src), "n"(Bytes) : "memory");
-}"""
-_ASYNC_COPY_SYNC = """#define _async_copy_sync(d, s, n) do { \\
-    for (int k = 0; k < (n); ++k) (d)[k] = (s)[k]; \\
-} while (0)"""
-_ASYNC_WAIT_CUDA = """template<int Pending> __device__ void _async_wait() {
-    asm volatile("cp.async.wait_group %0;" :: "n"(Pending) : "memory");
-}"""
 ENTRIES += (
-    Entry("async_copy.copy", "copy 1, 2, or 4 elements from global to block-shared memory",
-          "_async_copy<4 * ({2})>(&{0}, &{1})", "_async_copy_sync(&{0}, &{1}, {2})",
-          "_async_copy_sync(&{0}, &{1}, {2})", "_async_copy_sync(&{0}, &{1}, {2})", sm=80,
-          signature=sig("dst: out shared T, src: ref global T, count: const -> None", T="i32 u32 f32"),
-          helper={"nvidia": _ASYNC_COPY_CUDA, "*": _ASYNC_COPY_SYNC},
-          note="other backends copy synchronously; reading the destination requires wait"),
-    Entry("async_copy.commit", "commit the calling thread's async copy group",
-          'asm volatile("cp.async.commit_group;" ::: "memory")', "(void)0", "(void)0", "(void)0", sm=80,
-          signature=sig(" -> None"), note="a synchronous copy needs no commit"),
-    Entry("async_copy.wait", "wait until at most pending groups remain",
-          "_async_wait<{0}>()", "(void)0", "(void)0", "(void)0", sm=80,
-          signature=sig("pending: const -> None"), helper={"nvidia": _ASYNC_WAIT_CUDA},
-          note="pending is 0 through 7; a synchronous copy needs no wait"),
+    Entry("async_copy.copy", "copy 1, 2, or 4 elements from global to block-shared memory", frozenset({"nv", "amd", "apple", "cpu"}), sm=80, signature=sig("dst: out shared T, src: ref global T, count: const -> None", T="i32 u32 f32"), note="other backends copy synchronously; reading the destination requires wait", composed=frozenset({"nv", "amd", "apple", "cpu"}), impure=True),
+    Entry("async_copy.commit", "commit the calling thread's async copy group", frozenset({"nv", "amd", "apple", "cpu"}), sm=80, signature=sig(" -> None"), note="a synchronous copy needs no commit", impure=True),
+    Entry("async_copy.wait", "wait until at most pending groups remain", frozenset({"nv", "amd", "apple", "cpu"}), sm=80, signature=sig("pending: const -> None"), note="pending is 0 through 7; a synchronous copy needs no wait", composed=frozenset({"nv"}), impure=True),
 )  # fmt: skip
 
-_MBARRIER_NOTE = "NVIDIA only; compile checked on supported SMs and run on sm_120a only"
-_MBARRIER_HELPERS = """__device__ void _mbarrier_init(unsigned long long* bar, unsigned count) {
-    unsigned p = (unsigned)__cvta_generic_to_shared(bar);
-    asm volatile("mbarrier.init.shared::cta.b64 [%0], %1;" :: "r"(p), "r"(count) : "memory");
-}
-__device__ unsigned long long _mbarrier_arrive(unsigned long long* bar) {
-    unsigned p = (unsigned)__cvta_generic_to_shared(bar);
-    unsigned long long state;
-    asm volatile("mbarrier.arrive.shared::cta.b64 %0, [%1];" : "=l"(state) : "r"(p) : "memory");
-    return state;
-}"""
-_MBARRIER_TX = """__device__ unsigned long long _mbarrier_expect_tx(unsigned long long* bar, unsigned bytes) {
-    unsigned p = (unsigned)__cvta_generic_to_shared(bar);
-    unsigned long long state;
-    asm volatile("mbarrier.arrive.expect_tx.shared::cta.b64 %0, [%1], %2;"
-                 : "=l"(state) : "r"(p), "r"(bytes) : "memory");
-    return state;
-}"""
-_MBARRIER_WAIT = """__device__ void _mbarrier_wait(const unsigned long long* bar, unsigned parity) {
-    unsigned p = (unsigned)__cvta_generic_to_shared(bar);
-    for (unsigned n = 0; n < (1u << 26); ++n) {
-        unsigned ready;
-        asm volatile("{ .reg .pred done; mbarrier.try_wait.parity.shared::cta.b64 done, [%1], %2; "
-                     "selp.u32 %0, 1, 0, done; }" : "=r"(ready) : "r"(p), "r"(parity) : "memory");
-        if (ready) return;
-    }
-    __trap();
-}"""
-_BULK_COPY = """template<class T> __device__ void _bulk_copy(T* dst, const T* src, unsigned bytes,
-                                                          unsigned long long* bar) {
-    if ((bytes & 15u) != 0) __trap();
-    unsigned d = (unsigned)__cvta_generic_to_shared(dst), b = (unsigned)__cvta_generic_to_shared(bar);
-    asm volatile("cp.async.bulk.shared::cluster.global.mbarrier::complete_tx::bytes [%0], [%1], %2, [%3];"
-                 :: "r"(d), "l"(src), "r"(bytes), "r"(b) : "memory");
-}"""
-_DSMEM_HELPERS = """__device__ unsigned _dsmem_map(const void* p, unsigned rank) {
-    unsigned local = (unsigned)__cvta_generic_to_shared(p), remote;
-    asm volatile("mapa.shared::cluster.u32 %0, %1, %2;" : "=r"(remote) : "r"(local), "r"(rank));
-    return remote;
-}
-__device__ unsigned _dsmem_load_bits(const void* p, unsigned rank) {
-    unsigned remote = _dsmem_map(p, rank), word;
-    asm volatile("ld.shared::cluster.b32 %0, [%1];" : "=r"(word) : "r"(remote) : "memory");
-    return word;
-}
-__device__ void _dsmem_store_bits(void* p, unsigned rank, unsigned word) {
-    unsigned remote = _dsmem_map(p, rank);
-    asm volatile("st.shared::cluster.b32 [%0], %1;" :: "r"(remote), "r"(word) : "memory");
-}
-__device__ unsigned _dsmem_load_u(const unsigned* p, unsigned r) { return _dsmem_load_bits(p, r); }
-__device__ int _dsmem_load_s(const int* p, unsigned r) { return (int)_dsmem_load_bits(p, r); }
-__device__ float _dsmem_load_f(const float* p, unsigned r) { return __uint_as_float(_dsmem_load_bits(p, r)); }
-__device__ void _dsmem_store_u(unsigned* p, unsigned r, unsigned v) { _dsmem_store_bits(p, r, v); }
-__device__ void _dsmem_store_s(int* p, unsigned r, int v) { _dsmem_store_bits(p, r, (unsigned)v); }
-__device__ void _dsmem_store_f(float* p, unsigned r, float v) { _dsmem_store_bits(p, r, __float_as_uint(v)); }
-"""
+_MBARRIER_NOTE = "NVIDIA only; a shared mbarrier init and arrive are sm_80 instructions and up"
+_TX_NOTE = "NVIDIA only; expect-tx arrivals, try-wait parity waits and bulk copies are Hopper (sm_90) instructions"
 ENTRIES += (
-    Entry("mbarrier.init", "initialize a shared transaction barrier", "_mbarrier_init(&{0}, {1})", "", "", "",
-          signature=sig("bar: out shared u64, count: u32 -> None"), sm=80,
-          helper={"nvidia": _MBARRIER_HELPERS}, note=_MBARRIER_NOTE),
-    Entry("mbarrier.arrive", "arrive at a shared transaction barrier", "_mbarrier_arrive(&{0})", "", "", "",
-          signature=sig("bar: out shared u64 -> u64"), sm=80,
-          helper={"nvidia": _MBARRIER_HELPERS}, note=_MBARRIER_NOTE),
-    Entry("mbarrier.arrive_expect_tx", "arrive and expect bytes of transaction completion",
-          "_mbarrier_expect_tx(&{0}, {1})", "", "", "",
-          signature=sig("bar: out shared u64, bytes: u32 -> u64"), sm=90,
-          helper={"nvidia": _MBARRIER_TX}, note=_MBARRIER_NOTE),
-    Entry("mbarrier.wait_parity", "wait for a barrier phase, trapping after a bounded number of attempts",
-          "_mbarrier_wait(&{0}, {1})", "", "", "",
-          signature=sig("bar: ref shared u64, parity: u32 -> None"), sm=90,
-          helper={"nvidia": _MBARRIER_WAIT}, note=_MBARRIER_NOTE),
-    Entry("bulk.copy", "copy a multiple of 16 bytes to shared memory with transaction completion",
-          "_bulk_copy(&{0}, &{1}, {2}, &{3})", "", "", "",
-          signature=sig("dst: out shared T, src: ref global T, nbytes: u32, bar: out shared u64 -> None", T="i32 u32 f32"),
-          sm=90, helper={"nvidia": _BULK_COPY}, note=_MBARRIER_NOTE),
-    Entry("dsmem.load", "load from the shared memory of a cluster block", "_dsmem_load_{s}(&{0}, {1})", "", "", "",
-          Feature.CLUSTERS, _CLUSTER_NOTE, signature=sig("x: ref shared T, rank: u32 -> T", T="i32 u32 f32"),
-          sm=90, helper={"nvidia": _DSMEM_HELPERS}),
-    Entry("dsmem.store", "store to the shared memory of a cluster block", "_dsmem_store_{s}(&{0}, {1}, {2})", "", "", "",
-          Feature.CLUSTERS, _CLUSTER_NOTE, signature=sig("x: out shared T, rank: u32, value: T -> None", T="i32 u32 f32"),
-          sm=90, helper={"nvidia": _DSMEM_HELPERS}),
+    Entry("mbarrier.init", "initialize a shared transaction barrier", frozenset({"nv"}), signature=sig("bar: out shared u64, count: u32 -> None"), sm=80, note=_MBARRIER_NOTE, composed=frozenset({"nv"}), impure=True),
+    Entry("mbarrier.arrive", "arrive at a shared transaction barrier", frozenset({"nv"}), signature=sig("bar: out shared u64 -> token"), sm=80, note=_MBARRIER_NOTE, composed=frozenset({"nv"}), impure=True),
+    Entry("mbarrier.arrive_expect_tx", "arrive and expect bytes of transaction completion", frozenset({"nv"}), signature=sig("bar: out shared u64, bytes: u32 -> token"), sm=90, note=_TX_NOTE, composed=frozenset({"nv"}), impure=True),
+    Entry("mbarrier.wait", "wait for the phase an arrival token belongs to, trapping after a bounded number of attempts", frozenset({"nv"}), signature=sig("bar: ref shared u64, token: token -> None"), sm=90, note=_TX_NOTE, collective=True, impure=True, composed=frozenset({"nv"})),
+    Entry("mbarrier.wait_parity", "wait for a barrier phase, trapping after a bounded number of attempts", frozenset({"nv"}), signature=sig("bar: ref shared u64, parity: u32 -> None"), sm=90, note=_TX_NOTE, collective=True, impure=True, composed=frozenset({"nv"})),
+    Entry("bulk.copy", "copy a multiple of 16 bytes to shared memory with transaction completion", frozenset({"nv"}), signature=sig("dst: out shared T, src: ref global T, nbytes: u32, bar: out shared u64 -> None", T="i32 u32 f32"), sm=90, note=_TX_NOTE, composed=frozenset({"nv"}), impure=True),
+    Entry("bulk.store", "copy a multiple of 16 bytes from shared memory to global memory, complete before the thread goes on", frozenset({"nv"}), signature=sig("dst: out global T, src: ref shared T, nbytes: u32 -> None", T="i32 u32 f32"), sm=90, note=_TX_NOTE, composed=frozenset({"nv"}), impure=True),
+    Entry("dsmem.load", "load from the shared memory of a cluster block", frozenset({"nv"}), Feature.CLUSTERS, _CLUSTER_NOTE, signature=sig("x: ref shared T, rank: u32 -> T", T="i32 u32 f32"), sm=90, composed=frozenset({"nv"})),
+    Entry("dsmem.store", "store to the shared memory of a cluster block", frozenset({"nv"}), Feature.CLUSTERS, _CLUSTER_NOTE, signature=sig("x: out shared T, rank: u32, value: T -> None", T="i32 u32 f32"), sm=90, composed=frozenset({"nv"}), impure=True),
 )  # fmt: skip
 
 
@@ -1591,130 +988,13 @@ def _rounded_reference(op: str, mode: str, *values: Number, bits: int, kind: str
 
 
 ENTRIES += tuple(
-    Entry(f"rounded.{op}_{mode}", f"binary32 {op} rounded {description}",
-          f"__{cuda}_{mode}(" + ", ".join("{" + str(i) + "}" for i in range(len(params))) + ")", "", "", "",
-          signature=sig(", ".join(f"{p}: f32" for p in params) + " -> f32"),
-          reference=partial(_rounded_reference, op, mode),
-          note="directed rounding is an instruction on NVIDIA only; a rounding-mode switch has no per-operation form elsewhere")
-    for op, cuda, params in (
-        ("add", "fadd", ("x", "y")), ("mul", "fmul", ("x", "y")), ("div", "fdiv", ("x", "y")),
-        ("fma", "fmaf", ("x", "y", "z")), ("sqrt", "fsqrt", ("x",)), ("rcp", "frcp", ("x",)),
+    Entry(f"rounded.{op}_{mode}", f"binary32 {op} rounded {description}", frozenset({"nv"}), signature=sig(", ".join(f"{p}: f32" for p in params) + " -> f32"), reference=partial(_rounded_reference, op, mode), note="directed rounding is an instruction on NVIDIA only; a rounding-mode switch has no per-operation form elsewhere")
+    for op, params in (
+        ("add", ("x", "y")), ("mul", ("x", "y")), ("div", ("x", "y")),
+        ("fma", ("x", "y", "z")), ("sqrt", ("x",)), ("rcp", ("x",)),
     )
     for mode, description in (("rn", "to nearest even"), ("rz", "toward zero"), ("ru", "up"), ("rd", "down"))
 )  # fmt: skip
-
-_FAST_FMA_F16 = """@inline float _fma_f16(float a, float b, float c) {
-    float out;
-    asm("{ .reg .b16 x,y,z,r; cvt.rn.f16.f32 x,%1; cvt.rn.f16.f32 y,%2; cvt.rn.f16.f32 z,%3; "
-        "fma.rn.f16 r,x,y,z; cvt.f32.f16 %0,r; }" : "=f"(out) : "f"(a), "f"(b), "f"(c));
-    return out;
-}"""
-_FAST_FMA_BF16 = """@inline float _fma_bf16(float a, float b, float c) {
-    float out;
-    asm("{ .reg .b16 x,y,z,r,s; .reg .b32 xx,yy,zz,rr; "
-        "cvt.rn.bf16.f32 x,%1; cvt.rn.bf16.f32 y,%2; cvt.rn.bf16.f32 z,%3; "
-        "mov.b32 xx,{x,x}; mov.b32 yy,{y,y}; mov.b32 zz,{z,z}; "
-        "fma.rn.bf16x2 rr,xx,yy,zz; mov.b32 {r,s},rr; cvt.f32.bf16 %0,r; }"
-        : "=f"(out) : "f"(a), "f"(b), "f"(c));
-    return out;
-}"""
-ENTRIES += (
-    Entry(
-        "fma._f16",
-        "native scalar half FMA",
-        "_fma_f16({0}, {1}, {2})",
-        "__builtin_fmaf16((_Float16)({0}), (_Float16)({1}), (_Float16)({2}))",
-        "float(metal::fma(half({0}), half({1}), half({2})))",
-        "",
-        helper={"nvidia": _FAST_FMA_F16},
-        sm=53,
-        note="the CPU backend has no implemented native half FMA lowering",
-    ),
-    Entry(
-        "fma._bf16",
-        "native packed bfloat16 FMA, low lane",
-        "_fma_bf16({0}, {1}, {2})",
-        "",
-        "",
-        "",
-        helper={"nvidia": _FAST_FMA_BF16},
-        sm=80,
-        note="this backend has no implemented native scalar bfloat16 FMA lowering",
-    ),
-)
-
-_GENERAL_OPS = (  # general function, signed and unsigned SIMD rows (None: no signed row), and the Metal vector call
-    ("add_sat", "vaddss", "vaddus", "addsat"),
-    ("sub_sat", "vsubss", "vsubus", "subsat"),
-    ("maximum", "vmaxs", "vmaxu", "max"),
-    ("abs_diff", "vabsdiffs", "vabsdiffu", "absdiff"),
-    ("avg", None, "vavgu", "rhadd"),
-)
-_GENERAL_VECTORS = {"i8x4": "char4", "u8x4": "uchar4", "i16x2": "short2", "u16x2": "ushort2"}
-_AVG_SIGNED_HELPER = """@inline unsigned _family_avg_signed(unsigned a, unsigned b, unsigned lanes) {
-    unsigned width = 32/lanes, mask = (1u<<width)-1u, result = 0;
-    for (unsigned i=0; i<lanes; ++i) {
-        int x = (int)((a>>(i*width))&mask), y = (int)((b>>(i*width))&mask);
-        x = (x^(1<<(width-1)))-(1<<(width-1)); y = (y^(1<<(width-1)))-(1<<(width-1));
-        result |= ((unsigned)((x+y+1)>>1)&mask)<<(i*width);
-    }
-    return result;
-}"""
-
-
-def _half_up_reference(lanes: int, a: int, b: int = 0, *, bits: int, kind: str) -> int:
-    """The signed average of each lane rounded half up, (x + y + 1) >> 1 in exact integers, so it cannot overflow."""
-    width = 32 // lanes
-    result = 0
-    for lane in range(lanes):
-        x = _signed_lane(a >> (lane * width), width, True)
-        y = _signed_lane(b >> (lane * width), width, True)
-        result |= (((x + y + 1) >> 1) & ((1 << width) - 1)) << (lane * width)
-    return result
-
-
-def _general_entry(name: str, packed: str, signed: str | None, unsigned: str, call: str) -> Entry:
-    """A packed lane operation: NVIDIA's SIMD instruction where one exists, a composed lane loop elsewhere, and on Apple
-    a Metal vector call on the word viewed as the lane vector, since Apple has a vector function for every operation."""
-    lanes, vector = packed[-1], _GENERAL_VECTORS[packed]
-    apple = f"_general_{name}_{vector}({{0}}, {{1}})"
-    helper = (
-        f"@inline uint _general_{name}_{vector}(uint a, uint b) {{ {vector} x = as_type<{vector}>(a); "
-        f"{vector} y = as_type<{vector}>(b); return as_type<uint>(metal::{call}(x, y)); }}"
-    )
-    if signed is None and packed.startswith("i"):
-        composed = f"_family_avg_signed({{0}}, {{1}}, {lanes})"
-        return Entry(
-            f"general.{name}.{packed}",
-            f"packed {name} on {packed}: rounds half up, a composed lane loop on NVIDIA, AMD and the C backend",
-            composed,
-            composed,
-            apple,
-            composed,
-            helper={"apple": helper, "*": _AVG_SIGNED_HELPER},
-            reference=partial(_half_up_reference, int(lanes)),
-            note="NVIDIA's signed SIMD average rounds ties away from zero, so it cannot be the half-up average",
-        )
-    simd_row = BY_NAME_SIMD[f"simd.{signed if packed.startswith('i') else unsigned}{lanes}"]
-    return Entry(
-        f"general.{name}.{packed}",
-        f"packed {name} on {packed}: a native SIMD instruction on NVIDIA, a composed sequence elsewhere",
-        simd_row.nvidia,
-        simd_row.amd,
-        apple,
-        simd_row.cpu,
-        helper={"nvidia": "", "apple": helper, "*": _SIMD_HELPER},
-        reference=simd_row.reference,
-        note="Apple composes Metal's vector integer function: there is no SIMD instruction for it",
-    )
-
-
-BY_NAME_SIMD = {entry.name: entry for entry in ENTRIES}
-ENTRIES += tuple(
-    _general_entry(name, packed, signed, unsigned, call)
-    for name, signed, unsigned, call in _GENERAL_OPS
-    for packed in _GENERAL_VECTORS
-)
 
 BY_NAME = {entry.name: entry for entry in ENTRIES}
 FUNCTIONS: dict[str, Entry] = {entry.name: entry for entry in ENTRIES if entry.signature is not None}
@@ -1727,13 +1007,14 @@ OPERATORS: dict[str, str] = {
     "selp": "`a if condition else b`",
     **{f"atomic.{op.value if op.value not in ('and', 'or') else op.value + '_'}": f"atomic.{op.value}" for op in AtomicOp},
     **{
-        f"fp16.h{name}": f"the operator or method on an f16 value: {how}"
+        f"fp16.h{name}": f"the operator or function on an f16 value: {how}"
         for name, how in {
             "add": "a + b", "sub": "a - b", "mul": "a * b", "div": "a / b", "neg": "-a", "abs": "abs(a)",
-            "sin": "a.sin()", "cos": "a.cos()", "log": "a.log()", "log2": "a.log2()", "exp": "a.exp()",
-            "exp2": "a.exp2()", "floor": "a.floor()", "ceil": "a.ceil()", "sqrt": "a.sqrt()", "rsqrt": "a.rsqrt()",
-            "rcp": "a.reciprocal()", "rint": "a.round()", "eq": "a == b", "ne": "a != b", "gt": "a > b",
-            "ge": "a >= b", "lt": "a < b", "le": "a <= b", "max": "maximum(a, b)", "min": "minimum(a, b)",
+            "sin": "math.sin(a)", "cos": "math.cos(a)", "log": "math.log(a)", "log2": "math.log2(a)",
+            "exp": "math.exp(a)", "exp2": "math.exp2(a)", "floor": "math.floor(a)", "ceil": "math.ceil(a)",
+            "sqrt": "math.sqrt(a)", "rsqrt": "math.rsqrt(a)", "rcp": "math.recip(a)", "rint": "round(a)",
+            "eq": "a == b", "ne": "a != b", "gt": "a > b",
+            "ge": "a >= b", "lt": "a < b", "le": "a <= b", "max": "max(a, b)", "min": "min(a, b)",
         }.items()
     },
     "is_float16_supported": "`targets.Dtype.F16 in target.storage`",
@@ -1767,39 +1048,3 @@ def missing() -> list[str]:
     """The names of numba-cuda-mlir without an answer. The tests keep this empty."""
     have = covered()
     return [name for name in NUMBA_CUDA_MLIR if name not in have]
-
-
-def spell(
-    name: str,
-    target: Target,
-    *operands: str,
-    bits: int = 32,
-    sign: str = "u",
-    warp: int | None = None,
-) -> str:
-    """The source text of intrinsic `name` for `target` over operand texts. Raises where the vendor has no spelling."""
-    entry = BY_NAME[name]
-    if not (template := entry.lowering(target)):
-        raise IntrinsicTargetError(
-            name,
-            target.arch,
-            f"`{name}` has no lowering for {target.arch}: {entry.note or 'no instruction in this backend'}",
-            "use a portable expression or a target with this intrinsic",
-        )
-    width = warp or target.warp_size
-    try:
-        return template.format(
-            *operands,
-            s=sign,
-            ll="ll" if bits == 64 else "",
-            bits=bits,
-            f="f" if bits == 32 else "",
-            warp=width,
-            full=(1 << width) - 1,
-            word="int" if sign == "s" else "unsigned",
-            signed=int(sign == "s"),
-            imin="(-2147483647 - 1)" if sign == "s" else "0u",
-            imax="2147483647" if sign == "s" else "4294967295u",
-        )
-    except IndexError as error:
-        raise SpellError(f"`{name}` needs more operands: {error}") from None

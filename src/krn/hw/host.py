@@ -4,7 +4,8 @@ import os
 import platform
 import sys
 import sysconfig
-from dataclasses import dataclass
+
+from krn._internals.dataclass import value
 
 try:
     import psutil
@@ -18,8 +19,8 @@ except ImportError:
 
 from patos import value_dispatch
 
-from . import apple_native, native
-from .devices.apple import AppleProbe
+from . import native
+from .apple import native as apple_native
 from .enums import Vendor
 from .platforms import otherwise, system_key
 from .topology import detect_topology
@@ -44,7 +45,7 @@ def _mac_description() -> tuple[str, str]:
     return "macOS", platform.mac_ver()[0]
 
 
-@dataclass(frozen=True, kw_only=True)
+@value
 class OS:
     system: str
     release: str
@@ -89,11 +90,19 @@ def _linux_cpu() -> tuple[str, Vendor, frozenset[str], str | None, int | None]:
 
 @cpu_identity.register("Darwin")
 def _mac_cpu() -> tuple[str, Vendor, frozenset[str], str | None, int | None]:
-    try:
-        device = next(iter(AppleProbe().discover()))
-        return device.name, device.vendor, frozenset(), None, None
-    except StopIteration, RuntimeError, OSError, AttributeError:
+    """The CPU names itself through sysctl, never through a GPU: an eGPU's vendor is not the CPU's."""
+    brand = apple_native.cpu_brand()
+    if brand is None:
         return cpu_identity()
+    vendor = next(
+        (
+            vendor
+            for prefix, vendor in (("Apple", Vendor.APPLE), ("Intel", Vendor.INTEL), ("AMD", Vendor.AMD))
+            if brand.startswith(prefix)
+        ),
+        Vendor.UNKNOWN,
+    )
+    return brand, vendor, frozenset(), None, None
 
 
 @value_dispatch(kind="system")
@@ -142,7 +151,7 @@ def _linux_caches() -> tuple[tuple[str, int], ...]:
 otherwise(caches, "Darwin")
 
 
-@dataclass(frozen=True, kw_only=True)
+@value
 class CPU:
     name: str
     vendor: Vendor = Vendor.UNKNOWN
@@ -199,7 +208,7 @@ def cpu_affinity() -> frozenset[int] | None:
         return None
 
 
-@dataclass(frozen=True, kw_only=True)
+@value
 class Limits:
     cpu_affinity: frozenset[int] | None = None
     usable_cpus: float
@@ -225,7 +234,7 @@ class Limits:
         )
 
 
-@dataclass(frozen=True, kw_only=True)
+@value
 class Memory:
     total: int | None
     page_size: int
@@ -253,7 +262,7 @@ class Memory:
         )
 
 
-@dataclass(frozen=True, kw_only=True)
+@value
 class Volume:
     path: str
     total: int
@@ -282,7 +291,7 @@ class Volume:
         return tuple(result)
 
 
-@dataclass(frozen=True, kw_only=True)
+@value
 class PythonRuntime:
     version: str
     implementation: str

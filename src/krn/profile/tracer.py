@@ -6,9 +6,10 @@ from typing import TYPE_CHECKING, ClassVar
 
 from patos import Registry
 
-from ..compiler.errors import TargetError
+from ..errors import TargetError
 from ..hw.enums import Vendor
 from .enums import Activity
+from .providers import VENDORS
 from .trace import TraceCollector
 
 if TYPE_CHECKING:
@@ -25,6 +26,7 @@ class Tracer(Registry):
 
     vendor: ClassVar[Vendor] = Vendor.UNKNOWN
     label: ClassVar[str] = "none"
+    activity_gap: ClassVar[str] = "this backend has no native activity collector"
 
     @classmethod
     def detect(cls, *, present: frozenset[Vendor] = frozenset()) -> Tracer:
@@ -32,7 +34,8 @@ class Tracer(Registry):
 
         Missing libraries are reported when their capability is requested.
         """
-        importlib.import_module("krn.profile.providers")
+        for vendor in VENDORS:
+            importlib.import_module(f"krn.profile.providers.{vendor}.tracer")
         backends = list(cls.implementations())
         for backend in backends:
             if backend.vendor in present:
@@ -48,32 +51,44 @@ class Tracer(Registry):
         """Build the collector for already-resolved `kinds`."""
         return TraceCollector()
 
-    def _resolve(self, kinds: Activity) -> Activity:
-        """Require every requested kind, including ALL; unsupported kinds raise TargetError."""
+    def require(self, kinds: Activity) -> Activity:
+        """Return `kinds` when this backend collects every one, else raise TargetError with the cause and its remedy."""
         supported = self.supported()
         if not supported:
             raise TargetError(
                 "activity collection",
                 self.label,
-                "this backend has no native collector",
-                "use Profiler(native=False), which keeps runtime launch records, or another target",
+                self.activity_gap,
+                "profile without ACTIVITY, or on a target whose native collector gathers device activity (CUDA, CUPTI)",
             )
         if missing := kinds & ~supported:
             raise TargetError(
                 str(missing),
                 self.label,
                 f"available activity kinds: {supported}",
-                "request only the supported kinds, or use Profiler(native=False) for runtime launch records",
+                "request only the supported kinds, or profile without ACTIVITY",
             )
         return kinds
 
     def collect(self, kinds: Activity = Activity.DEFAULT) -> TraceCollector:
-        """A deep per-op trace collector for `kinds`, as `_resolve` reconciles them."""
-        return self._open(self._resolve(kinds))
+        """A deep per-op trace collector for `kinds`, as `require` reconciles them."""
+        return self._open(self.require(kinds))
 
     def start(self, name: str) -> Marker:
         """Open a native range and return the exact operation that closes it; none in the base."""
         return lambda: None
+
+    def require_markers(self) -> None:
+        """Raise TargetError with the cause when this backend cannot open a range; the base refuses none."""
+        return None
+
+    def correlate(self, span: int) -> Marker:
+        """Tag the native calls made until the returned operation runs with the launch span `span`; none in the base."""
+        return lambda: None
+
+    def native_stream(self, handle: int) -> int:
+        """The native id of a CUDA stream handle, 0 where the tracer has no native ids."""
+        return 0
 
     def supported(self) -> Activity:
         """The kinds this backend can collect here; none in the base, so `collect` refuses.

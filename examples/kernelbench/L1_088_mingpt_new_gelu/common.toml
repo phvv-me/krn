@@ -1,0 +1,201 @@
+# KernelBench level 1, problem 88: MinGPT's NewGELU, the tanh form, on float32 input of 8192 x 8192 uniform values.
+title = "MinGPT's tanh GELU"
+kernelbench_level = 1
+kernelbench_id = 88
+topics = ["elementwise", "tanh", "whole-tensor math", "constants"]
+seed = 20261111
+
+[sizes.kb]
+batch = 8192
+dim = 8192
+
+# One eighth of kb's bytes: the same rows of 8192, an eighth of the batch.
+[sizes.mid]
+batch = 1024
+dim = 8192
+
+[sizes.small]
+batch = 3
+dim = 70
+
+# There is no reduction axis, so the batch axis is the sampled one at mid and kb (8 rows, the first and the last always).
+[check]
+batch = "batch"
+
+[inputs.x]
+dtype = "float32"
+shape = ["batch", "dim"]
+distribution = "uniform"
+low = 0.0
+high = 1.0
+
+# The tanh form stays well conditioned on [0, 1): 1 + tanh never cancels, so rtol 1e-4 and atol 1e-6 hold with margin.
+[tolerance]
+rtol = 0.0001
+atol = 0.000001
+# Agreement: versions inside `ulp` spacings of float32 from the float64 reference differ from each other by at
+# most twice it, and a version outside is `loose`. Eight times the smallest error any version reached at mid on
+# the M4 Pro and the RTX 4090 (1.62, krn on Apple M4 Pro, 2026-11-15), raised to a power of two, and at least 8.
+ulp = 16
+
+# Minimum traffic: one read and one write of each four-byte element. Per element: a cube (two products), a scaling, an
+# addition, a scaling, a tanh, an addition and two products.
+[work]
+unit = "FLOP"
+ops = "9 * batch * dim"
+bytes = "8 * batch * dim"
+
+[provenance.torch]
+source = "KernelBench level1/88_MinGPTNewGelu.py, Model.forward: 0.5 * x * (1 + tanh(sqrt(2/pi) * (x + 0.044715 * x^3)))"
+
+[provenance.krn]
+source = "written for krn: one expression on the whole tensor with math.tanh and the constants"
+
+[provenance.triton]
+source = "https://github.com/triton-lang/triton"
+path = "python/tutorials/01-vector-add.py"
+revision = "58c0b9ae2f888da313b3124b5d4ddfe13823922e"
+license = "MIT"
+adapted = "the same elementwise kernel and mask with the tanh GELU body, tanh written as 1 - 2 / (exp(2z) + 1); fp32, no autotuning"
+
+[provenance.mlx]
+source = "https://github.com/ml-explore/mlx"
+path = "python/mlx/nn/layers/activations.py"
+revision = "fc344c986c4169d99f76b5d95ae6b4a58a359a63"
+license = "MIT"
+adapted = "nn.gelu_approx, the tanh form with the MinGPT constants, which MLX compiles shapeless"
+strictness = "float32 arrays; tanh is MLX's device tanh"
+
+[provenance.taichi]
+source = "https://github.com/taichi-dev/taichi"
+path = "python/taichi/lang/ops.py"
+revision = "ba0e81dce559fb63a5958bf82feb1d00c55c02fe"
+license = "Apache-2.0"
+adapted = "one expression per element with ti.tanh and the MinGPT constants; the cube as two products"
+strictness = "ti.init(fast_math=False); f32"
+
+[provenance.warp]
+source = "https://github.com/NVIDIA/warp"
+path = "warp/_src/builtins.py"
+revision = "fef20ee6eddb6bd3b51f36845def738bf876b177"
+license = "Apache-2.0"
+adapted = "one expression per element with wp.tanh and the MinGPT constants"
+strictness = 'wp.set_module_options({"fast_math": False}); float32 arrays'
+
+[provenance.cuda]
+source = "https://github.com/NVIDIA/numba-cuda"
+path = "numba_cuda/numba/cuda/tests/doc_examples/test_vecadd.py"
+revision = "a665c187a9c09c50470e6b15a4948cfb288be740"
+license = "BSD-2-Clause"
+adapted = "test_vecadd.py's guarded element write on the 2D grid of test_matmul.py's cuda.grid(2) guard; MinGPT's tanh GELU with float32 constants and the device tanhf; the study's 100 _cuda.py elementwise kernel"
+strictness = "fastmath off; float32 constants and arithmetic; math.tanh on float32 maps to libdevice tanhf; libNVVM's default fma=1 may contract a multiply-add, not disabled (no switch through cuda.jit)"
+
+[provenance.numba]
+source = "https://github.com/numba/numba"
+path = "docs/source/user/parallel.rst"
+revision = "cdfb64df2388e1eedceb9e212e2843ea6edb263c"
+license = "BSD-2-Clause"
+adapted = "the study's 100 _numba.py elementwise loop: prange over rows, MinGPT's tanh GELU with float32 constants and the float32 math tanh"
+strictness = "fastmath=False; float32 constants and arithmetic; no fused multiply-add expected; not run on the machine yet"
+
+[provenance.helion]
+source = "https://github.com/pytorch/helion"
+path = "examples/geglu.py"
+revision = "bfa02d4f2fbca70758b57ab3825c164dff8bce5a"
+license = "BSD-3-Clause"
+adapted = "the tanh GELU expression of geglu.py on the whole tensor by 16 by 1024 tiles, with the NewGELU constants written in; a fixed Config of 16 by 1024 and 4 warps; no autotuning"
+strictness = "_triton_config_enable_fp_fusion False through hl.register_tunable and the Config; fast_math off by default"
+
+[provenance.tilelang]
+source = "https://github.com/tile-ai/tilelang"
+path = "examples/elementwise/example_elementwise_add.py"
+revision = "348e8072a824e217caf6d09c70272a8a5661c25f"
+license = "MIT"
+adapted = "the problem 26 elementwise form with the tanh expression, T.tanh from the device math library, 256-lane blocks, float32"
+strictness = "no pass_configs set; tanh comes from the device math library"
+
+[provenance.cute]
+source = "https://github.com/NVIDIA/cutlass"
+path = "examples/python/CuTeDSL/cute/ampere/kernel/elementwise/elementwise_add.py"
+revision = "b2f249acd20392beeb16f5e5a31f4f1a4e38b3bd"
+license = "BSD-3-Clause"
+adapted = "one thread per element with the elementwise example's bounds predicate and flat addressing; the body is MinGPT's tanh GELU with cute.math.tanh at fastmath off"
+strictness = "exact float32: cute.math.tanh at fastmath off (its default); CuTe contracts a*b+c to fma by default and no switch was found, not checked"
+
+[provenance.cutile]
+source = "https://github.com/NVIDIA/cutile-python"
+path = "samples/VectorAddition.py"
+revision = "5fe1aef19a12a74978590f13c96efe9a09133c43"
+license = "Apache-2.0"
+adapted = "the one-dimensional tile load and store of vec_add_kernel_1d, one TILE of 1024 per block with zero padding, and the tanh GELU body in ct.tanh"
+strictness = "exact float32: ct.tanh at its default full rounding (RoundingMode.FULL); contraction not checked"
+
+[provenance.jax]
+source = "https://github.com/jax-ml/jax, tag jax-v0.12.0.1"
+path = "jax/_src/nn/functions.py"
+revision = "dc4af684446e65ee98eee8090e1ff6f8211473fb"
+license = "Apache-2.0"
+adapted = "jax.nn.gelu with its default approximate form, the MinGPT tanh expression, inside a jax.jit function"
+strictness = "float32 throughout; XLA may fuse the tanh expression"
+
+[provenance.cupy]
+source = "https://github.com/cupy/cupy, tag v14.2.0"
+path = "cupy/_core/fusion.pyx"
+revision = "dc1552a32f5489bdf6a5a721dfd952a92d47d934"
+license = "MIT"
+adapted = "one cupy.fuse body, 0.5 x (1 + tanh(sqrt(2 / pi) (x + 0.044715 x^3))), with cupy's tanh and power ufuncs; the null stream is synchronized after the call"
+strictness = "float32 throughout; each fused ufunc is CuPy's float32 loop"
+
+[provenance.pallas]
+source = "https://github.com/jax-ml/jax, tag jax-v0.12.0.1"
+path = "none at this pin; the row loop follows jax/experimental/pallas/ops/gpu/layer_norm.py"
+revision = "dc4af684446e65ee98eee8090e1ff6f8211473fb"
+license = "Apache-2.0"
+adapted = "the tanh GELU body over 4096-element blocks of each row with a masked tail, one program per row through jax.vmap"
+strictness = "float32 throughout; jnp.tanh lowers to libdevice tanhf, not the approximate tanh; the cube is integer_pow; the Triton backend is deprecated at jax 0.12.0.1"
+
+[provenance.mojo]
+source = "https://github.com/modular/modular"
+path = "max/examples/gpu-functions/vector_addition.mojo"
+revision = "c0bfec57fa8aca77ff5ba47dbdc1940d5ce0ad47"
+license = "Apache-2.0 with LLVM exceptions"
+adapted = "the guarded one-thread-per-element form with the tanh GELU body; float32, no tiles"
+strictness = "--fp-mode contract=off at build time: exact two-rounding float32"
+
+[provenance.julia]
+source = "https://github.com/JuliaGPU/Metal.jl and https://github.com/JuliaGPU/CUDA.jl"
+path = "examples/vadd.jl (both)"
+revision = "Metal.jl 8699d19edef679e35a96eca58bdc7e0305eeec97; CUDA.jl 3d6a3523d01d0e8c227e5cea499d27a3ea04c342"
+license = "MIT"
+adapted = "the elementwise form of vadd.jl behind the backend shim, with the tanh GELU body on the device tanh"
+strictness = "no @fastmath; Metal and CUDA may contract a multiply-add, not switched off"
+
+[unsupported]
+taichi = "unsupported: taichi 1.7.4 has no Python 3.14 wheel or sdist (cp39 to cp313 only), so it cannot install in bench-metal"
+
+[provenance.torch_compile]
+source = "https://github.com/pytorch/pytorch, torch 2.15.0+cu132 as locked in the bench environment"
+path = "torch.compile(mode='max-autotune-no-cudagraphs', dynamic=False) of this folder's _torch.py program"
+revision = "2.15.0+cu132"
+license = "BSD-3-Clause"
+adapted = "the eager MinGPT tanh GELU compiled once per size class outside the timed call; the body's first call compiles, the protocol's warmup then times the compiled graph; CUDA graphs off"
+strictness = "float32 throughout; Inductor keeps float32 math with no fast-math switch and may fuse the tanh expression"
+tuning = "max-autotune searches GEMM templates only, so this program has no template to search: Inductor's own heuristics build the kernel in the first call, and no config search is claimed"
+
+[provenance.triton_autotune]
+source = "https://github.com/triton-lang/triton"
+path = "python/tutorials/01-vector-add.py"
+revision = "58c0b9ae2f888da313b3124b5d4ddfe13823922e"
+license = "MIT"
+adapted = "the untuned elementwise kernel with the tanh GELU body and @triton.autotune over block size and warp count, keyed by the element count"
+strictness = "fp32 throughout; tanh written through exp as the untuned version; no fast-math switch"
+tuning = "12 configs: BLOCK 256, 512, 1024 and 2048 by num_warps 2, 4 and 8, keyed by n_elements; the tutorial has no config set for an elementwise kernel; tuned once per element count in the first call, outside timing"
+
+[provenance.helion_autotune]
+source = "https://github.com/pytorch/helion"
+path = "examples/geglu.py"
+revision = "bfa02d4f2fbca70758b57ab3825c164dff8bce5a"
+license = "BSD-3-Clause"
+adapted = "the untuned tanh GELU expression with its fixed Config removed, so the default autotuner searches the tile sizes on the first call; autotune_effort quick"
+strictness = "_triton_config_enable_fp_fusion is registered with EnumFragment((False,)), so the search has one value and cannot enable FMA contraction"
+tuning = "Helion 1.5.2 (bench environment), default autotuner LFBOTreeSearch at autotune_effort quick, with the quick profile's caps in helion/autotuner/effort_profile.py and no time budget; Helion's local cache keeps the chosen config per shape and hardware, so a rerun on the same host reuses it; candidates are benchmarked in-process (autotune_benchmark_subprocess False), since the per-candidate subprocess copies the kb input and ran out of memory on the 24 GB card"

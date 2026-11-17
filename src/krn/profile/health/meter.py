@@ -61,6 +61,6 @@ class Meter:
         """Capture one host reading and one summed GPU memory reading from the live machine."""
         memory = psutil.virtual_memory()
         self.host_used_gb.append((memory.total - memory.available) / _BYTES_PER_GIB)
-        readings = [gpu.snapshot().memory_used_bytes for gpu in self.machine.devices if gpu.kind is DeviceKind.GPU]
+        readings = [gpu.snapshot().memory_used_bytes for gpu in self.machine.adapters if gpu.kind is DeviceKind.GPU]
         known = [reading for reading in readings if reading is not None]
         self.gpu_used_gb.append(sum(known) / _BYTES_PER_GIB if readings and len(known) == len(readings) else None)

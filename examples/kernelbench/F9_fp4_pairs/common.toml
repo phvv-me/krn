@@ -1,0 +1,43 @@
+# Correctness folder F9 (fp4 pairs): every byte of kbench's `codes` distribution on uint8 (256 bytes), each holding two E2M1
+# codes, low nibble first. Each row decodes the two codes. The device holds fp4 one code to a byte, so the byte's pair is
+# read by integer arithmetic in the kernel (bitcast refuses 4-bit floats), and the decode is the OCP closed form of common.py.
+title = "Decode both E2M1 codes of every packed byte, low nibble first, against the OCP MX closed form"
+topics = ["fp4", "E2M1", "packed pairs", "signed zero", "exhaustive"]
+seed = 20261113
+
+[sizes.kb]
+codes = 256
+
+[sizes.mid]
+codes = 256
+
+[sizes.small]
+codes = 256
+
+# Every row is checked at every size class: the whole byte space is 256 bytes.
+[check]
+batch = "codes"
+samples = 256
+
+[inputs.codes]
+dtype = "uint8"
+shape = ["codes"]
+distribution = "codes"
+low = 0.0
+high = 255.0
+
+# Every E2M1 value is exact in float64, so the decode must be bit exact; the sign of zero is checked separately.
+[tolerance]
+rtol = 0.0
+atol = 0.0
+
+[work]
+unit = "op"
+ops = "8 * codes"
+bytes = "3 * codes"
+
+[provenance.krn]
+source = "written for krn: one item per byte, each nibble decoded in integer arithmetic (the e2m1 closed form) to float32"
+
+[provenance.numpy]
+source = "OCP MX v1.0 FP4 E2M1 closed form, written in common.py from its exponent and mantissa fields"

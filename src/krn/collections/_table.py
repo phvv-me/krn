@@ -1,14 +1,14 @@
 """Shared host storage, validation, and synchronous snapshots."""
 
-from dataclasses import dataclass
 from math import isfinite
 
 import numpy as np
 
-from krn import Items, Tensor, host
-from krn.arithmetic import ceildiv
-from krn.frontend.types import i32, i64, u32, u64
-from krn.runtime.runtime import numpy_dtype
+from krn import Items, Tensor, Vector, host
+from krn._internals.arithmetic import ceildiv
+from krn._internals.dataclass import value
+from krn.runtime.arguments import numpy_dtype
+from krn.types import i32, i64, u1, u32, u64
 
 from . import engine
 from .exceptions import CapacityError
@@ -16,7 +16,7 @@ from .exceptions import CapacityError
 type Key = u32 | u64 | i32 | i64
 
 
-@dataclass(frozen=True, kw_only=True)
+@value
 class Inserted:
     """Counts per input occurrence, including duplicate and failed occurrences."""
 
@@ -33,7 +33,7 @@ class Inserted:
             raise CapacityError(f"{self.failed} keys did not fit in the fixed table")
 
 
-@dataclass(frozen=True, kw_only=True)
+@value
 class _Sizing:
     capacity: int
     load_factor: float
@@ -58,14 +58,14 @@ class Table[K: Key]:
         self.device = host.Device.current()
         self._table: Tensor | None = None
         self._dtype: np.dtype | None = None
-        self._side = self.device.to_device(np.zeros(1, np.uint32))
+        self._side = self.device._upload(np.zeros(1, np.uint32))
 
     def _read(self, tensor: Tensor) -> np.ndarray:
         stream = host.current_stream.get() or self.device.default_stream
         stream.record().wait()
-        return tensor.to_host()
+        return tensor.numpy()
 
-    def _keys(self, keys: Tensor[K, int]) -> Tensor:
+    def _keys(self, keys: Vector[K]) -> Tensor:
         dtype = numpy_dtype(keys.dtype)
         if len(keys.shape) != 1 or dtype not in (np.dtype("u4"), np.dtype("u8"), np.dtype("i4"), np.dtype("i8")):
             raise TypeError("keys must be a vector of u32, u64, i32, or i64")
@@ -74,15 +74,15 @@ class Table[K: Key]:
         if self._dtype is None:
             self._dtype = dtype
             unsigned = np.dtype(f"u{dtype.itemsize}")
-            self._table = self.device.to_device(np.full(self.slot_count + 1, np.iinfo(unsigned).max, unsigned))
+            self._table = self.device._upload(np.full(self.slot_count + 1, np.iinfo(unsigned).max, unsigned))
         if dtype != self._dtype:
             raise TypeError("key dtype is fixed by the first batch")
         if dtype.kind == "i":
             if dtype.itemsize == 4:
-                normalized = self.device.empty(u32, keys.shape[0])
+                normalized = self.device._empty(u32, keys.shape[0])
                 engine.bits32(keys, normalized, launch=Items(keys.shape[0]))
             else:
-                normalized = self.device.empty(u64, keys.shape[0])
+                normalized = self.device._empty(u64, keys.shape[0])
                 engine.bits64(keys, normalized, launch=Items(keys.shape[0]))
             return normalized
         return keys
@@ -95,9 +95,9 @@ class Table[K: Key]:
         counts = np.bincount(self._read(results), minlength=3)
         return Inserted(inserted=int(counts[0]), existing=int(counts[1]), failed=int(counts[2]))
 
-    def contains(self, keys: Tensor[K, int]) -> Tensor[bool, int]:
+    def contains(self, keys: Vector[K]) -> Vector[u1]:
         batch = self._keys(keys)
-        out = self.device.to_device(np.empty(keys.shape[0], np.bool_))
+        out = self.device._upload(np.empty(keys.shape[0], np.bool_))
         engine.contains(self._storage(), self._side, batch, out, launch=Items(keys.shape[0]))
         return out
 

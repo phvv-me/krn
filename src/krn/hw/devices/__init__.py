@@ -1,5 +1,5 @@
 """Typed compute devices and their command-free sources."""
 
-from .base import Device, DeviceLimits, DeviceMemory, PCILink, Probe, Process, Telemetry
+from .base import Adapter, DeviceLimits, DeviceMemory, PCILink, Probe, Process, Sensors
 
-__all__ = ["Device", "DeviceLimits", "DeviceMemory", "PCILink", "Probe", "Process", "Telemetry"]
+__all__ = ["Adapter", "DeviceLimits", "DeviceMemory", "PCILink", "Probe", "Process", "Sensors"]

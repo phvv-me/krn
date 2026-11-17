@@ -9,8 +9,10 @@ class DeviceEvidence(StrEnum):
     UNSOUGHT: neither device telemetry nor GPU activity was requested.
     ABSENT: requested, but no device was visible or the profiled code never touched it.
     COLLECTED: at least one device reading, kernel, copy or activity was observed.
+    INCOMPLETE: GPU activity was requested and launches ran, but some launch spans have no device record.
     """
 
     UNSOUGHT = auto()
     ABSENT = auto()
     COLLECTED = auto()
+    INCOMPLETE = auto()

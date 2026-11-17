@@ -1,0 +1,203 @@
+# KernelBench level 1, problem 47: the sum over dimension 1 with keepdim, on float32 input of 128 x 4096 x 4095.
+title = "Sum over a dimension, kept as an axis of length one"
+kernelbench_level = 1
+kernelbench_id = 47
+topics = ["reductions", "keepdim", "items", "tiles"]
+seed = 20261111
+
+[sizes.kb]
+batch = 128
+dim1 = 4096
+dim2 = 4095
+
+# One eighth of kb's bytes: the same rows of 4096 by 4095, an eighth of the batch.
+[sizes.mid]
+batch = 16
+dim1 = 4096
+dim2 = 4095
+
+[sizes.small]
+batch = 3
+dim1 = 70
+dim2 = 37
+
+# Mid and kb check 8 rows of the batch axis, the first and the last always, drawn with the seed; small checks every row.
+[check]
+batch = "batch"
+
+[inputs.x]
+dtype = "float32"
+shape = ["batch", "dim1", "dim2"]
+distribution = "uniform"
+low = 0.0
+high = 1.0
+
+# A float32 sum of 4096 terms of magnitude about one, accumulated in float32 against a float64 reference.
+[tolerance]
+rtol = 0.0001
+atol = 0.00001
+# Agreement: versions inside `ulp` spacings of float32 from the float64 reference differ from each other by at
+# most twice it, and a version outside is `loose`. Eight times the smallest error any version reached at mid on
+# the M4 Pro and the RTX 4090 (1.4, triton on NVIDIA GeForce RTX 4090, 2026-11-15), raised to a power of two, and at least 8.
+ulp = 16
+
+# One addition per input element; the input read once and the output written once, at four bytes each.
+[work]
+unit = "FLOP"
+ops = "batch * dim1 * dim2"
+bytes = "4 * batch * dim1 * dim2 + 4 * batch * dim2"
+
+[provenance.torch]
+source = "KernelBench level1/47_Sum_reduction_over_a_dimension.py, Model.forward: torch.sum with keepdim=True"
+
+[provenance.krn]
+source = "written for krn: one item per output element, a fold over the reduced axis"
+
+[provenance.triton]
+source = "https://github.com/triton-lang/triton"
+path = "python/tutorials/02-fused-softmax.py"
+revision = "58c0b9ae2f888da313b3124b5d4ddfe13823922e"
+license = "MIT"
+adapted = "the row reduction with masked loads and one tl.sum, one program per batch row and column block, the reduced axis folded through a 64 by 128 tile; fp32, no autotuning"
+
+[provenance.mlx]
+source = "https://github.com/ml-explore/mlx"
+path = "python/tests/test_reduce.py"
+revision = "fc344c986c4169d99f76b5d95ae6b4a58a359a63"
+license = "MIT"
+adapted = "mx.sum over axis 1 with keepdims, one library call and one mx.eval"
+strictness = "float32; MLX reduction accumulates in float32 on the GPU"
+
+[provenance.taichi]
+source = "https://github.com/taichi-dev/taichi"
+path = "tests/python/test_ndarray.py"
+revision = "ba0e81dce559fb63a5958bf82feb1d00c55c02fe"
+license = "Apache-2.0"
+adapted = "one thread per (batch, column) output summing the reduced axis serially; adjacent threads read adjacent columns"
+strictness = "ti.init(fast_math=False); f32 accumulation"
+
+[provenance.warp]
+source = "https://github.com/NVIDIA/warp"
+path = "warp/tests/test_launch.py"
+revision = "fef20ee6eddb6bd3b51f36845def738bf876b177"
+license = "Apache-2.0"
+adapted = "the same serial reduction in a 2D wp.launch over (batch, column)"
+strictness = 'wp.set_module_options({"fast_math": False}); f32 accumulation'
+
+[provenance.cuda]
+source = "https://github.com/NVIDIA/numba-cuda"
+path = "numba_cuda/numba/cuda/tests/doc_examples/test_matmul.py"
+revision = "a665c187a9c09c50470e6b15a4948cfb288be740"
+license = "BSD-2-Clause"
+adapted = "the naive per-thread product loop of test_matmul.py with the sum in place of the product: one output per thread on a cuda.grid(2) guard, the reduced axis folded in order, the output columns across threads so the loads coalesce; no study version exists"
+strictness = "fastmath off; float32 constants and one float32 accumulator per output, summed in ascending index of the reduced axis; a pure sum has no multiply, so no fma contraction applies"
+
+[provenance.numba]
+source = "https://github.com/numba/numba"
+path = "docs/source/user/parallel.rst"
+revision = "cdfb64df2388e1eedceb9e212e2843ea6edb263c"
+license = "BSD-2-Clause"
+adapted = "prange over samples with the reduced axis outside the columns, so each row streams through the cache and each column accumulates in float32, in order, into the output; no study version exists"
+strictness = "fastmath=False; float32 accumulation in ascending order of the reduced axis; a pure sum, so no fused multiply-add applies"
+
+[provenance.helion]
+source = "https://github.com/pytorch/helion"
+path = "examples/sum.py"
+revision = "bfa02d4f2fbca70758b57ab3825c164dff8bce5a"
+license = "BSD-3-Clause"
+adapted = "sum_kernel of examples/sum.py over the middle axis of a 3D tensor: tiles of 1 batch row by 128 columns and 64 reduced rows, float32 accumulator, keepdim by unsqueeze in the launcher; a fixed Config of [1, 128, 64] and 4 warps; no autotuning"
+strictness = "_triton_config_enable_fp_fusion False through hl.register_tunable and the Config; the sum order is the compiler's tile reduction"
+
+[provenance.tilelang]
+source = "written from the TileLang documentation"
+path = "docs/programming_guides/instructions.md"
+revision = "348e8072a824e217caf6d09c70272a8a5661c25f"
+license = "MIT"
+adapted = "one 256-column block walks the reduced axis serially, each lane holding a float32 partial sum in a fragment; no tile reduction, since Metal has none"
+strictness = "no pass_configs set; float32 adds in serial order, no fused multiply-add is written"
+
+[provenance.cute]
+source = "https://github.com/NVIDIA/cutlass"
+path = "examples/python/CuTeDSL/notebooks/2_primitives/04_tiled_gemm.ipynb"
+revision = "b2f249acd20392beeb16f5e5a31f4f1a4e38b3bd"
+license = "BSD-3-Clause"
+adapted = "naive_gemm_kernel's thread-per-output form, with the dot product replaced by the serial sum over dimension 1 of the input; 256 threads per block; flat int32 indices, which reach 2146959359 at kb"
+strictness = "exact float32 accumulation in order over dimension 1; the loop adds loads with no multiply, so no fma is formed"
+
+[provenance.cutile]
+source = "https://github.com/NVIDIA/cutile-python"
+path = "src/cuda/tile/_stub.py"
+revision = "5fe1aef19a12a74978590f13c96efe9a09133c43"
+license = "Apache-2.0"
+adapted = "no upstream sample applies: each block loads (1, 64, 128) tiles along the reduced axis with zero padding, accumulates them per lane in float32, and stores one ct.sum over the reduced axis; written from the API reference"
+strictness = "exact float32: float32 accumulation through ct.sum at its default settings; no multiply, so no contraction"
+
+[provenance.jax]
+source = "https://github.com/jax-ml/jax, tag jax-v0.12.0.1"
+path = "jax/_src/numpy/reductions.py"
+revision = "dc4af684446e65ee98eee8090e1ff6f8211473fb"
+license = "Apache-2.0"
+adapted = "jnp.sum over axis 1 with keepdims, inside a jax.jit function"
+strictness = "float32 sum; XLA chooses the reduction order. XLA GPU autotuning is off (xla_gpu_autotune_level 0): autotuning measures each candidate on redzone buffers that copy the 8 GiB input, which a 24 GB card cannot hold beside it at kb"
+
+[provenance.cupy]
+source = "https://github.com/cupy/cupy, tag v14.2.0"
+path = "cupy/_math/sumprod.py"
+revision = "dc1552a32f5489bdf6a5a721dfd952a92d47d934"
+license = "MIT"
+adapted = "cp.sum over axis 1 with keepdims, then the null stream is synchronized"
+strictness = "float32 reduction in CuPy's reduction kernel; the order is CuPy's"
+
+[provenance.pallas]
+source = "https://github.com/jax-ml/jax, tag jax-v0.12.0.1"
+path = "none at this pin; the row loop follows jax/experimental/pallas/ops/gpu/layer_norm.py"
+revision = "dc4af684446e65ee98eee8090e1ff6f8211473fb"
+license = "Apache-2.0"
+adapted = "a 64 by 128 tile accumulator streamed over dimension 1 in 64-row blocks with fori_loop, summed over its rows at the end; grid of batch rows by 128-column blocks, 8 warps, masks for the ragged edges"
+strictness = "float32 accumulation in tile order, not sequential; the Triton backend is deprecated at jax 0.12.0.1"
+
+[provenance.mojo]
+source = "https://github.com/modular/modular"
+path = "max/examples/gpu-functions/vector_addition.mojo"
+revision = "c0bfec57fa8aca77ff5ba47dbdc1940d5ce0ad47"
+license = "Apache-2.0 with LLVM exceptions"
+adapted = "one thread per output element and a serial fold over the reduced axis, with the guarded global index of vector_addition.mojo; float32"
+strictness = "--fp-mode contract=off at build time: exact two-rounding float32"
+
+[provenance.julia]
+source = "https://github.com/JuliaGPU/Metal.jl and https://github.com/JuliaGPU/CUDA.jl"
+path = "examples/vadd.jl (launch form only)"
+revision = "Metal.jl 8699d19edef679e35a96eca58bdc7e0305eeec97; CUDA.jl 3d6a3523d01d0e8c227e5cea499d27a3ea04c342"
+license = "MIT"
+adapted = "written for this version: one thread per output element and a serial fold over the reduced axis; the backend shim as in L1_001"
+strictness = "no @fastmath; Metal and CUDA may contract a multiply-add, not switched off"
+
+[unsupported]
+taichi = "unsupported: taichi 1.7.4 has no Python 3.14 wheel or sdist (cp39 to cp313 only), so it cannot install in bench-metal"
+
+[provenance.torch_compile]
+source = "https://github.com/pytorch/pytorch, torch 2.15.0+cu132 as locked in the bench environment"
+path = "torch.compile(mode='max-autotune-no-cudagraphs', dynamic=False) of this folder's _torch.py program"
+revision = "2.15.0+cu132"
+license = "BSD-3-Clause"
+adapted = "the eager torch.sum compiled once per size class outside the timed call; the body's first call compiles, the protocol's warmup then times the compiled graph; CUDA graphs off"
+strictness = "float32 accumulation; Inductor keeps float32 math with no fast-math switch and chooses the reduction order"
+tuning = "max-autotune searches GEMM templates only, so this program has no template to search: Inductor's own heuristics build the reduction in the first call, and no config search is claimed"
+
+[provenance.triton_autotune]
+source = "https://github.com/triton-lang/triton"
+path = "python/tutorials/02-fused-softmax.py (the blocked row loop of the row reduction)"
+revision = "58c0b9ae2f888da313b3124b5d4ddfe13823922e"
+license = "MIT"
+adapted = "the untuned tile kernel with @triton.autotune over the tile's rows and columns and the warp count, keyed by dim1 and dim2; one program per batch row and column block"
+strictness = "f32 accumulation in the tile's order; no fast-math switch"
+tuning = "12 configs: BLOCK_R 32, 64 and 128 by BLOCK_C 64 and 128 by num_warps 4 and 8, keyed by dim1 and dim2; the tutorial has no config set for a tile reduction; tuned once per shape in the first call, outside timing"
+
+[provenance.helion_autotune]
+source = "https://github.com/pytorch/helion"
+path = "examples/sum.py"
+revision = "bfa02d4f2fbca70758b57ab3825c164dff8bce5a"
+license = "BSD-3-Clause"
+adapted = "the untuned middle-axis sum with its fixed Config removed, so the default autotuner searches the tile sizes on the first call; autotune_effort quick"
+strictness = "_triton_config_enable_fp_fusion is registered with EnumFragment((False,)), so the search has one value and cannot enable FMA contraction; the sum order is the compiler's tile reduction"
+tuning = "Helion 1.5.2 (bench environment), default autotuner LFBOTreeSearch at autotune_effort quick, with the quick profile's caps in helion/autotuner/effort_profile.py and no time budget; Helion's local cache keeps the chosen config per shape and hardware, so a rerun on the same host reuses it; candidates are benchmarked in-process (autotune_benchmark_subprocess False), since the per-candidate subprocess copies the kb input and ran out of memory on the 24 GB card"

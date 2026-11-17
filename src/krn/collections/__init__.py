@@ -1,7 +1,7 @@
 """Fixed integer hash tables with batched operations and unordered snapshots.
 
 No automatic growth, scalar indexing, erase, or popitem. len and snapshots
-synchronize; add and update also synchronize to report insertion counts.
+sync; add and update also sync to report insertion counts.
 """
 
 from ._table import Inserted

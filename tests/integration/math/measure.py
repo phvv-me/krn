@@ -1,0 +1,420 @@
+"""Measure every cell of the math table on the devices of this machine, and write one record a cell and device.
+
+A record says what the compiler answered (a result, or a refusal with its reason), which library the reference came
+from, and the error of the device's result in units of the last place of the result's type: the largest, the 99th
+percentile and the median over a seeded sample with the edges of the type. It also holds the seconds of the first
+launch (compilation included) and the elements a second of a later one, by the host's clock.
+
+Run from the root of krn.py:
+    python -m tests.integration.math.measure --out tmp/bench/math-<host>.jsonl
+"""
+
+import json
+import logging
+import re
+import signal
+import time
+import warnings
+from collections.abc import Sequence
+from dataclasses import asdict, dataclass, field, replace
+from pathlib import Path
+from types import FrameType
+
+import ml_dtypes
+import mpmath
+import numpy as np
+from cyclopts import App
+
+import krn
+from krn.errors import CaptureError
+from tests.helpers.exact_grid import step
+
+from .cells import CALLED_FROM, FLOATS, INTEGERS, NUMPY, Cell, Refused, Role, Table
+from .domains import DOMAINS, RANGES, STEPPED, WHOLE_KINDS, WIDE
+from .ledger import CREDIBLE, Ledger, route_of
+from .oracles import Reference, reference
+
+log = logging.getLogger("krn.math.table")
+app = App(help="Measure the cells of the math table on this machine's devices.")
+EDGES = (0.0, -0.0, 1.0, -1.0, 0.5, 2.0, 3.0, np.inf, -np.inf, np.nan)
+LARGE = 1 << 16  # the elements of the timed launch
+STEPS = re.compile(r"sequence of (\d+) IR operations")
+# what a cell or its reference may raise for operands it does not take; a kernel that raises for an element
+# (a checked overflow, an integer division by zero) raises a group
+FAILURES = (CaptureError, ArithmeticError, LookupError, TypeError, ValueError, RuntimeError, ExceptionGroup)
+
+
+@dataclass(frozen=True)
+class Sample:
+    """The operands of a cell: a seeded sample of each operand's type behind the edges of that type."""
+
+    count: int = 256
+    seed: int = 2026
+
+    def of(self, label: str, position: int) -> np.ndarray:
+        """`count` values and the edges, as an array of the NumPy type of `label` and shape (n,)."""
+        rng = np.random.default_rng(self.seed + position)
+        dtype = NUMPY.get(label, np.uint32)
+        with np.errstate(all="ignore"):
+            if label[0] == "c":
+                parts = rng.standard_normal((2, self.count)) * 10.0 ** rng.uniform(-3, 2, self.count)
+                edges = np.array([0, 1, -1, 1j, -1j, 1 + 1j, 0.5 - 2j], np.complex128)
+                return np.concatenate([edges, parts[0] + 1j * parts[1]]).astype(dtype)
+            if label in ("f16", "bf16", "f32", "f64"):
+                near = rng.uniform(-4, 4, self.count // 2)
+                wide = rng.standard_normal(self.count - near.size) * 10.0 ** rng.uniform(-6, 3, self.count - near.size)
+                return np.concatenate([np.roll(np.array(EDGES), position), near, wide]).astype(dtype)
+            if label == "u1":
+                return rng.integers(0, 2, self.count + 4).astype(np.bool_)
+            if label not in NUMPY:  # a packed word
+                return rng.integers(0, 2**32, self.count + 4, dtype=np.uint32)
+            info = np.iinfo(INTEGERS[label])
+            edges = np.array([0, 1, info.min, info.max, 7, 2], dtype)
+            return np.concatenate(
+                [np.roll(edges, position), rng.integers(info.min // 2, info.max // 2, self.count, dtype=dtype)]
+            )
+
+    def within(self, label: str, position: int, size: int, kind: str) -> np.ndarray:
+        """`size` seeded values of one kind of `domains`: whole numbers times a step, or values of the range the kind
+        names."""
+        rng = np.random.default_rng(self.seed + 200 + position)
+        dtype = NUMPY.get(label, np.uint32)
+        if kind in STEPPED:
+            low, high, step = STEPPED[kind]
+            return (rng.integers(low, high, size) * step).astype(dtype)
+        low, high = RANGES[kind]
+        return rng.uniform(low, high, size).astype(dtype)
+
+    def small(self, label: str, position: int, size: int) -> np.ndarray:
+        """A fixed operand, such as an exponent: `size` small integers, or small values of a float type."""
+        rng = np.random.default_rng(self.seed + 100 + position)
+        dtype = NUMPY.get(label, np.uint32)
+        if label in ("f16", "bf16", "f32", "f64"):
+            return rng.uniform(-8, 8, size).astype(dtype)
+        low = -8 if np.issubdtype(dtype, np.signedinteger) else 0
+        return rng.integers(low, 9, size).astype(dtype)
+
+
+@dataclass
+class Errors:
+    """The errors of one cell on one device, in units of the last place of each result's type."""
+
+    units: list[float] = field(default_factory=list)
+    relative: float = 0.0  # the largest relative error, as a fraction
+    wrong: int = 0  # results of the wrong kind: a number for a NaN, an infinity for a number, a wrong integer
+    wrong_at: str = ""  # the first of them: its operands, what came back and what the reference gives
+    worst: str = ""
+
+    def add(
+        self,
+        got: np.ndarray,
+        want: np.ndarray,
+        operands: tuple[np.ndarray, ...],
+        slack: list[mpmath.mpf] | None = None,
+    ) -> None:
+        """Compare one result array with its reference, element by element.
+
+        got: array of shape (n,) of a NumPy number type. want: array of shape (n,), mpmath numbers or integers.
+        slack: for each element, what half a unit of each operand moves the exact result by; an error is then
+        counted against the larger of that and one unit of the result."""
+        kind = got.dtype.kind
+        for index in range(got.shape[0]):
+            exact = want[index]
+            if kind in "iub":
+                if self._decides(exact):  # a whole result is right or wrong, with no units between
+                    bad = not self._is_whole(exact) or int(got[index]) != int(exact)
+                    self._count(bad, got[index], exact, operands, index)
+                    self.units.extend([] if bad else [0.0])
+                continue
+            units = (
+                self._complex(got[index], exact, got.dtype)
+                if kind == "c"
+                else self._float(float(got[index]), exact, got.dtype, slack[index] if slack else None)
+            )
+            if units is None:
+                continue
+            if units == np.inf:
+                self._count(True, got[index], exact, operands, index)
+                continue
+            if not self.units or units > max(self.units):
+                self.worst = ", ".join(repr(operand[index].item()) for operand in operands)
+            self.units.append(units)
+
+    def _count(
+        self, bad: bool, got: np.generic, exact: mpmath.mpf | int, operands: tuple[np.ndarray, ...], index: int
+    ) -> None:
+        """Count a result of the wrong kind, and keep the first one with its operands."""
+        self.wrong += int(bad)
+        if bad and not self.wrong_at:
+            given = ", ".join(repr(operand[index].item()) for operand in operands)
+            self.wrong_at = f"{given} gave {got.item()!r}, not {exact!s}"[:200]
+
+    @staticmethod
+    def _is_whole(exact: mpmath.mpf | int) -> bool:
+        return isinstance(exact, (bool, int, np.integer, np.bool_)) or (mpmath.isfinite(exact) and exact == int(exact))
+
+    @staticmethod
+    def _decides(exact: mpmath.mpf | int) -> bool:
+        """Whether a reference value says what an integer result must be: a NaN or an infinity does not."""
+        return isinstance(exact, (bool, int, np.integer, np.bool_)) or bool(mpmath.isfinite(exact))
+
+    def _float(self, got: float, exact: mpmath.mpf, dtype: np.dtype, slack: mpmath.mpf | None = None) -> float | None:
+        """The error of one float in units of the last place: None where the reference is outside the type's normal
+        range and the result is of the right kind, and infinity where it is of the wrong kind."""
+        info = ml_dtypes.finfo(dtype)
+        if isinstance(exact, mpmath.mpc):
+            exact = exact.real if exact.imag == 0 else mpmath.mpf("nan")
+        if mpmath.isnan(exact):  # outside the domain, or a pole whose side the reference does not give
+            return np.inf if np.isfinite(got) else None
+        size = abs(exact)
+        if mpmath.isinf(exact) or size > float(info.max):
+            right = np.isinf(got) or abs(got) == float(info.max)
+            return None if right and (got > 0) == (exact > 0) else np.inf
+        if size < float(info.tiny):  # zero and the subnormal range: a target may flush it
+            return None if abs(got) <= float(info.tiny) else np.inf
+        if not np.isfinite(got):
+            return np.inf
+        spacing = mpmath.ldexp(1, int(mpmath.floor(mpmath.log(size, 2))) - info.nmant)
+        spacing = spacing if slack is None else max(spacing, slack)
+        difference = abs(mpmath.mpf(got) - exact)
+        self.relative = max(self.relative, float(difference / size))
+        return float(difference / spacing)
+
+    def _complex(self, got: complex, exact: mpmath.mpc | mpmath.mpf, dtype: np.dtype) -> float | None:
+        part = np.float32 if dtype == np.complex64 else np.float64
+        info = np.finfo(part)
+        exact = mpmath.mpc(exact)
+        parts = (exact.real, exact.imag)
+        if any(mpmath.isnan(value) or mpmath.isinf(value) for value in parts):
+            return None if not (np.isfinite(got.real) and np.isfinite(got.imag)) else np.inf
+        size = max(abs(value) for value in parts)
+        if size > float(info.max) / 4 or size < float(info.tiny) * 1e8:
+            return None
+        if not (np.isfinite(got.real) and np.isfinite(got.imag)):
+            return np.inf
+        spacing = mpmath.ldexp(1, int(mpmath.floor(mpmath.log(size, 2))) - info.nmant)
+        difference = max(abs(mpmath.mpf(float(got.real)) - parts[0]), abs(mpmath.mpf(float(got.imag)) - parts[1]))
+        self.relative = max(self.relative, float(difference / size))
+        return float(difference / spacing)
+
+
+@dataclass(frozen=True)
+class Record:
+    """One cell on one device, as a line of the output."""
+
+    function: str
+    type: str
+    target: str
+    status: str  # measured, refused, unmeasured (no reference) or failed
+    reason: str = ""
+    reference: str = ""
+    finer: bool = False  # the reference is finer than float64
+    count: int = 0
+    worst: float = 0.0
+    # the largest error against the larger of one unit of the result and what half a unit of each operand moves
+    # it by: measured where `worst` is past what a bound may be, and 0 elsewhere
+    conditioned: float = 0.0
+    p99: float = 0.0
+    median: float = 0.0
+    relative_percent: float = 0.0
+    wrong: int = 0
+    worst_at: str = ""
+    wrong_at: str = ""  # the first result of another kind: its operands, the result and the reference
+    notes: str = ""  # what the compiler said about the route
+    route: str = ""  # those notes in a few words: empty for a route the compiler does not remark on
+    steps: int = 0  # the IR operations of a composed route, where the compiler counts them
+    first_seconds: float = 0.0
+    elements_per_second: float = 0.0
+
+
+class Measurement:
+    """Runs cells on devices and turns each run into a record."""
+
+    def __init__(self, sample: Sample) -> None:
+        self.sample = sample
+
+    def operands(self, cell: Cell) -> tuple[np.ndarray, ...]:
+        """The operands of a cell: the kind `domains` names for each, else the wide sample of its type.
+
+        A kind of whole numbers applies to an integer cell too. Any other kind is one of real values, so an integer
+        cell keeps its wide sample there, and a complex cell keeps it everywhere."""
+        slots = [slot for slot in cell.signature.slots if slot.role in (Role.TYPED, Role.FIXED)]
+        size = self.sample.of(cell.label, 0).shape[0]
+        kinds = DOMAINS.get(cell.signature.name, ())
+        real = cell.label in FLOATS
+        operands = []
+        for position, (slot, label) in enumerate(zip(slots, cell.operand_types(), strict=True)):
+            kind = kinds[position] if position < len(kinds) else WIDE
+            if kind and (real or kind in WHOLE_KINDS) and cell.label[0] != "c":
+                operands.append(self.sample.within(label, position, size, kind))
+            elif slot.role is Role.TYPED:
+                operands.append(self.sample.of(label, position))
+            else:
+                operands.append(self.sample.small(label, position, size))
+        return tuple(operands)
+
+    def record(self, cell: Cell, device: krn.host.Device, source: Reference | None, *, timed: bool = True) -> Record:
+        """The record of a cell on a device. `timed` adds the launches that measure its speed."""
+        operands = self.operands(cell)
+        name, label, arch = cell.signature.name, cell.label, device.target.arch
+        with warnings.catch_warnings(record=True) as seen:
+            warnings.simplefilter("always")
+            started = time.perf_counter()
+            try:
+                got = cell.run(device, operands)
+            except Refused as refusal:
+                return Record(name, label, arch, "refused", reason=refusal.reason)
+            except FAILURES as error:  # the table records a cell that fails, and the next cell still runs
+                return Record(name, label, arch, "failed", reason=f"{type(error).__name__}: {error}"[:400])
+            first = time.perf_counter() - started
+        notes = "; ".join(dict.fromkeys(str(warning.message).split(": ", 1)[-1] for warning in seen))[:400]
+        lowered = Record(
+            name, label, arch, "unmeasured", notes=notes, route=route_of(notes),
+            steps=max((int(found[1]) for found in map(STEPS.search, [notes]) if found), default=0),
+            first_seconds=round(first, 4), elements_per_second=self.speed(cell, device, operands) if timed else 0.0,
+        )  # fmt: skip
+        if source is None:
+            return replace(lowered, reason="no library has this function under its name")
+        errors = Errors()
+        try:
+            wants = source.values(*cell.arguments(operands))
+            for result, want in zip(got, wants, strict=True):
+                errors.add(result, want, operands)
+        except FAILURES as error:  # a reference that cannot take the operands leaves the cell unmeasured
+            return replace(lowered, reason=f"reference: {type(error).__name__}: {error}"[:300])
+        units = np.array(errors.units or [0.0])
+        conditioned = 0.0
+        sure = source.exact or label != "f64"  # a float64 reference says nothing of the neighbors of an f64
+        if units.max() > CREDIBLE and not errors.wrong and label in FLOATS and sure:
+            eased = Errors()
+            for result, want, slack in zip(got, wants, self.slack(cell, source, operands, wants), strict=True):
+                eased.add(result, want, operands, slack)
+            conditioned = float(max(eased.units or [0.0]))
+        return replace(
+            lowered, status="measured", reference=source.source, finer=source.exact, count=len(errors.units),
+            worst=float(units.max()), conditioned=conditioned, p99=float(np.percentile(units, 99)),
+            median=float(np.median(units)),
+            relative_percent=100 * errors.relative, wrong=errors.wrong, worst_at=errors.worst, wrong_at=errors.wrong_at,
+        )  # fmt: skip
+
+    def slack(
+        self, cell: Cell, source: Reference, operands: Sequence[np.ndarray], wants: Sequence[np.ndarray]
+    ) -> list[list[mpmath.mpf]]:
+        """What half a unit of the last place of each float operand moves each exact result by.
+
+        operands, wants: arrays of shape (n,). The result holds, for each result and element, half the largest change
+        of the reference over the 2 neighbors of each operand. A function is no more exact than its operands, so next
+        to a zero of the function this, and not a unit of the result, is the scale."""
+        moved = [[mpmath.mpf(0)] * want.shape[0] for want in wants]
+        neighbors = [
+            (position, np.array([value if np.isnan(value) else step(value, up=up) for value in operand], operand.dtype))
+            for position, operand in enumerate(operands)
+            if operand.dtype.kind in "fV"
+            for up in (True, False)
+        ]
+        for position, near in neighbors:
+            shifted = source.values(*cell.arguments((*operands[:position], near, *operands[position + 1 :])))
+            for held, want, other in zip(moved, wants, shifted, strict=True):
+                self._widen(held, want, other)
+        return moved
+
+    @staticmethod
+    def _widen(held: list[mpmath.mpf], want: np.ndarray, other: np.ndarray) -> None:
+        """Raise each element of `held` to half the change from `want` to `other`, where both are finite reals."""
+        for index, (exact, beside) in enumerate(zip(want, other, strict=True)):
+            if isinstance(exact, mpmath.mpf) and isinstance(beside, mpmath.mpf):
+                change = abs(beside - exact) / 2
+                held[index] = max(held[index], change) if mpmath.isfinite(change) else held[index]
+
+    @staticmethod
+    def speed(cell: Cell, device: krn.host.Device, operands: tuple[np.ndarray, ...]) -> float:
+        """The elements a second of the best of 3 launches over `LARGE` elements, by the host's clock."""
+        large = tuple(np.resize(operand, LARGE) for operand in operands)
+        best = np.inf
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            for _ in range(3):
+                started = time.perf_counter()
+                cell.run(device, large)
+                best = min(best, time.perf_counter() - started)
+        return round(LARGE / best, 1)
+
+
+class Expired(Exception):
+    """A cell that took longer than the tool allows one."""
+
+
+def _expire(signum: int, frame: FrameType | None) -> None:
+    raise Expired
+
+
+@app.command
+def ledger(records: list[Path], out: Path | None = None) -> None:
+    """Write `bounds.json` from the record files of `measure`, one a machine.
+
+    records: the files `measure` wrote.
+    out: where to write; the file the tests read when omitted.
+    """
+    rows = [json.loads(line) for path in records for line in path.read_text().splitlines()]
+    for row in rows:
+        row.setdefault("route", route_of(str(row.get("notes", ""))))
+        row["reason"] = str(row["reason"]).split(CALLED_FROM)[0]
+    built = Ledger.built(rows)
+    built.write(*([out] if out is not None else []))
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    log.info("%d functions on %s", len(built.cells), ", ".join(built.targets))
+
+
+@app.default
+def measure(
+    out: Path, names: tuple[str, ...] = (), types: tuple[str, ...] = (), count: int = 256, limit: int = 90
+) -> None:
+    """Write a record for each cell and device to `out`, one JSON object a line; cells already there are kept.
+
+    out: the file to append to.
+    names: the functions to measure; every public name of krn.math when empty.
+    types: the number types to measure; every type of the table when empty.
+    count: the seeded operands of a cell, beside the edges of its type.
+    limit: the seconds one cell may take on one device before it is recorded as failed.
+    """
+    signal.signal(signal.SIGALRM, _expire)
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    done = set()
+    if out.exists():
+        done = {(row["function"], row["type"], row["target"]) for row in map(json.loads, out.read_text().splitlines())}
+    kernels = out.parent / f"{out.stem}-kernels"
+    kernels.mkdir(exist_ok=True)
+    measurement = Measurement(Sample(count))
+    table = Table()
+    devices = list(krn.devices())  # the cells are walked once a device
+    with out.open("a") as lines:
+        for signature in table.signatures:
+            if signature.skipped and (not names or signature.name in names):
+                for device in devices:
+                    if (signature.name, "", device.target.arch) not in done:
+                        skipped = Record(signature.name, "", device.target.arch, "unmeasured", reason=signature.skipped)
+                        lines.write(json.dumps(asdict(skipped)) + "\n")
+        for cell in table.cells(kernels):
+            if (names and cell.signature.name not in names) or (types and cell.label not in types):
+                continue
+            source = reference(cell.signature.name, cell.label)
+            for device in devices:
+                if (cell.signature.name, cell.label, device.target.arch) in done:
+                    continue
+                signal.alarm(limit)
+                try:
+                    record = measurement.record(cell, device, source)
+                except Expired:
+                    record = Record(
+                        cell.signature.name, cell.label, device.target.arch, "failed", reason=f"no result in {limit} s"
+                    )
+                finally:
+                    signal.alarm(0)
+                lines.write(json.dumps(asdict(record)) + "\n")
+                lines.flush()
+                log.info("%s %s %s: %s %.3g", record.function, record.type, record.target, record.status, record.worst)
+
+
+if __name__ == "__main__":
+    app()

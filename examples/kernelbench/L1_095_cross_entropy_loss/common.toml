@@ -1,0 +1,47 @@
+# KernelBench level 1, problem 95: the cross entropy loss, the mean over rows of logsumexp(logits) minus the logit of
+# the target class, for logits of 32768 rows by 4096 classes at kb. KernelBench draws integer class labels, which the
+# float-only loader cannot draw; this folder draws one uniform value per row from 0 to 1 and takes its class as floor(u
+# times classes), which is uniform over the classes, in the setup and in the reference alike. The logits are drawn -1 to
+# 1. The output is one scalar, so a sampled check cannot compute it: mid and kb check the whole output where it fits
+# kbench's memory budget and are timed only past it, and small checks the full mean.
+title = "Cross entropy loss"
+kernelbench_level = 1
+kernelbench_id = 95
+topics = ["losses", "reduction", "softmax"]
+seed = 20261111
+
+[sizes.kb]
+batch = 32768
+classes = 4096
+
+[sizes.mid]
+batch = 4096
+classes = 4096
+
+[sizes.small]
+batch = 3
+classes = 70
+
+[inputs.logits]
+dtype = "float32"
+shape = ["batch", "classes"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[inputs.targets]
+dtype = "float32"
+shape = ["batch"]
+distribution = "uniform"
+low = 0.0
+high = 1.0
+
+[tolerance]
+rtol = 0.001
+atol = 0.00001
+
+# One exponential and one add per logit, and a log per row; the logits are read once.
+[work]
+unit = "FLOP"
+ops = "3 * batch * classes"
+bytes = "4 * batch * classes"

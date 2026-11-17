@@ -1,0 +1,44 @@
+# KernelBench level 1, problem 36: RMS normalization over the feature axis, x / sqrt(mean of x^2 over features + 1e-5),
+# of float32 input of 112 by 64 by 512 by 512. KernelBench draws torch.rand (0 to 1); this folder draws -1 to 1.
+title = "RMS normalization"
+kernelbench_level = 1
+kernelbench_id = 36
+topics = ["normalization", "reduction"]
+seed = 20261111
+
+[sizes.kb]
+batch = 112
+features = 64
+dim1 = 512
+dim2 = 512
+
+[sizes.mid]
+batch = 14
+features = 64
+dim1 = 512
+dim2 = 512
+
+[sizes.small]
+batch = 2
+features = 5
+dim1 = 3
+dim2 = 4
+
+[check]
+batch = "batch"
+
+[inputs.x]
+dtype = "float32"
+shape = ["batch", "features", "dim1", "dim2"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[tolerance]
+rtol = 0.0001
+atol = 0.000001
+
+[work]
+unit = "FLOP"
+ops = "3 * batch * features * dim1 * dim2"
+bytes = "8 * batch * features * dim1 * dim2"

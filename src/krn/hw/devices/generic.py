@@ -1,7 +1,7 @@
 """DRM discovery remains useful without a vendor runtime."""
 
 import time
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from functools import partial
 from pathlib import Path
 
@@ -12,7 +12,7 @@ except ImportError:
 
 from .. import native
 from ..enums import Vendor
-from .base import Availability, DeviceLimits, DeviceMemory, PCILink, Probe, Process, ReadingDevice, Telemetry
+from .base import Availability, DeviceLimits, DeviceMemory, PCILink, Probe, Process, ReadingAdapter, Sensors
 
 
 def _card_devices(root: str | Path) -> tuple[Path, ...]:
@@ -21,7 +21,7 @@ def _card_devices(root: str | Path) -> tuple[Path, ...]:
     return tuple(card / "device" for card in cards if (card / "device").exists())
 
 
-def _reading(path: Path) -> Telemetry:
+def _reading(path: Path) -> Sensors:
     def sensor(pattern: str, scale: float) -> float | None:
         values = native.paths(path / "hwmon", pattern)
         value = native.read_int(values[0]) if values else None
@@ -30,7 +30,7 @@ def _reading(path: Path) -> Telemetry:
     pwm = sensor("hwmon*/pwm1", 1)
     pwm_max = sensor("hwmon*/pwm1_max", 1)
     clock = sensor("hwmon*/freq1_input", 1e6)
-    reading = Telemetry(
+    reading = Sensors(
         temperature_c=sensor("hwmon*/temp1_input", 1000),
         slowdown_temperature_c=sensor("hwmon*/temp1_crit", 1000),
         fan_percent=100 * pwm / (pwm_max or 255) if pwm is not None else None,
@@ -69,13 +69,12 @@ def _processes(path: Path) -> tuple[Process, ...]:
     return tuple(Process(pid=pid, memory_bytes=memory) for pid, memory in native.drm_processes(native.pci_id(path)))
 
 
-@dataclass(frozen=True, kw_only=True)
-class GenericGPU(ReadingDevice):
+class GenericGPU(ReadingAdapter):
     """A GPU whose driver exposes only DRM files."""
 
     energy_path: Path | None = None
 
-    def sample(self, *, interval: float) -> Telemetry:
+    def sample(self, *, interval: float) -> Sensors:
         reading = super().sample(interval=interval)
         if self.energy_path is None:
             return reading

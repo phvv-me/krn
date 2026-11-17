@@ -8,93 +8,22 @@ of Python's `str.upper`, `str.lower` (with final sigma) and `str.casefold` (cond
 the tables of `unicode_tables.py`; there is no simple-mapping variant.
 """
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterator, Sequence
 from enum import IntEnum, auto
-from typing import NamedTuple
 
 import numpy as np
 
-from krn import Vector, items, kernel, struct
-from krn.frontend.types import i32, i64, u8, u16, u32, u64
+from krn import Vector, items, kernel, struct, tensor
 from krn.hashlib import xxh64_bytes
+from krn.types import i32, i64, u1, u8, u16, u32, u64
 
+from ..cache import Resident
+from ..runtime.api import Device
+from ..types.string import Documents, OtherStrings, Strings
 from .columns import Argument as Argument
 from .columns import Launch as Launch
-from .columns import ListsArrays, empty, offsets_array, padded, validity_bits, validity_words
-
-
-@struct
-class Strings:
-    chars: Vector[u8]
-    offsets: Vector[i32]
-    valid: Vector[u32]
-    rows: u32
-
-    def is_valid(self, row: u32) -> bool:
-        """Allocated validity gives one specialization and kernel signature; no empty buffer reaches a launch."""
-        word = self.valid[row // 32]
-        bit = row % 32
-        for step in (16, 8, 4, 2, 1):
-            if bit >= step:
-                word >>= step
-                bit -= step
-        return (word & 1) != 0
-
-    def begin(self, row: u32) -> u32:
-        return u32(self.offsets[row])
-
-    def end(self, row: u32) -> u32:
-        return u32(self.offsets[row + 1])
-
-    def width(self, at: u32) -> u32:
-        lead = self.chars[at]
-        result = u32(1)
-        if lead >= 0xF0:
-            result = 4
-        elif lead >= 0xE0:
-            result = 3
-        elif lead >= 0xC0:
-            result = 2
-        return u32(result)
-
-    def codepoint(self, at: u32) -> u32:
-        lead = u32(self.chars[at])
-        result = lead
-        if lead >= 0xF0:
-            result = ((lead & 7) << 18) | ((u32(self.chars[at + 1]) & 63) << 12)
-            result |= ((u32(self.chars[at + 2]) & 63) << 6) | (u32(self.chars[at + 3]) & 63)
-        elif lead >= 0xE0:
-            result = ((lead & 15) << 12) | ((u32(self.chars[at + 1]) & 63) << 6)
-            result |= u32(self.chars[at + 2]) & 63
-        elif lead >= 0xC0:
-            result = ((lead & 31) << 6) | (u32(self.chars[at + 1]) & 63)
-        return result
-
-    def codepoints(self, row: u32) -> Iterator[tuple[u32, u32]]:
-        """Yield the scalar and its absolute byte position."""
-        at = self.begin(row)
-        while at < self.end(row):
-            yield self.codepoint(at), at
-            at += self.width(at)
-
-    def previous(self, at: u32, floor: u32) -> u32:
-        result = at
-        if result > floor:
-            result -= 1
-            while result > floor and (self.chars[result] & 0xC0) == 0x80:
-                result -= 1
-        return result
-
-
-@struct
-class Documents(Strings):
-    documents: Vector[i32]
-    count: u32
-
-
-@struct
-class OtherStrings(Strings):
-    """The second column has its own C typedef until the renderer deduplicates struct declarations."""
+from .columns import Lists, empty, offsets_array, padded, validity_bits, validity_words
+from .unicode_tables import unicode_arrays
 
 
 @struct
@@ -111,6 +40,14 @@ class Unicode:
 
     def character_type(self, cp: u32) -> u32:
         return u32(self.class_pages[(u32(self.class_index[cp >> 8]) << 8) | (cp & 255)])
+
+
+def _unicode(device: Device) -> Unicode:
+    tables: dict[str, Vector] = {name: tensor(array, device=device) for name, array in unicode_arrays().items()}
+    return Unicode(**tables)
+
+
+UNICODE = Resident(_unicode)  # `UNICODE.on(device)` is the class and case tables on a device, uploaded once
 
 
 @kernel
@@ -148,7 +85,7 @@ def slice_strings_bytes(s: Strings, row: u32, start: i32, stop: i32) -> Iterator
         if stop == 0x7FFFFFFF:
             last = length
         for k, (_, at) in enumerate(s.codepoints(row)):
-            if k >= first and k < last:
+            if k >= i64(first) and k < i64(last):
                 for j in range(s.width(at)):
                     yield s.chars[at + j]
 
@@ -234,13 +171,13 @@ def zfill_bytes(s: Strings, row: u32, width: u32) -> Iterator[u8]:
 
 
 @kernel
-def matches(s: Strings, at: u32, end: u32, pattern: Vector[u8]) -> bool:
+def matches(s: Strings, at: u32, end: u32, pattern: Vector[u8]) -> u1:
     """Bounds belong here so callers never speculate a read past a row."""
     length = u32(pattern.shape[0])
-    same = length <= end - at
+    same = u1(length <= end - at)
     j = u32(0)
     while j < length and same:
-        same = s.chars[at + j] == pattern[j]
+        same = u1(s.chars[at + j] == pattern[j])
         j += 1
     return same
 
@@ -250,28 +187,33 @@ def replace_bytes(s: Strings, row: u32, target: Vector[u8], replacement: Vector[
     if s.is_valid(row):
         at = s.begin(row)
         end = s.end(row)
+        resume = at
         replaced = u32(0)
         while at < end:
-            if replaced < maxrepl and matches(s, at, end, target):
+            if at >= resume and replaced < maxrepl and matches(s, at, end, target):
                 for j in range(replacement.shape[0]):
                     yield replacement[j]
-                at += u32(target.shape[0])
+                resume = at + u32(target.shape[0])
                 replaced += 1
-            else:
+            elif at >= resume:
                 yield s.chars[at]
-                at += 1
+            at += 1
 
 
 @kernel
 def from_integers_bytes(values: Vector[i64], row: u32) -> Iterator[u8]:
     value = values[row]
-    magnitude = u64(value)
     if value < 0:
         yield u8(45)
-        magnitude = u64(0) - magnitude
+        # The u64 image of a negative value is 2**64 - |value|, and its two's complement is |value|: both wraps are the
+        # intended values, so -2**63 gives 2**63 with no overflow.
+        magnitude = u64(0) - u64(value)
+    else:
+        magnitude = u64(value)
     power = u64(1)
-    while magnitude // power >= 10:
-        power *= 10
+    for _ in range(19):  # magnitude is at most 2**63, so 18 multiplications reach its power of ten
+        if magnitude // power >= 10:
+            power *= 10
     while power > 0:
         yield u8(48 + magnitude // power % 10)
         power //= 10
@@ -279,13 +221,15 @@ def from_integers_bytes(values: Vector[i64], row: u32) -> Iterator[u8]:
 
 @kernel
 def count_bytes(s: Strings, out: Vector[u32]) -> None:
-    for i in items(s.rows):
+    for item in items(s.rows):
+        i = item.to(u32)
         out[i] = s.end(i) - s.begin(i)
 
 
 @kernel
 def count_characters(s: Strings, out: Vector[u32]) -> None:
-    for i in items(s.rows):
+    for item in items(s.rows):
+        i = item.to(u32)
         out[i] = u32(sum(1 for _ in s.codepoints(i)))
 
 
@@ -294,8 +238,10 @@ def invalid_byte(s: Strings, row: u32) -> u32:
     """Unicode Table 3-7; a bad sequence is reported at its opening byte, including truncation."""
     at = s.begin(row)
     end = s.end(row)
+    size = end - at  # every pass moves past at least one byte, so this many passes reach the end
     bad = u32(0xFFFFFFFF)
-    while at < end and bad == 0xFFFFFFFF:
+    k = u32(0)
+    while at < end and bad == 0xFFFFFFFF and k < size:
         lead = u32(s.chars[at])
         width = u32(1)
         lo = u32(0x80)
@@ -332,24 +278,28 @@ def invalid_byte(s: Strings, row: u32) -> u32:
         if not good:
             bad = at - s.begin(row)
         at += width
+        k += 1
     return bad
 
 
 @kernel
 def first_invalid_byte(s: Strings, out: Vector[u32]) -> None:
-    for i in items(s.rows):
+    for item in items(s.rows):
+        i = item.to(u32)
         out[i] = invalid_byte(s, i)
 
 
 @kernel
 def is_valid_utf8(s: Strings, out: Vector[u8]) -> None:
-    for i in items(s.rows):
+    for item in items(s.rows):
+        i = item.to(u32)
         out[i] = u8(invalid_byte(s, i) == 0xFFFFFFFF)
 
 
 @kernel
 def reverse(s: Strings, chars: Vector[u8]) -> None:
-    for i in items(s.rows):
+    for item in items(s.rows):
+        i = item.to(u32)
         if s.is_valid(i):
             dest = s.end(i)
             for _, at in s.codepoints(i):
@@ -360,33 +310,31 @@ def reverse(s: Strings, chars: Vector[u8]) -> None:
 
 
 @kernel
-def search(s: Strings, row: u32, pattern: Vector[u8], last: bool) -> i32:
+def search(s: Strings, row: u32, pattern: Vector[u8], last: u1) -> i32:
     at = s.begin(row)
     end = s.end(row)
     position = i32(0)
     found = i32(-1)
-    done = False
-    while at <= end and not done and (last or found < 0):
+    while at < end + 1 and (last or found < 0):
         if matches(s, at, end, pattern):
             found = position
         if at < end and (s.chars[at] & 0xC0) != 0x80:
             position += 1
-        if at == end:
-            done = True
-        else:
-            at += 1
+        at += 1
     return found
 
 
 @kernel
 def starts_with(s: Strings, pattern: Vector[u8], out: Vector[u8]) -> None:
-    for i in items(s.rows):
+    for item in items(s.rows):
+        i = item.to(u32)
         out[i] = u8(matches(s, s.begin(i), s.end(i), pattern))
 
 
 @kernel
 def ends_with(s: Strings, pattern: Vector[u8], out: Vector[u8]) -> None:
-    for i in items(s.rows):
+    for item in items(s.rows):
+        i = item.to(u32)
         end = s.end(i)
         fits = u32(pattern.shape[0]) <= end - s.begin(i)
         result = False
@@ -397,20 +345,23 @@ def ends_with(s: Strings, pattern: Vector[u8], out: Vector[u8]) -> None:
 
 @kernel
 def contains(s: Strings, pattern: Vector[u8], out: Vector[u8]) -> None:
-    for i in items(s.rows):
-        out[i] = u8(search(s, i, pattern, False) >= 0)
+    for item in items(s.rows):
+        i = item.to(u32)
+        out[i] = u8(search(s, i, pattern, u1(False)) >= 0)
 
 
 @kernel
 def find(s: Strings, pattern: Vector[u8], out: Vector[i32]) -> None:
-    for i in items(s.rows):
-        out[i] = search(s, i, pattern, False)
+    for item in items(s.rows):
+        i = item.to(u32)
+        out[i] = search(s, i, pattern, u1(False))
 
 
 @kernel
 def rfind(s: Strings, pattern: Vector[u8], out: Vector[i32]) -> None:
-    for i in items(s.rows):
-        out[i] = search(s, i, pattern, True)
+    for item in items(s.rows):
+        i = item.to(u32)
+        out[i] = search(s, i, pattern, u1(True))
 
 
 @kernel
@@ -420,18 +371,17 @@ def split_ranges(s: Strings, row: u32, delimiter: Vector[u8]) -> Iterator[tuple[
         at = first
         end = s.end(row)
         while at < end:
-            if matches(s, at, end, delimiter):
+            if at >= first and matches(s, at, end, delimiter):  # bytes before `first` belong to a delimiter
                 yield first, at
-                at += u32(delimiter.shape[0])
-                first = at
-            else:
-                at += 1
+                first = at + u32(delimiter.shape[0])
+            at += 1
         yield first, end
 
 
 @kernel
 def split_count(s: Strings, delimiter: Vector[u8], pieces: Vector[u32]) -> None:
-    for i in items(s.rows):
+    for item in items(s.rows):
+        i = item.to(u32)
         pieces[i] = u32(sum(1 for _ in split_ranges(s, i, delimiter)))
 
 
@@ -444,7 +394,8 @@ def split_record(
     ends: Vector[u32],
 ) -> None:
     """`documents` is the exclusive scan of `split_count`: a position among the pieces, so it is u32 like `starts`."""
-    for i in items(s.rows):
+    for item in items(s.rows):
+        i = item.to(u32)
         k = documents[i]
         for first, last in split_ranges(s, i, delimiter):
             starts[k] = first
@@ -458,9 +409,10 @@ def ordering(a: Strings, b: OtherStrings, row: u32) -> i32:
     second = b.begin(row)
     an = a.end(row) - first
     bn = b.end(row) - second
+    shorter = min(an, bn)
     k = u32(0)
     result = i32(0)
-    while k < min(an, bn) and result == 0:
+    while k < shorter and result == 0:
         if a.chars[first + k] < b.chars[second + k]:
             result = -1
         elif a.chars[first + k] > b.chars[second + k]:
@@ -476,13 +428,15 @@ def ordering(a: Strings, b: OtherStrings, row: u32) -> i32:
 
 @kernel
 def equal(a: Strings, b: OtherStrings, out: Vector[u8]) -> None:
-    for i in items(a.rows):
+    for item in items(a.rows):
+        i = item.to(u32)
         out[i] = u8(ordering(a, b, i) == 0)
 
 
 @kernel
 def compare(a: Strings, b: OtherStrings, out: Vector[i32]) -> None:
-    for i in items(a.rows):
+    for item in items(a.rows):
+        i = item.to(u32)
         out[i] = ordering(a, b, i)
 
 
@@ -492,7 +446,8 @@ def hash_strings(s: Strings, out: Vector[u64]) -> None:
 
     Superseded by hash_strings_xxh64.
     """
-    for i in items(s.rows):
+    for item in items(s.rows):
+        i = item.to(u32)
         value = u64(0)
         for at in range(s.begin(i), s.end(i)):
             value = value * 0x100000001B3 + (u64(s.chars[at]) + 1)
@@ -502,7 +457,8 @@ def hash_strings(s: Strings, out: Vector[u64]) -> None:
 @kernel
 def hash_strings_xxh64(s: Strings, out: Vector[u64]) -> None:
     """Hash each row's bytes with seed zero; null rows have the empty-input hash."""
-    for i in items(s.rows):
+    for item in items(s.rows):
+        i = item.to(u32)
         out[i] = xxh64_bytes(s.chars, s.begin(i), s.end(i), u64(0))
 
 
@@ -533,19 +489,23 @@ def parsed_integer(s: Strings, row: u32) -> Iterator[i64]:
         at += 1
     if good:
         if negative:
+            # The two's complement of the magnitude is the intended value, so the wrap is exact; read as i64 it is
+            # -2**63 for 2**63, and a positive magnitude of at most 2**63 - 1 reads back unchanged.
             magnitude = u64(0) - magnitude
         yield i64(magnitude)
 
 
 @kernel
 def is_integer(s: Strings, out: Vector[u8]) -> None:
-    for i in items(s.rows):
+    for item in items(s.rows):
+        i = item.to(u32)
         out[i] = u8(sum(1 for _ in parsed_integer(s, i)))
 
 
 @kernel
 def to_integers(s: Strings, out: Vector[i64]) -> None:
-    for i in items(s.rows):
+    for item in items(s.rows):
+        i = item.to(u32)
         out[i] = 0
         for value in parsed_integer(s, i):
             out[i] = value
@@ -553,13 +513,15 @@ def to_integers(s: Strings, out: Vector[i64]) -> None:
 
 @kernel
 def slice_strings_count(s: Strings, start: i32, stop: i32, lengths: Vector[u32]) -> None:
-    for i in items(s.rows):
+    for item in items(s.rows):
+        i = item.to(u32)
         lengths[i] = u32(sum(1 for _ in slice_strings_bytes(s, i, start, stop)))
 
 
 @kernel
 def slice_strings_fill(s: Strings, start: i32, stop: i32, offsets: Vector[i32], chars: Vector[u8]) -> None:
-    for i in items(s.rows):
+    for item in items(s.rows):
+        i = item.to(u32)
         at = u32(offsets[i])
         for byte in slice_strings_bytes(s, i, start, stop):
             chars[at] = byte
@@ -568,13 +530,15 @@ def slice_strings_fill(s: Strings, start: i32, stop: i32, offsets: Vector[i32], 
 
 @kernel
 def slice_bytes_count(s: Strings, start: i32, stop: i32, lengths: Vector[u32]) -> None:
-    for i in items(s.rows):
+    for item in items(s.rows):
+        i = item.to(u32)
         lengths[i] = u32(sum(1 for _ in slice_bytes_bytes(s, i, start, stop)))
 
 
 @kernel
 def slice_bytes_fill(s: Strings, start: i32, stop: i32, offsets: Vector[i32], chars: Vector[u8]) -> None:
-    for i in items(s.rows):
+    for item in items(s.rows):
+        i = item.to(u32)
         at = u32(offsets[i])
         for byte in slice_bytes_bytes(s, i, start, stop):
             chars[at] = byte
@@ -583,7 +547,8 @@ def slice_bytes_fill(s: Strings, start: i32, stop: i32, offsets: Vector[i32], ch
 
 @kernel
 def concatenate_count(a: Strings, b: OtherStrings, separator: Vector[u8], lengths: Vector[u32]) -> None:
-    for i in items(a.rows):
+    for item in items(a.rows):
+        i = item.to(u32)
         lengths[i] = u32(sum(1 for _ in concatenate_bytes(a, b, i, separator)))
 
 
@@ -591,7 +556,8 @@ def concatenate_count(a: Strings, b: OtherStrings, separator: Vector[u8], length
 def concatenate_fill(
     a: Strings, b: OtherStrings, separator: Vector[u8], offsets: Vector[i32], chars: Vector[u8]
 ) -> None:
-    for i in items(a.rows):
+    for item in items(a.rows):
+        i = item.to(u32)
         at = u32(offsets[i])
         for byte in concatenate_bytes(a, b, i, separator):
             chars[at] = byte
@@ -600,13 +566,15 @@ def concatenate_fill(
 
 @kernel
 def join_strings_count(d: Documents, separator: Vector[u8], lengths: Vector[u32]) -> None:
-    for i in items(d.count):
+    for item in items(d.count):
+        i = item.to(u32)
         lengths[i] = u32(sum(1 for _ in join_strings_bytes(d, i, separator)))
 
 
 @kernel
 def join_strings_fill(d: Documents, separator: Vector[u8], offsets: Vector[i32], chars: Vector[u8]) -> None:
-    for i in items(d.count):
+    for item in items(d.count):
+        i = item.to(u32)
         at = u32(offsets[i])
         for byte in join_strings_bytes(d, i, separator):
             chars[at] = byte
@@ -615,13 +583,15 @@ def join_strings_fill(d: Documents, separator: Vector[u8], offsets: Vector[i32],
 
 @kernel
 def repeat_strings_count(s: Strings, count: u32, lengths: Vector[u32]) -> None:
-    for i in items(s.rows):
+    for item in items(s.rows):
+        i = item.to(u32)
         lengths[i] = u32(sum(1 for _ in repeat_strings_bytes(s, i, count)))
 
 
 @kernel
 def repeat_strings_fill(s: Strings, count: u32, offsets: Vector[i32], chars: Vector[u8]) -> None:
-    for i in items(s.rows):
+    for item in items(s.rows):
+        i = item.to(u32)
         at = u32(offsets[i])
         for byte in repeat_strings_bytes(s, i, count):
             chars[at] = byte
@@ -630,13 +600,15 @@ def repeat_strings_fill(s: Strings, count: u32, offsets: Vector[i32], chars: Vec
 
 @kernel
 def pad_count(s: Strings, width: u32, fill: u32, side: u32, lengths: Vector[u32]) -> None:
-    for i in items(s.rows):
+    for item in items(s.rows):
+        i = item.to(u32)
         lengths[i] = u32(sum(1 for _ in pad_bytes(s, i, width, fill, side)))
 
 
 @kernel
 def pad_fill(s: Strings, width: u32, fill: u32, side: u32, offsets: Vector[i32], chars: Vector[u8]) -> None:
-    for i in items(s.rows):
+    for item in items(s.rows):
+        i = item.to(u32)
         at = u32(offsets[i])
         for byte in pad_bytes(s, i, width, fill, side):
             chars[at] = byte
@@ -645,13 +617,15 @@ def pad_fill(s: Strings, width: u32, fill: u32, side: u32, offsets: Vector[i32],
 
 @kernel
 def zfill_count(s: Strings, width: u32, lengths: Vector[u32]) -> None:
-    for i in items(s.rows):
+    for item in items(s.rows):
+        i = item.to(u32)
         lengths[i] = u32(sum(1 for _ in zfill_bytes(s, i, width)))
 
 
 @kernel
 def zfill_fill(s: Strings, width: u32, offsets: Vector[i32], chars: Vector[u8]) -> None:
-    for i in items(s.rows):
+    for item in items(s.rows):
+        i = item.to(u32)
         at = u32(offsets[i])
         for byte in zfill_bytes(s, i, width):
             chars[at] = byte
@@ -660,7 +634,8 @@ def zfill_fill(s: Strings, width: u32, offsets: Vector[i32], chars: Vector[u8]) 
 
 @kernel
 def replace_count(s: Strings, target: Vector[u8], replacement: Vector[u8], maxrepl: u32, lengths: Vector[u32]) -> None:
-    for i in items(s.rows):
+    for item in items(s.rows):
+        i = item.to(u32)
         lengths[i] = u32(sum(1 for _ in replace_bytes(s, i, target, replacement, maxrepl)))
 
 
@@ -673,7 +648,8 @@ def replace_fill(
     offsets: Vector[i32],
     chars: Vector[u8],
 ) -> None:
-    for i in items(s.rows):
+    for item in items(s.rows):
+        i = item.to(u32)
         at = u32(offsets[i])
         for byte in replace_bytes(s, i, target, replacement, maxrepl):
             chars[at] = byte
@@ -682,13 +658,15 @@ def replace_fill(
 
 @kernel
 def from_integers_count(values: Vector[i64], lengths: Vector[u32]) -> None:
-    for i in items(values.shape[0]):
+    for item in items(values.shape[0]):
+        i = item.to(u32)
         lengths[i] = u32(sum(1 for _ in from_integers_bytes(values, u32(i))))
 
 
 @kernel
 def from_integers_fill(values: Vector[i64], offsets: Vector[i32], chars: Vector[u8]) -> None:
-    for i in items(values.shape[0]):
+    for item in items(values.shape[0]):
+        i = item.to(u32)
         at = u32(offsets[i])
         for byte in from_integers_bytes(values, u32(i)):
             chars[at] = byte
@@ -701,49 +679,60 @@ def strip_bytes(s: Strings, row: u32, u: Unicode, side: u32) -> Iterator[u8]:
     if s.is_valid(row):
         first = s.begin(row)
         last = s.end(row)
+        size = last - first  # each pass moves past one code point, so this many passes reach either end of the row
         done = side == 1
-        while first < last and not done:
+        k = u32(0)
+        while first < last and not done and k < size:
             if (u.character_type(s.codepoint(first)) & 16) != 0:
                 first += s.width(first)
             else:
                 done = True
+            k += 1
         done = side == 0
-        while last > first and not done:
+        k = u32(0)
+        while last > first and not done and k < size:
             previous = s.previous(last, first)
             if (u.character_type(s.codepoint(previous)) & 16) != 0:
                 last = previous
             else:
                 done = True
+            k += 1
         for at in range(first, last):
             yield s.chars[at]
 
 
 @kernel
-def final_sigma(s: Strings, row: u32, at: u32, u: Unicode) -> bool:
+def final_sigma(s: Strings, row: u32, at: u32, u: Unicode) -> u1:
     """Ignore bit 64 while finding the nearest neighbors; bit 32 means cased and not ignorable."""
+    start = s.begin(row)
+    end = s.end(row)
     before = False
     after = False
     cursor = at
     done = False
-    while cursor > s.begin(row) and not done:
-        cursor = s.previous(cursor, s.begin(row))
+    k = u32(0)
+    while cursor > start and not done and k < at - start:
+        cursor = s.previous(cursor, start)
         kind = u.character_type(s.codepoint(cursor))
         if (kind & 64) == 0:
             before = (kind & 32) != 0
             done = True
+        k += 1
     cursor = at + s.width(at)
     done = False
-    while cursor < s.end(row) and not done:
+    k = u32(0)
+    while cursor < end and not done and k < end - at:
         kind = u.character_type(s.codepoint(cursor))
         if (kind & 64) == 0:
             after = (kind & 32) != 0
             done = True
         cursor += s.width(cursor)
-    return before and not after
+        k += 1
+    return u1(before and not after)
 
 
 @kernel
-def mapped_bytes(s: Strings, row: u32, u: Unicode, index: Vector[u16], pages: Vector[u32], lower: bool) -> Iterator[u8]:
+def mapped_bytes(s: Strings, row: u32, u: Unicode, index: Vector[u16], pages: Vector[u32], lower: u1) -> Iterator[u8]:
     """Bit 31 marks a full mapping: bits 24..30 hold its length, bits 0..23 its pool offset."""
     for cp, at in s.codepoints(row):
         mapping = pages[(u32(index[cp >> 8]) << 8) | (cp & 255)]
@@ -768,27 +757,28 @@ def mapped_bytes(s: Strings, row: u32, u: Unicode, index: Vector[u16], pages: Ve
 @kernel
 def to_upper_bytes(s: Strings, row: u32, u: Unicode) -> Iterator[u8]:
     if s.is_valid(row):
-        for byte in mapped_bytes(s, row, u, u.upper_index, u.upper_pages, False):
+        for byte in mapped_bytes(s, row, u, u.upper_index, u.upper_pages, u1(False)):
             yield u8(byte)
 
 
 @kernel
 def to_lower_bytes(s: Strings, row: u32, u: Unicode) -> Iterator[u8]:
     if s.is_valid(row):
-        for byte in mapped_bytes(s, row, u, u.lower_index, u.lower_pages, True):
+        for byte in mapped_bytes(s, row, u, u.lower_index, u.lower_pages, u1(True)):
             yield u8(byte)
 
 
 @kernel
 def casefold_bytes(s: Strings, row: u32, u: Unicode) -> Iterator[u8]:
     if s.is_valid(row):
-        for byte in mapped_bytes(s, row, u, u.fold_index, u.fold_pages, False):
+        for byte in mapped_bytes(s, row, u, u.fold_index, u.fold_pages, u1(False)):
             yield u8(byte)
 
 
 @kernel
 def all_characters_of_type(s: Strings, u: Unicode, types: u32, out: Vector[u8]) -> None:
-    for i in items(s.rows):
+    for item in items(s.rows):
+        i = item.to(u32)
         good = s.begin(i) < s.end(i)
         for cp, _ in s.codepoints(i):
             if (u.character_type(cp) & types) == 0:
@@ -798,13 +788,15 @@ def all_characters_of_type(s: Strings, u: Unicode, types: u32, out: Vector[u8]) 
 
 @kernel
 def strip_count(s: Strings, u: Unicode, side: u32, lengths: Vector[u32]) -> None:
-    for i in items(s.rows):
+    for item in items(s.rows):
+        i = item.to(u32)
         lengths[i] = u32(sum(1 for _ in strip_bytes(s, i, u, side)))
 
 
 @kernel
 def strip_fill(s: Strings, u: Unicode, side: u32, offsets: Vector[i32], chars: Vector[u8]) -> None:
-    for i in items(s.rows):
+    for item in items(s.rows):
+        i = item.to(u32)
         at = u32(offsets[i])
         for byte in strip_bytes(s, i, u, side):
             chars[at] = byte
@@ -813,13 +805,15 @@ def strip_fill(s: Strings, u: Unicode, side: u32, offsets: Vector[i32], chars: V
 
 @kernel
 def to_upper_count(s: Strings, u: Unicode, lengths: Vector[u32]) -> None:
-    for i in items(s.rows):
+    for item in items(s.rows):
+        i = item.to(u32)
         lengths[i] = u32(sum(1 for _ in to_upper_bytes(s, i, u)))
 
 
 @kernel
 def to_upper_fill(s: Strings, u: Unicode, offsets: Vector[i32], chars: Vector[u8]) -> None:
-    for i in items(s.rows):
+    for item in items(s.rows):
+        i = item.to(u32)
         at = u32(offsets[i])
         for byte in to_upper_bytes(s, i, u):
             chars[at] = byte
@@ -828,13 +822,15 @@ def to_upper_fill(s: Strings, u: Unicode, offsets: Vector[i32], chars: Vector[u8
 
 @kernel
 def to_lower_count(s: Strings, u: Unicode, lengths: Vector[u32]) -> None:
-    for i in items(s.rows):
+    for item in items(s.rows):
+        i = item.to(u32)
         lengths[i] = u32(sum(1 for _ in to_lower_bytes(s, i, u)))
 
 
 @kernel
 def to_lower_fill(s: Strings, u: Unicode, offsets: Vector[i32], chars: Vector[u8]) -> None:
-    for i in items(s.rows):
+    for item in items(s.rows):
+        i = item.to(u32)
         at = u32(offsets[i])
         for byte in to_lower_bytes(s, i, u):
             chars[at] = byte
@@ -843,13 +839,15 @@ def to_lower_fill(s: Strings, u: Unicode, offsets: Vector[i32], chars: Vector[u8
 
 @kernel
 def casefold_count(s: Strings, u: Unicode, lengths: Vector[u32]) -> None:
-    for i in items(s.rows):
+    for item in items(s.rows):
+        i = item.to(u32)
         lengths[i] = u32(sum(1 for _ in casefold_bytes(s, i, u)))
 
 
 @kernel
 def casefold_fill(s: Strings, u: Unicode, offsets: Vector[i32], chars: Vector[u8]) -> None:
-    for i in items(s.rows):
+    for item in items(s.rows):
+        i = item.to(u32)
         at = u32(offsets[i])
         for byte in casefold_bytes(s, i, u):
             chars[at] = byte
@@ -865,73 +863,57 @@ class Side(IntEnum):
 NOT_FOUND = 0xFFFFFFFF
 
 
-class StringsArrays(NamedTuple):
-    chars: np.ndarray
-    offsets: np.ndarray
-    valid: np.ndarray
-    rows: int
-
-
-class DocumentsArrays(NamedTuple):
-    chars: np.ndarray
-    offsets: np.ndarray
-    valid: np.ndarray
-    rows: int
-    documents: np.ndarray
-    count: int
-
-
-type Input = Argument | StringsArrays | DocumentsArrays
-
-
-def as_lists(s: StringsArrays) -> ListsArrays:
+def as_lists(s: Strings) -> Lists:
     """The bytes and offsets are identical, only the field names differ."""
-    return ListsArrays(s.chars, s.valid, s.rows, s.offsets)
+    return Lists(s.chars, s.valid, s.rows, s.offsets)
 
 
-def as_strings(lists: ListsArrays) -> StringsArrays:
+def as_strings(lists: Lists) -> Strings:
     """The bytes and offsets are identical, only the field names differ."""
-    return StringsArrays(lists.values, lists.offsets, lists.valid, lists.rows)
+    return Strings(lists.values, lists.offsets, lists.valid, lists.rows)
 
 
-def strings_arrays(values: Sequence[str | bytes | None]) -> StringsArrays:
+def strings_arrays(values: Sequence[str | bytes | None]) -> Strings:
     encoded = [value.encode("utf-8") if isinstance(value, str) else value or b"" for value in values]
     offsets = offsets_array(np.asarray([len(value) for value in encoded], np.uint64))
-    return StringsArrays(
-        padded(np.frombuffer(b"".join(encoded), np.uint8)),
-        offsets,
-        validity_words(np.array([v is not None for v in values], bool)),
-        len(values),
+    return Strings(
+        tensor(padded(np.frombuffer(b"".join(encoded), np.uint8))),
+        tensor(offsets),
+        tensor(validity_words(np.array([v is not None for v in values], bool))),
+        u32(len(values)),
     )
 
 
-def strings_values(arrays: StringsArrays) -> list[bytes | None]:
-    valid = validity_bits(arrays.valid, arrays.rows)
-    return [
-        bytes(arrays.chars[arrays.offsets[i] : arrays.offsets[i + 1]]) if valid[i] else None for i in range(arrays.rows)
-    ]
+def strings_values(arrays: Strings) -> list[bytes | None]:
+    rows = int(arrays.rows)
+    valid = validity_bits(arrays.valid.numpy(), rows)
+    chars, offsets = arrays.chars.numpy(), arrays.offsets.numpy()
+    return [bytes(chars[offsets[i] : offsets[i + 1]]) if valid[i] else None for i in range(rows)]
 
 
-def documents_arrays(groups: Sequence[Sequence[str | bytes | None]]) -> DocumentsArrays:
+def documents_arrays(groups: Sequence[Sequence[str | bytes | None]]) -> Documents:
     arrays = strings_arrays([value for group in groups for value in group])
-    return DocumentsArrays(
-        *arrays,
-        offsets_array(np.asarray([len(group) for group in groups], np.uint64)),
-        len(groups),
+    return Documents(
+        arrays.chars,
+        arrays.offsets,
+        arrays.valid,
+        arrays.rows,
+        tensor(offsets_array(np.asarray([len(group) for group in groups], np.uint64))),
+        u32(len(groups)),
     )
 
 
-def _arguments(name: str, args: Sequence[Input]) -> list[Argument]:
-    arguments = [arg._asdict() if isinstance(arg, StringsArrays | DocumentsArrays) else arg for arg in args]
+def _arguments(name: str, args: Sequence[Argument]) -> list[Argument]:
     if name in ("replace", "split_count", "split_record"):
-        pattern = arguments[1]
+        pattern = args[1]
         if not isinstance(pattern, np.ndarray) or pattern.size == 0:
             raise ValueError("the literal target or delimiter must not be empty")
-    return arguments
+    return list(args)
 
 
-def sized(launch: Launch, op: str, rows: int, *args: Input) -> StringsArrays:
+def sized(launch: Launch, op: str, rows: u32 | int, *args: Argument) -> Strings:
     """Count, exclusive scan, allocate, fill; validity propagates except for the null-skipping document join."""
+    rows = int(rows)
     arguments = _arguments(op, args)
     lengths = empty(rows, np.uint32)
     launch(f"{op}_count", rows, [*arguments, lengths])
@@ -941,21 +923,21 @@ def sized(launch: Launch, op: str, rows: int, *args: Input) -> StringsArrays:
     valid = np.ones(rows, bool)
     if op != "join_strings":
         for arg in arguments:
-            bitmap = arg.get("valid") if isinstance(arg, Mapping) and arg.get("rows") == rows else None
-            if isinstance(bitmap, np.ndarray):
-                valid &= validity_bits(bitmap, rows)
-    return StringsArrays(chars, offsets, validity_words(valid), rows)
+            if isinstance(arg, Strings | Documents) and int(arg.rows) == rows:
+                valid &= validity_bits(arg.valid.numpy(), rows)
+    return Strings(tensor(chars), tensor(offsets), tensor(validity_words(valid)), u32(rows))
 
 
-def column(launch: Launch, name: str, rows: int, dtype: np.typing.DTypeLike, *args: Input) -> np.ndarray:
+def column(launch: Launch, name: str, rows: u32 | int, dtype: np.typing.DTypeLike, *args: Argument) -> np.ndarray:
+    rows = int(rows)
     out = empty(rows, dtype)
     launch(name, rows, [*_arguments(name, args), out])
     return out[:rows]
 
 
-def head(launch: Launch, s: StringsArrays, n: int) -> StringsArrays:
+def head(launch: Launch, s: Strings, n: int) -> Strings:
     return sized(launch, "slice_strings", s.rows, s, 0, n)
 
 
-def tail(launch: Launch, s: StringsArrays, n: int) -> StringsArrays:
+def tail(launch: Launch, s: Strings, n: int) -> Strings:
     return sized(launch, "slice_strings", s.rows, s, -n, 0 if n == 0 else 0x7FFFFFFF)

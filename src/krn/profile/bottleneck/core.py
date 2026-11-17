@@ -10,17 +10,17 @@ from .report import ProfileReport
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from ...hw.devices.base import Device
+    from ...hw.devices.base import Adapter
 
 
 def profile[T, S](
     fn: Callable[[], T],
     *,
-    gpu: Device | None = None,
+    gpu: Adapter | None = None,
     iters: int = 1,
     warmup: int = 0,
     sync: Callable[[], S] | None = None,
-    kinds: Activity = Activity.KERNEL,
+    kinds: Activity | None = None,
 ) -> ProfileReport:
     """Run zero-arg `fn` `iters` times in one traced pass, after `warmup` untimed runs.
 
@@ -28,8 +28,9 @@ def profile[T, S](
         device the session settled on, so a report never loses its peak for want of this.
     sync: a device barrier after each run (e.g. `torch.cuda.synchronize`) so async GPU work
         is captured rather than just the launch.
-    kinds: unsupported native activity kinds raise TargetError. Vendor kernel collection is always requested,
-        so foreign library kernels (Torch, CuPy) are timed; a missing vendor extra raises rather than degrading.
+    kinds: None asks for the device activity the host's native collector gathers; a host without one reports it
+        unavailable with its reason and still times the spans. Explicit kinds the host lacks raise TargetError, and
+        so does a missing vendor extra, since foreign library kernels (Torch, CuPy) must not be timed silently.
     """
     session = _run(fn, iters=iters, warmup=warmup, sync=sync, kinds=kinds, gpu=gpu)
     scored = session.sampler.gpu
@@ -46,22 +47,22 @@ def _run[T, S](
     iters: int,
     warmup: int,
     sync: Callable[[], S] | None,
-    kinds: Activity,
-    gpu: Device | None,
+    kinds: Activity | None,
+    gpu: Adapter | None,
 ) -> Profiler:
     """The finished session rather than its result, since the caller also reads its device."""
     for _ in range(warmup):
         fn()
     if sync is not None:
         sync()
-    # ACTIVITY only when a backend granted kinds, since the profiler refuses a deep trace
-    # nobody can serve rather than returning an empty pass.
+    # No kinds named is the default: the profiler asks for what the host collects and reports it unavailable where the
+    # host collects nothing. Named kinds are a request, so the profiler refuses the ones the host lacks.
     deep = Profiler.Feature.ACTIVITY if kinds else Profiler.Feature(0)
+    named = Profiler.Feature.SPANS | Profiler.Feature.DEVICE | deep
     with Profiler(
         gpus=(gpu,) if gpu is not None else (),
-        features=(Profiler.Feature.SPANS | Profiler.Feature.DEVICE | deep),
+        features=None if kinds is None else named,
         activities=kinds,
-        native=True,
     ) as profiler:
         for _ in range(iters):
             with span("fn"):
@@ -72,7 +73,7 @@ def _run[T, S](
 
 
 def gpu_busy(
-    gpu: Device | None,
+    gpu: Adapter | None,
     *,
     util_threshold: int = 10,
     memory_threshold_pct: float = 90.0,

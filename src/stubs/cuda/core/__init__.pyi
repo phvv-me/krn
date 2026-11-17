@@ -1,0 +1,130 @@
+"""The subset of `cuda.core` (cuda-core 1.2) that the CUDA backend uses."""
+
+import ctypes
+from typing import NamedTuple
+
+from cuda.bindings.driver import CUevent, CUkernel, CUstream
+
+class ComputeCapability(NamedTuple):
+    major: int
+    minor: int
+
+type KernelArgument = (
+    ctypes.c_bool
+    | ctypes.c_int8
+    | ctypes.c_uint8
+    | ctypes.c_int16
+    | ctypes.c_uint16
+    | ctypes.c_int32
+    | ctypes.c_uint32
+    | ctypes.c_int64
+    | ctypes.c_uint64
+    | ctypes.c_float
+    | ctypes.c_double
+)
+
+class DeviceProperties:
+    l2_cache_size: int
+    warp_size: int
+    max_threads_per_multiprocessor: int
+    max_threads_per_block: int
+    max_shared_memory_per_block: int
+    max_registers_per_block: int
+    clock_rate: int
+    integrated: bool
+    cooperative_launch: bool
+    multiprocessor_count: int
+
+class Buffer:
+    @classmethod
+    def from_handle[Owner](cls, ptr: int, size: int, mr: None = None, owner: Owner | None = None) -> Buffer: ...
+    @property
+    def handle(self) -> int: ...
+    @property
+    def size(self) -> int: ...
+
+class EventOptions:
+    def __init__(
+        self, timing_enabled: bool | None = False, blocking_sync: bool | None = False, ipc_enabled: bool | None = False
+    ) -> None: ...
+
+class Event:
+    @property
+    def handle(self) -> CUevent: ...
+    @property
+    def is_done(self) -> bool: ...
+    def sync(self) -> None: ...
+    def __sub__(self, other: Event) -> float: ...
+
+class Stream:
+    @classmethod
+    def from_handle(cls, handle: int) -> Stream: ...
+    @property
+    def handle(self) -> CUstream: ...
+    def record(self, event: Event | None = None, options: EventOptions | None = None) -> Event: ...
+    def wait(self, event_or_stream: Event | Stream) -> None: ...
+    def sync(self) -> None: ...
+
+class Device:
+    uuid: str
+    pci_bus_id: str
+    arch: str
+    def __init__(self, device_id: int | None = None) -> None: ...
+    @property
+    def name(self) -> str: ...
+    @property
+    def compute_capability(self) -> ComputeCapability: ...
+    @property
+    def properties(self) -> DeviceProperties: ...
+    def set_current(self) -> None: ...
+    def create_stream(self) -> Stream: ...
+    def allocate(self, size: int, *, stream: Stream) -> Buffer: ...
+    def sync(self) -> None: ...
+
+class KernelOccupancy:
+    def max_active_blocks_per_multiprocessor(self, block_size: int, dynamic_shared_memory_size: int) -> int: ...
+
+class Kernel:
+    @property
+    def occupancy(self) -> KernelOccupancy: ...
+    @property
+    def handle(self) -> CUkernel: ...
+
+class ObjectCode:
+    @property
+    def code(self) -> bytes | bytearray: ...
+    @classmethod
+    def from_cubin(cls, module: bytes, *, name: str = "") -> ObjectCode: ...
+    def get_kernel(self, name: str) -> Kernel: ...
+
+class ProgramOptions:
+    def __init__(
+        self,
+        arch: str | None = None,
+        lineinfo: bool | None = None,
+        debug: bool | None = None,
+        device_code_optimize: bool | None = None,
+    ) -> None: ...
+
+class Program:
+    def __init__(
+        self, code: str | bytes | bytearray, code_type: str, options: ProgramOptions | None = None
+    ) -> None: ...
+    def compile(self, target_type: str) -> ObjectCode: ...
+
+class LaunchConfig:
+    def __init__(
+        self,
+        grid: int | tuple[int, ...] | None = None,
+        cluster: int | tuple[int, ...] | None = None,
+        block: int | tuple[int, ...] | None = None,
+        shmem_size: int | None = None,
+        is_cooperative: bool = False,
+        programmatic_stream_serialization: bool = False,
+    ) -> None: ...
+
+def launch(stream: Stream, config: LaunchConfig, kernel: Kernel, *kernel_args: KernelArgument) -> None: ...
+
+class GraphMemoryResource:
+    def __init__(self, device_id: int | Device) -> None: ...
+    def allocate(self, size: int, *, stream: Stream) -> Buffer: ...

@@ -1,6 +1,6 @@
 """Frozen hwloc topology snapshots; no native handles escape detection."""
 
-from dataclasses import dataclass
+from krn._internals.dataclass import value
 
 try:
     import pyhwloc
@@ -16,7 +16,7 @@ from patos import value_dispatch
 from .platforms import otherwise
 
 
-@dataclass(frozen=True, kw_only=True)
+@value
 class Topology:
     numa_nodes: tuple[tuple[int, int], ...] = ()
     caches: tuple[tuple[str, int], ...] = ()

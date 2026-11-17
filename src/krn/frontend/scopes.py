@@ -3,13 +3,41 @@
 Execution functions live in `groups`; `Mask` covers both 32-lane and 64-lane warps.
 """
 
-from collections.abc import Coroutine
-from types import TracebackType
+from krn._internals.operation import (
+    Builder,
+    Libm,
+    Services,
+    Work,
+    compose,
+    declaration,
+    missing,
+    refuse,
+)
+from krn.compiler.dtypes import INTEGERS, U32, Dtype
+from krn.compiler.ir import Expr, Intrinsic
+from krn.errors import CaptureError, Span
+from krn.facts.targets import AMD, CPU, NV, Apple, Target
+from krn.types.numbers.integer import Integer, u32, u64
+from krn.types.numbers.scalar import Scalar
 
-from .memory import Tensor
-from .numerics import Integer, Scalar, f32, todo, u32, u64
+from .declarations import intercepted_by_capture
+from .memory import Vector
 
 type Mask = u64
+
+libm = Libm("libm", NV, Apple, CPU, work=Work.SFU)
+
+
+def _bits(name: str, result: Dtype | None) -> Builder:
+    """A bit function over one integer scalar: the intrinsic of its name, typed as the result or as the operand."""
+
+    def lowered(_: Services, operands: tuple[Expr, ...], shape: tuple[int, ...] | None, span: Span) -> Expr:
+        if shape is not None:
+            raise CaptureError(span, f"`{name}` takes a scalar integer: index the tile element and call per element")
+        (x,) = operands
+        return Intrinsic(result or x.type, name, (x,), span=span)
+
+    return lowered
 
 
 class Dim3:
@@ -18,94 +46,60 @@ class Dim3:
     z: u32
 
 
-class Roles:
-    """The warps of a block assigned to concurrent roles, written as the tasks of a task group.
-
-    `spawn(coroutine, warps=n)` runs the coroutine on `n` warps; leaving the `async with` joins them all. A producer
-    that streams tiles into a ring and a consumer that multiplies them are the warp-specialized GEMM of Hopper and
-    Blackwell, and the same code is a plain producer/consumer loop on a target without independent warps, where the
-    compiler runs the roles one after the other (`Feature.BULK_COPY` is not needed for correctness, only for speed).
-    """
-
-    async def __aenter__(self) -> Roles:
-        return todo()
-
-    async def __aexit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc: BaseException | None,
-        tb: TracebackType | None,
-    ) -> None:
-        return todo()
-
-    def spawn(self, role: Coroutine[None, None, None], *, warps: int = 1) -> None:
-        return todo()
-
-
-def popcount(x: Integer) -> u32:
+@compose(_bits("popcount", U32), Target, operands=INTEGERS)
+@missing(instead="popc takes an integer: convert the operand with .to(...) to a fixed-width integer type")
+@declaration
+def popc(x: Integer) -> u32:
     """The number of bits set."""
-    return todo()
+    intercepted_by_capture("popc")
 
 
-def reverse_bits[T: Integer](x: T) -> T:
+@compose(_bits("reverse_bits", None), Target, operands=INTEGERS)
+@missing(instead="brev takes an integer: convert the operand with .to(...) to a fixed-width integer type")
+@declaration
+def brev[T: Integer](x: T) -> T:
     """The bit pattern read backwards: 0b10110110 becomes 0b01101101 in 8 bits."""
-    return todo()
+    intercepted_by_capture("brev")
 
 
-def leading_zeros(x: Integer) -> u32:
+@compose(_bits("leading_zeros", U32), Target, operands=INTEGERS)
+@missing(instead="clz takes an integer: convert the operand with .to(...) to a fixed-width integer type")
+@declaration
+def clz(x: Integer) -> u32:
     """The number of zero bits above the highest set bit; the width of the type for 0."""
-    return todo()
+    intercepted_by_capture("clz")
 
 
-def first_set(x: Integer) -> u32:
+@compose(_bits("first_set", U32), Target, operands=INTEGERS)
+@missing(instead="ffs takes an integer: convert the operand with .to(...) to a fixed-width integer type")
+@declaration
+def ffs(x: Integer) -> u32:
     """The position of the lowest set bit counting from 1, and 0 for 0."""
-    return todo()
+    intercepted_by_capture("ffs")
 
 
-def fma[T: Scalar](a: T, b: T | float, c: T | float) -> T:
-    """`a * b + c` with one rounding, in the type of the operands (`fma.rn.f32`, `v_fma_f32`, `fma`)."""
-    return todo()
+def _sleep(_: Services, operands: tuple[Expr, ...], shape: tuple[int, ...] | None, span: Span) -> Expr:
+    """The suspension of the thread: an intrinsic that is a statement, so its value is never read."""
+    return Intrinsic(U32, "sleep", operands, span=span)
 
 
-def cbrt[T: Scalar](x: T) -> T:
-    """The cube root."""
-    return todo()
+@compose(_sleep, NV, AMD, CPU, operands=frozenset({U32}))
+@missing(instead="sleep suspends a thread on NVIDIA, AMD and CPU targets: spin on a value on Apple and Intel instead")
+@declaration
+def sleep(nanoseconds: u32 | int) -> None:
+    """Suspend the thread for about this long. Apple has no thread sleep, so it refuses the call by name."""
+    intercepted_by_capture("sleep")
 
 
-def log10[T: Scalar](x: T) -> T:
-    """The base 10 logarithm."""
-    return todo()
+refuse(
+    sleep,
+    Apple,
+    reason="Metal has no thread sleep",
+    instead="spin on a clock or on a value in memory until the time has passed, or remove the call",
+)
 
 
-def exp10[T: Scalar](x: T) -> T:
-    """10 to the power x."""
-    return todo()
-
-
-def trunc[T: Scalar](x: T) -> T:
-    """Round toward zero."""
-    return todo()
-
-
-def sleep(nanoseconds: int) -> None:
-    """Suspend the thread for about this long. A target without a sleep instruction returns at once."""
-    return todo()
-
-
-def exp(x: f32) -> f32:
-    return todo()
-
-
-def shared_array[T: Scalar](dtype: type[T], size: int) -> Tensor[T, int]:
-    """Block-shared memory, sized at compile time. Every thread of the block sees the same array."""
-    return todo()
-
-
-def local_array[T: Scalar](dtype: type[T], size: int) -> Tensor[T, int]:
-    """Per-thread memory, sized at compile time. Every thread sees its own array."""
-    return todo()
-
-
-def constant[T: Scalar](values: Tensor[T, int]) -> Tensor[T, int]:
-    """Constant memory filled from a host array while the kernel is captured. Every thread sees the same values."""
-    return todo()
+def shared_array[T: Scalar](dtype: type[T], size: int) -> Vector[T]:
+    """Block-shared memory, sized at compile time. Every thread of the block sees the same array. The call is an
+    allocation that capture declares by name, so it has no operation row."""
+    raise NotImplementedError("shared_array is a kernel construct: call it inside a @kernel function")

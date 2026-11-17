@@ -36,3 +36,8 @@ evidence/
 web/node_modules/
 web/dist/
 web/.astro/
+
+# Temporary local work; durable evidence belongs in the workspace lake.
+tmp/
+coverage.json
+*.xml

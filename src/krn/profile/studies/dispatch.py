@@ -1,9 +1,9 @@
 from collections.abc import Mapping
 
-from ...hw.devices.base import Device
+from ...hw.devices.base import Adapter
 
 
-def arch_config[T](table: Mapping[str, T], *, default: T, gpu: Device | None = None) -> T:
+def arch_config[T](table: Mapping[str, T], *, default: T, gpu: Adapter | None = None) -> T:
     """Select the entry of `table` for `gpu`'s architecture.
 
     table: maps a `GPU.arch_key` (e.g. `sm_90`) to that generation's config, such as

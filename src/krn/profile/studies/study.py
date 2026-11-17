@@ -3,14 +3,16 @@
 import time
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import field
 
-from ...hw.devices.base import Device
+from krn._internals.dataclass import value
+
+from ...hw.devices.base import Adapter
 from ..profiler import Collection, Profiler
 from ..result import Profile
 
 
-@dataclass(frozen=True, kw_only=True)
+@value
 class Point(ABC):
     """One input configuration a study visits.
 
@@ -24,7 +26,7 @@ class Point(ABC):
         """A short name identifying this point among the others."""
 
 
-@dataclass(frozen=True, kw_only=True)
+@value
 class Row[P: Point]:
     """One point's conditions beside what was observed there.
 
@@ -44,14 +46,13 @@ class Row[P: Point]:
         return bool(
             self.profile.summaries
             or self.profile.windows
-            or self.profile.launches
             or self.profile.kernels
             or self.profile.memcpys
             or self.profile.activities
         )
 
 
-@dataclass(frozen=True, kw_only=True)
+@value
 class Study[P: Point]:
     """A collection policy and the points to apply it at.
 
@@ -62,7 +63,7 @@ class Study[P: Point]:
 
     collection: Collection = field(default_factory=Collection)
     points: tuple[P, ...] = ()
-    gpus: Sequence[Device] = ()
+    gpus: Sequence[Adapter] = ()
 
     @classmethod
     def over(
@@ -70,7 +71,7 @@ class Study[P: Point]:
         points: Sequence[P],
         *,
         collection: Collection | None = None,
-        gpus: Sequence[Device] = (),
+        gpus: Sequence[Adapter] = (),
     ) -> Study[P]:
         return cls(collection=collection or Collection(), points=tuple(points), gpus=gpus)
 

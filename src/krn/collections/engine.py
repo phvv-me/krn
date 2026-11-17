@@ -8,8 +8,8 @@ launch; readers must follow that launch. There are no inter-workgroup waits.
 from enum import IntEnum
 
 from krn import Vector, atomic, items, kernel
-from krn.frontend.types import Scalar, i32, i64, u32, u64
 from krn.hashlib import splitmix64
+from krn.types import Scalar, i32, i64, u1, u32, u64
 
 
 class InsertResult(IntEnum):
@@ -20,12 +20,14 @@ class InsertResult(IntEnum):
 
 @kernel
 def bits32(keys: Vector[i32], out: Vector[u32]) -> None:
+    """The two's-complement bits of each key: a negative key reads back as the unsigned value that wraps to it."""
     for i in items(keys.shape[0]):
         out[i] = u32(keys[i])
 
 
 @kernel
 def bits64(keys: Vector[i64], out: Vector[u64]) -> None:
+    """The two's-complement bits of each key, as `bits32`."""
     for i in items(keys.shape[0]):
         out[i] = u64(keys[i])
 
@@ -85,7 +87,7 @@ def add[K: u32 | u64](table: Vector[K], side: Vector[u32], keys: Vector[K], resu
 
 
 @kernel
-def contains[K: u32 | u64](table: Vector[K], side: Vector[u32], keys: Vector[K], out: Vector[bool]) -> None:
+def contains[K: u32 | u64](table: Vector[K], side: Vector[u32], keys: Vector[K], out: Vector[u1]) -> None:
     for i in items(keys.shape[0]):
         out[i] = find(table, side, keys[i]) >= 0
 

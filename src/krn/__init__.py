@@ -2,36 +2,37 @@
 
 The root holds the kernel language itself. Everything else is grouped:
 
-    T          element types and type selectors      T.f16, T.fp.min, T.acc(T.f16)
+    T          element types, type selectors, limits  T.f16, T.fp.mmax(16), T.acc(T.f16), T.info(T.f16).max
     host       devices, streams, graphs, settings    host.Device.current(), host.Settings
+    device     the default device, or one by index  krn.device(), krn.device(1)
+    devices    each device krn can launch on         tuple(krn.devices())
     debug      breakpoints, artifacts, attach        debug.attach(pid), debug.CUDAGdb()
-    catalog    every intrinsic per vendor            catalog.spell("warp.ballot", target, "p", "m")
-    targets    the hardware tables                   targets.Nvidia, targets.Target.of("sm_100a")
-    formats    block-scaled number formats           formats.NVFP4(), formats.MXFP8()
-    linalg     tile-level dense linear algebra       linalg.cholesky(tile)
+    catalog    every intrinsic per vendor            catalog.BY_NAME["warp.ballot"].lowers(target)
+    targets    the hardware tables                   targets.NV, targets.Target.of("sm_100a")
+    quantization block-scaled number formats         quantization.NVFP4(), QMatrix
+    linalg     dense and sparse linear algebra       linalg.tril_half_diagonal(tile), linalg.sparse
     lib        vendor libraries behind plain calls   lib.matmul(a, b)
+    log        kernel logging and its levels         log.get("saxpy")
 """
 
-from krn.compiler import debug
-from krn.compiler.debug import Debug
-from krn.compiler.errors import PrecisionWarning
-from krn.compiler.performance import PerformanceWarning
-from krn.data import formats
+from krn import debug, linalg, log, simd
+from krn import types as T
+from krn._internals.operation import seal_all as _seal_operations
+from krn.compiler.contract import Invariance, Reproducibility
+from krn.errors import PerformanceWarning, PrecisionWarning
 from krn.facts import catalog, targets
+from krn.facts.portability import Portable
 from krn.facts.targets import Feature
-from krn.frontend import dtypes as T
+from krn.frontend import rng
 from krn.frontend.atomic import atomic
+from krn.frontend.blocks import block_op
 from krn.frontend.geometry import Blocks, Geometry, Items, Tiles
 from krn.frontend.groups import block, cg, cluster, grid, thread, warp
-from krn.frontend.iteration import items, sum
+from krn.frontend.iteration import items
 from krn.frontend.kernel import (
     OUT,
     Kernel,
-    amdgcn,
-    intrinsic,
     kernel,
-    msl,
-    ptx,
     requires,
     static_assert,
     static_warn,
@@ -39,11 +40,9 @@ from krn.frontend.kernel import (
 )
 from krn.frontend.memory import (
     Matrix,
-    Pending,
     PingPong,
     QMatrix,
     QTile,
-    Ring,
     Schedule,
     Space,
     SupportsDLPack,
@@ -53,59 +52,31 @@ from krn.frontend.memory import (
     Vector,
     WarpSpecialized,
     arange,
+    bounded,
     chunks,
     copy,
-    from_dlpack,
+    empty,
+    empty_like,
+    eye,
     full,
-    maximum,
-    minimum,
     pipelined,
-    ring,
-    where,
     zeros,
 )
 from krn.frontend.records import AUTO, Auto, Const, struct
 from krn.frontend.scopes import (
     Mask,
-    cbrt,
-    constant,
-    exp,
-    exp10,
-    first_set,
-    fma,
-    leading_zeros,
-    local_array,
-    log10,
-    popcount,
-    reverse_bits,
     shared_array,
     sleep,
-    trunc,
 )
-from krn.frontend.types import (
-    bf16,
-    e8m0,
-    f4e2m1,
-    f6e2m3,
-    f6e3m2,
-    f8e4m3fn,
-    f8e5m2,
-    f16,
-    f32,
-    f64,
-    i8,
-    i16,
-    i32,
-    i64,
-    u8,
-    u16,
-    u32,
-    u64,
-)
+from krn.frontend.tensor import ein
 from krn.frontend.variants import AmbiguousVariant, Family, family
-from krn.lib import lib, linalg
+from krn.layout import Aligned, ColMajor, Layout, RowMajor
+from krn.lib import lib
 from krn.lib.autodiff import Differentiable, differentiable
+from krn.math import bitcast
 from krn.runtime import host
+from krn.runtime.api import device, devices
+from krn.runtime.factories import asarray, full_like, ones, ones_like, tensor, zeros_like
 from krn.runtime.settings import (
     BackendCompile,
     Cache,
@@ -113,6 +84,7 @@ from krn.runtime.settings import (
     Errors,
     Lib,
     Log,
+    Numerics,
     Precision,
     Run,
     Settings,
@@ -123,36 +95,43 @@ from krn.runtime.settings import (
 
 __version__ = "0.0.1"
 
+_seal_operations()  # every operation is registered by now, so each refusal's way out is checked before a call
+
 __all__ = [
     "AUTO",
     "OUT",
+    "Aligned",
     "AmbiguousVariant",
     "Auto",
     "BackendCompile",
     "Blocks",
     "Cache",
+    "ColMajor",
     "Compile",
     "Const",
-    "Debug",
     "Differentiable",
     "Errors",
     "Family",
     "Feature",
     "Geometry",
+    "Invariance",
     "Items",
     "Kernel",
+    "Layout",
     "Lib",
     "Log",
     "Mask",
     "Matrix",
-    "Pending",
+    "Numerics",
     "PerformanceWarning",
     "PingPong",
+    "Portable",
     "Precision",
     "PrecisionWarning",
     "QMatrix",
     "QTile",
-    "Ring",
+    "Reproducibility",
+    "RowMajor",
     "Run",
     "Schedule",
     "Settings",
@@ -166,77 +145,54 @@ __all__ = [
     "Vector",
     "Warn",
     "WarpSpecialized",
-    "amdgcn",
     "arange",
+    "asarray",
     "atomic",
-    "bf16",
+    "bitcast",
     "block",
+    "block_op",
+    "bounded",
     "catalog",
-    "cbrt",
     "cg",
     "chunks",
     "cluster",
     "config",
     "configure",
-    "constant",
     "copy",
     "debug",
+    "device",
+    "devices",
     "differentiable",
-    "e8m0",
-    "exp",
-    "exp10",
-    "f4e2m1",
-    "f6e2m3",
-    "f6e3m2",
-    "f8e4m3fn",
-    "f8e5m2",
-    "f16",
-    "f32",
-    "f64",
+    "ein",
+    "empty",
+    "empty_like",
+    "eye",
     "family",
-    "first_set",
-    "fma",
-    "formats",
-    "from_dlpack",
     "full",
+    "full_like",
     "grid",
     "host",
-    "i8",
-    "i16",
-    "i32",
-    "i64",
-    "intrinsic",
     "items",
     "kernel",
-    "leading_zeros",
     "lib",
     "linalg",
-    "local_array",
-    "log10",
-    "maximum",
-    "minimum",
-    "msl",
+    "log",
+    "ones",
+    "ones_like",
     "pipelined",
-    "popcount",
-    "ptx",
     "requires",
-    "reverse_bits",
-    "ring",
+    "rng",
     "shared_array",
+    "simd",
     "sleep",
     "static_assert",
     "static_warn",
     "struct",
-    "sum",
     "target",
     "targets",
+    "tensor",
     "thread",
-    "trunc",
-    "u8",
-    "u16",
-    "u32",
-    "u64",
     "warp",
-    "where",
     "zeros",
+    "zeros_like",
 ]

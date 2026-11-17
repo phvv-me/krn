@@ -1,4 +1,4 @@
-from enum import Enum, Flag, auto
+from enum import Enum, Flag, StrEnum, auto
 
 
 class Bound(Enum):
@@ -10,6 +10,16 @@ class Bound(Enum):
     MEMORY = "memory"
     COMPUTE = "compute"
     UNKNOWN = "unknown"
+
+
+class Refusal(StrEnum):
+    """Why a comparison's call falls outside its workload contract, so its timing is not accepted."""
+
+    PRECISION = auto()
+    OVERFLOW = auto()
+    ALLOCATION = auto()
+    LAYOUT = auto()
+    ACCEPTANCE = auto()
 
 
 class Activity(Flag):
@@ -36,3 +46,13 @@ class Activity(Flag):
     def label(self) -> str:
         """The lowercase name used in records and on the Perfetto timeline."""
         return (self.name or "activity").lower()
+
+
+class SpanKind(StrEnum):
+    """What a launch span issued: a kernel, a copy in one direction, or a memset."""
+
+    KERNEL = "kernel"
+    H2D = "H2D"
+    D2H = "D2H"
+    D2D = "D2D"
+    MEMSET = "MEMSET"

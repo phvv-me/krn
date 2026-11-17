@@ -1,46 +1,126 @@
-import ctypes
+import ast
+import importlib.util
 import os
-from collections.abc import Callable
-from dataclasses import replace
+import re
+import sys
+import sysconfig
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
+from _pytest.terminal import TerminalReporter
 
-from krn import configure, host, lib, targets
-from krn.compiler.api import Arithmetic, CPUDevice, CPUProgram, build, capture
-from krn.compiler.capture import ConstValues
-from krn.compiler.dtypes import Dtype
-from krn.hw import system
+from krn import configure, host, lib
+from krn.backends import _cuda_python
 from krn.hw.devices import intel
 from krn.runtime import settings as settings_state
-from krn.runtime.nvrtc import Nvidia as Nvrtc
-from tests.helpers.devices import MetalRun
+from krn.runtime.api import device_session
 
 if TYPE_CHECKING:
-    from krn.compiler.ir import Kernel
     from krn.runtime.cuda_backend import CUDADevice
-    from krn.runtime.metal import MetalDevice
 
-pytest_plugins = ["tests._internals.compat.plugin"]  # records the measured hardware runs when `--compat-out` is given
+pytest_plugins = [
+    "tests.helpers.marks",  # classifies tests by the devices they need and admits them against the machine
+    "tests.helpers.compat.plugin",  # records the measured hardware runs when `--compat-out` is given
+    "tests.helpers.lease",  # holds the card's lease across the CUDA tests of a hardware run
+    "tests.helpers.sticky",  # ends a run at a sticky CUDA error, so `hardware_run` continues in a fresh process
+    "tests.helpers.refusal_summary",  # prints the checked and not-run launch counts per device at the end
+]
 
 ROOT = Path(__file__).resolve().parents[1]
-EXAMPLE_ROOT = ROOT / "examples"
-SKETCH = ROOT / "experiments" / "sketch"
-KERNELS = Path(__file__).resolve().parent / "kernels"
-NVRTC_LIB = Path(os.environ.get("KRN_NVRTC_LIB", "/nonexistent"))
+TESTS = Path(__file__).resolve().parent
+EXAMPLE_ROOT = ROOT / "examples" / "working"
+KERNELS = TESTS / "kernels"
+SUITES = frozenset({"examples", "integration", "properties"})
+C_FAMILY = frozenset({".c", ".cc", ".cpp", ".cu", ".cuh", ".h", ".hpp", ".metal", ".cl"})
+C_SOURCE = re.compile(
+    "|".join(
+        [
+            *map(re.escape, ("#include", "__global__", 'extern "C"', "__kernel", "#pragma", "metal::", "atomicAdd")),
+            *map(re.escape, ("__atomic_fetch", "atomic_fetch", "__shfl", "__syncthreads", "device atomic")),
+            r"(?<!\w)kernel void",
+            r"(?<!\w)fast::",
+            r"(?<!\w)simd_\w+\(",
+        ]
+    )
+)
+FAKE = re.compile(
+    r"unittest\.mock|MagicMock|pytest_subprocess|monkeypatch\.setattr\(\s*[\"']?krn|krn\.emulat|build_kernel"
+    r"|class\s+\w*CPUDevice\b|class\s+\w+\s*\(\s*[\w.]*CPUDevice\b|(?:monkeypatch|mock|patch)\w*[.(].*CPUDevice"
+)
+CUDA_MODULES = (
+    "cuda.",
+    "krn._internals.cuda.core_",
+    "krn._internals.cuda.status",
+    "krn._internals.cuda.cuda_core_stack",
+)
 
 
-def pytest_configure() -> None:
-    """The runtime tests exercise the CPU backend, so every machine runs them on a CPU target (`KRN_TARGET` wins)."""
-    configure(**{"run.target": settings_state.current_settings().run.target or "avx512"})
+def pytest_sessionstart(session: pytest.Session) -> None:
+    """Refuse the session when a test sits outside the three suites, a suite holds a fake, or C-family source is in the
+    tree (owner rules of 2026-11-06 and 2026-11-07: no unit tests, no fakes, no C)."""
+    stray = [p for p in TESTS.rglob("test_*.py") if p.relative_to(TESTS).parts[0] not in SUITES]
+    stray += [p for p in TESTS.rglob("conftest.py") if p.parent != TESTS]
+    fakes = [
+        p
+        for folder in sorted(SUITES - {"examples"})
+        for p in sorted((TESTS / folder).rglob("*.py"))
+        if FAKE.search(p.read_text())
+    ]
+    sources = [
+        p
+        for tree in ("src", "tests", "examples")
+        for p in sorted((ROOT / tree).rglob("*"))
+        if p.suffix in C_FAMILY and p.is_file() and not _hidden(p)
+    ]
+    strings = [
+        f"{p.relative_to(ROOT)}: {node.value[:40]!r}"
+        for p in sorted((ROOT / "src").rglob("*.py"))
+        if not _hidden(p)
+        for node in ast.walk(ast.parse(p.read_text()))
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) and C_SOURCE.search(node.value)
+    ]
+    if offending := [*map(str, (*stray, *fakes, *sources)), *strings]:
+        raise pytest.UsageError(
+            "krn has no unit tests, fakes or C source (owner rules, 2026-11-06 and 2026-11-07): test files belong in "
+            f"tests/examples, tests/integration or tests/properties. Offending: {offending}"
+        )
+
+
+def _hidden(path: Path) -> bool:
+    return any(part.startswith(".") or part == "__pycache__" for part in path.relative_to(ROOT).parts)
+
+
+def _has_cuda_core() -> bool:
+    return importlib.util.find_spec("cuda") is not None and importlib.util.find_spec("cuda.core") is not None
+
+
+def _imports_cuda(path: Path) -> bool:
+    """Whether a module-level import names `cuda`, or a krn module that imports `cuda.core`, as the module or a name."""
+    for node in ast.parse(path.read_text()).body:
+        if isinstance(node, ast.Import):
+            names = [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            names = [node.module, *(f"{node.module}.{alias.name}" for alias in node.names)]
+        else:
+            continue
+        if any(name == "cuda" or name.startswith(CUDA_MODULES) for name in names):
+            return True
+    return False
+
+
+def pytest_ignore_collect(collection_path: Path, config: pytest.Config) -> bool | None:
+    """Without `cuda.core`, a test module that imports the cuda stack at module level is not collected; every other
+    module runs, device-free, so the Mac still collects the suite."""
+    if _has_cuda_core() or collection_path.suffix != ".py" or not collection_path.name.startswith("test_"):
+        return None
+    return _imports_cuda(collection_path)
 
 
 @pytest.fixture
-def device() -> CPUDevice:
-    current = host.Device.current()
-    assert isinstance(current, CPUDevice)
-    return current
+def device() -> host.Device:
+    """The default device of the test: the usable GPU that launches run on."""
+    return host.Device.current()
 
 
 @pytest.fixture
@@ -51,96 +131,32 @@ def library(monkeypatch: pytest.MonkeyPatch):
         configure(**{"lib.mode": mode, "lib.tune": "off"})
         lib._dispatcher.cache_clear()
 
-    previous = settings_state.current_settings()
+    published = list(settings_state._published)
     yield use
-    monkeypatch.setattr(settings_state, "_current", previous)
+    monkeypatch.setattr(settings_state, "_published", published)
     lib._dispatcher.cache_clear()
-
-
-@pytest.fixture(scope="session")
-def accelerate():
-    """The `lib_accelerate` module, or a skip where the framework cannot be loaded. It is not a file on a current macOS
-    (it lives in the dynamic linker's cache), so the only test of its presence is loading it."""
-    module = pytest.importorskip("krn.lib.lib_accelerate")
-    try:
-        ctypes.CDLL(module.Accelerate.path)
-    except OSError:
-        pytest.skip("Accelerate is a macOS framework")
-    return module
-
-
-@pytest.fixture(scope="session")
-def nvrtc() -> Nvrtc:
-    """NVRTC 13 from the directory `scripts/activate.sh` exports as KRN_NVRTC_LIB (the nvidia wheel or a toolkit)."""
-    if not (NVRTC_LIB / "libnvrtc.so.13").exists():
-        pytest.skip("NVRTC 13 not found: run through `mb run` on Linux or export KRN_NVRTC_LIB")
-    return Nvrtc(NVRTC_LIB)
 
 
 @pytest.fixture(scope="session")
 def gpu() -> CUDADevice:
     """The device of the CUDA backend for the first card. Skips without the cuda-python wheels or without a card."""
     backend = pytest.importorskip("krn.runtime.cuda_backend", reason="cuda-core and cuda-bindings are not installed")
-    if (target := next((t for t in system.System.detect().targets if t.vendor == "nvidia"), None)) is None:
+    if (card := next((d for d in device_session().usable if isinstance(d, backend.CUDADevice)), None)) is None:
         pytest.skip("no CUDA card")
-    return backend.BACKEND.device(target)
-
-
-@pytest.fixture(scope="session")
-def metal_gpu() -> MetalDevice:
-    """This Mac's GPU through Metal. Skips off macOS (no PyObjC) and where the system has no Metal device."""
-    metal = pytest.importorskip("krn.runtime.metal", reason="PyObjC and the Metal framework are macOS only")
-    try:
-        return metal.MetalDevice(targets.Apple.of("apple_m4"))
-    except metal.MetalError as error:
-        pytest.skip(str(error))
-
-
-@pytest.fixture(scope="session")
-def metal_program(metal_gpu: MetalDevice) -> Callable[[Kernel], MetalRun]:
-    """A captured kernel compiled for this Mac's GPU by the system: `metal_program(kernel).run(launch, arrays)`."""
-    return lambda kernel: MetalRun(metal_gpu, kernel)
-
-
-@pytest.fixture(scope="session")
-def compile_cubin() -> Callable[[str, tuple[str, ...]], bytes]:
-    """NVRTC through the backend, which needs the cuda-python wheels and no card."""
-    backend = pytest.importorskip("krn.runtime.cuda_backend", reason="cuda-core and cuda-bindings are not installed")
-    return backend.compile_cubin
-
-
-def kernel_path(file: str) -> Path:
-    """A kernel file of the tests, else of the sketches."""
-    if (path := KERNELS / f"{file}.py").exists():
-        return path
-    if not SKETCH.is_dir():
-        pytest.skip("local sketches are absent")
-    return SKETCH / f"{file}.py"
-
-
-def build_kernel(
-    file: str | Path,
-    name: str,
-    consts: ConstValues | None = None,
-    *,
-    dtypes: dict[str, Dtype] | None = None,
-    arch: str = "avx512",
-    warp_size: int = 16,
-    arithmetic: Arithmetic = Arithmetic.STRICT,
-) -> CPUProgram:
-    """Capture, lower and compile one kernel for a CPU target: `build_kernel("gemm", "gemm", {"t": {"bm": 16}})`."""
-    path = file if isinstance(file, Path) else kernel_path(file)
-    target = replace(targets.CPU.of(arch), warp_size=warp_size)
-    return build(
-        capture(path, name, consts=consts, dtypes=dtypes, target=target, arithmetic=arithmetic),
-        target,
-    )
+    return card
 
 
 @pytest.fixture(autouse=True)
 def no_debugger(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A `breakpoint()` in an emulated kernel must never open pdb and wait for input during a test run."""
+    """A `breakpoint()` in a test kernel must never open pdb and wait for input during a test run."""
     monkeypatch.setenv("PYTHONBREAKPOINT", "0")
+
+
+@pytest.fixture(autouse=True)
+def no_shared_builds(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The cuda-python builds and programs held in process memory are shared by every key: each row starts with none."""
+    monkeypatch.setattr(_cuda_python, "_BUILDS", {})
+    monkeypatch.setattr(_cuda_python.cuda_python, "_programs", {})
 
 
 @pytest.fixture(autouse=True)
@@ -150,19 +166,38 @@ def optional_native_probes(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(intel, "openvino", None)
 
 
-def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
-    if not SKETCH.is_dir():
-        missing = pytest.mark.skip(reason="local sketches are absent")
-        for item in items:
-            if isinstance(item, pytest.Function) and "SKETCH" in vars(item.module):
-                item.add_marker(missing)
-    if os.environ.get("KRN_HARDWARE") != "1":
-        skip = pytest.mark.skip(reason="set KRN_HARDWARE=1 to probe the host")
-        for item in items:
-            if "hardware" in item.keywords:
-                item.add_marker(skip)
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption("--require-hardware", action="store_true", help="fail if no selected device test passes")
+
+
+def _gil_reenabled() -> bool:
+    """Whether a free-threaded interpreter has its GIL on: one loaded module without free-threaded support does that."""
+    return bool(sysconfig.get_config_var("Py_GIL_DISABLED")) and sys._is_gil_enabled()
+
+
+def pytest_collection_finish(session: pytest.Session) -> None:
+    """Refuse a free-threaded run whose test modules, all imported now, turned the GIL on again (the krn-ft gate)."""
+    if _gil_reenabled():
+        raise pytest.UsageError(
+            "the GIL is on in a free-threaded build after the test imports: a loaded module lacks free-threaded support"
+        )
+
+
+def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
+    reporter = session.config.pluginmanager.get_plugin("terminalreporter")
+    if (
+        session.config.getoption("require_hardware")
+        and isinstance(reporter, TerminalReporter)
+        and not any("hardware" in report.keywords for report in reporter.stats.get("passed", []))
+    ):
+        reporter.write_line("No selected hardware test executed successfully.", red=True)
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED
+    if _gil_reenabled():
+        if isinstance(reporter, TerminalReporter):
+            reporter.write_line("The GIL was re-enabled during the session on a free-threaded build.", red=True)
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED
 
 
 @pytest.fixture(autouse=True)
 def isolated_settings(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(settings_state, "_current", settings_state.current_settings())
+    monkeypatch.setattr(settings_state, "_published", list(settings_state._published))

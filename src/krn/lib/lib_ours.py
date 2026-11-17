@@ -2,22 +2,24 @@
 
 The multiply is the kernel of `lib_kernels`: it takes every epilogue (SILU included, which cuBLASLt lacks) and
 accumulates in float32. The sparse products are the kernels of `sparse`, which run every format of that module. They
-run wherever the runtime has a backend and are the candidates `krn.configure(lib="ours")` leaves. Vendor adapters
-are checked against these references.
+run wherever the runtime has a backend and are the candidates `krn.configure(lib="ours")` leaves. A 2:4 `NM` matrix
+has one candidate, `ours:nm24`, the sparse tensor core product of `krn.lang.nv`, which refuses every other target by
+name. Vendor adapters are checked against these references.
 """
 
 from functools import cache
 from hashlib import sha256
 from pathlib import Path
 
-from krn.data.sparse import Coo, clear, spmm, spmv, spmv_coo, spmv_vector
+from krn.compiler.contract import Reproducibility
 from krn.facts.targets import Feature, Target
 from krn.frontend.geometry import Items
-from krn.frontend.numerics import bf16, f16, f32, f64, name_of, widens_to
+from krn.lang.nv import loaded, nm_matmul, sparse_unit_refusal
+from krn.linalg.sparse import NM, Coo, clear, spmm, spmv, spmv_coo, spmv_vector
 from krn.runtime.api import Stream, default_device
+from krn.types.numbers.floating import bf16, f16, f32, f64, name_of, widens_to
 
-from .lib import (
-    Determinism,
+from .candidates import (
     Epilogue,
     MatmulCandidate,
     Op,
@@ -43,11 +45,19 @@ FLAGS = {  # which constants an epilogue sets
 
 
 @cache
-def _kernel_version() -> str:
+def _digest(*names: str) -> str:
     root = Path(__file__).parent
-    return sha256(b"".join((root / name).read_bytes() for name in ("lib_kernels.py", "../data/sparse.py"))).hexdigest()[
-        :16
-    ]
+    return sha256(b"".join((root / name).read_bytes() for name in names)).hexdigest()[:16]
+
+
+@cache
+def _kernel_version() -> str:
+    return _digest("lib_kernels.py", "../linalg/sparse.py")
+
+
+@cache
+def _nm_version() -> str:
+    return _digest("../lang/nv.py", "../linalg/sparse.py", "../_internals/nvvm/sparse_mma.py")
 
 
 class _KernelVersion:
@@ -57,20 +67,28 @@ class _KernelVersion:
 
 class Ours(_KernelVersion, MatmulCandidate):
     name, op, origin = "ours", Op.MATMUL, Origin.OURS
+    # EXACT and STRICT both accumulate in float32 here, the omitted-control path of the kernel; TF32 and EMULATED are
+    # not implemented, so the base set (EXACT and STRICT) stays.
+    guarantees = frozenset({Reproducibility.NATIVE, Reproducibility.REPEATABLE})
 
     def refusal(self, problem: Problem, target: Target) -> str | None:
-        if len(set(problem.dtypes)) != 1 or problem.dtypes[0] not in (f16, f32):
+        if len(set(problem.dtypes)) != 1 or problem.dtypes[0] not in (f16, f32, f64):
             return (
                 "our matmul_epilogue kernel takes one F for a, b, bias and out: "
-                "all dtypes must be the same f16 or f32; "
+                "all dtypes must be the same f16, f32 or f64; "
                 f"got {', '.join(name_of(d) for d in problem.dtypes)}"
+            )
+        if problem.dtypes[0] == f64 and Feature.FLOAT64 not in target.features:
+            return (
+                f"our float64 matmul needs float64 arithmetic, which {target.arch} lacks; "
+                "use float32 operands, or a target with float64 (the CPU or an NVIDIA device)"
             )
         return None
 
     def run(self, problem: Problem, operands: Operands, stream: Stream) -> None:
         a, b, out = operands.a, operands.b, operands.out
-        bias = operands.bias or default_device().empty(a.dtype, 1)  # read only when the epilogue has a bias
-        tiling = MatmulTiling(**FLAGS[problem.epilogue])
+        bias = operands.bias or stream.device._empty(a.dtype, 1)  # read only with a bias, on the call's device
+        tiling = MatmulTiling(**FLAGS[problem.epilogue], wide=problem.dtypes[0] == f64)
         with stream:
             matmul_epilogue[tiling](a, b, bias, out)
 
@@ -94,12 +112,13 @@ class OursSpmv(_KernelVersion, SpmvCandidate):
     kernels every time."""
 
     name, op, origin = "ours", Op.SPMV, Origin.OURS
+    guarantees = frozenset({Reproducibility.NATIVE, Reproducibility.REPEATABLE})  # COO is refused under REPEATABLE
 
     def refusal(self, problem: Problem, target: Target) -> str | None:
         if reason := sparse_refusal(problem, target):
             return reason
-        if problem.layout == "Coo" and problem.options.determinism is Determinism.STABLE:
-            return "our COO float atomics add in any order and are not bitwise deterministic under STABLE"
+        if problem.layout == "Coo" and problem.contract.reproducibility is Reproducibility.REPEATABLE:
+            return "our COO float atomics add in any order and are not bitwise deterministic under REPEATABLE"
         if problem.layout == "Coo" and problem.dtypes[2] == f16:
             return "our COO kernel needs atomic.add, which has no f16 output support yet"
         return None
@@ -157,15 +176,50 @@ class OursSpmm(_KernelVersion, SpmmCandidate):
     name, op, origin = "ours", Op.SPMM, Origin.OURS
 
     def refusal(self, problem: Problem, target: Target) -> str | None:
+        if problem.layout == "NM":
+            return "our spmm takes the row formats, and a 2:4 NM matrix runs on ours:nm24"
         if reason := sparse_refusal(problem, target):
             return reason
         return "our spmm takes the row formats: Coo has no row to own its entries" if problem.layout == "Coo" else None
 
     def run(self, problem: Problem, operands: SpmmOperands, stream: Stream) -> None:
-        if isinstance(operands.matrix, Coo):
-            raise TypeError("Coo was refused above")
+        if isinstance(operands.matrix, Coo | NM):
+            raise TypeError("Coo and NM were refused above")
         with stream:
             spmm(operands.matrix, operands.x, operands.out)
 
 
-CANDIDATES = [Ours(), OursSpmv(), OursSpmm(), OursSpmvThread(), OursSpmvWarp()]
+class OursSpmmNm(_KernelVersion, SpmmCandidate):
+    """The 2:4 structured sparse product on the sparse tensor cores (`mma.sp`), `krn.lang.nv.nm_matmul`: an NM matrix
+    times a dense matrix of its dtype, f32 accumulators and an f32 result, on NVIDIA devices from sm_80 up."""
+
+    name, op, origin = "ours:nm24", Op.SPMM, Origin.OURS
+
+    def library_version(self) -> str:
+        return _nm_version()
+
+    def refusal(self, problem: Problem, target: Target) -> str | None:
+        if problem.layout != "NM":
+            return f"ours:nm24 takes a 2:4 NM matrix, not {problem.layout}"
+        if reason := sparse_unit_refusal(target):
+            return reason
+        if problem.dtypes[0] not in (f16, bf16) or len(set(problem.dtypes[:2])) != 1:
+            names = ", ".join(name_of(d) for d in problem.dtypes[:2])
+            return f"the 2:4 product takes f16 or bf16 operands of one dtype, got {names}"
+        if problem.dtypes[2] is not f32:
+            return f"the 2:4 product writes f32, got {name_of(problem.dtypes[2])}"
+        if problem.shape[3] % 8:
+            return f"the 2:4 product tiles the columns of b by 8, so {problem.shape[3]} columns do not fit"
+        return None
+
+    def capturable(self, problem: Problem, operands: SpmmOperands | None) -> bool:
+        return operands is None or (isinstance(operands.matrix, NM) and loaded(operands.matrix, problem.shape[3]))
+
+    def run(self, problem: Problem, operands: SpmmOperands, stream: Stream) -> None:
+        if not isinstance(operands.matrix, NM):
+            raise TypeError("the 2:4 product was refused every matrix that is not NM")
+        with stream:
+            nm_matmul(operands.matrix, operands.x, out=operands.out)
+
+
+CANDIDATES = [Ours(), OursSpmv(), OursSpmm(), OursSpmvThread(), OursSpmvWarp(), OursSpmmNm()]

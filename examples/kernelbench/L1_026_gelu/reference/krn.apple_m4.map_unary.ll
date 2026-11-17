@@ -1,0 +1,452 @@
+; krn 0.0.1, kernel map_unary, target apple_m4, as built for the launch
+target datalayout = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32"
+target triple = "air64_v29-apple-macosx27.0.1"
+declare float @llvm.copysign.f32(float, float)
+declare float @air.exp.f32(float)
+
+define void @map_unary(i8 addrspace(1)* readonly nocapture %x, i8 addrspace(1)* noalias nocapture %out, i8 addrspace(2)* %krn.block, <3 x i32> %krn.threadgroup_position_in_grid, <3 x i32> %krn.threadgroups_per_grid, <3 x i32> %krn.threads_per_threadgroup, <3 x i32> %krn.thread_position_in_threadgroup) !dbg !5 {
+krn.entry:
+  %x_n0.base = bitcast i8 addrspace(2)* %krn.block to i64 addrspace(2)*
+  %x_n0.slot = getelementptr i64, i64 addrspace(2)* %x_n0.base, i64 0
+  %x_n0 = load i64, i64 addrspace(2)* %x_n0.slot, align 8
+  %x_off.base = bitcast i8 addrspace(2)* %krn.block to i64 addrspace(2)*
+  %x_off.slot = getelementptr i64, i64 addrspace(2)* %x_off.base, i64 2
+  %x_off = load i64, i64 addrspace(2)* %x_off.slot, align 8
+  %out_n0.base = bitcast i8 addrspace(2)* %krn.block to i64 addrspace(2)*
+  %out_n0.slot = getelementptr i64, i64 addrspace(2)* %out_n0.base, i64 3
+  %out_n0 = load i64, i64 addrspace(2)* %out_n0.slot, align 8
+  %out_off.base = bitcast i8 addrspace(2)* %krn.block to i64 addrspace(2)*
+  %out_off.slot = getelementptr i64, i64 addrspace(2)* %out_off.base, i64 5
+  %out_off = load i64, i64 addrspace(2)* %out_off.slot, align 8
+  %out_s0 = add i64 0, 1
+  %x_s0 = add i64 0, 1
+  %i.slot = alloca i64, !dbg !6
+  %v.slot = alloca float, !dbg !6
+  %x_2.slot = alloca float, !dbg !6
+  %x_3.slot = alloca float, !dbg !6
+  %ax.slot = alloca float, !dbg !6
+  %ax_2.slot = alloca float, !dbg !6
+  %z.slot = alloca float, !dbg !6
+  %r.slot = alloca float, !dbg !6
+  %s.slot = alloca float, !dbg !6
+  %small.slot = alloca float, !dbg !6
+  %ax_3.slot = alloca float, !dbg !6
+  %s_2.slot = alloca float, !dbg !6
+  %p.slot = alloca float, !dbg !6
+  %q.slot = alloca float, !dbg !6
+  %middle.slot = alloca float, !dbg !6
+  %ax_4.slot = alloca float, !dbg !6
+  %t.slot = alloca float, !dbg !6
+  %s_3.slot = alloca float, !dbg !6
+  %r_2.slot = alloca float, !dbg !6
+  %q_2.slot = alloca float, !dbg !6
+  %rb.slot = alloca float, !dbg !6
+  %qb.slot = alloca float, !dbg !6
+  %ratio.slot = alloca float, !dbg !6
+  %c.slot = alloca float, !dbg !6
+  %z_2.slot = alloca float, !dbg !6
+  %tail.slot = alloca float, !dbg !6
+  %magnitude.slot = alloca float, !dbg !6
+  %damped.slot = alloca float, !dbg !6
+  %t.1 = extractelement <3 x i32> %krn.threadgroup_position_in_grid, i64 0, !dbg !7
+  %t.2 = extractelement <3 x i32> %krn.threadgroup_position_in_grid, i64 1, !dbg !7
+  %t.3 = extractelement <3 x i32> %krn.threadgroup_position_in_grid, i64 2, !dbg !7
+  %t.4 = extractelement <3 x i32> %krn.threadgroups_per_grid, i64 0, !dbg !7
+  %t.5 = extractelement <3 x i32> %krn.threadgroups_per_grid, i64 1, !dbg !7
+  %t.6 = mul i32 %t.2, %t.4, !dbg !7
+  %t.7 = mul i32 %t.3, %t.4, !dbg !7
+  %t.8 = mul i32 %t.7, %t.5, !dbg !7
+  %t.9 = add i32 %t.1, %t.6, !dbg !7
+  %t.10 = add i32 %t.9, %t.8, !dbg !7
+  %t.11 = zext i32 %t.10 to i64, !dbg !7
+  %t.12 = extractelement <3 x i32> %krn.threads_per_threadgroup, i64 0, !dbg !7
+  %t.13 = extractelement <3 x i32> %krn.threads_per_threadgroup, i64 1, !dbg !7
+  %t.14 = mul i32 %t.12, %t.13, !dbg !7
+  %t.15 = extractelement <3 x i32> %krn.threads_per_threadgroup, i64 2, !dbg !7
+  %t.16 = mul i32 %t.14, %t.15, !dbg !7
+  %t.17 = zext i32 %t.16 to i64, !dbg !7
+  %t.18 = mul i64 %t.11, %t.17, !dbg !7
+  %t.19 = extractelement <3 x i32> %krn.thread_position_in_threadgroup, i64 0, !dbg !7
+  %t.20 = extractelement <3 x i32> %krn.thread_position_in_threadgroup, i64 1, !dbg !7
+  %t.21 = extractelement <3 x i32> %krn.thread_position_in_threadgroup, i64 2, !dbg !7
+  %t.22 = extractelement <3 x i32> %krn.threads_per_threadgroup, i64 0, !dbg !7
+  %t.23 = extractelement <3 x i32> %krn.threads_per_threadgroup, i64 1, !dbg !7
+  %t.24 = mul i32 %t.20, %t.22, !dbg !7
+  %t.25 = mul i32 %t.21, %t.22, !dbg !7
+  %t.26 = mul i32 %t.25, %t.23, !dbg !7
+  %t.27 = add i32 %t.19, %t.24, !dbg !7
+  %t.28 = add i32 %t.27, %t.26, !dbg !7
+  %t.29 = zext i32 %t.28 to i64, !dbg !7
+  %t.30 = add i64 %t.18, %t.29, !dbg !7
+  store i64 %t.30, i64* %i.slot, !dbg !7
+  br label %while.head.31, !dbg !7
+while.head.31:
+  %t.34 = load i64, i64* %i.slot, !dbg !7
+  %t.35 = icmp slt i64 %t.34, %out_n0, !dbg !7
+  br i1 %t.35, label %while.body.32, label %while.end.33, !dbg !7
+while.body.32:
+  %t.36 = load i64, i64* %i.slot, !dbg !8
+  %t.37 = mul i64 %t.36, %x_s0, !dbg !8
+  %t.38 = add i64 %x_off, %t.37, !dbg !8
+  %t.39 = mul i64 %t.38, 4, !dbg !8
+  %t.40 = getelementptr i8, i8 addrspace(1)* %x, i64 %t.39, !dbg !8
+  %t.41 = bitcast i8 addrspace(1)* %t.40 to float addrspace(1)*, !dbg !8
+  %t.42 = load float, float addrspace(1)* %t.41, align 4, !dbg !8
+  store float %t.42, float* %v.slot, !dbg !8
+  %t.43 = load float, float* %v.slot, !dbg !9
+  store float %t.43, float* %x_2.slot, !dbg !9
+  %t.44 = load float, float* %x_2.slot, !dbg !12
+  %t.45 = fmul float %t.44, 0x3FE6A09E60000000, !dbg !12
+  store float %t.45, float* %x_3.slot, !dbg !12
+  %t.46 = load float, float* %x_3.slot, !dbg !13
+  %t.47 = call float @llvm.copysign.f32(float %t.46, float 0x3FF0000000000000), !dbg !13
+  store float %t.47, float* %ax.slot, !dbg !13
+  %t.48 = load float, float* %ax.slot, !dbg !14
+  store float %t.48, float* %ax_2.slot, !dbg !14
+  %t.49 = load float, float* %ax_2.slot, !dbg !15
+  %t.50 = load float, float* %ax_2.slot, !dbg !15
+  %t.51 = fmul float %t.49, %t.50, !dbg !15
+  store float %t.51, float* %z.slot, !dbg !15
+  %t.52 = load float, float* %z.slot, !dbg !16
+  %t.53 = load float, float* %z.slot, !dbg !16
+  %t.54 = load float, float* %z.slot, !dbg !16
+  %t.55 = load float, float* %z.slot, !dbg !16
+  %t.56 = fmul float %t.55, 0xBEF8EAD620000000, !dbg !16
+  %t.57 = fadd float 0xBF77A29120000000, %t.56, !dbg !16
+  %t.58 = fmul float %t.54, %t.57, !dbg !16
+  %t.59 = fadd float 0xBF9D2A51E0000000, %t.58, !dbg !16
+  %t.60 = fmul float %t.53, %t.59, !dbg !16
+  %t.61 = fadd float 0xBFD4CD7D60000000, %t.60, !dbg !16
+  %t.62 = fmul float %t.52, %t.61, !dbg !16
+  %t.63 = fadd float 0x3FC06EBA80000000, %t.62, !dbg !16
+  store float %t.63, float* %r.slot, !dbg !16
+  %t.64 = load float, float* %z.slot, !dbg !17
+  %t.65 = load float, float* %z.slot, !dbg !17
+  %t.66 = load float, float* %z.slot, !dbg !17
+  %t.67 = load float, float* %z.slot, !dbg !17
+  %t.68 = load float, float* %z.slot, !dbg !17
+  %t.69 = fmul float %t.68, 0xBED09C4340000000, !dbg !17
+  %t.70 = fadd float 0x3F215DC920000000, %t.69, !dbg !17
+  %t.71 = fmul float %t.67, %t.70, !dbg !17
+  %t.72 = fadd float 0x3F74D022C0000000, %t.71, !dbg !17
+  %t.73 = fmul float %t.66, %t.72, !dbg !17
+  %t.74 = fadd float 0x3FB0A54C60000000, %t.73, !dbg !17
+  %t.75 = fmul float %t.65, %t.74, !dbg !17
+  %t.76 = fadd float 0x3FD97779C0000000, %t.75, !dbg !17
+  %t.77 = fmul float %t.64, %t.76, !dbg !17
+  %t.78 = fadd float 0x3FF0000000000000, %t.77, !dbg !17
+  store float %t.78, float* %s.slot, !dbg !17
+  %t.79 = load float, float* %ax.slot, !dbg !18
+  %t.80 = load float, float* %r.slot, !dbg !18
+  %t.81 = load float, float* %s.slot, !dbg !18
+  %t.82 = fdiv float %t.80, %t.81, !dbg !18
+  %t.83 = fadd float 0x3FF0000000000000, %t.82, !dbg !18
+  %t.84 = fmul float %t.79, %t.83, !dbg !18
+  store float %t.84, float* %small.slot, !dbg !18
+  %t.85 = load float, float* %ax.slot, !dbg !19
+  store float %t.85, float* %ax_3.slot, !dbg !19
+  %t.86 = load float, float* %ax_3.slot, !dbg !20
+  %t.87 = fsub float %t.86, 0x3FF0000000000000, !dbg !20
+  store float %t.87, float* %s_2.slot, !dbg !20
+  %t.88 = load float, float* %s_2.slot, !dbg !21
+  %t.89 = load float, float* %s_2.slot, !dbg !21
+  %t.90 = load float, float* %s_2.slot, !dbg !21
+  %t.91 = load float, float* %s_2.slot, !dbg !21
+  %t.92 = load float, float* %s_2.slot, !dbg !21
+  %t.93 = load float, float* %s_2.slot, !dbg !21
+  %t.94 = fmul float %t.93, 0xBF61BF3800000000, !dbg !21
+  %t.95 = fadd float 0x3FA22A3660000000, %t.94, !dbg !21
+  %t.96 = fmul float %t.92, %t.95, !dbg !21
+  %t.97 = fadd float 0xBFBC639840000000, %t.96, !dbg !21
+  %t.98 = fmul float %t.91, %t.97, !dbg !21
+  %t.99 = fadd float 0x3FD45FCA80000000, %t.98, !dbg !21
+  %t.100 = fmul float %t.90, %t.99, !dbg !21
+  %t.101 = fadd float 0xBFD7D24100000000, %t.100, !dbg !21
+  %t.102 = fmul float %t.89, %t.101, !dbg !21
+  %t.103 = fadd float 0x3FDA8D00A0000000, %t.102, !dbg !21
+  %t.104 = fmul float %t.88, %t.103, !dbg !21
+  %t.105 = fadd float 0xBF6359B8C0000000, %t.104, !dbg !21
+  store float %t.105, float* %p.slot, !dbg !21
+  %t.106 = load float, float* %s_2.slot, !dbg !22
+  %t.107 = load float, float* %s_2.slot, !dbg !22
+  %t.108 = load float, float* %s_2.slot, !dbg !22
+  %t.109 = load float, float* %s_2.slot, !dbg !22
+  %t.110 = load float, float* %s_2.slot, !dbg !22
+  %t.111 = load float, float* %s_2.slot, !dbg !22
+  %t.112 = fmul float %t.111, 0x3F888B5460000000, !dbg !22
+  %t.113 = fadd float 0x3F8BEDC260000000, %t.112, !dbg !22
+  %t.114 = fmul float %t.110, %t.113, !dbg !22
+  %t.115 = fadd float 0x3FC02660E0000000, %t.114, !dbg !22
+  %t.116 = fmul float %t.109, %t.115, !dbg !22
+  %t.117 = fadd float 0x3FB2635CE0000000, %t.116, !dbg !22
+  %t.118 = fmul float %t.108, %t.117, !dbg !22
+  %t.119 = fadd float 0x3FE14AF0A0000000, %t.118, !dbg !22
+  %t.120 = fmul float %t.107, %t.119, !dbg !22
+  %t.121 = fadd float 0x3FBB3E6620000000, %t.120, !dbg !22
+  %t.122 = fmul float %t.106, %t.121, !dbg !22
+  %t.123 = fadd float 0x3FF0000000000000, %t.122, !dbg !22
+  store float %t.123, float* %q.slot, !dbg !22
+  %t.124 = load float, float* %p.slot, !dbg !23
+  %t.125 = load float, float* %q.slot, !dbg !23
+  %t.126 = fdiv float %t.124, %t.125, !dbg !23
+  %t.127 = fadd float %t.126, 0x3FEB0AC160000000, !dbg !23
+  store float %t.127, float* %middle.slot, !dbg !23
+  %t.128 = load float, float* %ax.slot, !dbg !24
+  store float %t.128, float* %ax_4.slot, !dbg !24
+  %t.129 = load float, float* %ax_4.slot, !dbg !25
+  %t.130 = fcmp olt float %t.129, 0x403C000000000000, !dbg !25
+  %t.131 = load float, float* %ax_4.slot, !dbg !25
+  %t.132 = load float, float* %ax_4.slot, !dbg !25
+  %t.133 = fdiv float 0x3FF0000000000000, %t.132, !dbg !25
+  %t.134 = fmul float %t.133, 0x0000000000000000, !dbg !25
+  %t.135 = fadd float %t.134, 0x403C000000000000, !dbg !25
+  %t.136 = select i1 %t.130, float %t.131, float %t.135, !dbg !25
+  store float %t.136, float* %t.slot, !dbg !25
+  %t.137 = load float, float* %t.slot, !dbg !26
+  %t.138 = load float, float* %t.slot, !dbg !26
+  %t.139 = fmul float %t.137, %t.138, !dbg !26
+  %t.140 = fdiv float 0x3FF0000000000000, %t.139, !dbg !26
+  store float %t.140, float* %s_3.slot, !dbg !26
+  %t.141 = load float, float* %s_3.slot, !dbg !27
+  %t.142 = load float, float* %s_3.slot, !dbg !27
+  %t.143 = load float, float* %s_3.slot, !dbg !27
+  %t.144 = load float, float* %s_3.slot, !dbg !27
+  %t.145 = load float, float* %s_3.slot, !dbg !27
+  %t.146 = load float, float* %s_3.slot, !dbg !27
+  %t.147 = load float, float* %s_3.slot, !dbg !27
+  %t.148 = fmul float %t.147, 0xC023A0EFC0000000, !dbg !27
+  %t.149 = fadd float 0xC054526560000000, %t.148, !dbg !27
+  %t.150 = fmul float %t.146, %t.149, !dbg !27
+  %t.151 = fadd float 0xC067135CE0000000, %t.150, !dbg !27
+  %t.152 = fmul float %t.145, %t.151, !dbg !27
+  %t.153 = fadd float 0xC0644CB180000000, %t.152, !dbg !27
+  %t.154 = fmul float %t.144, %t.153, !dbg !27
+  %t.155 = fadd float 0xC04F300AE0000000, %t.154, !dbg !27
+  %t.156 = fmul float %t.143, %t.155, !dbg !27
+  %t.157 = fadd float 0xC0251E0440000000, %t.156, !dbg !27
+  %t.158 = fmul float %t.142, %t.157, !dbg !27
+  %t.159 = fadd float 0xBFE63416E0000000, %t.158, !dbg !27
+  %t.160 = fmul float %t.141, %t.159, !dbg !27
+  %t.161 = fadd float 0xBF84341260000000, %t.160, !dbg !27
+  store float %t.161, float* %r_2.slot, !dbg !27
+  %t.162 = load float, float* %s_3.slot, !dbg !28
+  %t.163 = load float, float* %s_3.slot, !dbg !28
+  %t.164 = load float, float* %s_3.slot, !dbg !28
+  %t.165 = load float, float* %s_3.slot, !dbg !28
+  %t.166 = load float, float* %s_3.slot, !dbg !28
+  %t.167 = load float, float* %s_3.slot, !dbg !28
+  %t.168 = load float, float* %s_3.slot, !dbg !28
+  %t.169 = load float, float* %s_3.slot, !dbg !28
+  %t.170 = fmul float %t.169, 0xBFAEEFF2E0000000, !dbg !28
+  %t.171 = fadd float 0x401A47EF80000000, %t.170, !dbg !28
+  %t.172 = fmul float %t.168, %t.171, !dbg !28
+  %t.173 = fadd float 0x405B28A3E0000000, %t.172, !dbg !28
+  %t.174 = fmul float %t.167, %t.173, !dbg !28
+  %t.175 = fadd float 0x407AD02160000000, %t.174, !dbg !28
+  %t.176 = fmul float %t.166, %t.175, !dbg !28
+  %t.177 = fadd float 0x40842B1920000000, %t.176, !dbg !28
+  %t.178 = fmul float %t.165, %t.177, !dbg !28
+  %t.179 = fadd float 0x407B290DE0000000, %t.178, !dbg !28
+  %t.180 = fmul float %t.164, %t.179, !dbg !28
+  %t.181 = fadd float 0x4061350C60000000, %t.180, !dbg !28
+  %t.182 = fmul float %t.163, %t.181, !dbg !28
+  %t.183 = fadd float 0x4033A6B9C0000000, %t.182, !dbg !28
+  %t.184 = fmul float %t.162, %t.183, !dbg !28
+  %t.185 = fadd float 0x3FF0000000000000, %t.184, !dbg !28
+  store float %t.185, float* %q_2.slot, !dbg !28
+  %t.186 = load float, float* %s_3.slot, !dbg !29
+  %t.187 = load float, float* %s_3.slot, !dbg !29
+  %t.188 = load float, float* %s_3.slot, !dbg !29
+  %t.189 = load float, float* %s_3.slot, !dbg !29
+  %t.190 = load float, float* %s_3.slot, !dbg !29
+  %t.191 = load float, float* %s_3.slot, !dbg !29
+  %t.192 = fmul float %t.191, 0xC07E384EA0000000, !dbg !29
+  %t.193 = fadd float 0xC090045CE0000000, %t.192, !dbg !29
+  %t.194 = fmul float %t.190, %t.193, !dbg !29
+  %t.195 = fadd float 0xC083EC8820000000, %t.194, !dbg !29
+  %t.196 = fmul float %t.189, %t.195, !dbg !29
+  %t.197 = fadd float 0xC064145D40000000, %t.196, !dbg !29
+  %t.198 = fmul float %t.188, %t.197, !dbg !29
+  %t.199 = fadd float 0xC031C20960000000, %t.198, !dbg !29
+  %t.200 = fmul float %t.187, %t.199, !dbg !29
+  %t.201 = fadd float 0xBFE993BA80000000, %t.200, !dbg !29
+  %t.202 = fmul float %t.186, %t.201, !dbg !29
+  %t.203 = fadd float 0xBF84341240000000, %t.202, !dbg !29
+  store float %t.203, float* %rb.slot, !dbg !29
+  %t.204 = load float, float* %s_3.slot, !dbg !30
+  %t.205 = load float, float* %s_3.slot, !dbg !30
+  %t.206 = load float, float* %s_3.slot, !dbg !30
+  %t.207 = load float, float* %s_3.slot, !dbg !30
+  %t.208 = load float, float* %s_3.slot, !dbg !30
+  %t.209 = load float, float* %s_3.slot, !dbg !30
+  %t.210 = load float, float* %s_3.slot, !dbg !30
+  %t.211 = fmul float %t.210, 0xC03670E240000000, !dbg !30
+  %t.212 = fadd float 0x407DA874E0000000, %t.211, !dbg !30
+  %t.213 = fmul float %t.209, %t.212, !dbg !30
+  %t.214 = fadd float 0x40A3F219C0000000, %t.213, !dbg !30
+  %t.215 = fmul float %t.208, %t.214, !dbg !30
+  %t.216 = fadd float 0x40A8FFB760000000, %t.215, !dbg !30
+  %t.217 = fmul float %t.207, %t.216, !dbg !30
+  %t.218 = fadd float 0x409802EB20000000, %t.217, !dbg !30
+  %t.219 = fmul float %t.206, %t.218, !dbg !30
+  %t.220 = fadd float 0x40745CAE20000000, %t.219, !dbg !30
+  %t.221 = fmul float %t.205, %t.220, !dbg !30
+  %t.222 = fadd float 0x403E568B20000000, %t.221, !dbg !30
+  %t.223 = fmul float %t.204, %t.222, !dbg !30
+  %t.224 = fadd float 0x3FF0000000000000, %t.223, !dbg !30
+  store float %t.224, float* %qb.slot, !dbg !30
+  %t.225 = load float, float* %t.slot, !dbg !31
+  %t.226 = fcmp olt float %t.225, 0x4006DB6DC0000000, !dbg !31
+  %t.227 = load float, float* %r_2.slot, !dbg !31
+  %t.228 = load float, float* %q_2.slot, !dbg !31
+  %t.229 = fdiv float %t.227, %t.228, !dbg !31
+  %t.230 = load float, float* %rb.slot, !dbg !31
+  %t.231 = load float, float* %qb.slot, !dbg !31
+  %t.232 = fdiv float %t.230, %t.231, !dbg !31
+  %t.233 = select i1 %t.226, float %t.229, float %t.232, !dbg !31
+  store float %t.233, float* %ratio.slot, !dbg !31
+  %t.234 = load float, float* %t.slot, !dbg !32
+  %t.235 = fmul float %t.234, 0x40B0010000000000, !dbg !32
+  store float %t.235, float* %c.slot, !dbg !32
+  %t.236 = load float, float* %c.slot, !dbg !33
+  %t.237 = load float, float* %c.slot, !dbg !33
+  %t.238 = load float, float* %t.slot, !dbg !33
+  %t.239 = fsub float %t.237, %t.238, !dbg !33
+  %t.240 = fsub float %t.236, %t.239, !dbg !33
+  store float %t.240, float* %z_2.slot, !dbg !33
+  %t.241 = load float, float* %z_2.slot, !dbg !34
+  %t.242 = load float, float* %z_2.slot, !dbg !34
+  %t.243 = fmul float %t.241, %t.242, !dbg !34
+  %t.244 = fmul float %t.243, 0xBFF0000000000000, !dbg !34
+  %t.245 = call float @air.exp.f32(float %t.244), !dbg !34
+  %t.246 = fmul float %t.245, 0x3FE23BA940000000, !dbg !34
+  %t.247 = load float, float* %z_2.slot, !dbg !34
+  %t.248 = load float, float* %t.slot, !dbg !34
+  %t.249 = fsub float %t.247, %t.248, !dbg !34
+  %t.250 = load float, float* %z_2.slot, !dbg !34
+  %t.251 = load float, float* %t.slot, !dbg !34
+  %t.252 = fadd float %t.250, %t.251, !dbg !34
+  %t.253 = fmul float %t.249, %t.252, !dbg !34
+  %t.254 = load float, float* %ratio.slot, !dbg !34
+  %t.255 = fadd float %t.253, %t.254, !dbg !34
+  %t.256 = call float @air.exp.f32(float %t.255), !dbg !34
+  %t.257 = fmul float %t.246, %t.256, !dbg !34
+  %t.258 = load float, float* %t.slot, !dbg !34
+  %t.259 = fdiv float %t.257, %t.258, !dbg !34
+  %t.260 = fsub float %t.259, 0x3FF0000000000000, !dbg !34
+  %t.261 = fmul float %t.260, 0xBFF0000000000000, !dbg !34
+  store float %t.261, float* %tail.slot, !dbg !34
+  %t.262 = load float, float* %ax.slot, !dbg !35
+  %t.263 = fcmp olt float %t.262, 0x3FEB000000000000, !dbg !35
+  %t.264 = load float, float* %small.slot, !dbg !35
+  %t.265 = load float, float* %ax.slot, !dbg !35
+  %t.266 = fcmp olt float %t.265, 0x3FF4000000000000, !dbg !35
+  %t.267 = load float, float* %middle.slot, !dbg !35
+  %t.268 = load float, float* %tail.slot, !dbg !35
+  %t.269 = select i1 %t.266, float %t.267, float %t.268, !dbg !35
+  %t.270 = select i1 %t.263, float %t.264, float %t.269, !dbg !35
+  store float %t.270, float* %magnitude.slot, !dbg !35
+  %t.271 = load float, float* %x_3.slot, !dbg !36
+  %t.272 = load float, float* %x_3.slot, !dbg !36
+  %t.273 = fcmp une float %t.271, %t.272, !dbg !36
+  %t.274 = load float, float* %x_3.slot, !dbg !36
+  %t.275 = load float, float* %magnitude.slot, !dbg !36
+  %t.276 = load float, float* %x_3.slot, !dbg !36
+  %t.277 = call float @llvm.copysign.f32(float %t.275, float %t.276), !dbg !36
+  %t.278 = select i1 %t.273, float %t.274, float %t.277, !dbg !36
+  %t.279 = fadd float 0x3FF0000000000000, %t.278, !dbg !36
+  store float %t.279, float* %damped.slot, !dbg !36
+  %t.280 = load i64, i64* %i.slot, !dbg !37
+  %t.281 = load float, float* %x_2.slot, !dbg !37
+  %t.282 = fmul float 0x3FE0000000000000, %t.281, !dbg !37
+  %t.283 = load float, float* %damped.slot, !dbg !37
+  %t.284 = fmul float %t.282, %t.283, !dbg !37
+  %t.285 = mul i64 %t.280, %out_s0, !dbg !37
+  %t.286 = add i64 %out_off, %t.285, !dbg !37
+  %t.287 = mul i64 %t.286, 4, !dbg !37
+  %t.288 = getelementptr i8, i8 addrspace(1)* %out, i64 %t.287, !dbg !37
+  %t.289 = bitcast i8 addrspace(1)* %t.288 to float addrspace(1)*, !dbg !37
+  store float %t.284, float addrspace(1)* %t.289, align 4, !dbg !37
+  %t.290 = load i64, i64* %i.slot, !dbg !7
+  %t.291 = extractelement <3 x i32> %krn.threadgroups_per_grid, i64 0, !dbg !7
+  %t.292 = extractelement <3 x i32> %krn.threadgroups_per_grid, i64 1, !dbg !7
+  %t.293 = mul i32 %t.291, %t.292, !dbg !7
+  %t.294 = extractelement <3 x i32> %krn.threadgroups_per_grid, i64 2, !dbg !7
+  %t.295 = mul i32 %t.293, %t.294, !dbg !7
+  %t.296 = zext i32 %t.295 to i64, !dbg !7
+  %t.297 = extractelement <3 x i32> %krn.threads_per_threadgroup, i64 0, !dbg !7
+  %t.298 = extractelement <3 x i32> %krn.threads_per_threadgroup, i64 1, !dbg !7
+  %t.299 = mul i32 %t.297, %t.298, !dbg !7
+  %t.300 = extractelement <3 x i32> %krn.threads_per_threadgroup, i64 2, !dbg !7
+  %t.301 = mul i32 %t.299, %t.300, !dbg !7
+  %t.302 = zext i32 %t.301 to i64, !dbg !7
+  %t.303 = mul i64 %t.296, %t.302, !dbg !7
+  %t.304 = add i64 %t.290, %t.303, !dbg !7
+  store i64 %t.304, i64* %i.slot, !dbg !7
+  br label %while.head.31, !dbg !7
+while.end.33:
+  ret void, !dbg !6
+}
+!air.kernel = !{!47}
+!air.version = !{!48}
+!air.language_version = !{!49}
+!air.compile_options = !{!50, !51}
+!llvm.module.flags = !{!52, !53, !54, !55, !56, !57, !58}
+!1 = !DIFile(filename: "/Users/pedro/Developer/projects/krn/krn.py/src/krn/lib/tensor_elementwise.py", directory: "/Users/pedro/Developer/projects/krn/krn.py/src/krn/lib")
+!2 = distinct !DICompileUnit(language: DW_LANG_Python, file: !1, producer: "krn", isOptimized: false, runtimeVersion: 0, emissionKind: DebugDirectivesOnly)
+!3 = !{i32 1, !"Debug Info Version", i32 3}
+!4 = !DISubroutineType(types: !{})
+!5 = distinct !DISubprogram(name: "map_unary", scope: !1, file: !1, line: 23, type: !4, scopeLine: 23, spFlags: DISPFlagDefinition, unit: !2)
+!6 = !DILocation(line: 23, column: 1, scope: !5)
+!7 = !DILocation(line: 24, column: 5, scope: !5)
+!8 = !DILocation(line: 25, column: 21, scope: !5)
+!9 = !DILocation(line: 42, column: 22, scope: !5)
+!10 = !DIFile(filename: "/Users/pedro/Developer/projects/krn/krn.py/src/krn/math/__init__.py", directory: "/Users/pedro/Developer/projects/krn/krn.py/src/krn/math")
+!11 = !DILexicalBlockFile(scope: !5, file: !10, discriminator: 0)
+!12 = !DILocation(line: 3821, column: 24, scope: !11)
+!13 = !DILocation(line: 3314, column: 5, scope: !11)
+!14 = !DILocation(line: 3315, column: 35, scope: !11)
+!15 = !DILocation(line: 3022, column: 5, scope: !11)
+!16 = !DILocation(line: 3023, column: 5, scope: !11)
+!17 = !DILocation(line: 3027, column: 5, scope: !11)
+!18 = !DILocation(line: 3315, column: 5, scope: !11)
+!19 = !DILocation(line: 3316, column: 26, scope: !11)
+!20 = !DILocation(line: 3041, column: 5, scope: !11)
+!21 = !DILocation(line: 3042, column: 5, scope: !11)
+!22 = !DILocation(line: 3054, column: 5, scope: !11)
+!23 = !DILocation(line: 3316, column: 5, scope: !11)
+!24 = !DILocation(line: 3317, column: 24, scope: !11)
+!25 = !DILocation(line: 3223, column: 5, scope: !11)
+!26 = !DILocation(line: 3224, column: 5, scope: !11)
+!27 = !DILocation(line: 3225, column: 5, scope: !11)
+!28 = !DILocation(line: 3242, column: 5, scope: !11)
+!29 = !DILocation(line: 3266, column: 5, scope: !11)
+!30 = !DILocation(line: 3278, column: 5, scope: !11)
+!31 = !DILocation(line: 3294, column: 5, scope: !11)
+!32 = !DILocation(line: 3295, column: 5, scope: !11)
+!33 = !DILocation(line: 3296, column: 5, scope: !11)
+!34 = !DILocation(line: 3317, column: 5, scope: !11)
+!35 = !DILocation(line: 3318, column: 5, scope: !11)
+!36 = !DILocation(line: 3821, column: 5, scope: !11)
+!37 = !DILocation(line: 25, column: 9, scope: !5)
+!38 = !{}
+!39 = !{i32 0, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_name", !"float"}
+!40 = !{i32 1, !"air.buffer", !"air.location_index", i32 1, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_name", !"float"}
+!41 = !{i32 2, !"air.buffer", !"air.buffer_size", i32 48, !"air.location_index", i32 2, i32 1, !"air.read", !"air.address_space", i32 2, !"air.arg_type_name", !"ulong"}
+!42 = !{i32 3, !"air.threadgroup_position_in_grid", !"air.arg_type_name", !"uint3", !"air.arg_name", !"threadgroup_position_in_grid"}
+!43 = !{i32 4, !"air.threadgroups_per_grid", !"air.arg_type_name", !"uint3", !"air.arg_name", !"threadgroups_per_grid"}
+!44 = !{i32 5, !"air.threads_per_threadgroup", !"air.arg_type_name", !"uint3", !"air.arg_name", !"threads_per_threadgroup"}
+!45 = !{i32 6, !"air.thread_position_in_threadgroup", !"air.arg_type_name", !"uint3", !"air.arg_name", !"thread_position_in_threadgroup"}
+!46 = !{!39, !40, !41, !42, !43, !44, !45}
+!47 = !{void (i8 addrspace(1)*, i8 addrspace(1)*, i8 addrspace(2)*, <3 x i32>, <3 x i32>, <3 x i32>, <3 x i32>)* @map_unary, !38, !46}
+!48 = !{i32 2, i32 9, i32 0}
+!49 = !{!"Metal", i32 4, i32 1, i32 0}
+!50 = !{!"air.compile.denorms_disable"}
+!51 = !{!"air.compile.fast_math_disable"}
+!52 = !{i32 1, !"wchar_size", i32 4}
+!53 = !{i32 7, !"air.max_device_buffers", i32 31}
+!54 = !{i32 7, !"air.max_constant_buffers", i32 31}
+!55 = !{i32 7, !"air.max_threadgroup_buffers", i32 31}
+!56 = !{i32 7, !"air.max_textures", i32 128}
+!57 = !{i32 7, !"air.max_read_write_textures", i32 8}
+!58 = !{i32 7, !"air.max_samplers", i32 16}

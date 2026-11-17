@@ -6,7 +6,9 @@ For each target the analyzer captures and emits the kernel. The outcome is:
 - any other CaptureError: REFUSED, with the message as the reason and `ALTERNATIVE` as the alternative, since krn's own
   refusal names no alternative of its own;
 - NotImplementedError or ValueError: UNKNOWN, with the message, because krn has not classified it as a refusal;
-- success: the judge decides NATIVE or COMPOSED with a length, from the lowering table or the dispatcher.
+- success: the judge decides NATIVE or COMPOSED, from the lowering table or the dispatcher.
+
+A compiled cell is COMPILE_TESTED, and a probe with no source is read from the tables alone, so its cell is DECLARED.
 
 Warnings are silenced: the analysis reads the outcome, and a fallback warning reports the same fact in another form.
 """
@@ -15,31 +17,57 @@ import inspect
 import tempfile
 import warnings
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from pathlib import Path
-from types import ModuleType
+from types import FunctionType, ModuleType
 
-from krn import intrinsics, math
+from krn import math
+from krn import types as number_types
+from krn._internals import operation
+from krn._internals.annotations import signature
+from krn._internals.dataclass import value
+from krn._internals.forms import underlying
 from krn.compiler import narrow
 from krn.compiler.api import CaptureError, capture, emit
-from krn.compiler.dtypes import F32, Dtype, from_sketch
-from krn.compiler.errors import Span, TargetError
-from krn.compiler.ir import Const
-from krn.dispatch import registry as dispatch
+from krn.compiler.dtypes import (
+    BF16,
+    F16,
+    F32,
+    F64,
+    I8X4,
+    I16X2,
+    I32,
+    U1,
+    U8,
+    U8X4,
+    U16,
+    U16X2,
+    U32,
+    U64,
+    Dtype,
+    from_sketch,
+    sint,
+)
+from krn.compiler.fold import fold as fold_expr
+from krn.compiler.fold import operations
+from krn.compiler.ir import Binary, Cast, Expr, Fn, Intrinsic, Math, Op, Reduction, Serves, Var
+from krn.errors import Span, TargetError
 from krn.facts import catalog
-from krn.facts.targets import AMD, Apple, Nvidia, Target
-from krn.facts.targets import Feature as TargetFeature
-from krn.frontend import numerics
+from krn.facts.targets import AMD, NV, Apple, Intel, Target
+from krn.fast import math as fast_math
+from krn.lang import nv as nv_lang
 
-from .model import Feature, Hardware, Matrix, Status, Support
+from .model import Evidence, Feature, Hardware, Matrix, Result, Status, Support
 from .requires import requirement
 
 ALTERNATIVE = "write the operation in a type the target computes natively, or convert the operands to f16, bf16 or f32"
 SPAN = Span("<compat>", 1, 1)
 CDNA = {"gfx942": "CDNA3", "gfx950": "CDNA4"}
-FLOAT_TYPES = ("f64", "f32", "f16", "bf16")
-GENERAL = ("add_sat", "sub_sat", "avg", "abs_diff", "maximum")
-EXCLUDED = frozenset({"kernel", "sum", "todo"})  # not functions a kernel calls on values
+SAMPLES = (
+    U8, U16, U32, U64, sint(8), sint(16), sint(32), sint(64), F16, BF16, F32, F64, I8X4, U8X4, I16X2, U16X2,
+)  # fmt: skip  # the dtypes every krn.math function is judged on, one probe for each
+COMPARISONS = frozenset({Op.EQ, Op.NE, Op.LT, Op.LE, Op.GT, Op.GE})
+EXCLUDED = frozenset({"kernel", "sum"})  # not functions a kernel calls on values
 PREDICATES = ("isnan", "isfinite")  # a boolean result, stored as one byte
 NUMBER_TYPES = (
     "f64", "f32", "f16", "bf16", "f8e4m3fn", "f8e5m2", "f8e4m3fnuz", "f8e5m2fnuz", "f6e2m3", "f6e3m2", "f4e2m1",
@@ -53,13 +81,12 @@ OPERATIONS = {
     "matmul": "multiply and accumulate a 32 by 32 tile into float32",
     "lanes": "unpack the lanes of a word and pack them again",
 }
-TOKENS = {"f6e2m3": "f6", "f6e3m2": "f6"}  # facts.targets names both fp6 formats with one capability token
 
 
 type Judge = Callable[[Target], Support]
 
 
-@dataclass(frozen=True, kw_only=True)
+@value
 class Probe:
     """A feature, its kernel (`entry` names the function in `source`) and the judge of a compile that succeeded."""
 
@@ -77,53 +104,164 @@ def combine(supports: Iterable[Support]) -> Support:
             return part
     composed = [part for part in parts if part.status is Status.COMPOSED]
     if not composed:
-        return Support(status=Status.NATIVE)
+        return Support(status=Status.NATIVE, evidence=Evidence.COMPILE_TESTED, result=Result.PASS)
     notes = "; ".join(dict.fromkeys(part.note for part in composed))
-    return Support(status=Status.COMPOSED, note=notes, length=sum(part.length or 0 for part in composed) or None)
+    return Support(
+        status=Status.COMPOSED,
+        evidence=Evidence.COMPILE_TESTED,
+        result=Result.PASS,
+        note=notes,
+        length=sum(part.length or 0 for part in composed) or None,
+    )
 
 
 def spelled(entry: catalog.Entry, target: Target) -> Support:
-    """The catalog's spelling on the target. No spelling is a refusal, a software helper is composed with its statement
-    count as the length, and a direct spelling is native."""
-    if isinstance(target, Nvidia) and target.sm < entry.sm:
+    """The catalog's row on the target. No lowering is a refusal, a software sequence is composed with no length (the
+    table holds no IR for it), and a direct lowering is native."""
+    if isinstance(target, NV) and target.sm < entry.sm:
         note = f"`{entry.name}` needs sm_{entry.sm} or later"
     elif entry.feature is not None and not target.has(entry.feature):
         note = f"`{entry.name}` needs {entry.feature.value}, which {target.arch} lacks"
-    elif not entry.lowering(target):
+    elif not entry.lowers(target):
         note = f"`{entry.name}` has no lowering for {target.arch}: {entry.note or 'no instruction in this backend'}"
     else:
         note = ""
     if note:
         instead = "use a portable expression or a target with this intrinsic"
-        return Support(status=Status.REFUSED, note=note, instead=instead)
-    if not (helper := entry.helper_for(target.vendor)):
-        return Support(status=Status.NATIVE)
-    note = f"`{entry.name}` calls a software helper on {target.arch}"
-    return Support(status=Status.COMPOSED, note=note, length=dispatch.statements(helper))
+        return Support(
+            status=Status.REFUSED,
+            evidence=Evidence.COMPILE_TESTED,
+            result=Result.EXPECTED_FAILURE,
+            note=note,
+            instead=instead,
+        )
+    if target.vendor not in entry.composed:
+        return Support(status=Status.NATIVE, evidence=Evidence.COMPILE_TESTED, result=Result.PASS)
+    note = f"`{entry.name}` is a software sequence on {target.arch}"
+    return Support(status=Status.COMPOSED, evidence=Evidence.COMPILE_TESTED, result=Result.PASS, note=note)
 
 
 def catalog_judge(entry: catalog.Entry) -> Judge:
-    """The judge of a catalog row: the dispatcher's lowering for a `general.*` row, else the spelling of the row, or the
-    combined spellings of the rows it is made of."""
-    if entry.name.startswith("general."):
-        _, name, operand = entry.name.split(".")
-        return dispatched(name, next(d for d in dispatch.SAMPLES if str(d) == operand))
+    """The judge of a catalog row: the spelling of the row, or the combined spellings of the rows it is made of."""
     parts = [catalog.BY_NAME[name] for name in entry.parts] or [entry]
     return lambda target: combine(spelled(part, target) for part in parts)
 
 
-def dispatched(name: str, dtype: Dtype) -> Judge:
-    """The judge of a general function on one operand type, from the dispatcher's own lowering. A software sequence of
-    one operation is that operation, so it counts as native."""
+class _Shape(operation.Services):
+    """The IR shape of a lowering, for judging it: each operation is kept as written, with no capture, so the judge
+    reads the operations a builder emits without running a kernel."""
+
+    def binary(self, op: Op, lhs: Expr, rhs: Expr) -> Expr:
+        return Binary(U1 if op in COMPARISONS else lhs.dtype, op, lhs, rhs, span=SPAN)
+
+    def checked(self, result: Expr, explicit: bool = False) -> Expr:
+        return result
+
+    def coerce(self, value: Expr, dtype: Dtype) -> Expr:
+        return value
+
+    def convert(self, dtype: Dtype, value: Expr) -> Expr:
+        return Cast(dtype, value, span=SPAN)
+
+    def hold(self, value: Expr, name: str) -> Expr:
+        return value
+
+    def lane_bits(self, value: Expr, lane: Dtype) -> Expr:
+        return Cast(U32, value, span=SPAN)
+
+    def lane_value(self, bits: Expr, lane: Dtype) -> Expr:
+        return Cast(lane, bits, span=SPAN)
+
+    def bound(self, name: str) -> Dtype | None:
+        return None
+
+    def math(self, fn: Fn, operands: Sequence[Expr]) -> Expr:
+        return Math(operands[0].dtype, fn, tuple(operands), span=SPAN)
+
+    def reduce(
+        self,
+        op: Reduction,
+        operand: Expr,
+        axis: int,
+        keepdims: bool,
+        dtype: Dtype | None = None,
+        serves: Serves | None = None,
+    ) -> Expr:
+        return operand if dtype is None else Cast(dtype, operand, span=SPAN)
+
+    def row_maximum(self, operand: Expr, axis: int, name: str) -> Expr:
+        return operand
+
+    def temporary(self, value: Expr) -> Expr:
+        return value
+
+
+def dispatched(function: FunctionType, operands: tuple[Dtype, ...]) -> Judge:
+    """The judge of an operation on one operand signature, from the operation table's own lowering: a refusal names its
+    way out, a printed name is one native instruction, a Python body expands to IR, and a built value is native unless
+    it takes a software sequence of several operations."""
+    name = function.__name__
+    dtype = operands[0]
 
     def judge(target: Target) -> Support:
-        overload = dispatch.resolve(name, dtype, target, SPAN)
-        operand = Const(dtype, 0, span=SPAN)
-        built = dispatch.lower(overload, (operand, operand), SPAN, target)
-        if built.native or built.instructions <= 1:
-            return Support(status=Status.NATIVE)
-        note = f"{overload.name} on {dtype} is a software sequence on {target.arch}"
-        return Support(status=Status.COMPOSED, note=note, length=built.instructions)
+        match operation.resolve(operation.signature(function, target, operands)):
+            case operation.Refused(reason=reason, instead=instead):
+                return Support(
+                    status=Status.REFUSED,
+                    evidence=Evidence.COMPILE_TESTED,
+                    result=Result.EXPECTED_FAILURE,
+                    note=reason,
+                    instead=instead,
+                )
+            case operation.Native():
+                return Support(status=Status.NATIVE, evidence=Evidence.COMPILE_TESTED, result=Result.PASS)
+            case operation.Body():
+                note = f"{name} is a Python body that expands to IR on {target.arch}"
+                return Support(status=Status.COMPOSED, evidence=Evidence.COMPILE_TESTED, result=Result.PASS, note=note)
+            case operation.Built(build=build) | operation.Aligned(build=build):
+                values = tuple(Var(d, f"operand{k}", span=SPAN) for k, d in enumerate(operands))  # run-time values
+                try:
+                    lowered = build(_Shape(), values, None, SPAN)
+                except CaptureError as error:  # a builder refuses an operand by name, as capture would
+                    return Support(
+                        status=Status.REFUSED,
+                        evidence=Evidence.COMPILE_TESTED,
+                        result=Result.EXPECTED_FAILURE,
+                        note=error.message,
+                        instead="convert the operands as the note says",
+                    )
+                if not isinstance(lowered, Expr):  # a general function returns one value, never a packed tuple
+                    return Support(status=Status.NATIVE, evidence=Evidence.COMPILE_TESTED, result=Result.PASS)
+                expr = fold_expr(lowered)
+                size = operations(expr)
+                if isinstance(expr, Intrinsic) or size <= 1:
+                    return Support(status=Status.NATIVE, evidence=Evidence.COMPILE_TESTED, result=Result.PASS)
+                note = f"{name} on {dtype} is a software sequence on {target.arch}"
+                return Support(
+                    status=Status.COMPOSED,
+                    evidence=Evidence.COMPILE_TESTED,
+                    result=Result.PASS,
+                    note=note,
+                    length=size,
+                )
+
+    return judge
+
+
+def simd(name: str) -> Judge:
+    """The judge of a `krn.lang.nv` SIMD call: the catalog row of the instruction, which lowers on NVIDIA only."""
+    entry = catalog.FUNCTIONS[f"simd.{name}"]
+
+    def judge(target: Target) -> Support:
+        if not entry.lowers(target):
+            return Support(
+                status=Status.REFUSED,
+                evidence=Evidence.COMPILE_TESTED,
+                result=Result.EXPECTED_FAILURE,
+                note=f"`{name}` is one NVIDIA SIMD instruction and {target.arch} has no such instruction",
+                instead=f"use krn.math on the packed word: it computes these lanes on {target.arch} where a row exists",
+            )
+        return Support(status=Status.NATIVE, evidence=Evidence.COMPILE_TESTED, result=Result.PASS)
 
     return judge
 
@@ -137,9 +275,10 @@ def conversion(dtype: Dtype) -> Judge:
             for side in (source, dest):
                 if narrow.is_narrow(side) and not narrow.native(target, side):
                     note = f"{narrow.label(side)} converts in software on {target.arch}"
-                    length = narrow.statements(narrow.FORMATS[side], decoding=side == source)
-                    parts.append(Support(status=Status.COMPOSED, note=note, length=length))
-        return combine(parts or [Support(status=Status.NATIVE)])
+                    parts.append(
+                        Support(status=Status.COMPOSED, evidence=Evidence.COMPILE_TESTED, result=Result.PASS, note=note)
+                    )
+        return combine(parts or [Support(status=Status.NATIVE, evidence=Evidence.COMPILE_TESTED, result=Result.PASS)])
 
     return judge
 
@@ -147,27 +286,33 @@ def conversion(dtype: Dtype) -> Judge:
 def matmul(dtype: Dtype) -> Judge:
     """A tile product into float32: native where a matrix unit multiplies this type, else composed on the vector units.
     A type the compiler refuses never reaches this judge."""
-    token = TOKENS.get(narrow.label(dtype), narrow.label(dtype))
+    label, accumulator = narrow.label(dtype), narrow.label(F32)
 
     def judge(target: Target) -> Support:
-        if target.has(TargetFeature.TENSOR_CORE) and token in target.mma:
-            return Support(status=Status.NATIVE)
-        return Support(status=Status.COMPOSED, note=f"{dtype} multiplies on the vector units of {target.arch}")
+        # the registry names its dtypes with facts tokens (`Dtype.F16`, value `f16`), so the match is by label
+        if any(a.value == label and b.value == label and acc.value == accumulator for a, b, acc in target.tensor_core):
+            return Support(status=Status.NATIVE, evidence=Evidence.COMPILE_TESTED, result=Result.PASS)
+        return Support(
+            status=Status.COMPOSED,
+            evidence=Evidence.COMPILE_TESTED,
+            result=Result.PASS,
+            note=f"{dtype} multiplies on the vector units of {target.arch}",
+        )
 
     return judge
 
 
 def native(target: Target) -> Support:
     """A load, a store, or a library or instruction call that the lowering emits directly."""
-    return Support(status=Status.NATIVE)
+    return Support(status=Status.NATIVE, evidence=Evidence.COMPILE_TESTED, result=Result.PASS)
 
 
 def type_probes() -> list[Probe]:
-    """Four operations on every number type of `krn.frontend.numerics`, each a kernel over that type. A packed word has
+    """Four operations on every number type of `krn.types`, each a kernel over that type. A packed word has
     no matrix multiply: its rows are the lane functions instead."""
     probes = []
     for name in NUMBER_TYPES:
-        dtype = from_sketch(getattr(numerics, name))
+        dtype = from_sketch(getattr(number_types, name))
         judges: dict[str, Judge] = {
             "convert": conversion(dtype),
             "load_store": native,
@@ -225,30 +370,63 @@ def _type_source(name: str, operation: str) -> str:
 
 
 def function_probes() -> list[Probe]:
-    """The public functions of `krn.math` and `krn.intrinsics`, each called on each operand type of its row."""
-    probes = [_call_probe(math, name, operand) for name in _public(math) for operand in _operand_types(name)]
-    probes += [_call_probe(intrinsics, name, "u32") for name in _public(intrinsics)]
+    """The public functions of `krn.math` and `krn.fast.math`, each called on each operand type of its row, and the
+    `krn.lang.nv` SIMD functions on u32."""
+    probes = [
+        _call_probe(module, name, operand)
+        for module in (math, fast_math)
+        for name in _public(module)
+        for operand in _operand_types(module, name)
+    ]
+    probes += [_call_probe(nv_lang, name, "u32") for name in _public(nv_lang) if f"simd.{name}" in catalog.FUNCTIONS]
     return probes
 
 
 def _public(module: ModuleType) -> list[str]:
+    """The operations a module defines, a plain function or the function of a form, by name."""
+    functions = ((name, underlying(value)) for name, value in inspect.getmembers(module))
     return sorted(
         name
-        for name, function in inspect.getmembers(module, inspect.isfunction)
-        if not name.startswith("_") and function.__module__ == module.__name__ and name not in EXCLUDED
+        for name, function in functions
+        if not name.startswith("_")
+        and function is not None
+        and function.__module__ == module.__name__
+        and name not in EXCLUDED
     )
 
 
-def _operand_types(name: str) -> tuple[str, ...]:
+def _operand_types(module: ModuleType, name: str) -> tuple[str, ...]:
     match name:
-        case _ if name in GENERAL:
-            return tuple(str(dtype) for dtype in dispatch.SAMPLES)
         case "pack":
             return ("u8", "i8", "u16", "i16")
         case "unpack":
             return ("u8x4", "i8x4", "u16x2", "i16x2")
+        case _ if module is math or module is fast_math:
+            return tuple(str(dtype) for dtype in SAMPLES)
         case _:
-            return FLOAT_TYPES
+            return ("u32",)
+
+
+def _arity[R](function: Callable[..., R]) -> int:
+    """The positional parameters a call must pass: those without a default, not the variadic one."""
+    return sum(
+        1
+        for parameter in signature(function).parameters.values()
+        if parameter.default is parameter.empty and parameter.kind is not parameter.VAR_POSITIONAL
+    )
+
+
+def _operands(module: ModuleType, name: str, dtype: Dtype) -> tuple[Dtype, ...]:
+    """The operand types a probe of `module.name` passes on one element type: a packed call takes its lanes, `ldexp` an
+    i32 exponent, and every other function one value for each of its positional parameters."""
+    match name:
+        case "pack":
+            return (dtype,) * (4 if dtype.bits == 8 else 2)
+        case "unpack":
+            return (dtype,)
+        case "ldexp":
+            return (dtype, I32)
+    return (dtype,) * _arity(getattr(module, name))
 
 
 def _call_probe(module: ModuleType, name: str, operand: str) -> Probe:
@@ -259,13 +437,13 @@ def _call_probe(module: ModuleType, name: str, operand: str) -> Probe:
         module=module.__name__,
         group=leaf,
         name=name,
-        signature=str(inspect.signature(function)),
+        signature=str(signature(function)),
         doc=_summary(function),
     )
-    if module is math and name in GENERAL:
-        judge = dispatched(name, next(d for d in dispatch.SAMPLES if str(d) == operand))
+    if module is math or module is fast_math:
+        judge = dispatched(function, _operands(module, name, next(d for d in SAMPLES if str(d) == operand)))
     else:
-        judge = native
+        judge = simd(name)
     return Probe(feature=feature, source=_call_source(module, name, operand), judge=judge)
 
 
@@ -284,7 +462,7 @@ def _call_source(module: ModuleType, name: str, operand: str) -> str:
         statement = f"{names} = {leaf}.unpack(a0[i])\n        out[i] = w0"
         out = f"out: Vector[T.{operand[: -len(f'x{lanes}')]}]"
     else:
-        arity = sum(1 for p in inspect.signature(getattr(module, name)).parameters.values() if p.default is p.empty)
+        arity = _arity(getattr(module, name))
         types = [operand, "i32"] if name == "ldexp" else [operand] * arity
         params = [f"a{i}: Vector[T.{t}]" for i, t in enumerate(types)]
         result = _result(name, operand)
@@ -292,8 +470,16 @@ def _call_source(module: ModuleType, name: str, operand: str) -> str:
         statement = f"out[i] = T.{result}({call})" if name in PREDICATES else f"out[i] = {call}"
         out = f"out: Vector[T.{result}]"
     signature = ", ".join([*params, out])
+    package = module.__name__.rpartition(".")[0]
+    imports = (
+        f"from krn import T, Vector, grid, kernel\nfrom krn.fast import {leaf}"
+        if module is fast_math
+        else f"from krn import T, Vector, grid, kernel, {leaf}"
+        if package == "krn"
+        else f"from krn import T, Vector, grid, kernel\nfrom {package} import {leaf}"
+    )
     return (
-        f"from krn import T, Vector, grid, kernel, {leaf}\n@kernel\ndef probe({signature}) -> None:\n"
+        f"{imports}\n@kernel\ndef probe({signature}) -> None:\n"
         f"    i = grid.thread_rank()\n    if i < out.shape[0]:\n        {statement}\n"
     )
 
@@ -306,17 +492,15 @@ def _result(name: str, operand: str) -> str:
     return "u" + operand[1:] if name == "abs_diff" and operand.startswith("i") else operand
 
 
-def _summary(function: Callable[..., object]) -> str:
+def _summary[R](function: Callable[..., R]) -> str:
     return (inspect.getdoc(function) or "").partition("\n")[0]
 
 
 def catalog_module(name: str) -> str:
     """The surface a catalog row is reached through: `fast.*` rows are the krn.fast.math calls and `general.*` rows the
-    krn.math general functions. Every other row is the catalog itself, reached through krn.intrinsics or krn.math."""
+    krn.math general functions. Every other row is the catalog itself, reached through krn.lang.nv or krn.math."""
     if name.startswith("fast."):
         return "krn.fast.math"
-    if name.startswith("general."):
-        return "krn.math"
     return "catalog"
 
 
@@ -340,27 +524,47 @@ def catalog_feature(entry: catalog.Entry, dtypes: Sequence[str] = ()) -> Feature
 def family(target: Target) -> str:
     """The family that decides what the target has, as a name a reader knows: sm_90, CDNA3, Apple family 9, x86-64."""
     match target:
-        case Nvidia():
+        case NV():
             return f"sm_{target.sm}"
         case AMD():
             return CDNA.get(target.arch, target.arch)
         case Apple():
             return f"Apple family {target.family}"
+        case Intel():
+            return "Xe-LP"
         case _:
             return "x86-64"
 
 
 def _cell(probe: Probe, source: Path | None, target: Target) -> Support:
+    """The support of a probe on a target. A probe with a source was compiled for the target, so its cell is compile
+    tested. A probe with none is read from the tables, which is an inspection, so its cell is declared only."""
+    evidence = Evidence.DECLARED if source is None else Evidence.COMPILE_TESTED
     try:
         if source is not None:
             emit(capture(source, probe.entry, target=target), target)
         support = probe.judge(target)
     except TargetError as error:
-        return Support(status=Status.REFUSED, note=error.reason, instead=error.instead)
+        support = Support(
+            status=Status.REFUSED,
+            evidence=evidence,
+            result=Result.EXPECTED_FAILURE,
+            note=error.reason,
+            instead=error.instead,
+        )
     except CaptureError as error:
-        return Support(status=Status.REFUSED, note=error.message, instead=ALTERNATIVE)
+        support = Support(
+            status=Status.REFUSED,
+            evidence=evidence,
+            result=Result.EXPECTED_FAILURE,
+            note=error.message,
+            instead=ALTERNATIVE,
+        )
     except (NotImplementedError, ValueError) as error:
-        return Support(status=Status.UNKNOWN, note=str(error))
+        result = Result.FAIL if source is not None else Result.UNKNOWN
+        support = Support(status=Status.UNKNOWN, evidence=evidence, result=result, note=str(error))
+    else:
+        support = replace(support, evidence=evidence)
     if support.status is Status.NATIVE:
         return replace(support, requires=requirement(target))
     return support

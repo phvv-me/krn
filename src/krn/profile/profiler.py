@@ -1,45 +1,60 @@
+import threading
 import time
-from collections import defaultdict, deque
+import warnings
+from collections import deque
 from collections.abc import (
     Callable,
-    Iterator,
+    Generator,
+    Iterable,
     Sequence,
 )
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from dataclasses import replace
-from itertools import islice
+from itertools import count, islice
+from pathlib import Path
 from threading import RLock
 from types import TracebackType
-from typing import TYPE_CHECKING, TypeAlias
 
-from ..compiler.errors import TargetError
-from ..facts.targets import Target
-from ..hw.devices.base import Device
+from ..errors import TargetError
+from ..hw.devices.base import Adapter
 from ..hw.enums import DeviceKind, Vendor
 from ..hw.system import System
 from . import launches
 from .bottleneck import annotate
 from .bottleneck.owned import module_codes
 from .enums import Activity as NativeActivity
-from .launches import LaunchRecord
+from .enums import SpanKind
+from .exceptions import FeatureUnavailable, MissingPermission, PermissionRefusal
+from .providers.cpu import perf
 from .recording import DeviceSampler, SpanRecorder
 from .result import DeviceEvidence, Profile
 from .result.models import RegionSummary
 from .session import Collection, Feature
 from .spans import activate, active, deactivate
-from .trace import UNPOSITIONED, KernelTrace, MemcpyTrace, RegionWindow, TraceCollector
+from .trace import (
+    HOST_CLOCK,
+    ClockFit,
+    FunctionFacts,
+    KernelTrace,
+    LaunchSpan,
+    MemcpyTrace,
+    MemsetTrace,
+    RegionWindow,
+    TraceCollector,
+    join_launches,
+)
 from .tracer import Tracer
 
-if TYPE_CHECKING:
-    import Metal
-
-    from ..compiler.ir import Kernel
-    from ..runtime.cuda_backend import CUDACall, CUDAEvent, CUDAStream
-    from ..runtime.metal import MetalCall, MetalStream
-    from ..runtime.runtime import Call, CPUStream
-
 _MAX_SPANS = 100_000
-_CLOCKS = {"cpu-wall": "host", "metal-gpu": "metal"}
+_PACKAGE = f"{Path(__file__).parent}/"  # a notice names the caller's line, skipping the frames of the profile package
+_SPAN_IDS = count(1)  # the external correlation id of each launch span, never 0 so that no record reads as untagged
+_ACTIVITY_OF = {
+    SpanKind.KERNEL: NativeActivity.KERNEL,
+    SpanKind.H2D: NativeActivity.MEMCPY,
+    SpanKind.D2H: NativeActivity.MEMCPY,
+    SpanKind.D2D: NativeActivity.MEMCPY,
+    SpanKind.MEMSET: NativeActivity.MEMSET,
+}
 
 
 class Profiler:
@@ -49,21 +64,21 @@ class Profiler:
     `spans`, while `sampler` reads the selected device. `features` controls what may be
     collected; the resulting `Profile` holds only evidence actually observed.
 
-    Launch hooks never fail a launch: once the session stops admitting new work, a hook only
-    executes the launch. Work admitted earlier is still recorded, because exit settles it first.
+    Span hooks never fail a launch: outside an active session `marked` only executes the launch.
     """
 
-    # Not a PEP 695 `type`, whose `TypeAliasType` would not forward `Profiler.Feature.SPANS`.
-    Feature: TypeAlias = Feature  # noqa: UP040  reason=type statement would not forward attribute access since=2026-08-16
+    # A plain alias: a PEP 695 `type` is a TypeAliasType, which would not forward `Profiler.Feature.SPANS`.
+    Feature = Feature
     Activity = NativeActivity
 
     active: bool
+    activity_gap: str
     auto_on: bool
     collection: Collection
     collector: TraceCollector
-    dropped_launches: int
-    gpus: Sequence[Device]
-    launches: deque[LaunchRecord]
+    dropped_launch_spans: int
+    gpus: Sequence[Adapter]
+    host_kinds: bool
     sampler: DeviceSampler
     spans: SpanRecorder
 
@@ -80,8 +95,8 @@ class Profiler:
         Reuses the active activity owner or opens one; nested windows are views of its records,
         never new subscribers or additions to its physical totals. All CUDA streams in the
         current context are synchronized, and CUDA must be issued serially from one host
-        thread: unrelated concurrent CUDA work is not attributed. The active owner's `native`
-        setting decides what the window collects; a window opened here is always native.
+        thread: unrelated concurrent CUDA work is not attributed. The active owner's ACTIVITY
+        feature decides whether the window collects; a window opened here always has it.
         """
         if not activities or activities & ~NativeActivity.DEFAULT:
             raise ValueError("synchronized windows currently support kernels and memory copies")
@@ -92,13 +107,11 @@ class Profiler:
             if owner.collection.device_index != device_index:
                 raise RuntimeError("activity window requested a different CUDA-visible device")
             return owner.capture_window(work, activities)
-        with cls(
-            features=Feature.SPANS | Feature.ACTIVITY, activities=activities, device_index=device_index, native=True
-        ) as owner:
+        with cls(features=Feature.SPANS | Feature.ACTIVITY, activities=activities, device_index=device_index) as owner:
             return owner.capture_window(work, activities)
 
     @classmethod
-    def under(cls, collection: Collection, *, gpus: Sequence[Device] = ()) -> Profiler:
+    def under(cls, collection: Collection, *, gpus: Sequence[Adapter] = ()) -> Profiler:
         """Build a profiler from one collection policy, for a caller that holds one already.
 
         The constructor takes the choices flat for a one-line caller; a study hands the value
@@ -112,20 +125,19 @@ class Profiler:
             sample_interval_ms=collection.sample_interval_ms,
             max_spans=collection.max_spans,
             auto=collection.auto,
-            native=collection.native,
         )
 
     def __enter__(self) -> Profiler:
         if self.active:
             raise RuntimeError("a Profiler instance cannot be entered twice")
         wanted = self.collection.features
-        if wanted & (self.Feature.DEVICE | self.Feature.ACTIVITY | self.Feature.MARKERS):
+        if wanted & (self.Feature.DEVICE | self.Feature.ACTIVITY | self.Feature.MARKERS | self.Feature.COUNTERS):
             # Handed no probe, discover the host's own cards rather than collecting nothing.
             self.gpus = self.gpus or tuple(
-                device for device in System.detect().visible_devices if device.kind is DeviceKind.GPU
+                device for device in System.detect().visible_adapters if device.kind is DeviceKind.GPU
             )
             self.sampler.gpu = self._selected()
-        if wanted & self.Feature.MARKERS or (wanted & self.Feature.ACTIVITY and self._needs_native()):
+        if wanted & (self.Feature.MARKERS | self.Feature.ACTIVITY):
             selected = self.sampler.gpu
             present = (
                 frozenset({selected.vendor})
@@ -133,13 +145,21 @@ class Profiler:
                 else (frozenset(gpu.vendor for gpu in self.gpus) or frozenset({Vendor.UNKNOWN}))
             )
             self.spans.tracer = Tracer.detect(present=present)
+        if wanted & self.Feature.ACTIVITY and self.host_kinds:
+            self._settle_host_kinds()
+        if wanted & self.Feature.DEVICE and self.host_kinds:
+            self._settle_device()
+        if wanted & self.Feature.MARKERS:
+            self.spans.tracer.require_markers()
+        wanted = self.collection.features
         with ExitStack() as rollback:
             activate(self)
             rollback.callback(deactivate, self)
             self._armed(rollback, wanted)
-            self._admitting = True
-            launches.session = self if wanted & Feature.ACTIVITY else None
+            launches.session = self if wanted & (Feature.ACTIVITY | Feature.MARKERS) else None
             rollback.callback(setattr, launches, "session", None)
+            for notice in self._notices:
+                warnings.warn(notice, skip_file_prefixes=(_PACKAGE,))
             self.active = True
             rollback.pop_all()
         return self
@@ -159,33 +179,31 @@ class Profiler:
             if self.auto_on:
                 cleanup.callback(annotate.disable_auto)
                 self.auto_on = False
-            cleanup.callback(self._release)
-            # Stop admitting first, so no launch can join after the drain, then settle what was admitted
-            # while the session still owns the hooks that record it.
-            with self._launch_lock:
-                self._admitting = False
-            self._drain_launches()
 
     def __init__(
         self,
         *,
-        gpus: Sequence[Device] = (),
-        features: Feature = Feature.SPANS | Feature.ACTIVITY,
-        activities: NativeActivity = NativeActivity.KERNEL,
+        gpus: Sequence[Adapter] = (),
+        features: Feature | None = None,
+        activities: NativeActivity | None = None,
         device_index: int = 0,
         sample_interval_ms: int = 50,
         max_spans: int = _MAX_SPANS,
         auto: Sequence[str] = (),
-        native: bool = False,
     ) -> None:
+        """With neither `features` nor `activities` named, the session asks for the device activity its host's native
+        collector gathers (KERNEL), and records it unavailable with its reason where the host has no usable collector.
+        A default session that a host refuses a feature warns FeatureUnavailable once and runs without it. A named
+        feature or kind is a request: a host that cannot serve it raises TargetError."""
+        self.host_kinds = features is None and activities is None
+        self.activity_gap = ""
         self.collection = Collection(
-            features=features,
-            activities=activities,
+            features=(Feature.SPANS | Feature.DEVICE | Feature.ACTIVITY) if features is None else features,
+            activities=NativeActivity.KERNEL if activities is None else activities,
             device_index=device_index,
             sample_interval_ms=sample_interval_ms,
             max_spans=max_spans,
             auto=tuple(auto),
-            native=native,
         )
         self.gpus = tuple(gpus)
         self.auto_on = False
@@ -193,16 +211,10 @@ class Profiler:
         self.collector = TraceCollector()
         self.sampler = DeviceSampler(interval_ms=self.collection.sample_interval_ms)
         self.spans = SpanRecorder(self.collection, tracer=Tracer(), snapshot=self.sampler.snapshot)
-        self.launches = deque()
-        self.dropped_launches = 0
-        self._admitting = False
-        # Queued CPU calls by (call, stream) identity; a None entry is a call past the storage bound.
-        self._cpu_pending: defaultdict[tuple[int, int], deque[LaunchRecord | None]] = defaultdict(deque)
-        self._cpu_queued = 0
-        self._cpu_streams: dict[int, CPUStream] = {}
-        self._metal_pending: deque[tuple[LaunchRecord, Metal.MTLCommandBuffer]] = deque()
-        self._cuda_pending: deque[tuple[LaunchRecord, CUDAEvent, CUDAEvent]] = deque()
+        self.dropped_launch_spans = 0
+        self.launch_spans: deque[LaunchSpan] = deque()
         self._launch_lock = RLock()
+        self._notices: list[FeatureUnavailable] = []
 
     def _armed(self, rollback: ExitStack, wanted: Feature) -> None:
         """Start the collector, auto-instrumentation and sampler `wanted` asks.
@@ -210,7 +222,9 @@ class Profiler:
         Each is undone by `rollback` should a later one fail.
         """
         gpu = self.sampler.gpu
-        if wanted & self.Feature.ACTIVITY and self._needs_native():
+        if wanted & self.Feature.COUNTERS:
+            self._admit_counters(gpu)
+        if wanted & self.Feature.ACTIVITY:
             kinds = self.collection.activities
             self.collector = rollback.enter_context(self.spans.tracer.collect(kinds))
         if self.collection.auto:
@@ -220,8 +234,49 @@ class Profiler:
             self.sampler.start(self.spans)
             rollback.callback(self.sampler.stop)
 
-    def _needs_native(self) -> bool:
-        return self.collection.native or self.collection.activities != NativeActivity.KERNEL
+    def _settle_host_kinds(self) -> None:
+        """Take the kinds the host's native collector gathers, KERNEL where the tracer supports it, for a session that
+        named none. A host whose collector is missing, unusable (cupti-python not installed) or refused (another CUPTI
+        client holds the activity API) drops ACTIVITY and keeps the tracer's own cause with its remedy, so the spans
+        still time the work. A host with a device to profile also warns with that cause."""
+        try:
+            self.spans.tracer.require(NativeActivity.KERNEL)
+        except TargetError as unavailable:
+            self.activity_gap = f"{unavailable.reason}; {unavailable.instead}"
+            if self.gpus:
+                self._notices.append(_notice(unavailable))
+            self._adopt(
+                replace(
+                    self.collection,
+                    features=self.collection.features & ~Feature.ACTIVITY,
+                    activities=NativeActivity(0),
+                )
+            )
+        else:
+            self._adopt(replace(self.collection, activities=NativeActivity.KERNEL))
+
+    def _settle_device(self) -> None:
+        """Drop DEVICE from a default session whose device lists no processes, with a notice: the sampler could
+        attribute no reading to this process, so the session runs on its spans alone."""
+        if (unavailable := self.sampler.unavailable()) is not None:
+            self._notices.append(_notice(unavailable))
+            self._adopt(replace(self.collection, features=self.collection.features & ~Feature.DEVICE))
+
+    def _adopt(self, collection: Collection) -> None:
+        """Make `collection` the policy of this session and of its span recorder, which reads it while it spans."""
+        self.collection = collection
+        self.spans.collection = collection
+
+    def _admit_counters(self, gpu: Adapter | None) -> None:
+        """Refuse hardware counters that would collect nothing: any visible GPU, and a CPU host without a PMU."""
+        if gpu is not None:
+            raise TargetError(
+                "hardware counters",
+                gpu.name,
+                "no profiler path reads hardware counters yet, so the session would collect nothing",
+                "profile with an external hardware counter tool, or drop the COUNTERS feature",
+            )
+        perf.require_pmu(perf.core_pmus())
 
     def _auto(self, modules: Sequence[str]) -> None:
         """Enable local events for owned function bodies, leaving explicit spans active.
@@ -238,25 +293,39 @@ class Profiler:
             raise RuntimeError("the active Profiler did not request native activity collection")
         if activities & ~self.collection.activities:
             raise RuntimeError("the active Profiler did not enable the requested activity kinds")
-        if type(self.collector) is not TraceCollector and self.collector.device_index != self.collection.device_index:
+        if self.collector.device_index != self.collection.device_index:
             raise RuntimeError("selected device differs from the actual current CUDA device")
 
-    def _evidence(self, *, observed: bool) -> DeviceEvidence:
-        """Say whether device evidence came back, or was never asked for in the first place."""
-        if observed:
+    def _evidence(self, *, records: bool, sampled: bool, unmatched: int) -> DeviceEvidence:
+        """Say whether device evidence came back, came back incomplete, or was never asked for.
+
+        Under ACTIVITY a sampler reading is no measurement: kernels or copies must have come back, and a launch
+        span still waiting on its record makes the evidence incomplete.
+        """
+        activity = bool(self.collection.features & self.Feature.ACTIVITY)
+        if activity and unmatched:
+            return DeviceEvidence.INCOMPLETE
+        if records or (sampled and not activity):
             return DeviceEvidence.COLLECTED
         wanted = self.collection.features & (self.Feature.DEVICE | self.Feature.ACTIVITY)
         return DeviceEvidence.ABSENT if wanted else DeviceEvidence.UNSOUGHT
 
+    def _unmatched(self, spanless: Sequence[LaunchSpan]) -> int:
+        """How many spans no record names should have had one: those of an activity kind this session collects, that
+        did not fail, since a launch that raised before its enqueue has no record to come."""
+        return sum(1 for span in spanless if not span.failed and self.collection.activities & _ACTIVITY_OF[span.kind])
+
     def _retrieve(
         self, *, since: int, until: int, activities: NativeActivity
-    ) -> tuple[tuple[KernelTrace, ...], tuple[MemcpyTrace, ...]]:
-        """Return the interval's kernels and copies, keeping only the kinds `activities` names."""
+    ) -> tuple[tuple[KernelTrace, ...], tuple[MemcpyTrace, ...], tuple[MemsetTrace, ...]]:
+        """Return the interval's kernels, copies and memsets, keeping only the kinds `activities` names."""
         kernels = tuple(self.collector.kernels(since=since, until=until))
         memcpys = tuple(self.collector.memcpys(since=since, until=until))
+        memsets = tuple(self.collector.memsets(since=since, until=until))
         return (
             kernels if activities & NativeActivity.KERNEL else (),
             memcpys if activities & NativeActivity.MEMCPY else (),
+            memsets if activities & NativeActivity.MEMSET else (),
         )
 
     def _run_checkpointed[Answer](
@@ -269,7 +338,7 @@ class Profiler:
             until, loss_after = self.collector.checkpoint(activities)
         return answer, until, loss_after
 
-    def _selected(self) -> Device | None:
+    def _selected(self) -> Adapter | None:
         """Select exactly the requested visible device; never substitute another card."""
         if not self.gpus:
             return None
@@ -283,19 +352,22 @@ class Profiler:
         """Stop the native collector, when this session collected device activity."""
         self.collector.stop()
 
-    def _cursor(self) -> int:
-        """How many launches were ever recorded; retention moves the oldest index, never this one."""
-        return self.dropped_launches + len(self.launches)
-
-    def _window(self, first: int, end: int) -> tuple[LaunchRecord, ...]:
-        """The launches numbered in [first, end), refused when retention or a reset already passed one."""
-        if not self.dropped_launches <= first <= end <= self._cursor():
-            raise RuntimeError(
-                f"launch window [{first}, {end}) is outside the retained launches: it was reset, "
-                "overwritten, or not yet recorded; increase max_spans"
-            )
+    def _span_cursor(self) -> int:
+        """How many launch spans were ever recorded; retention moves the oldest index, never this one."""
         with self._launch_lock:
-            return tuple(islice(self.launches, first - self.dropped_launches, end - self.dropped_launches))
+            return self.dropped_launch_spans + len(self.launch_spans)
+
+    def _span_window(self, first: int, end: int) -> tuple[LaunchSpan, ...]:
+        """The launch spans numbered in [first, end), refused when retention already passed one."""
+        with self._launch_lock:
+            return _numbered(self.launch_spans, self.dropped_launch_spans, first, end, "launch spans")
+
+    def _host_windows(self, windows: Iterable[RegionWindow], fit: ClockFit | None) -> tuple[RegionWindow, ...]:
+        """The windows on the host clock: those on the device clock go through the session's fit, as its records do."""
+        device = self.spans.tracer.clock()
+        return tuple(
+            _placed(window, fit) if fit is not None and window.clock == device else window for window in windows
+        )
 
     def capture_window[Answer](self, work: Callable[[], Answer], activities: NativeActivity) -> tuple[Answer, Profile]:
         """Checkpoint the shared stream, run `work` once, then retrieve exactly that interval.
@@ -303,17 +375,8 @@ class Profiler:
         The profiler must be entered; `Profiler.capture` opens one when none is active.
         """
         self._capturable(activities)
-        if type(self.collector) is TraceCollector:
-            self._drain_launches()
-            first = self._cursor()
-            try:
-                answer = work()
-            finally:
-                self._drain_launches()
-            return answer, self._with_launches(Profile(), self._window(first, self._cursor()))
         since, loss_before = self.collector.checkpoint(activities)
-        self._drain_launches()
-        first_launch = self._cursor()
+        first_span = self._span_cursor()
         start_ns = self.spans.tracer.timestamp()
         began = time.perf_counter_ns()
         answer, until, loss_after = self._run_checkpointed(work, activities)
@@ -321,25 +384,26 @@ class Profiler:
         end_ns = self.spans.tracer.timestamp()
         if loss_after != loss_before:
             raise RuntimeError(f"native activity window lost {loss_after - loss_before} records")
-        kernels, memcpys = self._retrieve(since=since, until=until, activities=activities)
-        self._drain_launches()
-        return answer, self._with_launches(
+        kernels, memcpys, memsets = self._retrieve(since=since, until=until, activities=activities)
+        fit = self.collector.fit()
+        window = RegionWindow(
+            name=getattr(work, "__qualname__", type(work).__qualname__),
+            start_ns=start_ns,
+            end_ns=end_ns,
+            wall_ns=wall_ns,
+            clock=self.spans.tracer.clock(),
+            thread=threading.get_ident(),
+        )
+        return answer, self._joined(
             Profile(
                 device=self.sampler.gpu.name if self.sampler.gpu is not None else "",
-                device_evidence=DeviceEvidence.COLLECTED if kernels or memcpys else DeviceEvidence.ABSENT,
                 kernels=kernels,
                 memcpys=memcpys,
-                windows=(
-                    RegionWindow(
-                        name=getattr(work, "__qualname__", type(work).__qualname__),
-                        start_ns=start_ns,
-                        end_ns=end_ns,
-                        wall_ns=wall_ns,
-                        clock=self.spans.tracer.clock(),
-                    ),
-                ),
+                memsets=memsets,
+                windows=self._host_windows((window,), fit),
+                clock_fit=fit,
             ),
-            self._window(first_launch, self._cursor()),
+            self._span_window(first_span, self._span_cursor()),
         )
 
     def enter(self, name: str) -> int:
@@ -354,268 +418,161 @@ class Profiler:
         """Freeze the evidence collected so far into one `Profile`."""
         if self.active:
             self.collector.flush()
-            self._drain_launches()
         kernels = tuple(self.collector.kernels())
         memcpys = tuple(self.collector.memcpys())
+        memsets = tuple(self.collector.memsets())
         activities = tuple(self.collector.activities())
-        used_gpu = self.sampler.evidence or bool(kernels or memcpys or activities)
+        fit = self.collector.fit()
+        used_gpu = self.sampler.evidence or bool(kernels or memcpys or memsets or activities)
         with self._launch_lock:
-            recorded = tuple(self.launches)
-        return self._with_launches(
+            spans = tuple(self.launch_spans)
+        return self._joined(
             Profile(
                 device=self.sampler.label
                 if self.sampler.evidence
                 else (self.sampler.gpu.name if used_gpu and self.sampler.gpu is not None else ""),
-                device_evidence=self._evidence(observed=used_gpu),
                 summaries=tuple(
                     RegionSummary.from_snaps(item.name, item.wall_ms, item.samples) for item in self.spans.measurements
                 ),
-                windows=tuple(self.spans.windows),
+                windows=self._host_windows(self.spans.windows, fit),
                 kernels=kernels,
                 memcpys=memcpys,
+                memsets=memsets,
                 activities=activities,
                 dropped_spans=self.spans.dropped,
+                dropped_samples=self.spans.dropped_samples,
                 dropped_activities=self.collector.dropped(),
+                clock_fit=fit,
             ),
-            recorded,
+            spans,
         )
 
-    def cpu_enqueue(self, calls: Sequence[Call], stream: CPUStream) -> None:
-        """Note each call queued while admitting, keeping its enqueue record while under `max_spans`.
+    @contextmanager
+    def marked(
+        self,
+        name: str,
+        target: str,
+        stream: int,
+        native_handle: Callable[[], int],
+        *,
+        kind: SpanKind = SpanKind.KERNEL,
+        nbytes: int = 0,
+        internal: bool = False,
+        launch: str = "",
+        facts: Callable[[], FunctionFacts] | None = None,
+    ) -> Generator[None]:
+        """Wrap one native launch, copy or memset in its span. Under ACTIVITY the span's id is the external correlation
+        id that its device records carry; under MARKERS an NVTX range named after it encloses the launch.
 
-        Calls past the bound are still tracked for draining, and their records are made at execution.
+        stream: the identity of the krn Stream that issues the launch. native_handle: the CUDA stream handle, read only
+        under ACTIVITY, where a join needs its CUPTI stream id; a MARKERS session never reads it, since under ncu the
+        CUPTI subscription is ncu's. kind and nbytes describe a copy or memset; a kernel keeps the defaults. internal
+        marks a span krn issued for itself, and launch names the kernel that span serves, so a report folds it into it.
+        facts: the launched function's driver facts, read only under ACTIVITY and only for a kernel. Both reads come
+        before the launch, so one that raises refuses the launch with no record to join; the span closes in a finally,
+        marked failed when the body raised, so a record that the body's enqueue left still joins.
         """
-        with self._launch_lock:
-            if not self._admitting:
-                return
-            self._cpu_streams[id(stream)] = stream
-            for task in calls:
-                if self._cpu_queued < self.collection.max_spans:
-                    self._cpu_queued += 1
-                    record = self._record(task.program.kernel, _geometry(task), stream)
-                else:
-                    record = None
-                self._cpu_pending[id(task), id(stream)].append(record)
-
-    def cuda_graph(self, target: str) -> None:
-        raise TargetError(
-            "profile launch records",
-            target,
-            "CUDA graph replay hides individual node dispatches from the runtime hook",
-            "configure run.graphs=False for per-launch profiling",
-        )
-
-    def cpu_run(self, call: Call, stream: CPUStream) -> None:
-        """Execute `call`, recording it when it was queued under this session or starts while admitting."""
-        key = id(call), id(stream)
-        with self._launch_lock:
-            queue = self._cpu_pending.get(key)
-            tracked = queue is not None
-            record = queue.popleft() if queue else None
-            if queue is not None and not queue:
-                del self._cpu_pending[key]
-            if record is not None:
-                self._cpu_queued -= 1
-        if not tracked and not self._admitting:
-            call.program.function(*call.arguments)
-            return
-        if record is None:
-            record = self._record(call.program.kernel, _geometry(call), stream)
-        start = time.perf_counter_ns()
-        call.program.function(*call.arguments)
-        end = time.perf_counter_ns()
-        self._append_launch(replace(record, start_ns=start, end_ns=end, timing="cpu-wall"))
-
-    def cuda_run(self, call: CUDACall, stream: CUDAStream) -> None:
-        if not self._admitting:
-            call.program.launch(stream, call.grid, call.threads, call.packed)
-            return
-        self._admit_native()
-        record = self._record(call.program.ir, (*call.grid, call.threads), stream)
-        before = stream.record()
-        call.program.launch(stream, call.grid, call.threads, call.packed)
-        with self._launch_lock:
-            self._cuda_pending.append((record, before, stream.record()))
-
-    def metal_enqueue(self, call: MetalCall, stream: MetalStream, command: Metal.MTLCommandBuffer) -> None:
-        if not self._admitting:
-            return
-        self._admit_native()
-        with self._launch_lock:
-            self._metal_pending.append((self._record(call.program.ir, call.geometry, stream), command))
-
-    def _record(
-        self, ir: Kernel, geometry: tuple[int, int, int, int], stream: CPUStream | CUDAStream | MetalStream
-    ) -> LaunchRecord:
-        """Make one record stamped with this stream's device, and the span path open on this thread."""
-        return launches.record(
-            ir,
-            geometry,
-            stream.device.target.arch,
-            id(stream),
-            device_key=id(stream.device),
-            region=self.spans.path(),
-        )
-
-    def _admit_native(self) -> None:
-        """Settle the outstanding CUDA and Metal records once they reach `max_spans`, keeping memory bounded.
-
-        Settling waits for the device, so the bound costs a synchronization; no record is discarded.
-        """
-        with self._launch_lock:
-            full = len(self._cuda_pending) + len(self._metal_pending) >= self.collection.max_spans
-        if full:
-            self._settle_native()
-
-    def _next[Pending](self, pending: deque[Pending]) -> Pending | None:
-        """Remove the oldest pending entry, None when none is left."""
-        with self._launch_lock:
-            return pending.popleft() if pending else None
-
-    def _settle_native(self) -> None:
-        """Wait for and record each outstanding CUDA event pair and Metal command buffer, oldest first.
-
-        An entry leaves its queue before it is waited on, so a failure keeps the rest queued for `_release`.
-        """
-        while (pending := self._next(self._cuda_pending)) is not None:
-            record, before, after = pending
-            after.wait()
-            self._append_launch(
-                replace(record, elapsed_ns=int(after.elapsed_since(before) * 1e6), timing="cuda-events")
-            )
-        while (pending := self._next(self._metal_pending)) is not None:
-            record, command = pending
-            command.waitUntilCompleted()
-            if command.error() is not None:
-                raise RuntimeError(str(command.error()))
-            # PyObjC exposes this selector dynamically; the bundled Metal stub omits it.
-            start_selector = "GPUStartTime"
-            self._append_launch(
-                replace(
-                    record,
-                    start_ns=int(getattr(command, start_selector)() * 1e9),
-                    end_ns=int(command.GPUEndTime() * 1e9),
-                    timing="metal-gpu",
+        activity = bool(self.collection.features & Feature.ACTIVITY)
+        stream_id = self.spans.tracer.native_stream(native_handle()) if activity else None
+        function = facts() if facts is not None and activity else None
+        span, started, region = next(_SPAN_IDS), time.perf_counter_ns(), self.spans.path()
+        failed = True
+        try:
+            with ExitStack() as around:
+                if activity:
+                    around.callback(self.spans.tracer.correlate(span))
+                if self.collection.features & Feature.MARKERS:
+                    around.callback(self.spans.tracer.start(name))
+                yield
+            failed = False
+        finally:
+            with self._launch_lock:
+                self.dropped_launch_spans += _retain(
+                    self.launch_spans,
+                    LaunchSpan(
+                        name=name,
+                        target=target,
+                        stream=stream,
+                        kind=kind,
+                        nbytes=nbytes,
+                        stream_id=stream_id,
+                        external_id=span,
+                        start_ns=started,
+                        end_ns=time.perf_counter_ns(),
+                        clock=HOST_CLOCK,
+                        internal=internal,
+                        launch=launch,
+                        region=region,
+                        failed=failed,
+                        local_bytes=None if function is None else function.local_bytes,
+                        occupancy_pct=None if function is None else function.occupancy_pct,
+                    ),
+                    self.collection.max_spans,
                 )
-            )
 
-    def _drain_launches(self) -> None:
-        """Settle every admitted launch: wait for each CPU stream, then for the native records.
-
-        A stream leaves the drain set only once none of its calls remain queued.
-        """
-        with self._launch_lock:
-            streams = tuple(self._cpu_streams.values())
-        for stream in streams:
-            stream.record().wait()
-        self._settle_native()
-        with self._launch_lock:
-            busy = {stream_id for _, stream_id in self._cpu_pending}
-            for stream_id in [key for key in self._cpu_streams if key not in busy]:
-                del self._cpu_streams[stream_id]
-
-    def _release(self) -> None:
-        """Drop every unsettled native reference, waiting on each one so no GPU work outlives the session."""
-        with ExitStack() as cleanup:
-            cleanup.callback(self._forget)
-            for _, command in tuple(self._metal_pending):
-                cleanup.callback(command.waitUntilCompleted)
-            for _, _, after in tuple(self._cuda_pending):
-                cleanup.callback(after.wait)
-
-    def _forget(self) -> None:
-        """Clear every queue and stream reference, under the lock every hook takes."""
-        with self._launch_lock:
-            self._cpu_pending.clear()
-            self._cpu_streams.clear()
-            self._cpu_queued = 0
-            self._metal_pending.clear()
-            self._cuda_pending.clear()
-
-    def _append_launch(self, record: LaunchRecord) -> None:
-        """Retain one completed launch, the oldest going when `max_spans` is full and counted as dropped."""
-        with self._launch_lock:
-            if len(self.launches) == self.collection.max_spans:
-                self.launches.popleft()
-                self.dropped_launches += 1
-            self.launches.append(record)
-
-    def _with_launches(self, profile: Profile, records: Sequence[LaunchRecord]) -> Profile:
-        kernels = profile.kernels or (
-            tuple(_kernel_traces(records)) if self.collection.activities & NativeActivity.KERNEL else ()
+    def _joined(self, profile: Profile, spans: Sequence[LaunchSpan]) -> Profile:
+        """Join the device records of `profile` to their launch spans, then say what its device evidence is worth."""
+        joined = join_launches(
+            (*profile.kernels, *profile.memcpys, *profile.memsets), spans, dropped_spans=self.dropped_launch_spans
         )
-        gpu = self._attributed(records)
+        kernels = tuple(record for record in joined.records if isinstance(record, KernelTrace))
+        memcpys = tuple(record for record in joined.records if isinstance(record, MemcpyTrace))
+        memsets = tuple(record for record in joined.records if isinstance(record, MemsetTrace))
+        unmatched = self._unmatched(joined.spanless)
+        gpu = self.sampler.gpu
         return replace(
             profile,
-            launches=tuple(records),
+            launch_spans=tuple(spans),
             kernels=kernels,
-            device=profile.device or _device_label(records, gpu),
+            memcpys=memcpys,
+            memsets=memsets,
+            activity_gap=self.activity_gap,
+            device=profile.device or (gpu.name if gpu is not None else "cpu"),
+            hardware_id=gpu.token if gpu is not None else "",
             device_evidence=self._evidence(
-                observed=bool(records or kernels or profile.memcpys) or self.sampler.evidence
+                records=bool(kernels or memcpys or memsets), sampled=self.sampler.evidence, unmatched=unmatched
             ),
+            unmatched_spans=unmatched,
+            unjoined_records=joined.unjoined,
+            foreign_records=joined.foreign,
             peak=gpu.peak if gpu is not None else None,
             coherent=gpu.coherent if gpu is not None else None,
             arch_key=gpu.arch_key if gpu is not None else None,
             compute_units=gpu.limits.compute_units if gpu is not None else None,
-            dropped_launches=self.dropped_launches,
+            dropped_launch_spans=self.dropped_launch_spans,
         )
 
-    def _attributed(self, records: Sequence[LaunchRecord]) -> Device | None:
-        """The device the records ran on, or None when they span devices or no visible device can be named.
 
-        Runtime records carry the identity of the runtime device object, not a visible ordinal, so a
-        second card of the same architecture stays unnamed rather than being guessed.
-        """
-        if not records:
-            return self.sampler.gpu
-        targets = {record.target for record in records}
-        if len(targets) != 1 or None in {record.device_key for record in records}:
-            return None
-        matching = [gpu for gpu in self.gpus if gpu.arch_key in targets]
-        return matching[0] if len(matching) == 1 else None
+def _notice(unavailable: TargetError) -> FeatureUnavailable:
+    """The warning that names a refused feature, a MissingPermission when the refusal's cause is a permission."""
+    kind = MissingPermission if isinstance(unavailable, PermissionRefusal) else FeatureUnavailable
+    return kind(unavailable.feature, unavailable.reason, unavailable.instead)
 
 
-def _geometry(call: Call) -> tuple[int, int, int, int]:
-    x, y, z, threads = call.arguments[-4:]
-    return int(x), int(y), int(z), int(threads)
+def _retain[Item](retained: deque[Item], item: Item, limit: int) -> int:
+    """Append `item`, evicting the oldest first when `limit` is full, and return how many were evicted: 0 or 1."""
+    evicted = int(len(retained) == limit)
+    if evicted:
+        retained.popleft()
+    retained.append(item)
+    return evicted
 
 
-def _kernel_traces(records: Sequence[LaunchRecord]) -> Iterator[KernelTrace]:
-    """One kernel per launch timed at all: positioned when both timestamps exist, duration-only otherwise."""
-    for record in records:
-        grid = "x".join(map(str, record.geometry[:3]))
-        block = f"{record.geometry[3]}x1x1"
-        if record.start_ns is not None and record.end_ns is not None:
-            yield KernelTrace(
-                name=record.name,
-                start_ns=record.start_ns,
-                end_ns=record.end_ns,
-                grid=grid,
-                block=block,
-                stream_id=record.stream,
-                clock=_CLOCKS.get(record.timing, "unknown"),
-                region=record.region,
-            )
-        elif record.elapsed_ns is not None:
-            yield KernelTrace(
-                name=record.name,
-                end_ns=record.elapsed_ns,
-                grid=grid,
-                block=block,
-                stream_id=record.stream,
-                clock=UNPOSITIONED,
-                region=record.region,
-            )
+def _numbered[Item](retained: Sequence[Item], dropped: int, first: int, end: int, what: str) -> tuple[Item, ...]:
+    """The items numbered in [first, end), where `dropped` evicted items precede `retained`; refused past that."""
+    if not dropped <= first <= end <= dropped + len(retained):
+        raise RuntimeError(
+            f"the {what} window [{first}, {end}) is outside the retained {what}: it was reset, "
+            "overwritten, or not yet recorded; increase max_spans"
+        )
+    return tuple(islice(retained, first - dropped, end - dropped))
 
 
-def _device_label(records: Sequence[LaunchRecord], gpu: Device | None) -> str:
-    """Name the device the evidence came from: a named card, the host for CPU work, or explicitly unknown."""
-    if gpu is not None:
-        return gpu.name
-    if not records:
-        return "cpu"
-    try:
-        hosts = [Target.of(target).vendor == "cpu" for target in {record.target for record in records}]
-    except KeyError:
-        return "unknown"
-    return "cpu" if all(hosts) else "unknown"
+def _placed(window: RegionWindow, fit: ClockFit) -> RegionWindow:
+    """A window on the device clock, moved onto the host clock through the session's fit."""
+    return replace(
+        window,
+        clock=HOST_CLOCK,
+        start_ns=round(fit.to_host(window.start_ns)),
+        end_ns=round(fit.to_host(window.end_ns)),
+    )

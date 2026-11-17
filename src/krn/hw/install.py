@@ -1,19 +1,30 @@
 """Hardware-gated optional dependency recommendations."""
 
-from dataclasses import dataclass
 from typing import Literal
 
 from patos import value_dispatch
 
+from krn._internals.dataclass import value
+
 from .enums import DeviceKind, Vendor
 from .system import System
 
-type Extra = Literal["cuda", "cuda-libs", "metal", "hip", "refs", "cuda-dx", "cccl", "intel", "probe"]
-EXTRAS: tuple[Extra, ...] = ("cuda", "cuda-libs", "metal", "hip", "refs", "cuda-dx", "cccl", "intel", "probe")
-OPTIONAL_EXTRAS: tuple[Extra, ...] = ("refs", "cuda-dx", "cccl")
+type Extra = Literal["nvidia", "nvidia-libs", "apple", "amd", "refs", "nvidia-dx", "nvidia-cccl", "intel", "probe"]
+EXTRAS: tuple[Extra, ...] = (
+    "nvidia",
+    "nvidia-libs",
+    "apple",
+    "amd",
+    "refs",
+    "nvidia-dx",
+    "nvidia-cccl",
+    "intel",
+    "probe",
+)
+OPTIONAL_EXTRAS: tuple[Extra, ...] = ("refs", "nvidia-dx", "nvidia-cccl")
 
 
-@dataclass(frozen=True, kw_only=True)
+@value
 class InstallPlan:
     extras: tuple[Extra, ...]
     optional_extras: tuple[Extra, ...]
@@ -31,10 +42,10 @@ def _selected(machine: System) -> tuple[Extra, ...]:
 def _compute_extras(system: System) -> tuple[Extra, ...]:
     selected: list[Extra] = []
     vendors = system.by_vendor
-    if vendors[Vendor.NVIDIA]:
-        selected.extend(("cuda", "cuda-libs"))
+    if vendors[Vendor.NV]:
+        selected.extend(("nvidia", "nvidia-libs"))
     if system.os.architecture == "x86_64" and any(device.kind is DeviceKind.GPU for device in vendors[Vendor.AMD]):
-        selected.append("hip")
+        selected.append("amd")
     if any(device.kind in {DeviceKind.GPU, DeviceKind.NPU} for device in vendors[Vendor.INTEL]):
         selected.append("intel")
     return tuple(selected)
@@ -42,12 +53,12 @@ def _compute_extras(system: System) -> tuple[Extra, ...]:
 
 @_selected.register("Darwin")
 def _mac_extras(system: System) -> tuple[Extra, ...]:
-    return ("metal",) if system.os.architecture == "arm64" and system.by_vendor[Vendor.APPLE] else ()
+    return ("apple",) if system.os.architecture == "arm64" and system.by_vendor[Vendor.APPLE] else ()
 
 
 def install_plan(system: System) -> InstallPlan:
     selected = _selected(system, system=system.os.system)
-    optional: tuple[Extra, ...] = ("probe", *OPTIONAL_EXTRAS) if "cuda" in selected else ("probe",)
+    optional: tuple[Extra, ...] = ("probe", *OPTIONAL_EXTRAS) if "nvidia" in selected else ("probe",)
     requirement = f'"krn[{",".join(selected)}]"' if selected else '"krn"'
     return InstallPlan(
         extras=tuple(selected),

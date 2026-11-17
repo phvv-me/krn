@@ -1,0 +1,53 @@
+# KernelBench level 1, problem 13: the product C = A @ B of two N x N matrices that KernelBench makes symmetric, at N = 4096.
+# The operation is the plain product, and the kernel exploits no symmetry (KernelBench's reference does not either).
+# This folder draws the inputs uniform on -1 to 1 as the other folders do, so they are NOT symmetric; the check is the
+# product of whatever is drawn, which is the problem's formula. Symmetric draws need a loader distribution this folder
+# does not have. The sizes are named m, k and n, so that only A's leading axis is sampled.
+title = "Matrix multiplication of symmetric matrices"
+kernelbench_level = 1
+kernelbench_id = 13
+topics = ["matrix multiplication", "tiles", "symmetry"]
+seed = 20261111
+
+[sizes.kb]
+m = 4096
+k = 4096
+n = 4096
+
+# Mid takes an eighth of M, the rows of A and C, and keeps K and N.
+[sizes.mid]
+m = 512
+k = 4096
+n = 4096
+
+[sizes.small]
+m = 37
+k = 50
+n = 23
+
+[check]
+batch = "m"
+
+[inputs.a]
+dtype = "float32"
+shape = ["m", "k"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[inputs.b]
+dtype = "float32"
+shape = ["k", "n"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[tolerance]
+rtol = 0.001
+atol = 0.00001
+
+# Two FLOP per multiply-add over m k n. A and B are read once and C is written once, at four bytes per element.
+[work]
+unit = "FLOP"
+ops = "2 * m * k * n"
+bytes = "4 * (m * k + k * n + m * n)"

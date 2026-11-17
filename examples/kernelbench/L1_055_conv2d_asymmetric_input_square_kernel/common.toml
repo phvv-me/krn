@@ -1,0 +1,63 @@
+# KernelBench level 1, problem 55: a 2D convolution, stride 1, padding 0, dilation 1, groups 1 and no bias, of a float32 input
+# of 8 x 64 x 512 x 1024 (a non-square plane) with 128 output channels and a 3 by 3 kernel. KernelBench keeps the weights as
+# module state; this folder draws them as an input of shape out x in x kernel x kernel, uniform -1 to 1. KernelBench draws
+# torch.rand (0 to 1) for the input; this folder draws -1 to 1. Each image is independent, so a sampled check is exact.
+title = "Standard 2D convolution, asymmetric input and square kernel"
+kernelbench_level = 1
+kernelbench_id = 55
+topics = ["convolution", "windows"]
+seed = 20261111
+
+[sizes.kb]
+batch = 8
+in_channels = 64
+out_channels = 128
+kernel = 3
+height = 512
+width = 1024
+
+# One eighth of kb's batch is one image; mid keeps two, a quarter of kb's bytes.
+[sizes.mid]
+batch = 2
+in_channels = 64
+out_channels = 128
+kernel = 3
+height = 512
+width = 1024
+
+[sizes.small]
+batch = 2
+in_channels = 3
+out_channels = 4
+kernel = 3
+height = 9
+width = 13
+
+[check]
+batch = "batch"
+
+[inputs.x]
+dtype = "float32"
+shape = ["batch", "in_channels", "height", "width"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[inputs.w]
+dtype = "float32"
+shape = ["out_channels", "in_channels", "kernel", "kernel"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+# Each output sums in_channels times kernel squared products: up to 576 terms of magnitude about one-third. The absolute floor
+# carries the entries that cancel to near zero.
+[tolerance]
+rtol = 0.001
+atol = 0.0001
+
+# Two FLOP per multiply-add over the output plane, the output channels, the input channels and the kernel.
+[work]
+unit = "FLOP"
+ops = "2 * batch * out_channels * (height - kernel + 1) * (width - kernel + 1) * in_channels * kernel * kernel"
+bytes = "4 * (batch * in_channels * height * width + out_channels * in_channels * kernel * kernel + batch * out_channels * height * width)"

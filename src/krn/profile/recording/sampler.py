@@ -2,13 +2,32 @@ import os
 import threading
 from typing import TYPE_CHECKING, ClassVar
 
+from ...errors import TargetError
+from ...hw.enums import Vendor
 from .._constants import MILLISECONDS_PER_SECOND
 from .._logging import logger
 from ..result.models import ProcessReading
 
 if TYPE_CHECKING:
-    from ...hw.devices.base import Device
+    from ...hw.devices.base import Adapter
     from .recorder import SpanRecorder
+
+# Why a vendor's device lists no processes, and the remedy that fits that vendor's driver.
+_UNATTRIBUTED: dict[Vendor, tuple[str, str]] = {
+    Vendor.NV: (
+        "the driver returned no process list for this device, so no reading can be attributed to this process",
+        "check that the device's driver and management library are installed for this CUDA version, or profile "
+        "without DEVICE",
+    ),
+    Vendor.APPLE: (
+        "Metal exposes no per-process list for this Apple GPU, so no reading can be attributed to this process",
+        "profile without DEVICE; device.readings() still reads the whole GPU's telemetry",
+    ),
+}
+_UNATTRIBUTED_OTHER = (
+    "the driver returned no process list for this device, so no reading can be attributed to this process",
+    "check that the device's driver and its management library are installed, or profile without DEVICE",
+)
 
 
 class DeviceSampler:
@@ -23,7 +42,7 @@ class DeviceSampler:
     _JOIN_SECONDS: ClassVar[float] = 2.0
 
     evidence: bool
-    gpu: Device | None
+    gpu: Adapter | None
     interval_ms: int
     label: str
     stop_event: threading.Event
@@ -56,6 +75,14 @@ class DeviceSampler:
         with recorder.lock:
             for frame in frames:
                 frame.samples.append(snapshot)
+
+    def unavailable(self) -> TargetError | None:
+        """The named refusal when the selected device lists no processes, which the sampler needs to attribute a reading
+        to this process; None when it lists them or no device is selected."""
+        if self.gpu is None or self.gpu.processes() is not None:
+            return None
+        reason, instead = _UNATTRIBUTED.get(self.gpu.vendor, _UNATTRIBUTED_OTHER)
+        return TargetError("device telemetry", self.gpu.name, reason, instead)
 
     def snapshot(self, name: str) -> ProcessReading | None:
         """Read one process-scoped device reading, only when it contains this process."""

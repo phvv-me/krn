@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "krn receipt",
+  "description": "One case's record of what ran, where, against what and what it found: written by krn._internals.compat.receipt.dumps, checked by validate, and published by krn._internals.receipts.export.",
+  "type": "object",
+  "required": ["schema", "version", "case", "level", "implementation", "evidence", "result", "reproducibility", "scope", "source_sha256", "environment", "device", "ir_sha256", "content_sha256", "artifacts", "command", "oracle", "metric", "threshold", "observed", "evidence_location", "exercised", "warnings", "test"],
+  "additionalProperties": false,
+  "$defs": {
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "pair": { "type": "array", "items": { "type": "string" }, "minItems": 2, "maxItems": 2 }
+  },
+  "properties": {
+    "schema": { "const": "krn.receipt" },
+    "version": { "const": 4 },
+    "case": { "type": "string", "minLength": 1 },
+    "level": { "enum": ["inspect", "capture", "device"] },
+    "implementation": { "enum": ["native", "composed", "refused", "unknown"] },
+    "evidence": { "enum": ["declared", "compile_tested", "device_tested"] },
+    "result": { "enum": ["pass", "fail", "skip", "expected_failure", "unavailable", "unknown"] },
+    "reproducibility": { "enum": ["native", "repeatable", "portable", "unknown"] },
+    "scope": {
+      "type": "object",
+      "required": ["feature", "dtypes", "envelope", "memory", "policy", "arch", "software", "machine"],
+      "additionalProperties": false,
+      "properties": {
+        "feature": { "type": "string" },
+        "dtypes": { "type": "array", "items": { "type": "string" } },
+        "envelope": { "type": "string" },
+        "memory": { "type": "string" },
+        "policy": { "type": "string" },
+        "arch": { "type": "string" },
+        "software": { "type": "array", "items": { "$ref": "#/$defs/pair" } },
+        "machine": { "type": "string" }
+      }
+    },
+    "source_sha256": { "$ref": "#/$defs/sha256" },
+    "environment": {
+      "type": "object",
+      "required": ["python", "krn", "tree", "lock", "variables"],
+      "additionalProperties": false,
+      "properties": {
+        "python": { "type": "string" },
+        "krn": { "type": "string" },
+        "tree": { "type": "string" },
+        "lock": { "type": "string" },
+        "variables": { "type": "array", "items": { "$ref": "#/$defs/pair" } }
+      }
+    },
+    "device": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["vendor", "arch", "name", "identity", "ordinal", "driver"],
+          "additionalProperties": false,
+          "properties": {
+            "vendor": { "type": "string" },
+            "arch": { "type": "string" },
+            "name": { "type": "string" },
+            "identity": { "type": "string" },
+            "ordinal": { "type": ["integer", "null"] },
+            "driver": { "type": "string" }
+          }
+        }
+      ]
+    },
+    "ir_sha256": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/sha256" }] },
+    "content_sha256": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/sha256" }] },
+    "artifacts": { "type": "array", "items": { "$ref": "#/$defs/pair" } },
+    "command": { "type": "array", "items": { "type": "string" } },
+    "oracle": { "type": "string" },
+    "metric": { "type": "string" },
+    "threshold": { "type": "string" },
+    "observed": { "type": ["number", "null"] },
+    "evidence_location": { "type": "string" },
+    "exercised": { "type": "array", "items": { "type": "string" } },
+    "warnings": { "type": "array", "items": { "type": "string" } },
+    "test": { "type": "string" }
+  }
+}

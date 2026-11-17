@@ -1,0 +1,34 @@
+# Correctness folder M1 (async copy pipeline): the tiles of a row-sum loop over k, written as `pipelined(K, 8)` with no
+# stage count, with `stages=2`, with `stages=3` and with `stages=AUTO`. Every variant must reproduce the same sums, so the
+# stage count never changes a result. Inputs are float32 values in [0, 1024); the host passes their integer parts as
+# int32, and every sum stays below 2^31, so the check is exact.
+title = "Pipelined tile loop with copy stages: the stage count leaves the tiles and their sums exact"
+topics = ["pipelining", "async copy", "stages", "tiles"]
+seed = 20261113
+
+[sizes.small]
+rows = 256
+cols = 1024
+
+[inputs.values]
+dtype = "float32"
+shape = ["rows", "cols"]
+distribution = "uniform"
+low = 0.0
+high = 1024.0
+
+# Each result is an integer exact in float64: the check is bit exact.
+[tolerance]
+rtol = 0.0
+atol = 0.0
+
+[work]
+unit = "op"
+ops = "2 * rows * cols"
+bytes = "8 * rows * cols"
+
+[provenance.krn]
+source = "written for krn: an 8 by 8 tile of sums over the tiles of each row, once per stage count"
+
+[provenance.numpy]
+source = "numpy reshape of each row into 8-column tiles, summed over the tiles in int64"

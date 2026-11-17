@@ -1,0 +1,266 @@
+"""The host elementwise ops of a device tensor: the unary math of `krn.math` (`x.gelu()`, `x.tanh()`, ...)
+and the operators `+ - * / **` between a device tensor and a Python number or a same-shape device tensor.
+
+Each op is one library kernel over the flat storage of its operands, one element per thread. A kernel takes its scalar
+function as a kernel argument, so one generic kernel per arity serves every function in the tables below. A float of at
+most 32 bits computes in f32, and one cast returns the operand's type. A view whose elements are not row-major is
+copied first, with a PerformanceWarning that names the copy's bytes, so the kernel reads one dense vector.
+"""
+
+import warnings
+from collections.abc import Callable
+from math import prod
+from typing import Final
+
+from krn import Kernel, Tensor, Tiles, Vector, items, kernel, math
+from krn import types as T
+from krn.compiler.dtypes import F32, Dtype, from_sketch, to_sketch
+from krn.errors import PerformanceWarning
+from krn.lib.tensor_reduce import cast_middle
+
+
+@kernel
+def map_unary[E: T.Scalar](x: Vector[E], out: Vector[T.f32], fn: Kernel[[T.f32], T.f32]) -> None:
+    for i in items(out.shape[0]):
+        out[i] = fn(T.f32(x[i]))
+
+
+@kernel
+def map_binary[E: T.Scalar](x: Vector[E], y: Vector[E], out: Vector[T.f32], fn: Kernel[[T.f32, T.f32], T.f32]) -> None:
+    for i in items(out.shape[0]):
+        out[i] = fn(T.f32(x[i]), T.f32(y[i]))
+
+
+@kernel
+def map_scalar[E: T.Scalar](x: Vector[E], s: T.f32, out: Vector[T.f32], fn: Kernel[[T.f32, T.f32], T.f32]) -> None:
+    for i in items(out.shape[0]):
+        out[i] = fn(T.f32(x[i]), s)
+
+
+@kernel
+def _gelu(v: T.f32) -> T.f32:
+    return math.gelu(v)
+
+
+@kernel
+def _tanh(v: T.f32) -> T.f32:
+    return math.tanh(v)
+
+
+@kernel
+def _exp(v: T.f32) -> T.f32:
+    return math.exp(v)
+
+
+@kernel
+def _log(v: T.f32) -> T.f32:
+    return math.log(v)
+
+
+@kernel
+def _sqrt(v: T.f32) -> T.f32:
+    return math.sqrt(v)
+
+
+@kernel
+def _sigmoid(v: T.f32) -> T.f32:
+    return math.sigmoid(v)
+
+
+@kernel
+def _silu(v: T.f32) -> T.f32:
+    return math.silu(v)
+
+
+@kernel
+def _relu(v: T.f32) -> T.f32:
+    return math.relu(v)
+
+
+@kernel
+def _softplus(v: T.f32) -> T.f32:
+    return math.softplus(v)
+
+
+@kernel
+def _abs(v: T.f32) -> T.f32:
+    return math.abs(v)
+
+
+@kernel
+def _erf(v: T.f32) -> T.f32:
+    return math.erf(v)
+
+
+@kernel
+def _neg(v: T.f32) -> T.f32:
+    return -v
+
+
+@kernel
+def _add(a: T.f32, b: T.f32) -> T.f32:
+    return a + b
+
+
+@kernel
+def _sub(a: T.f32, b: T.f32) -> T.f32:
+    return a - b
+
+
+@kernel
+def _mul(a: T.f32, b: T.f32) -> T.f32:
+    return a * b
+
+
+@kernel
+def _div(a: T.f32, b: T.f32) -> T.f32:
+    return a / b
+
+
+@kernel
+def _pow(a: T.f32, b: T.f32) -> T.f32:
+    return a**b
+
+
+@kernel
+def _rsub(a: T.f32, b: T.f32) -> T.f32:
+    return b - a
+
+
+@kernel
+def _rdiv(a: T.f32, b: T.f32) -> T.f32:
+    return b / a
+
+
+_UNARY: Final = {
+    "gelu": _gelu,
+    "tanh": _tanh,
+    "exp": _exp,
+    "log": _log,
+    "sqrt": _sqrt,
+    "sigmoid": _sigmoid,
+    "silu": _silu,
+    "relu": _relu,
+    "softplus": _softplus,
+    "abs": _abs,
+    "erf": _erf,
+    "neg": _neg,
+}
+_BINARY: Final = {"add": _add, "sub": _sub, "mul": _mul, "div": _div, "pow": _pow}
+_SCALAR: Final = {**_BINARY, "rsub": _rsub, "rdiv": _rdiv}
+
+
+def _element(source: Tensor) -> Dtype:
+    """The element type of `source`, which must be a float of at most 32 bits."""
+    element = from_sketch(source.dtype)
+    if not element.is_float or element.bits > 32:
+        raise TypeError(f"elementwise takes a float of at most 32 bits, and this tensor is {element}")
+    return element
+
+
+def _row_major(shape: tuple[int, ...]) -> tuple[int, ...]:
+    return tuple(prod(shape[i + 1 :]) for i in range(len(shape)))
+
+
+def _flat(source: Tensor) -> Tensor:
+    """`source` as one vector of its elements: the view itself when its elements are row-major, else a dense copy, which
+    warns with its bytes (CONTRIBUTING rule 48: nothing is copied silently)."""
+    if source.view.element_strides == _row_major(source.shape):
+        return source._reshape((prod(source.shape),))
+    element = from_sketch(source.dtype)
+    count = prod(source.shape)
+    warnings.warn(
+        f"the elementwise op copies {count} {element} elements ({count * element.bits // 8} bytes) of a view of shape "
+        f"{source.shape}, since its elements are not row-major, so each element is not read in place",
+        PerformanceWarning,
+        stacklevel=4,
+    )
+    return source.copy()._reshape((count,))
+
+
+def _matching(source: Tensor, other: Tensor, element: Dtype) -> None:
+    """Refuses an operand of another element type or another shape, by name."""
+    if (found := from_sketch(other.dtype)) != element:
+        raise TypeError(
+            f"elementwise takes one element type, and these are {element} and {found}: mixed types are refused, so "
+            "convert one operand first"
+        )
+    if other.shape != source.shape:
+        raise ValueError(
+            f"elementwise takes tensors of one shape, and these are {tuple(source.shape)} and {tuple(other.shape)}: "
+            "broadcasting is not built yet"
+        )
+
+
+def _finish(work: Tensor, element: Dtype, shape: tuple[int, ...]) -> Tensor:
+    """`work`, an f32 vector, in the operand's type and shape: one cast, unless the operand is f32 already."""
+    if from_sketch(work.dtype) == element:
+        return work._reshape(shape)
+    n = work.shape[0]
+    out = work.device._empty(to_sketch(element), *(1, 1, n))
+    cast_middle(work._reshape((1, 1, n)), out, launch=Tiles((1, n), (1, 64)))
+    return out._reshape(shape)
+
+
+def _unary(source: Tensor, name: str) -> Tensor:
+    element = _element(source)
+    x = _flat(source)
+    out = source.device._empty(to_sketch(F32), x.shape[0])
+    map_unary(x, out, fn=_UNARY[name])
+    return _finish(out, element, source.shape)
+
+
+def _binary(source: Tensor, op: str, other: Tensor | float) -> Tensor:
+    element = _element(source)
+    out = source.device._empty(to_sketch(F32), prod(source.shape))
+    if isinstance(other, Tensor):
+        _matching(source, other, element)
+        map_binary(_flat(source), _flat(other), out, fn=_BINARY[op])
+    else:
+        if (error := element.literal_error(other)) is not None:
+            raise OverflowError(error)
+        map_scalar(_flat(source), float(other), out, fn=_SCALAR[op])
+    return _finish(out, element, source.shape)
+
+
+_BINARY_METHODS: Final = {
+    "add": "add",
+    "__add__": "add",
+    "__radd__": "add",
+    "sub": "sub",
+    "__sub__": "sub",
+    "__rsub__": "rsub",
+    "mul": "mul",
+    "__mul__": "mul",
+    "__rmul__": "mul",
+    "div": "div",
+    "__truediv__": "div",
+    "__rtruediv__": "rdiv",
+    "pow": "pow",
+    "__pow__": "pow",
+}
+
+
+class HostElementwise:
+    """The host methods of a device tensor, shared by the backends' tensor classes. They are attached below from the
+    tables, so the checkers see the declarations of the frontend `Tensor` and no conflicting override."""
+
+
+def _unary_method(name: str) -> Callable[[Tensor], Tensor]:
+    def method(self: Tensor) -> Tensor:
+        return _unary(self, name)
+
+    return method
+
+
+def _binary_method(op: str) -> Callable[[Tensor, Tensor | float], Tensor]:
+    def method(self: Tensor, other: Tensor | float) -> Tensor:
+        return _binary(self, op, other)
+
+    return method
+
+
+for _name in [*_UNARY, "__neg__"]:
+    setattr(HostElementwise, _name, _unary_method("neg" if _name == "__neg__" else _name))
+for _name, _op in _BINARY_METHODS.items():
+    setattr(HostElementwise, _name, _binary_method(_op))

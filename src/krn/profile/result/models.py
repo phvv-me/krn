@@ -1,6 +1,8 @@
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import field
+
+from krn._internals.dataclass import value
 
 
 def known_mean(values: Iterable[float | None]) -> float | None:
@@ -12,7 +14,7 @@ def known_max[T: (int, float)](values: Iterable[T | None]) -> T | None:
     return max((value for value in values if value is not None), default=None)
 
 
-@dataclass(frozen=True, kw_only=True)
+@value
 class ProcessReading:
     """One device telemetry sample attributed to a profiled span.
 
@@ -28,7 +30,7 @@ class ProcessReading:
     temperature_c: float | None = None
 
 
-@dataclass(frozen=True, kw_only=True)
+@value
 class RegionSummary:
     """Wall time and aggregated device telemetry for one occurrence of a profiled region.
 
@@ -67,7 +69,7 @@ class RegionSummary:
         )
 
 
-@dataclass(frozen=True, kw_only=True)
+@value
 class RegionStat:
     """One region name's aggregate over all its calls: the readable row of a profile."""
 

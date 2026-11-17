@@ -4,7 +4,7 @@ from collections.abc import Callable
 from functools import partial
 from typing import TYPE_CHECKING
 
-from ..exceptions import ProbeError
+from ...errors import ProbeError
 
 if TYPE_CHECKING:
     from amdsmi import ProcessorHandle
@@ -23,16 +23,16 @@ except ImportError:
 
 from ..enums import Vendor
 from ..peaks import PeakRates, PeakSource, bandwidth, positive
-from .base import Availability, DeviceLimits, DeviceMemory, Probe, ReadingDevice, Telemetry, availability
+from .base import Availability, DeviceLimits, DeviceMemory, Probe, ReadingAdapter, Sensors, availability
 
 
-def _reading(handle: ProcessorHandle) -> Telemetry:
+def _reading(handle: ProcessorHandle) -> Sensors:
     smi = amdsmi
     if smi is None:
-        return Telemetry()
+        return Sensors()
     activity = _smi(lambda: smi.amdsmi_get_gpu_activity(handle)) or {}
     clocks = _smi(lambda: smi.amdsmi_get_clock_info(handle, smi.AmdSmiClkType.GFX)) or {}
-    return Telemetry(
+    return Sensors(
         utilization_percent=_number(activity.get("gfx_activity")),
         clock_mhz=_number(clocks.get("clk")),
         max_clock_mhz=_number(clocks.get("max_clk")),
@@ -55,18 +55,18 @@ def _smi[T](read: Callable[[], T]) -> T | None:
         return None
 
 
-def _reader(bus: str) -> Callable[[], Telemetry]:
+def _reader(bus: str) -> Callable[[], Sensors]:
     if amdsmi is None:
-        return Telemetry
+        return Sensors
     try:
         amdsmi.amdsmi_init()
         handle = amdsmi.amdsmi_get_processor_handle_from_bdf(bus)
     except RuntimeError, AmdSmiException:
-        return Telemetry
+        return Sensors
     return partial(_reading, handle)
 
 
-class AMDDevice(ReadingDevice):
+class AMDAdapter(ReadingAdapter):
     """An AMD compute device reported by HIP."""
 
 
@@ -85,7 +85,7 @@ def _peak(handle: ProcessorHandle) -> PeakRates:
     )
 
 
-class AMDProbe(Probe[AMDDevice]):
+class AMDProbe(Probe[AMDAdapter]):
     def available(self) -> Availability:
         if hip is None:
             if amdsmi is None:
@@ -93,7 +93,7 @@ class AMDProbe(Probe[AMDDevice]):
             return availability("amdsmi", self._management_devices)
         return availability("hip", self.discover)
 
-    def _management_devices(self) -> tuple[AMDDevice, ...]:
+    def _management_devices(self) -> tuple[AMDAdapter, ...]:
         smi = amdsmi
         if smi is None:
             return ()
@@ -107,15 +107,13 @@ class AMDProbe(Probe[AMDDevice]):
             identity = _smi(lambda handle=handle: smi.amdsmi_get_gpu_asic_info(handle)) or {}
             name, arch = identity.get("market_name"), identity.get("target_graphics_version")
             result.append(
-                AMDDevice(
+                AMDAdapter(
                     vendor=Vendor.AMD,
                     index=len(result),
                     name=name if isinstance(name, str) else "AMD GPU",
                     architecture=arch if isinstance(arch, str) else None,
                     source="amdsmi",
                     peak_facts=_peak(handle),
-                    # gfx942 also covers discrete MI300X; it is not enough.
-                    coherence_facts=True if isinstance(name, str) and "MI300A" in name.upper() else None,
                     uuid=_smi(lambda handle=handle: smi.amdsmi_get_gpu_device_uuid(handle)),
                     pci_bus_id=_smi(lambda handle=handle: smi.amdsmi_get_gpu_device_bdf(handle)),
                     memory_facts=DeviceMemory(
@@ -128,7 +126,7 @@ class AMDProbe(Probe[AMDDevice]):
             )
         return tuple(result)
 
-    def discover(self) -> tuple[AMDDevice, ...]:
+    def discover(self) -> tuple[AMDAdapter, ...]:
         management = self._management_devices()
         if hip is None:
             return management
@@ -150,12 +148,12 @@ class AMDProbe(Probe[AMDDevice]):
             identity = next((device for device in management if device.pci_bus_id == bus), None)
             name = identity.name if identity is not None else _text(p.name)
             result.append(
-                AMDDevice(
+                AMDAdapter(
                     vendor=Vendor.AMD,
                     index=index,
                     name=name,
                     uuid=identity.uuid if identity is not None else None,
-                    architecture=_text(p.gcnArchName).split(":")[0],
+                    architecture=_text(p.gcnArchName).split(":")[0] or None,
                     source="hip",
                     peak_facts=identity.peak_facts
                     if identity is not None and identity.peak_facts.memory_bandwidth_gbs is not None
@@ -163,10 +161,10 @@ class AMDProbe(Probe[AMDDevice]):
                         positive(lambda p=p: getattr(p, "memoryClockRate", None)),
                         positive(lambda p=p: getattr(p, "memoryBusWidth", None)),
                     ),
-                    coherence_facts=True if "MI300A" in name.upper() else (False if not p.integrated else None),
+                    integrated=bool(p.integrated),
                     pci_bus_id=bus,
                     telemetry_reader=_reader(bus),
-                    memory_facts=DeviceMemory(total=p.totalGlobalMem, unified=bool(p.integrated)),
+                    memory_facts=DeviceMemory(total=p.totalGlobalMem),
                     limit_facts=DeviceLimits(
                         compute_units=p.multiProcessorCount,
                         subgroup_size=p.warpSize,

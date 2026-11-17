@@ -1,1 +1,1 @@
-"""Source capture, IR, lowering, heuristics, renderers, and compilation artifacts."""
+"""Source capture, IR, lowering, heuristics, emitters, and compilation artifacts."""

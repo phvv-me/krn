@@ -2,32 +2,42 @@
 
 `multiply` is the work: it encodes an `MPSMatrixMultiplication` on a command buffer. The candidate hands it the Metal
 buffers of the tensors, which the Metal backend of the runtime provides as `tensor.buffer` and `stream.queue`; until
-that backend exists, `multiply` is driven directly (see `tests/test_lib_vendors.py`). MPS has no epilogue.
+that backend exists, `multiply` is driven directly. MPS has no epilogue. Apple documents no precision mode for
+`MPSMatrixMultiplication`, so EXACT and STRICT encode the same call and no f16 accumulation is promised; no Metal run
+has measured it.
+
+PyObjC's Metal bindings are imported on first use, so importing this module on any machine stays cheap.
 """
 
 import platform
-
-import Metal
-import MetalPerformanceShaders as mps
+from importlib.util import find_spec
+from typing import TYPE_CHECKING
 
 from krn.facts.targets import Apple, Target
-from krn.frontend.numerics import FloatingPoint, f16, f32
 from krn.runtime.api import Stream
+from krn.types.numbers.floating import FloatingPoint, f16, f32, fp
 
-from .lib import Epilogue, MatmulCandidate, Op, Operands, Origin, Problem
+from .candidates import Declined, Epilogue, MatmulCandidate, Op, Operands, Origin, Problem
 
-TYPES: dict[type[FloatingPoint], tuple[int, int]] = {
-    f32: (mps.MPSDataTypeFloat32, 4),
-    f16: (mps.MPSDataTypeFloat16, 2),
-}
+if TYPE_CHECKING:
+    import Metal
 
 
 def multiply(
-    device: Metal.MTLDevice, command: Metal.MTLCommandBuffer, buffers: tuple[Metal.MTLBuffer, ...],
-    shape: tuple[int, ...], dtype: type[FloatingPoint],
-) -> None:  # fmt: skip
+    device: Metal.MTLDevice,
+    command: Metal.MTLCommandBuffer,
+    buffers: tuple[Metal.MTLBuffer, ...],
+    shape: tuple[int, ...],
+    dtype: type[FloatingPoint],
+) -> None:
     """Encode `out = a @ b` for row-major matrices of `dtype`; `shape` is (m, n, k) and `buffers` are a, b and out."""
-    (m, n, k), (code, size) = shape, TYPES[dtype]
+    import MetalPerformanceShaders as mps
+
+    types: dict[type[FloatingPoint], tuple[int, int]] = {
+        f32: (mps.MPSDataTypeFloat32, 4),
+        f16: (mps.MPSDataTypeFloat16, 2),
+    }
+    (m, n, k), (code, size) = shape, types[dtype]
 
     def matrix(buffer: Metal.MTLBuffer, rows: int, columns: int) -> mps.MPSMatrix:
         descriptor = mps.MPSMatrixDescriptor.matrixDescriptorWithRows_columns_rowBytes_dataType_(
@@ -48,6 +58,12 @@ def multiply(
 class Mps(MatmulCandidate):
     name, op, origin, version = "mps", Op.MATMUL, Origin.VENDOR, platform.mac_ver()[0]
 
+    def unavailable(self, target: Target) -> str | None:
+        """Why MPS cannot run on this machine: its Metal bindings are missing, so the import would fail on first use."""
+        if find_spec("Metal") is None or find_spec("MetalPerformanceShaders") is None:
+            return "the Metal and MetalPerformanceShaders bindings (PyObjC) are not installed on this machine"
+        return None
+
     def refusal(self, problem: Problem, target: Target) -> str | None:
         if not isinstance(target, Apple):
             return f"MPS multiplies Metal buffers, and {target.arch} tensors are not"
@@ -57,10 +73,10 @@ class Mps(MatmulCandidate):
             return f"MPS has no {problem.epilogue} epilogue"
         return None
 
-    def run[S: FloatingPoint](self, problem: Problem, operands: Operands[S], stream: Stream) -> None:
-        raise NotImplementedError(
-            "tensors get a `buffer` and streams a `queue` from the Metal backend of the runtime; "
-            "until it exists, call `multiply`"
+    def run[S: fp](self, problem: Problem, operands: Operands[S], stream: Stream) -> None:
+        raise Declined(
+            "MPS needs the Metal buffers of the tensors and the stream's queue, which the Metal backend of the runtime "
+            "does not provide yet; call the multiply function directly until it does"
         )
 
 

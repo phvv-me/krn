@@ -1,10 +1,11 @@
 """Small actionable rules over an inventory and fresh readings."""
 
 from collections.abc import Callable
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from .devices.base import Device, Telemetry
+from krn._internals.dataclass import value
+
+from .devices.base import Adapter, Sensors
 from .enums import DeviceKind, Severity, Vendor
 from .libraries import Libraries, LibraryNotFound
 
@@ -12,12 +13,12 @@ if TYPE_CHECKING:
     from .system import System
 
 _BINDINGS = {
-    Vendor.NVIDIA: ("nvml",),
+    Vendor.NV: ("nvml",),
     Vendor.AMD: ("amd_smi",),
     Vendor.APPLE: ("iokit",),
-    Vendor.INTEL: ("level_zero", "opencl"),
+    Vendor.INTEL: ("level_zero",),
 }
-_EXTRAS = {Vendor.NVIDIA: "cuda", Vendor.AMD: "hip", Vendor.APPLE: "metal", Vendor.INTEL: "intel"}
+_EXTRAS = {Vendor.NV: "nvidia", Vendor.AMD: "amd", Vendor.APPLE: "apple", Vendor.INTEL: "intel"}
 _NATIVE_SOURCES = {"drm", "sysctl", "wgpu"}
 # Throttling needs a thermal or power-brake reason, a power cap under load, or a temperature near the slowdown.
 # HW_SLOWDOWN is the umbrella bit that some boards set at idle, so it counts only through the bits it covers.
@@ -26,7 +27,7 @@ _BUSY_PERCENT = 50
 _NEAR_SLOWDOWN_C = 5
 
 
-@dataclass(frozen=True, kw_only=True)
+@value
 class Insight:
     code: str
     severity: Severity
@@ -35,9 +36,9 @@ class Insight:
     fix: str
 
 
-def _gpus(system: System) -> tuple[Device, ...]:
+def _gpus(system: System) -> tuple[Adapter, ...]:
     """GPUs this process can use; a device hidden by a runtime mask raises no warning."""
-    return tuple(d for d in system.visible_devices if d.kind == DeviceKind.GPU)
+    return tuple(d for d in system.visible_adapters if d.kind == DeviceKind.GPU)
 
 
 def _missing(names: tuple[str, ...]) -> tuple[LibraryNotFound, ...]:
@@ -71,12 +72,12 @@ def missing_sources(system: System) -> tuple[Insight, ...]:
     return tuple(result)
 
 
-def _throttling(live: Telemetry) -> tuple[str, ...]:
+def _throttling(live: Sensors) -> tuple[str, ...]:
     """The conditions that show throttling now; each names the reading that triggered it."""
     reasons = set(live.throttle_reasons or ())
     conditions = [f"{reason} active" for reason in sorted(reasons & _THERMAL_REASONS)]
-    utilization = live.utilization_percent or 0
-    if "SW_POWER_CAP" in reasons and utilization >= _BUSY_PERCENT:
+    utilization = live.utilization_percent
+    if "SW_POWER_CAP" in reasons and utilization is not None and utilization >= _BUSY_PERCENT:
         conditions.append(f"SW_POWER_CAP active at {utilization:g}% utilization")
     temperature, slowdown = live.temperature_c, live.slowdown_temperature_c
     if temperature is not None and slowdown is not None and temperature >= slowdown - _NEAR_SLOWDOWN_C:
@@ -146,7 +147,7 @@ def visibility(system: System) -> tuple[Insight, ...]:
                 fix="Review CUDA_VISIBLE_DEVICES, HIP_VISIBLE_DEVICES and ZE_AFFINITY_MASK",
             ),
         )
-        if len(system.visible_devices) < len(system.devices)
+        if len(system.visible_adapters) < len(system.adapters)
         else ()
     )
 
@@ -202,7 +203,7 @@ def software_renderers(system: System) -> tuple[Insight, ...]:
             message="Software renderer on the CPU; it is not a GPU and not a compute target",
             fix="Select a hardware GPU adapter for compute",
         )
-        for d in system.devices
+        for d in system.adapters
         if d.kind == DeviceKind.SOFTWARE
     )
 

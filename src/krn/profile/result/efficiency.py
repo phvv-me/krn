@@ -2,10 +2,12 @@
 
 import math
 from collections import defaultdict
-from dataclasses import dataclass
+from statistics import median
 from typing import TYPE_CHECKING
 
 from rich.table import Table
+
+from krn._internals.dataclass import value
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -28,7 +30,7 @@ def _grid_blocks(shape: str) -> int:
     return math.prod(digits) if digits else 0
 
 
-@dataclass(frozen=True, kw_only=True)
+@value
 class KernelEfficiency:
     """Launch shape and efficiency for one kernel name, aggregated over its calls.
 
@@ -36,11 +38,18 @@ class KernelEfficiency:
         block slot finishes together; a fractional one leaves a partly idle tail wave.
     tail_waste_pct: share of the kernel's time spent in that partial final wave, assuming
         every block costs the same.
+    best_ms: the shortest of its calls. A total far above calls times best means the same launch ran slow at times,
+        as a short kernel does on a device that clocked down while it was idle.
+    wait_ms: the median wait of a call between its submit and its start on the device, None where no call has one.
+    shared_bytes: the shared memory a block reserves.
     """
 
     name: str
     calls: int
     total_ms: float
+    best_ms: float
+    wait_ms: float | None
+    shared_bytes: int
     blocks: int
     block_threads: int
     registers: int
@@ -68,11 +77,15 @@ class KernelEfficiency:
             waves = blocks / slots if slots else None
             whole = 0 if waves is None else int(waves)
             partial = 0 if waves is None else waves - whole
+            waits = [wait for t in traces if (wait := t.wait_ns) is not None]
             rows.append(
                 cls(
                     name=name,
                     calls=len(traces),
                     total_ms=sum(t.end_ns - t.start_ns for t in traces) / _NS_PER_MS,
+                    best_ms=min(t.duration_ns for t in traces) / _NS_PER_MS,
+                    wait_ms=median(waits) / _NS_PER_MS if waits else None,
+                    shared_bytes=traces[0].static_shared_mem,
                     blocks=blocks,
                     block_threads=_grid_blocks(traces[0].block),
                     registers=traces[0].registers,
@@ -85,7 +98,7 @@ class KernelEfficiency:
         return sorted(rows, key=lambda r: r.total_ms, reverse=True)
 
 
-@dataclass(frozen=True, kw_only=True)
+@value
 class EfficiencyReport:
     """Launch efficiency across every kernel observed, with achieved bandwidth.
 
@@ -173,8 +186,11 @@ class EfficiencyReport:
             ("kernel", "left"),
             ("calls", "right"),
             ("total ms", "right"),
+            ("best ms", "right"),
+            ("wait ms", "right"),
             ("blocks", "right"),
             ("thr/blk", "right"),
+            ("shared B", "right"),
             ("waves", "right"),
             ("tail %", "right"),
         )
@@ -185,8 +201,11 @@ class EfficiencyReport:
                 EfficiencyReport._readable(row.name)[:40],
                 f"{row.calls}",
                 f"{row.total_ms:.2f}",
+                f"{row.best_ms:.3f}",
+                "?" if row.wait_ms is None else f"{row.wait_ms:.3f}",
                 f"{row.blocks}",
                 f"{row.block_threads}",
+                f"{row.shared_bytes}",
                 "?" if row.waves is None else f"{row.waves:.2f}",
                 "?" if row.tail_waste_pct is None else f"{row.tail_waste_pct:.1f}",
             )

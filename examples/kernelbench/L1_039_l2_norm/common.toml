@@ -1,0 +1,38 @@
+# KernelBench level 1, problem 39: L2 normalization, x / the L2 norm over dimension 1, of float32 input of 32768 by 65535.
+# KernelBench draws torch.rand (0 to 1); this folder draws -1 to 1.
+title = "L2 normalization"
+kernelbench_level = 1
+kernelbench_id = 39
+topics = ["normalization", "reduction"]
+seed = 20261111
+
+[sizes.kb]
+batch = 32768
+dim = 65535
+
+[sizes.mid]
+batch = 4096
+dim = 65535
+
+[sizes.small]
+batch = 3
+dim = 70
+
+[check]
+batch = "batch"
+
+[inputs.x]
+dtype = "float32"
+shape = ["batch", "dim"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[tolerance]
+rtol = 0.0001
+atol = 0.000001
+
+[work]
+unit = "FLOP"
+ops = "4 * batch * dim"
+bytes = "8 * batch * dim"

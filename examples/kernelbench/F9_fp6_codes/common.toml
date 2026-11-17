@@ -1,0 +1,45 @@
+# Correctness folder F9 (fp6 codes): the 64 codes of each 6-bit float format (E2M3 and E3M2), from kbench's `codes`
+# distribution with code_range [0, 63]. Each code is one byte on the device, the element type of the format. The row holds
+# the decoded value and the code re-encoded from it, for each format.
+title = "Decode and re-encode every code of the FP6 formats E2M3 and E3M2 against the OCP MX closed form"
+topics = ["fp6", "E2M3", "E3M2", "round trip", "signed zero", "exhaustive"]
+seed = 20261113
+
+[sizes.kb]
+codes = 64
+
+[sizes.mid]
+codes = 64
+
+[sizes.small]
+codes = 64
+
+# Every row is checked at every size class: the whole code space is 64 codes per format.
+[check]
+batch = "codes"
+samples = 64
+
+[inputs.codes]
+dtype = "uint8"
+shape = ["codes"]
+distribution = "codes"
+code_range = [0, 63]
+low = 0.0
+high = 63.0
+
+# Every FP6 value is exact in float64, and a re-encoded code is an integer: the check is bit exact. The sign of zero is
+# checked separately, since allclose cannot tell -0.0 from 0.0.
+[tolerance]
+rtol = 0.0
+atol = 0.0
+
+[work]
+unit = "op"
+ops = "4 * codes"
+bytes = "4 * codes"
+
+[provenance.krn]
+source = "written for krn: .to(T.f32) of each f6 item, then .to(f6) of that value, on the element types f6e2m3 and f6e3m2"
+
+[provenance.numpy]
+source = "OCP MX v1.0 FP6 closed form for E2M3 and E3M2, written in common.py from the exponent and mantissa fields"

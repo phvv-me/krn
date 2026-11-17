@@ -1,10 +1,10 @@
-from dataclasses import dataclass
+from krn._internals.dataclass import value
 
 from ..enums import Activity
 from .enums import Feature
 
 
-@dataclass(frozen=True, kw_only=True)
+@value
 class Collection:
     """Collection policy retained beside profiling evidence.
 
@@ -22,7 +22,6 @@ class Collection:
     sample_interval_ms: int = 50
     max_spans: int = 100_000
     auto: tuple[str, ...] = ()
-    native: bool = False
 
     def __post_init__(self) -> None:
         if self.device_index < 0 or self.sample_interval_ms <= 0 or self.max_spans <= 0:

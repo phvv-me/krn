@@ -4,8 +4,9 @@ from enum import Flag, auto
 class Feature(Flag):
     """Independent collection costs that may be combined with `|`.
 
-    DEFAULT enables every member. Collectors that require replay belong in a
-    separate pass, because they change what concurrent collectors observe.
+    DEFAULT enables every member a launch route admits without an opt-in. COUNTERS is outside it: no route admits
+    hardware counters yet, so asking for them is refused by the tooling matrix. Collectors that require replay belong
+    in a separate pass, because they change what concurrent collectors observe.
     """
 
     # Bit 1 named an unimplemented collector; preserve the recorded values.
@@ -13,4 +14,5 @@ class Feature(Flag):
     DEVICE = auto()
     MARKERS = auto()
     ACTIVITY = auto()
+    COUNTERS = auto()
     DEFAULT = SPANS | DEVICE | MARKERS | ACTIVITY

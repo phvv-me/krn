@@ -9,9 +9,9 @@ try:
 except ImportError, OSError:  # pyzes opens libze_loader while importing, so a missing runtime raises OSError
     pyzes = None
 
+from ...errors import ProbeError
 from ..enums import Vendor
-from ..exceptions import ProbeError
-from .base import Availability, DeviceLimits, Probe, ReadingDevice, Telemetry, availability
+from .base import Availability, DeviceLimits, Probe, ReadingAdapter, Sensors, availability
 
 
 def _handles(
@@ -25,29 +25,29 @@ def _handles(
     return () if read(ctypes.pointer(count), handles) else tuple(handles)
 
 
-def _reading(device: ctypes.c_void_p) -> Telemetry:
+def _reading(device: ctypes.c_void_p) -> Sensors:
     if pyzes is None:
-        return Telemetry()
+        return Sensors()
     try:
         temperatures = _handles(partial(pyzes.zesDeviceEnumTemperatureSensors, device), pyzes.zes_temp_handle_t)
         powers = _handles(partial(pyzes.zesDeviceEnumPowerDomains, device), pyzes.zes_pwr_handle_t)
         temperature, power, average = ctypes.c_double(), ctypes.c_uint32(), ctypes.c_uint32()
         thermal = temperatures and not pyzes.zesTemperatureGetState(temperatures[0], ctypes.pointer(temperature))
         powered = powers and not pyzes.zesPowerGetUsage(powers[0], ctypes.pointer(power), ctypes.pointer(average))
-        return Telemetry(
+        return Sensors(
             temperature_c=temperature.value if thermal else None, power_w=power.value / 1000 if powered else None
         ).attributed("pyzes")
     except OSError, RuntimeError, AttributeError, ValueError, NotImplementedError:
-        return Telemetry()
+        return Sensors()
 
 
-class SysmanProbe(Probe[ReadingDevice]):
+class SysmanProbe(Probe[ReadingAdapter]):
     def available(self) -> Availability:
         if pyzes is None:
             return Availability(available=False, reason="pyzes: import unavailable")
         return availability("pyzes", self.discover)
 
-    def discover(self) -> tuple[ReadingDevice, ...]:
+    def discover(self) -> tuple[ReadingAdapter, ...]:
         if pyzes is None:
             return ()
         if pyzes.zesInit(0):
@@ -68,7 +68,7 @@ class SysmanProbe(Probe[ReadingDevice]):
                     address = pci.address
                     bus = f"{address.domain:04x}:{address.bus:02x}:{address.device:02x}.{address.function}"
                 result.append(
-                    ReadingDevice(
+                    ReadingAdapter(
                         vendor=Vendor.INTEL,
                         index=len(result),
                         name=core.name.decode().rstrip("\0"),

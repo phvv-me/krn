@@ -1,0 +1,42 @@
+# Correctness folder N5: the precise libm sine, krn.math.sin, over float32 values in [-1000, 1000]. Each device must stay
+# within the ULP bound its sin docstring states (math/__init__.py). Arguments beyond this range are outside the folder:
+# on apple_m4 the results above 3 ULP lie at 16188.6 <= |x| <= 1.0382e34, which the docstring states apart.
+title = "Sine within the ULP bound each device states, over a normal range: the precise row, per device"
+topics = ["libm", "accuracy", "ulp", "sine"]
+seed = 20261113
+
+[sizes.kb]
+n = 1048576
+
+[sizes.mid]
+n = 65536
+
+[sizes.small]
+n = 4096
+
+[check]
+batch = "n"
+
+[inputs.x]
+dtype = "float32"
+shape = ["n"]
+distribution = "uniform"
+low = -1000.0
+high = 1000.0
+
+# Four float32 ULP at magnitude [0.5, 1) is 2^-24 each. |sin| is at most one, so an error under the stated bound (below
+# four ULP on every device) lies under this absolute tolerance.
+[tolerance]
+rtol = 0.0
+atol = 0.00000024
+
+[work]
+unit = "op"
+ops = "n"
+bytes = "8 * n"
+
+[provenance.krn]
+source = "krn.math.sin: the precise libm row each device prints, with its stated bound (math/__init__.py)"
+
+[provenance.numpy]
+source = "numpy float32 sin, against the float64 reference of common.py"

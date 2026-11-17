@@ -4,7 +4,7 @@
 from ctypes import c_char_p, c_uint64
 from typing import ClassVar
 
-from ....compiler.errors import TargetError
+from ....errors import TargetError
 from ....hw.libraries import Libraries, LibraryNotFound, LoadedLibrary, SonameLoader
 from ...enums import Activity
 from ...tracer import Marker, Tracer, Vendor
@@ -51,6 +51,6 @@ class ROCTxTracer(Tracer):
         raise TargetError(
             "rocprofiler-sdk activity",
             "AMD",
-            "a tested SDK callback adapter is not implemented",
-            "profile on an NVIDIA or Apple target, or disable ACTIVITY to keep host spans",
+            "no live ROCprofiler collector runs in krn; rocprofv3 writes the trace outside the process",
+            "profile on an NVIDIA or Apple target until the AMD backend exists",
         )

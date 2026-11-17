@@ -1,14 +1,15 @@
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
-from statistics import fmean
+from statistics import fmean, median
+
+from krn._internals.dataclass import value
 
 from ._logging import logger
 
 _MICROSECONDS_PER_SECOND = 1e6
 
 
-@dataclass(frozen=True, kw_only=True)
+@value
 class BenchSample:
     """Timing of one callable.
 
@@ -23,6 +24,10 @@ class BenchSample:
         return fmean(self.samples)
 
     @property
+    def median_us(self) -> float:
+        return median(self.samples)
+
+    @property
     def min_us(self) -> float:
         return min(self.samples)
 
@@ -31,8 +36,20 @@ class BenchSample:
         return len(self.samples)
 
 
-def _noop() -> None:
+def noop() -> None:
     pass
+
+
+def timed[T, S](fn: Callable[[], T], barrier: Callable[[], S | None], iters: int, gap: float) -> tuple[float, ...]:
+    """The microseconds of `iters` runs of `fn` with its barrier, each after `gap` seconds of idle."""
+    samples: list[float] = []
+    for _ in range(iters):
+        time.sleep(gap)
+        start = time.perf_counter()
+        fn()
+        barrier()
+        samples.append((time.perf_counter() - start) * _MICROSECONDS_PER_SECOND)
+    return tuple(samples)
 
 
 def benchmark[T, S](
@@ -50,17 +67,11 @@ def benchmark[T, S](
     """
     if iters < 1 or warmup < 0:
         raise ValueError("benchmark requires iters >= 1 and warmup >= 0")
-    barrier: Callable[[], S | None] = sync or _noop
+    barrier: Callable[[], S | None] = sync or noop
     for _ in range(warmup):
         fn()
     barrier()
-    samples: list[float] = []
-    for _ in range(iters):
-        start = time.perf_counter()
-        fn()
-        barrier()
-        samples.append((time.perf_counter() - start) * _MICROSECONDS_PER_SECOND)
-    return BenchSample(label=label, samples=tuple(samples))
+    return BenchSample(label=label, samples=timed(fn, barrier, iters, 0.0))
 
 
 def compare[T, S](

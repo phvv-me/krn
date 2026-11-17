@@ -2,8 +2,10 @@
 
 import json
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from typing import Self
+
+from krn._internals.dataclass import value
 
 from .jsonio import JSON, json_object
 
@@ -12,7 +14,7 @@ UNASSIGNED = -1
 MAX_SITE_ID = 0xFFFF
 
 
-@dataclass(frozen=True, kw_only=True)
+@value
 class Site:
     """Where a call or raise is: its kernel, file, line and column (0 when unknown), and its id once interned.
 

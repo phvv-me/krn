@@ -1,121 +1,54 @@
 # krn
 
-A typed Python kernel language. Write a GPU kernel as a small, ordinary Python function; `krn` captures it, checks its types, and renders it for the hardware you have.
+[![PyPI](https://img.shields.io/pypi/v/krn)](https://pypi.org/project/krn/)
+[![CI](https://github.com/phvv-me/krn/actions/workflows/ci.yml/badge.svg)](https://github.com/phvv-me/krn/actions/workflows/ci.yml)
 
-Status: pre-release. Python 3.14 only. Nothing is published yet. The plan is in [ROADMAP.html](ROADMAP.html).
+Typed Python kernels for research and production on CPUs and GPUs. The goal is fast compilation, short edit-to-result cycles and readable algorithms with low-level performance, so new numerical methods are easy to explore alongside Torch and JAX. **0.0.1 is experimental:** CPU, CUDA and Metal paths exist, and Intel and AMD launches are refused until their Python-native backends exist; support depends on the operation, type and device. The roadmap describes future contracts, not current guarantees.
 
-The 0.0.1 candidate is experimental. Building or importing it does not establish every backend or operation. Isolated installation checks currently cover a small scalar CPU kernel on local Arm64; fresh installed-package GPU qualification remains pending. Rust and JavaScript starters provide host sizing utilities only; they do not yet share this compiler.
-
-Tools and settings are generic: an explicit choice a target cannot honor raises `krn.errors.TargetError`
-with the feature, architecture, hardware or backend limitation, and an alternative. Unset values retain target defaults.
-See [settings and target diagnostics](https://krn.dev/start/settings/) for backend support and compiler options.
-
-`krn.hw.report(System.detect())` returns a command-free machine inventory, hardware insights, and the exact optional-package install line. krn has no command line.
-Use `from krn.hw import System` and `System.detect()` for frozen OS, CPU, memory, volume, Python, process-limit, and GPU
-facts. Static device properties are cached; `device.telemetry()`, `device.processes()`, and `device.nvlinks()` read fresh
-state. Unavailable readings are `None`. Visibility masks affect selection without removing physical devices from the
-inventory. Hardware values are frozen dataclasses; use `dataclasses.replace` to derive a modified snapshot.
-`system.libraries` caches available vendor kernel libraries, and `system.probe_failures` explains unavailable sources.
-
-`krn.hw.Libraries` is the shared native library loader: `load("nvml")` returns a frozen value with its path,
-ctypes handle, and loader source; `find("nvml")` only locates, and `available("nvml")` checks loading.
-NVIDIA uses optional `cuda.pathfinder`; other runtimes use exact frameworks, sonames, or installed wheel manifests.
-Successes and failures are cached until `Libraries.clear_cache()`. `LibraryNotFound` records names, search
-locations, and an installation hint for `krn.hw.report`.
-`system.topology` exposes optional Linux hwloc NUMA, cache, and PCI snapshots. `device.sample(interval=0.1)` derives
-power from two timed energy readings where supported; `telemetry.sources` records field provenance. See the [hardware roadmap](ROADMAP.html#hardware) for remaining coverage and verification work.
-
-```python
-import asyncio
-
-import numpy as np
-
-from krn import T, Vector, items, kernel, math
-from krn.runtime import host
-
-
-@kernel
-def square_root(x: Vector[T.f32], y: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
-        y[i] = math.sqrt(x[i])
-
-
-async def main() -> None:
-    device = host.Device.current()
-    x = device.to_device(np.arange(8, dtype=np.float32))
-    y = device.empty(T.f32, 8)
-    square_root(x, y)  # the launch geometry is inferred from the body
-    await device.synchronize()
-    np.testing.assert_allclose(y.to_host(), np.sqrt(np.arange(8, dtype=np.float32)))
-
-
-asyncio.run(main())
+```sh
+pip install krn             # or: uv pip install krn
+pip install 'krn[nvidia]'   # NVIDIA GPU (CUDA) on Linux
 ```
 
-Kernels are captured from the source file, so run this from a file. On an Apple GPU Mac, `host.Device.current()` selects Metal. Shared buffers expose an `array` view without launch-time copies; synchronize before reading or changing storage used by pending work. Metal compiles with fast math disabled and uses `precise::sqrt` for float32 square roots. Apple targets refuse 64-bit atomics: Metal only offers unsigned min/max in device memory without a result; collections use 32-bit keys on Apple. BF16 tensors store raw `uint16` words. `KRN_TARGET` can select an explicit target.
+The source tree names the CUDA extras `nvidia`, `nvidia-libs`, `nvidia-dx` and `nvidia-cccl`. The published 0.0.1 spells the CUDA ones `cuda`, `cuda-libs`, `cuda-dx` and `cccl`, so there the name is `krn[cuda]`; `krn[nvidia]` warns that the extra does not exist and installs only the base package. The `apple`, `amd` and `intel` extras install the hardware packages their readers use; launches on Intel and AMD devices are refused until their backends exist.
 
-Tiles take the matrix product `s = q @ k.transpose()`, `where`, comparisons and `arange` for masks, and the reductions and
-normalizations with `keepdims`. `examples/04_libraries/08_flash_attention.py` is flash attention in about twenty lines.
+Python 3.14 on macOS or Linux. A CUDA device also needs its NVIDIA driver, which pip cannot install; the CPU device needs nothing else:
 
-## Targets
+| Device | System packages | Python extra |
+|---|---|---|
+| CPU | none; the host CPU launches nothing, but capture, printing and emit need no device | none |
+| NVIDIA GPU | the NVIDIA driver for CUDA 13; cuda.core, libNVVM and nvJitLink come with the extra, which the default cuda-python backend needs | `krn[nvidia]` |
+| Apple GPU | macOS with Xcode's Metal Toolchain, whose `metal-as` and `metallib` are found through `xcrun` | `krn[apple]`, for the Metal bindings and its hardware readers |
+| Intel GPU | refused until its Python-native backend exists | `krn[intel]`, for its hardware readers |
+| AMD GPU | refused until its Python-native backend exists | `krn[amd]`, for its hardware packages |
 
-These are historical source-tree results, not qualification of every operation in the installed 0.0.1 candidate.
+`krn.devices()` yields each device krn can launch on here, in index order: the GPUs whose backend loads, and no adapter krn refuses. `krn.device(i)` is the device at index `i` of that list, `krn.device(device.token)` names a device by its token, and `krn.device()` is the default usable device. On a machine with no usable GPU there is no default: `krn.device()` raises a `DeviceLookupError` that says why. A launch on an Intel or AMD device raises an explained error that names the missing backend and what to do instead.
 
-| Target | Route | State |
-| --- | --- | --- |
-| CPU (x86 AVX2, Arm) | C through clang | tested |
-| NVIDIA | CUDA through NVRTC; tensor cores through `mma.sync` | tested on sm_86, sm_90a and sm_120a |
-| Apple | Metal Shading Language through PyObjC | tested on an M4 Pro |
-| AMD | HIP | compile-checked only, never run on a card |
-| Intel | Level Zero with SPIR-V | planned |
+A launch names its device with `kernel[device](...)`, or runs inside `with device:`, or takes it from the device its tensors live on. A call whose arguments are NumPy arrays alone runs on `krn.device()`, and a call on tensors that all live on one device runs there; tensors of two devices in one call are refused by name. A NumPy array places nothing: `kernel[device](array, out)` copies each array to the device, copies the arrays the kernel writes back into the caller's memory, and returns with them filled, and `kernel[device](array, out, launch=Items(n))` names the geometry the same way.
 
-A Python emulator is the oracle every backend is compared with. Vendor libraries (cuBLASLt, cuSPARSE, MPS) are fast paths behind the same calls, never a requirement.
+Parameters need no annotation. Each call binds the dtype and rank of its arrays and the layout class of each one (axis order, unit stride, contiguity, broadcast axes, 16-byte alignment, and divisibility of each extent and stride by 16 or 4), so a transposed view, a strided slice, a misaligned array and a broadcast each get their own specialization, while arrays of one class share one. A parameter may assert a layout in its `Annotated` metadata: `RowMajor`, `ColMajor` and `Aligned[N]` (N up to 16) are checked at each launch, and an array that does not meet one is refused by name with the copy that fixes it, such as `x.copy()`; nothing is copied silently. A struct binds its class, and a Python `int` or `float` is a weak scalar that adopts the type it meets at each use. A Python `bool` is the one-bit type `T.u1`, which a comparison also returns: a mask is `u1`, a NumPy `np.bool_` on the host, and it is written through a parameter, since a kernel returns no `u1` array. An annotation still checks as before. A literal dimension is a promise the launch checks by name: `Vector[T.f32, Literal[4]]` refuses a length-5 array before any device work, and a dimension shared by two arguments is not yet expressible. `x.T` and `x.transpose(*axes)` are views of the same storage that copy nothing, `x.copy()` makes a dense device copy that owns its storage (for a vector or a matrix), and a kernel defined in a `@struct` binds the struct as `self`, so `Scale(factor=T.f32(2.0)).apply(x, out)` runs it. The host methods `x.sum`, `x.max`, `x.min` and `x.mean` take `axis` and `keepdims`, reduce one axis or every axis, and return a device tensor of the operand's type: a sum or mean of a float of 32 bits or fewer folds in f32, and a mean of an integer is refused by name. The host index strings `x.ein("a [b] -> a", op="sum")`, `x.ein("b c -> c b")` and `a.ein("m k, k n -> m n", b)` name every axis: a permutation or a flattened group `(a b)` is a view, a bracketed group is reduced by sum, mean, max or min, and two inputs that share one axis are a matrix product, with the other forms refused by name ([`198_language_name_axes_with_ein.py`](examples/working/198_language_name_axes_with_ein.py)). In a notebook a kernel may sit in a later cell than the structs and krn names it uses, which it reads from the notebook's namespace, and a struct redefined in a new cell is read by the next launch ([`199_language_define_kernels_across_cells.ipynb`](examples/working/199_language_define_kernels_across_cells.ipynb)). The host scans `x.softmax(axis)` and `x.cumsum(axis)` take one axis, negative ones included, and return a device tensor of the operand's shape and type: a softmax refuses an integer by name, a softmax or cumsum of a float of 32 bits or fewer folds in f32, and an integer cumsum wraps in its own type. The host elementwise methods `x.gelu()`, `x.tanh()`, `x.exp()`, `x.log()`, `x.sqrt()`, `x.sigmoid()`, `x.silu()`, `x.relu()`, `x.softplus()`, `x.abs()`, `x.erf()` and `x.neg()`, and the operators `+ - * / **` between a device tensor and a Python number (either side) or a same-shape device tensor, return a device tensor of the operand's shape and type: they take a float of 32 bits or fewer and fold in f32, and refuse other types, mixed types, shape mismatches and a number out of the operand's range by name. A kernel returns the arrays it allocates at the top level of its body: `out = empty_like(x)`, `out = empty((a.shape[0], b.shape[1]), dtype=a.dtype)` or `total = full(1, 0, dtype=T.u32)`, then `return out` or `return lo, hi`. The host plans each shape from the inputs before the launch (`x.shape`, `x.shape[k]` or a constant), and `empty_like` takes the input's element type unless `dtype=` names another. `empty` and `empty_like` leave the array uninitialized, so each element is written once: every axis is covered by an `items(n)` loop over a rank-one array, by `for b, c in items(n, m)` over the row-major pairs of two axes (one item per pair, each name read from the flat index), by one thread per element under `if i < n:` of `i = grid.thread_rank()` (which sizes the launch from the array), by a `block.tile` axis, or by a `pipelined` loop over the axis. `full` starts the array at a Python number, so the body may write part of it or accumulate into it with atomics, and a one-element vector stands in for a scalar, read on the host with `.item()`. A rank-zero result is refused by name. A call with NumPy arguments only returns the arrays as device tensors. A struct's fields are device tensors too, so host data enters one as `krn.tensor(array)`, as in `Column(values=krn.tensor(arr), ...)`, and a NumPy array in a field is refused by name. A configured kernel chains its brackets in either order: `gemm[Tiling(bm=64)][device](a, b, c)` is `gemm[device][Tiling(bm=64)](a, b, c)`, and naming two devices, or two configurations, raises a TypeError that names both. `gemm.run_on_all_devices(a, b, c)` launches the kernel on every usable device at once, each on its own copies of the NumPy arrays, and returns, per device, the host copies of the arrays it wrote; the caller's arrays stay as they were. `krn.tensor(array, device=device)` copies any object that implements the interop protocols (DLPack, the array interface, the buffer protocol, nested sequences and scalars) to a device tensor, as `torch.tensor` does, and `krn.asarray(array, device=device)` views its memory where the device can share it, as `torch.as_tensor` does; `krn.empty(shape, dtype=..., device=...)`, `krn.zeros`, `krn.ones`, `krn.full(shape, value, dtype=..., device=...)`, `krn.eye` and `krn.arange` allocate one, and `tensor.numpy()` copies one back. A CPU or Apple GPU tensor also exports its host memory through the same protocols, so `np.asarray`, `memoryview`, `np.from_dlpack` and `torch.from_dlpack` read its bytes with no copy once the launches that wrote them settle; CUDA card memory refuses the host protocols by name. `device.sync()` blocks until everything queued on the device has run, releases the arguments of the launches it finished, and `await device.record()` waits for the same work on asyncio.
 
-## Modules
+The default NVIDIA backend, cuda-python, prints each kernel as NVVM IR text and compiles it through libNVVM and cuda.core. krn writes and compiles no C or C++, and every backend builds on a Python-native stack. Each backend is one object in `krn.backends`: `krn.backends.cuda_python`, and the tile backends `krn.backends.cutile` and `krn.backends.cute`. `is_available()` says whether this machine can run it, and `unavailable_reason()` says why not; `krn.configure(backend=krn.backends.cutile)` chooses one, and the name `"cutile"` is accepted too. A kernel with `breakpoint()` is built for debugging with no setting: line tables are always on, and the breakpoint lowers to a debug trap. `krn.profile` records spans on every host, and on NVIDIA it adds device activity through CUPTI (the `perf` extra). Without cupti-python the default profile records device activity as unavailable, with the install remedy, and its spans still time the work. A default profile also warns `FeatureUnavailable` (or `MissingPermission` for a permission refusal) for each feature the machine refuses, so `warnings.catch_warnings` can record or filter it, while a direct device reading such as `device.readings().temperature_c` raises `TargetError` rather than returning `None`. Nsight Systems and Nsight Compute run over a krn script as shown in [examples/working/profiling](examples/working/profiling/README.md).
 
-`krn.math`, `krn.itertools`, `krn.functools`, and `krn.hashlib` are the kernel helpers. `krn.collections` provides fixed `Set` and `Map` tables for 32- and 64-bit integer keys, with batched insertion, lookup, explicit overflow counts, and unordered snapshots. Map updates take the last value for duplicate keys. See [the collections reference](https://krn.dev/libraries/collections/) for synchronization and backend limits. `krn.hashlib` provides splitmix64, fixed-width XXH32/XXH64 and MurmurHash3, byte-range XXH64, and ordered field-hash combination. Callers canonicalize floats before hashing their bits. See [the hash reference](https://krn.dev/libraries/hashlib/). `krn.profile` times Python spans, runtime launches, and optional native vendor kernels; see [profiling](https://krn.dev/profile/). Never put `src/krn` on `sys.path`: its module names would shadow the standard library.
+Compiled kernels are kept on disk between processes, in `~/.cache/krn` unless `KRN_CACHE_DIR` or `krn.configure(cache=krn.Cache(dir=...))` names another directory: Metal libraries and NVIDIA cubins, 512 of each at most, the least recently used removed first. `krn.Cache(disk=False)` keeps them in memory only, and `disk_bytes` bounds each store in bytes. A table a kernel reads is kept on the device the same way: `TABLE = krn.cache.Resident(build)` names it, `TABLE.on(device)` builds and uploads it once and returns the kept tensors after, `krn.Cache(device_bytes=...)` bounds what a device keeps (the least recently used table is let go first, and one the program holds stays valid), and `krn.cache.usage()` lists every cache in entries and bytes. `krn.data.strings.UNICODE` is the Unicode case tables kept that way. A call that repeats the tensors and numbers of a recent call submits the launch already encoded for them, and `kernel[device].bind(...)` holds one for arguments you keep, so a kernel called in a loop costs one dispatch.
 
-## Install
+```python
+from krn import T, Vector, items, kernel, math
 
-No release exists yet. From a checkout, `mb dep install`, then `mb run python -c 'from krn.hw import System, report; print(report(System.detect()))'`. The report reads the machine and prints the exact `pip install` line that matches its hardware; it never installs anything.
+@kernel
+def square_root(x: Vector[T.f32], out: Vector[T.f32]) -> None:
+    for i in items(x.shape[0]):
+        out[i] = math.sqrt(x[i])
+```
 
-| Extra | Pulls | For |
-| --- | --- | --- |
-| `cuda` | cuda-core, cuda-bindings, NVRTC | Linux with an NVIDIA GPU |
-| `cuda-libs` | nvmath-python (cuBLAS, cuSPARSE, cuFFT and more) | with `cuda` |
-| `cuda-dx`, `cccl` | device-side math APIs, device-wide algorithms | optional NVIDIA development |
-| `refs` | CuPy, CUTLASS DSL, FlashAttention and other oracles | reference tests and benchmarks only |
-| `metal` | PyObjC Metal, MetalPerformanceShaders, MLX | a Mac |
-| `hip` | hip-python, amdsmi | Linux with an AMD GPU and ROCm |
-| `intel` | pyzes, OpenVINO | Intel GPUs and NPUs |
-| `probe` | wgpu, Linux pyhwloc | optional portable adapter and topology facts |
-| `dev` | ruff, ty, pyrefly, pytest, Hypothesis | development |
+A slice with a runtime end takes its width from `bounded(start, stop, C)`: a tile of `C` lanes whose lanes at or past `stop` are invalid, so a dot counts them as zero and a store does not write them. A plain `start:stop` needs its extent at capture.
 
-## Layout
+A chain of tile methods, `x[r, c].map(f).exp().clip(0.0, 1.0)`, is one expression per element with no temporary in memory. `Kernel.explain` lists each step with its line and column and each region boundary with its reason, and it also says where the launch would run: the device of each argument, the winner and why it won, the stream, the backend, and whether the specialization is cached or compiles; an explicit device that cannot run the arguments is explained as a refusal. [`13_fluent_chain.py`](examples/working/contracts/arrays/13_fluent_chain.py) runs one.
 
-| Folder | Holds |
-| --- | --- |
-| `src/krn` | the package, one folder per division: facts, hw, frontend, compiler, emulator, runtime, lib, cache, data, diagnostics, collections |
-| `tests` | tests mirroring the divisions |
-| `examples` | runnable examples in five folders by complexity, from a first kernel to systems; `examples/README.md` is the table of contents |
-| `experiments` | benchmarks and conformance runs; results go to the lake, not the tree |
-| `development` | task ownership, explicit dependencies and acceptance records; historical research is preserved in the Mainboard lake |
+`NM.prune(x, N2M4)` keeps the two largest magnitudes of every four consecutive entries of a row of a device matrix, `NM.prune(x, N1M2)` the larger of every two, and `NM.from_dense(x, N2M4)` accepts only a matrix that already has at most two nonzero entries in each group, naming the first group that breaks the pattern; `to_dense()` is the explicit way back. `krn.lang.nv.nm_matmul(a, b)` multiplies that sparse matrix by a dense matrix of the same dtype on the sparse tensor cores (`mma.sp`) of NVIDIA sm_80 and newer, with f32 accumulators and an f32 result, or i32 for s8 and u8. f32 operands at 1:2 need `precision="tf32"`, because the unit reads both operands truncated to tf32. The library call `lib.spmm(a, b)` runs the same product as its candidate `ours:nm24`, and a target without the unit refuses it with the same sentence. Other targets are refused by name. The unit executes half the dense multiply-adds, so the dense-equivalent rate is the one to compare. The rows are 2:4 for f16, bf16, s8, u8, e4m3 and e5m2 (e4m3 and e5m2 from sm_89; the RTX 3090 refuses them by name), and 1:2 for tf32. Other dtypes and patterns are refused by name, and `lib.spmm` keeps its f16 and bf16 candidate.
 
-The website is not in this repository. It is the app `../krn.dev`, with its own repository and mb workspace, and it reads nothing from here.
+`lib.matmul(a, b, precision=...)` runs the fastest candidate on the machine, a vendor library or krn's own kernel, and its `precision` is per call: `"exact"` (the default) runs each routine's own arithmetic, `"tf32"` and `"emulated"` reduce input precision by choice. On float64 operands `"emulated"` runs cuBLASLt's FP64 emulation on NVIDIA Ampere and newer, with `LibOptions(mantissa_bits=N)` fixing the bit count (0 lets the library choose); other targets refuse it by name, and `lib.explain_matmul` names the cuBLAS build, the mode and the mantissa control.
 
-## Development
+See [examples](examples/) for launch code and current APIs, [documentation](https://krn.dev), and the [roadmap](roadmap/README.md) for planned precision controls and hardware support. A passing test or successful compilation alone does not establish GPU correctness or performance.
 
-Everything runs through mainboard from the full source checkout: `mb run lint`, `mb run test`, `mb run ci`. Ruff, ty and pyrefly cover src, tests, examples and experiments. Hardware hosts are declared in `mb.toml`: `mb host sync <host>`, then `mb run --on <host> python -m pytest --no-cov tests`. Coverage reports the complete library without a forced percentage; skipped hardware paths remain gaps, and passing host tests do not establish accelerator support. Use `krn.configure` or `krn.config` for current grouped immutable settings; the planned flat API is not implemented yet. Only target, cache, workers and `KRN_DEBUG*` seed settings at import. See [CONTRIBUTING.md](CONTRIBUTING.md) for dependency changes.
-
-Settings change with `krn.configure(lib="ours", warn=krn.Warn(max_registers_per_thread=192))`,
-`krn.config.lib.matmul = "vendor"`, or a scoped `with krn.configure(lib="ours"):`. Compilations retain their starting
-snapshot; later work uses the new settings and matching program-cache keys. The compiler owns register, unroll,
-inlining and alias choices. Slow computed choices emit `krn.PerformanceWarning` at the kernel source; change tile sizes,
-live values or `Blocks(threads=...)`, adjust `krn.Warn` thresholds, or use `warnings.filterwarnings` to silence/escalate.
-See the [settings guide](https://krn.dev/start/settings/) for groups, defaults and backend support.
-
-Numerics are strict by default: `a * b + c` has two roundings. Opt in at a single call
-with `krn.fast.math.sqrt(x)`, whose strict twin is `krn.math.sqrt`. A fused multiply-add
-rounds once and gives up no precision, so it is strict: `krn.math.fma(a, b, c)`. Compilation explains the
-selected target contract in `PrecisionWarning` and `Decisions`; ordinary warning filters
-control its display. See [Numerics](https://krn.dev/language/numerics/).
+Development uses `pyproject.toml` for Python dependencies and the parent Mainboard workspace for native tools and runners. See [contributing](CONTRIBUTING.md). Raw measurements, traces and agent records belong in the Mainboard lake; the website receives reviewed aggregates and plots.

@@ -9,13 +9,14 @@ and have no default, so every float states its precision. Constant text takes `s
 import ast
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
 from functools import cached_property
 from itertools import count
 from math import isfinite
 from string import Formatter
 from string.templatelib import Template
 from typing import Self
+
+from krn._internals.dataclass import value
 
 from .jsonio import JSON, json_bool, json_int, json_list, json_object, json_optional_int, json_text
 from .tags import WORD_MASK, Scalar, Tag
@@ -41,12 +42,13 @@ _SIGNED_LETTERS = "dieEfFgG"
 _NUMERIC_TAGS = frozenset((Tag.INT, Tag.UINT, Tag.BOOL, Tag.FLOAT32, Tag.FLOAT64))
 _FLOAT_TAGS = frozenset((Tag.FLOAT32, Tag.FLOAT64))
 _PYTHON_LETTER = {"i": "d", "u": "d"}
+REDACTED = "<redacted>"
 _SPEC = re.compile(
     r"(?P<align>[<>])?(?P<sign>[+ ])?(?P<zero>0)?(?P<width>\d+)?(?:\.(?P<precision>\d+))?(?P<type>[A-Za-z])?"
 )
 
 
-@dataclass(frozen=True, kw_only=True)
+@value
 class Spec:
     """A format spec: alignment `<` or `>`, a sign `+` or space, `0` padding, width, precision and a printf type.
 
@@ -105,7 +107,7 @@ class Spec:
         }
 
 
-@dataclass(frozen=True, kw_only=True)
+@value
 class Field:
     """One placeholder: its position among the fields, its tag, its spec, and a str constant's text."""
 
@@ -174,7 +176,7 @@ class Field:
         )
 
 
-@dataclass(frozen=True, kw_only=True)
+@value
 class Message:
     """A parsed message: `format` is the constant text with one `{}` per field, escaped for str.format."""
 
@@ -208,14 +210,20 @@ class Message:
         """The fields that take a slot in a record, in order; constants take none."""
         return tuple(field for field in self.fields if field.tag.is_scalar)
 
-    def render(self, values: Sequence[Scalar]) -> str:
-        """The text of one record: `values` are the scalar fields' values in order."""
+    def render(self, values: Sequence[Scalar], hidden: frozenset[int] = frozenset()) -> str:
+        """The text of one record: `values` are the scalar fields' values in order, and the scalars whose index is in
+        `hidden` render as `<redacted>`."""
         if len(values) != len(self.scalars):
             raise ValueError(f"the message takes {len(self.scalars)} values, not {len(values)}")
-        scalars = iter(values)
-        return self.format.format(
-            *[field.render(field.text if field.tag is Tag.STR_CONSTANT else next(scalars)) for field in self.fields]
-        )
+        scalars = iter(enumerate(values))
+        parts: list[str] = []
+        for field in self.fields:
+            if field.tag is Tag.STR_CONSTANT:
+                parts.append(field.render(field.text))
+            else:
+                index, value = next(scalars)
+                parts.append(REDACTED if index in hidden else field.render(value))
+        return self.format.format(*parts)
 
     def to_dict(self) -> dict[str, JSON]:
         return {"format": self.format, "fields": [field.to_dict() for field in self.fields]}
@@ -228,7 +236,7 @@ class Message:
         )
 
 
-@dataclass(frozen=True, kw_only=True)
+@value
 class _Hole:
     """A placeholder before its argument is known: the argument index, conversion and raw spec text."""
 

@@ -1,0 +1,41 @@
+# KernelBench level 1, problem 48: the mean over dimension 1 of a float32 input of 128 by 4096 by 4095, giving 128 by 4095.
+# KernelBench draws torch.rand (0 to 1); this folder draws -1 to 1, so the mean is near zero and the check is relative.
+title = "Mean reduction over a dimension"
+kernelbench_level = 1
+kernelbench_id = 48
+topics = ["reduction", "mean"]
+seed = 20261111
+
+[sizes.kb]
+batch = 128
+dim1 = 4096
+dim2 = 4095
+
+[sizes.mid]
+batch = 16
+dim1 = 4096
+dim2 = 4095
+
+[sizes.small]
+batch = 3
+dim1 = 5
+dim2 = 7
+
+[check]
+batch = "batch"
+
+[inputs.x]
+dtype = "float32"
+shape = ["batch", "dim1", "dim2"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[tolerance]
+rtol = 0.0001
+atol = 0.000001
+
+[work]
+unit = "FLOP"
+ops = "batch * dim1 * dim2"
+bytes = "4 * batch * dim1 * dim2"

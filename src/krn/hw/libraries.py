@@ -3,33 +3,31 @@
 import ctypes
 import os
 from abc import ABC, abstractmethod
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from functools import cache
-from importlib import metadata
+from importlib import import_module, metadata
 from importlib.util import find_spec
 from inspect import isabstract
 from pathlib import Path
+from types import ModuleType
 from typing import ClassVar
+
+from krn._internals.dataclass import value
 
 try:
     from ctypes.macholib.dyld import dyld_find
 except ImportError:
     dyld_find = None
 
-try:
-    from cuda import pathfinder
-except ImportError:
-    pathfinder = None
-
 from patos import value_dispatch
 
-from .exceptions import HardwareError
+from ..errors import HardwareError
 from .platforms import otherwise, system_key
 
 type LibraryHandle = ctypes.CDLL
 
 
-@dataclass(frozen=True, kw_only=True)
+@value
 class LoadedLibrary:
     name: str
     path: Path
@@ -45,7 +43,7 @@ class LibraryNotFound(HardwareError):
         super().__init__(f"Library {name!r} unavailable; names: {', '.join(names)}; tried: {'; '.join(places)}", fix)
 
 
-@dataclass(frozen=True, kw_only=True)
+@value
 class LibrarySpec:
     loader: str
     filenames: tuple[str, ...]
@@ -80,71 +78,57 @@ def _linux_libraries() -> dict[str, LibrarySpec]:
             loader="soname",
             filenames=("libamd_smi.so",),
             distributions=("amdsmi", "rocm-sdk-core"),
-            fix='Install ROCm and pip install "krn[hip]"',
+            fix='Install ROCm and pip install "krn[amd]"',
         ),
         "hip": LibrarySpec(
             loader="soname",
             filenames=("libamdhip64.so",),
             distributions=("rocm-sdk-core",),
-            fix='Install ROCm and pip install "krn[hip]"',
-        ),
-        "level_zero": LibrarySpec(
-            loader="soname",
-            filenames=("libze_loader.so.1", "libze_loader.so"),
-            distributions=("intel-sycl-rt",),
-            fix="Install the Level Zero loader (level-zero, intel-level-zero-gpu or libze1), "
-            'then pip install "krn[intel]"',
+            fix='Install ROCm and pip install "krn[amd]"',
         ),
         "drm_amdgpu": LibrarySpec(loader="soname", filenames=("libdrm_amdgpu.so.1",), fix="Install libdrm"),
-        "opencl": LibrarySpec(
-            loader="soname",
-            filenames=("libOpenCL.so.1", "libOpenCL.so"),
-            distributions=("intel-opencl-rt",),
-            fix="Install an OpenCL ICD loader and the Intel OpenCL driver (intel-compute-runtime), "
-            'then pip install "krn[intel]"',
-        ),
         "libsystem": LibrarySpec(loader="soname", filenames=("libc.so.6",)),
-    } | _nvidia_specs("Linux")
+    } | _nv_specs("Linux")
 
 
 @value_dispatch(kind="system")
-def nvidia_filenames(name: str) -> tuple[str, ...]:
+def nv_filenames(name: str) -> tuple[str, ...]:
     return ()
 
 
-@nvidia_filenames.register("Linux")
-def _linux_nvidia_filenames(name: str) -> tuple[str, ...]:
+@nv_filenames.register("Linux")
+def _linux_nv_filenames(name: str) -> tuple[str, ...]:
     return {
         "nvml": ("libnvidia-ml.so.1",),
         "cuda": ("libcuda.so.1",),
         "cublas": ("libcublas.so.13", "libcublas.so.12", "libcublas.so"),
         "cusparse": ("libcusparse.so.12", "libcusparse.so"),
-        "nvrtc": ("libnvrtc.so.13", "libnvrtc.so.12", "libnvrtc.so"),
-        "nvjitlink": ("libnvJitLink.so.13", "libnvJitLink.so.12", "libnvJitLink.so"),
     }.get(name.lower(), (f"lib{name}.so",))
 
 
-otherwise(nvidia_filenames, "Darwin")
+otherwise(nv_filenames, "Darwin")
 
 
-def _nvidia_specs(system: str) -> dict[str, LibrarySpec]:
+# The NVIDIA driver libraries and the BLAS libraries krn loads; nothing else is looked up through a NVIDIA loader.
+_NV_NAMES = frozenset({"nvml", "cuda", "cublas", "cusparse"})
+
+
+def _nv_specs(system: str) -> dict[str, LibrarySpec]:
     return {
         name: LibrarySpec(
             loader="cuda.pathfinder",
-            filenames=nvidia_filenames(name, system=system),
-            distributions=_nvidia_wheels(name),
-            fix='Install the NVIDIA driver and pip install "krn[cuda]"',
+            filenames=nv_filenames(name, system=system),
+            distributions=_nv_wheels(name),
+            fix='Install the NVIDIA driver and pip install "krn[nvidia]"',
         )
-        for name in NvidiaLoader.names
+        for name in _NV_NAMES
     }
 
 
-def _nvidia_wheels(name: str) -> tuple[str, ...]:
+def _nv_wheels(name: str) -> tuple[str, ...]:
     return {
         "nvml": (),
         "cuda": (),
-        "nvrtc": ("nvidia-cuda-nvrtc", "nvidia-cuda-nvrtc-cu12"),
-        "cublaslt": ("nvidia-cublas", "nvidia-cublas-cu12"),
     }.get(name.lower(), (f"nvidia-{name.lower()}", f"nvidia-{name.lower()}-cu12"))
 
 
@@ -155,9 +139,9 @@ def _spec(name: str) -> LibrarySpec:
 def _canonical(name: str) -> str:
     if Path(name).is_absolute():
         return name
-    aliases = {"c": "libsystem", "amdhip64": "hip", "ze_loader": "level_zero"}
+    aliases = {"c": "libsystem", "amdhip64": "hip"}
     normalized = aliases.get(name.lower(), name.lower())
-    return next((key for key in NvidiaLoader.names if key.lower() == normalized), normalized)
+    return next((key for key in _NV_NAMES if key.lower() == normalized), normalized)
 
 
 @value_dispatch(kind="system")
@@ -173,7 +157,6 @@ def _linux_directories() -> tuple[Path, ...]:
         *(root / part for root in (*roots, *sorted(Path("/opt").glob("rocm*"))) for part in ("lib", "lib64")),
         Path("/usr/local/cuda/lib64"),
         Path("/usr/lib/wsl/lib"),
-        Path("/opt/intel/oneapi/compiler/latest/lib"),
         Path("/usr/lib"),
         Path("/usr/lib64"),
         Path("/lib"),
@@ -200,6 +183,10 @@ class LibraryLoader(ABC):
     def implementations(cls) -> tuple[type[LibraryLoader], ...]:
         return tuple(impl for impl in cls._registry if issubclass(impl, cls) and not isabstract(impl))
 
+    @classmethod
+    def serves(cls, name: str) -> bool:
+        return name in cls.names
+
     @abstractmethod
     def find(self, name: str) -> Path | None:
         """Locate without executing native code."""
@@ -210,7 +197,7 @@ class LibraryLoader(ABC):
 
 
 class SonameLoader(LibraryLoader):
-    names = frozenset({"amd_smi", "hip", "level_zero", "drm_amdgpu", "opencl", "libsystem"})
+    names = frozenset({"amd_smi", "hip", "drm_amdgpu", "libsystem"})
     source = "soname"
 
     def candidates(self, name: str) -> tuple[str, ...]:
@@ -284,17 +271,24 @@ class WheelLoader(SonameLoader):
             raise LibraryNotFound(name, error.names, (*locations, *error.places), error.fix) from error
 
 
-class NvidiaLoader(SonameLoader):
+def _pathfinder() -> ModuleType | None:
+    """cuda.pathfinder, imported at the first library lookup so that importing krn loads no CUDA package."""
+    try:
+        return import_module("cuda.pathfinder")
+    except ImportError:
+        return None
+
+
+class NVLoader(SonameLoader):
     # Pathfinder knows the CUDA Toolkit libraries only; the driver ones (NVML, libcuda) load by exact soname.
-    names = frozenset({"nvml", "cuda"}) | (
-        frozenset(pathfinder.SUPPORTED_NVIDIA_LIBNAMES)
-        if pathfinder is not None
-        else frozenset({"cublas", "cusparse", "nvrtc", "nvjitlink"})
-    )
     source = "cuda.pathfinder"
 
+    @classmethod
+    def serves(cls, name: str) -> bool:
+        return name in _NV_NAMES
+
     def candidates(self, name: str) -> tuple[str, ...]:
-        filenames = nvidia_filenames(name, system=system_key())
+        filenames = nv_filenames(name, system=system_key())
         return (
             *filenames,
             *(str(root / file) for root in search_directories(system=system_key()) for file in filenames),
@@ -302,10 +296,11 @@ class NvidiaLoader(SonameLoader):
         )
 
     def load(self, name: str) -> LoadedLibrary:
+        pathfinder = _pathfinder()
         if pathfinder is None or name not in pathfinder.SUPPORTED_NVIDIA_LIBNAMES:
             return replace(super().load(name), source="soname")
         location = f"cuda.pathfinder.load_nvidia_dynamic_lib({name!r})"
-        fix = 'Install the NVIDIA driver and pip install "krn[cuda]"'
+        fix = 'Install the NVIDIA driver and pip install "krn[nvidia]"'
         try:
             loaded = pathfinder.load_nvidia_dynamic_lib(name)
         except (
@@ -331,7 +326,7 @@ class Libraries:
         return tuple(
             impl()
             for impl in LibraryLoader.implementations()
-            if name in impl.names
+            if impl.serves(name)
             and (name not in known_libraries(system=system_key()) or impl.source in {_spec(name).loader, "wheel"})
         )
 

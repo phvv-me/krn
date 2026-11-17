@@ -1,0 +1,45 @@
+# Correctness folder F2: NaN, infinity and signed-zero-free behavior of float16 conversion, abs and negation, over every
+# float16 bit pattern: 65536 codes, the whole input space, from the `codes` distribution of kbench. Each row is one
+# code and the columns are its value widened to float32, its absolute value and its negation.
+title = "Convert, abs and negate every float16 pattern, NaN and infinity included"
+topics = ["NaN semantics", "infinity", "conversions", "exhaustive"]
+seed = 20261113
+
+[sizes.kb]
+codes = 65536
+
+[sizes.mid]
+codes = 65536
+
+[sizes.small]
+codes = 65536
+
+# Every row is checked at every size class. NaN patterns compare equal to any NaN: the payload is not part of the
+# contract. Signed zero is compared as zero (F3 checks signed zero separately).
+[check]
+batch = "codes"
+equal_nan = true
+samples = 65536
+
+[inputs.codes]
+dtype = "uint16"
+shape = ["codes"]
+distribution = "codes"
+low = 0.0
+high = 65535.0
+
+# Conversion and sign changes are exact, so the results are bit exact: no tolerance.
+[tolerance]
+rtol = 0.0
+atol = 0.0
+
+[work]
+unit = "op"
+ops = "codes"
+bytes = "8 * codes"
+
+[provenance.krn]
+source = "written for krn: one item per pattern, widened with .to(T.f32), abs and negation in float16"
+
+[provenance.numpy]
+source = "numpy float16 view of the patterns, astype(float64), np.abs and np.negative"

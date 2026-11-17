@@ -13,25 +13,25 @@ except ImportError:
     openvino = None
 
 from ..enums import DeviceKind, Vendor
-from .base import Availability, DeviceLimits, DeviceMemory, Probe, ReadingDevice, availability, brand_vendor
+from .base import Availability, DeviceLimits, DeviceMemory, Probe, ReadingAdapter, availability, brand_vendor
 
 
-class IntelDevice(ReadingDevice):
+class IntelAdapter(ReadingAdapter):
     """An Intel GPU reported by SYCL."""
 
 
-class IntelProbe(Probe[IntelDevice]):
+class IntelProbe(Probe[IntelAdapter]):
     def available(self) -> Availability:
         if dpctl is None and openvino is None:
             return Availability(available=False, reason="Intel: OpenVINO and SYCL imports unavailable")
         return availability("Intel", self.discover)
 
-    def discover(self) -> tuple[IntelDevice, ...]:
+    def discover(self) -> tuple[IntelAdapter, ...]:
         devices = self._openvino()
         if dpctl is None or any(d.kind == DeviceKind.GPU for d in devices):
             return devices
         return devices + tuple(
-            IntelDevice(
+            IntelAdapter(
                 vendor=Vendor.INTEL,
                 index=index,
                 name=d.name,
@@ -50,7 +50,7 @@ class IntelProbe(Probe[IntelDevice]):
             if "intel" in d.vendor.lower()
         )
 
-    def _openvino(self) -> tuple[IntelDevice, ...]:
+    def _openvino(self) -> tuple[IntelAdapter, ...]:
         if openvino is None:
             return ()
         try:
@@ -80,7 +80,7 @@ class IntelProbe(Probe[IntelDevice]):
             if kind == DeviceKind.GPU and vendor != Vendor.INTEL:
                 continue  # another vendor's GPU belongs to its own probe
             devices.append(
-                IntelDevice(
+                IntelAdapter(
                     vendor=vendor,
                     kind=kind,
                     index=int(suffix) if suffix.isdigit() else 0,
@@ -90,9 +90,8 @@ class IntelProbe(Probe[IntelDevice]):
                     pci_bus_id=f"{pci.domain:04x}:{pci.bus:02x}:{pci.device:02x}.{pci.function}"
                     if pci is not None
                     else None,
-                    memory_facts=DeviceMemory(
-                        total=total, unified=device_type.name == "INTEGRATED" if device_type is not None else None
-                    ),
+                    integrated=device_type.name == "INTEGRATED" if device_type is not None else None,
+                    memory_facts=DeviceMemory(total=total),
                     limit_facts=DeviceLimits(
                         compute_units=_property(lambda key=name: core.get_property(key, "GPU_EXECUTION_UNITS_COUNT"))
                         if kind == DeviceKind.GPU

@@ -1,0 +1,227 @@
+# KernelBench level 1, problem 1: the square product C = A @ B of two float32 N x N matrices, N = 2048 * 2 = 4096.
+title = "Square matrix multiplication"
+kernelbench_level = 1
+kernelbench_id = 1
+topics = ["matrix multiplication", "tiles", "library call"]
+seed = 20261111
+
+[sizes.kb]
+m = 4096
+k = 4096
+n = 4096
+
+# Mid keeps kb's row length and K and takes an eighth of A's rows, which are the output rows. B passes whole, so the
+# bytes are 0.42 of kb.
+[sizes.mid]
+m = 512
+k = 4096
+n = 4096
+
+# Small is ragged on every axis, so the edge tiles are part of the product (the shape of example 600).
+[sizes.small]
+m = 50
+k = 70
+n = 38
+
+# Mid and kb check 8 rows of A's leading axis, the first and the last always, drawn with the seed. B's leading axis is k,
+# not m, so it passes whole. Small checks every entry.
+[check]
+batch = "m"
+
+[inputs.a]
+dtype = "float32"
+shape = ["m", "k"]
+distribution = "uniform"
+low = 0.0
+high = 1.0
+
+[inputs.b]
+dtype = "float32"
+shape = ["k", "n"]
+distribution = "uniform"
+low = 0.0
+high = 1.0
+
+# KernelBench draws float32 inputs in [0, 1) and multiplies them in float32. The oracle is float64. Each dot product sums
+# K terms of about 1/4, so float32 accumulation error is near sqrt(K) eps relative, far inside rtol 1e-3. The same bound
+# admits a TF32 route, whose per-product rounding averages out over K.
+[tolerance]
+rtol = 0.001
+atol = 0.00001
+# Agreement: versions inside `ulp` spacings of float32 from the float64 reference differ from each other by at
+# most twice it, and a version outside is `loose`. Eight times the smallest error any version reached at mid on
+# the M4 Pro and the RTX 4090 (3.22, numpy on NVIDIA GeForce RTX 4090, 2026-11-15), raised to a power of two, and at least 8.
+ulp = 32
+
+# Two FLOP per multiply-add over m k n. A and B are read once and C is written once, at four bytes per element.
+[strictness]
+triton = "input_precision=\"ieee\" on tl.dot (the default TF32 rounds inputs to 10 bits)"
+krn = "strict by default"
+
+[work]
+unit = "FLOP"
+ops = "2 * m * k * n"
+bytes = "4 * (m * k + k * n + m * n)"
+
+[provenance.torch]
+source = "KernelBench level1/1_Square_matrix_multiplication_.py, Model.forward: torch.matmul(A, B)"
+
+[provenance.krn]
+source = "lib.matmul(a, b), the library route: one host call on device tensors"
+
+[provenance.triton]
+source = "https://github.com/triton-lang/triton"
+path = "python/tutorials/03-matrix-multiplication.py"
+revision = "58c0b9ae2f888da313b3124b5d4ddfe13823922e"
+license = "MIT"
+adapted = "matmul_kernel with one fixed 128 by 128 by 32 tile, GROUP_SIZE_M 8 and 8 warps, fp32 in and out, K masked at its edge; the autotuner, activation and fp8 paths removed"
+
+[provenance.mlx]
+source = "https://github.com/ml-explore/mlx"
+path = "python/tests/test_blas.py"
+revision = "fc344c986c4169d99f76b5d95ae6b4a58a359a63"
+license = "MIT"
+adapted = "a @ b on device arrays with one mx.eval, the product as MLX's own tests call it; no custom Metal kernel"
+strictness = "float32 arrays; MLX GEMM on the GPU is float32 with no reduced-precision option set"
+
+[provenance.taichi]
+source = "https://github.com/taichi-dev/taichi"
+path = "tests/python/test_ndarray.py"
+revision = "ba0e81dce559fb63a5958bf82feb1d00c55c02fe"
+license = "Apache-2.0"
+adapted = "ti.ndarray operands and a parallel for over the output, one thread per entry summing K products; no shared-memory tiling"
+strictness = "ti.init(fast_math=False), default_fp f32; no f64, since Metal has none"
+
+[provenance.warp]
+source = "https://github.com/NVIDIA/warp"
+path = "warp/tests/test_launch.py"
+revision = "fef20ee6eddb6bd3b51f36845def738bf876b177"
+license = "Apache-2.0"
+adapted = "a 2D wp.launch over wp.tid, one thread per output entry summing K products; no wp.tile matmul"
+strictness = 'wp.set_module_options({"fast_math": False}); float32 arrays'
+
+[provenance.cuda]
+source = "https://github.com/NVIDIA/numba-cuda"
+path = "numba_cuda/numba/cuda/tests/doc_examples/test_matmul.py"
+revision = "a665c187a9c09c50470e6b15a4948cfb288be740"
+license = "BSD-2-Clause"
+adapted = "fast_matmul's shared-memory tiles with two syncthreads per tile; the K loop steps by a 32 by 32 tile in place of the square grid, ragged edges loaded as zero; float32 accumulator; no autotuning; the study's 600 _cuda.py at tile 16, raised to 32"
+strictness = "fastmath off (no fastmath option passed to cuda.jit); float32 constants and one float32 accumulator summed in ascending k; libNVVM's default fma=1 may contract a multiply-add and numba-cuda exposes no switch for it through cuda.jit, recorded here and not disabled"
+
+[provenance.numba]
+source = "https://github.com/numba/numba"
+path = "docs/source/user/parallel.rst"
+revision = "cdfb64df2388e1eedceb9e212e2843ea6edb263c"
+license = "BSD-2-Clause"
+adapted = "njit(parallel=True) with prange over the rows of C and the loop order row, k, column so each row of B streams through the cache; each element sums its products in float32 in ascending k, the dot product order of the study's 600 _numba.py; no blocking"
+strictness = "fastmath=False; float32 arithmetic and accumulators, each element summed in ascending k; no fused multiply-add expected (numba emits no fmuladd and fastmath is off); not run on the machine yet"
+
+[provenance.helion]
+source = "https://github.com/pytorch/helion"
+path = "examples/matmul.py"
+revision = "bfa02d4f2fbca70758b57ab3825c164dff8bce5a"
+license = "BSD-3-Clause"
+adapted = "matmul with the epilogue, autograd and autotune paths removed: a fixed Config of 64 by 64 by 32 tiles, 4 warps and 3 stages, float32 output and accumulator, static_shapes kept, the ragged edges masked by the compiler"
+strictness = "dot_precision 'ieee' (the default is tf32); _triton_config_enable_fp_fusion False through hl.register_tunable and the Config; fast_math off by default"
+
+[provenance.tilelang]
+source = "https://github.com/tile-ai/tilelang"
+path = "examples/gemm/example_gemm.py"
+revision = "348e8072a824e217caf6d09c70272a8a5661c25f"
+license = "MIT"
+adapted = "T.Pipelined and T.gemm kernel of research/backend-study/examples/600 with float32 operands and tiles (Metal takes no float16 tile loads), one fixed 32 by 32 by 32 tile, 128 threads, 3 stages (24 KB of staged tiles, inside Metal's 32 KB threadgroup memory), a ceildiv grid instead of host padding, no autotuning"
+strictness = "no pass_configs set: TL_ENABLE_FAST_MATH stays at its default (off on CUDA); Metal contraction of the multiply-add is not controlled, as the study's note says; CUDA precision of T.gemm on float32 tiles is not checked"
+
+[provenance.jax]
+source = "https://github.com/jax-ml/jax, tag jax-v0.12.0.1"
+path = "jax/_src/numpy/tensor_contractions.py"
+revision = "dc4af684446e65ee98eee8090e1ff6f8211473fb"
+license = "Apache-2.0"
+adapted = "a @ b on jax arrays inside a jax.jit function, one call, with block_until_ready added for the harness"
+strictness = "float32 in and out; the product runs inside jax.default_matmul_precision highest, so no TF32; XLA may fuse around the dot"
+
+[provenance.cupy]
+source = "https://github.com/cupy/cupy, tag v14.2.0"
+path = "cupy/_core/_routines_linalg.pyx"
+revision = "dc1552a32f5489bdf6a5a721dfd952a92d47d934"
+license = "MIT"
+adapted = "a @ b on cupy arrays, one call, followed by cp.cuda.Stream.null.synchronize so the timed call is complete"
+strictness = "cuBLAS SGEMM at the default math mode, exact float32 unless a TF32 math mode is set; none is set here"
+
+[provenance.pallas]
+source = "https://github.com/jax-ml/jax, tag jax-v0.12.0.1"
+path = "tests/pallas/triton_pallas_test.py"
+revision = "dc4af684446e65ee98eee8090e1ff6f8211473fb"
+license = "Apache-2.0"
+adapted = "the matmul test kernel (line 751): one program per output tile, K streamed in 32-column blocks through a fori_loop accumulator, the grouped tile order dropped, masks added for the ragged edges; 128 by 128 by 32 tiles, 8 warps"
+strictness = "precision HIGHEST on pltriton.dot, which lowers to IEEE float32; the Triton backend default is TF32. The Triton backend is deprecated at jax 0.12.0.1 and its lowering warns"
+
+[provenance.cute]
+source = "https://github.com/NVIDIA/cutlass"
+path = "examples/python/CuTeDSL/notebooks/2_primitives/04_tiled_gemm.ipynb"
+revision = "b2f249acd20392beeb16f5e5a31f4f1a4e38b3bd"
+license = "BSD-3-Clause"
+adapted = "tiled_gemm_kernel: 32 by 32 shared-memory tiles of A and B, zero padding of the ragged edges and a masked store (the notebook has neither), one fp32 accumulator, no autotuning"
+strictness = "exact float32: no tfloat32 and no fast-math exponential; CuTe contracts a*b+c to fma by default and no switch to turn that off was found in the DSL source at this revision, so the accumulation is not checked against the two-rounding form"
+
+[provenance.cutile]
+source = "https://github.com/NVIDIA/cutile-python"
+path = "samples/MatMul.py"
+revision = "5fe1aef19a12a74978590f13c96efe9a09133c43"
+license = "Apache-2.0"
+adapted = "matmul_kernel, fp32 branch: fixed 32 by 32 by 32 tiles, ct.num_tiles over K, zero-padded loads and ct.mma into a float32 accumulator; the swizzle, the tfloat32 cast and the persistent kernel are removed, no autotuning"
+strictness = "exact float32: operands stay float32 with no tfloat32 cast (the sample casts fp32 to tf32 for tensor cores, which is not taken); the f32 mma is specified as f32 in and f32 accumulate, its tileiras lowering is not checked"
+
+[provenance.mojo]
+source = "https://github.com/modular/modular"
+path = "max/examples/gpu-block-and-warp/tiled_matmul.mojo"
+revision = "c0bfec57fa8aca77ff5ba47dbdc1940d5ce0ad47"
+license = "Apache-2.0 with LLVM exceptions"
+adapted = "the 16 by 16 shared-memory tile loop and its barrier placement, float32 tiles stepped 16 along K, zero-filled ragged edges as in study example 600; the TileTensor layout and the 64 by 64 demo size removed"
+strictness = "--fp-mode contract=off at build time: exact two-rounding float32"
+
+[provenance.julia]
+source = "https://github.com/JuliaGPU/Metal.jl and https://github.com/JuliaGPU/CUDA.jl"
+path = "examples/vadd.jl (both)"
+revision = "Metal.jl 8699d19edef679e35a96eca58bdc7e0305eeec97; CUDA.jl 3d6a3523d01d0e8c227e5cea499d27a3ea04c342"
+license = "MIT"
+adapted = "the launch and thread indexing of vadd.jl behind a backend shim (Metal.jl on macOS, CUDA.jl elsewhere); the 16 by 16 threadgroup tile loop of study example 600 in float32; the CUDA branch is not yet run on a card"
+strictness = "no @fastmath; Metal and CUDA may contract a multiply-add, not switched off"
+
+[unsupported]
+taichi = "unsupported: taichi 1.7.4 has no Python 3.14 wheel or sdist (cp39 to cp313 only), so it cannot install in bench-metal"
+
+[provenance.torch_compile]
+source = "https://github.com/pytorch/pytorch, torch 2.15.0+cu132 as locked in the bench environment"
+path = "torch.compile(mode='max-autotune-no-cudagraphs', dynamic=False) of this folder's _torch.py program"
+revision = "2.15.0+cu132"
+license = "BSD-3-Clause"
+adapted = "the eager program compiled once per size class outside the timed call; the body's first call compiles and autotunes, the protocol's warmup then times the compiled graph; CUDA graphs off"
+strictness = "allow_tf32 False, the exact float32 of the other versions; Inductor keeps float32 math with no fast-math switch and may reorder a reduction"
+tuning = "Inductor's default max-autotune GEMM search space (Triton templates and cuBLAS, chosen per shape), not capped; tuning runs in the first call"
+
+[provenance.triton_autotune]
+source = "https://github.com/triton-lang/triton"
+path = "python/tutorials/03-matrix-multiplication.py, get_cuda_autotune_config and its triton.autotune call"
+revision = "58c0b9ae2f888da313b3124b5d4ddfe13823922e"
+license = "MIT"
+adapted = "the untuned matmul kernel with @triton.autotune over the tutorial's 16 CUDA configs, keyed by M, N and K; the launch grid is a function of the chosen block sizes; the HIP config set is not used"
+strictness = "input_precision ieee for the dots; fp32 accumulator; no fast-math switch; the tile sizes change the fp32 summation order of the dot, within the folder's tolerance"
+tuning = "16 configs: the tutorial's 8 tiles and its 8 marked for fp8, num_stages 2 to 5 and num_warps 2 to 8, keyed by M, N and K; tuned once per shape in the first call, outside timing; a config the card cannot fit is dropped by Triton"
+
+[provenance.helion_autotune]
+source = "https://github.com/pytorch/helion"
+path = "examples/matmul.py"
+revision = "bfa02d4f2fbca70758b57ab3825c164dff8bce5a"
+license = "BSD-3-Clause"
+adapted = "the untuned kernel with its fixed Config removed, so the default autotuner searches block sizes, warps and pipeline stages on the first call; autotune_effort quick"
+strictness = "dot_precision ieee where the untuned version sets it; _triton_config_enable_fp_fusion is registered with EnumFragment((False,)), so the search has one value and cannot enable FMA contraction"
+tuning = "Helion 1.5.2 (bench environment), default autotuner LFBOTreeSearch at autotune_effort quick, with the quick profile's caps in helion/autotuner/effort_profile.py and no time budget; Helion's local cache keeps the chosen config per shape and hardware, so a rerun on the same host reuses it; candidates are benchmarked in-process (autotune_benchmark_subprocess False), since the per-candidate subprocess copies the kb input and ran out of memory on the 24 GB card"
+
+[provenance.nvmath]
+source = "https://github.com/NVIDIA/nvmath-python, tag v1.0.0; docs: https://docs.nvidia.com/cuda/nvmath-python/latest/host-apis/linalg/generated/nvmath.linalg.advanced.MatmulOptions.html"
+path = "examples/linalg/advanced/matmul/example04_stateful_torch.py (plan and execute) and example30_torch_inplace.py (c as the inplace output)"
+revision = "bb27be436099b36559bae15a307c94d76b12e902"
+license = "Apache-2.0"
+adapted = "Matmul(a, b, c) on torch CUDA tensors with c as the inplace output and beta 0.0, planned once before the timed call; the timed region is execute() alone; the object is not a context manager, since the plugin times the call after the body, so it is freed by garbage collection"
+strictness = "MatmulOptions compute_type COMPUTE_32F set explicitly: exact float32, no TF32 (nvmath's float32 default is the same type, so the setting pins it); alpha 1.0, beta 0.0; cuBLASLt reads the operands in place with no copy"

@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from types import FunctionType
 from typing import Self
 
+from krn._internals.dataclass import value
+
 from .device_safe import Member, Reason, device_safe
 from .schemas import is_builtin
 
@@ -66,7 +68,7 @@ class ClassChangedError(RuntimeError):
     """A class changed after it was registered, so the table's subclass sets and device verdict for it are stale."""
 
 
-@dataclass(frozen=True, kw_only=True)
+@value
 class _Snapshot:
     """The identities of a class's name, bases, MRO, namespaces and function code.
 
@@ -90,12 +92,12 @@ def _parts(klass: type) -> list[Member]:
         if is_builtin(ancestor):
             continue
         parts.append(ancestor.__qualname__)
-        for name, value in vars(ancestor).items():
+        for name, item in vars(ancestor).items():
             if name in _VOLATILE:
                 continue
-            parts += [name, value]
-            if isinstance(value, FunctionType):
-                parts += [value.__code__, value.__defaults__, value.__kwdefaults__, value.__annotate__]
+            parts += [name, item]
+            if isinstance(item, FunctionType):
+                parts += [item.__code__, item.__defaults__, item.__kwdefaults__, item.__annotate__]
     return parts
 
 
@@ -112,6 +114,7 @@ def importable(cls: type) -> bool:
     return resolve(cls.__module__, cls.__qualname__) is cls
 
 
+@dataclass(eq=True, init=False, repr=False)
 class ErrorClassTable:
     """Maps exception classes to ids, and records per class its registered subclass ids and its device verdict.
 
@@ -119,16 +122,23 @@ class ErrorClassTable:
     qualified names in id order, and loads it, which gives the same ids. A class whose name, bases, MRO, namespace or
     function code changes after registration raises ClassChangedError on the next query that depends on it.
     Bases register before their subclasses, so every ancestor already knows a new class when it arrives.
+    Equality compares the classes in id order, which the other entries follow.
     """
+
+    _classes: list[type[BaseException]]  # the entries equality compares
 
     def __init__(self) -> None:
         self._ids: dict[type[BaseException], int] = {}
-        self._classes: list[type[BaseException]] = []
+        self._classes = []
         self._handled: list[set[int]] = []
         self._snapshots: list[_Snapshot] = []
         self._verdicts: list[Reason | None] = []
         for cls in BUILTINS:
             self.register(cls)
+
+    def __hash__(self) -> int:
+        """Hashed by its classes: a registration changes the value, so hash a table once its kernel is captured."""
+        return hash(tuple(self._classes))
 
     def register(self, cls: type[BaseException]) -> int:
         """The id of cls, registering it and its bases first when it is new. The device verdict is kept with it."""

@@ -1,21 +1,22 @@
 """Immutable roofline ceilings and per-number provenance."""
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
-from enum import StrEnum
+from dataclasses import field
+from enum import StrEnum, auto
 from math import isfinite
 from types import MappingProxyType
 
+from krn._internals.dataclass import value
 from krn.facts.peaks import DEVICE_RATES, MEMORY_BANDWIDTH_GBS, RATES
 
 
 class PeakSource(StrEnum):
-    LIBRARY = "library"
-    TABLE = "table"
-    MEASURED = "measured"
+    LIBRARY = auto()
+    TABLE = auto()
+    MEASURED = auto()
 
 
-@dataclass(frozen=True, kw_only=True)
+@value
 class PeakRates:
     """Decimal GB/s and GFLOP/s (integer dtypes: GOP/s), with no sparse multiplier."""
 

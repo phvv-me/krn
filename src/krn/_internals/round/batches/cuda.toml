@@ -1,0 +1,43 @@
+# The owned CUDA hosts' device-test round for krn: one job per host, each with its own JUnit file and measured
+# record under krn/krn.py/tmp/cuda, fetched back when the job settles. Run from the workspace root:
+#   mb job submit --batch krn/krn.py/src/krn/_internals/round/batches/cuda.toml --estimate        (prices the plan, dispatches nothing)
+#   mb job submit --batch krn/krn.py/src/krn/_internals/round/batches/cuda.toml --yes --wait      (the manager's round, on a quiet tree)
+# Narrow to a feature with --set select="cuda and sparse", and to some hosts with --only crimson,gold.
+# Hosts left out until `mb host setup <host> --env krn` succeeds, each with the reason it is out today:
+# silo owes 28 runs an outcome (multi-gpu-batch-survey-v1, 2026-11-02; its pueue daemon is down, so they cannot be running) and gold owes 5 (2026-10-31, paused in its pueue),
+# so setup refuses to replace the environment they wait on; purple has 8 GB free where a target wants 20,
+# and the card its export selects is at 99% use by other users' processes. miyabi-g is unreachable and joins as a held queue.
+name = "krn-cuda"
+
+[vars]
+select = "cuda"
+
+[defaults]
+env = "krn"
+runtime_s = 900
+fetch = "krn/krn.py/tmp/cuda"
+
+[[jobs]]
+name = "crimson"
+target = "crimson"
+command = "mb run --env krn krn-hardware -k '{{ vars.select }}' --junitxml=tmp/cuda/crimson.xml --compat-out=tmp/cuda/crimson"
+
+# [[jobs]]
+# name = "gold"
+# target = "gold"
+# command = "mb run --env krn krn-hardware -k '{{ vars.select }}' --junitxml=tmp/cuda/gold.xml --compat-out=tmp/cuda/gold"
+
+# [[jobs]]
+# name = "silo"
+# target = "silo"
+# command = "mb run --env krn krn-hardware -k '{{ vars.select }}' --junitxml=tmp/cuda/silo.xml --compat-out=tmp/cuda/silo"
+
+[[jobs]]
+name = "pedro-cvlab"
+target = "pedro-cvlab"
+command = "mb run --env krn krn-hardware -k '{{ vars.select }}' --junitxml=tmp/cuda/pedro-cvlab.xml --compat-out=tmp/cuda/pedro-cvlab"
+
+# [[jobs]]
+# name = "purple"
+# target = "purple"
+# command = "mb run --env krn krn-hardware -k '{{ vars.select }}' --junitxml=tmp/cuda/purple.xml --compat-out=tmp/cuda/purple"

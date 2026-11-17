@@ -1,0 +1,40 @@
+# Correctness folder N2 (directed arithmetic): float32 add and multiply of 65536 pairs, each rounded toward minus infinity,
+# plus infinity and toward zero, against exact rationals (common.py). The first pair elements are edge values (sum and
+# product exact, a zero product, opposite signs), then seeded uniform draws in [-4, 4], where products are normal float32.
+# NumPy has no directed rounding, so this folder has no NumPy version: the Fraction reference is the only oracle.
+title = "Directed float32 add and multiply of every pair, toward minus infinity, plus infinity and zero, against exact rationals"
+topics = ["directed rounding", "add", "multiply", "exact rationals"]
+seed = 20261113
+
+[sizes.small]
+pairs = 65536
+
+# Every row is checked: the whole output is compared at the one size class, with no sampling.
+[inputs.a]
+dtype = "float32"
+shape = ["pairs"]
+distribution = "uniform"
+low = -4.0
+high = 4.0
+edges = [1.0, 0.0, -1.5, 0.5]
+
+[inputs.b]
+dtype = "float32"
+shape = ["pairs"]
+distribution = "uniform"
+low = -4.0
+high = 4.0
+edges = [-1.0, 3.0, 1.5, 0.5]
+
+# Each result is one float32 value, compared exactly with its rational rounding (no tolerance).
+[tolerance]
+rtol = 0.0
+atol = 0.0
+
+[work]
+unit = "op"
+ops = "6 * pairs"
+bytes = "32 * pairs"
+
+[provenance.krn]
+source = "written for krn: math.add and math.mul with T.rd, T.ru and T.rz on float32 items, one row per pair"

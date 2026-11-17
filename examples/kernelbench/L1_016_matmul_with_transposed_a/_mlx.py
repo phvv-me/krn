@@ -1,0 +1,17 @@
+"""KernelBench level 1, problem 16 in MLX: C = A.T @ B, with the transpose a view over A's storage."""
+
+import mlx.core as mx
+import numpy as np
+from kbench import setup
+
+
+def matmul(a: mx.array, b: mx.array) -> mx.array:
+    out = a.T @ b
+    mx.eval(out)
+    return out
+
+
+@setup
+def check(data, bench):
+    a, b = data.inputs
+    data.check(np.array(bench(matmul)(mx.array(a), mx.array(b))))
