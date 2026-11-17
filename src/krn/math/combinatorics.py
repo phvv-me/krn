@@ -97,7 +97,7 @@ def factorial[F: fp](n: F) -> F:
         index = index + 1.0
     value = math.where(n > 170.0, n * 0.0 + math.inf, value)
     value = math.where(_is_integer(n) > 0.0, value, math.gamma(n + 1.0))
-    return math.where(n < 0.0, n * 0.0, value)
+    return math.where(n < 0.0, 0.0, value)  # minus infinity too, where n * 0 would be NaN
 
 
 @operation

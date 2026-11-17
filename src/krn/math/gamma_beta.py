@@ -4,7 +4,10 @@ at zero and infinity are those of the regularized functions. Each docstring stat
 
 from krn import math
 from krn._internals.forms import Binary, Unary
-from krn._internals.operation import operation
+from krn._internals.operation import operation, specialize
+from krn.compiler.dtypes import F16
+from krn.facts.targets import Target
+from krn.types import f32
 from krn.types.numbers.floating import fp
 
 
@@ -701,3 +704,9 @@ def _beta_series[F: fp](a: F, b: F, x: F) -> F:
         total = total + term
         index = index + 1.0
     return total
+
+
+@specialize(zeta, Target, operands=frozenset({F16}))
+def _zeta_half[F: fp](s: F, q: F) -> F:
+    """Half precision computed in float32 and rounded once: the Euler-Maclaurin terms overflow a half."""
+    return zeta(s.to(f32), q.to(f32)).to(s.dtype)

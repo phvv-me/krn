@@ -544,3 +544,15 @@ def _assoc_laguerre_half[F: fp](x: F, n: i32 | int, k: F) -> F:
 def _assoc_legendre_p_half[F: fp](n: i32 | int, m: i32 | int, x: F) -> F:
     """`assoc_legendre_p` of a half precision operand, computed in float32 and rounded once."""
     return assoc_legendre_p(n, m, x.to(f32)).to(x.dtype)
+
+
+@specialize(jacobi, Target, binds=HALF_OPERAND)
+def _jacobi_half[F: fp](n: i32 | int, alpha: F, beta: F, x: F) -> F:
+    """`jacobi` of half precision operands, computed in float32 and rounded once."""
+    return jacobi(n, alpha.to(f32), beta.to(f32), x.to(f32)).to(x.dtype)
+
+
+@specialize(sh_jacobi, Target, binds=HALF_OPERAND)
+def _sh_jacobi_half[F: fp](n: i32 | int, p: F, q: F, x: F) -> F:
+    """`sh_jacobi` of half precision operands, computed in float32 and rounded once."""
+    return sh_jacobi(n, p.to(f32), q.to(f32), x.to(f32)).to(x.dtype)
