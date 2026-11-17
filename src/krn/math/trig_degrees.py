@@ -5,7 +5,10 @@ it exceeds 45 degrees, so a value near zero or near a pole keeps its digits. Mul
 
 from krn import math
 from krn._internals.forms import Analytic, Binary, Unary
-from krn._internals.operation import operation
+from krn._internals.operation import operation, specialize
+from krn.compiler.dtypes import F16
+from krn.facts.targets import Target
+from krn.types import f32
 from krn.types.numbers.floating import fp
 
 
@@ -128,3 +131,9 @@ def diric[F: fp](x: F, n: F) -> F:
     odd = math.floor(product * 0.5) * 2.0 != product
     value = math.where(odd, -ratio, ratio)
     return math.where((n >= 1.0) and (n == math.floor(n)), value, math.nan)
+
+
+@specialize(diric, Target, operands=frozenset({F16}))
+def _diric_half[F: fp](x: F, n: F) -> F:
+    """Half precision computed in float32 and rounded once: the reduction of n x / 2 loses the digits a half holds."""
+    return diric(x.to(f32), n.to(f32)).to(x.dtype)

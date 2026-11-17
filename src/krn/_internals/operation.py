@@ -542,9 +542,13 @@ def refuses_type(function: FunctionType, dtype: Dtype, family: type[Target]) -> 
 
 
 def names_operands(key: Key) -> bool:
-    """Whether the row `key` resolves to was written for its operand types, and not for any type."""
+    """Whether the row `key` resolves to was written for its operand types, by naming them or by naming the type a
+    type parameter takes, and not for any type."""
     matches = [spec for spec in key.table.specs if _matches(spec, key)]
-    return bool(matches) and max(matches, key=_rank).rule.operands is not None
+    if not matches:
+        return False
+    rule = max(matches, key=_rank).rule
+    return rule.operands is not None or bool(rule.binds)
 
 
 def _rows(function: FunctionType, family: type[Target]) -> list[Specialization]:
@@ -1452,17 +1456,20 @@ def signature[R](
     result: Dtype | None = None,
     reproducibility: Reproducibility = Reproducibility.NATIVE,
     binds: Mapping[str, Dtype] | None = None,
+    inferred: Mapping[str, Dtype] | None = None,
     selectors: Iterable[int] = (),
     kind: Container = Container.SCALAR,
     **keywords: Dtype,
 ) -> Key:
     """The key of a call under the mode `reproducibility` it is captured under. A keyword whose parameter is annotated
     `type[X]` binds the type parameter X to its dtype, so `Acc=F64` binds `A` in `sum(x, *, Acc: type[A] | None)`.
-    `binds` maps parameter names to dtypes the same way, for a caller that binds them from its arguments. `selectors`
-    lists the operand positions that are plain `int` selectors (see Key)."""
+    `binds` maps parameter names to dtypes the same way, for a caller that binds them from its arguments. `inferred`
+    maps a type parameter to the dtype of the operand annotated with it, so a row can name the type of that one
+    operand; a type argument wins over it. `selectors` lists the operand positions that are plain `int` selectors
+    (see Key)."""
     function = _function(op)
     named = {**(binds or {}), **keywords}
-    bound: dict[str, Dtype] = {}
+    bound: dict[str, Dtype] = dict(inferred or {})
     if named:  # only a call that binds a type parameter reads the signature
         parameters = annotations.signature(function).parameters
         for keyword, dtype in named.items():

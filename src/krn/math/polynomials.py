@@ -31,9 +31,11 @@ a static fact of the target (sub flushes subnormal operands), not a value effect
 away from the subnormal range."""
 
 from krn import math
-from krn._internals.operation import operation
+from krn._internals.operation import operation, specialize
+from krn.compiler.dtypes import F16
+from krn.facts.targets import Target
 from krn.math.gamma_beta import gammaln
-from krn.types import i32
+from krn.types import f32, i32
 from krn.types.numbers.floating import fp
 
 
@@ -501,3 +503,44 @@ def laguerre_polynomial_l[F: fp](x: F, n: i32 | int) -> F:
 def legendre_polynomial_p[F: fp](x: F, n: i32 | int) -> F:
     """torch.special.legendre_polynomial_p: P_n(x), with torch's argument order."""
     return _legendre(n, x)
+
+
+# a half precision operand of a recurrence: its steps pass values a half cannot hold (H_7(3) is 39,024), so the row
+# of that one operand computes in float32 and rounds once, whatever the integer operands are
+HALF_OPERAND = {"F": frozenset({F16})}
+
+
+@specialize(hermite, Target, binds=HALF_OPERAND)
+def _hermite_half[F: fp](n: i32 | int, x: F) -> F:
+    """`hermite` of a half precision operand, computed in float32 and rounded once."""
+    return hermite(n, x.to(f32)).to(x.dtype)
+
+
+@specialize(hermitenorm, Target, binds=HALF_OPERAND)
+def _hermitenorm_half[F: fp](n: i32 | int, x: F) -> F:
+    """`hermitenorm` of a half precision operand, computed in float32 and rounded once."""
+    return hermitenorm(n, x.to(f32)).to(x.dtype)
+
+
+@specialize(hermite_polynomial_h, Target, binds=HALF_OPERAND)
+def _hermite_polynomial_h_half[F: fp](x: F, n: i32 | int) -> F:
+    """`hermite_polynomial_h` of a half precision operand, computed in float32 and rounded once."""
+    return hermite_polynomial_h(x.to(f32), n).to(x.dtype)
+
+
+@specialize(hermite_polynomial_he, Target, binds=HALF_OPERAND)
+def _hermite_polynomial_he_half[F: fp](x: F, n: i32 | int) -> F:
+    """`hermite_polynomial_he` of a half precision operand, computed in float32 and rounded once."""
+    return hermite_polynomial_he(x.to(f32), n).to(x.dtype)
+
+
+@specialize(assoc_laguerre, Target, binds=HALF_OPERAND)
+def _assoc_laguerre_half[F: fp](x: F, n: i32 | int, k: F) -> F:
+    """`assoc_laguerre` of a half precision operand, computed in float32 and rounded once."""
+    return assoc_laguerre(x.to(f32), n, k.to(f32)).to(x.dtype)
+
+
+@specialize(assoc_legendre_p, Target, binds=HALF_OPERAND)
+def _assoc_legendre_p_half[F: fp](n: i32 | int, m: i32 | int, x: F) -> F:
+    """`assoc_legendre_p` of a half precision operand, computed in float32 and rounded once."""
+    return assoc_legendre_p(n, m, x.to(f32)).to(x.dtype)

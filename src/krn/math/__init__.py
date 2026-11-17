@@ -3372,6 +3372,7 @@ def div[F: fp](x: F, y: F | float) -> F:
 
 @Unary
 @_elementwise
+@native(Apple, air={F16: "libm.floor"})
 @compose(_floor, NV, Apple, CPU, operands=FLOAT32_64)
 @operation
 def floor[F: fp](x: F) -> F:

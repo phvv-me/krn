@@ -4209,6 +4209,16 @@ class Builder:
             for parameter, arg in zip(parameters(definition), args, strict=False)
             if isinstance(arg, TypeVal)
         }  # a type argument binds the type parameter its annotation names, as `to=` binds `I` in `checked_cast`
+        # an operand annotated with a bare type parameter binds it too, so a row can name the type of that one
+        # operand (`binds={"F": {F16}}`) in a function whose other operands are of other types
+        generic = {parameter.name for parameter in definition.type_params if isinstance(parameter, ast.TypeVar)}
+        inferred: dict[str, Dtype] = {}
+        typed_operands = iter(adopted)
+        for parameter, arg in zip(parameters(definition), args, strict=False):
+            if isinstance(arg, Expr):
+                dtype = next(typed_operands)
+                if isinstance(parameter.annotation, ast.Name) and parameter.annotation.id in generic:
+                    inferred.setdefault(parameter.annotation.id, dtype)
         selectors = [i for i, (dtype, keep) in enumerate(zip(adopted, plain, strict=True)) if keep and dtype == PY_INT]
         # the container of the call: a tile operand makes it a tile call, else a tensor operand a tensor call
         types = [arg.type for arg in args if isinstance(arg, Expr)]
@@ -4225,6 +4235,7 @@ class Builder:
             self.target,
             adopted,
             binds=bound,
+            inferred=inferred,
             reproducibility=current_settings().numerics.reproducibility,
             selectors=selectors,
             kind=kind,
