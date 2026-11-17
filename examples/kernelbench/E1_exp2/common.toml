@@ -1,0 +1,40 @@
+# Elementary function folder E1, exp2: 2 raised to float32 values in [-30.0, 30.0], one library call per language.
+# The folder compares krn.math.exp2 with the same function of NumPy, PyTorch, JAX and CuPy on one device and one input.
+# MLX has no exp2 function, so this folder has no MLX implementation.
+title = "exp2"
+topics = ["elementwise", "libm", "exp2"]
+seed = 20261117
+
+[sizes.kb]
+n = 67108864
+
+# One sixteenth of kb's bytes.
+[sizes.mid]
+n = 4194304
+
+[sizes.small]
+n = 4096
+
+[check]
+batch = "n"
+
+[inputs.x]
+dtype = "float32"
+shape = ["n"]
+distribution = "uniform"
+low = -30.0
+high = 30.0
+
+# Four units of the last place of float32 relative to the result, which every device's own exp2 stays within: the
+# accuracy of each implementation in units is the math table's (tests/integration/math), not this folder's.
+# JAX's exp2 on the CPU is about 15 units off near the top of this range (small size), so this folder allows four
+# times the default relative error; JAX's max_ulp is recorded in the bench output.
+[tolerance]
+rtol = 0.000002
+atol = 0.0
+
+# One exp2 an element. Bytes are one read and one write of each four-byte element.
+[work]
+unit = "op"
+ops = "n"
+bytes = "8 * n"

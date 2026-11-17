@@ -1,0 +1,39 @@
+# Elementary function folder E1, erf: error function of float32 values in [-4.0, 4.0], one library call per language.
+# The folder compares krn.math.erf with the same function of NumPy, PyTorch, MLX, JAX and CuPy on one device and one input.
+# NumPy has no erf, so its implementation uses scipy.special.erf.
+title = "erf"
+topics = ["elementwise", "libm", "erf"]
+seed = 20261117
+
+[sizes.kb]
+n = 67108864
+
+# One sixteenth of kb's bytes.
+[sizes.mid]
+n = 4194304
+
+[sizes.small]
+n = 4096
+
+[check]
+batch = "n"
+
+[inputs.x]
+dtype = "float32"
+shape = ["n"]
+distribution = "uniform"
+low = -4.0
+high = 4.0
+
+# The results pass through zero, where a relative tolerance means nothing, so this folder checks an absolute error and
+# no relative one. MLX's erf on the GPU is off by 7.9e-7 at the small size, so this folder allows four times the
+# default absolute error (0.000002); MLX's max_ulp is recorded in the bench output.
+[tolerance]
+rtol = 0.0
+atol = 0.000002
+
+# One erf an element. Bytes are one read and one write of each four-byte element.
+[work]
+unit = "op"
+ops = "n"
+bytes = "8 * n"

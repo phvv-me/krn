@@ -1,0 +1,37 @@
+# Elementary function folder E1, log1p: log(1 + x) of float32 values in [-0.9, 100.0], one library call per language.
+# The folder compares krn.math.log1p with the same function of NumPy, PyTorch, MLX, JAX and CuPy on one device and one input.
+title = "log1p"
+topics = ["elementwise", "libm", "log1p"]
+seed = 20261117
+
+[sizes.kb]
+n = 67108864
+
+# One sixteenth of kb's bytes.
+[sizes.mid]
+n = 4194304
+
+[sizes.small]
+n = 4096
+
+[check]
+batch = "n"
+
+[inputs.x]
+dtype = "float32"
+shape = ["n"]
+distribution = "uniform"
+low = -0.9
+high = 100.0
+
+# Four units of the last place of float32 relative to the result, which every device's own log1p stays within: the
+# accuracy of each implementation in units is the math table's (tests/integration/math), not this folder's.
+[tolerance]
+rtol = 0.0000005
+atol = 0.0
+
+# One log1p an element. Bytes are one read and one write of each four-byte element.
+[work]
+unit = "op"
+ops = "n"
+bytes = "8 * n"

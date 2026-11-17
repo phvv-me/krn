@@ -1,0 +1,37 @@
+# Elementary function folder E1, sin: sine of float32 values in [-100.0, 100.0], one library call per language.
+# The folder compares krn.math.sin with the same function of NumPy, PyTorch, MLX, JAX and CuPy on one device and one input.
+title = "sin"
+topics = ["elementwise", "libm", "sin"]
+seed = 20261117
+
+[sizes.kb]
+n = 67108864
+
+# One sixteenth of kb's bytes.
+[sizes.mid]
+n = 4194304
+
+[sizes.small]
+n = 4096
+
+[check]
+batch = "n"
+
+[inputs.x]
+dtype = "float32"
+shape = ["n"]
+distribution = "uniform"
+low = -100.0
+high = 100.0
+
+# The results pass through zero, where a relative tolerance means nothing, so this folder checks an absolute error of
+# 0.0000005 and no relative one. The accuracy of each implementation is the math table's (tests/integration/math).
+[tolerance]
+rtol = 0.0
+atol = 0.0000005
+
+# One sin an element. Bytes are one read and one write of each four-byte element.
+[work]
+unit = "op"
+ops = "n"
+bytes = "8 * n"
