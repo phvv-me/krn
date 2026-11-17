@@ -6653,7 +6653,7 @@
      "apple_m4": "050e27d924c81cd8",
      "neon": "49b99d5a5ec85c46",
      "sm_89": "301504824976eb33",
-     "avx2": "527e849c6c11d962"
+     "avx2": "bb95a134a0351672"
     }
    },
    "i64": {
@@ -6669,7 +6669,7 @@
      "apple_m4": "a3dee2ffa24e37a4",
      "neon": "8be6f883e94f8e97",
      "sm_89": "5aea65852c5ab402",
-     "avx2": "8360036c7ff57f38"
+     "avx2": "6ea4e9f3d6476f86"
     }
    },
    "u64": {
@@ -6685,7 +6685,7 @@
      "apple_m4": "4167f800a8464f02",
      "neon": "7cdc021815962bd3",
      "sm_89": "adae146ec03979df",
-     "avx2": "8ff4bfbcbbdac249"
+     "avx2": "cdb8ba933491f947"
     }
    },
    "c64": {
@@ -6720,7 +6720,7 @@
      "apple_m4": "99f9c1f0520881df",
      "neon": "1c55aad3a13126d4",
      "sm_89": "efb9b36ebb6cc5c8",
-     "avx2": "8fa58c64272b36b3"
+     "avx2": "64f6dacb892b1688"
     }
    },
    "bf16": {
@@ -6733,7 +6733,7 @@
      "apple_m4": "71f83129856b6281",
      "neon": "624629ae9efe25f8",
      "sm_89": "901476438462b85f",
-     "avx2": "3f31e8398e16fd41"
+     "avx2": "34d828b9f82fc7b0"
     }
    },
    "f32": {
@@ -6747,7 +6747,7 @@
      "apple_m4": "99b5f0bf07ff8de8",
      "neon": "d083abedddbaab4c",
      "sm_89": "03debb0c32df5025",
-     "avx2": "b48adfcaf9d7ec72"
+     "avx2": "f033ebd0af85613d"
     }
    },
    "i8": {
@@ -6760,7 +6760,7 @@
      "apple_m4": "896ebf175d67c636",
      "neon": "941d7a7aadf86b71",
      "sm_89": "09ccbaf668516a92",
-     "avx2": "d5f1a90a7c8e84a6"
+     "avx2": "3d37501914170b2b"
     }
    },
    "i16": {
@@ -6773,7 +6773,7 @@
      "apple_m4": "676ce3991240ad5c",
      "neon": "90f34b688bb738f2",
      "sm_89": "d9292d223597e589",
-     "avx2": "0dc05f34cac2379a"
+     "avx2": "08a4337ccdd08b80"
     }
    },
    "i32": {
@@ -6786,7 +6786,7 @@
      "apple_m4": "b63efc45f999c958",
      "neon": "0f36a8676d7527ab",
      "sm_89": "f102a200467f1147",
-     "avx2": "f07d358c49697ca9"
+     "avx2": "0227ff110ba5fc76"
     }
    },
    "u8": {
@@ -6799,7 +6799,7 @@
      "apple_m4": "3c822d811cb9b346",
      "neon": "c865588a572ca90c",
      "sm_89": "0bf73e1f9b282c51",
-     "avx2": "81e85caab127862a"
+     "avx2": "e3a7d2f848107055"
     }
    },
    "u16": {
@@ -6812,7 +6812,7 @@
      "apple_m4": "134aa0642af36a29",
      "neon": "552ea02c31d6638d",
      "sm_89": "5fc9276cb59d6bf8",
-     "avx2": "18e22b0738aea786"
+     "avx2": "ac7f34041384628d"
     }
    },
    "u32": {
@@ -6825,7 +6825,7 @@
      "apple_m4": "a48d727c28327988",
      "neon": "bacf78ebeb0b9bef",
      "sm_89": "f40fe213f4578af6",
-     "avx2": "04c93baba1cb300e"
+     "avx2": "c99456e11e45df22"
     }
    },
    "u1": {
@@ -6838,7 +6838,7 @@
      "apple_m4": "27021b7bcc107386",
      "neon": "8de29897bf6602b8",
      "sm_89": "6dc46f5082579905",
-     "avx2": "91949a6ffc467341"
+     "avx2": "2f3daa9767f800de"
     }
    }
   },
@@ -7652,7 +7652,7 @@
      "apple_m4": "6eaff67ac77e0612",
      "neon": "bdc820402fe6e692",
      "sm_89": "d30fdf6dd65d8b26",
-     "avx2": "1754f7f158c46a65"
+     "avx2": "3d75e52bdc58dfdb"
     }
    },
    "i64": {
@@ -7668,7 +7668,7 @@
      "apple_m4": "b716f7b121170cfc",
      "neon": "f51559f0b26313a1",
      "sm_89": "9d71b1ca15a22b0e",
-     "avx2": "8fb6e655fff1170a"
+     "avx2": "e36396edec51852e"
     }
    },
    "u64": {
@@ -7684,7 +7684,7 @@
      "apple_m4": "0db7ceee6326aef3",
      "neon": "5f07cfa9ae14344d",
      "sm_89": "c50664637f9f9291",
-     "avx2": "c06170540ee2581d"
+     "avx2": "2a3ce88bcdfae954"
     }
    },
    "c64": {
@@ -7719,7 +7719,7 @@
      "apple_m4": "f39e470ceed72081",
      "neon": "b02f2e9031943fa6",
      "sm_89": "68d96fec8af70d7a",
-     "avx2": "2d6826ac68e5f85a"
+     "avx2": "f61de613b71910dc"
     }
    },
    "bf16": {
@@ -7732,7 +7732,7 @@
      "apple_m4": "efb76efb1a38f7cf",
      "neon": "d26d56e0a0167df5",
      "sm_89": "6af3aac1a8d68ac6",
-     "avx2": "b23302fd1c7de05d"
+     "avx2": "156bf41bfb899e48"
     }
    },
    "f32": {
@@ -7745,7 +7745,7 @@
      "apple_m4": "11eefea6106d06e1",
      "neon": "8a1e225f99b0330e",
      "sm_89": "596b6d033b9109ac",
-     "avx2": "c4811e5496e0588c"
+     "avx2": "c211fd93bb309bbb"
     }
    },
    "i8": {
@@ -7758,7 +7758,7 @@
      "apple_m4": "1190cdcc761ba2e7",
      "neon": "a3584a5904147714",
      "sm_89": "00dc109b10663268",
-     "avx2": "f4de20bea5a64491"
+     "avx2": "a4f7e4c59f82c5ce"
     }
    },
    "i16": {
@@ -7771,7 +7771,7 @@
      "apple_m4": "585886e9a304e8ac",
      "neon": "05954d1dbd98c9d9",
      "sm_89": "54e01fecb292f1f3",
-     "avx2": "b4c0940638e9f0e5"
+     "avx2": "d4f644d3aaf7c7ab"
     }
    },
    "i32": {
@@ -7784,7 +7784,7 @@
      "apple_m4": "ce08f57048e68e58",
      "neon": "1be611ea1f935a27",
      "sm_89": "5e5e9b6ef4da22da",
-     "avx2": "d91cdb65c9c5d5dd"
+     "avx2": "41907e288b5550f0"
     }
    },
    "u8": {
@@ -7797,7 +7797,7 @@
      "apple_m4": "1c8975723eb1c43b",
      "neon": "c68175d093ab7045",
      "sm_89": "84ec445d70911de0",
-     "avx2": "e5b071981166e9d8"
+     "avx2": "0b12e40031519c8b"
     }
    },
    "u16": {
@@ -7810,7 +7810,7 @@
      "apple_m4": "cf9f2771133cf297",
      "neon": "e545ae0f48f5ff37",
      "sm_89": "901b378f333e8806",
-     "avx2": "ce527bd155421bc2"
+     "avx2": "ebbaae9ba4c7c2f6"
     }
    },
    "u32": {
@@ -7823,7 +7823,7 @@
      "apple_m4": "d129e6e2752c671b",
      "neon": "15a0bcf540b37531",
      "sm_89": "d552ef247305d1cb",
-     "avx2": "d951ceb4d7284a07"
+     "avx2": "42920704bacb78cf"
     }
    },
    "u1": {
@@ -7836,7 +7836,7 @@
      "apple_m4": "f41857b0eefd081e",
      "neon": "9bc90bc82780f57f",
      "sm_89": "5a5604188c3cce62",
-     "avx2": "89337e480408fd73"
+     "avx2": "796aa56275de8470"
     }
    }
   },
@@ -8182,7 +8182,7 @@
      "apple_m4": "41613b2c8160fcbc",
      "neon": "cb217a10aff333c9",
      "sm_89": "703add134c060214",
-     "avx2": "de6273c3806ba6d4"
+     "avx2": "9ff58ccd055ec843"
     }
    },
    "i64": {
@@ -8198,7 +8198,7 @@
      "apple_m4": "aeed5bd777e5b66d",
      "neon": "a331b25bac87e948",
      "sm_89": "8a4be3e44a60b64f",
-     "avx2": "7829f29e2d81df0d"
+     "avx2": "ea99c2a0781fc708"
     }
    },
    "u64": {
@@ -8214,7 +8214,7 @@
      "apple_m4": "ab2541308976ec12",
      "neon": "dde94f54fa70fe98",
      "sm_89": "a89970177ef96cc0",
-     "avx2": "56c37ea62f979b8e"
+     "avx2": "46e6f8ec623fa804"
     }
    },
    "c64": {
@@ -8249,7 +8249,7 @@
      "apple_m4": "64bf85790b8c9cf4",
      "neon": "de0cd9d080db1282",
      "sm_89": "78e294eb52da0db8",
-     "avx2": "fff108c6cab33b98"
+     "avx2": "c453f51349a733c3"
     }
    },
    "bf16": {
@@ -8262,7 +8262,7 @@
      "apple_m4": "1a4b813104cb3c9b",
      "neon": "26d75a54a7e0fb92",
      "sm_89": "0f8a7346a9115682",
-     "avx2": "0b9f8dbc425a9152"
+     "avx2": "d45f92e3a3212feb"
     }
    },
    "f32": {
@@ -8275,7 +8275,7 @@
      "apple_m4": "f56ead8c8d874173",
      "neon": "38191c44c15abd63",
      "sm_89": "06e2c64e5bc0836f",
-     "avx2": "81f4299738f14160"
+     "avx2": "78dfeac7cc39b30c"
     }
    },
    "i8": {
@@ -8288,7 +8288,7 @@
      "apple_m4": "380522745a055f8e",
      "neon": "be7ba42709119513",
      "sm_89": "cdc03495d629a07d",
-     "avx2": "84de9feaee427fb8"
+     "avx2": "db3b171454f251a8"
     }
    },
    "i16": {
@@ -8301,7 +8301,7 @@
      "apple_m4": "0938aef937435a18",
      "neon": "8ab7414d4bf2bb6f",
      "sm_89": "17f9b2c12b7a413f",
-     "avx2": "2bcdacf12d9b18ef"
+     "avx2": "62f85a5ae50769ce"
     }
    },
    "i32": {
@@ -8314,7 +8314,7 @@
      "apple_m4": "07289d69362fd26f",
      "neon": "7c428e2793d54bcb",
      "sm_89": "a5ac90082d44d81f",
-     "avx2": "4b931707ba987fd2"
+     "avx2": "69bbacd3e4b1bf6b"
     }
    },
    "u8": {
@@ -8327,7 +8327,7 @@
      "apple_m4": "7fd7120e905432e4",
      "neon": "62448e078e238f74",
      "sm_89": "25aaecb1547a26cf",
-     "avx2": "58d430ef32f75967"
+     "avx2": "9440cb82dc64fd3f"
     }
    },
    "u16": {
@@ -8340,7 +8340,7 @@
      "apple_m4": "915e2d4a11bfc6ce",
      "neon": "7af3dc98b529d8c5",
      "sm_89": "245fb02335f0234c",
-     "avx2": "09161033b7cf603f"
+     "avx2": "2862c22c50bb0fbf"
     }
    },
    "u32": {
@@ -8353,7 +8353,7 @@
      "apple_m4": "62016e526501158e",
      "neon": "7f6a1f391fdca61d",
      "sm_89": "40e1653a4f3ba452",
-     "avx2": "b1be63f634ccce73"
+     "avx2": "6f59d37622cff6a7"
     }
    },
    "u1": {
@@ -8366,7 +8366,7 @@
      "apple_m4": "f0f0c2bdfbd2970e",
      "neon": "c210f8ef85bc7662",
      "sm_89": "3c78a68c330175cf",
-     "avx2": "809bc2b110cd9789"
+     "avx2": "844fb66a1fbbd7f7"
     }
    }
   },
@@ -9734,7 +9734,7 @@
      "apple_m4": "57400214f06c4744",
      "neon": "bcec27229d440543",
      "sm_89": "a290afaef460a2ad",
-     "avx2": "ee0f67487f98307c"
+     "avx2": "113006f8cacaf1db"
     }
    },
    "i64": {
@@ -9750,7 +9750,7 @@
      "apple_m4": "1963e1e59f61eff3",
      "neon": "30a8b677b8829fe0",
      "sm_89": "2107ac766fe36ccc",
-     "avx2": "d5baabd50c5b1d4a"
+     "avx2": "1bf174e550fc4c62"
     }
    },
    "u64": {
@@ -9766,7 +9766,7 @@
      "apple_m4": "a83f19a4f36e4a9a",
      "neon": "360e0fe98879465a",
      "sm_89": "9c34d2db37e1fcad",
-     "avx2": "9b7cd19a63da244c"
+     "avx2": "84f8169de4433510"
     }
    },
    "c64": {
@@ -9801,7 +9801,7 @@
      "apple_m4": "5ee8d0b8989ecfd4",
      "neon": "4c8bc92235385a45",
      "sm_89": "79ab825f8558fa5d",
-     "avx2": "fe709a258b925b80"
+     "avx2": "b197172fc6cd00af"
     }
    },
    "bf16": {
@@ -9814,7 +9814,7 @@
      "apple_m4": "fa562f80222c489a",
      "neon": "1b4be39ffb6aac3b",
      "sm_89": "e0db0fa8632c39ff",
-     "avx2": "97eecffd7403588c"
+     "avx2": "2787bc6549f6175f"
     }
    },
    "f32": {
@@ -9827,7 +9827,7 @@
      "apple_m4": "8ecaf917ccab6074",
      "neon": "2b7b833c65a7ec38",
      "sm_89": "d082b22455d69a6c",
-     "avx2": "cbfc2f0414b07f7b"
+     "avx2": "7ef79b5bff8cda8a"
     }
    },
    "i8": {
@@ -9840,7 +9840,7 @@
      "apple_m4": "5deb425daf512e89",
      "neon": "121df8fca5996a97",
      "sm_89": "bee760a4acd5edd3",
-     "avx2": "fad6196f1991a121"
+     "avx2": "ab88ee4760c937bc"
     }
    },
    "i16": {
@@ -9853,7 +9853,7 @@
      "apple_m4": "99db8b318435644e",
      "neon": "edf198aa45724634",
      "sm_89": "67221abea798eb27",
-     "avx2": "8a206978007463ef"
+     "avx2": "545c241f023e3810"
     }
    },
    "i32": {
@@ -9866,7 +9866,7 @@
      "apple_m4": "2d4ebdb3cf884700",
      "neon": "728d5eeb5693d72b",
      "sm_89": "f92dc1d222a9f471",
-     "avx2": "954031e35f1b1d69"
+     "avx2": "dd7b5b309d3a936c"
     }
    },
    "u8": {
@@ -9879,7 +9879,7 @@
      "apple_m4": "a95113d0c602aef5",
      "neon": "60f3846a10442a06",
      "sm_89": "4eabb62d77ebfea0",
-     "avx2": "455e3bddd7685620"
+     "avx2": "46bea06d2e98b322"
     }
    },
    "u16": {
@@ -9892,7 +9892,7 @@
      "apple_m4": "c9bdbc7735229e70",
      "neon": "56f593a7dacdff28",
      "sm_89": "ae6411c7e34a9fe5",
-     "avx2": "4052cf7d68d9e283"
+     "avx2": "1174b51f0dd59792"
     }
    },
    "u32": {
@@ -9905,7 +9905,7 @@
      "apple_m4": "bb0a334515c9ce83",
      "neon": "1067431ec2aeefd7",
      "sm_89": "89299bce83da68f7",
-     "avx2": "25421fba59677cc9"
+     "avx2": "ea1c2fbb53ae2eb1"
     }
    },
    "u1": {
@@ -9918,7 +9918,7 @@
      "apple_m4": "cbca107d34c99bde",
      "neon": "cc610662e83b08dd",
      "sm_89": "3a11126f369371df",
-     "avx2": "b5381ab154588fc0"
+     "avx2": "cbaf8a66c13cd6de"
     }
    }
   },
@@ -9936,7 +9936,7 @@
      "apple_m4": "02f78a91a7d689f7",
      "neon": "953ab7e124e280a1",
      "sm_89": "19d5b3ddf2ee6d2d",
-     "avx2": "492e5bf9631d3360"
+     "avx2": "e919180ddf2f5c07"
     }
    },
    "i64": {
@@ -9948,7 +9948,7 @@
      "apple_m4": "b66143c3cae4cdf1",
      "neon": "7391aa2d913cd32d",
      "sm_89": "d867c26b93fbe1c1",
-     "avx2": "1c415f922f1dec1e"
+     "avx2": "4b8409ad9a4f039e"
     }
    },
    "u64": {
@@ -9960,7 +9960,7 @@
      "apple_m4": "c232000fa0d7f72d",
      "neon": "9853a70355fb4b5b",
      "sm_89": "0a31a81fe42d19a0",
-     "avx2": "53363fa9f207a73d"
+     "avx2": "92e62b1d39717fad"
     }
    },
    "c64": {
@@ -9995,7 +9995,7 @@
      "apple_m4": "a39aa9b39a0eded4",
      "neon": "3f1414d405910c67",
      "sm_89": "b4de312f4134b1af",
-     "avx2": "f7dca3c1cfbacf3f"
+     "avx2": "8ed1e7e09f09ffdf"
     }
    },
    "bf16": {
@@ -10008,7 +10008,7 @@
      "apple_m4": "0e3d5249d74e0a0b",
      "neon": "64dbcded0bb6219c",
      "sm_89": "5ab3f33099134b8f",
-     "avx2": "be6d13409c58fe1b"
+     "avx2": "0bfefc1037fdaace"
     }
    },
    "f32": {
@@ -10021,7 +10021,7 @@
      "apple_m4": "36f18a1a4604af07",
      "neon": "2f226e7c7b3991c0",
      "sm_89": "6e9f804259251770",
-     "avx2": "9a13c8a4d18375dc"
+     "avx2": "91b828f988636ba0"
     }
    },
    "i8": {
@@ -10034,7 +10034,7 @@
      "apple_m4": "619b9eb9929b428a",
      "neon": "918207f5d6425034",
      "sm_89": "9e45dd3cb45ee1a4",
-     "avx2": "65667daf45140d97"
+     "avx2": "8929e5227319a3cf"
     }
    },
    "i16": {
@@ -10047,7 +10047,7 @@
      "apple_m4": "c5622ee95117cd74",
      "neon": "5b8aaebc2a4e0017",
      "sm_89": "28ec2f9e0bcedf32",
-     "avx2": "27ebf6a943f911a8"
+     "avx2": "adbd3471e698afc0"
     }
    },
    "i32": {
@@ -10060,7 +10060,7 @@
      "apple_m4": "6b2dafba557e9929",
      "neon": "3b17c2dc72cf748c",
      "sm_89": "d22158e4e5234ccb",
-     "avx2": "75d9d80234870314"
+     "avx2": "f4a8fff5778e3d70"
     }
    },
    "u8": {
@@ -10073,7 +10073,7 @@
      "apple_m4": "ff49209527323946",
      "neon": "ef5d6b6db2b538d1",
      "sm_89": "eeba66b55e14ced6",
-     "avx2": "297aff826d6b4dc6"
+     "avx2": "d91efaf38b783dd2"
     }
    },
    "u16": {
@@ -10086,7 +10086,7 @@
      "apple_m4": "56e6902bb08960db",
      "neon": "a779520b1b31bbbd",
      "sm_89": "b91d217381e0626f",
-     "avx2": "b0bf688b4cccd7d4"
+     "avx2": "649d9e6a9a2afddf"
     }
    },
    "u32": {
@@ -10099,7 +10099,7 @@
      "apple_m4": "d86b8bb6cb46570e",
      "neon": "fe393c8dd4a11b53",
      "sm_89": "63330bb8b6ab1c3a",
-     "avx2": "db8cea3d8fb3ebe4"
+     "avx2": "5978a124a8c207f5"
     }
    },
    "u1": {
@@ -10112,7 +10112,7 @@
      "apple_m4": "0c5d3bc4a5afcbc8",
      "neon": "6f674fc9225ae025",
      "sm_89": "ea027d99275989c3",
-     "avx2": "c95c4f0959ba53af"
+     "avx2": "fcec00cb619b0a65"
     }
    }
   },
@@ -13178,7 +13178,7 @@
      "apple_m4": "0e36550bf8a3619a",
      "neon": "1b4e3699cc46110a",
      "sm_89": "15c2a0ad261f6ca1",
-     "avx2": "11a10329941fef7f"
+     "avx2": "eee273b33de8f976"
     }
    },
    "i64": {
@@ -13194,7 +13194,7 @@
      "apple_m4": "3405f6119057a2cb",
      "neon": "7d766efdc70074ae",
      "sm_89": "ae12c6a54766292b",
-     "avx2": "73dfef836aa3553f"
+     "avx2": "c237c96ade89cd3b"
     }
    },
    "u64": {
@@ -13210,7 +13210,7 @@
      "apple_m4": "3dd7286484fd6927",
      "neon": "0db295b470280a5e",
      "sm_89": "99a8a6cce9904676",
-     "avx2": "09ebd7d5f8486caa"
+     "avx2": "a87ed1a7bc883425"
     }
    },
    "c64": {
@@ -13245,7 +13245,7 @@
      "apple_m4": "3ef93336e29f53b7",
      "neon": "db612e0f78f58a47",
      "sm_89": "f26ebe966ff3cff2",
-     "avx2": "edaf7707ce986747"
+     "avx2": "d1d49561973064b8"
     }
    },
    "bf16": {
@@ -13258,7 +13258,7 @@
      "apple_m4": "531d7f3904f0a609",
      "neon": "c5bed4114034565d",
      "sm_89": "81acd6f7547b7059",
-     "avx2": "a4888c3bd5493fe1"
+     "avx2": "33c5b933831a2d09"
     }
    },
    "f32": {
@@ -13271,7 +13271,7 @@
      "apple_m4": "dbf286b380552b36",
      "neon": "295256e5aed48f9d",
      "sm_89": "ccc87c682d117d61",
-     "avx2": "a2e5d1782d5204fa"
+     "avx2": "edb3f8be53521afb"
     }
    },
    "i8": {
@@ -13284,7 +13284,7 @@
      "apple_m4": "8867abeaf5fe4d4e",
      "neon": "342eef744a19855b",
      "sm_89": "73c812514e38835e",
-     "avx2": "976cfbfa776cb8e7"
+     "avx2": "2b3898e57521e072"
     }
    },
    "i16": {
@@ -13297,7 +13297,7 @@
      "apple_m4": "7904fc9aa23b1b65",
      "neon": "9576eea77a9968a8",
      "sm_89": "5517937435bf03bd",
-     "avx2": "8f7396646c52d48c"
+     "avx2": "cdb279c7cae9a817"
     }
    },
    "i32": {
@@ -13310,7 +13310,7 @@
      "apple_m4": "b5e7ff6c631e4d0d",
      "neon": "7e0b8994ba2d323c",
      "sm_89": "c0cf9de8f87391af",
-     "avx2": "bd70c79e4147f955"
+     "avx2": "8aba65e08bc255ac"
     }
    },
    "u8": {
@@ -13323,7 +13323,7 @@
      "apple_m4": "25f8d48512e5c8e6",
      "neon": "f75a4afa4368a901",
      "sm_89": "4d084490d6a8176f",
-     "avx2": "5baee5d5fb297ad4"
+     "avx2": "f229b37faf195f42"
     }
    },
    "u16": {
@@ -13336,7 +13336,7 @@
      "apple_m4": "c730dbaf33be5d68",
      "neon": "10d3dba05582593e",
      "sm_89": "b5bdcd159ce7cc51",
-     "avx2": "e0503321c7944b8c"
+     "avx2": "ec1b89b6b70f1aec"
     }
    },
    "u32": {
@@ -13349,7 +13349,7 @@
      "apple_m4": "cab65b803a4b8c2b",
      "neon": "794665b84b8f2e7f",
      "sm_89": "0839168e4a4c7a49",
-     "avx2": "f1ef37b0d0217b5e"
+     "avx2": "309488a5840b92fe"
     }
    },
    "u1": {
@@ -13362,7 +13362,7 @@
      "apple_m4": "9209b2cdb936a725",
      "neon": "7e6eea08eebe1fed",
      "sm_89": "49802d0f7cbb756f",
-     "avx2": "ea1e369c5e3b1c5a"
+     "avx2": "4f6dd18d480eb845"
     }
    }
   },
@@ -14231,7 +14231,7 @@
      "apple_m4": "515d17649980146a",
      "neon": "804951f402633f17",
      "sm_89": "68d63cad09dc74d0",
-     "avx2": "81b666b688f6c1cd"
+     "avx2": "8f1fe1d54553b2c7"
     }
    },
    "bf16": {
@@ -14245,7 +14245,7 @@
      "apple_m4": "62ac8ce5a392d2d7",
      "neon": "7ca013698fbfd9fd",
      "sm_89": "d80a1b9543cd24d4",
-     "avx2": "ebed1935a15833ea"
+     "avx2": "f295f46398de2c43"
     }
    },
    "f32": {
@@ -14259,7 +14259,7 @@
      "apple_m4": "432ab3cb40d11e29",
      "neon": "52a027fd14e0ec1e",
      "sm_89": "f49ca5039b28b967",
-     "avx2": "3e51a6e46e2aef03"
+     "avx2": "926a2572d371411b"
     }
    },
    "f64": {
@@ -14276,7 +14276,7 @@
      "apple_m4": "acb636aa46ada4c5",
      "neon": "2a1889c9e93c86d1",
      "sm_89": "723385f86f44b15e",
-     "avx2": "db6e052ba42cc478"
+     "avx2": "64b37bd9dd5f60fb"
     }
    },
    "i8": {
@@ -14290,7 +14290,7 @@
      "apple_m4": "fb8d4cabe412460b",
      "neon": "0af2d9417c298bdf",
      "sm_89": "d174dd7e35427812",
-     "avx2": "7c7fcb5008bf4758"
+     "avx2": "9c514276b045635d"
     }
    },
    "i16": {
@@ -14304,7 +14304,7 @@
      "apple_m4": "cc66612831c5727f",
      "neon": "44eb985b33c29a46",
      "sm_89": "c1594bb6ef6fdc9a",
-     "avx2": "9cd3e5d042eb917c"
+     "avx2": "eaccc8a0a2c99f7e"
     }
    },
    "i32": {
@@ -14318,7 +14318,7 @@
      "apple_m4": "b8c299096eade105",
      "neon": "6149648304d57eae",
      "sm_89": "51c59d239fec3149",
-     "avx2": "53a849d9e2dce2b8"
+     "avx2": "7cb0920cb8d0875b"
     }
    },
    "i64": {
@@ -14335,7 +14335,7 @@
      "apple_m4": "a5cb3be972970232",
      "neon": "d3c8be53ec90b76d",
      "sm_89": "ca9543c2e54e4f1d",
-     "avx2": "408cb9d66f049643"
+     "avx2": "8e046d2b6fb3a1e4"
     }
    },
    "u8": {
@@ -14349,7 +14349,7 @@
      "apple_m4": "357cf7dcebd9c0c6",
      "neon": "f0c52ebca3069342",
      "sm_89": "f85c64b029efdf6f",
-     "avx2": "7d2b7653d248e197"
+     "avx2": "c72643a94a0c9f7e"
     }
    },
    "u16": {
@@ -14363,7 +14363,7 @@
      "apple_m4": "a956d7ec76270cf4",
      "neon": "3c628058424300ad",
      "sm_89": "78d08b63af4d7cd7",
-     "avx2": "0d1c8ccf763fd893"
+     "avx2": "dd8440e9df336770"
     }
    },
    "u32": {
@@ -14377,7 +14377,7 @@
      "apple_m4": "b66ae9d0274b15a7",
      "neon": "d92d44e63cd86a41",
      "sm_89": "5b7f317475d32180",
-     "avx2": "6d98d5caae338dc0"
+     "avx2": "a8db0f1a2ae611dc"
     }
    },
    "u64": {
@@ -14394,7 +14394,7 @@
      "apple_m4": "0eb362c42d87b4aa",
      "neon": "4b024aa5df0e0dbb",
      "sm_89": "315cec83288e77d9",
-     "avx2": "eb7d2dbc079bb943"
+     "avx2": "59ccd09770a20662"
     }
    },
    "u1": {
@@ -14408,7 +14408,7 @@
      "apple_m4": "cfc75a3c461a784a",
      "neon": "557dfffbf67370a9",
      "sm_89": "06b08eda8c22dcf6",
-     "avx2": "6df13f65f4b1d434"
+     "avx2": "f60cc60a01251142"
     }
    },
    "c64": {
@@ -14894,7 +14894,7 @@
      "apple_m4": "293915351c1d3955",
      "neon": "e07c21efdbbbb9c4",
      "sm_89": "76f10ea5313aadb0",
-     "avx2": "7d22cba344a7bbe0"
+     "avx2": "6548be030bb53fbc"
     }
    },
    "bf16": {
@@ -14908,7 +14908,7 @@
      "apple_m4": "ab2827c61aa4290c",
      "neon": "639b11558eb53e93",
      "sm_89": "b7f558aa1f268855",
-     "avx2": "019cbaa76b872e9d"
+     "avx2": "bad16ded937b1564"
     }
    },
    "f32": {
@@ -14922,7 +14922,7 @@
      "apple_m4": "ce33cc107797a8db",
      "neon": "5898ca82a2efc1ef",
      "sm_89": "c747ce6fbf28633f",
-     "avx2": "a8395709a1a3647a"
+     "avx2": "1d897fa27dabb87b"
     }
    },
    "f64": {
@@ -14939,7 +14939,7 @@
      "apple_m4": "3a6c3e64ea81cd07",
      "neon": "abd925a07838f491",
      "sm_89": "9642bde2a69c8cb0",
-     "avx2": "22abc7fbbdbfcbde"
+     "avx2": "ad5bd827bb92f352"
     }
    },
    "i8": {
@@ -14953,7 +14953,7 @@
      "apple_m4": "0eb8653bd595cd98",
      "neon": "8357a4f72ed27d9b",
      "sm_89": "73d116e6b3bddbf4",
-     "avx2": "3999302653120269"
+     "avx2": "6526c8e8dbfd5fc9"
     }
    },
    "i16": {
@@ -14967,7 +14967,7 @@
      "apple_m4": "167c7015a319f226",
      "neon": "a0df894b8634e9cd",
      "sm_89": "5ca060031c5aecc8",
-     "avx2": "fd2d5ddeaf05a4c6"
+     "avx2": "492faa4b45bc0a72"
     }
    },
    "i32": {
@@ -14981,7 +14981,7 @@
      "apple_m4": "71b85452edcbf10b",
      "neon": "24f6704440e0cfe3",
      "sm_89": "09a1042e10c2807b",
-     "avx2": "39b0cc7c04d4a947"
+     "avx2": "32d638284a2ab827"
     }
    },
    "i64": {
@@ -14998,7 +14998,7 @@
      "apple_m4": "038fbc22faa5340b",
      "neon": "b5699f5614b7f049",
      "sm_89": "bbf15250ef7314d4",
-     "avx2": "79a0eba168fd7cdf"
+     "avx2": "918b46f8c636f3e9"
     }
    },
    "u8": {
@@ -15012,7 +15012,7 @@
      "apple_m4": "abd6f7622e8ef055",
      "neon": "e66bda89e7690a1d",
      "sm_89": "95a14c3270cd34be",
-     "avx2": "c83b12638d7abbf0"
+     "avx2": "9801e8b7030feafc"
     }
    },
    "u16": {
@@ -15026,7 +15026,7 @@
      "apple_m4": "0fe310e3586801be",
      "neon": "00b7601368ba918e",
      "sm_89": "8f5a2c8361d70e7f",
-     "avx2": "19cc19efb937edb4"
+     "avx2": "d9bb39dd5d779b9a"
     }
    },
    "u32": {
@@ -15040,7 +15040,7 @@
      "apple_m4": "d9e55825057fcf4a",
      "neon": "088760ac097d6665",
      "sm_89": "45c26744df32cf0d",
-     "avx2": "901c3f49af38e15c"
+     "avx2": "9ef63b39bc53f68c"
     }
    },
    "u64": {
@@ -15057,7 +15057,7 @@
      "apple_m4": "d2438fc861426861",
      "neon": "1f2bd6c8915314e0",
      "sm_89": "27bc9c391966dca1",
-     "avx2": "cd46800d0fe5cb9c"
+     "avx2": "f1e53200ab675f7c"
     }
    },
    "u1": {
@@ -15071,7 +15071,7 @@
      "apple_m4": "2b8b5a6cc16612eb",
      "neon": "6b29e0bfd33edf75",
      "sm_89": "e4ec539d79017a3a",
-     "avx2": "944ede6b87e05427"
+     "avx2": "9e0ae419a79b2e0a"
     }
    },
    "c64": {
@@ -15118,7 +15118,7 @@
      "apple_m4": "9aab604e3a7ccffc",
      "neon": "9fec11085f393fa9",
      "sm_89": "ced810cd2f3bfbcb",
-     "avx2": "c2ad5f5e920dcce5"
+     "avx2": "3de212b49ea926ca"
     }
    },
    "bf16": {
@@ -15132,7 +15132,7 @@
      "apple_m4": "8792a41bea518799",
      "neon": "ad74405e1efbb1c6",
      "sm_89": "003498884a3bf58c",
-     "avx2": "7f088d479f6906f2"
+     "avx2": "7048276f81f35d8a"
     }
    },
    "f32": {
@@ -15146,7 +15146,7 @@
      "apple_m4": "fbd5a4bf82d72adf",
      "neon": "47327a5f5065188e",
      "sm_89": "11eecbc3e5545698",
-     "avx2": "5b3a94f9413b88b2"
+     "avx2": "bb3e2674a1d23bc6"
     }
    },
    "f64": {
@@ -15163,7 +15163,7 @@
      "apple_m4": "db4436e61165e752",
      "neon": "9aebe9d4886883d5",
      "sm_89": "9120d5fb46c77c2d",
-     "avx2": "6f0f971da4363805"
+     "avx2": "0cc9e41857163203"
     }
    },
    "i8": {
@@ -15177,7 +15177,7 @@
      "apple_m4": "a68956ab8c5f3465",
      "neon": "df96f38f1e26975d",
      "sm_89": "da3cf871e979453d",
-     "avx2": "703a052fe2641ba0"
+     "avx2": "efa89e039382f21e"
     }
    },
    "i16": {
@@ -15191,7 +15191,7 @@
      "apple_m4": "ffa1c21187224aad",
      "neon": "0387970ba1c19f84",
      "sm_89": "a0dff1360b25188f",
-     "avx2": "1d3c4870e32719b9"
+     "avx2": "81dbcf5404cb9c52"
     }
    },
    "i32": {
@@ -15205,7 +15205,7 @@
      "apple_m4": "0d8461653bfbc94a",
      "neon": "a1e8e7de8d715a5c",
      "sm_89": "5bbf444be540ef57",
-     "avx2": "d18719906a8eaf19"
+     "avx2": "3f37596a3d8f3b86"
     }
    },
    "i64": {
@@ -15222,7 +15222,7 @@
      "apple_m4": "42572eeb013a848b",
      "neon": "6ef7eff68eee3d4e",
      "sm_89": "5d4a47c462ea7f7d",
-     "avx2": "55f06597a5b4bbe0"
+     "avx2": "15d100d957b71880"
     }
    },
    "u8": {
@@ -15236,7 +15236,7 @@
      "apple_m4": "d5bd3d0209cf5556",
      "neon": "185f16cd51ae9f20",
      "sm_89": "e21bfd9e4d2c0966",
-     "avx2": "d14826266304b79a"
+     "avx2": "0f48802dbd17b1d4"
     }
    },
    "u16": {
@@ -15250,7 +15250,7 @@
      "apple_m4": "6b57a78941e1cc58",
      "neon": "8eb8e5467e511a8a",
      "sm_89": "d87e243d8287d8a6",
-     "avx2": "0cd45b13a5072c18"
+     "avx2": "65b3740fd8ad97e1"
     }
    },
    "u32": {
@@ -15264,7 +15264,7 @@
      "apple_m4": "787416e83f1df9d4",
      "neon": "0d9eef04d6e80e04",
      "sm_89": "86622ec93de1c6c1",
-     "avx2": "739e9402e8ee307a"
+     "avx2": "ae9ebf41ff2be8b2"
     }
    },
    "u64": {
@@ -15281,7 +15281,7 @@
      "apple_m4": "8001d25c99950beb",
      "neon": "50a9242cbd0ea674",
      "sm_89": "9d587dd7a0509d73",
-     "avx2": "0a4ef85e88e79bb2"
+     "avx2": "1e077cdca909539e"
     }
    },
    "u1": {
@@ -15295,7 +15295,7 @@
      "apple_m4": "fcc07caf200627c8",
      "neon": "25f6c95e25397d5c",
      "sm_89": "6e68084c58f97df7",
-     "avx2": "b85cec7616580383"
+     "avx2": "e1f01237a13e7629"
     }
    },
    "c64": {
@@ -15983,7 +15983,7 @@
      "apple_m4": "19bba16ab0294c3f",
      "neon": "43c8d6900622e1a8",
      "sm_89": "f11834d666304431",
-     "avx2": "da03280ae6a04ba7"
+     "avx2": "cd922f37cd804344"
     }
    },
    "bf16": {
@@ -15997,7 +15997,7 @@
      "apple_m4": "9b53cfa0dfcf30a9",
      "neon": "475a322d4f2b5d61",
      "sm_89": "cfb0913ef63ccf80",
-     "avx2": "d1eb799bda98c403"
+     "avx2": "f436d97e07467e51"
     }
    },
    "f32": {
@@ -16011,7 +16011,7 @@
      "apple_m4": "7c0545569693f6aa",
      "neon": "54c0e1746f5056c0",
      "sm_89": "cf1cc53941c49cad",
-     "avx2": "6a19d32fdc9149f7"
+     "avx2": "13c8743da552f91f"
     }
    },
    "f64": {
@@ -16029,7 +16029,7 @@
      "apple_m4": "3a6c3e64ea81cd07",
      "neon": "77de4c22a6fe7af3",
      "sm_89": "0ee307bc6c8800c4",
-     "avx2": "ec5ffecb5a9f87c7"
+     "avx2": "d2c7d544b3c99d2b"
     }
    },
    "i8": {
@@ -16043,7 +16043,7 @@
      "apple_m4": "54bd7ce7e0f97ee0",
      "neon": "27f7d7dbe7d7e680",
      "sm_89": "035a9436349bc9c0",
-     "avx2": "540257008901a82f"
+     "avx2": "5fc4bd7ed629245f"
     }
    },
    "i16": {
@@ -16057,7 +16057,7 @@
      "apple_m4": "9db5e159fee82a6a",
      "neon": "6e0981745ab7cae5",
      "sm_89": "fe2bfbf90c44fd89",
-     "avx2": "080664f29dc89bcf"
+     "avx2": "f84bd35b876fba87"
     }
    },
    "i32": {
@@ -16071,7 +16071,7 @@
      "apple_m4": "0f50aa756e31bf6f",
      "neon": "382b3f1b817f071b",
      "sm_89": "4e7dd6a418dcd5c8",
-     "avx2": "f41f9abd1dcc0d0f"
+     "avx2": "fba902e04e718c9c"
     }
    },
    "i64": {
@@ -16088,7 +16088,7 @@
      "apple_m4": "3236b47f5ae367a0",
      "neon": "3e4cff1f32033ad0",
      "sm_89": "6b85ce277c279b68",
-     "avx2": "a46dc30945df029b"
+     "avx2": "5762f07f2282eca8"
     }
    },
    "u8": {
@@ -16102,7 +16102,7 @@
      "apple_m4": "b846de41fbb3ea3f",
      "neon": "555e8fd3ed059d76",
      "sm_89": "1c8ae1cb47f0affc",
-     "avx2": "e8d420dc1f40e1fa"
+     "avx2": "9fb1710d0d07534e"
     }
    },
    "u16": {
@@ -16116,7 +16116,7 @@
      "apple_m4": "2d7717b8411145b3",
      "neon": "fa36385ab9984769",
      "sm_89": "e23513d2cee6b228",
-     "avx2": "a3f7bc6e9c3d0d22"
+     "avx2": "d44ab38d2942a61d"
     }
    },
    "u32": {
@@ -16130,7 +16130,7 @@
      "apple_m4": "038fa9a43e147f99",
      "neon": "19a72d09402beead",
      "sm_89": "f583275cfd1faeb1",
-     "avx2": "5be78ac561ba0e62"
+     "avx2": "1dc195d6ce316ab5"
     }
    },
    "u64": {
@@ -16147,7 +16147,7 @@
      "apple_m4": "96bc08fd7ae56e4c",
      "neon": "b35aa789e4796b0f",
      "sm_89": "c5723a1bb5fce969",
-     "avx2": "c5479287854314ad"
+     "avx2": "ea5c532b053ee98b"
     }
    },
    "u1": {
@@ -16161,7 +16161,7 @@
      "apple_m4": "ff69deddae267d51",
      "neon": "1be5fabf82936f82",
      "sm_89": "caee13308d1e657b",
-     "avx2": "8577fe281996060e"
+     "avx2": "5bfb1a94cced20cc"
     }
    },
    "c64": {
@@ -24751,7 +24751,7 @@
      "apple_m4": "e7c8a2f62e36a617",
      "neon": "07c27db054edc829",
      "sm_89": "fdb161543dc080f8",
-     "avx2": "5ab698fd88f1af62"
+     "avx2": "5b2d77d5961bbc9c"
     }
    },
    "bf16": {
@@ -24765,7 +24765,7 @@
      "apple_m4": "a8816ed35d43ec20",
      "neon": "732f4074d08382ba",
      "sm_89": "ade0c8df695b4581",
-     "avx2": "0b9037aa7d03c099"
+     "avx2": "cb3d3fed70bcdcf8"
     }
    },
    "f32": {
@@ -24774,7 +24774,7 @@
      "apple_m4": "f5d3a4bda7a2ae24",
      "neon": "c5565c0e86499d30",
      "sm_89": "26399f9da5943d17",
-     "avx2": "8781a76524029101"
+     "avx2": "9f16b5c6b5f4521a"
     }
    },
    "f64": {
@@ -24786,7 +24786,7 @@
      "apple_m4": "f2c441f248c18125",
      "neon": "8474da474470695b",
      "sm_89": "0a3fdfcf650cd0da",
-     "avx2": "15cd41b84176563a"
+     "avx2": "fb11622cdb16c863"
     }
    },
    "i8": {
@@ -24800,7 +24800,7 @@
      "apple_m4": "ee5b922775199dca",
      "neon": "926b5d3a693ab9e9",
      "sm_89": "12d2c72a66adf88c",
-     "avx2": "75f2a262f104a17f"
+     "avx2": "0f31a49943841324"
     }
    },
    "i16": {
@@ -24814,7 +24814,7 @@
      "apple_m4": "4837805bcf5ed439",
      "neon": "f880629fdb1d0250",
      "sm_89": "bbff88666014289c",
-     "avx2": "9fb3df737095060a"
+     "avx2": "36242d0de28354f5"
     }
    },
    "i32": {
@@ -24828,7 +24828,7 @@
      "apple_m4": "ddaf5893bff82544",
      "neon": "4ecf57d10a1d12ae",
      "sm_89": "a3cf708fbea657b1",
-     "avx2": "a18eaee00d52df95"
+     "avx2": "39793e19d48a2365"
     }
    },
    "i64": {
@@ -24845,7 +24845,7 @@
      "apple_m4": "2cf58b7dbf6384f3",
      "neon": "cc5d86ea0572f71d",
      "sm_89": "44c3c73a05d701f5",
-     "avx2": "aa56ff218b65de1f"
+     "avx2": "61cdffba6ad8b69f"
     }
    },
    "u8": {
@@ -24859,7 +24859,7 @@
      "apple_m4": "c0f51db793821176",
      "neon": "f8652411e3ee5a08",
      "sm_89": "187b5cb01162d161",
-     "avx2": "7e6ab3a59f42a366"
+     "avx2": "a34d80be221f517e"
     }
    },
    "u16": {
@@ -24873,7 +24873,7 @@
      "apple_m4": "730b8e110428d793",
      "neon": "4429e716264bf92c",
      "sm_89": "f658f4d31fd32022",
-     "avx2": "2c59423896b4247f"
+     "avx2": "61f7c77b164c8c03"
     }
    },
    "u32": {
@@ -24887,7 +24887,7 @@
      "apple_m4": "1d736a359db5dcb6",
      "neon": "fa6046cefce71c22",
      "sm_89": "80b19fe3e3473ba0",
-     "avx2": "6750c04d8b730fe3"
+     "avx2": "928b7bbfdeae1e61"
     }
    },
    "u64": {
@@ -24904,7 +24904,7 @@
      "apple_m4": "21faec43aca608f4",
      "neon": "07d6b27c974f3e48",
      "sm_89": "871aabaf29aadd0f",
-     "avx2": "2c63fb846a81a8e1"
+     "avx2": "23908cd414eb8771"
     }
    },
    "u1": {
@@ -24918,7 +24918,7 @@
      "apple_m4": "3cd873a808746dc6",
      "neon": "8ea73e693d7f3fa3",
      "sm_89": "1e8e21ec6dd44d29",
-     "avx2": "e5148042466c8c19"
+     "avx2": "2ff94c301ac2dfe6"
     }
    },
    "c64": {
@@ -27325,7 +27325,7 @@
      "apple_m4": "fb1e28aca144390c",
      "neon": "cb8717f0b295cc3a",
      "sm_89": "b36ca7979fe27d51",
-     "avx2": "98017f8a84755f11"
+     "avx2": "2614934409ff442f"
     }
    },
    "i64": {
@@ -27341,7 +27341,7 @@
      "apple_m4": "8a6df4d9771da7e2",
      "neon": "e57082e6aced2fdf",
      "sm_89": "1c2921166524c03a",
-     "avx2": "9c477715b533bde1"
+     "avx2": "d27a0a651eb8528d"
     }
    },
    "u64": {
@@ -27357,7 +27357,7 @@
      "apple_m4": "f45fd4342820deb7",
      "neon": "bfeed1c4ab97ecb9",
      "sm_89": "36ecc01e28a60903",
-     "avx2": "a2b38af1e3c5ee1b"
+     "avx2": "53ef83b2f3bfe458"
     }
    },
    "c64": {
@@ -27392,7 +27392,7 @@
      "apple_m4": "0fca832a6387b1cf",
      "neon": "e40c6e5e7538e713",
      "sm_89": "1c68080ba983c5e6",
-     "avx2": "3b31da02ab594374"
+     "avx2": "21b451b29873425b"
     }
    },
    "bf16": {
@@ -27405,7 +27405,7 @@
      "apple_m4": "42d22367cbef3dcf",
      "neon": "12308887844694cd",
      "sm_89": "f85727fae1b6d006",
-     "avx2": "b422920c2cab58f0"
+     "avx2": "3a22ec4c7ca4a449"
     }
    },
    "f32": {
@@ -27418,7 +27418,7 @@
      "apple_m4": "ea6cebfcd97c7392",
      "neon": "0fabef03261681f1",
      "sm_89": "b86dd5249e365ad1",
-     "avx2": "65c763a114a192b7"
+     "avx2": "075903c889de76a9"
     }
    },
    "i8": {
@@ -27431,7 +27431,7 @@
      "apple_m4": "ff6cb43d60d412d5",
      "neon": "054067fcdc38f7d0",
      "sm_89": "d73a6487b5083d03",
-     "avx2": "87d05fbb5f6c1b07"
+     "avx2": "b60f175c5c0a92ba"
     }
    },
    "i16": {
@@ -27444,7 +27444,7 @@
      "apple_m4": "fdfdc54585491c4f",
      "neon": "1cdc3614c778b98d",
      "sm_89": "34bb32733cf8fffc",
-     "avx2": "952206cf219d9b3a"
+     "avx2": "283592dbed920b15"
     }
    },
    "i32": {
@@ -27457,7 +27457,7 @@
      "apple_m4": "ad56c46c01380b98",
      "neon": "de417e39b1bfb0e8",
      "sm_89": "2c595c0655934ff3",
-     "avx2": "7eda73bc9027236c"
+     "avx2": "62217cf177daf5ed"
     }
    },
    "u8": {
@@ -27470,7 +27470,7 @@
      "apple_m4": "0509147671036752",
      "neon": "d0fcd6b45391332e",
      "sm_89": "3695ee313071caae",
-     "avx2": "23b23e4d1ed8a622"
+     "avx2": "894ff09408468586"
     }
    },
    "u16": {
@@ -27483,7 +27483,7 @@
      "apple_m4": "7c71b7fd7aed39a8",
      "neon": "4f2f548cb27e245e",
      "sm_89": "1665ec9fe0c0d18a",
-     "avx2": "38c76b023bb38576"
+     "avx2": "cf4d8f5434b00d16"
     }
    },
    "u32": {
@@ -27496,7 +27496,7 @@
      "apple_m4": "bde1b2d3a5dab634",
      "neon": "894c321258d88c7e",
      "sm_89": "b50f70c4c313f9c6",
-     "avx2": "f3d7d4965d8bcc40"
+     "avx2": "354cc47a6142408a"
     }
    },
    "u1": {
@@ -27509,7 +27509,7 @@
      "apple_m4": "dd41a420cd3d6bce",
      "neon": "5e9713f50b27c055",
      "sm_89": "69fc17dbb1ac4f4a",
-     "avx2": "505c0fc4fa4aadd1"
+     "avx2": "afbd13cfc7236293"
     }
    }
   },
@@ -30998,7 +30998,7 @@
      "apple_m4": "55236bd7571ca33f",
      "neon": "cc218a033a5b11ca",
      "sm_89": "c9dfeaaf6b4344a1",
-     "avx2": "f3605766e8660fc2"
+     "avx2": "dac8cfe3daa47ab9"
     }
    },
    "bf16": {
@@ -31012,7 +31012,7 @@
      "apple_m4": "f9a10ba6541d7582",
      "neon": "6bdeec9328a0741f",
      "sm_89": "3ebc936f612d1fba",
-     "avx2": "6da05381400e2fe5"
+     "avx2": "890b86524b050e83"
     }
    },
    "f32": {
@@ -31026,7 +31026,7 @@
      "apple_m4": "eb802de5c463a91a",
      "neon": "ddf76be4d1938499",
      "sm_89": "159d55ef59eb1f0d",
-     "avx2": "704b63ea64657e53"
+     "avx2": "85fdeb08888c1aa7"
     }
    },
    "f64": {
@@ -31043,7 +31043,7 @@
      "apple_m4": "3a6c3e64ea81cd07",
      "neon": "03b883d134cb2b70",
      "sm_89": "6c28c67d1ee90fa3",
-     "avx2": "09f2932e12e0a2d5"
+     "avx2": "4bc47857066a7762"
     }
    },
    "i8": {
@@ -31057,7 +31057,7 @@
      "apple_m4": "1aa5be23658ea1e2",
      "neon": "27f86503e47b127f",
      "sm_89": "2b887a994897589e",
-     "avx2": "36d6dffcb15fcf56"
+     "avx2": "da50f0204612c590"
     }
    },
    "i16": {
@@ -31071,7 +31071,7 @@
      "apple_m4": "8be17c20b804f2a4",
      "neon": "699a87f46c4956f6",
      "sm_89": "d776f6799a831bed",
-     "avx2": "cc5397b744c6b120"
+     "avx2": "0bca3e864e36f148"
     }
    },
    "i32": {
@@ -31085,7 +31085,7 @@
      "apple_m4": "0018f902d2c119c9",
      "neon": "5aba63c8c26898ac",
      "sm_89": "be1b52a5e7be977d",
-     "avx2": "eee36c953c42b2f3"
+     "avx2": "8d66fa35bdf61815"
     }
    },
    "i64": {
@@ -31102,7 +31102,7 @@
      "apple_m4": "5a28a8a616fcc393",
      "neon": "e29b5e1618378f11",
      "sm_89": "65fa85d075a6f7e8",
-     "avx2": "a8b388fd84ba0bf6"
+     "avx2": "09e1a2480e0e4516"
     }
    },
    "u8": {
@@ -31116,7 +31116,7 @@
      "apple_m4": "c6a994abfe661331",
      "neon": "b85c75788565ec8f",
      "sm_89": "e04e18c1a4fbdcb7",
-     "avx2": "2a49ca477c785773"
+     "avx2": "9e0cae81ed6e601c"
     }
    },
    "u16": {
@@ -31130,7 +31130,7 @@
      "apple_m4": "a4fde6b069afc80a",
      "neon": "2bf2c63c1fbc4909",
      "sm_89": "dbcd266267785cc6",
-     "avx2": "4e34a5c7adb52f26"
+     "avx2": "f38526379218365a"
     }
    },
    "u32": {
@@ -31144,7 +31144,7 @@
      "apple_m4": "f49c4d90ea56b8dc",
      "neon": "7268632994fb9d44",
      "sm_89": "6c462ee64e45d13a",
-     "avx2": "e0cdf76520113b2b"
+     "avx2": "d148b6cdc146c145"
     }
    },
    "u64": {
@@ -31161,7 +31161,7 @@
      "apple_m4": "dc463fc1f8f741ce",
      "neon": "771403cfafa86d21",
      "sm_89": "d2148207760556df",
-     "avx2": "324b4aa5fd5b146e"
+     "avx2": "dc99fce4c242bd5b"
     }
    },
    "u1": {
@@ -31175,7 +31175,7 @@
      "apple_m4": "bcee8c7d5b594b19",
      "neon": "69172e9e0ad9a5e7",
      "sm_89": "e204a922dd520fb5",
-     "avx2": "f39bf4046346196a"
+     "avx2": "0fe80c1d89404fa4"
     }
    },
    "c64": {
@@ -31215,7 +31215,7 @@
      "apple_m4": "7f7147aa3fa24d98",
      "neon": "61c31ca7b4399830",
      "sm_89": "7e194586e370904e",
-     "avx2": "35a8f17b51e1758e"
+     "avx2": "b2cfc1033fed5110"
     }
    },
    "i64": {
@@ -31231,7 +31231,7 @@
      "apple_m4": "22bc27abef00f37b",
      "neon": "707030efc686ea7d",
      "sm_89": "c47aacfabccc1ddc",
-     "avx2": "a3b04117914315fe"
+     "avx2": "4c7ab8019b82d2e5"
     }
    },
    "u64": {
@@ -31247,7 +31247,7 @@
      "apple_m4": "b90654e9388edf27",
      "neon": "09b2cd7163e20f23",
      "sm_89": "e385b339c270cef2",
-     "avx2": "224d6f2f4d3a6930"
+     "avx2": "2883ef8dc098d08e"
     }
    },
    "c64": {
@@ -31282,7 +31282,7 @@
      "apple_m4": "37159bc389fc2940",
      "neon": "f4f96f59982434c3",
      "sm_89": "ff82a2349aef30d2",
-     "avx2": "be3318c58a113396"
+     "avx2": "fcb54da389e6e3d9"
     }
    },
    "bf16": {
@@ -31295,7 +31295,7 @@
      "apple_m4": "bcc00b23a5634680",
      "neon": "9eb184a021ce3657",
      "sm_89": "ebe1e45870a8d807",
-     "avx2": "d6cb6953f67ec55f"
+     "avx2": "ca3c4fe3ecabd5da"
     }
    },
    "f32": {
@@ -31308,7 +31308,7 @@
      "apple_m4": "ee1cb00a52e9d585",
      "neon": "5148aa6894821b70",
      "sm_89": "7397f4d46defa2e2",
-     "avx2": "2659f0f7d66bd15a"
+     "avx2": "defe87f333d5a771"
     }
    },
    "i8": {
@@ -31321,7 +31321,7 @@
      "apple_m4": "288586359d3f0210",
      "neon": "885f7668f9dd9b86",
      "sm_89": "660915fb99ce4b81",
-     "avx2": "1c2bf7df512319a7"
+     "avx2": "3c43245ee2d01096"
     }
    },
    "i16": {
@@ -31334,7 +31334,7 @@
      "apple_m4": "8a0eda72d633806a",
      "neon": "3cbc5376f5bc7d4e",
      "sm_89": "0d8c70243564294a",
-     "avx2": "14e0dc6ad2e84db0"
+     "avx2": "dfc86717ff4f909d"
     }
    },
    "i32": {
@@ -31347,7 +31347,7 @@
      "apple_m4": "4a8455354aa6756b",
      "neon": "1d4cc519af55229f",
      "sm_89": "8815a2c3983ab78b",
-     "avx2": "87ddd00296f584b7"
+     "avx2": "9bba2d6e6014849d"
     }
    },
    "u8": {
@@ -31360,7 +31360,7 @@
      "apple_m4": "2d244f5ad74e95dd",
      "neon": "b73dd3596661f84c",
      "sm_89": "293f6ffc93515eb4",
-     "avx2": "07eccb0edf6effe9"
+     "avx2": "3b147905924f40d7"
     }
    },
    "u16": {
@@ -31373,7 +31373,7 @@
      "apple_m4": "35cde9eff463d4e6",
      "neon": "4918645296a33ad2",
      "sm_89": "e3645b8e884aec0c",
-     "avx2": "5ea494641748670a"
+     "avx2": "bc7bed48e8abd0d0"
     }
    },
    "u32": {
@@ -31386,7 +31386,7 @@
      "apple_m4": "da875eac1f5171c9",
      "neon": "4610e522e2028895",
      "sm_89": "1f968285645dbb93",
-     "avx2": "769b5a67e83205d9"
+     "avx2": "574e97d3120a2647"
     }
    },
    "u1": {
@@ -31399,7 +31399,7 @@
      "apple_m4": "3fbaf87bfba460a4",
      "neon": "fd00d48149a1299d",
      "sm_89": "f6da0dd862d07089",
-     "avx2": "d9389a07d18ac458"
+     "avx2": "5660b84f0c9b4848"
     }
    }
   },
@@ -31417,7 +31417,7 @@
      "apple_m4": "42efaff5aa71b487",
      "neon": "19da6535736fd699",
      "sm_89": "82a17a3b8bbd914c",
-     "avx2": "0f26597646a301af"
+     "avx2": "deb2e7ba9bed60cf"
     }
    },
    "i64": {
@@ -31433,7 +31433,7 @@
      "apple_m4": "a6ff6eb5c4f1b523",
      "neon": "1c866aa60d49a262",
      "sm_89": "48578f294cfb3088",
-     "avx2": "463ad98176d402b6"
+     "avx2": "f437cee4025887b0"
     }
    },
    "u64": {
@@ -31449,7 +31449,7 @@
      "apple_m4": "82946089a4bf6811",
      "neon": "36bc5d33c6639e81",
      "sm_89": "092e1144318f6124",
-     "avx2": "eed2eeceb72b8546"
+     "avx2": "a25e75315724db06"
     }
    },
    "c64": {
@@ -31484,7 +31484,7 @@
      "apple_m4": "b0e6676f7f54cb22",
      "neon": "66e8b21870e4eb2e",
      "sm_89": "0c453b9bb469c17a",
-     "avx2": "2580ff31964fa1e7"
+     "avx2": "14be09495c8c8326"
     }
    },
    "bf16": {
@@ -31497,7 +31497,7 @@
      "apple_m4": "feba26479c1ecc4f",
      "neon": "62fed134519afe30",
      "sm_89": "2ed4b79c62526f52",
-     "avx2": "4df728434ce97238"
+     "avx2": "2eec46808ca9653e"
     }
    },
    "f32": {
@@ -31510,7 +31510,7 @@
      "apple_m4": "b537b525ef261438",
      "neon": "7c55ab1b3e43f641",
      "sm_89": "db52bd1e5a2b1e7b",
-     "avx2": "652d35fb8ced69da"
+     "avx2": "721623f80de2dea1"
     }
    },
    "i8": {
@@ -31523,7 +31523,7 @@
      "apple_m4": "e09bf9d641e5e809",
      "neon": "ada4ef879b7a6b5c",
      "sm_89": "fea3b9b1440639ad",
-     "avx2": "aba24b695b5c1730"
+     "avx2": "2923a699f5ec29ff"
     }
    },
    "i16": {
@@ -31536,7 +31536,7 @@
      "apple_m4": "88d44d432e53a533",
      "neon": "a25644a2c7ea0ccf",
      "sm_89": "54907ef966e2385b",
-     "avx2": "7ee2a1f842a490a3"
+     "avx2": "b7da6d24b0132a74"
     }
    },
    "i32": {
@@ -31549,7 +31549,7 @@
      "apple_m4": "6ab06d552956b80d",
      "neon": "a292f22932641fcd",
      "sm_89": "04351eec964360d6",
-     "avx2": "0486c21813e2db97"
+     "avx2": "025915753d7b46d3"
     }
    },
    "u8": {
@@ -31562,7 +31562,7 @@
      "apple_m4": "cb42f6e4d16c5d98",
      "neon": "62429eac18e27da3",
      "sm_89": "5dbc8b18a25f2671",
-     "avx2": "9e59634086bcb7d7"
+     "avx2": "5cbf9b06a7940832"
     }
    },
    "u16": {
@@ -31575,7 +31575,7 @@
      "apple_m4": "96e4b16fb791d2e6",
      "neon": "1431b8f686e1e5a1",
      "sm_89": "610c61ed3d75edb3",
-     "avx2": "e1adb42337559bc6"
+     "avx2": "765559cf8adcb52f"
     }
    },
    "u32": {
@@ -31588,7 +31588,7 @@
      "apple_m4": "9e3a43cdf5f9baea",
      "neon": "e8a714ffb10a8f64",
      "sm_89": "102ea312628477c7",
-     "avx2": "a03090aa24b32f0e"
+     "avx2": "bfaa7d36ace6f5bf"
     }
    },
    "u1": {
@@ -31601,7 +31601,7 @@
      "apple_m4": "5d9b4f6238b2d4d5",
      "neon": "f424551601f3fb5e",
      "sm_89": "9c35be6bec8eda43",
-     "avx2": "8fa5db3e40658196"
+     "avx2": "69e83deb26072c7f"
     }
    }
   },
@@ -31615,7 +31615,7 @@
      "apple_m4": "7eeae0ced8d421f5",
      "neon": "b6be8439be451de8",
      "sm_89": "c42bff6a64c4a5c8",
-     "avx2": "a8abca4ab5ff41c1"
+     "avx2": "fa52038fcc51197f"
     }
    },
    "i64": {
@@ -31631,7 +31631,7 @@
      "apple_m4": "a8ed002dabb76e02",
      "neon": "22cd305fde2aa0a7",
      "sm_89": "82b059482a049a07",
-     "avx2": "9c18585d0df63edb"
+     "avx2": "16ac9e957a8ffc72"
     }
    },
    "u64": {
@@ -31647,7 +31647,7 @@
      "apple_m4": "122c97f1f398c559",
      "neon": "237b3e75868469cb",
      "sm_89": "fea1040ee44c40d2",
-     "avx2": "cc6bb308ffb3b95d"
+     "avx2": "9b24018ba56d6bfc"
     }
    },
    "c64": {
@@ -31682,7 +31682,7 @@
      "apple_m4": "6def2df4acddcc89",
      "neon": "ef53a989fb95f176",
      "sm_89": "7786f353809594b7",
-     "avx2": "4a4c47a926d454c2"
+     "avx2": "60e03e698f8201f8"
     }
    },
    "bf16": {
@@ -31695,7 +31695,7 @@
      "apple_m4": "1b013e12f76831e9",
      "neon": "d6f5b1c9a9d48feb",
      "sm_89": "3f84350d7e400cc1",
-     "avx2": "2c19584a05da3399"
+     "avx2": "7aed78b3329a6404"
     }
    },
    "f32": {
@@ -31708,7 +31708,7 @@
      "apple_m4": "5229a48c5fb83dcb",
      "neon": "76867d8d3db1be5b",
      "sm_89": "301596a0d419ff0e",
-     "avx2": "5a9e58aba296df34"
+     "avx2": "5d2233a90ffb0a55"
     }
    },
    "i8": {
@@ -31721,7 +31721,7 @@
      "apple_m4": "89e013ccf8ae0b58",
      "neon": "a33ec5272fd7a672",
      "sm_89": "2fe46fe93f1cc1e5",
-     "avx2": "c8ffebf2814e93e7"
+     "avx2": "bd22f28e741fe5ea"
     }
    },
    "i16": {
@@ -31734,7 +31734,7 @@
      "apple_m4": "d60f8be818d3c5d6",
      "neon": "e2b5b74634f4f8e1",
      "sm_89": "cfbe8cfe47a178a5",
-     "avx2": "de4bc311513b6bb1"
+     "avx2": "b6edf276f0fe0b03"
     }
    },
    "i32": {
@@ -31747,7 +31747,7 @@
      "apple_m4": "011421e456d48826",
      "neon": "e80687ea09ff9030",
      "sm_89": "c92410c3b05bbecc",
-     "avx2": "03d670ac20111b34"
+     "avx2": "c6793755300065e7"
     }
    },
    "u8": {
@@ -31760,7 +31760,7 @@
      "apple_m4": "815c11819d310c99",
      "neon": "2f0bfce8bc76777d",
      "sm_89": "21a4cb1ff79d139e",
-     "avx2": "feea12413901c2c0"
+     "avx2": "e3f0dbf123772e97"
     }
    },
    "u16": {
@@ -31773,7 +31773,7 @@
      "apple_m4": "4392ec00f897669f",
      "neon": "5248e02b2a33b0e0",
      "sm_89": "d892eabf3de9dadd",
-     "avx2": "a58374ea2d5d475f"
+     "avx2": "31d28161b96100f8"
     }
    },
    "u32": {
@@ -31786,7 +31786,7 @@
      "apple_m4": "6948e7aad42ff59d",
      "neon": "3587aeac6b8d9ff4",
      "sm_89": "9e57e4551975d7fc",
-     "avx2": "384b9a7ee5cce91d"
+     "avx2": "ea3f18f58fe48bb6"
     }
    },
    "u1": {
@@ -31799,7 +31799,7 @@
      "apple_m4": "65a22695a86aa167",
      "neon": "9717afeccee37e9e",
      "sm_89": "7226fc02b130fe11",
-     "avx2": "58ad4562f09de4b0"
+     "avx2": "dad47baac0ff7b72"
     }
    }
   },
@@ -31817,7 +31817,7 @@
      "apple_m4": "f47fc49b0f249731",
      "neon": "3757b61ea435a352",
      "sm_89": "1289a1798dc6e26e",
-     "avx2": "9016a8603843e65e"
+     "avx2": "9d3b00e14c3c3b26"
     }
    },
    "i64": {
@@ -31833,7 +31833,7 @@
      "apple_m4": "89d769a24ead2717",
      "neon": "f4afe55c754f43b2",
      "sm_89": "777fedf21aac14bc",
-     "avx2": "3fa95bd5ce69bd52"
+     "avx2": "d3eea84d8beb6d30"
     }
    },
    "u64": {
@@ -31849,7 +31849,7 @@
      "apple_m4": "87db2703e8624c96",
      "neon": "a0b63d950c0ac6cf",
      "sm_89": "63c806219705371b",
-     "avx2": "3c33d85d06a513aa"
+     "avx2": "0cc6e351dd0b9b6e"
     }
    },
    "c64": {
@@ -31884,7 +31884,7 @@
      "apple_m4": "f265bd7704f0e297",
      "neon": "cb9d00f98e938592",
      "sm_89": "90f1f12550741a21",
-     "avx2": "2865ff4208435c94"
+     "avx2": "bd62c4b8fdbc2227"
     }
    },
    "bf16": {
@@ -31897,7 +31897,7 @@
      "apple_m4": "eb929122dee09b80",
      "neon": "20adb6e0379831d3",
      "sm_89": "c09420d64623119a",
-     "avx2": "2f7f7b955dbaec41"
+     "avx2": "5563ecd0a5b19cde"
     }
    },
    "f32": {
@@ -31910,7 +31910,7 @@
      "apple_m4": "2731ca7d9e7bfc17",
      "neon": "870b731a00237dd0",
      "sm_89": "621a18b3ba45bc9d",
-     "avx2": "88cae959a3cd1ba7"
+     "avx2": "15b7ef05f38d98b7"
     }
    },
    "i8": {
@@ -31923,7 +31923,7 @@
      "apple_m4": "5fb844be5b799561",
      "neon": "74c8d6233927b7bd",
      "sm_89": "1f9088ff13c24b87",
-     "avx2": "4bd26c91b778cddd"
+     "avx2": "5d0655d192e96f67"
     }
    },
    "i16": {
@@ -31936,7 +31936,7 @@
      "apple_m4": "ff4d98a4bf11865d",
      "neon": "3c31d8f183370606",
      "sm_89": "763f7fa922d072dd",
-     "avx2": "22dd58f9d38d6f4d"
+     "avx2": "285e4cfdfe683db6"
     }
    },
    "i32": {
@@ -31949,7 +31949,7 @@
      "apple_m4": "3cc5227e3c3ed0de",
      "neon": "fc257197d92fe3f0",
      "sm_89": "2036975415fab59c",
-     "avx2": "b5a79fbcba3617d9"
+     "avx2": "d423866e14683009"
     }
    },
    "u8": {
@@ -31962,7 +31962,7 @@
      "apple_m4": "5627e0f052bcbc8d",
      "neon": "5af6481705ec73c9",
      "sm_89": "fce980c60012fa7c",
-     "avx2": "9d5837d95742b811"
+     "avx2": "5050f63743764422"
     }
    },
    "u16": {
@@ -31975,7 +31975,7 @@
      "apple_m4": "759026e56517b67a",
      "neon": "fff700f594eb076c",
      "sm_89": "36a5f6a002aa25c3",
-     "avx2": "b711113d3fb04946"
+     "avx2": "db5f04d03e76c97e"
     }
    },
    "u32": {
@@ -31988,7 +31988,7 @@
      "apple_m4": "0572943e3f5800f1",
      "neon": "cc16e1b32b78cf3c",
      "sm_89": "531a046db449606a",
-     "avx2": "136252411132868e"
+     "avx2": "6fe6a2eaba543705"
     }
    },
    "u1": {
@@ -32001,7 +32001,7 @@
      "apple_m4": "6569adbf894c3512",
      "neon": "51c76e7925832423",
      "sm_89": "02a36177f44b3e52",
-     "avx2": "cc7b2767f0d906e0"
+     "avx2": "0c4e609cbc5722dc"
     }
    }
   },
@@ -32017,7 +32017,7 @@
      "apple_m4": "800bb0afbd0c5cdb",
      "neon": "2837b10c77aaa4f5",
      "sm_89": "878451704785bb8f",
-     "avx2": "d25f8713c0dbaff1"
+     "avx2": "4cce2bb06180503a"
     }
    },
    "bf16": {
@@ -32031,7 +32031,7 @@
      "apple_m4": "e048d725cd249bb8",
      "neon": "70abc0d106b74d80",
      "sm_89": "638f1414fce33c01",
-     "avx2": "0e1064ce0269f197"
+     "avx2": "b598e577926f19e9"
     }
    },
    "f32": {
@@ -32045,7 +32045,7 @@
      "apple_m4": "5a1d1f1a01510c7f",
      "neon": "90f22e064c72312d",
      "sm_89": "bd00b7c60bacb341",
-     "avx2": "4e59839fb75f950e"
+     "avx2": "020fd8228008d2e5"
     }
    },
    "f64": {
@@ -32062,7 +32062,7 @@
      "apple_m4": "0b7bd154e93b584f",
      "neon": "8c2e9e63be74d5f9",
      "sm_89": "8197355db23cbee4",
-     "avx2": "51568ace6c86d309"
+     "avx2": "c3809ebf6aa92bf4"
     }
    },
    "i8": {
@@ -32076,7 +32076,7 @@
      "apple_m4": "06303aee2de28b6b",
      "neon": "09337cb5b768bffc",
      "sm_89": "12f29420ec3e643f",
-     "avx2": "878f332ad3a47d89"
+     "avx2": "c01f7ac2323e7c10"
     }
    },
    "i16": {
@@ -32090,7 +32090,7 @@
      "apple_m4": "7dd29c30f1f01efb",
      "neon": "5a3c015c5897fdcc",
      "sm_89": "540cbc97cf1a1dcb",
-     "avx2": "878d4cea8b65ffa4"
+     "avx2": "779b5476d7ffbc73"
     }
    },
    "i32": {
@@ -32104,7 +32104,7 @@
      "apple_m4": "b4eab03e9cb26156",
      "neon": "314e09e013b8837a",
      "sm_89": "fe7a2f978c392ce3",
-     "avx2": "654777acb6db57d3"
+     "avx2": "2823294dd3c61e8e"
     }
    },
    "i64": {
@@ -32121,7 +32121,7 @@
      "apple_m4": "35f91d2b8c2a8484",
      "neon": "8910c0ce21c7a0de",
      "sm_89": "46abb2c8dc8bbee2",
-     "avx2": "6c8d33cbd8cae73d"
+     "avx2": "cff6abfda384ac39"
     }
    },
    "u8": {
@@ -32135,7 +32135,7 @@
      "apple_m4": "93c0ef9b13cb5063",
      "neon": "9d8eb3fb3b44389b",
      "sm_89": "ab6ca01fc888f455",
-     "avx2": "5de544f438125d5c"
+     "avx2": "56264ea400fb8edc"
     }
    },
    "u16": {
@@ -32149,7 +32149,7 @@
      "apple_m4": "a2f69848647d0f86",
      "neon": "834bde296da2b6ef",
      "sm_89": "33374c6e6c7069dd",
-     "avx2": "dfd74c9c1af5912c"
+     "avx2": "b80697b98c9a14dd"
     }
    },
    "u32": {
@@ -32163,7 +32163,7 @@
      "apple_m4": "66b1a1ef7ffbe771",
      "neon": "33613150622309a6",
      "sm_89": "fb3801d79ee9b744",
-     "avx2": "f02c97fc3f615d21"
+     "avx2": "643e904892681988"
     }
    },
    "u64": {
@@ -32180,7 +32180,7 @@
      "apple_m4": "d8080f4672a3cfbe",
      "neon": "f3a84e187ebb3c80",
      "sm_89": "faa7415732b53a65",
-     "avx2": "78f931c6c6c57a72"
+     "avx2": "c1b1503a56c1e663"
     }
    },
    "u1": {
@@ -32194,7 +32194,7 @@
      "apple_m4": "2cb738a1804d977d",
      "neon": "348809ae45488b67",
      "sm_89": "def9291cb8044f50",
-     "avx2": "f4758da1c80e04ed"
+     "avx2": "9473173ea7369bd3"
     }
    },
    "c64": {
@@ -32630,7 +32630,7 @@
      "apple_m4": "db29c350f50db956",
      "neon": "adf200b4db7de798",
      "sm_89": "0077ca4be0be3fc4",
-     "avx2": "b248bb49924246e4"
+     "avx2": "2b2f00dc795ed1a1"
     }
    },
    "i64": {
@@ -32646,7 +32646,7 @@
      "apple_m4": "3620ead6edfe7951",
      "neon": "6876c56859b525b1",
      "sm_89": "8eebe99453c020ab",
-     "avx2": "0855f466560e2ecb"
+     "avx2": "686c7ff00e108f5f"
     }
    },
    "u64": {
@@ -32662,7 +32662,7 @@
      "apple_m4": "63961a03568ebd81",
      "neon": "745c3589d0874fc4",
      "sm_89": "c6bfebac00ad75c3",
-     "avx2": "c8a2c70c3cd39a72"
+     "avx2": "c4e741f82aa8ef6c"
     }
    },
    "c64": {
@@ -32697,7 +32697,7 @@
      "apple_m4": "06dae5f2491cc418",
      "neon": "6f490305ee0121cf",
      "sm_89": "7b1ce0b4d9772ec3",
-     "avx2": "e52f8bf476f735db"
+     "avx2": "3fce3fd4dfdb3d0c"
     }
    },
    "bf16": {
@@ -32710,7 +32710,7 @@
      "apple_m4": "77bcda7888996ce0",
      "neon": "ab4d17191e8f20ee",
      "sm_89": "4d28a83634f4c202",
-     "avx2": "ac607dc5393d7ec8"
+     "avx2": "76e0234888757192"
     }
    },
    "f32": {
@@ -32723,7 +32723,7 @@
      "apple_m4": "922c4d110c3fc0af",
      "neon": "0cf5818c3708625f",
      "sm_89": "d84171b49ccbceb8",
-     "avx2": "9859a098938b9147"
+     "avx2": "f81eeb767f794e58"
     }
    },
    "i8": {
@@ -32736,7 +32736,7 @@
      "apple_m4": "97599e16a329a938",
      "neon": "6936b8a9743c3453",
      "sm_89": "8f18265812622136",
-     "avx2": "0ab999b90629fbf4"
+     "avx2": "3b04570d28bdbea8"
     }
    },
    "i16": {
@@ -32749,7 +32749,7 @@
      "apple_m4": "1e15c246344a6b76",
      "neon": "c9db4f1fc6743092",
      "sm_89": "906a9f2ef27ac796",
-     "avx2": "9951f21b079839d7"
+     "avx2": "b5b7c5499d82d0ba"
     }
    },
    "i32": {
@@ -32762,7 +32762,7 @@
      "apple_m4": "821caaaee7c54a7d",
      "neon": "db644b0e7ce882ff",
      "sm_89": "225aa43dcee849b7",
-     "avx2": "308f7f8db4e7ddfe"
+     "avx2": "5d3b45bc088a6848"
     }
    },
    "u8": {
@@ -32775,7 +32775,7 @@
      "apple_m4": "4a57870e246dd1b0",
      "neon": "7619ebcf263e4e49",
      "sm_89": "a4f33323f70d39c6",
-     "avx2": "3ed8963a1874a0a9"
+     "avx2": "fd6e8f264ec91165"
     }
    },
    "u16": {
@@ -32788,7 +32788,7 @@
      "apple_m4": "2a7fee437ef1b5e8",
      "neon": "465d56b1467b7f02",
      "sm_89": "ca4fa45077c80870",
-     "avx2": "9d797e4ce9364e60"
+     "avx2": "47c96d53b416a206"
     }
    },
    "u32": {
@@ -32801,7 +32801,7 @@
      "apple_m4": "0966d6907675f5af",
      "neon": "b28d4282a1205137",
      "sm_89": "1d94c8cfc3c61cc2",
-     "avx2": "37d02a36535ea746"
+     "avx2": "7abb84a032f1827c"
     }
    },
    "u1": {
@@ -32814,7 +32814,7 @@
      "apple_m4": "6b14e96e74ad5725",
      "neon": "6612473c2f2ad3aa",
      "sm_89": "393cf68267e514d4",
-     "avx2": "b17561544f548111"
+     "avx2": "72e93a222aedcbba"
     }
    }
   },
@@ -32832,7 +32832,7 @@
      "apple_m4": "454d811ab8faca3a",
      "neon": "65639e5eefffc506",
      "sm_89": "0eafce8491be1809",
-     "avx2": "e2a3c9d85e8fbe47"
+     "avx2": "502741c535c65b9b"
     }
    },
    "i64": {
@@ -32848,7 +32848,7 @@
      "apple_m4": "6543432b01b1b3bd",
      "neon": "6617b84a7afa1a52",
      "sm_89": "38dc373e65e935af",
-     "avx2": "929928550ce06b55"
+     "avx2": "d0feffbd7be63c38"
     }
    },
    "u64": {
@@ -32864,7 +32864,7 @@
      "apple_m4": "7258d252fb72e3d1",
      "neon": "c982aa4beebb2e97",
      "sm_89": "6ee19fbb3f99f5e5",
-     "avx2": "0c25ded0dc302231"
+     "avx2": "dcc4943ed30607e9"
     }
    },
    "c64": {
@@ -32899,7 +32899,7 @@
      "apple_m4": "b47166bea3c022b9",
      "neon": "09abf94bcf01af75",
      "sm_89": "cce0eb835a2c7ff0",
-     "avx2": "2f0b6f02cd03607f"
+     "avx2": "188e9e7356ec500b"
     }
    },
    "bf16": {
@@ -32912,7 +32912,7 @@
      "apple_m4": "89e70adbc0ccb259",
      "neon": "63c598470ed280ef",
      "sm_89": "c805c27d30f041cf",
-     "avx2": "89a18ee1ae378a67"
+     "avx2": "2ac52585d12de238"
     }
    },
    "f32": {
@@ -32925,7 +32925,7 @@
      "apple_m4": "91226612c665e512",
      "neon": "adec70f5ab8df7f4",
      "sm_89": "de34966a5d5aa4bc",
-     "avx2": "80f6c6b926d39fa5"
+     "avx2": "fd1c0062a1549f8b"
     }
    },
    "i8": {
@@ -32938,7 +32938,7 @@
      "apple_m4": "ed9eb01c3350ec87",
      "neon": "49fe49648930a91d",
      "sm_89": "62b68cc1a2587b5d",
-     "avx2": "9ae75df2c4753abb"
+     "avx2": "2431d630b341a69f"
     }
    },
    "i16": {
@@ -32951,7 +32951,7 @@
      "apple_m4": "cef70f782a82b96b",
      "neon": "cd63d46fa9ab7a27",
      "sm_89": "699119607a0b94ef",
-     "avx2": "9bb6f055bc8c8b19"
+     "avx2": "3ade8fa5d2fca3ae"
     }
    },
    "i32": {
@@ -32964,7 +32964,7 @@
      "apple_m4": "9cfdbf111e34cdf0",
      "neon": "6b78237073fe17c4",
      "sm_89": "424e3d6ca57416a2",
-     "avx2": "25ed1e006a0c3745"
+     "avx2": "f9c149ce625ea543"
     }
    },
    "u8": {
@@ -32977,7 +32977,7 @@
      "apple_m4": "a08a704c2f760548",
      "neon": "0b9b4fe7061621cd",
      "sm_89": "86f4404d1c1ae10e",
-     "avx2": "5d53a1d31b59575c"
+     "avx2": "cb21298bafd081bf"
     }
    },
    "u16": {
@@ -32990,7 +32990,7 @@
      "apple_m4": "1093c050eb926fa7",
      "neon": "5c8fa58412d83b1c",
      "sm_89": "31ecf5c61e4ffe5d",
-     "avx2": "5474197d0af21601"
+     "avx2": "174088a07ef9d87c"
     }
    },
    "u32": {
@@ -33003,7 +33003,7 @@
      "apple_m4": "14e162ecbf9d1978",
      "neon": "7681580d1cef7b7b",
      "sm_89": "6bdd4c695e3467f5",
-     "avx2": "cae980e7bfa2b668"
+     "avx2": "7b99b653d16addad"
     }
    },
    "u1": {
@@ -33016,7 +33016,7 @@
      "apple_m4": "3a215ed4b33fcb5d",
      "neon": "82cfc45521a457c5",
      "sm_89": "93a8a05e337d4eee",
-     "avx2": "83cadd2e18e688e6"
+     "avx2": "197db8712e84b108"
     }
    }
   },
@@ -35277,7 +35277,7 @@
      "apple_m4": "c825ffb68aab9162",
      "neon": "0ed1590180a03c4f",
      "sm_89": "3da80f10c81370d7",
-     "avx2": "0a51877f33cea051"
+     "avx2": "4db8e6c532bcf065"
     }
    },
    "bf16": {
@@ -35291,7 +35291,7 @@
      "apple_m4": "5afd62683ee5c0a1",
      "neon": "e5131f28853abd58",
      "sm_89": "92cb5e3a6bf8d2c3",
-     "avx2": "fe2741a560ab170f"
+     "avx2": "59f0d1c4834cc6e3"
     }
    },
    "f32": {
@@ -35306,7 +35306,7 @@
      "apple_m4": "9223c1aa6df8c5c7",
      "neon": "9e1c801477a89c5c",
      "sm_89": "49661a13cc2737b1",
-     "avx2": "df43623ffbf32e09"
+     "avx2": "ff37942c719f23a3"
     }
    },
    "f64": {
@@ -35324,7 +35324,7 @@
      "apple_m4": "313a0d3dc596c640",
      "neon": "275c0e57fae72230",
      "sm_89": "7c5c2e8bcd219be8",
-     "avx2": "598bbd657f367971"
+     "avx2": "a661d268bb847cf1"
     }
    },
    "i8": {
@@ -35333,7 +35333,7 @@
      "apple_m4": "cf4e35da8aa79b49",
      "neon": "261c471a5ac3375b",
      "sm_89": "8932871e5eaa2246",
-     "avx2": "d2cdbdc70fa2d1a0"
+     "avx2": "f5d3555f81f15cb3"
     }
    },
    "i16": {
@@ -35342,7 +35342,7 @@
      "apple_m4": "dcb7d6c3c1566a4d",
      "neon": "f400f3a8e3d97f8b",
      "sm_89": "87d48e0553d7f7a7",
-     "avx2": "e1ad807632cf0efb"
+     "avx2": "af3f135b47414ba7"
     }
    },
    "i32": {
@@ -35351,7 +35351,7 @@
      "apple_m4": "a7665d94266ff12b",
      "neon": "1c844c0dbf0f98b3",
      "sm_89": "3115b8891203437f",
-     "avx2": "6277e69450f6cec3"
+     "avx2": "e7f658656a91e5f8"
     }
    },
    "i64": {
@@ -35363,7 +35363,7 @@
      "apple_m4": "0ede7ce08dbb636c",
      "neon": "fb48578e3a58a2f8",
      "sm_89": "d4d19e3c38972b33",
-     "avx2": "c0dde6af080c133d"
+     "avx2": "6fed0275d41c8120"
     }
    },
    "u8": {
@@ -35372,7 +35372,7 @@
      "apple_m4": "2b58064924a978aa",
      "neon": "e04295334e7c380f",
      "sm_89": "93a26a6deeac717f",
-     "avx2": "dc2e6634deb12266"
+     "avx2": "fa1b38383fdad0bf"
     }
    },
    "u16": {
@@ -35381,7 +35381,7 @@
      "apple_m4": "104198edbfe0d7d5",
      "neon": "c760930ee14c7e7b",
      "sm_89": "826f495428e69cf8",
-     "avx2": "9b8b21297d91731a"
+     "avx2": "a3f5955ad2162cbf"
     }
    },
    "u32": {
@@ -35390,7 +35390,7 @@
      "apple_m4": "9158163a9aeaad87",
      "neon": "bd17055d4f681e9e",
      "sm_89": "7cf00ba04ed52eaa",
-     "avx2": "53845d81cd02f627"
+     "avx2": "9c66b4a4aabf4048"
     }
    },
    "u64": {
@@ -35402,7 +35402,7 @@
      "apple_m4": "090c8c3bbf8a1526",
      "neon": "07b0d9f7c5cf385a",
      "sm_89": "dedab14ce26fcc0f",
-     "avx2": "9cd969313f466b9f"
+     "avx2": "d470ff6bb618283e"
     }
    },
    "u1": {
@@ -35416,7 +35416,7 @@
      "apple_m4": "dd66e0639423d04d",
      "neon": "52ac16483fbe167d",
      "sm_89": "d91dfa5cc134a8b9",
-     "avx2": "ebf5ad95e5199a02"
+     "avx2": "b4d74547017f5bee"
     }
    },
    "c64": {
@@ -35457,7 +35457,7 @@
      "apple_m4": "3c945cfe4a354447",
      "neon": "8abe54dbb7cd566c",
      "sm_89": "433445d23c5f6d73",
-     "avx2": "286f12d1fb85dcf3"
+     "avx2": "54a65276c17915d0"
     }
    },
    "i64": {
@@ -35469,7 +35469,7 @@
      "apple_m4": "154fd4053abc3faf",
      "neon": "ef7ee72740fc5f82",
      "sm_89": "875df8c9512287f4",
-     "avx2": "517fc8d842a25e51"
+     "avx2": "758fc069a672c572"
     }
    },
    "u64": {
@@ -35481,7 +35481,7 @@
      "apple_m4": "39d5a552b02c8bb1",
      "neon": "fb125eae87950a10",
      "sm_89": "e1adc02304a521eb",
-     "avx2": "cff4692dac120da7"
+     "avx2": "fd39b6ef7812e88f"
     }
    },
    "c64": {
@@ -35517,7 +35517,7 @@
      "apple_m4": "45430cb529084436",
      "neon": "1aaa108ebb7459d7",
      "sm_89": "d3e5a15793079ca4",
-     "avx2": "5f87462c06de34b6"
+     "avx2": "1e85340473828b80"
     }
    },
    "bf16": {
@@ -35531,7 +35531,7 @@
      "apple_m4": "a73a834069cd014d",
      "neon": "923302b72477d2e0",
      "sm_89": "6636f9fc3f447e72",
-     "avx2": "b8c26ae271299cf0"
+     "avx2": "52ca83e3cc2b62e1"
     }
    },
    "f32": {
@@ -35545,7 +35545,7 @@
      "apple_m4": "ed4f64eb5c18ff91",
      "neon": "ce171c69c3d10e03",
      "sm_89": "02a1c6677b2b08b6",
-     "avx2": "71c2ebefe1a34c08"
+     "avx2": "6f4fb7db2c521f21"
     }
    },
    "i8": {
@@ -35554,7 +35554,7 @@
      "apple_m4": "73a8e86e2cd2ee13",
      "neon": "43d2c7111cf32f70",
      "sm_89": "80c009259abaf0ce",
-     "avx2": "cd12e2a0a742299b"
+     "avx2": "ec3755d97c985a38"
     }
    },
    "i16": {
@@ -35563,7 +35563,7 @@
      "apple_m4": "1534e31e25e1ae8d",
      "neon": "d9d7572353e1cce6",
      "sm_89": "b275f62857e5aa24",
-     "avx2": "471c533618aab351"
+     "avx2": "1ec1f95b3dbf8f99"
     }
    },
    "i32": {
@@ -35572,7 +35572,7 @@
      "apple_m4": "af8b476acca3c930",
      "neon": "f4f9413d77927e05",
      "sm_89": "fa571a80bcd2786a",
-     "avx2": "f40b4bb73a678c76"
+     "avx2": "d25d9bf4803560ce"
     }
    },
    "u8": {
@@ -35581,7 +35581,7 @@
      "apple_m4": "67d96683e3f7cc45",
      "neon": "3271e1183e67eaf7",
      "sm_89": "3cc10626a128f05a",
-     "avx2": "81e9eb4ddd9ba732"
+     "avx2": "f0e0452db7c0860b"
     }
    },
    "u16": {
@@ -35590,7 +35590,7 @@
      "apple_m4": "d8eba413b0535b46",
      "neon": "95dbc55df7cf8ec0",
      "sm_89": "dad1f497eef489ba",
-     "avx2": "3f0ac6216547748e"
+     "avx2": "1784045b5420de26"
     }
    },
    "u32": {
@@ -35599,7 +35599,7 @@
      "apple_m4": "b091dfe9d45dd852",
      "neon": "3015d070c128af1b",
      "sm_89": "5b2c8d1ad164c2de",
-     "avx2": "b71d4287139e6a16"
+     "avx2": "c346fda138d6e19b"
     }
    },
    "u1": {
@@ -35613,7 +35613,7 @@
      "apple_m4": "52c67321c4a7c188",
      "neon": "611d2b645411a1b0",
      "sm_89": "91bcdaf53ef28cc5",
-     "avx2": "7f541822420e09d3"
+     "avx2": "d0d11fa2d22c72be"
     }
    }
   },
@@ -46350,7 +46350,7 @@
      "apple_m4": "ff229417834d41d3",
      "neon": "382080f28f6ac48b",
      "sm_89": "c48e58e2d5ebd5fc",
-     "avx2": "6c93056dad486fde"
+     "avx2": "fbd9326b1b17d77a"
     }
    },
    "bf16": {
@@ -46364,7 +46364,7 @@
      "apple_m4": "68f92836984bcf78",
      "neon": "56bbd76cadcb4ebc",
      "sm_89": "e8f8edb87099851a",
-     "avx2": "90e83c0cb8abd733"
+     "avx2": "4f7827ca3985cb94"
     }
    },
    "f32": {
@@ -46378,7 +46378,7 @@
      "apple_m4": "95dee84ae2c9c0fc",
      "neon": "04928d0de5e8eeea",
      "sm_89": "9bd0114db60e5e81",
-     "avx2": "700ba51a5dc6b8ac"
+     "avx2": "b0dbc37895ce7f5f"
     }
    },
    "f64": {
@@ -46395,7 +46395,7 @@
      "apple_m4": "0b7bd154e93b584f",
      "neon": "6b16ee52474db49a",
      "sm_89": "270848b6c038aed1",
-     "avx2": "27a64887086b1be0"
+     "avx2": "4742bc8fe1a9ad92"
     }
    },
    "i8": {
@@ -46409,7 +46409,7 @@
      "apple_m4": "b27e930db4549328",
      "neon": "47977e5155842a44",
      "sm_89": "81664b572789850c",
-     "avx2": "d0eb4ca16d1be6c9"
+     "avx2": "c3a9797e8a84e96a"
     }
    },
    "i16": {
@@ -46423,7 +46423,7 @@
      "apple_m4": "022418d8748efc1f",
      "neon": "aa08c361827382c9",
      "sm_89": "89de47149a8cb59d",
-     "avx2": "c82a13b3b13e8d5c"
+     "avx2": "18ac925f723c659f"
     }
    },
    "i32": {
@@ -46437,7 +46437,7 @@
      "apple_m4": "45f242c5d8200de0",
      "neon": "0ee90e0dc9e22ea5",
      "sm_89": "84031afa0ae3b910",
-     "avx2": "792c4e1e13141c33"
+     "avx2": "514b7f8f6fbc7bb2"
     }
    },
    "i64": {
@@ -46454,7 +46454,7 @@
      "apple_m4": "35f91d2b8c2a8484",
      "neon": "d76ad408039e1de2",
      "sm_89": "fbacf48cc8b5b292",
-     "avx2": "d9499cae7a666c2c"
+     "avx2": "b33fb7294e8010ef"
     }
    },
    "u8": {
@@ -46468,7 +46468,7 @@
      "apple_m4": "efe36c098488cdfe",
      "neon": "5271a1f28ed25da3",
      "sm_89": "3057c79846311945",
-     "avx2": "406e70a514525b67"
+     "avx2": "d6c106ee5b1c0e4b"
     }
    },
    "u16": {
@@ -46482,7 +46482,7 @@
      "apple_m4": "3493918e338c98d7",
      "neon": "ba4f9e978ebf54f5",
      "sm_89": "7e98403701a8c029",
-     "avx2": "558bc0438ef34f09"
+     "avx2": "cce31ab2fe2975ae"
     }
    },
    "u32": {
@@ -46496,7 +46496,7 @@
      "apple_m4": "03db451c76ab2db1",
      "neon": "7ac5453c7f721453",
      "sm_89": "459373e9381ce0cb",
-     "avx2": "92fe038e9f884e0d"
+     "avx2": "021c942361dd9ed0"
     }
    },
    "u64": {
@@ -46513,7 +46513,7 @@
      "apple_m4": "d8080f4672a3cfbe",
      "neon": "d75c0a6aba4fb0d4",
      "sm_89": "5c7595275238fa2c",
-     "avx2": "0966e5da9d12259d"
+     "avx2": "8c1c00dd5388acfb"
     }
    },
    "u1": {
@@ -46527,7 +46527,7 @@
      "apple_m4": "e2418b0f5f3bc9d1",
      "neon": "de1dcedb6f2f7000",
      "sm_89": "9fd7c90fe0b48b1e",
-     "avx2": "7865a4725dac6940"
+     "avx2": "f70ffdd67f464c5d"
     }
    },
    "c64": {
@@ -49454,7 +49454,7 @@
      "apple_m4": "f265304601c65357",
      "neon": "d3eb4529940b8aef",
      "sm_89": "bb9d8e4f93594362",
-     "avx2": "75db800e4a1b7c05"
+     "avx2": "25dc5a621c4b658b"
     }
    },
    "bf16": {
@@ -49468,7 +49468,7 @@
      "apple_m4": "2cc99913428a0a25",
      "neon": "a9c58386eebd7139",
      "sm_89": "94e9bd79de5896f2",
-     "avx2": "11d27c9bcfdafd59"
+     "avx2": "b87e84e014988d00"
     }
    },
    "f32": {
@@ -49482,7 +49482,7 @@
      "apple_m4": "1d88323c28a53c15",
      "neon": "5b16ae24f132e7b7",
      "sm_89": "11ce9c4dd07ff69d",
-     "avx2": "9e1bbeb4c7e0e519"
+     "avx2": "2854238a401f33ed"
     }
    },
    "f64": {
@@ -49499,7 +49499,7 @@
      "apple_m4": "2aa6cfb8d03f74b9",
      "neon": "d3477eaa659f91eb",
      "sm_89": "c73727819f94a4a8",
-     "avx2": "88bc94ebe1169da0"
+     "avx2": "fee7f1ebacef3235"
     }
    },
    "i8": {
@@ -49513,7 +49513,7 @@
      "apple_m4": "02cf697adfb752a9",
      "neon": "36da08315700251e",
      "sm_89": "1e19138fd92fa4ca",
-     "avx2": "3c4d9f4226c3e8b2"
+     "avx2": "f20ef6a0c0bb5f57"
     }
    },
    "i16": {
@@ -49527,7 +49527,7 @@
      "apple_m4": "8d6d44c908b86497",
      "neon": "ffc1bfda60019b9f",
      "sm_89": "9cbd90315f1a6f68",
-     "avx2": "ad6dc1d7b7ad6e32"
+     "avx2": "8437b03df7af9c71"
     }
    },
    "i32": {
@@ -49541,7 +49541,7 @@
      "apple_m4": "2eddc5b8ddffe688",
      "neon": "e24fa2c4fbea811d",
      "sm_89": "87f0b276d58abb8f",
-     "avx2": "68d061df526a3c48"
+     "avx2": "3e83dc108834cb27"
     }
    },
    "i64": {
@@ -49558,7 +49558,7 @@
      "apple_m4": "5232945d4dc27278",
      "neon": "2a319ab7508a4433",
      "sm_89": "f53a3a95d51fed19",
-     "avx2": "19769ef7a0451156"
+     "avx2": "776ae8d3427435dc"
     }
    },
    "u8": {
@@ -49572,7 +49572,7 @@
      "apple_m4": "7f626e418f05c62a",
      "neon": "620f11817ad4edb0",
      "sm_89": "3c099aec0464c66e",
-     "avx2": "7b4717e9a75db276"
+     "avx2": "f08869d8270c825f"
     }
    },
    "u16": {
@@ -49586,7 +49586,7 @@
      "apple_m4": "abc9e0121ff74b00",
      "neon": "c70e6ff179139f6e",
      "sm_89": "df27b6a5f198fe82",
-     "avx2": "b11aebd5e6617aa1"
+     "avx2": "99dffb0180f34d11"
     }
    },
    "u32": {
@@ -49600,7 +49600,7 @@
      "apple_m4": "326dbe7b2e8e3549",
      "neon": "57456bd6a9f24559",
      "sm_89": "bbb219c3fcef5a0f",
-     "avx2": "c9ba3339e52e3fff"
+     "avx2": "ca993ced7aa23e08"
     }
    },
    "u64": {
@@ -49617,7 +49617,7 @@
      "apple_m4": "bd47d56f2adf8af3",
      "neon": "7be3d5b343ad801c",
      "sm_89": "3611de9135899d92",
-     "avx2": "ba4453c113d50744"
+     "avx2": "a9472c270a94f071"
     }
    },
    "u1": {
@@ -49631,7 +49631,7 @@
      "apple_m4": "f295e72a076aef71",
      "neon": "7892282e87f7aa82",
      "sm_89": "0e189a048212abc3",
-     "avx2": "82fae45e8fd0f8f2"
+     "avx2": "58a5acc4ff98bb7f"
     }
    },
    "c64": {
@@ -53359,7 +53359,7 @@
      "apple_m4": "24cd0c7bb02178bc",
      "neon": "2ff1d69c348b5dde",
      "sm_89": "959be625142b25fc",
-     "avx2": "6b895377184f2aef"
+     "avx2": "af228e965be40c3f"
     }
    },
    "i64": {
@@ -53375,7 +53375,7 @@
      "apple_m4": "380f72c8c735e710",
      "neon": "9b6c21d155cafc3d",
      "sm_89": "8888c7460de2fc34",
-     "avx2": "347c3782839a3fd1"
+     "avx2": "a743896d30e049a3"
     }
    },
    "u64": {
@@ -53391,7 +53391,7 @@
      "apple_m4": "f93cc101f217934f",
      "neon": "04cb36ead74b3551",
      "sm_89": "a3ead69c4d96baf1",
-     "avx2": "16b981fbe84aa44c"
+     "avx2": "de626a8fae765eb6"
     }
    },
    "c64": {
@@ -53426,7 +53426,7 @@
      "apple_m4": "713ba239ba07f2d4",
      "neon": "718fbb745546fcbd",
      "sm_89": "953e74fb09c15a0c",
-     "avx2": "20b5f1fe12849d3f"
+     "avx2": "34163e6729cba024"
     }
    },
    "bf16": {
@@ -53439,7 +53439,7 @@
      "apple_m4": "82230a4bdba42e98",
      "neon": "7c81fd3ab0210e34",
      "sm_89": "20960cafedb6dcea",
-     "avx2": "e7106f8256a2a991"
+     "avx2": "a952c4650288dcd1"
     }
    },
    "f32": {
@@ -53452,7 +53452,7 @@
      "apple_m4": "bdfaf24d94bd0e99",
      "neon": "28cdaa0a0da9ef8d",
      "sm_89": "7c765e2ad4cbf4b4",
-     "avx2": "a2521ee81cb243b5"
+     "avx2": "a5aa26d2bddfdd83"
     }
    },
    "i8": {
@@ -53465,7 +53465,7 @@
      "apple_m4": "0ddbad4bf52c0f82",
      "neon": "72b885a639fd4b5c",
      "sm_89": "1d1476f57386a770",
-     "avx2": "80445485fcaf0ae9"
+     "avx2": "cffa85f0092b1fde"
     }
    },
    "i16": {
@@ -53478,7 +53478,7 @@
      "apple_m4": "8a9ffb87164babbe",
      "neon": "8944cec7af18609f",
      "sm_89": "9a19a79d20a78ab0",
-     "avx2": "9dff61daa3685b15"
+     "avx2": "687f02d5c4a266e0"
     }
    },
    "i32": {
@@ -53491,7 +53491,7 @@
      "apple_m4": "08d8931e75246fd8",
      "neon": "8a4d72ae1e2ccef4",
      "sm_89": "abcc5f44feed9c54",
-     "avx2": "4aaf005b38f07796"
+     "avx2": "d21af60b044d4af3"
     }
    },
    "u8": {
@@ -53504,7 +53504,7 @@
      "apple_m4": "fc722cbeb44ff6e0",
      "neon": "5120058c9088e2fa",
      "sm_89": "d1cfcc9f15a2ae4c",
-     "avx2": "858da8262aa1132a"
+     "avx2": "11941db899fa1045"
     }
    },
    "u16": {
@@ -53517,7 +53517,7 @@
      "apple_m4": "6df2b66b27c0c9c3",
      "neon": "b1df8511184c0d8e",
      "sm_89": "ce6ec0aca006e4a7",
-     "avx2": "d2e829aff637bb3a"
+     "avx2": "a1d75b77f17f84a4"
     }
    },
    "u32": {
@@ -53530,7 +53530,7 @@
      "apple_m4": "eb1f69478ff56d53",
      "neon": "8c9f97586bfa70c2",
      "sm_89": "e636c8e4b35fa75c",
-     "avx2": "9f0e93d91c55a41a"
+     "avx2": "ae7f42144314784f"
     }
    },
    "u1": {
@@ -53543,7 +53543,7 @@
      "apple_m4": "733fd58e9a9d99b2",
      "neon": "c90fb74680061a63",
      "sm_89": "12fae17b798e2dd9",
-     "avx2": "9c333b4e0458e86f"
+     "avx2": "dbd9e845bdf20e91"
     }
    }
   },
@@ -53561,7 +53561,7 @@
      "apple_m4": "6948455439a9f11f",
      "neon": "11d701cd3f5557da",
      "sm_89": "aeba9626a05f69ed",
-     "avx2": "83a0db7742e7d12b"
+     "avx2": "d07e99141f4c3f61"
     }
    },
    "i64": {
@@ -53577,7 +53577,7 @@
      "apple_m4": "49bd22851a35be57",
      "neon": "1f575636d2fb4ed5",
      "sm_89": "742fbb7191c123e9",
-     "avx2": "a664799222078bf9"
+     "avx2": "513133d30c3b4048"
     }
    },
    "u64": {
@@ -53593,7 +53593,7 @@
      "apple_m4": "7585715bf2e7c51c",
      "neon": "34827bef251a8ff7",
      "sm_89": "b5b99809503d3c60",
-     "avx2": "99ae218c753679fc"
+     "avx2": "2d528810282206d2"
     }
    },
    "c64": {
@@ -53628,7 +53628,7 @@
      "apple_m4": "247ac8f33327d37f",
      "neon": "f7f8ef5ffcbafd16",
      "sm_89": "977f17f6b2546c23",
-     "avx2": "3fea1ded5d8a41d8"
+     "avx2": "27d51691a68ecb45"
     }
    },
    "bf16": {
@@ -53641,7 +53641,7 @@
      "apple_m4": "4dc660d684a98f0c",
      "neon": "13ca36ca28e3e9df",
      "sm_89": "c479c15077639b28",
-     "avx2": "89313cc32d606b0e"
+     "avx2": "796b6145420a333d"
     }
    },
    "f32": {
@@ -53654,7 +53654,7 @@
      "apple_m4": "6e0269c422ff4db9",
      "neon": "5e517deb0c99c2a5",
      "sm_89": "f2472b9297e28ba6",
-     "avx2": "757138c2ee995fd2"
+     "avx2": "0324f4cb1ec4aa78"
     }
    },
    "i8": {
@@ -53667,7 +53667,7 @@
      "apple_m4": "4d81bf772d4b1532",
      "neon": "74fdd5675ff45ab1",
      "sm_89": "fc76d9b4972839a8",
-     "avx2": "a86a0a95caf43f95"
+     "avx2": "889b89cc72c9bebf"
     }
    },
    "i16": {
@@ -53680,7 +53680,7 @@
      "apple_m4": "029da26fb3bfc539",
      "neon": "5b7ffb11be56c984",
      "sm_89": "4769d60da0508635",
-     "avx2": "2cd00bb462fdd72c"
+     "avx2": "ffbf91d6d4a0135f"
     }
    },
    "i32": {
@@ -53693,7 +53693,7 @@
      "apple_m4": "5bb16d95222b8a40",
      "neon": "19120202315a1b8d",
      "sm_89": "f1d8feee2f5cd377",
-     "avx2": "c3b743ab06aea983"
+     "avx2": "097a5b316e2d3ae6"
     }
    },
    "u8": {
@@ -53706,7 +53706,7 @@
      "apple_m4": "d0e7f84c5c7699cc",
      "neon": "307e3a67357844aa",
      "sm_89": "a3342acce4238894",
-     "avx2": "b899f2d7ace8ded9"
+     "avx2": "8c3d47647f6cfff4"
     }
    },
    "u16": {
@@ -53719,7 +53719,7 @@
      "apple_m4": "1a09b91c5e36d3c9",
      "neon": "c41c4ad6c78248a6",
      "sm_89": "20af60c885606564",
-     "avx2": "d4553359657908b6"
+     "avx2": "1b63505b31cf3f21"
     }
    },
    "u32": {
@@ -53732,7 +53732,7 @@
      "apple_m4": "0fcaff567726540d",
      "neon": "9957e0551ba58607",
      "sm_89": "5458734cc6e31d61",
-     "avx2": "a176303724c40bdb"
+     "avx2": "bf8dee0dd9c3947d"
     }
    },
    "u1": {
@@ -53745,7 +53745,7 @@
      "apple_m4": "1c116300544df1aa",
      "neon": "5e0185d079255746",
      "sm_89": "1f28fa9fe2d165c6",
-     "avx2": "af2cbd24f53acde7"
+     "avx2": "f2e7e9424c437f0a"
     }
    }
   },
@@ -53763,7 +53763,7 @@
      "apple_m4": "7c6220ff11278f51",
      "neon": "447eaf4b73d39c18",
      "sm_89": "6a1f68a0891e5889",
-     "avx2": "3ac227808dcb7716"
+     "avx2": "67ac56e89a41d0a4"
     }
    },
    "i64": {
@@ -53779,7 +53779,7 @@
      "apple_m4": "0b2f51aee58de6f8",
      "neon": "5bbc103e02fac303",
      "sm_89": "ba77bc6e2eedd1bf",
-     "avx2": "1f91251c07537235"
+     "avx2": "8116d3b5c3210269"
     }
    },
    "u64": {
@@ -53795,7 +53795,7 @@
      "apple_m4": "8ad22933bd7e5e7b",
      "neon": "f23da31622db81aa",
      "sm_89": "7495316dc7e77a43",
-     "avx2": "51d9eb06b41599f5"
+     "avx2": "4c5c947a476f88c5"
     }
    },
    "c64": {
@@ -53830,7 +53830,7 @@
      "apple_m4": "b28b44b37cc51aa1",
      "neon": "a265f7ced77d4c46",
      "sm_89": "ea82e645dfea5f03",
-     "avx2": "9d114364cd3b1ba8"
+     "avx2": "8a8f8a3a6a3a34dc"
     }
    },
    "bf16": {
@@ -53843,7 +53843,7 @@
      "apple_m4": "fc856fb8b558f15c",
      "neon": "95a065cde1eba97a",
      "sm_89": "051ae52ba675eb3d",
-     "avx2": "0ade25ddbc1fda09"
+     "avx2": "e007eebe73a3c19e"
     }
    },
    "f32": {
@@ -53856,7 +53856,7 @@
      "apple_m4": "d8f41f4219081c18",
      "neon": "5d79ea4ecec6410e",
      "sm_89": "0f047f170c39acd9",
-     "avx2": "5360920e3b191944"
+     "avx2": "adc961eb7a41f726"
     }
    },
    "i8": {
@@ -53869,7 +53869,7 @@
      "apple_m4": "7ba4aeae87b7fb57",
      "neon": "2b07f6ac7b30ad84",
      "sm_89": "477b37e70e1ccb7d",
-     "avx2": "b738d7bebf2606ab"
+     "avx2": "ada14c374af09472"
     }
    },
    "i16": {
@@ -53882,7 +53882,7 @@
      "apple_m4": "bbb3df879e69ebfd",
      "neon": "b554a8a70743791f",
      "sm_89": "9d967de9860fe259",
-     "avx2": "dab100076004742a"
+     "avx2": "e41b47a235de0f77"
     }
    },
    "i32": {
@@ -53895,7 +53895,7 @@
      "apple_m4": "a1824ef780a45ed1",
      "neon": "b52cd9fe6d5fb2d7",
      "sm_89": "da834f31298ffb49",
-     "avx2": "d67c18343982ee6a"
+     "avx2": "5823e0e282e79c0a"
     }
    },
    "u8": {
@@ -53908,7 +53908,7 @@
      "apple_m4": "fa12fcfd9d8da6ad",
      "neon": "9737fab22f2f0fb7",
      "sm_89": "314b3279d046b2d7",
-     "avx2": "82209dce2538dab8"
+     "avx2": "8a9995ddd0d02932"
     }
    },
    "u16": {
@@ -53921,7 +53921,7 @@
      "apple_m4": "e10ec1ebbc02f12c",
      "neon": "05a28b2871335905",
      "sm_89": "ed6a98b918e61eb0",
-     "avx2": "a70bd3769e5ff067"
+     "avx2": "8a9e0ba86c58e591"
     }
    },
    "u32": {
@@ -53934,7 +53934,7 @@
      "apple_m4": "dac7a7e158ad9da4",
      "neon": "373cdc7c1e335dd1",
      "sm_89": "80b0c885758b4dce",
-     "avx2": "e903596a5f2bc9d0"
+     "avx2": "99ecbd18053bea7b"
     }
    },
    "u1": {
@@ -53947,7 +53947,7 @@
      "apple_m4": "f4384ba23c7ebb77",
      "neon": "733880e3891e88e5",
      "sm_89": "9967e0b772b62040",
-     "avx2": "db0fc1f8805cafd1"
+     "avx2": "e53065ee161f407d"
     }
    }
   },
@@ -53961,7 +53961,7 @@
      "apple_m4": "eb7f1ac92e3a3eac",
      "neon": "989025b34fd64699",
      "sm_89": "faf2933578ecf2c4",
-     "avx2": "dad5b25296f96e5c"
+     "avx2": "f337408638843ff4"
     }
    },
    "i64": {
@@ -53977,7 +53977,7 @@
      "apple_m4": "9927dfae58b01791",
      "neon": "42feefdaa3386688",
      "sm_89": "acb5f9c84ffc1769",
-     "avx2": "452219cc425e41c2"
+     "avx2": "78182fc5003bd5d5"
     }
    },
    "u64": {
@@ -53993,7 +53993,7 @@
      "apple_m4": "652dc8dcd44abde9",
      "neon": "de7af5021d366a8d",
      "sm_89": "71fdac2380411c49",
-     "avx2": "eca00702ec582d3b"
+     "avx2": "d95482dcb7dd6fa5"
     }
    },
    "c64": {
@@ -54028,7 +54028,7 @@
      "apple_m4": "ccd4ec4904df743f",
      "neon": "f78ef5f59d53c4cf",
      "sm_89": "703a7ee48ed55492",
-     "avx2": "19abc07cc4dfcca3"
+     "avx2": "32d4a350c329b12c"
     }
    },
    "bf16": {
@@ -54041,7 +54041,7 @@
      "apple_m4": "260275963fe8c971",
      "neon": "1dfb3e8fe1505665",
      "sm_89": "67721ea951cd2055",
-     "avx2": "ed7093f5e4ccdb7f"
+     "avx2": "7a1cc329bd466199"
     }
    },
    "f32": {
@@ -54055,7 +54055,7 @@
      "apple_m4": "c300024bd4e7a920",
      "neon": "01c8d7f66881c9db",
      "sm_89": "d063f7e73b2bc20e",
-     "avx2": "b1d25339cfef8722"
+     "avx2": "c1c71fb3c1f87674"
     }
    },
    "i8": {
@@ -54068,7 +54068,7 @@
      "apple_m4": "9942565af58cd34d",
      "neon": "476a528e28c4c6ee",
      "sm_89": "6e034e57b47f8d1a",
-     "avx2": "cb8a0ece8f845d22"
+     "avx2": "e83220bfea8b920c"
     }
    },
    "i16": {
@@ -54081,7 +54081,7 @@
      "apple_m4": "8bb5f6d0ac2a911b",
      "neon": "8c03ad7eaa36f5a0",
      "sm_89": "8eca6d7de91892b5",
-     "avx2": "4094c75d77bd57ec"
+     "avx2": "7eb991a097f5d6cd"
     }
    },
    "i32": {
@@ -54090,7 +54090,7 @@
      "apple_m4": "66b3eb084ca30a6d",
      "neon": "9c60f0a67ad3aa4e",
      "sm_89": "00c6315c077f7e90",
-     "avx2": "88856686655f3e24"
+     "avx2": "1883a8f5b20225b1"
     }
    },
    "u8": {
@@ -54103,7 +54103,7 @@
      "apple_m4": "a7b0bf62e552f364",
      "neon": "6c25393c14a873c1",
      "sm_89": "43a0b8ea491329f7",
-     "avx2": "ebe1aa1ac1a2496c"
+     "avx2": "54e77c447f3f7d86"
     }
    },
    "u16": {
@@ -54116,7 +54116,7 @@
      "apple_m4": "29580ad870969b11",
      "neon": "530ce89fb11d0757",
      "sm_89": "e7f084d128e7329c",
-     "avx2": "8cfc2513507bd148"
+     "avx2": "167c6b390024827c"
     }
    },
    "u32": {
@@ -54125,7 +54125,7 @@
      "apple_m4": "d5fcaab4dc256015",
      "neon": "e4ec3ce9701f72de",
      "sm_89": "c3093d34214b8759",
-     "avx2": "e6acb8e95729dc56"
+     "avx2": "4a1da0997573bda8"
     }
    },
    "u1": {
@@ -54138,7 +54138,7 @@
      "apple_m4": "8db4e7966c0dbcce",
      "neon": "4e434bba32fdc780",
      "sm_89": "75b16526e7a48cd6",
-     "avx2": "afe043e414e5ef24"
+     "avx2": "1c59615ba0559dac"
     }
    }
   },
@@ -54156,7 +54156,7 @@
      "apple_m4": "06a8182831f8a1eb",
      "neon": "25ae94232eac2edc",
      "sm_89": "0ec12f7493eb6f77",
-     "avx2": "aca9b52b216ca4ca"
+     "avx2": "16f0f1f6cd7a9508"
     }
    },
    "i64": {
@@ -54172,7 +54172,7 @@
      "apple_m4": "b336ac7349de2720",
      "neon": "368c279001e89998",
      "sm_89": "031986fb898f4be4",
-     "avx2": "8efd30a4091550a3"
+     "avx2": "490306a9cdd96bb3"
     }
    },
    "u64": {
@@ -54188,7 +54188,7 @@
      "apple_m4": "5039faa4ba854f0f",
      "neon": "69e25fa7ce6251f3",
      "sm_89": "8ab609a2a5a5000c",
-     "avx2": "6d459be5eba00da8"
+     "avx2": "fead45bad518745e"
     }
    },
    "c64": {
@@ -54223,7 +54223,7 @@
      "apple_m4": "4aab1e23bc488880",
      "neon": "53172d5381aaccb9",
      "sm_89": "8ed854fe70a83dd8",
-     "avx2": "f6a3eb73ee527b29"
+     "avx2": "157246d40139bac7"
     }
    },
    "bf16": {
@@ -54236,7 +54236,7 @@
      "apple_m4": "760a1af2353d0e96",
      "neon": "4bf422760917ec15",
      "sm_89": "533f17ac92489c6e",
-     "avx2": "cc2d96019a1dec92"
+     "avx2": "232e4018939427c1"
     }
    },
    "f32": {
@@ -54249,7 +54249,7 @@
      "apple_m4": "b318325fa173b391",
      "neon": "a35cf296742b75a8",
      "sm_89": "4af352193670339b",
-     "avx2": "7c9d72ae16a26a36"
+     "avx2": "f6bab9c9e308b003"
     }
    },
    "i8": {
@@ -54262,7 +54262,7 @@
      "apple_m4": "eb6f6080c7721c17",
      "neon": "80db5fca8d0d3c63",
      "sm_89": "893cdda661f8f9dc",
-     "avx2": "b35a7dc6e7f39d1a"
+     "avx2": "fd26822031661f8a"
     }
    },
    "i16": {
@@ -54275,7 +54275,7 @@
      "apple_m4": "79326f4dcd304c64",
      "neon": "c241d338ca86f2dd",
      "sm_89": "cd24b9bb2030d3d0",
-     "avx2": "e58008c41af4d4d9"
+     "avx2": "a09183d7f97764cf"
     }
    },
    "i32": {
@@ -54288,7 +54288,7 @@
      "apple_m4": "fc0189e822e5c54b",
      "neon": "f0a47ac9f91036df",
      "sm_89": "da9c369b0f5801ea",
-     "avx2": "57c5bcfa9a04afcc"
+     "avx2": "1a835cd0620d79e2"
     }
    },
    "u8": {
@@ -54301,7 +54301,7 @@
      "apple_m4": "c33c8c803139fd93",
      "neon": "af8707a273b7a188",
      "sm_89": "93d128f7a30c47d9",
-     "avx2": "1c5dd44ac702d0c3"
+     "avx2": "6513f9c5b755122a"
     }
    },
    "u16": {
@@ -54314,7 +54314,7 @@
      "apple_m4": "52048a16193b0a55",
      "neon": "5b149253a02aadd9",
      "sm_89": "3f07e35a639c679f",
-     "avx2": "15e7258d799b101f"
+     "avx2": "b94d754c76def124"
     }
    },
    "u32": {
@@ -54327,7 +54327,7 @@
      "apple_m4": "2911967e09061e69",
      "neon": "2ae13590be44ddc7",
      "sm_89": "71a7d04d847326c0",
-     "avx2": "fbfa37f8ae903564"
+     "avx2": "ceaf66438b6578d8"
     }
    },
    "u1": {
@@ -54340,7 +54340,7 @@
      "apple_m4": "09f3d32adf511d4a",
      "neon": "f867c7563d97372f",
      "sm_89": "a73883fb715be876",
-     "avx2": "671ce33985f1abe1"
+     "avx2": "27bc2e093f072675"
     }
    }
   },
@@ -55672,7 +55672,7 @@
      "apple_m4": "41375068bae346e0",
      "neon": "0e4091e431bca3e8",
      "sm_89": "2db47f20edcb4b5c",
-     "avx2": "cf4e6697cdb11538"
+     "avx2": "ec7f8291d0b322ad"
     }
    },
    "bf16": {
@@ -55686,7 +55686,7 @@
      "apple_m4": "28ecbc4f3b8322ae",
      "neon": "78b5f5889d4cacb3",
      "sm_89": "291824849aa84d6b",
-     "avx2": "bc21db623cc00d35"
+     "avx2": "edf234debe28ebcd"
     }
    },
    "f32": {
@@ -55700,7 +55700,7 @@
      "apple_m4": "020cccfcce9d9950",
      "neon": "bb6c097be3b94a21",
      "sm_89": "7c46fb21f5e5dbe9",
-     "avx2": "1d5badcd9a780c9e"
+     "avx2": "b3966596d72366e5"
     }
    },
    "f64": {
@@ -55718,7 +55718,7 @@
      "apple_m4": "3a6c3e64ea81cd07",
      "neon": "3aabdd124d7cac5a",
      "sm_89": "3ae5485abe91773d",
-     "avx2": "a70443178acf7769"
+     "avx2": "26ba983bf01577c3"
     }
    },
    "i8": {
@@ -55732,7 +55732,7 @@
      "apple_m4": "6fbee6b76eead648",
      "neon": "966cd20f395de217",
      "sm_89": "8294f2f5884d7a25",
-     "avx2": "b9fd9943e787a704"
+     "avx2": "6eff1b24cf7409a0"
     }
    },
    "i16": {
@@ -55746,7 +55746,7 @@
      "apple_m4": "a9656dcc90806808",
      "neon": "a173977c1d6581bc",
      "sm_89": "8b8444aeae3329ef",
-     "avx2": "2f928f8a63fb6d73"
+     "avx2": "f218449460eec3e7"
     }
    },
    "i32": {
@@ -55760,7 +55760,7 @@
      "apple_m4": "42834b57f7512670",
      "neon": "ec2fa776b298e29f",
      "sm_89": "734babf674806405",
-     "avx2": "f0eb99e6996d3a0a"
+     "avx2": "929356c705d43232"
     }
    },
    "i64": {
@@ -55777,7 +55777,7 @@
      "apple_m4": "3236b47f5ae367a0",
      "neon": "db605434a4772165",
      "sm_89": "efa302f6c436cf14",
-     "avx2": "b218ae87ccf3fbd1"
+     "avx2": "1c6c8bfb0fbbf9e2"
     }
    },
    "u8": {
@@ -55791,7 +55791,7 @@
      "apple_m4": "eb1aaee90c2de896",
      "neon": "49f1b27ed7965169",
      "sm_89": "b30df08db469d58c",
-     "avx2": "fe66e928fb586f25"
+     "avx2": "80b006148f5c7f60"
     }
    },
    "u16": {
@@ -55805,7 +55805,7 @@
      "apple_m4": "c4b8aec42e87b33b",
      "neon": "6162719c7a5698a4",
      "sm_89": "9e4918843b771411",
-     "avx2": "2f71239b39d7c8ef"
+     "avx2": "5e432dd80c9f02c3"
     }
    },
    "u32": {
@@ -55819,7 +55819,7 @@
      "apple_m4": "7310b635dc382c54",
      "neon": "9b5fcb99f8994754",
      "sm_89": "b3baba6f4efab526",
-     "avx2": "22f352f265493f0a"
+     "avx2": "d87a7fbe18e95584"
     }
    },
    "u64": {
@@ -55836,7 +55836,7 @@
      "apple_m4": "96bc08fd7ae56e4c",
      "neon": "5ccbdef7eeac8193",
      "sm_89": "834c4414fb792e65",
-     "avx2": "83a9ab2be8942f32"
+     "avx2": "d74149b0d49aaedc"
     }
    },
    "u1": {
@@ -55850,7 +55850,7 @@
      "apple_m4": "be287f1497442803",
      "neon": "441d16920a228236",
      "sm_89": "241110c457adcc9b",
-     "avx2": "34dca2a8e921f535"
+     "avx2": "ed20d10cfcec0cf6"
     }
    },
    "c64": {
@@ -60099,7 +60099,7 @@
      "apple_m4": "e214765d9f1eabff",
      "neon": "494c0396e13760f7",
      "sm_89": "b8f608e6a7474fb7",
-     "avx2": "7a20a7a8432b39a3"
+     "avx2": "b0b5a3e66ce4ac0c"
     }
    },
    "bf16": {
@@ -60113,7 +60113,7 @@
      "apple_m4": "c3cf3f899a44389b",
      "neon": "2491c0bfdc38d50c",
      "sm_89": "3e79411dc233444d",
-     "avx2": "1a03f4ab8c687f2c"
+     "avx2": "9c4b8e1c221d56d3"
     }
    },
    "f32": {
@@ -60128,7 +60128,7 @@
      "apple_m4": "18a3e135192de953",
      "neon": "5accec91d28f92ec",
      "sm_89": "401f72fb132e47f8",
-     "avx2": "15f148b34e621f5f"
+     "avx2": "63e52b2807db6e09"
     }
    },
    "f64": {
@@ -60146,7 +60146,7 @@
      "apple_m4": "3a6c3e64ea81cd07",
      "neon": "f9af6c55c0a3ea5b",
      "sm_89": "c1c3efa24dbc1b9a",
-     "avx2": "7d75fbb1e14af5b4"
+     "avx2": "e073dfa837a6a4a0"
     }
    },
    "i8": {
@@ -60160,7 +60160,7 @@
      "apple_m4": "fccb33af9be71139",
      "neon": "3bd395cbbf9d2171",
      "sm_89": "0b5069959db0d737",
-     "avx2": "37a12ba769d1ea06"
+     "avx2": "61e8d56997a93aae"
     }
    },
    "i16": {
@@ -60174,7 +60174,7 @@
      "apple_m4": "6a6ce66a67697c4d",
      "neon": "dc31c0528b187f4e",
      "sm_89": "706d7345e8b4c821",
-     "avx2": "d45f958cb621200d"
+     "avx2": "7c5a24d491218ddc"
     }
    },
    "i32": {
@@ -60188,7 +60188,7 @@
      "apple_m4": "46f5668a334d5ca2",
      "neon": "1296bac05eb4b551",
      "sm_89": "fda2a7a2ec5e9173",
-     "avx2": "c31d77b490f7007c"
+     "avx2": "dac80677c5b50145"
     }
    },
    "i64": {
@@ -60205,7 +60205,7 @@
      "apple_m4": "89906125006a7fd9",
      "neon": "211b5dec08b1728f",
      "sm_89": "a07e0a26b2f26326",
-     "avx2": "729e2edd66e836fc"
+     "avx2": "1ca9666d78d18d92"
     }
    },
    "u8": {
@@ -60219,7 +60219,7 @@
      "apple_m4": "0409557cc230d07f",
      "neon": "e4c395fab87f9636",
      "sm_89": "71892dc0f356999d",
-     "avx2": "45b2fbeacd3cbe89"
+     "avx2": "378b3154a4b6b37b"
     }
    },
    "u16": {
@@ -60233,7 +60233,7 @@
      "apple_m4": "7dd2a7912bcc0310",
      "neon": "2871c3ae892fd5d2",
      "sm_89": "8ee66892bb1eb460",
-     "avx2": "e51719fd522731de"
+     "avx2": "7be9fb0693b547f9"
     }
    },
    "u32": {
@@ -60247,7 +60247,7 @@
      "apple_m4": "492cfa752c402ccd",
      "neon": "485712aed7e5c70a",
      "sm_89": "fcb66c4429d0e6a5",
-     "avx2": "372f46ab038d9673"
+     "avx2": "21c96de381a50470"
     }
    },
    "u64": {
@@ -60264,7 +60264,7 @@
      "apple_m4": "5956cb69323421fe",
      "neon": "9d7aaf9442d12c55",
      "sm_89": "07071cb78df274d9",
-     "avx2": "5cc19bb5f06c3239"
+     "avx2": "ee9450cd9bcab678"
     }
    },
    "u1": {
@@ -60278,7 +60278,7 @@
      "apple_m4": "5d7b55b6aa02799a",
      "neon": "ec3de74642745f8b",
      "sm_89": "6e4d90822ba54b72",
-     "avx2": "beeeb80b0a1d0252"
+     "avx2": "8930583e9d313512"
     }
    },
    "c64": {
@@ -63762,7 +63762,7 @@
      "apple_m4": "15b9abfd35465f3c",
      "neon": "1da342feeb0545e1",
      "sm_89": "83c50e000f00dd53",
-     "avx2": "98e837fa8da9dcf7"
+     "avx2": "47ac1b67093ede64"
     }
    },
    "bf16": {
@@ -63776,7 +63776,7 @@
      "apple_m4": "76966e84548931d5",
      "neon": "eab2cc3c47fa07ba",
      "sm_89": "33a7bb473f6846e5",
-     "avx2": "6e8641595264cd8f"
+     "avx2": "88c9230dcc58674d"
     }
    },
    "f32": {
@@ -63785,7 +63785,7 @@
      "apple_m4": "1e87b1f702411b0e",
      "neon": "4b8fc75449648f14",
      "sm_89": "9b3cbf02dd14ccc4",
-     "avx2": "31c63874a958c380"
+     "avx2": "fd8378fcdb286fac"
     }
    },
    "f64": {
@@ -63797,7 +63797,7 @@
      "apple_m4": "f2c441f248c18125",
      "neon": "d368d53a0b7edbb3",
      "sm_89": "1ad4b96c5a56fea4",
-     "avx2": "1da527c2e8d420f9"
+     "avx2": "9775d87540afd5ab"
     }
    },
    "i8": {
@@ -63811,7 +63811,7 @@
      "apple_m4": "8217fdac9383783b",
      "neon": "d0a1191bf8e86fa2",
      "sm_89": "a20ad6463cb44532",
-     "avx2": "0a60713420298330"
+     "avx2": "aee390d3bc06ad9e"
     }
    },
    "i16": {
@@ -63825,7 +63825,7 @@
      "apple_m4": "2d32c41227fe1ab5",
      "neon": "438cd9e5ade3017a",
      "sm_89": "88abc6ad4d9ea7c9",
-     "avx2": "a00f763e47184248"
+     "avx2": "756574f5487aac34"
     }
    },
    "i32": {
@@ -63839,7 +63839,7 @@
      "apple_m4": "f4696ba6c5276548",
      "neon": "90d5fbe226440542",
      "sm_89": "344b9b4f868599bc",
-     "avx2": "a7bc7221abdc2806"
+     "avx2": "9e4c8ad87127e9ec"
     }
    },
    "i64": {
@@ -63856,7 +63856,7 @@
      "apple_m4": "2cf58b7dbf6384f3",
      "neon": "372bef7eab482e6a",
      "sm_89": "38ed03a630150a2d",
-     "avx2": "dcd3b57b18e0a960"
+     "avx2": "94630c1c9b7cc1d5"
     }
    },
    "u8": {
@@ -63870,7 +63870,7 @@
      "apple_m4": "c0a0cc17877fb4ac",
      "neon": "4d47e90baeecfa9b",
      "sm_89": "caf5a631cfd0c9fa",
-     "avx2": "915ff6519740244a"
+     "avx2": "59b1d5828be926a1"
     }
    },
    "u16": {
@@ -63884,7 +63884,7 @@
      "apple_m4": "485e0a78551a60fa",
      "neon": "cdf6dfaeed022fe7",
      "sm_89": "fc6615f0c18400ef",
-     "avx2": "8fd6271e89721faa"
+     "avx2": "df319392d58ac4d7"
     }
    },
    "u32": {
@@ -63898,7 +63898,7 @@
      "apple_m4": "cfa0fc678306ee35",
      "neon": "dbb219facacd8231",
      "sm_89": "5f7300bcd7d2f5a1",
-     "avx2": "3de4fd049ad5670c"
+     "avx2": "005541621cd98803"
     }
    },
    "u64": {
@@ -63915,7 +63915,7 @@
      "apple_m4": "21faec43aca608f4",
      "neon": "265ff6601c0629c2",
      "sm_89": "8e7cdbe5f128258f",
-     "avx2": "214eb16230ab55f7"
+     "avx2": "f30d4ebb97070e4b"
     }
    },
    "u1": {
@@ -63929,7 +63929,7 @@
      "apple_m4": "5374c203b89f80c9",
      "neon": "16d5619178fbe9e4",
      "sm_89": "70c17436dab4dbec",
-     "avx2": "19b0641bed693adb"
+     "avx2": "adde6204390bdcc6"
     }
    },
    "c64": {
@@ -66524,7 +66524,7 @@
      "apple_m4": "519391dee5700ff2",
      "neon": "ef6dbb6dd07b1aaf",
      "sm_89": "10cb7ab9db9a17dc",
-     "avx2": "ae69b504fd9cb848"
+     "avx2": "b596683092c845f3"
     }
    },
    "bf16": {
@@ -66538,7 +66538,7 @@
      "apple_m4": "d20432e63a0e3341",
      "neon": "6d69b4bb6032292a",
      "sm_89": "a67373e046673132",
-     "avx2": "87b28e3e0e2fb972"
+     "avx2": "eb1d9b0c2ee2aaca"
     }
    },
    "f32": {
@@ -66552,7 +66552,7 @@
      "apple_m4": "15bbc7f0ac893c24",
      "neon": "726298a7e8f14235",
      "sm_89": "69e7f113835044cb",
-     "avx2": "f7efdc1c93f9c101"
+     "avx2": "2b4fe8ac886d0788"
     }
    },
    "f64": {
@@ -66569,7 +66569,7 @@
      "apple_m4": "77d5575797253de5",
      "neon": "bd318f8147202a65",
      "sm_89": "ae3181cbf9dc3957",
-     "avx2": "4f9874237e3233be"
+     "avx2": "e6dd2512cba824c5"
     }
    },
    "i8": {
@@ -66583,7 +66583,7 @@
      "apple_m4": "6b03f073ddd927c7",
      "neon": "5eb3c98e83a57026",
      "sm_89": "b9e8bdbff7cc6769",
-     "avx2": "c01cd039eaf2143d"
+     "avx2": "db8727d35573e198"
     }
    },
    "i16": {
@@ -66597,7 +66597,7 @@
      "apple_m4": "5edb07f2ba382b34",
      "neon": "8e1805e373694b7d",
      "sm_89": "d22d343ba761b8d9",
-     "avx2": "65bb66cf740fa2ea"
+     "avx2": "73271967311bd7f9"
     }
    },
    "i32": {
@@ -66611,7 +66611,7 @@
      "apple_m4": "9afc35efcdc76627",
      "neon": "45952a485141fe12",
      "sm_89": "82b8cc65b2fc8769",
-     "avx2": "b3218615ab80fd99"
+     "avx2": "b66f51857bf58bb7"
     }
    },
    "i64": {
@@ -66628,7 +66628,7 @@
      "apple_m4": "94ffab920b626ea4",
      "neon": "1b2bdf6a691c6f0f",
      "sm_89": "e11aa58cd54db282",
-     "avx2": "82341e9cf7e34bcd"
+     "avx2": "2baeb0e3fd4a633c"
     }
    },
    "u8": {
@@ -66642,7 +66642,7 @@
      "apple_m4": "2a48dad836e6e1df",
      "neon": "1f09073ba538cca5",
      "sm_89": "876d4b2ef81ac0f1",
-     "avx2": "272149b186b204dc"
+     "avx2": "c514961ba8b3be9c"
     }
    },
    "u16": {
@@ -66656,7 +66656,7 @@
      "apple_m4": "d9e47e001d26eceb",
      "neon": "74f006a6c5e791fa",
      "sm_89": "bd47d8b0a596e68f",
-     "avx2": "177e6defd687068d"
+     "avx2": "984cfa92b64b6a06"
     }
    },
    "u32": {
@@ -66670,7 +66670,7 @@
      "apple_m4": "97b7a814fade7772",
      "neon": "19eac5b53580240d",
      "sm_89": "b3fa794dcc39e644",
-     "avx2": "4655e74e5c4b5b5b"
+     "avx2": "aa11f57b738a09bb"
     }
    },
    "u64": {
@@ -66687,7 +66687,7 @@
      "apple_m4": "082efa64f384d640",
      "neon": "a32ebca7a42c726c",
      "sm_89": "65b83e91e21bbb55",
-     "avx2": "385ca8aa5b98ae08"
+     "avx2": "95a5b1be1b4354af"
     }
    },
    "u1": {
@@ -66701,7 +66701,7 @@
      "apple_m4": "cab357056306acde",
      "neon": "33d3f7a8efe54dca",
      "sm_89": "6c7b81e4d1ac564d",
-     "avx2": "b02dabd40f984320"
+     "avx2": "ed64cfdf08fd3d67"
     }
    },
    "c64": {
@@ -66972,7 +66972,7 @@
      "apple_m4": "470d6bae541f1a12",
      "neon": "6feb3d084f22462f",
      "sm_89": "391e34f76ff154ff",
-     "avx2": "bd264ee909ac94d3"
+     "avx2": "7f679abf77326410"
     }
    },
    "bf16": {
@@ -66986,7 +66986,7 @@
      "apple_m4": "89206cb26879d47a",
      "neon": "e7f694548c58d081",
      "sm_89": "af494e4c24107c50",
-     "avx2": "5997fd1f827b3d33"
+     "avx2": "b2d31b5753f1e5fa"
     }
    },
    "f32": {
@@ -67000,7 +67000,7 @@
      "apple_m4": "cd06e9c3bb385e8b",
      "neon": "866ccc3173491d4d",
      "sm_89": "247a28b8ce712a61",
-     "avx2": "78fa96c05a708f01"
+     "avx2": "00183bc9bb9e2fbe"
     }
    },
    "f64": {
@@ -67017,7 +67017,7 @@
      "apple_m4": "1f77e849678c1d54",
      "neon": "116d6d68833cc5f2",
      "sm_89": "8b841a1253c6290c",
-     "avx2": "b870d558d5d826f0"
+     "avx2": "43a1beecdec8d4b9"
     }
    },
    "i8": {
@@ -67031,7 +67031,7 @@
      "apple_m4": "f6c39384aa0a24a6",
      "neon": "100d93e9063fa079",
      "sm_89": "2976bf94f13fc2d5",
-     "avx2": "a7fa20f8e7ba9f07"
+     "avx2": "279e57f8277fd3c4"
     }
    },
    "i16": {
@@ -67045,7 +67045,7 @@
      "apple_m4": "475a02e465371ef1",
      "neon": "febdf4c2549f27ec",
      "sm_89": "954bfbdfd29eeb26",
-     "avx2": "82e9c8201201908f"
+     "avx2": "398f69f23c4167a8"
     }
    },
    "i32": {
@@ -67059,7 +67059,7 @@
      "apple_m4": "0af06959130f469f",
      "neon": "c2e15d9a40517d29",
      "sm_89": "8545d1900aa9ce84",
-     "avx2": "e3d7378ca3a3daf8"
+     "avx2": "3b46938a4bd02f5f"
     }
    },
    "i64": {
@@ -67076,7 +67076,7 @@
      "apple_m4": "6707c488727250ec",
      "neon": "765b659e09da8ceb",
      "sm_89": "428805154ee09979",
-     "avx2": "f48f826c30295ad7"
+     "avx2": "5b36807623a3c41c"
     }
    },
    "u8": {
@@ -67090,7 +67090,7 @@
      "apple_m4": "53c3e93b2216f785",
      "neon": "f1ed66d03b3d9404",
      "sm_89": "a7c90bdc5d3ea05f",
-     "avx2": "87a1292b86a6eacf"
+     "avx2": "9b2a2b67e91e5813"
     }
    },
    "u16": {
@@ -67104,7 +67104,7 @@
      "apple_m4": "b6a1690cd3799253",
      "neon": "32713da0997b40fd",
      "sm_89": "383f712a63aff6ad",
-     "avx2": "d46f38c18404bd5d"
+     "avx2": "cd2743047e73bbd3"
     }
    },
    "u32": {
@@ -67118,7 +67118,7 @@
      "apple_m4": "c34b16a46364de66",
      "neon": "0de5c700417a977a",
      "sm_89": "767f5ace01d7da43",
-     "avx2": "436b4d21d7a642b9"
+     "avx2": "c3a69c7e19ec5870"
     }
    },
    "u64": {
@@ -67135,7 +67135,7 @@
      "apple_m4": "abcc35e75a70bc33",
      "neon": "c1183b9b072b2afd",
      "sm_89": "03c61fdfe647093e",
-     "avx2": "c210eed1144dac8e"
+     "avx2": "925be2fd18b4f450"
     }
    },
    "u1": {
@@ -67149,7 +67149,7 @@
      "apple_m4": "04168d1fd049717b",
      "neon": "42e32dc15b311497",
      "sm_89": "fc14af8a3ab8f3f1",
-     "avx2": "6676205a16b73baa"
+     "avx2": "1dc2379da6b8cb11"
     }
    },
    "c64": {
@@ -67196,7 +67196,7 @@
      "apple_m4": "27c9e0b5f2eabdfc",
      "neon": "0e9f048ba0deb6a0",
      "sm_89": "9aaa6c3ff198350a",
-     "avx2": "06a74163b8341e45"
+     "avx2": "8ebe6b2a43b0def5"
     }
    },
    "bf16": {
@@ -67210,7 +67210,7 @@
      "apple_m4": "caa539b2c7c661b5",
      "neon": "62a65d0396abc45e",
      "sm_89": "5caeed711eb2c8d1",
-     "avx2": "77b6d6b54a81fd71"
+     "avx2": "126ffdb91e43d094"
     }
    },
    "f32": {
@@ -67224,7 +67224,7 @@
      "apple_m4": "b2f05d3b278c6fe0",
      "neon": "f0ba58011a0f9f6c",
      "sm_89": "2a1fcdcc5496ff20",
-     "avx2": "4040b709d5a250cf"
+     "avx2": "bcb0d58168a4b961"
     }
    },
    "f64": {
@@ -67241,7 +67241,7 @@
      "apple_m4": "acb636aa46ada4c5",
      "neon": "b5e52bf47da6c816",
      "sm_89": "2cd11fef687779a1",
-     "avx2": "11773d151c9fe1a5"
+     "avx2": "0f52e80b6636b320"
     }
    },
    "i8": {
@@ -67255,7 +67255,7 @@
      "apple_m4": "41728503e249f2f0",
      "neon": "36306a4c33ea5cd3",
      "sm_89": "f39c08a237875dc9",
-     "avx2": "15df01ca55775a14"
+     "avx2": "9e7f91357118e7c8"
     }
    },
    "i16": {
@@ -67269,7 +67269,7 @@
      "apple_m4": "5b194b8d85466ccc",
      "neon": "dfcab4e605335847",
      "sm_89": "febcb6c09f0bbbda",
-     "avx2": "901741848f9e0195"
+     "avx2": "c5fad8939a05dc75"
     }
    },
    "i32": {
@@ -67283,7 +67283,7 @@
      "apple_m4": "2c9496f2f823589d",
      "neon": "adc6ed8c7e7c3ee0",
      "sm_89": "ef413f4617e4d544",
-     "avx2": "0e5a5ce007caba23"
+     "avx2": "9b4c42f4ea0aafad"
     }
    },
    "i64": {
@@ -67300,7 +67300,7 @@
      "apple_m4": "05d7e7a961e87a5d",
      "neon": "c4322e2b858ffd2f",
      "sm_89": "6e540093c79a7412",
-     "avx2": "641b014c093cea07"
+     "avx2": "7825782dde711756"
     }
    },
    "u8": {
@@ -67314,7 +67314,7 @@
      "apple_m4": "b2669ef8711909af",
      "neon": "2db111a566089cf2",
      "sm_89": "d908fcb554b26566",
-     "avx2": "295c9086559618d0"
+     "avx2": "a7efb9d2d953cae8"
     }
    },
    "u16": {
@@ -67328,7 +67328,7 @@
      "apple_m4": "b872e468bc610cf0",
      "neon": "9d06b5538ac04a3b",
      "sm_89": "9caf1d8df9ef76e9",
-     "avx2": "894b1214694820ef"
+     "avx2": "c357fb7023da15e0"
     }
    },
    "u32": {
@@ -67342,7 +67342,7 @@
      "apple_m4": "ad7b8dcb90863721",
      "neon": "a1f06e54e3f917ae",
      "sm_89": "c137a841ac39f551",
-     "avx2": "82b017266b5e0aa0"
+     "avx2": "d30b1843eedd82e1"
     }
    },
    "u64": {
@@ -67359,7 +67359,7 @@
      "apple_m4": "4f5fe323f001657d",
      "neon": "8d3a43b510d0178a",
      "sm_89": "0ae09dcc73c27ed6",
-     "avx2": "d8f5c663810572e6"
+     "avx2": "e546f1f7b40d7ca4"
     }
    },
    "u1": {
@@ -67373,7 +67373,7 @@
      "apple_m4": "e82d83d118bc6554",
      "neon": "e71cad42bf7ac01c",
      "sm_89": "8d232a6b23fc18bb",
-     "avx2": "36ba2d811427ea40"
+     "avx2": "4dcf3cf93c3901f9"
     }
    },
    "c64": {
@@ -67635,7 +67635,7 @@
      "apple_m4": "3b036f2c8c59a161",
      "neon": "b8f682c2caa2392b",
      "sm_89": "e75e7e7a2f26816e",
-     "avx2": "be22054c30a0f521"
+     "avx2": "9fcc13bf4a3019bf"
     }
    },
    "bf16": {
@@ -67649,7 +67649,7 @@
      "apple_m4": "498b42fc45caff08",
      "neon": "7bdcf58f71091dc4",
      "sm_89": "f6b9484433b0f5c2",
-     "avx2": "e7db3105a816be53"
+     "avx2": "fcd2e87e7f4bdf34"
     }
    },
    "f32": {
@@ -67663,7 +67663,7 @@
      "apple_m4": "c6163c5d56b7c0e6",
      "neon": "4345cac04696b4db",
      "sm_89": "2850aefcec375cb7",
-     "avx2": "d6dd664d646e1e04"
+     "avx2": "b9ab0e5c5c787d42"
     }
    },
    "f64": {
@@ -67680,7 +67680,7 @@
      "apple_m4": "3a6c3e64ea81cd07",
      "neon": "a76635b1161b5b53",
      "sm_89": "b623271f14e40f5d",
-     "avx2": "c4b93a0b81bd0dda"
+     "avx2": "802018c1ec071d15"
     }
    },
    "i8": {
@@ -67694,7 +67694,7 @@
      "apple_m4": "536fc9aeb04285a9",
      "neon": "429513a081b20f3f",
      "sm_89": "fe852b568575e462",
-     "avx2": "1946fc257837c209"
+     "avx2": "156323d40e15ef84"
     }
    },
    "i16": {
@@ -67708,7 +67708,7 @@
      "apple_m4": "826f1efea595099c",
      "neon": "684d3c643679e2bf",
      "sm_89": "1f12318781949c11",
-     "avx2": "93adf28ac2ba93ff"
+     "avx2": "3b604487f6ef8d2a"
     }
    },
    "i32": {
@@ -67722,7 +67722,7 @@
      "apple_m4": "e3260feda6ce9ca3",
      "neon": "4a6e26077d17ed46",
      "sm_89": "50d68aacb8b79ec9",
-     "avx2": "8f31a1654af85d26"
+     "avx2": "6a9900c3b053e1f4"
     }
    },
    "i64": {
@@ -67739,7 +67739,7 @@
      "apple_m4": "14be34043eda0c5c",
      "neon": "c3f95b4fdacd7d0e",
      "sm_89": "d1c6535144ee6873",
-     "avx2": "0b7bc73a6810f09f"
+     "avx2": "81588ff7564c7dcd"
     }
    },
    "u8": {
@@ -67753,7 +67753,7 @@
      "apple_m4": "25e3f281bf96afee",
      "neon": "bcb7b1ab88530241",
      "sm_89": "581a7f37f2002411",
-     "avx2": "70fe69743599f715"
+     "avx2": "8c1e2b9b4cdb7556"
     }
    },
    "u16": {
@@ -67767,7 +67767,7 @@
      "apple_m4": "309984b9934d0c35",
      "neon": "94ecb333a927304d",
      "sm_89": "288ab4de7ea23b48",
-     "avx2": "e1656f61da72c81a"
+     "avx2": "bd2f8e78360a968d"
     }
    },
    "u32": {
@@ -67781,7 +67781,7 @@
      "apple_m4": "2949214d5612984b",
      "neon": "9e2a0021ec73cc3d",
      "sm_89": "a1ba77b03715dc0d",
-     "avx2": "3eddf6edb0e343d9"
+     "avx2": "aafa22c3ab143923"
     }
    },
    "u64": {
@@ -67798,7 +67798,7 @@
      "apple_m4": "16f1c819eac7858e",
      "neon": "ab623a0767a9c7c3",
      "sm_89": "a14bd836873c3d42",
-     "avx2": "c8f5a91be980696a"
+     "avx2": "3015f0e883982683"
     }
    },
    "u1": {
@@ -67812,7 +67812,7 @@
      "apple_m4": "f06ff61b78b01793",
      "neon": "aac5a25f21071860",
      "sm_89": "78e0c59a0ccb88b5",
-     "avx2": "494bde921f0fb4a9"
+     "avx2": "8c90e597d013d822"
     }
    },
    "c64": {
@@ -68486,7 +68486,7 @@
      "apple_m4": "1d64da8225008e28",
      "neon": "71ca6d25ad7defa9",
      "sm_89": "aa4c7f83b960c0b3",
-     "avx2": "f9e7933527c57392"
+     "avx2": "7da9370af9ca40e5"
     }
    },
    "bf16": {
@@ -68500,7 +68500,7 @@
      "apple_m4": "cb86ce3daca4f832",
      "neon": "e545450685f78771",
      "sm_89": "98d291d812fc8b15",
-     "avx2": "a2427b11da8b5364"
+     "avx2": "fc775eb86878dab4"
     }
    },
    "f32": {
@@ -68514,7 +68514,7 @@
      "apple_m4": "9a77297dbc81b99b",
      "neon": "8500ab0fc6151d22",
      "sm_89": "6803175b74c8169b",
-     "avx2": "d0f63e7759235f3e"
+     "avx2": "5d8565bd159c7654"
     }
    },
    "f64": {
@@ -68531,7 +68531,7 @@
      "apple_m4": "47a57285a1876f43",
      "neon": "2847338a6f4294b2",
      "sm_89": "800598173706b242",
-     "avx2": "ae7565e15e51ac73"
+     "avx2": "e84b53d486319152"
     }
    },
    "i8": {
@@ -68545,7 +68545,7 @@
      "apple_m4": "aec87a10822f35a2",
      "neon": "769e7c809d6bb195",
      "sm_89": "566ec938e243caf7",
-     "avx2": "fdf0f466f2ca0c60"
+     "avx2": "3ccb7222e0806b0b"
     }
    },
    "i16": {
@@ -68559,7 +68559,7 @@
      "apple_m4": "650526a2ff36bbdb",
      "neon": "c776a2abba2a554e",
      "sm_89": "4729f2bea8da6f94",
-     "avx2": "021617ce936a235c"
+     "avx2": "08bdcce467f71f3a"
     }
    },
    "i32": {
@@ -68573,7 +68573,7 @@
      "apple_m4": "f85f5408c21c8ce5",
      "neon": "beaba03f0186aeb2",
      "sm_89": "fdccf679a028fdb7",
-     "avx2": "e8f40c23e5ef89c8"
+     "avx2": "5f9c1114c63c02aa"
     }
    },
    "i64": {
@@ -68585,7 +68585,7 @@
      "apple_m4": "064a152a84e917f2",
      "neon": "3cf5f31510ea86e6",
      "sm_89": "6cbf7a6b4899773a",
-     "avx2": "387892aa3dcb797d"
+     "avx2": "2dadb8bae01cc128"
     }
    },
    "u8": {
@@ -68599,7 +68599,7 @@
      "apple_m4": "5008eba62e70d882",
      "neon": "c88b7f5839cab426",
      "sm_89": "a0c7dd00c155043a",
-     "avx2": "8212ee23cfb446af"
+     "avx2": "af283c325a4923a2"
     }
    },
    "u16": {
@@ -68613,7 +68613,7 @@
      "apple_m4": "db4f1182b3cb2a04",
      "neon": "c098b2bb38e20824",
      "sm_89": "7579bcad882ba001",
-     "avx2": "7c744338cd245f02"
+     "avx2": "dd525ddf7c1f2174"
     }
    },
    "u32": {
@@ -68627,7 +68627,7 @@
      "apple_m4": "ad44035252bcf1f6",
      "neon": "d6b254882b0a98d9",
      "sm_89": "5900a3fd5651dd6f",
-     "avx2": "c4091f25e0e0d9fc"
+     "avx2": "8e8a4defe8fa9e6c"
     }
    },
    "u64": {
@@ -68639,7 +68639,7 @@
      "apple_m4": "006caaf5cc9c6f89",
      "neon": "51c9336f11f7492c",
      "sm_89": "5c74829655bedfd3",
-     "avx2": "b2e15e355a44530a"
+     "avx2": "151a01a021b224bb"
     }
    },
    "u1": {
@@ -68653,7 +68653,7 @@
      "apple_m4": "6012825696b4cddf",
      "neon": "8ec2741864e07dcd",
      "sm_89": "04c33b102237bfa0",
-     "avx2": "ecb7641435c5117b"
+     "avx2": "65837c109f3967ac"
     }
    },
    "c64": {
@@ -71449,7 +71449,7 @@
      "apple_m4": "2eec838e0322f7ca",
      "neon": "05a466171c3cb9dc",
      "sm_89": "bad2c7abe1c05e3a",
-     "avx2": "78320e984974fa0f"
+     "avx2": "de0d27691b062849"
     }
    },
    "bf16": {
@@ -71463,7 +71463,7 @@
      "apple_m4": "ae3049246e66df57",
      "neon": "fa1b5f6e9a6c8d56",
      "sm_89": "fba2d5d5a25d1c38",
-     "avx2": "460cb2a5b5f4aea2"
+     "avx2": "d5434bd1cf1955ff"
     }
    },
    "f32": {
@@ -71477,7 +71477,7 @@
      "apple_m4": "16d20eb2127bb94e",
      "neon": "54a7867934280407",
      "sm_89": "4ecd7c70c62db956",
-     "avx2": "e20ced9559c720cf"
+     "avx2": "9ad262559770938d"
     }
    },
    "f64": {
@@ -71494,7 +71494,7 @@
      "apple_m4": "db4436e61165e752",
      "neon": "4386b055dc2cf400",
      "sm_89": "f8b2cad0a9150bd8",
-     "avx2": "fa8f860d99ab8bef"
+     "avx2": "f56d77cd25704a9f"
     }
    },
    "i8": {
@@ -71508,7 +71508,7 @@
      "apple_m4": "846fd0e67ef12577",
      "neon": "a7a6351c4d9ebb21",
      "sm_89": "75f895c1542871ed",
-     "avx2": "a4db4e9535385274"
+     "avx2": "d0c5eb29fdad9f1a"
     }
    },
    "i16": {
@@ -71522,7 +71522,7 @@
      "apple_m4": "b288ae80204b9c49",
      "neon": "7c0c23e1d1e59bea",
      "sm_89": "eaf88e02c5a707ad",
-     "avx2": "888677145c7c0af4"
+     "avx2": "7a536b3023ea6470"
     }
    },
    "i32": {
@@ -71536,7 +71536,7 @@
      "apple_m4": "cbf51d08a51f8e3f",
      "neon": "b2fb75326c7ff5ab",
      "sm_89": "4b14a15805e0379b",
-     "avx2": "1e3c2b4b30d25109"
+     "avx2": "bc77b4ec45b1d219"
     }
    },
    "i64": {
@@ -71553,7 +71553,7 @@
      "apple_m4": "01d21f02dae792fa",
      "neon": "c0c93245a64e4c4e",
      "sm_89": "f673ad2a562bb112",
-     "avx2": "76066738d0a2d989"
+     "avx2": "06f1d677f04f8434"
     }
    },
    "u8": {
@@ -71567,7 +71567,7 @@
      "apple_m4": "30de65374d223fcc",
      "neon": "323ffc2c26fc5668",
      "sm_89": "182a5fced11ad576",
-     "avx2": "3638283a847a565f"
+     "avx2": "97999edaefb39f9e"
     }
    },
    "u16": {
@@ -71581,7 +71581,7 @@
      "apple_m4": "7df2d0a2138f791e",
      "neon": "f8b932310630db69",
      "sm_89": "8eeacaabdbb4abe9",
-     "avx2": "51cdb91196d2d215"
+     "avx2": "4ab73a7adad6fdf3"
     }
    },
    "u32": {
@@ -71595,7 +71595,7 @@
      "apple_m4": "cf02344208149d15",
      "neon": "b7cb2312986181e2",
      "sm_89": "f62d7143ddbb2d71",
-     "avx2": "6fc406ae227ea35b"
+     "avx2": "9a45eea5610241cc"
     }
    },
    "u64": {
@@ -71612,7 +71612,7 @@
      "apple_m4": "b7289639b8ab84a8",
      "neon": "2ae67a7b70704f3a",
      "sm_89": "3a16ae156f60a405",
-     "avx2": "80e70ff3fc151856"
+     "avx2": "86832967e15feb60"
     }
    },
    "u1": {
@@ -71626,7 +71626,7 @@
      "apple_m4": "85092bf2d46d4c6e",
      "neon": "c5bfd65070e7044c",
      "sm_89": "0613b7755a88a9b0",
-     "avx2": "6a191b9568a6c990"
+     "avx2": "23d424e6f031a8d1"
     }
    },
    "c64": {
@@ -71888,7 +71888,7 @@
      "apple_m4": "ff4310a37fceba14",
      "neon": "b24e6e024c3f598c",
      "sm_89": "ab85bf462128c249",
-     "avx2": "875f1cf55c704e06"
+     "avx2": "8652240a44c8ee67"
     }
    },
    "bf16": {
@@ -71902,7 +71902,7 @@
      "apple_m4": "eeaad1a0eef95547",
      "neon": "f9849ada984df2ed",
      "sm_89": "7ea7dbc7aec5928d",
-     "avx2": "d7ff89ec9c0c837c"
+     "avx2": "8b047bf63ef2c279"
     }
    },
    "f32": {
@@ -71916,7 +71916,7 @@
      "apple_m4": "0a981ee79d5b921b",
      "neon": "81c41b3e54780edd",
      "sm_89": "58dbb265b51c07d4",
-     "avx2": "ace0ab0c4c94adc4"
+     "avx2": "932a2955f9e20c7c"
     }
    },
    "f64": {
@@ -71933,7 +71933,7 @@
      "apple_m4": "da85c813943edebb",
      "neon": "6f86601358bf0f46",
      "sm_89": "b1e4881e2af2d9bf",
-     "avx2": "a1bcd7fbaad3d8ce"
+     "avx2": "642ab91850e38c7f"
     }
    },
    "i8": {
@@ -71947,7 +71947,7 @@
      "apple_m4": "54efdfd8648cb42f",
      "neon": "2c079e27d625b6f2",
      "sm_89": "b517a7eb18e21c7f",
-     "avx2": "18798338d3439bf2"
+     "avx2": "8b578244a7c638a7"
     }
    },
    "i16": {
@@ -71961,7 +71961,7 @@
      "apple_m4": "4467e08dda571a38",
      "neon": "64cbbc6cb3a49c31",
      "sm_89": "8eab923067aa56bc",
-     "avx2": "cfc2f1d76d36625f"
+     "avx2": "29258905e5d7b3e3"
     }
    },
    "i32": {
@@ -71975,7 +71975,7 @@
      "apple_m4": "bc92f82f72305ed5",
      "neon": "9141aa434066c220",
      "sm_89": "0db2f7638cbdad69",
-     "avx2": "8edd41b5f672b764"
+     "avx2": "99652888d6228343"
     }
    },
    "i64": {
@@ -71992,7 +71992,7 @@
      "apple_m4": "192117b0883a9de5",
      "neon": "d289e30b0d21fef6",
      "sm_89": "b385018cef7251c9",
-     "avx2": "e462106b5e84fe5d"
+     "avx2": "d9a687aea078aeae"
     }
    },
    "u8": {
@@ -72006,7 +72006,7 @@
      "apple_m4": "6ddeea3a38756e19",
      "neon": "6ae9fa9eaab5e33b",
      "sm_89": "61989d491b12462e",
-     "avx2": "c6ef16c5b02fe11d"
+     "avx2": "bfc7962e9f53c3c6"
     }
    },
    "u16": {
@@ -72020,7 +72020,7 @@
      "apple_m4": "1345056121a56f3b",
      "neon": "3ff63d146de910e4",
      "sm_89": "ae207bc64006cd5d",
-     "avx2": "1176fe6f9a536529"
+     "avx2": "f5df5f4535a6acc3"
     }
    },
    "u32": {
@@ -72034,7 +72034,7 @@
      "apple_m4": "99b33b13615476ce",
      "neon": "e3946333ef94ff9a",
      "sm_89": "1452f19ffda8bbdc",
-     "avx2": "cadff7c05bbb384c"
+     "avx2": "07cef4f65cd3cc2b"
     }
    },
    "u64": {
@@ -72051,7 +72051,7 @@
      "apple_m4": "19533b70f1b17788",
      "neon": "40bb874bd9fc0b5f",
      "sm_89": "7c36c8800e8540e5",
-     "avx2": "72cc7c7ecc6f8c67"
+     "avx2": "af0439c3353fdcbc"
     }
    },
    "u1": {
@@ -72065,7 +72065,7 @@
      "apple_m4": "23c49e42cac3568a",
      "neon": "f9dd034b10b67082",
      "sm_89": "1d17942715768c9e",
-     "avx2": "22428dad995e8671"
+     "avx2": "5940cd17e2ef60f0"
     }
    },
    "c64": {
@@ -74437,7 +74437,7 @@
      "apple_m4": "b320c0bb102bdc42",
      "neon": "0107840b9b657bc0",
      "sm_89": "299103eb2821e805",
-     "avx2": "072e64f6d92af5fb"
+     "avx2": "f3e860664c2e306a"
     }
    },
    "i64": {
@@ -74453,7 +74453,7 @@
      "apple_m4": "2231d2de99e5d6f5",
      "neon": "f515b80ba0da8243",
      "sm_89": "6d81ee1f7b10f8a1",
-     "avx2": "88604c4deb45030b"
+     "avx2": "af604c879ff2ee1c"
     }
    },
    "u64": {
@@ -74469,7 +74469,7 @@
      "apple_m4": "1b26a29e978cef2a",
      "neon": "1980d5465f88cbeb",
      "sm_89": "71567d01f219f458",
-     "avx2": "a10a66698738de36"
+     "avx2": "24459c61c79479c5"
     }
    },
    "c64": {
@@ -74504,7 +74504,7 @@
      "apple_m4": "e10aa81c47f11378",
      "neon": "ee47f219374292f7",
      "sm_89": "e63e94ab057631fd",
-     "avx2": "9699f0781f9791c4"
+     "avx2": "788f40443d7637a6"
     }
    },
    "bf16": {
@@ -74517,7 +74517,7 @@
      "apple_m4": "e9bd4c22fa5c31e3",
      "neon": "c7c2214d47c46087",
      "sm_89": "7f17dc19eafd421e",
-     "avx2": "cb4633318ccbac57"
+     "avx2": "c4fd6eeb6b3b36b9"
     }
    },
    "f32": {
@@ -74530,7 +74530,7 @@
      "apple_m4": "81390001bc09b556",
      "neon": "31ff28464930a94f",
      "sm_89": "5aa75c8e5faddf83",
-     "avx2": "6da390b35a609cc6"
+     "avx2": "a74119fd12f1fd5f"
     }
    },
    "i8": {
@@ -74543,7 +74543,7 @@
      "apple_m4": "dd4079eadceddc66",
      "neon": "ce25848a329b0119",
      "sm_89": "6f3b28ff3f52634c",
-     "avx2": "bad3a8a850616e3d"
+     "avx2": "d1a8ec11e02cc9d0"
     }
    },
    "i16": {
@@ -74556,7 +74556,7 @@
      "apple_m4": "7413dea3d4650a82",
      "neon": "2b97f6b9cb5f2b98",
      "sm_89": "2b9c350eba022f13",
-     "avx2": "511d5f6768a4f81a"
+     "avx2": "1b7a3a567d2b2e7c"
     }
    },
    "i32": {
@@ -74569,7 +74569,7 @@
      "apple_m4": "998b9e15781bc114",
      "neon": "7eb02bb533676660",
      "sm_89": "31becad3a02dedea",
-     "avx2": "150b5a472d3a15b3"
+     "avx2": "8fed86470fef4841"
     }
    },
    "u8": {
@@ -74582,7 +74582,7 @@
      "apple_m4": "3dddec76e725d1bd",
      "neon": "39cf29757a889616",
      "sm_89": "2d413eaea8a0cac5",
-     "avx2": "3db3203d94b56e7d"
+     "avx2": "e7adf2507f1bac1c"
     }
    },
    "u16": {
@@ -74595,7 +74595,7 @@
      "apple_m4": "b336e878e687036a",
      "neon": "183491594193e8b4",
      "sm_89": "cfe9f7bb64c68377",
-     "avx2": "3911be45aa334a36"
+     "avx2": "5d06a74cd9cff261"
     }
    },
    "u32": {
@@ -74608,7 +74608,7 @@
      "apple_m4": "b2da700faeb28ca3",
      "neon": "7b678c653cec1914",
      "sm_89": "9844469302f1afb5",
-     "avx2": "f2b211a7c9890ec3"
+     "avx2": "cbd0326f9c1d4537"
     }
    },
    "u1": {
@@ -74621,7 +74621,7 @@
      "apple_m4": "07361f003848d9d7",
      "neon": "78a83d8364bc386e",
      "sm_89": "d4f32b3a645e2052",
-     "avx2": "a79e8443136d7552"
+     "avx2": "a5c669513c048b2e"
     }
    }
   },
@@ -74637,7 +74637,7 @@
      "apple_m4": "81e65a2af8924a5c",
      "neon": "b8530911060d6e91",
      "sm_89": "3dce1e144a04ff62",
-     "avx2": "8c02ccc5924f835d"
+     "avx2": "e54e1b2ad9088df4"
     }
    },
    "bf16": {
@@ -74651,7 +74651,7 @@
      "apple_m4": "01a0d4947b4e90ab",
      "neon": "f68253a4c7c792d4",
      "sm_89": "5533c51a126923d7",
-     "avx2": "332243ceecbd0d0a"
+     "avx2": "9f53ee4ebab74c94"
     }
    },
    "f32": {
@@ -74665,7 +74665,7 @@
      "apple_m4": "58b53e322a955b5d",
      "neon": "2232c0d527f0912e",
      "sm_89": "425011147fd17917",
-     "avx2": "bd6c17f6fbe21ca8"
+     "avx2": "a381ed6dc7140aa2"
     }
    },
    "f64": {
@@ -74682,7 +74682,7 @@
      "apple_m4": "3a6c3e64ea81cd07",
      "neon": "2e4492d83f0daec3",
      "sm_89": "bdbe164b0db5f246",
-     "avx2": "ca3afc753bb6d747"
+     "avx2": "35c3afacae7c957c"
     }
    },
    "i8": {
@@ -74696,7 +74696,7 @@
      "apple_m4": "60a13356f3eedf24",
      "neon": "124afaeb82541104",
      "sm_89": "d470f829ea317aba",
-     "avx2": "1c79f5c044eb1da7"
+     "avx2": "bb19b0dd87b04a85"
     }
    },
    "i16": {
@@ -74710,7 +74710,7 @@
      "apple_m4": "c27449e50ed974b7",
      "neon": "8699dbb0cf1ee888",
      "sm_89": "0ed4492351d7c5ab",
-     "avx2": "a68b1770eb40a71a"
+     "avx2": "4c80d72d4ac717a2"
     }
    },
    "i32": {
@@ -74724,7 +74724,7 @@
      "apple_m4": "f5fec2c67074885c",
      "neon": "6a96796ec4f44b4a",
      "sm_89": "cbf3a9b798991d25",
-     "avx2": "cb3a3cf87afa6160"
+     "avx2": "efc729a8af282719"
     }
    },
    "i64": {
@@ -74741,7 +74741,7 @@
      "apple_m4": "5a28a8a616fcc393",
      "neon": "316a60b927791924",
      "sm_89": "d2e91e40b6f39c59",
-     "avx2": "766f0c185a611a09"
+     "avx2": "5292b928d1e1abdd"
     }
    },
    "u8": {
@@ -74755,7 +74755,7 @@
      "apple_m4": "c4c83dee68979051",
      "neon": "cc393dde89c203e2",
      "sm_89": "c5a0c48a33c40897",
-     "avx2": "63a932ff8d8b03e4"
+     "avx2": "643e71466f402333"
     }
    },
    "u16": {
@@ -74769,7 +74769,7 @@
      "apple_m4": "41eaf5574d5d10f5",
      "neon": "d6c60a8e10dba269",
      "sm_89": "c1a7b108584a22d0",
-     "avx2": "db3882d84fd240a1"
+     "avx2": "eaff17ba7d0794d7"
     }
    },
    "u32": {
@@ -74783,7 +74783,7 @@
      "apple_m4": "d39223afd037dcae",
      "neon": "50cd4d1c39a78890",
      "sm_89": "02ad846f9cc6013f",
-     "avx2": "14522ff20f4f71f9"
+     "avx2": "09b043a2d3e62c0e"
     }
    },
    "u64": {
@@ -74800,7 +74800,7 @@
      "apple_m4": "dc463fc1f8f741ce",
      "neon": "860f13bad749291b",
      "sm_89": "9380ef5c62ec608b",
-     "avx2": "a902108eeabcbfd6"
+     "avx2": "1846d408aa009ed0"
     }
    },
    "u1": {
@@ -74814,7 +74814,7 @@
      "apple_m4": "287eddb6902c093d",
      "neon": "2d19d31c733ed232",
      "sm_89": "3659c43aab54bc85",
-     "avx2": "0b00931581981eee"
+     "avx2": "9e4dfe6e754a15e0"
     }
    },
    "c64": {
