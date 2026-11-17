@@ -228,18 +228,17 @@ def _hankel_pq[F: fp](x: F, mu: F) -> tuple[F, F]:
 @Unary
 @operation
 def j0[F: fp](x: F) -> F:
-    """The Bessel function of the first kind of order 0, even and one at zero; NaN at infinity, as scipy gives.
+    """The Bessel function of the first kind of order 0, even and one at zero; NaN at infinity, as scipy gives, and
+    accurate at large whole x, where the phase x - pi/4 is never rounded.
 
-    Approximate, measured on apple_m4 over a dense grid of float32 values: absolute error 9.7e-8 on
-    [0, 4), 2.4e-7 on [4, 30), 2.2e-7 on [30, 1000), 3.0e-6 on (1000, 1e4], and 3.0e-5 on (1e4, 1e6], where the float32
-    phase of x - pi/4 sets the floor (the test bounds are 1e-6, 5e-6 and 5e-5 there).
+    Approximate, measured on apple_m4 over the test grid of float32 values: absolute error 9.7e-8 on [0, 4], 2.4e-7 on
+    (4, 30], 2.8e-8 on (30, 300], and 1.3e-9 to 1e-8 beyond 300 (the test bounds are 1e-6, 5e-6 and 5e-5 there).
     """
     ax = math.abs(x)
     series, _ = _j_series_pair(ax)
     miller, _ = _miller_j01(ax)
     p, q = _hankel_pq(ax, ax * 0.0)
-    chi = ax - 0.7853981633974483
-    hankel = 0.7978845608028654 / math.sqrt(ax) * (p * math.cos(chi) - q * math.sin(chi))
+    hankel = 0.5641895835477563 / math.sqrt(ax) * ((p + q) * math.cos(ax) + (p - q) * math.sin(ax))
     return math.where(
         ax == math.inf,
         math.nan,
@@ -250,18 +249,18 @@ def j0[F: fp](x: F) -> F:
 @Unary
 @operation
 def j1[F: fp](x: F) -> F:
-    """The Bessel function of the first kind of order 1, odd, zero at zero, and NaN at infinity (scipy j1).
+    """The Bessel function of the first kind of order 1, odd, zero at zero, NaN at infinity (scipy j1), and accurate at
+    large whole x, where the phase x - 3 pi/4 is never rounded.
 
-    Approximate, measured on apple_m4 over a dense grid of float32 values: absolute error 1.1e-7 on
-    [0, 4), 2.6e-7 on [4, 30), 4.6e-7 on [30, 1000), 2.9e-6 on (1000, 1e4], and 2.1e-5 on (1e4, 1e6] (the same phase
-    floor; the test bounds are 1e-6, 5e-6 and 5e-5 there). Measured to |x| = 1e6 only.
+    Approximate, measured on apple_m4 over the test grid of float32 values: absolute error 1.1e-7 on [0, 4], 2.6e-7 on
+    (4, 30], 3.9e-8 on (30, 300], and 1.4e-9 to 1e-8 beyond 300 (the test bounds are 1e-6, 5e-6 and 5e-5 there). Near
+    the zero at 7.0156 the float32 recurrence is about 244 ulp off, the worst whole-number operand of the integer cell.
     """
     ax = math.abs(x)
     _, series = _j_series_pair(ax)
     _, miller = _miller_j01(ax)
     p, q = _hankel_pq(ax, ax * 0.0 + 4.0)
-    chi = ax - 2.356194490192345
-    hankel = 0.7978845608028654 / math.sqrt(ax) * (p * math.cos(chi) - q * math.sin(chi))
+    hankel = 0.5641895835477563 / math.sqrt(ax) * ((q - p) * math.cos(ax) + (p + q) * math.sin(ax))
     value = math.where(
         ax == math.inf,
         math.nan,
@@ -899,7 +898,6 @@ def _miller_j_order[F: fp](x: F, order: F) -> F:
     f(k+1), normalized by J0 + 2 sum of J(2j) = 1. The stored values are scaled by 2**-100 whenever they pass 1e30,
     which keeps float32 in range; the scaling multiplies numerator and denominator alike."""
     one = x * 0.0 + 1.0
-    inv = one / x
     f_above = x * 0.0
     f = x * 0.0 + 1e-30
     total = x * 0.0
@@ -907,7 +905,7 @@ def _miller_j_order[F: fp](x: F, order: F) -> F:
     sign = x * 0.0 - 1.0
     for j in range(399):
         k = 400 - j
-        below = (2 * k) * inv * f - f_above
+        below = (2 * k) / x * f - f_above
         total = total + (1.0 + sign) * below
         value = math.where(order == k - 1, below, value)
         sign = sign * -1.0
@@ -918,7 +916,7 @@ def _miller_j_order[F: fp](x: F, order: F) -> F:
         f_above = f_above * scale
         total = total * scale
         value = value * scale
-    f0 = 2.0 * inv * f - f_above
+    f0 = 2.0 / x * f - f_above
     total = total + f0
     value = math.where(order == 0.0, f0, value)
     return value / total
@@ -995,8 +993,8 @@ def jn[F: fp](n: F, x: F) -> F:
     recurrence serves up to 300, and beyond 300 the Hankel expansion with forward recurrences in the order serves every
     order up to 255 (`_jy_large_nonneg`, the route of `jv`).
 
-    Approximate, measured on apple_m4 over a dense grid of float32 values: absolute error 1.1e-7 on [0, 4], 2.5e-7 on
-    (4, 30], and 7.6e-7 on (30, 300] for every order; beyond 300 the error is 3.6e-6 of the amplitude sqrt(2 / (pi x)),
+    Approximate, measured on apple_m4 over the test grid of float32 values: absolute error 1.3e-7 on [0, 4], 1.0e-7 on
+    (4, 30], and 2.3e-7 on (30, 300] for every order; beyond 300 the error is 3.6e-6 of the amplitude sqrt(2 / (pi x)),
     about 2e-7 absolute at x = 300 (neon, float64, agrees to 4e-15 of the amplitude against mpmath).
     """
     order = math.abs(n)
