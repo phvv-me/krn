@@ -111,6 +111,12 @@ def _spacing(x: np.ndarray) -> np.ndarray:
     return np.array([_lifted(item) for item in np.nextafter(x, away) - x], object)
 
 
+def _airy(x: Exact) -> tuple[Exact, ...]:
+    """Ai, its derivative, Bi and its derivative: SciPy's float64 is 73 to 128 units off near 2, where krn agrees with
+    mpmath."""
+    return mpmath.airyai(x), mpmath.airyai(x, derivative=1), mpmath.airybi(x), mpmath.airybi(x, derivative=1)
+
+
 def _log_ndtr(x: Exact) -> Exact:
     """The logarithm of the normal distribution function: above zero from the upper tail, which 40 digits still hold
     where the function itself rounds to one."""
@@ -241,7 +247,7 @@ ELEMENTARY: dict[str, Callable[..., Exact]] = {
     "i0": lambda x: mpmath.besseli(0, x), "i1": lambda x: mpmath.besseli(1, x),
     "k0": lambda x: mpmath.besselk(0, x), "k1": lambda x: mpmath.besselk(1, x),
     "ndtr": mpmath.ncdf, "ellipk": mpmath.ellipk, "ellipe": mpmath.ellipe,
-    "log_ndtr": _log_ndtr, "owens_t": _owens_t,
+    "log_ndtr": _log_ndtr, "owens_t": _owens_t, "airy": _airy,
     "abs": abs, "fabs": abs, "absolute": abs,
     "relu": lambda x: x if x > 0 or mpmath.isnan(x) else mpmath.mpf(0), "silu": lambda x: x / (1 + mpmath.exp(-x)),
     "gelu": lambda x: x * mpmath.erfc(-x / mpmath.sqrt(2)) / 2, "nearbyint": mpmath.nint,

@@ -1,6 +1,6 @@
 """Modified Bessel functions of the first kind of orders 0 and 1 (i0, i0e, i1, i1e) of scipy.special, composed in plain
-krn code: positive power series up to 88 (unscaled) and 20 (scaled), and the asymptotic expansion of the scaled
-function beyond 20, with the unscaled value rebuilt from it. Each keeps scipy's special cases."""
+krn code: positive power series on [0, 8], Cephes' Chebyshev fits of the scaled functions above 8, and the unscaled
+value rebuilt by e**|x|. Each keeps scipy's special cases."""
 
 from krn import math
 from krn._internals.forms import Binary, Unary
@@ -14,17 +14,17 @@ from krn.types.numbers.floating import fp
 
 @kernel
 def _i0_series[F: fp](x: F) -> F:
-    """I0(x) = sum of (x**2/4)**k / (k!)**2 over k, for 0 at most x at most 88, where every term is positive. Each term
-    is the last times x**2/4 over k**2, so no intermediate exceeds the peak term. The square x * x rounds, which shifts
-    x**2/4 by its exact residual; the sum adds that shift times its derivative, the sum over k of the term before step
-    k divided by k."""
+    """I0(x) = sum of (x**2/4)**k / (k!)**2 over k, for 0 at most x at most 8, where every term is positive; 30 terms
+    are below the last bit of double at 8. Each term is the last times x**2/4 over k**2, so no intermediate exceeds the
+    peak term. The square x * x rounds, which shifts x**2/4 by its exact residual; the sum adds that shift times its
+    derivative, the sum over k of the term before step k divided by k."""
     square = x * x
     residual = math.fma(x, x, -square) * 0.25
     quarter = square * 0.25
     term = x * 0.0 + 1.0
     total = x * 0.0 + 1.0
     slope = x * 0.0
-    for k in range(1, 90):
+    for k in range(1, 30):
         slope = slope + term / k
         term = term * (quarter / (k * k))
         total = total + term
@@ -32,16 +32,74 @@ def _i0_series[F: fp](x: F) -> F:
 
 
 @kernel
+def _i_scaled_asymptotic[F: fp](x: F, mu: F) -> F:
+    """e**-x I_nu(x) for x above 88, with mu = 4 nu**2: (1 / sqrt(2 pi x)) times the sum over k of the k-th term of the
+    expansion, whose ratio to the term before is ((2k-1)**2 - mu) / (8 k x), 25 terms."""
+    term = x * 0.0 + 1.0
+    total = x * 0.0 + 1.0
+    for k in range(1, 26):
+        term = term * (mu * -1.0 + (2 * k - 1) * (2 * k - 1)) / (8 * k) / x
+        total = total + term
+    return total / math.sqrt(x) / 2.5066282746310005
+
+
+@kernel
+def _i0e_chebyshev[F: fp](x: F) -> F:
+    """e**-x I0(x) on (8, 88], from Cephes' i0.c: sqrt(x) e**-x I0(x) is a Chebyshev series in t = 16 / x - 1 on
+    [-1, 1), with its 25 coefficients and the constant term halved; the series is divided by sqrt(x)."""
+    return math.chebval(
+        16.0 / x - 1.0,
+        (
+            0.4022452055070544,
+            3.36911647825569408990e-3,
+            6.88975834691682398426e-5,
+            2.89137052083475648297e-6,
+            2.04891858946906374183e-7,
+            2.26666899049817806459e-8,
+            3.39623202570838634515e-9,
+            4.94060238822496958910e-10,
+            1.18891471078464383424e-11,
+            -3.14991652796324136454e-11,
+            -1.32158118404477131188e-11,
+            -1.79417853150680611778e-12,
+            7.18012445138366623367e-13,
+            3.85277838274214270114e-13,
+            1.54008621752140982691e-14,
+            -4.15056934728722208663e-14,
+            -9.55484669882830764870e-15,
+            3.81168066935262242075e-15,
+            1.77256013305652638360e-15,
+            -3.42548561967721913462e-16,
+            -2.82762398051658348494e-16,
+            3.46122286769746109310e-17,
+            4.46562142029675999901e-17,
+            -4.83050448594418207126e-18,
+            -7.23318048787475395456e-18,
+        ),
+    ) / math.sqrt(x)
+
+
+@kernel
+def _i0e_above_8[F: fp](x: F) -> F:
+    """e**-x I0(x) above 8: the Chebyshev fit up to 88, and the asymptotic expansion beyond, which is accurate to a few
+    ulp from 88 up, where the fit's sum near t = -1 rounds to about a unit in float32 (|x| of 1e7)."""
+    fit = _i0e_chebyshev(x)
+    asymptotic = _i_scaled_asymptotic(x, x * 0.0)
+    return math.where(x <= 88.0, fit, asymptotic)
+
+
+@kernel
 def _i1_series[F: fp](x: F) -> F:
-    """I1(x) = (x / 2) sum of (x**2/4)**k / (k! (k+1)!) over k, for 0 at most x at most 88, where every term is
-    positive. The square's rounding is corrected as in _i0_series, with the derivative's terms divided by k + 1."""
+    """I1(x) = (x / 2) sum of (x**2/4)**k / (k! (k+1)!) over k, for 0 at most x at most 8, where every term is
+    positive; 30 terms are below the last bit of double at 8. The square's rounding is corrected as in _i0_series, with
+    the derivative's terms divided by k + 1."""
     square = x * x
     residual = math.fma(x, x, -square) * 0.25
     quarter = square * 0.25
     term = x * 0.5
     total = term
     slope = x * 0.0
-    for k in range(1, 90):
+    for k in range(1, 30):
         slope = slope + term / (k + 1)
         term = term * (quarter / (k * (k + 1)))
         total = total + term
@@ -49,15 +107,48 @@ def _i1_series[F: fp](x: F) -> F:
 
 
 @kernel
-def _i_scaled_asymptotic[F: fp](x: F, mu: F) -> F:
-    """e**-x I_nu(x) for x above 20, with mu = 4 nu**2: (1 / sqrt(2 pi x)) times the sum over k of the k-th term of the
-    expansion, whose ratio to the term before is ((2k-1)**2 - mu) / (8 k x), 25 terms."""
-    term = x * 0.0 + 1.0
-    total = x * 0.0 + 1.0
-    for k in range(1, 26):
-        term = term * (mu * -1.0 + (2 * k - 1) * (2 * k - 1)) / (8 * k) / x
-        total = total + term
-    return total / (2.5066282746310002 * math.sqrt(x))
+def _i1e_chebyshev[F: fp](x: F) -> F:
+    """e**-x I1(x) on (8, 88], from Cephes' i1.c: sqrt(x) e**-x I1(x) is a Chebyshev series in t = 16 / x - 1 on
+    [-1, 1), with its 25 coefficients and the constant term halved; the series is divided by sqrt(x)."""
+    return math.chebval(
+        16.0 / x - 1.0,
+        (
+            0.38928811750914005,
+            -9.76109749136146840777e-3,
+            -1.10588938762623716291e-4,
+            -3.88256480887769039346e-6,
+            -2.51223623787020892529e-7,
+            -2.63146884688951950684e-8,
+            -3.83538038596423702205e-9,
+            -5.58974346219658380687e-10,
+            -1.89749581235054123450e-11,
+            3.25260358301548823856e-11,
+            1.41258074366137813316e-11,
+            2.03562854414708950722e-12,
+            -7.19855177624590851209e-13,
+            -4.08355111109219731823e-13,
+            -2.10154184277266431302e-14,
+            4.27244001671195135429e-14,
+            1.04202769841288027642e-14,
+            -3.81440307243700780478e-15,
+            -1.88035477551078244854e-15,
+            3.30820231092092828324e-16,
+            2.96262899764595013876e-16,
+            -3.20952592199342395980e-17,
+            -4.65030536848935832153e-17,
+            4.41434832307170791151e-18,
+            7.51729631084210481353e-18,
+        ),
+    ) / math.sqrt(x)
+
+
+@kernel
+def _i1e_above_8[F: fp](x: F) -> F:
+    """e**-x I1(x) above 8: the Chebyshev fit up to 88, and the asymptotic expansion beyond, which is accurate to a few
+    ulp from 88 up, where the fit's sum near t = -1 rounds to about a unit in float32 (|x| of 1e7)."""
+    fit = _i1e_chebyshev(x)
+    asymptotic = _i_scaled_asymptotic(x, x * 0.0 + 4.0)
+    return math.where(x <= 88.0, fit, asymptotic)
 
 
 @Unary
@@ -65,20 +156,19 @@ def _i_scaled_asymptotic[F: fp](x: F, mu: F) -> F:
 def i0e[F: fp](x: F) -> F:
     """The modified Bessel function of order 0, scaled by e**-|x|: even, one at zero, zero at infinity (scipy i0e).
 
-    Approximate, measured on apple_m4 over a dense grid of float32 values: 6 ulp.
+    Approximate, measured on apple_m4 over the float32 study sample: 4.0 ulp (neon 2.5).
     """
     ax = math.abs(x)
-    return math.where(
-        ax == math.inf,
-        0.0,
-        math.where(ax <= 20.0, math.exp(-ax) * _i0_series(ax), _i_scaled_asymptotic(ax, ax * 0.0)),
-    )
+    small = math.exp(-ax) * _i0_series(ax)
+    large = _i0e_above_8(ax)
+    value = math.where(ax <= 8.0, small, large)
+    return math.where(ax == math.inf, 0.0, value)
 
 
 @specialize(i0e, Target, operands=frozenset({F16}))
 def _i0e_half[F: fp](x: F) -> F:
-    """Half precision computed in float32 and rounded once: the series of i0e holds I0 past a half's range from |x| of
-    about 14, and e**-x itself underflows a half from about 17."""
+    """Half precision computed in float32 and rounded once, so the series and the Chebyshev fit keep their float32
+    accuracy."""
     return i0e(x.to(f32)).to(x.dtype)
 
 
@@ -86,20 +176,22 @@ def _i0e_half[F: fp](x: F) -> F:
 @operation
 def i0[F: fp](x: F) -> F:
     """The modified Bessel function of order 0, I0, even, one at zero, infinite from about 91, and NaN at
-    infinity (scipy i0).
+    infinity (scipy i0). e**|x| is split at 88, so float32 does not overflow before I0 does.
 
-    Approximate, measured on apple_m4 over a dense grid of float32 values: 15 ulp.
+    Approximate, measured on apple_m4 over the float32 study sample: 2.1 ulp (neon 2.1).
     """
     ax = math.abs(x)
-    return math.where(
-        ax == math.inf,
-        math.nan,
-        math.where(
-            ax <= 88.0,
-            _i0_series(ax),
-            math.exp(ax - 88.0) * (1.6516362549940e38 * _i_scaled_asymptotic(ax, ax * 0.0)),
-        ),
-    )
+    series = _i0_series(ax)
+    head = math.where(ax <= 88.0, ax, 88.0)
+    above = math.exp(head) * (math.exp(ax - head) * _i0e_above_8(ax))
+    value = math.where(ax <= 8.0, series, above)
+    return math.where(ax == math.inf, math.nan, value)
+
+
+@specialize(i0, Target, operands=frozenset({F16}))
+def _i0_half[F: fp](x: F) -> F:
+    """Half precision computed in float32 and rounded once: I0 leaves a half's range from |x| of about 13."""
+    return i0(x.to(f32)).to(x.dtype)
 
 
 @Unary
@@ -107,21 +199,19 @@ def i0[F: fp](x: F) -> F:
 def i1e[F: fp](x: F) -> F:
     """The modified Bessel function of order 1, scaled by e**-|x|: odd, zero at zero and at infinity (scipy i1e).
 
-    Approximate, measured on apple_m4 over a dense grid of float32 values: 6 ulp.
+    Approximate, measured on apple_m4 over the float32 study sample: 3.3 ulp (neon 2.6).
     """
     ax = math.abs(x)
-    value = math.where(
-        ax == math.inf,
-        0.0,
-        math.where(ax <= 20.0, math.exp(-ax) * _i1_series(ax), _i_scaled_asymptotic(ax, ax * 0.0 + 4.0)),
-    )
+    small = math.exp(-ax) * _i1_series(ax)
+    large = _i1e_above_8(ax)
+    value = math.where(ax == math.inf, 0.0, math.where(ax <= 8.0, small, large))
     return math.where(x < 0.0, -value, value)
 
 
 @specialize(i1e, Target, operands=frozenset({F16}))
 def _i1e_half[F: fp](x: F) -> F:
-    """Half precision computed in float32 and rounded once: the series of i1e holds I1 past a half's range from |x| of
-    about 14, and e**-x itself underflows a half from about 17."""
+    """Half precision computed in float32 and rounded once, so the series and the Chebyshev fit keep their float32
+    accuracy."""
     return i1e(x.to(f32)).to(x.dtype)
 
 
@@ -129,21 +219,22 @@ def _i1e_half[F: fp](x: F) -> F:
 @operation
 def i1[F: fp](x: F) -> F:
     """The modified Bessel function of order 1, I1, odd, zero at zero, infinite from about 91, and NaN at
-    infinity (scipy i1).
+    infinity (scipy i1). e**|x| is split at 88, so float32 does not overflow before I1 does.
 
-    Approximate, measured on apple_m4 over a dense grid of float32 values: 11 ulp.
+    Approximate, measured on apple_m4 over the float32 study sample: 2.6 ulp (neon 2.6).
     """
     ax = math.abs(x)
-    value = math.where(
-        ax == math.inf,
-        math.nan,
-        math.where(
-            ax <= 88.0,
-            _i1_series(ax),
-            math.exp(ax - 88.0) * (1.6516362549940e38 * _i_scaled_asymptotic(ax, ax * 0.0 + 4.0)),
-        ),
-    )
+    series = _i1_series(ax)
+    head = math.where(ax <= 88.0, ax, 88.0)
+    above = math.exp(head) * (math.exp(ax - head) * _i1e_above_8(ax))
+    value = math.where(ax == math.inf, math.nan, math.where(ax <= 8.0, series, above))
     return math.where(x < 0.0, -value, value)
+
+
+@specialize(i1, Target, operands=frozenset({F16}))
+def _i1_half[F: fp](x: F) -> F:
+    """Half precision computed in float32 and rounded once: I1 leaves a half's range from |x| of about 13."""
+    return i1(x.to(f32)).to(x.dtype)
 
 
 @kernel
