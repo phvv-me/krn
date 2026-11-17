@@ -6651,7 +6651,7 @@
     },
     "keys": {
      "apple_m4": "050e27d924c81cd8",
-     "neon": "49b99d5a5ec85c46",
+     "neon": "6f9c1db64e85cd1a",
      "sm_89": "301504824976eb33",
      "avx2": "bb95a134a0351672"
     }
@@ -6667,7 +6667,7 @@
     },
     "keys": {
      "apple_m4": "a3dee2ffa24e37a4",
-     "neon": "8be6f883e94f8e97",
+     "neon": "b84cc0bd8d4eadad",
      "sm_89": "5aea65852c5ab402",
      "avx2": "6ea4e9f3d6476f86"
     }
@@ -6683,7 +6683,7 @@
     },
     "keys": {
      "apple_m4": "4167f800a8464f02",
-     "neon": "7cdc021815962bd3",
+     "neon": "44219281b0e65be8",
      "sm_89": "adae146ec03979df",
      "avx2": "cdb8ba933491f947"
     }
@@ -6717,8 +6717,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "99f9c1f0520881df",
-     "neon": "1c55aad3a13126d4",
+     "apple_m4": "92564f9988d45ec9",
+     "neon": "dcdaf8e9a4dc2e5a",
      "sm_89": "efb9b36ebb6cc5c8",
      "avx2": "64f6dacb892b1688"
     }
@@ -6730,8 +6730,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "71f83129856b6281",
-     "neon": "624629ae9efe25f8",
+     "apple_m4": "550c9f05cfa14710",
+     "neon": "52c2748f1a7fe657",
      "sm_89": "901476438462b85f",
      "avx2": "34d828b9f82fc7b0"
     }
@@ -6744,8 +6744,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "99b5f0bf07ff8de8",
-     "neon": "d083abedddbaab4c",
+     "apple_m4": "0f42dde3eaa0260b",
+     "neon": "e47e4c3fcd04a00e",
      "sm_89": "03debb0c32df5025",
      "avx2": "f033ebd0af85613d"
     }
@@ -6757,8 +6757,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "896ebf175d67c636",
-     "neon": "941d7a7aadf86b71",
+     "apple_m4": "25e21faa508ff207",
+     "neon": "1d5f1dec07a18da3",
      "sm_89": "09ccbaf668516a92",
      "avx2": "3d37501914170b2b"
     }
@@ -6770,8 +6770,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "676ce3991240ad5c",
-     "neon": "90f34b688bb738f2",
+     "apple_m4": "83d4247ae5e260e6",
+     "neon": "39921786fac48b06",
      "sm_89": "d9292d223597e589",
      "avx2": "08a4337ccdd08b80"
     }
@@ -6783,8 +6783,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "b63efc45f999c958",
-     "neon": "0f36a8676d7527ab",
+     "apple_m4": "32b1166e911903e5",
+     "neon": "cdab56fcfb089073",
      "sm_89": "f102a200467f1147",
      "avx2": "0227ff110ba5fc76"
     }
@@ -6796,8 +6796,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "3c822d811cb9b346",
-     "neon": "c865588a572ca90c",
+     "apple_m4": "12ae51484fcb24d4",
+     "neon": "9ec6e5d47d72a49d",
      "sm_89": "0bf73e1f9b282c51",
      "avx2": "e3a7d2f848107055"
     }
@@ -6809,8 +6809,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "134aa0642af36a29",
-     "neon": "552ea02c31d6638d",
+     "apple_m4": "767be2697e53aa9b",
+     "neon": "8e1276d0622df50c",
      "sm_89": "5fc9276cb59d6bf8",
      "avx2": "ac7f34041384628d"
     }
@@ -6822,8 +6822,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "a48d727c28327988",
-     "neon": "bacf78ebeb0b9bef",
+     "apple_m4": "bcfb019996c68c47",
+     "neon": "a8689672c4508cfc",
      "sm_89": "f40fe213f4578af6",
      "avx2": "c99456e11e45df22"
     }
@@ -6835,8 +6835,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "27021b7bcc107386",
-     "neon": "8de29897bf6602b8",
+     "apple_m4": "efeda58be0fedf45",
+     "neon": "7ff385668a10d6d7",
      "sm_89": "6dc46f5082579905",
      "avx2": "2f3daa9767f800de"
     }
@@ -7254,7 +7254,7 @@
     "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 4.1e+04 units, so the operands or the reference of this function need an entry before it has a bound",
     "keys": {
      "apple_m4": "7d4919d41a194590",
-     "neon": "7c083c90eaa7f960",
+     "neon": "e378cd772184c06f",
      "sm_89": "0d0ccde9713ead9e",
      "avx2": "83381f08e5d70557"
     }
@@ -7270,7 +7270,7 @@
     },
     "keys": {
      "apple_m4": "e1c35ecd24cfa1a9",
-     "neon": "351a7c179b352f0c",
+     "neon": "b563d6f58d56c345",
      "sm_89": "dc31a7877284540d",
      "avx2": "ac2aeb58ad05721e"
     }
@@ -7286,7 +7286,7 @@
     },
     "keys": {
      "apple_m4": "97903aef747eadce",
-     "neon": "7ad64e75b55ed72a",
+     "neon": "a11941f9f090e44a",
      "sm_89": "af82dbdafc0433fa",
      "avx2": "6049d48adca625c8"
     }
@@ -7320,8 +7320,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "6bd47bf100541677",
-     "apple_m4": "d9ab8f67b2aca0d4",
+     "apple_m4": "95f48f0dc247b5bd",
+     "neon": "11b4b28f31c99ff3",
      "sm_89": "cd66ac1ef666a2e6",
      "avx2": "6773049a1b566146"
     }
@@ -7333,21 +7333,21 @@
      "*": ""
     },
     "keys": {
-     "neon": "219ae742de0bd8c0",
-     "apple_m4": "dc2ba6052ba47f2d",
+     "apple_m4": "b37937c05fde7515",
+     "neon": "8ed94bc9cc45e8ff",
      "sm_89": "b79478b9bb6eac21",
      "avx2": "7b0bb1c772fee81d"
     }
    },
    "f32": {
     "reference": "scipy",
-    "bound": 82.0,
+    "bound": 88.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "neon": "184d628feb3432af",
-     "apple_m4": "753f18b50367366e",
+     "apple_m4": "b811784338b1b35b",
+     "neon": "c3c2d78c5bb4736a",
      "sm_89": "8ffdf7223750f6db",
      "avx2": "e330129fa56e0d5f"
     }
@@ -7359,8 +7359,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "e26b52170505a3f2",
-     "apple_m4": "5b3d8adc31fb96bd",
+     "apple_m4": "3b6cbc08abf09078",
+     "neon": "b4aac1f578f922db",
      "sm_89": "70df471be0ccee8a",
      "avx2": "ae81d3372ce0da5f"
     }
@@ -7372,8 +7372,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "394ba502b46b7fa5",
-     "apple_m4": "8aaabfcfeb87b104",
+     "apple_m4": "1f83b6313572f356",
+     "neon": "d8898cab244f843e",
      "sm_89": "595f4350c84628c3",
      "avx2": "1a7ab2af23db9273"
     }
@@ -7385,8 +7385,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "7d5c9aef9b30ecca",
-     "apple_m4": "d2c2e37f671580ec",
+     "apple_m4": "b1b8078800bd68a5",
+     "neon": "296c7efe405897ab",
      "sm_89": "5a6b3f8c3e4de350",
      "avx2": "ae5faac067627b7d"
     }
@@ -7398,8 +7398,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "7accf3ad83686270",
-     "apple_m4": "26a9108c9f471c0a",
+     "apple_m4": "a53ff97dd5f70cb4",
+     "neon": "e9465aa247b3b7ae",
      "sm_89": "56c85d3472b9339e",
      "avx2": "22732027de8859be"
     }
@@ -7411,8 +7411,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "b41c604c4fe9b452",
-     "apple_m4": "f77b9de8a83522e8",
+     "apple_m4": "ac20548e9b92578f",
+     "neon": "c634a156dddb3813",
      "sm_89": "adcd3d979b90285b",
      "avx2": "c0f58ebec282d6a0"
     }
@@ -7424,8 +7424,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "2b6ff871dd8ddac4",
-     "apple_m4": "b5b1334094ab18e7",
+     "apple_m4": "10e11dcaa03cc191",
+     "neon": "d117f294437fab26",
      "sm_89": "29d4c2ebff596eab",
      "avx2": "7261d29d945697b0"
     }
@@ -7437,8 +7437,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "f43c69764575f9fd",
-     "apple_m4": "8a85c17284173e75",
+     "apple_m4": "d48453137985bf4f",
+     "neon": "524850f81c27a888",
      "sm_89": "617bbb63fa4f3331",
      "avx2": "ed18a660d4924477"
     }
@@ -7452,7 +7452,7 @@
     "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 2.35e+04 units, so the operands or the reference of this function need an entry before it has a bound",
     "keys": {
      "apple_m4": "85988525842b8e30",
-     "neon": "8e7c8b1b35d4d5ff",
+     "neon": "55db880789b42bdc",
      "sm_89": "470e5946dd47badd",
      "avx2": "0b4489755efbf1b2"
     }
@@ -7468,7 +7468,7 @@
     },
     "keys": {
      "apple_m4": "347a9838bead2071",
-     "neon": "879b6cf655ad5055",
+     "neon": "ec8c69b76b4b3b6f",
      "sm_89": "82a9e94e533e6f8d",
      "avx2": "0c4e1fa0bd0942fb"
     }
@@ -7484,7 +7484,7 @@
     },
     "keys": {
      "apple_m4": "ca906177b62f3c4c",
-     "neon": "c2d31610019e5a75",
+     "neon": "c31777f68b9fbdc5",
      "sm_89": "2e597b7c4430f7d8",
      "avx2": "a601eae3127f0177"
     }
@@ -7518,8 +7518,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "0aa6579dd204e7b5",
-     "apple_m4": "93082274749b5fa4",
+     "apple_m4": "0681470fdf26614f",
+     "neon": "5619c7513df948e1",
      "sm_89": "7af0a6a251dc7662",
      "avx2": "bfb39cb7a3fccaed"
     }
@@ -7531,21 +7531,21 @@
      "*": ""
     },
     "keys": {
-     "neon": "e82fabb8e73ed285",
-     "apple_m4": "e974cd3cb3b22414",
+     "apple_m4": "a73620e8c200e135",
+     "neon": "428e9f40e4309283",
      "sm_89": "2f49f67e3828b048",
      "avx2": "ff6fb256609ef2b4"
     }
    },
    "f32": {
     "reference": "scipy",
-    "bound": 72.0,
+    "bound": 68.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "neon": "da23f736dd026e2b",
-     "apple_m4": "c427f904b3fa10f7",
+     "apple_m4": "a954dbb59c09efc2",
+     "neon": "565bebc5534d30e3",
      "sm_89": "ee93d189fc5d0984",
      "avx2": "604c7cc50c5997a4"
     }
@@ -7557,8 +7557,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "f4e4e556150aaa42",
-     "apple_m4": "86e16471f9a6abcf",
+     "apple_m4": "603a858e99f1ef6b",
+     "neon": "c4d792228ed94ce1",
      "sm_89": "9ec5619796e5729a",
      "avx2": "686e36b317e8eb4d"
     }
@@ -7570,8 +7570,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "1ecae8decd5e542e",
-     "apple_m4": "e7ef26674a128e5f",
+     "apple_m4": "5d92a8e26f395fd1",
+     "neon": "6549feced5d22730",
      "sm_89": "48bfcf9f5dfda5cf",
      "avx2": "638b803afcea6ab7"
     }
@@ -7583,8 +7583,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "b6e7d2cdb8f68264",
-     "apple_m4": "fa0543932555d485",
+     "apple_m4": "ae0aa07e15e90678",
+     "neon": "8905d81a03114e55",
      "sm_89": "c56be5aeac191f09",
      "avx2": "23c576b6cc59638f"
     }
@@ -7596,8 +7596,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "2bc4bbbf08505c2c",
-     "apple_m4": "cc08f16445cff1bf",
+     "apple_m4": "85aa872ba41862b4",
+     "neon": "621084038292c947",
      "sm_89": "b812ca60216fa6c2",
      "avx2": "865358468e01cf87"
     }
@@ -7609,8 +7609,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "42e5b4bbc3e4217c",
-     "apple_m4": "f67988671715802a",
+     "apple_m4": "dd28b8a5a6b66704",
+     "neon": "22312bf2f58b2ad4",
      "sm_89": "f9644122183678bd",
      "avx2": "dfd3d87c0fd3354b"
     }
@@ -7622,8 +7622,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "ffeff6561be0a364",
-     "apple_m4": "1c8f68025b963df5",
+     "apple_m4": "0940c7a89e62e5e0",
+     "neon": "0e68d791ab3c2e15",
      "sm_89": "541cfcd7bbddf991",
      "avx2": "06798fa404e6be14"
     }
@@ -7635,8 +7635,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "8831fd1618f02518",
-     "apple_m4": "fd4c9e699742758b",
+     "apple_m4": "65966417d91f9e32",
+     "neon": "cb0b2265b3370815",
      "sm_89": "aa0b419f55acaa2c",
      "avx2": "409f9f8091e98eeb"
     }
@@ -7647,10 +7647,10 @@
     "refused": {
      "apple_m4": "f64 operands: Metal has no 64-bit float"
     },
-    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 92 units, so the operands or the reference of this function need an entry before it has a bound",
+    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 114 units, so the operands or the reference of this function need an entry before it has a bound",
     "keys": {
      "apple_m4": "6eaff67ac77e0612",
-     "neon": "bdc820402fe6e692",
+     "neon": "1ad9ea7b0b868062",
      "sm_89": "d30fdf6dd65d8b26",
      "avx2": "3d75e52bdc58dfdb"
     }
@@ -7666,7 +7666,7 @@
     },
     "keys": {
      "apple_m4": "b716f7b121170cfc",
-     "neon": "f51559f0b26313a1",
+     "neon": "78ceb3edcb4926f2",
      "sm_89": "9d71b1ca15a22b0e",
      "avx2": "e36396edec51852e"
     }
@@ -7682,7 +7682,7 @@
     },
     "keys": {
      "apple_m4": "0db7ceee6326aef3",
-     "neon": "5f07cfa9ae14344d",
+     "neon": "ecf22e4f6232fc3c",
      "sm_89": "c50664637f9f9291",
      "avx2": "2a3ce88bcdfae954"
     }
@@ -7716,8 +7716,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "f39e470ceed72081",
-     "neon": "b02f2e9031943fa6",
+     "apple_m4": "b819aee5ae5f2082",
+     "neon": "593a9febeb326bad",
      "sm_89": "68d96fec8af70d7a",
      "avx2": "f61de613b71910dc"
     }
@@ -7729,8 +7729,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "efb76efb1a38f7cf",
-     "neon": "d26d56e0a0167df5",
+     "apple_m4": "6b3ca38f464b6a0e",
+     "neon": "f18e2e23c33efe1d",
      "sm_89": "6af3aac1a8d68ac6",
      "avx2": "156bf41bfb899e48"
     }
@@ -7742,8 +7742,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "11eefea6106d06e1",
-     "neon": "8a1e225f99b0330e",
+     "apple_m4": "04f10824db75b4e9",
+     "neon": "fb101807e90142d0",
      "sm_89": "596b6d033b9109ac",
      "avx2": "c211fd93bb309bbb"
     }
@@ -7755,8 +7755,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "1190cdcc761ba2e7",
-     "neon": "a3584a5904147714",
+     "apple_m4": "ee1c5337d4dc97f4",
+     "neon": "c823ba9e37a0781b",
      "sm_89": "00dc109b10663268",
      "avx2": "a4f7e4c59f82c5ce"
     }
@@ -7768,21 +7768,21 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "585886e9a304e8ac",
-     "neon": "05954d1dbd98c9d9",
+     "apple_m4": "3863028a1356453c",
+     "neon": "8e8daea4a2c684cd",
      "sm_89": "54e01fecb292f1f3",
      "avx2": "d4f644d3aaf7c7ab"
     }
    },
    "i32": {
     "reference": "scipy",
-    "bound": 8.0,
+    "bound": 6.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "ce08f57048e68e58",
-     "neon": "1be611ea1f935a27",
+     "apple_m4": "f579a7f32de69aa6",
+     "neon": "6a89b9dae46a0153",
      "sm_89": "5e5e9b6ef4da22da",
      "avx2": "41907e288b5550f0"
     }
@@ -7794,8 +7794,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "1c8975723eb1c43b",
-     "neon": "c68175d093ab7045",
+     "apple_m4": "6d6436069486b304",
+     "neon": "10818bfcee730bd2",
      "sm_89": "84ec445d70911de0",
      "avx2": "0b12e40031519c8b"
     }
@@ -7807,21 +7807,21 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "cf9f2771133cf297",
-     "neon": "e545ae0f48f5ff37",
+     "apple_m4": "1344b3072fccb200",
+     "neon": "4fc2245dea4f3c5b",
      "sm_89": "901b378f333e8806",
      "avx2": "ebbaae9ba4c7c2f6"
     }
    },
    "u32": {
     "reference": "scipy",
-    "bound": 8.0,
+    "bound": 6.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "d129e6e2752c671b",
-     "neon": "15a0bcf540b37531",
+     "apple_m4": "6e1b1db6d6423741",
+     "neon": "2056086cda73bf06",
      "sm_89": "d552ef247305d1cb",
      "avx2": "42920704bacb78cf"
     }
@@ -7833,8 +7833,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "f41857b0eefd081e",
-     "neon": "9bc90bc82780f57f",
+     "apple_m4": "eeec738b26b02830",
+     "neon": "99ef858b0c25cf2f",
      "sm_89": "5a5604188c3cce62",
      "avx2": "796aa56275de8470"
     }
@@ -31613,7 +31613,7 @@
     "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 96 units, so the operands or the reference of this function need an entry before it has a bound",
     "keys": {
      "apple_m4": "7eeae0ced8d421f5",
-     "neon": "b6be8439be451de8",
+     "neon": "66be60fbdc6ff7d6",
      "sm_89": "c42bff6a64c4a5c8",
      "avx2": "fa52038fcc51197f"
     }
@@ -31629,7 +31629,7 @@
     },
     "keys": {
      "apple_m4": "a8ed002dabb76e02",
-     "neon": "22cd305fde2aa0a7",
+     "neon": "ae07ab95286a76f5",
      "sm_89": "82b059482a049a07",
      "avx2": "16ac9e957a8ffc72"
     }
@@ -31645,7 +31645,7 @@
     },
     "keys": {
      "apple_m4": "122c97f1f398c559",
-     "neon": "237b3e75868469cb",
+     "neon": "ec822c0a48eaf18b",
      "sm_89": "fea1040ee44c40d2",
      "avx2": "9b24018ba56d6bfc"
     }
@@ -31679,8 +31679,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "6def2df4acddcc89",
-     "neon": "ef53a989fb95f176",
+     "apple_m4": "0623c7bdd32a3198",
+     "neon": "f7df4c3189330c3c",
      "sm_89": "7786f353809594b7",
      "avx2": "60e03e698f8201f8"
     }
@@ -31692,21 +31692,21 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "1b013e12f76831e9",
-     "neon": "d6f5b1c9a9d48feb",
+     "apple_m4": "9a6bb690186242f2",
+     "neon": "8d1828ad44a0ff21",
      "sm_89": "3f84350d7e400cc1",
      "avx2": "7aed78b3329a6404"
     }
    },
    "f32": {
     "reference": "scipy",
-    "bound": 79.0,
+    "bound": 85.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "5229a48c5fb83dcb",
-     "neon": "76867d8d3db1be5b",
+     "apple_m4": "d7408c72f84b654b",
+     "neon": "ad4809f32f16b484",
      "sm_89": "301596a0d419ff0e",
      "avx2": "5d2233a90ffb0a55"
     }
@@ -31718,8 +31718,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "89e013ccf8ae0b58",
-     "neon": "a33ec5272fd7a672",
+     "apple_m4": "1ac9040840e5b6bb",
+     "neon": "9d30b91d021fff6c",
      "sm_89": "2fe46fe93f1cc1e5",
      "avx2": "bd22f28e741fe5ea"
     }
@@ -31731,8 +31731,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "d60f8be818d3c5d6",
-     "neon": "e2b5b74634f4f8e1",
+     "apple_m4": "ffc1f6a6407aefe4",
+     "neon": "3e79e1fe8a5803fe",
      "sm_89": "cfbe8cfe47a178a5",
      "avx2": "b6edf276f0fe0b03"
     }
@@ -31744,8 +31744,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "011421e456d48826",
-     "neon": "e80687ea09ff9030",
+     "apple_m4": "263320e00f087f47",
+     "neon": "e2b2f8b32a342c93",
      "sm_89": "c92410c3b05bbecc",
      "avx2": "c6793755300065e7"
     }
@@ -31757,8 +31757,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "815c11819d310c99",
-     "neon": "2f0bfce8bc76777d",
+     "apple_m4": "b8d4a34c8083109d",
+     "neon": "4f87a00a6254c600",
      "sm_89": "21a4cb1ff79d139e",
      "avx2": "e3f0dbf123772e97"
     }
@@ -31770,8 +31770,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "4392ec00f897669f",
-     "neon": "5248e02b2a33b0e0",
+     "apple_m4": "a0747e5d15f654bf",
+     "neon": "ce94c67c76380347",
      "sm_89": "d892eabf3de9dadd",
      "avx2": "31d28161b96100f8"
     }
@@ -31783,8 +31783,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "6948e7aad42ff59d",
-     "neon": "3587aeac6b8d9ff4",
+     "apple_m4": "a105e63d14f55b24",
+     "neon": "1305ae26b8c5243e",
      "sm_89": "9e57e4551975d7fc",
      "avx2": "ea3f18f58fe48bb6"
     }
@@ -31796,8 +31796,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "65a22695a86aa167",
-     "neon": "9717afeccee37e9e",
+     "apple_m4": "c43fd70a8a48a1d9",
+     "neon": "1900b8b7a5f1b087",
      "sm_89": "7226fc02b130fe11",
      "avx2": "dad47baac0ff7b72"
     }
@@ -31815,7 +31815,7 @@
     },
     "keys": {
      "apple_m4": "f47fc49b0f249731",
-     "neon": "3757b61ea435a352",
+     "neon": "c7ea65125cdb61d2",
      "sm_89": "1289a1798dc6e26e",
      "avx2": "9d3b00e14c3c3b26"
     }
@@ -31831,7 +31831,7 @@
     },
     "keys": {
      "apple_m4": "89d769a24ead2717",
-     "neon": "f4afe55c754f43b2",
+     "neon": "627a370573d144cc",
      "sm_89": "777fedf21aac14bc",
      "avx2": "d3eea84d8beb6d30"
     }
@@ -31847,7 +31847,7 @@
     },
     "keys": {
      "apple_m4": "87db2703e8624c96",
-     "neon": "a0b63d950c0ac6cf",
+     "neon": "8626b55fcffbeffa",
      "sm_89": "63c806219705371b",
      "avx2": "0cc6e351dd0b9b6e"
     }
@@ -31881,8 +31881,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "f265bd7704f0e297",
-     "neon": "cb9d00f98e938592",
+     "apple_m4": "a3fbc9983234b3d6",
+     "neon": "3afbfde533cb549c",
      "sm_89": "90f1f12550741a21",
      "avx2": "bd62c4b8fdbc2227"
     }
@@ -31894,21 +31894,21 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "eb929122dee09b80",
-     "neon": "20adb6e0379831d3",
+     "apple_m4": "af4754f2bee69bf8",
+     "neon": "fdd0be4ca4286aae",
      "sm_89": "c09420d64623119a",
      "avx2": "5563ecd0a5b19cde"
     }
    },
    "f32": {
     "reference": "scipy",
-    "bound": 94.0,
+    "bound": 54.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "2731ca7d9e7bfc17",
-     "neon": "870b731a00237dd0",
+     "apple_m4": "6447f5866d6c418e",
+     "neon": "3d27d0f91a959e0e",
      "sm_89": "621a18b3ba45bc9d",
      "avx2": "15b7ef05f38d98b7"
     }
@@ -31920,8 +31920,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "5fb844be5b799561",
-     "neon": "74c8d6233927b7bd",
+     "apple_m4": "8e440777a636bbf6",
+     "neon": "54edae967f674efb",
      "sm_89": "1f9088ff13c24b87",
      "avx2": "5d0655d192e96f67"
     }
@@ -31933,8 +31933,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "ff4d98a4bf11865d",
-     "neon": "3c31d8f183370606",
+     "apple_m4": "64bc34084ce8ccfe",
+     "neon": "debf5933b7543a15",
      "sm_89": "763f7fa922d072dd",
      "avx2": "285e4cfdfe683db6"
     }
@@ -31946,8 +31946,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "3cc5227e3c3ed0de",
-     "neon": "fc257197d92fe3f0",
+     "apple_m4": "55a873d3f80dcc08",
+     "neon": "cf2cb44f056dbe27",
      "sm_89": "2036975415fab59c",
      "avx2": "d423866e14683009"
     }
@@ -31959,8 +31959,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "5627e0f052bcbc8d",
-     "neon": "5af6481705ec73c9",
+     "apple_m4": "c14ed2ef922c2120",
+     "neon": "32b0885691d20bd8",
      "sm_89": "fce980c60012fa7c",
      "avx2": "5050f63743764422"
     }
@@ -31972,8 +31972,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "759026e56517b67a",
-     "neon": "fff700f594eb076c",
+     "apple_m4": "605cae8979d357af",
+     "neon": "b4b8a979e66d4927",
      "sm_89": "36a5f6a002aa25c3",
      "avx2": "db5f04d03e76c97e"
     }
@@ -31985,8 +31985,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "0572943e3f5800f1",
-     "neon": "cc16e1b32b78cf3c",
+     "apple_m4": "8e3c18847210bf9a",
+     "neon": "da1e33fcec78099f",
      "sm_89": "531a046db449606a",
      "avx2": "6fe6a2eaba543705"
     }
@@ -31998,8 +31998,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "6569adbf894c3512",
-     "neon": "51c76e7925832423",
+     "apple_m4": "57d02385a1cc8803",
+     "neon": "83dd156d92e77fd8",
      "sm_89": "02a36177f44b3e52",
      "avx2": "0c4e609cbc5722dc"
     }
@@ -40018,8 +40018,7 @@
    "f64": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 36.0,
-    "conditioned": true,
+    "bound": 81.0,
     "routes": {
      "*": ""
     },
@@ -40028,7 +40027,7 @@
     },
     "keys": {
      "apple_m4": "2c512a62a94e44d4",
-     "neon": "edc71872f1f68819",
+     "neon": "39dda6fdee80afe7",
      "sm_89": "30da0ad230d699e6",
      "avx2": "83ce4bfd3fb226bd"
     }
@@ -40045,7 +40044,7 @@
     },
     "keys": {
      "apple_m4": "c72827d6776d979e",
-     "neon": "fa456590cf95e92d",
+     "neon": "f84edb25542875fd",
      "sm_89": "568f130912bd5b8b",
      "avx2": "ebb70239d4c362c7"
     }
@@ -40062,7 +40061,7 @@
     },
     "keys": {
      "apple_m4": "a4efe6e66fd28739",
-     "neon": "fd4de63d480b9379",
+     "neon": "6c5da29dcceab4a2",
      "sm_89": "a95c2ffc11a1af7d",
      "avx2": "8baf3e6f0138f7b0"
     }
@@ -40097,8 +40096,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "37fa299a1b97c5c0",
-     "neon": "4a367f91fc2abe27",
+     "apple_m4": "363be077523654cd",
+     "neon": "6b61b00539c12695",
      "sm_89": "0c85a422bde3f1b9",
      "avx2": "253d89cc91551ae6"
     }
@@ -40111,8 +40110,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "008439e635bd6f94",
-     "neon": "150c18ff889de49e",
+     "apple_m4": "16a880829c4d08d1",
+     "neon": "b8e41a6fbb7d1e3b",
      "sm_89": "87cbe84fad154518",
      "avx2": "98c6d14c782aa1ca"
     }
@@ -40120,14 +40119,14 @@
    "f32": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 7.0,
+    "bound": 20.0,
     "conditioned": true,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "7297316ed02c8d80",
-     "neon": "a86f5e1efc1e4f41",
+     "apple_m4": "3d1e925d6514b5a5",
+     "neon": "f75644457611be6c",
      "sm_89": "19f62250691c03d9",
      "avx2": "8c833e03fbbcb3cf"
     }
@@ -40140,8 +40139,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "f2543b74a5ec1b01",
-     "neon": "6290f0cb8914fedf",
+     "apple_m4": "c61d1bb232861b98",
+     "neon": "e0f67456e89f2355",
      "sm_89": "4b5157735c3d8624",
      "avx2": "5d6b69d89420b5b8"
     }
@@ -40154,8 +40153,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "00268dd57749137f",
-     "neon": "7ce79a94badf1d08",
+     "apple_m4": "bfba644a48e17fa6",
+     "neon": "58050f121fc941f3",
      "sm_89": "a5da9d8989e141da",
      "avx2": "215ea56c4e7e32a9"
     }
@@ -40168,8 +40167,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "f8846e0b05bd73b7",
-     "neon": "b5eda2f95a80bcc7",
+     "apple_m4": "3b81dec95a738cd1",
+     "neon": "bc8c47dce079bcbc",
      "sm_89": "9ff482b54693cacd",
      "avx2": "33e8a3fdee8c4319"
     }
@@ -40182,8 +40181,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "fc663365158152bf",
-     "neon": "4fad3abf156c54e6",
+     "apple_m4": "806b4a9ceaaf5110",
+     "neon": "3002cb909eb629c6",
      "sm_89": "79ade050914b37d7",
      "avx2": "66e27d767093bc77"
     }
@@ -40196,8 +40195,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "bb94e3519df0e145",
-     "neon": "66e045e4d491b028",
+     "apple_m4": "40ba494a2f7ce595",
+     "neon": "3080d0d5545f150c",
      "sm_89": "d0c11f27f291ac16",
      "avx2": "d7dfa71b4fde18f0"
     }
@@ -40210,8 +40209,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "2414db6324c650d4",
-     "neon": "98374639a014e2fe",
+     "apple_m4": "c243d8eda313518f",
+     "neon": "afd400abaae7af56",
      "sm_89": "16d02cf5f16760ff",
      "avx2": "c67188651b0fc28c"
     }
@@ -40224,8 +40223,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "b4a76b9f7d9028f3",
-     "neon": "cdee392dd8a2f867",
+     "apple_m4": "104837895eacf867",
+     "neon": "5077da4fb2a4b025",
      "sm_89": "af17a4dfa9f6404f",
      "avx2": "3d4ca6dad2ba78d5"
     }
@@ -40235,7 +40234,7 @@
    "f64": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 6.0,
+    "bound": 14.0,
     "conditioned": true,
     "routes": {
      "*": ""
@@ -40245,7 +40244,7 @@
     },
     "keys": {
      "apple_m4": "1ef1bccf3605f417",
-     "neon": "7b215eb7d98caf64",
+     "neon": "fad41d8ce959b9a9",
      "sm_89": "5f8293d59c53f05e",
      "avx2": "48f94aedcbdbde11"
     }
@@ -40257,7 +40256,7 @@
     "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 195 units, so the operands or the reference of this function need an entry before it has a bound",
     "keys": {
      "apple_m4": "ceecc36ba97f50b7",
-     "neon": "4a0583734e5ffe0a",
+     "neon": "18892adf6d646439",
      "sm_89": "b4fac836b0781926",
      "avx2": "5b9a010d94068538"
     }
@@ -40269,7 +40268,7 @@
     "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 195 units, so the operands or the reference of this function need an entry before it has a bound",
     "keys": {
      "apple_m4": "27209ced542b1cb5",
-     "neon": "180e789a6c6e3dfd",
+     "neon": "5825742aa7cd7106",
      "sm_89": "29ef39719a2dfa18",
      "avx2": "54339be6c0b83419"
     }
@@ -40304,8 +40303,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "54632ccc63c3da49",
-     "neon": "ebc7a0d9454743f1",
+     "apple_m4": "807b0e18e3d91b41",
+     "neon": "67f1d1f6746bc76b",
      "sm_89": "e5e51d441a06a71c",
      "avx2": "90a88267af26a928"
     }
@@ -40318,8 +40317,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "ff8841ffead40b4b",
-     "neon": "eb5743775b454cfb",
+     "apple_m4": "a41ced7ac53b694e",
+     "neon": "cdfecf2be07a9716",
      "sm_89": "a2bcaf8bc566d29b",
      "avx2": "378381cfc0446ecb"
     }
@@ -40327,14 +40326,14 @@
    "f32": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 4.0,
+    "bound": 10.0,
     "conditioned": true,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "3c8f05f1982ff6bf",
-     "neon": "6d5edea133f9afbc",
+     "apple_m4": "957ff7e213774d91",
+     "neon": "ff7cb129984caf56",
      "sm_89": "74f725f0b1901d57",
      "avx2": "63d4ff4f36ef14d1"
     }
@@ -40347,8 +40346,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "34a24b5a8fac09c1",
-     "neon": "5969c7c0953a9570",
+     "apple_m4": "657b8e0f6a3a8a3c",
+     "neon": "4290223886f8a071",
      "sm_89": "68d07d46d27da2c2",
      "avx2": "4672895b09f1bc2e"
     }
@@ -40361,8 +40360,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "1bb06ff8f4e5ebf2",
-     "neon": "312e7f683adbcd70",
+     "apple_m4": "01f7cb1a913c9ddc",
+     "neon": "811bc2827e904756",
      "sm_89": "4f4adb04201fed31",
      "avx2": "3f89554ad85c5e3f"
     }
@@ -40370,8 +40369,8 @@
    "i32": {
     "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 244 units, so the operands or the reference of this function need an entry before it has a bound",
     "keys": {
-     "apple_m4": "b3337d32d8893cac",
-     "neon": "fb76c2c208bde846",
+     "apple_m4": "82edae0b91c888db",
+     "neon": "b5cb648dcabcfb0b",
      "sm_89": "bcffed687aa9b23b",
      "avx2": "3c1b47391ae2b350"
     }
@@ -40384,8 +40383,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "3e7b3dbe7caceb8d",
-     "neon": "1ce64efec49f829c",
+     "apple_m4": "715390ac9bdf6115",
+     "neon": "7c1696c8d0609175",
      "sm_89": "55591af22189f564",
      "avx2": "d16db41081074039"
     }
@@ -40398,8 +40397,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "d4e307e382a48fbd",
-     "neon": "c505d2f802a88bc6",
+     "apple_m4": "1a77a49605de9d72",
+     "neon": "6c15ad35d92eb24e",
      "sm_89": "c98a5d4c02da995c",
      "avx2": "c645164dcf0f01b9"
     }
@@ -40407,8 +40406,8 @@
    "u32": {
     "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 244 units, so the operands or the reference of this function need an entry before it has a bound",
     "keys": {
-     "apple_m4": "546051db72329e31",
-     "neon": "4d51c9a385325012",
+     "apple_m4": "e60690bd8e4ac345",
+     "neon": "c87149173df9bc7e",
      "sm_89": "893091c592621f0f",
      "avx2": "0aa322e1b3a64753"
     }
@@ -40421,8 +40420,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "29a7d7f63a417571",
-     "neon": "5728e332c816cc4e",
+     "apple_m4": "193c1d2cc9a82ebe",
+     "neon": "534665b81de6276b",
      "sm_89": "dec0fea353389057",
      "avx2": "eefc2cceed69134c"
     }
@@ -40660,7 +40659,7 @@
     },
     "keys": {
      "apple_m4": "d0a779f65b37e3f3",
-     "neon": "93c38a1f79a70d75",
+     "neon": "b8c6d22b88931d7e",
      "sm_89": "46a8aca90c62def8",
      "avx2": "847409e6483c84f7"
     }
@@ -40672,7 +40671,7 @@
     "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 107 units, so the operands or the reference of this function need an entry before it has a bound",
     "keys": {
      "apple_m4": "142b10ac28a08344",
-     "neon": "c9e80cf1db5b56ed",
+     "neon": "38c3fcde563db3d5",
      "sm_89": "e6673f340c042ad3",
      "avx2": "d63ef51c0fcda9da"
     }
@@ -40684,7 +40683,7 @@
     "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 107 units, so the operands or the reference of this function need an entry before it has a bound",
     "keys": {
      "apple_m4": "22c4eede83d4aab5",
-     "neon": "2531181acdb12f20",
+     "neon": "590abeab9b25be9f",
      "sm_89": "93a346970520eb3d",
      "avx2": "f108755bf4087728"
     }
@@ -40719,8 +40718,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "9ad04980b7ec7abf",
-     "neon": "b6bee5df1a98ea7f",
+     "apple_m4": "dbfc43bfe93e7153",
+     "neon": "049b9700493e8443",
      "sm_89": "323785a66f2c308d",
      "avx2": "515f8d2a372f1abf"
     }
@@ -40733,8 +40732,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "516e2becf634c3cc",
-     "neon": "10437e1a77dc9ede",
+     "apple_m4": "1da2e67b9f5d9b0a",
+     "neon": "0156de23cae612f6",
      "sm_89": "06ad49d5e3a568d1",
      "avx2": "13ed2f81345a750a"
     }
@@ -40748,8 +40747,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "9294b64a9581feb8",
-     "neon": "abaf0f3eb2f71836",
+     "apple_m4": "0c968750a7de1515",
+     "neon": "aadc42c174a6156f",
      "sm_89": "009d3f0259b1f76f",
      "avx2": "1eff3c3ad82532be"
     }
@@ -40762,8 +40761,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "61d201bc1172bdc4",
-     "neon": "4451ea4f420846cc",
+     "apple_m4": "1f6c11a0e7699705",
+     "neon": "bdce353b84e1dcec",
      "sm_89": "7adaedeeaacd2e14",
      "avx2": "d7dc081818b38939"
     }
@@ -40776,8 +40775,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "cdad01738f0d0367",
-     "neon": "0b4b25f00f44655f",
+     "apple_m4": "59c4326cdb55674c",
+     "neon": "1bc29916cee21217",
      "sm_89": "627a9f6e78336255",
      "avx2": "e7aeb07c3aceebc6"
     }
@@ -40790,8 +40789,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "2fd0d5c2e0e4131b",
-     "neon": "2a434c2ba52f0ff5",
+     "apple_m4": "480414ec7ec80fce",
+     "neon": "8cac57849fb5763c",
      "sm_89": "f2b9d85334167d53",
      "avx2": "49861347d35a05c6"
     }
@@ -40804,8 +40803,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "89a4605dd9eee2d2",
-     "neon": "6cd0c0673b2c6577",
+     "apple_m4": "787cf3e07a94054c",
+     "neon": "9004b12649e1c59a",
      "sm_89": "765552a86c6799da",
      "avx2": "347832d9c2c63d97"
     }
@@ -40818,8 +40817,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "c8bb9e2eecaae4e8",
-     "neon": "1986d4a171036956",
+     "apple_m4": "5d0dcc9af2db1816",
+     "neon": "3f7aba35c4cdf3c1",
      "sm_89": "32a8f71ae3a334c6",
      "avx2": "63adce3ee0b5fb81"
     }
@@ -40832,8 +40831,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "0bf310c25e99e979",
-     "neon": "abe848bf1d6130e9",
+     "apple_m4": "9083786ab5c98405",
+     "neon": "5aed4d25c7720e36",
      "sm_89": "b31fe8374e0c30c9",
      "avx2": "5c6e27c7f89dc33a"
     }
@@ -40846,8 +40845,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "ff23a01c72f675fd",
-     "neon": "08185b52514191c3",
+     "apple_m4": "22214d8ea818c11b",
+     "neon": "ded4714395b029d8",
      "sm_89": "5f73f32f05fb5192",
      "avx2": "b999d410a994546a"
     }
@@ -53959,7 +53958,7 @@
     "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 66 units, so the operands or the reference of this function need an entry before it has a bound",
     "keys": {
      "apple_m4": "eb7f1ac92e3a3eac",
-     "neon": "989025b34fd64699",
+     "neon": "1c4ffd3c3506166a",
      "sm_89": "faf2933578ecf2c4",
      "avx2": "f337408638843ff4"
     }
@@ -53975,7 +53974,7 @@
     },
     "keys": {
      "apple_m4": "9927dfae58b01791",
-     "neon": "42feefdaa3386688",
+     "neon": "f6f395e949c9b3fa",
      "sm_89": "acb5f9c84ffc1769",
      "avx2": "78182fc5003bd5d5"
     }
@@ -53991,7 +53990,7 @@
     },
     "keys": {
      "apple_m4": "652dc8dcd44abde9",
-     "neon": "de7af5021d366a8d",
+     "neon": "2ab4329a2f7c4495",
      "sm_89": "71fdac2380411c49",
      "avx2": "d95482dcb7dd6fa5"
     }
@@ -54025,8 +54024,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "ccd4ec4904df743f",
-     "neon": "f78ef5f59d53c4cf",
+     "apple_m4": "3cf0e0300874911c",
+     "neon": "9af95722e15df1d1",
      "sm_89": "703a7ee48ed55492",
      "avx2": "32d4a350c329b12c"
     }
@@ -54038,8 +54037,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "260275963fe8c971",
-     "neon": "1dfb3e8fe1505665",
+     "apple_m4": "e6c4938d091c31b3",
+     "neon": "4d3a311b2f427f49",
      "sm_89": "67721ea951cd2055",
      "avx2": "7a1cc329bd466199"
     }
@@ -54052,8 +54051,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "c300024bd4e7a920",
-     "neon": "01c8d7f66881c9db",
+     "apple_m4": "a90bc6726f6763b8",
+     "neon": "9301c9199424c08f",
      "sm_89": "d063f7e73b2bc20e",
      "avx2": "c1c71fb3c1f87674"
     }
@@ -54065,8 +54064,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "9942565af58cd34d",
-     "neon": "476a528e28c4c6ee",
+     "apple_m4": "4678d64f289f7f19",
+     "neon": "d1108cdfbdb9a669",
      "sm_89": "6e034e57b47f8d1a",
      "avx2": "e83220bfea8b920c"
     }
@@ -54078,17 +54077,21 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "8bb5f6d0ac2a911b",
-     "neon": "8c03ad7eaa36f5a0",
+     "apple_m4": "a59010f5621df601",
+     "neon": "bca3acf6ea848e43",
      "sm_89": "8eca6d7de91892b5",
      "avx2": "7eb991a097f5d6cd"
     }
    },
    "i32": {
-    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 72 units, so the operands or the reference of this function need an entry before it has a bound",
+    "reference": "scipy",
+    "bound": 46.0,
+    "routes": {
+     "*": ""
+    },
     "keys": {
-     "apple_m4": "66b3eb084ca30a6d",
-     "neon": "9c60f0a67ad3aa4e",
+     "apple_m4": "09b8b0e0f91efeeb",
+     "neon": "6de6831132f24b4c",
      "sm_89": "00c6315c077f7e90",
      "avx2": "1883a8f5b20225b1"
     }
@@ -54100,8 +54103,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "a7b0bf62e552f364",
-     "neon": "6c25393c14a873c1",
+     "apple_m4": "fef6c0ff0655cacb",
+     "neon": "1b3afaeb596b096e",
      "sm_89": "43a0b8ea491329f7",
      "avx2": "54e77c447f3f7d86"
     }
@@ -54113,17 +54116,21 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "29580ad870969b11",
-     "neon": "530ce89fb11d0757",
+     "apple_m4": "a75ba1998c48edc5",
+     "neon": "888f3d66fc41375c",
      "sm_89": "e7f084d128e7329c",
      "avx2": "167c6b390024827c"
     }
    },
    "u32": {
-    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 72 units, so the operands or the reference of this function need an entry before it has a bound",
+    "reference": "scipy",
+    "bound": 46.0,
+    "routes": {
+     "*": ""
+    },
     "keys": {
-     "apple_m4": "d5fcaab4dc256015",
-     "neon": "e4ec3ce9701f72de",
+     "apple_m4": "d7c1f0478300e921",
+     "neon": "164912a9215f4028",
      "sm_89": "c3093d34214b8759",
      "avx2": "4a1da0997573bda8"
     }
@@ -54135,8 +54142,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "8db4e7966c0dbcce",
-     "neon": "4e434bba32fdc780",
+     "apple_m4": "d29f3c57daf258cd",
+     "neon": "2890c10eeea6b140",
      "sm_89": "75b16526e7a48cd6",
      "avx2": "1c59615ba0559dac"
     }
@@ -73370,7 +73377,7 @@
     },
     "keys": {
      "apple_m4": "089c66e1bb2bc360",
-     "neon": "d562b54ab9aacca3",
+     "neon": "da0973e5adee7b79",
      "sm_89": "dfcbd086feedc700",
      "avx2": "33b079eceebb2610"
     }
@@ -73387,7 +73394,7 @@
     },
     "keys": {
      "apple_m4": "3796545a758cb7f3",
-     "neon": "3b4d0492e8ca0bb0",
+     "neon": "35b9055889e375fa",
      "sm_89": "f5ce65ca698782ec",
      "avx2": "335712106d36e17c"
     }
@@ -73404,7 +73411,7 @@
     },
     "keys": {
      "apple_m4": "e7f91b9a1535f7df",
-     "neon": "5117fb3526e27f00",
+     "neon": "2d959c8ab770bdac",
      "sm_89": "92cf25867072f812",
      "avx2": "91316494be16e3c4"
     }
@@ -73439,8 +73446,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "fae788c31ebd54b3",
-     "neon": "0dc2bfa0eb637470",
+     "apple_m4": "aae3e4247cb6cdf0",
+     "neon": "db98f59df2fd2380",
      "sm_89": "dbdb80d30bfec4c1",
      "avx2": "1e2463d15887d0f8"
     }
@@ -73453,8 +73460,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "77b944a8f853da68",
-     "neon": "e57a17ac4455e88c",
+     "apple_m4": "57374d6f48ef5ac9",
+     "neon": "961ff3ff289f7e84",
      "sm_89": "0017ba02cd4cb04e",
      "avx2": "b569d9261a4f40ca"
     }
@@ -73467,8 +73474,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "52b33aad4e23dd59",
-     "neon": "6803cdce91d47a36",
+     "apple_m4": "45db8bb92ceda2fd",
+     "neon": "b7072e6b50a5dcfe",
      "sm_89": "6e1714ae31771d9c",
      "avx2": "2571806106020cba"
     }
@@ -73481,8 +73488,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "90920031edd1c666",
-     "neon": "f8299ae9d8bbe57e",
+     "apple_m4": "4ff47d3e1e58883a",
+     "neon": "587f288a4b090ce2",
      "sm_89": "e41fe1bec758ddd8",
      "avx2": "3b7f480be37d5154"
     }
@@ -73495,8 +73502,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "610d1cb00b5b1f02",
-     "neon": "04b476a1346889a7",
+     "apple_m4": "8d5bf48f1e8e2a70",
+     "neon": "f1c1b7b39486b137",
      "sm_89": "9188c75d6750dae1",
      "avx2": "73377b6b6023ca3c"
     }
@@ -73509,8 +73516,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "aaa1d53d47c3f6c7",
-     "neon": "16ec7d0c3333989b",
+     "apple_m4": "185fd79f4d2e98db",
+     "neon": "d343de0140347f88",
      "sm_89": "520346d62a7dd1e3",
      "avx2": "f1af0fc592a73f2b"
     }
@@ -73523,8 +73530,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "1850a8d3308075cf",
-     "neon": "45c6faafb3b13a33",
+     "apple_m4": "11b3c03970ad3030",
+     "neon": "a226dcd1d58820cd",
      "sm_89": "25fe70ec7d89489a",
      "avx2": "c12bbfb4c3cfda64"
     }
@@ -73537,8 +73544,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "c66b7cbbe2bccc02",
-     "neon": "9b08e5b304a53f45",
+     "apple_m4": "fbd48ed31ca1ee5e",
+     "neon": "285ffb4f54807a02",
      "sm_89": "638e3242e2203380",
      "avx2": "82bb9d075df139ae"
     }
@@ -73551,8 +73558,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "306a77451189f1bb",
-     "neon": "8f79cd43298fe5a5",
+     "apple_m4": "8374fd0d1631342d",
+     "neon": "1bfced254a4cb05e",
      "sm_89": "815616fafd8537fe",
      "avx2": "12b606ba33d3d1c3"
     }
@@ -73565,8 +73572,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "abac214358a2c5d7",
-     "neon": "121ee5017e5e5d9d",
+     "apple_m4": "0a28b4dd1e41cab2",
+     "neon": "7c931ae04ee2c5ce",
      "sm_89": "7ca16f3befb52671",
      "avx2": "94dbbbe8f4b9af8e"
     }
@@ -73585,7 +73592,7 @@
     },
     "keys": {
      "apple_m4": "d254f57b5ca856b2",
-     "neon": "afecd8e1d63ba373",
+     "neon": "5b0e12e198731b7c",
      "sm_89": "bb1e555c31e6b4de",
      "avx2": "b7d6866605494ceb"
     }
@@ -73593,7 +73600,7 @@
    "i64": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 6.0,
+    "bound": 8.0,
     "routes": {
      "*": ""
     },
@@ -73602,7 +73609,7 @@
     },
     "keys": {
      "apple_m4": "5fc6c6b93b8f306c",
-     "neon": "b0fcf45d0ced34ba",
+     "neon": "6c24e3b1182e66e9",
      "sm_89": "e73281723cd63c4e",
      "avx2": "d30aa9723bc204bc"
     }
@@ -73610,7 +73617,7 @@
    "u64": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 6.0,
+    "bound": 8.0,
     "routes": {
      "*": ""
     },
@@ -73619,7 +73626,7 @@
     },
     "keys": {
      "apple_m4": "2e70e9b87c208f96",
-     "neon": "ff3214c2bc7e9332",
+     "neon": "27cb961a71486ac7",
      "sm_89": "2a06eaeaee04bba7",
      "avx2": "65617a0e5e0545db"
     }
@@ -73654,8 +73661,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "f41cd7c0b1b32ae0",
-     "neon": "d86a155d439beaea",
+     "apple_m4": "18d88a3bba6a3e32",
+     "neon": "c775b9b65c4daab5",
      "sm_89": "dfb6a94e4b6b1c8d",
      "avx2": "8d0bd850278e2e0a"
     }
@@ -73668,8 +73675,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "c5d5f9fdad64e19f",
-     "neon": "a52e501871a56e74",
+     "apple_m4": "852139edc37cdcb2",
+     "neon": "e7963a112b3d6b8b",
      "sm_89": "322be851362c52d1",
      "avx2": "036995cc58681bf8"
     }
@@ -73683,8 +73690,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "0354a6ac4d1d38cd",
-     "neon": "0f87ffa79593b6c8",
+     "apple_m4": "ff8c402848963a05",
+     "neon": "9ff3ba3df65ed6c6",
      "sm_89": "3ceaaf83a3d496cf",
      "avx2": "a3b573931400af65"
     }
@@ -73697,8 +73704,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "045933fe6d75affd",
-     "neon": "93d19cabc05e7cb3",
+     "apple_m4": "bb462e96f6c4ca35",
+     "neon": "593f87fa4ee6afcb",
      "sm_89": "8123f3bf6d1d9302",
      "avx2": "a4e56786f3e11d12"
     }
@@ -73711,8 +73718,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "14dddbcb659a3223",
-     "neon": "0a0c0fba28cbfb97",
+     "apple_m4": "a59494bce5b82965",
+     "neon": "f2157afb5a297422",
      "sm_89": "f121ab690b8baaae",
      "avx2": "d2101fee2be90bca"
     }
@@ -73725,8 +73732,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "8cf95e24328f2213",
-     "neon": "ee550146e1d80f32",
+     "apple_m4": "c16b41f03e676cae",
+     "neon": "44344328e18af6c8",
      "sm_89": "55b9496c3c7276ff",
      "avx2": "40dfddb4ca6ca61a"
     }
@@ -73739,8 +73746,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "ff0cb5b415046655",
-     "neon": "490371389155ba16",
+     "apple_m4": "59fd6fade33bfea9",
+     "neon": "83aed6e8e519787b",
      "sm_89": "986cc9c9cd6bb0e8",
      "avx2": "4292a66f4ee94b59"
     }
@@ -73753,8 +73760,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "d1445909c4698019",
-     "neon": "e202f164d033e4d9",
+     "apple_m4": "0364b25c088deb66",
+     "neon": "74ab4bda0707e862",
      "sm_89": "b735c4f4082c8a40",
      "avx2": "bc297c447774ea61"
     }
@@ -73767,8 +73774,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "41057dd5b14cce74",
-     "neon": "b2c0be71c20ef24a",
+     "apple_m4": "b8620e465a6a53a4",
+     "neon": "baff8350a2a8cbde",
      "sm_89": "30b8bc542f3e378c",
      "avx2": "290f80621a22bb46"
     }
@@ -73781,8 +73788,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "9478c3c8cbbe3464",
-     "neon": "4491d8c6c131f868",
+     "apple_m4": "f0346afcab84a161",
+     "neon": "cc306b6c680a73dd",
      "sm_89": "7eb8e40609727c6b",
      "avx2": "9af7c4438dc78b99"
     }
@@ -73801,7 +73808,7 @@
     },
     "keys": {
      "apple_m4": "2869842322f35f93",
-     "neon": "afed1470701733df",
+     "neon": "77a8d5031d434f3a",
      "sm_89": "5c297f3b2e12b4f1",
      "avx2": "bd4d99f04e664a8c"
     }
@@ -73809,7 +73816,7 @@
    "i64": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 11.0,
+    "bound": 12.0,
     "routes": {
      "*": ""
     },
@@ -73818,7 +73825,7 @@
     },
     "keys": {
      "apple_m4": "f0e9de3c698d4e1a",
-     "neon": "73eca64ed5bf32c3",
+     "neon": "b5af6c187a7b9975",
      "sm_89": "9fb8cef3192d738b",
      "avx2": "5e9082f5dd578a12"
     }
@@ -73826,7 +73833,7 @@
    "u64": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 11.0,
+    "bound": 12.0,
     "routes": {
      "*": ""
     },
@@ -73835,7 +73842,7 @@
     },
     "keys": {
      "apple_m4": "3e10388fc1bebbf4",
-     "neon": "f645f894b11ecd91",
+     "neon": "00aaf38a8549fe17",
      "sm_89": "a8ea2c45e1af191a",
      "avx2": "1928c3a2e6a66e49"
     }
@@ -73870,8 +73877,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "488a63a880e7e369",
-     "neon": "c188bfdebb7d5ba9",
+     "apple_m4": "58c5095ef1091c4d",
+     "neon": "8f89f2b5ca141cb9",
      "sm_89": "bd9a110f48aae452",
      "avx2": "377bd3c185f7c075"
     }
@@ -73884,8 +73891,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "7d9a8297f63ec250",
-     "neon": "ad345715df762ea6",
+     "apple_m4": "b30eca3c71fd1aff",
+     "neon": "479fba632666fc72",
      "sm_89": "ef24e6513dba383b",
      "avx2": "a14d4c0fe485d89d"
     }
@@ -73899,8 +73906,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "847a21c59a8df35a",
-     "neon": "155dfcd042515bff",
+     "apple_m4": "52dc2a7169148170",
+     "neon": "584d0d482528d6df",
      "sm_89": "678b74114b15773a",
      "avx2": "c5024abc094fe73b"
     }
@@ -73913,8 +73920,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "ec62812277c4f024",
-     "neon": "fb03ac28d1b94313",
+     "apple_m4": "2ba19d05277c4ca2",
+     "neon": "48d3f94234dfd895",
      "sm_89": "7c21dcd754693b5b",
      "avx2": "f3575645e409b01a"
     }
@@ -73927,8 +73934,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "00ee9a4d0bcc8fbb",
-     "neon": "ffe68fb3da39ed76",
+     "apple_m4": "961202d760ec30d6",
+     "neon": "bb62f7b38ad721c3",
      "sm_89": "97f09972484b03ba",
      "avx2": "26e3447b338c0dee"
     }
@@ -73941,8 +73948,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "d8a1d8fbb8673034",
-     "neon": "1f329c25bd1eec9a",
+     "apple_m4": "ae66996295913aee",
+     "neon": "33e752d7860758a8",
      "sm_89": "8cdb732204fbb17a",
      "avx2": "8e06ce137080f1ec"
     }
@@ -73955,8 +73962,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "6fc4b50ab604f370",
-     "neon": "b9305349eacbe2f3",
+     "apple_m4": "169c7423c7e3a442",
+     "neon": "41e11026e48ba878",
      "sm_89": "0d3d95cf09904806",
      "avx2": "268677415c66c0b9"
     }
@@ -73969,8 +73976,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "e16bbac2ebc21546",
-     "neon": "e1dbc5174d84d0b9",
+     "apple_m4": "34c2086b4886d1bf",
+     "neon": "f20b4f46765eedab",
      "sm_89": "560c6e5c4e6122ce",
      "avx2": "2a85d374cdb559a7"
     }
@@ -73983,8 +73990,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "7c77ceb4a6b7ae1a",
-     "neon": "49515e8574e49c9b",
+     "apple_m4": "567ddc63234e9de8",
+     "neon": "7a2b0cfadae9d19f",
      "sm_89": "86a37081a15eb955",
      "avx2": "b27e948cadaf68c3"
     }
@@ -73997,8 +74004,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "e3d78a21574b26ae",
-     "neon": "ad74ba4656cea249",
+     "apple_m4": "0df057cf66af42b8",
+     "neon": "25c85a3dd8231b2b",
      "sm_89": "f7a30c327337dda1",
      "avx2": "4f8e5e7e9128f06d"
     }

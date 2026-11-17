@@ -147,36 +147,114 @@ def i1[F: fp](x: F) -> F:
 
 
 @kernel
-def _j_series_pair[F: fp](x: F) -> tuple[F, F]:
-    """J0(x) and J1(x) by their power series, for 0 at most x at most 4, where the alternating terms cost about one
-    digit: the term ratio is -(x**2/4) over k (k + 1) for J1 and over k**2 for J0."""
+def _j0_series[F: fp](x: F) -> F:
+    """J0(x) by its power series, for 0 at most x at most 2, where the alternating terms cost about one digit: the term
+    ratio is -(x**2/4) over k**2. Below 2 it is closer to the last digit than the zero factored form, which matters
+    for y0, whose zero at 0.89 magnifies the error of J0 there."""
     quarter = x * x * 0.25
-    term0 = x * 0.0 + 1.0
-    total0 = x * 0.0 + 1.0
-    term1 = x * 0.0 + 1.0
-    total1 = x * 0.0 + 1.0
+    term = x * 0.0 + 1.0
+    total = x * 0.0 + 1.0
     for k in range(1, 25):
-        term0 = term0 * (-quarter / (k * k))
-        total0 = total0 + term0
-        term1 = term1 * (-quarter / (k * (k + 1)))
-        total1 = total1 + term1
-    return total0, x * 0.5 * total1
+        term = term * (-quarter / (k * k))
+        total = total + term
+    return total
+
+
+@kernel
+def _j1_series[F: fp](x: F) -> F:
+    """J1(x) by its power series, for 0 at most x at most 3, where the alternating terms cost about one digit: the term
+    ratio is -(x**2/4) over k (k + 1). Kept below 3 for the same reason as _j0_series, since y1 has a zero at 2.197."""
+    quarter = x * x * 0.25
+    term = x * 0.0 + 1.0
+    total = x * 0.0 + 1.0
+    for k in range(1, 25):
+        term = term * (-quarter / (k * (k + 1)))
+        total = total + term
+    return x * 0.5 * total
+
+
+@kernel
+def _j0_zeros[F: fp](x: F) -> F:
+    """J0(x) for 0 at most x at most 8, with its zeros at 2.4048 and 5.5201 factored out exactly: J0 = (z - Z1)(z - Z2)
+    R(z) with z = x**2, and R(z) = G(z) / (z + 4) for a Chebyshev series G of degree 14 on [0, 64], which is accurate to
+    about 1e-15. The rounding of x * x is carried as zerr, and each zero is split into a head with 24 bits, whose
+    difference from z is exact, and a tail, so the factors stay exact next to the zeros."""
+    z = x * x
+    zerr = math.fma(x, x, -z)
+    near = ((z - 5.783185958862305) - 4.084479833675995e-09 + zerr) * (
+        (z - 30.471261978149414) - 3.655126723365782e-07 + zerr
+    )
+    g = math.chebval(
+        (z - 32.0) / 32.0,
+        (
+            0.029717771789812945,
+            -0.016762078625468028,
+            -0.013385722508776303,
+            0.008118529155052245,
+            -0.0019651247140134638,
+            0.0002821130444124731,
+            -2.7513450125655637e-05,
+            1.9620923710056126e-06,
+            -1.0732170791265363e-07,
+            4.658567700847222e-09,
+            -1.6467165003782645e-10,
+            4.837437004150261e-12,
+            -1.2006168997988113e-13,
+            2.5522831015505834e-15,
+            -4.7011841798928294e-17,
+        ),
+    )
+    return near * g / (z + 4.0)
+
+
+@kernel
+def _j1_zeros[F: fp](x: F) -> F:
+    """J1(x) for 0 at most x at most 8, with its zeros at 0, 3.8317 and 7.0156 factored out exactly: J1 = x (z - Z1)
+    (z - Z2) R(z) with z = x**2, and R(z) = G(z) / (z + 4) for a Chebyshev series G of degree 14 on [0, 64], which is
+    accurate to about 1e-15. The rounding of x * x is carried as zerr, and each zero is split into a head with 24
+    bits, whose difference from z is exact, and a tail, so the factors stay exact next to the zeros."""
+    z = x * x
+    zerr = math.fma(x, x, -z)
+    near = ((z - 14.681970596313477) - 4.581041669471978e-08 + zerr) * (
+        (z - 49.21845626831055) - 5.3384056795267086e-08 + zerr
+    )
+    g = math.chebval(
+        (z - 32.0) / 32.0,
+        (
+            0.005057361100911018,
+            -0.0009212519137141432,
+            -0.002132171389565081,
+            0.0008844301444316549,
+            -0.00017166730004163482,
+            2.0778811604317464e-05,
+            -1.7575532204511315e-06,
+            1.1081247418784513e-07,
+            -5.435648523744599e-09,
+            2.1396386455155052e-10,
+            -6.920345271987246e-12,
+            1.8739842272474174e-13,
+            -4.314284548888241e-15,
+            8.552731121040337e-17,
+            -1.4759119010154299e-18,
+        ),
+    )
+    return x * near * g / (z + 4.0)
 
 
 @kernel
 def _miller_j01[F: fp](x: F) -> tuple[F, F]:
-    """J0(x) and J1(x) for 4 below x at most 30 by Miller's backward recurrence from order 80: f_(k-1) = (2k/x) f_k -
-    f_(k+1), normalized by J0 + 2 sum of J_(2j) = 1. The stored values are scaled by 2**-100 whenever they pass 1e30,
-    which keeps float32 in range; the scaling multiplies numerator and denominator alike."""
+    """J0(x) and J1(x) for 8 below x at most 30 by Miller's backward recurrence from order 80: f_(k-1) = (2k/x) f_k -
+    f_(k+1), normalized by J0 + 2 sum of J_(2j) = 1. The step divides once: multiplying by 1/x is less accurate in both
+    float64 and float32. The stored values are scaled by 2**-100 whenever they pass 1e30, which keeps float32 in range;
+    the scaling multiplies numerator and denominator alike."""
     one = x * 0.0 + 1.0
-    inv = one / x
     f_above = x * 0.0
     f = x * 0.0 + 1e-30
     total = x * 0.0
     sign = x * 0.0 - 1.0
     for j in range(79):
         k = 80 - j
-        below = (2 * k) * inv * f - f_above
+        below = (2 * k) / x * f - f_above
         total = total + (1.0 + sign) * below
         sign = sign * -1.0
         f_above = f
@@ -186,7 +264,7 @@ def _miller_j01[F: fp](x: F) -> tuple[F, F]:
         f_above = f_above * scale
         total = total * scale
     f1 = f
-    f0 = 2.0 * inv * f1 - f_above
+    f0 = 2.0 / x * f1 - f_above
     total = total + f0
     return f0 / total, f1 / total
 
@@ -231,18 +309,20 @@ def j0[F: fp](x: F) -> F:
     """The Bessel function of the first kind of order 0, even and one at zero; NaN at infinity, as scipy gives, and
     accurate at large whole x, where the phase x - pi/4 is never rounded.
 
-    Approximate, measured on apple_m4 over the test grid of float32 values: absolute error 9.7e-8 on [0, 4], 2.4e-7 on
-    (4, 30], 2.8e-8 on (30, 300], and 1.3e-9 to 1e-8 beyond 300 (the test bounds are 1e-6, 5e-6 and 5e-5 there).
+    Approximate, measured on apple_m4 over uniform float32 operands: absolute error 1.2e-7 on [0, 2], 9e-8 on (2, 8],
+    1.6e-7 on (8, 30], 3.6e-8 on (30, 300], and 1.3e-9 to 1e-8 beyond 300 (the test bounds are 1e-6, 5e-6 and 5e-5
+    there). Its zeros at 2.4048 and 5.5201 are factored out; the zero at 8.6537 is left to the recurrence.
     """
     ax = math.abs(x)
-    series, _ = _j_series_pair(ax)
+    series = _j0_series(math.where(ax <= 2.0, ax, 2.0))
+    near = _j0_zeros(math.where(ax <= 8.0, ax, 8.0))
     miller, _ = _miller_j01(ax)
     p, q = _hankel_pq(ax, ax * 0.0)
     hankel = 0.5641895835477563 / math.sqrt(ax) * ((p + q) * math.cos(ax) + (p - q) * math.sin(ax))
     return math.where(
         ax == math.inf,
         math.nan,
-        math.where(ax <= 4.0, series, math.where(ax <= 30.0, miller, hankel)),
+        math.where(ax <= 2.0, series, math.where(ax <= 8.0, near, math.where(ax <= 30.0, miller, hankel))),
     )
 
 
@@ -252,19 +332,21 @@ def j1[F: fp](x: F) -> F:
     """The Bessel function of the first kind of order 1, odd, zero at zero, NaN at infinity (scipy j1), and accurate at
     large whole x, where the phase x - 3 pi/4 is never rounded.
 
-    Approximate, measured on apple_m4 over the test grid of float32 values: absolute error 1.1e-7 on [0, 4], 2.6e-7 on
-    (4, 30], 3.9e-8 on (30, 300], and 1.4e-9 to 1e-8 beyond 300 (the test bounds are 1e-6, 5e-6 and 5e-5 there). Near
-    the zero at 7.0156 the float32 recurrence is about 244 ulp off, the worst whole-number operand of the integer cell.
+    Approximate, measured on apple_m4 over uniform float32 operands: absolute error 1.3e-7 on [0, 2], 1.6e-7 on (2, 4],
+    9.7e-8 on (4, 8], 1.5e-7 on (8, 30], 3.0e-8 on (30, 300], and 1.4e-9 to 1e-8 beyond 300 (the test bounds are 1e-6,
+    5e-6 and 5e-5 there). Its zeros at 3.8317 and 7.0156 are factored out exactly, so the integer operand 7 is 2.6 units
+    of the last place on the i32 cell.
     """
     ax = math.abs(x)
-    _, series = _j_series_pair(ax)
+    series = _j1_series(math.where(ax <= 3.0, ax, 3.0))
+    near = _j1_zeros(math.where(ax <= 8.0, ax, 8.0))
     _, miller = _miller_j01(ax)
     p, q = _hankel_pq(ax, ax * 0.0 + 4.0)
     hankel = 0.5641895835477563 / math.sqrt(ax) * ((q - p) * math.cos(ax) + (p + q) * math.sin(ax))
     value = math.where(
         ax == math.inf,
         math.nan,
-        math.where(ax <= 4.0, series, math.where(ax <= 30.0, miller, hankel)),
+        math.where(ax <= 3.0, series, math.where(ax <= 8.0, near, math.where(ax <= 30.0, miller, hankel))),
     )
     return math.copysign(1.0, x) * value
 
@@ -989,9 +1071,9 @@ def _jy_large_nonneg[F: fp](nu: F, x: F) -> tuple[F, F]:
 def jn[F: fp](n: F, x: F) -> F:
     """The Bessel function of the first kind of an integer order n, from -255 to 255: J(-n) = (-1)**n J(n), J(-x) =
     (-1)**n J(x), zero at zero for n nonzero, NaN at infinity, and NaN for a non-integer order (scipy jn gives the real
-    order there, which krn does not compute). The power series serves 0 at most |x| at most 4, Miller's backward
-    recurrence serves up to 300, and beyond 300 the Hankel expansion with forward recurrences in the order serves every
-    order up to 255 (`_jy_large_nonneg`, the route of `jv`).
+    order there, which krn does not compute). Orders 0 and 1 are j0 and j1. The power series serves 0 at most |x| at
+    most 4, Miller's backward recurrence serves up to 300, and beyond 300 the Hankel expansion with forward recurrences
+    in the order serves every order up to 255 (`_jy_large_nonneg`, the route of `jv`).
 
     Approximate, measured on apple_m4 over the test grid of float32 values: absolute error 1.3e-7 on [0, 4], 1.0e-7 on
     (4, 30], and 2.3e-7 on (30, 300] for every order; beyond 300 the error is 3.6e-6 of the amplitude sqrt(2 / (pi x)),
@@ -1005,6 +1087,9 @@ def jn[F: fp](n: F, x: F) -> F:
         _j_series_order(ax, order),
         math.where(ax <= 300.0, _miller_j_order(ax, order), math.where(order <= 255.5, large_j, math.nan)),
     )
+    j0_value = j0(ax)
+    j1_value = j1(ax)
+    value = math.where(order == 0.0, j0_value, math.where(order == 1.0, j1_value, value))
     odd = order - 2.0 * math.floor(order * 0.5) == 1.0
     value = math.where(n < 0.0, math.where(odd, -value, value), value)
     value = math.where(x < 0.0, math.where(odd, -value, value), value)

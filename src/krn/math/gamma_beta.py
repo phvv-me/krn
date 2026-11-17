@@ -380,27 +380,38 @@ def betaincc[F: fp](a: F, b: F, x: F) -> F:
 
 @operation
 def _gamma_invert[F: fp](a: F, y: F, lower: F) -> F:
-    """The x with P(a, x) = y when `lower` is 1, or Q(a, x) = y when it is 0, by bisection on log(x) over [e**-80,
-    e**88] with a fixed count of halvings; both regularized functions are monotone, so the bisection never leaves the
-    bracket."""
-    low = y * 0.0 - 80.0
-    high = y * 0.0 + 88.0
+    """The x with P(a, x) = y when `lower` is 1, or Q(a, x) = y when it is 0. The tail of the smaller of y and 1 - y is
+    the one solved: 1 - y is exact from 0.5 up, and the function is flat near 1, where the large tail sits. Bisection on
+    log(x) over the whole float range, from e**-745 to e**700, with a fixed count of halvings, so a root of 1e-30 is
+    reached as well as one of 1e3; both functions are monotone, so the bisection never leaves the bracket. Two Newton
+    steps in x then remove the resolution of log(x), which is the coarser of the two in float32."""
+    small = y < 0.5
+    target = math.where(small, y, 1.0 - y)
+    tail = math.where(small, lower, 1.0 - lower)
+    low = target * 0.0 - 745.0
+    high = target * 0.0 + 700.0
     for _ in range(64):
         middle = (low + high) * 0.5
         x = math.exp(middle)
-        mass = math.where(lower > 0.5, gammainc(a, x), gammaincc(a, x))
-        below = math.where(lower > 0.5, mass < y, mass > y)
+        mass = math.where(tail > 0.5, gammainc(a, x), gammaincc(a, x))
+        below = math.where(tail > 0.5, mass < target, mass > target)
         low = math.where(below, middle, low)
         high = math.where(below, high, middle)
-    return math.exp((low + high) * 0.5)
+    x = math.exp((low + high) * 0.5)
+    for _ in range(2):
+        mass = math.where(tail > 0.5, gammainc(a, x), gammaincc(a, x))
+        density = math.exp((a - 1.0) * math.log(x) - x - gammaln(a))  # the derivative of P; Q has its negative
+        x = math.where(x > 0.0, x - (2.0 * tail - 1.0) * (mass - target) / density, x)
+    return x
 
 
 @Binary
 @operation
 def gammaincinv[F: fp](a: F, y: F) -> F:
     """The x with P(a, x) = y, the inverse of gammainc in x, for a > 0 and 0 <= y <= 1: zero at y = 0 and infinity at
-    y = 1. At a = 0 those two ends are kept, as scipy's, and any other argument gives NaN. Bisection on log(x), so its
-    accuracy is set by the bisection count and by gammainc at the solution."""
+    y = 1. At a = 0 those two ends are kept, as scipy's, and any other argument gives NaN. Solved by _gamma_invert on
+    the smaller of y and 1 - y. Measured against scipy float64 on the study's sample: 53 units in float64 on neon, and
+    27 and 7 units in float32 on apple_m4 and neon."""
     solved = _gamma_invert(a, y, a * 0.0 + 1.0)
     value = math.where(y == 0.0, a * 0.0, math.where(y == 1.0, a * 0.0 + math.inf, solved))
     ends = (y == 0.0) or (y == 1.0)
@@ -411,8 +422,9 @@ def gammaincinv[F: fp](a: F, y: F) -> F:
 @operation
 def gammainccinv[F: fp](a: F, y: F) -> F:
     """The x with Q(a, x) = y, the inverse of gammaincc in x, for a > 0 and 0 <= y <= 1: infinity at y = 0 and zero at
-    y = 1. At a = 0 those two ends are kept, as scipy's, and any other argument gives NaN. Bisection on log(x), as
-    gammaincinv."""
+    y = 1. At a = 0 those two ends are kept, as scipy's, and any other argument gives NaN. Solved by _gamma_invert on
+    the smaller of y and 1 - y. Measured against scipy float64 on the study's sample: 30 units in float64 on neon, and
+    42 and 27 units in float32 on apple_m4 and neon."""
     solved = _gamma_invert(a, y, a * 0.0)
     value = math.where(y == 0.0, a * 0.0 + math.inf, math.where(y == 1.0, a * 0.0, solved))
     ends = (y == 0.0) or (y == 1.0)
@@ -420,18 +432,39 @@ def gammainccinv[F: fp](a: F, y: F) -> F:
 
 
 @operation
-def betaincinv[F: fp](a: F, b: F, y: F) -> F:
-    """The x in [0, 1] with I_x(a, b) = y, the inverse of betainc in x, for a > 0, b > 0 and 0 <= y <= 1; any other
-    argument gives NaN. Bisection on [0, 1] with 64 halvings: the absolute error is below 2**-60 at any solution, and
-    the relative error is that bound divided by x."""
-    low = y * 0.0
-    high = y * 0.0 + 1.0
+def _invert_beta[F: fp](a: F, b: F, y: F, lower: F) -> F:
+    """The x with I_x(a, b) = y when `lower` is 1, or betaincc(a, b, x) = y when it is 0, solved on the tail of the
+    smaller of y and 1 - y as _gamma_invert. Bisection on log(x) over the whole float range, from e**-745 to 1, with a
+    fixed count of halvings; then two Newton steps in x, with the density x**(a - 1) (1 - x)**(b - 1) / beta(a, b) as
+    the derivative of I, clipped to [0, 1] since a root within float32 rounding of 1 can step past it."""
+    small = y < 0.5
+    target = math.where(small, y, 1.0 - y)
+    tail = math.where(small, lower, 1.0 - lower)
+    low = target * 0.0 - 745.0
+    high = target * 0.0
     for _ in range(64):
         middle = (low + high) * 0.5
-        below = betainc(a, b, middle) < y
+        x = math.exp(middle)
+        mass = math.where(tail > 0.5, betainc(a, b, x), betaincc(a, b, x))
+        below = math.where(tail > 0.5, mass < target, mass > target)
         low = math.where(below, middle, low)
         high = math.where(below, high, middle)
-    solved = (low + high) * 0.5
+    x = math.exp((low + high) * 0.5)
+    for _ in range(2):
+        mass = math.where(tail > 0.5, betainc(a, b, x), betaincc(a, b, x))
+        density = math.exp((a - 1.0) * math.log(x) + (b - 1.0) * math.log1p(-x) - betaln(a, b))
+        stepped = x - (2.0 * tail - 1.0) * (mass - target) / density
+        x = math.where(x > 0.0, math.clip(stepped, 0.0, 1.0), x)
+    return x
+
+
+@operation
+def betaincinv[F: fp](a: F, b: F, y: F) -> F:
+    """The x in [0, 1] with I_x(a, b) = y, the inverse of betainc in x, for a > 0, b > 0 and 0 <= y <= 1; any other
+    argument gives NaN. Solved by _invert_beta on the smaller of y and 1 - y, so a root of 1e-30 keeps its relative
+    accuracy. Measured against scipy float64 on the study's sample: 25 units in float64 on neon, and 34 and 23 units in
+    float32 on apple_m4 and neon."""
+    solved = _invert_beta(a, b, y, a * 0.0 + 1.0)
     value = math.where(y == 0.0, y * 0.0, math.where(y == 1.0, y * 0.0 + 1.0, solved))
     return math.where((a > 0.0) and (b > 0.0) and (y >= 0.0) and (y <= 1.0), value, math.nan)
 
@@ -439,17 +472,10 @@ def betaincinv[F: fp](a: F, b: F, y: F) -> F:
 @operation
 def betainccinv[F: fp](a: F, b: F, y: F) -> F:
     """The x in [0, 1] with betaincc(a, b, x) = y, the inverse of betaincc in x, for a > 0, b > 0 and 0 <= y <= 1; any
-    other argument gives NaN. Bisection on [0, 1] with 64 halvings on betaincc itself, as betaincinv: zero maps to one
-    and one to zero. Measured against scipy float64 on a, b in [0.5, 20] and y in [1e-3, 0.95]: relative 6.7e-6 in
-    float32 on apple_m4 (5.1e-6 on neon), set by the float32 betaincc it inverts; 1.2e-14 in float64 on neon."""
-    low = y * 0.0
-    high = y * 0.0 + 1.0
-    for _ in range(64):
-        middle = (low + high) * 0.5
-        above = betaincc(a, b, middle) > y
-        low = math.where(above, middle, low)
-        high = math.where(above, high, middle)
-    solved = (low + high) * 0.5
+    other argument gives NaN. Solved by _invert_beta on the smaller of y and 1 - y, as betaincinv; zero maps to one and
+    one to zero. Measured against scipy float64 on the study's sample: 40 units in float64 on neon, and 44 and 43 units
+    in float32 on apple_m4 and neon; at the float32 worst input, betainc's own bias sets the error."""
+    solved = _invert_beta(a, b, y, a * 0.0)
     value = math.where(y == 0.0, y * 0.0 + 1.0, math.where(y == 1.0, y * 0.0, solved))
     return math.where((a > 0.0) and (b > 0.0) and (y >= 0.0) and (y <= 1.0), value, math.nan)
 
@@ -457,11 +483,19 @@ def betainccinv[F: fp](a: F, b: F, y: F) -> F:
 @Binary
 @operation
 def betaln[F: fp](a: F, b: F) -> F:
-    """log(beta(a, b)) = log|gamma(a)| + log|gamma(b)| - log|gamma(a + b)| for a > 0 and b > 0, and plus infinity when
-    one operand is zero and neither is negative, as scipy's; any other argument gives NaN. It is a difference of three
-    gammaln values, so its error is absolute: measured on apple_m4 in float32 at most 2e-5 over a and b in [0.1, 50]
-    (the test bound is 2e-3 relative to max(|betaln|, 2e-2))."""
-    value = gammaln(a) + gammaln(b) - gammaln(a + b)
+    """log(beta(a, b)) for a > 0 and b > 0, and plus infinity when one operand is zero and neither is negative, as
+    scipy's; any other argument gives NaN. With s = a + b, the Stirling form (a - 1/2) log(a / s) + (b - 1/2) log(b / s)
+    + (log(2 pi) - log s) / 2 + c(a) + c(b) - c(s) (see _beta_stirling) replaces the three log-gammas, so no large
+    log-gamma value meets another; the log of the larger ratio is log1p of minus the smaller over s. Its error is
+    absolute, a few roundings of terms of order one: on neon in float64 at most 3.3 units of the value where
+    |betaln| > 0.5, and 1e-16 absolute near its zero at a = b = 1, where it is exactly 0."""
+    total = a + b
+    left = (a - 0.5) * math.where(b <= a, math.log1p(-b / total), math.log(a / total))
+    right = (b - 0.5) * math.where(a <= b, math.log1p(-a / total), math.log(b / total))
+    constant = 0.9189385332046727 - 0.5 * math.log(total)
+    value = left + right + constant + (_beta_stirling(a) + _beta_stirling(b) - _beta_stirling(total))
+    # beta(1, b) is 1 / b, so an operand of 1 leaves minus the log of the other, and betaln(1, 1) is an exact zero
+    value = math.where(a == 1.0, 0.0 - math.log(b), math.where(b == 1.0, 0.0 - math.log(a), value))
     value = math.where((a == 0.0) or (b == 0.0), a * 0.0 + math.inf, value)
     return math.where((a >= 0.0) and (b >= 0.0), value, math.nan)
 
@@ -499,14 +533,28 @@ def rgamma[F: fp](x: F) -> F:
     return math.where((x <= 0.0) and (x == whole), x * 0.0, value)
 
 
+@operation
+def _poch_log[F: fp](z: F, m: F) -> F:
+    """log(gamma(z + m) / gamma(z)) for z > 0 and z + m > 0, as m log z + (z + m - 1/2) log1p(m / z) - m plus the
+    Stirling remainders c(z + m) - c(z) (see _beta_stirling), so the large logarithms of gamma never meet. Where m / z
+    is near minus one, log1p would keep no digits of z + m, so the ratio (z + m) / z is taken there."""
+    near = math.abs(m) < 0.5 * z
+    ratio = math.where(near, math.log1p(m / z), math.log((z + m) / z))
+    return m * math.log(z) + (z + m - 0.5) * ratio - m + _beta_stirling(z + m) - _beta_stirling(z)
+
+
 @Binary
 @operation
 def poch[F: fp](z: F, m: F) -> F:
-    """The Pochhammer symbol gamma(z + m) / gamma(z) for z > 0 and z + m > 0, as exp of a difference of gammaln; for
-    z = 0 and m >= 0 it is 1 at m = 0 and 0 above, as scipy's, and any other argument gives NaN. Its relative error
-    grows with |gammaln(z)| (about 1e-5 at z = 100)."""
-    value = math.exp(gammaln(z + m) - gammaln(z))
-    value = math.where(m == 0.0, z * 0.0 + 1.0, value)
+    """The Pochhammer symbol gamma(z + m) / gamma(z) for z > 0 and z + m > 0, and as scipy's for z = 0 (1 at m = 0, 0
+    above); any other argument gives NaN. A whole m from 0 to 16 is the product of the factors z + k, each rounded once,
+    so its relative error stays below 16 eps; any other m is the exp of _poch_log, whose error grows with the size of
+    the logarithm of the result."""
+    product = z * 0.0 + 1.0
+    for k in range(16):
+        product = math.where(m > k, product * (z + k), product)
+    value = math.where((m >= 0.0) and (m == math.floor(m)) and (m <= 16.0), product, math.exp(_poch_log(z, m)))
+    value = math.where(z == 0.0, math.where(m == 0.0, z * 0.0 + 1.0, z * 0.0), value)
     return math.where(((z > 0.0) and (z + m > 0.0)) or ((z == 0.0) and (m >= 0.0)), value, math.nan)
 
 
