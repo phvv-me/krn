@@ -182,7 +182,7 @@ class CPUBackend(Backend):
             kernel=kernel,
             target=target,
             text=module.text(),
-            options=() if level is None else (f"{LEVEL_OPTION}{level}",),
+            options=(f"{LEVEL_OPTION}{level}",),
             threads=threads,
             digest=launch_digest(kernel),
             decisions=module.decisions,
@@ -248,11 +248,12 @@ LEVEL_OPTION = "cpu.opt="  # the lowering's option that carries the speed level,
 CPU_LEVELS = {Opt.O0: 0, Opt.O1: 1, Opt.O2: 2, Opt.O3: 3}  # the speed levels llvmlite's pipeline takes
 
 
-def _level(target: Target) -> int | None:
-    """The speed level `compile.cpu.opt` names: 0 to 3 are llvmlite's speed levels, and None when the setting is unset.
-    Size and fast-compile have no llvmlite level, so they are refused by name rather than ignored."""
+def _level(target: Target) -> int:
+    """The speed level `compile.cpu.opt` names: 0 to 3 are llvmlite's speed levels. Unset, it is the level the code
+    generator always ran at, so the IR pipeline runs at that level too. Size and fast-compile have no llvmlite level,
+    so they are refused by name rather than ignored."""
     if (opt := current_settings().compile.cpu.opt) is None:
-        return None
+        return jit.OPTIMIZATION
     if (level := CPU_LEVELS.get(opt)) is None:
         raise TargetError(
             f"compile.cpu.opt={opt.value!r}",
