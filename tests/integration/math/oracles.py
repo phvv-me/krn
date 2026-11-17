@@ -103,6 +103,14 @@ def _kl_div(x: Exact, y: Exact) -> Exact:
     return y if x == 0 and y >= 0 else mpmath.inf
 
 
+def _spacing(x: np.ndarray) -> np.ndarray:
+    """The gap from each value to the next one away from zero, signed as the value: `np.spacing` in float32 and
+    float64. NumPy's float16 `spacing` of a negative value returns the gap toward zero with a plus sign, so the gap
+    is taken from `nextafter` in every type."""
+    away = np.copysign(x.dtype.type(np.inf), x)
+    return np.array([_lifted(item) for item in np.nextafter(x, away) - x], object)
+
+
 def _integer(value: Exact) -> bool:
     """Whether a value is a finite whole number, where a NaN or an infinity is not."""
     return mpmath.isfinite(value) and value == int(value)
@@ -604,9 +612,7 @@ def reference(name: str, label: str) -> Reference | None:
         return Reference("numpy", _in_type(function), exact=True) if callable(function) else None
     complex_cell = label[0] == "c"
     if name == "spacing" and label in ("f16", "f32", "f64"):  # the gap of the type itself, not of a widening
-        return Reference(
-            "numpy", _in_type(lambda x: np.array([_lifted(item) for item in np.spacing(x)], object)), exact=True
-        )
+        return Reference("numpy", _in_type(_spacing), exact=True)
     stem, _, mode = name.rpartition("_")
     if not complex_cell and mode in SIDES and stem in DIRECTED:
         return Reference("exact fractions", _directed(DIRECTED[stem], SIDES[mode], label), exact=True)
