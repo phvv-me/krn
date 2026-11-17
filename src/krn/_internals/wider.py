@@ -2,8 +2,9 @@
 
 A float function of `krn.math` called with an `f16` or a `bf16` operand computes in `f32` and rounds once to the
 operand's type, as CUDA's half functions do, when it has no form in the type itself: its table refuses the call, it is
-a declaration with no row for the type on the target, or its body calls a function of which one of these holds. A
-function with a row written for the type, or whose body reaches only such rows, computes in the type.
+a declaration with no row for the type on the target, its body writes a float literal the type cannot hold, or its body
+calls a function of which one of these holds. A function with a row written for the type, or whose body reaches only
+such rows, computes in the type.
 
 The call's own row is read from its table by its key. The functions its body calls are read from the body's source, so
 the answer for them is by type and target family: a call on a value the body converted itself (`sqrt(x.to(f64))`) is
@@ -57,11 +58,22 @@ def _is_float_function(function: FunctionType) -> bool:
 def _unformed(function: FunctionType, dtype: Dtype, family: type[Target], callers: tuple[FunctionType, ...]) -> bool:
     """Whether a generic body has no form in `dtype`.
 
-    It has none when it is a declaration, or when it calls a function that has none."""
+    It has none when it is a declaration, when it writes a float literal that `dtype` cannot hold (a scale of
+    float32's range), or when it calls a function that has none."""
     inner = (*callers, function)
-    return any(
+    return _outgrown(function, dtype) or any(
         callee in DECLARATIONS or (callee not in inner and _refuses(callee, dtype, family, inner))
         for callee in _callees(function)
+    )
+
+
+def _outgrown(function: FunctionType, dtype: Dtype) -> bool:
+    """Whether a body writes a float literal past the largest finite value of `dtype`."""
+    _, definition = operation_source.definition_of(function)
+    nodes = (node for statement in definition.body for node in ast.walk(statement))
+    return any(
+        isinstance(node, ast.Constant) and isinstance(node.value, float) and not dtype.fits(node.value)
+        for node in nodes
     )
 
 

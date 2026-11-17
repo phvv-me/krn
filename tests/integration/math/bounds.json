@@ -7,14 +7,6 @@
  ],
  "cells": {
   "abs": {
-   "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 2.0,
-    "routes": {
-     "*": ""
-    }
-   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -139,6 +131,14 @@
    },
    "u1": {
     "reference": "numpy",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    }
+   },
+   "f16": {
+    "reference": "mpmath",
     "finer": true,
     "bound": 2.0,
     "routes": {
@@ -147,14 +147,6 @@
    }
   },
   "abs_diff": {
-   "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 2.0,
-    "routes": {
-     "*": ""
-    }
-   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -289,18 +281,18 @@
      "neon": "",
      "sm_89": "composed",
      "avx2": ""
+    }
+   },
+   "f16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
     }
    }
   },
   "absolute": {
-   "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 2.0,
-    "routes": {
-     "*": ""
-    }
-   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -425,6 +417,14 @@
    },
    "u1": {
     "reference": "numpy",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    }
+   },
+   "f16": {
+    "reference": "mpmath",
     "finer": true,
     "bound": 2.0,
     "routes": {
@@ -433,17 +433,6 @@
    }
   },
   "acos": {
-   "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32",
-     "neon": "",
-     "sm_89": "through f32",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -590,9 +579,7 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   }
-  },
-  "acosh": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -603,7 +590,9 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   },
+   }
+  },
+  "acosh": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -750,17 +739,20 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   }
-  },
-  "add": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
     "bound": 2.0,
     "routes": {
-     "*": ""
+     "apple_m4": "through f32",
+     "neon": "",
+     "sm_89": "through f32",
+     "avx2": ""
     }
-   },
+   }
+  },
+  "add": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -878,20 +870,17 @@
     "routes": {
      "*": ""
     }
-   }
-  },
-  "add_rd": {
+   },
    "f16": {
-    "reference": "exact fractions",
+    "reference": "mpmath",
     "finer": true,
     "bound": 2.0,
     "routes": {
-     "apple_m4": "composed",
-     "neon": "",
-     "sm_89": "composed",
-     "avx2": ""
+     "*": ""
     }
-   },
+   }
+  },
+  "add_rd": {
    "bf16": {
     "reference": "exact fractions",
     "finer": true,
@@ -1033,9 +1022,7 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   }
-  },
-  "add_ru": {
+   },
    "f16": {
     "reference": "exact fractions",
     "finer": true,
@@ -1046,7 +1033,9 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "add_ru": {
    "bf16": {
     "reference": "exact fractions",
     "finer": true,
@@ -1188,9 +1177,7 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   }
-  },
-  "add_rz": {
+   },
    "f16": {
     "reference": "exact fractions",
     "finer": true,
@@ -1201,7 +1188,9 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "add_rz": {
    "bf16": {
     "reference": "exact fractions",
     "finer": true,
@@ -1343,19 +1332,20 @@
      "sm_89": "composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "reference": "exact fractions",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "composed",
+     "neon": "",
+     "sm_89": "composed",
+     "avx2": ""
+    }
    }
   },
   "agm": {
-   "f16": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -1437,19 +1427,19 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "airy": {
+   },
    "f16": {
     "reference": "scipy",
-    "bound": 2.0,
+    "bound": 3.0,
     "routes": {
-     "apple_m4": "through f32, composed",
+     "apple_m4": "composed",
      "neon": "",
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "airy": {
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -1567,12 +1557,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "airy_ai": {
+   },
    "f16": {
-    "reference": "mpmath",
-    "finer": true,
+    "reference": "scipy",
     "bound": 2.0,
     "routes": {
      "apple_m4": "through f32, composed",
@@ -1580,7 +1567,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "airy_ai": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -1730,12 +1719,20 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "through f32, composed",
+     "neon": "",
+     "sm_89": "through f32, composed",
+     "avx2": ""
+    }
    }
   },
   "airye": {
-   "f16": {
-    "unmeasured": "disputed: 264 results of another kind than the reference's and a largest error of 0.498 units, so the operands or the reference of this function need an entry before it has a bound"
-   },
    "bf16": {
     "unmeasured": "disputed: 264 results of another kind than the reference's and a largest error of 0.499 units, so the operands or the reference of this function need an entry before it has a bound"
    },
@@ -1811,19 +1808,12 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "unmeasured": "disputed: 264 results of another kind than the reference's and a largest error of 0.498 units, so the operands or the reference of this function need an entry before it has a bound"
    }
   },
   "angle": {
-   "f16": {
-    "reference": "numpy",
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32",
-     "neon": "",
-     "sm_89": "through f32",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "numpy",
     "bound": 2.0,
@@ -1951,12 +1941,9 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   }
-  },
-  "arccos": {
+   },
    "f16": {
-    "reference": "mpmath",
-    "finer": true,
+    "reference": "numpy",
     "bound": 2.0,
     "routes": {
      "apple_m4": "through f32",
@@ -1964,7 +1951,9 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   },
+   }
+  },
+  "arccos": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -2111,9 +2100,7 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   }
-  },
-  "arccosh": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -2124,7 +2111,9 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   },
+   }
+  },
+  "arccosh": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -2271,9 +2260,7 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   }
-  },
-  "arcsin": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -2284,7 +2271,9 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   },
+   }
+  },
+  "arcsin": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -2431,9 +2420,7 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   }
-  },
-  "arcsinh": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -2444,7 +2431,9 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   },
+   }
+  },
+  "arcsinh": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -2591,9 +2580,7 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   }
-  },
-  "arctan": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -2604,7 +2591,9 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   },
+   }
+  },
+  "arctan": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -2746,9 +2735,7 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   }
-  },
-  "arctan2": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -2759,7 +2746,9 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   },
+   }
+  },
+  "arctan2": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -2892,9 +2881,7 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   }
-  },
-  "arctanh": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -2905,7 +2892,9 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   },
+   }
+  },
+  "arctanh": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -3047,9 +3036,7 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   }
-  },
-  "asin": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -3060,7 +3047,9 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   },
+   }
+  },
+  "asin": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -3207,9 +3196,7 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   }
-  },
-  "asinh": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -3220,7 +3207,9 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   },
+   }
+  },
+  "asinh": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -3367,12 +3356,20 @@
      "sm_89": "through f32",
      "avx2": ""
     }
+   },
+   "f16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "through f32",
+     "neon": "",
+     "sm_89": "through f32",
+     "avx2": ""
+    }
    }
   },
   "assoc_laguerre": {
-   "f16": {
-    "unmeasured": "disputed: 1 results of another kind than the reference's and a largest error of 668 units, so the operands or the reference of this function need an entry before it has a bound"
-   },
    "bf16": {
     "reference": "scipy",
     "bound": 25.0,
@@ -3450,20 +3447,12 @@
      "sm_89": "composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "unmeasured": "disputed: 1 results of another kind than the reference's and a largest error of 668 units, so the operands or the reference of this function need an entry before it has a bound"
    }
   },
   "assoc_legendre_p": {
-   "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -3611,20 +3600,20 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "atan": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
     "bound": 2.0,
     "routes": {
-     "apple_m4": "through f32",
+     "apple_m4": "through f32, composed",
      "neon": "",
-     "sm_89": "through f32",
+     "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "atan": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -3766,9 +3755,7 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   }
-  },
-  "atan2": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -3779,7 +3766,9 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   },
+   }
+  },
+  "atan2": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -3912,9 +3901,7 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   }
-  },
-  "atanh": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -3925,7 +3912,9 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   },
+   }
+  },
+  "atanh": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -4067,17 +4056,20 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   }
-  },
-  "avg": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
     "bound": 2.0,
     "routes": {
-     "*": ""
+     "apple_m4": "through f32",
+     "neon": "",
+     "sm_89": "through f32",
+     "avx2": ""
     }
-   },
+   }
+  },
+  "avg": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -4213,19 +4205,17 @@
      "sm_89": "composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    }
    }
   },
   "bdtr": {
-   "f16": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -4356,9 +4346,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "bdtrc": {
+   },
    "f16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -4368,7 +4356,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "bdtrc": {
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -4499,9 +4489,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "beta": {
+   },
    "f16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -4511,7 +4499,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "beta": {
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -4580,9 +4570,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "betainc": {
+   },
    "f16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -4592,7 +4580,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "betainc": {
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -4661,9 +4651,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "betaincc": {
+   },
    "f16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -4673,7 +4661,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "betaincc": {
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -4742,9 +4732,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "betainccinv": {
+   },
    "f16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -4754,7 +4742,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "betainccinv": {
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -4877,9 +4867,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "betaincinv": {
+   },
    "f16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -4889,7 +4877,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "betaincinv": {
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -5012,9 +5002,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "betaln": {
+   },
    "f16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -5024,7 +5012,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "betaln": {
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -5093,14 +5083,19 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "reference": "scipy",
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "through f32, composed",
+     "neon": "",
+     "sm_89": "through f32, composed",
+     "avx2": ""
+    }
    }
   },
   "bfe": {
-   "f16": {
-    "refused": {
-     "*": "no lowering for the operand types f16, u32, u32"
-    }
-   },
    "bf16": {
     "refused": {
      "*": "no lowering for the operand types bf16, u32, u32"
@@ -5165,14 +5160,14 @@
     "refused": {
      "*": "no lowering for the operand types u1, u32, u32"
     }
+   },
+   "f16": {
+    "refused": {
+     "*": "no lowering for the operand types f16, u32, u32"
+    }
    }
   },
   "bfi": {
-   "f16": {
-    "refused": {
-     "*": "no lowering for the operand types f16, f16, u32, u32"
-    }
-   },
    "bf16": {
     "refused": {
      "*": "no lowering for the operand types bf16, bf16, u32, u32"
@@ -5241,19 +5236,14 @@
     "refused": {
      "*": "no lowering for the operand types u1, u1, u32, u32"
     }
+   },
+   "f16": {
+    "refused": {
+     "*": "no lowering for the operand types f16, f16, u32, u32"
+    }
    }
   },
   "binom": {
-   "f16": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -5389,14 +5379,19 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "reference": "scipy",
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "through f32, composed",
+     "neon": "",
+     "sm_89": "through f32, composed",
+     "avx2": ""
+    }
    }
   },
   "bitwise_count": {
-   "f16": {
-    "refused": {
-     "*": "no lowering for the operand types f16"
-    }
-   },
    "bf16": {
     "refused": {
      "*": "no lowering for the operand types bf16"
@@ -5476,19 +5471,14 @@
     "routes": {
      "*": ""
     }
+   },
+   "f16": {
+    "refused": {
+     "*": "no lowering for the operand types f16"
+    }
    }
   },
   "boxcox": {
-   "f16": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -5624,19 +5614,19 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "boxcox1p": {
+   },
    "f16": {
     "reference": "scipy",
     "bound": 2.0,
     "routes": {
-     "apple_m4": "through f32",
+     "apple_m4": "through f32, composed",
      "neon": "",
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "boxcox1p": {
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -5772,14 +5762,19 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "reference": "scipy",
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "through f32",
+     "neon": "",
+     "sm_89": "through f32, composed",
+     "avx2": ""
+    }
    }
   },
   "brev": {
-   "f16": {
-    "refused": {
-     "*": "no lowering for the operand types f16"
-    }
-   },
    "bf16": {
     "refused": {
      "*": "no lowering for the operand types bf16"
@@ -5879,20 +5874,14 @@
     "routes": {
      "*": ""
     }
+   },
+   "f16": {
+    "refused": {
+     "*": "no lowering for the operand types f16"
+    }
    }
   },
   "cbrt": {
-   "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32",
-     "neon": "",
-     "sm_89": "through f32",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -6025,14 +6014,20 @@
      "sm_89": "through f32",
      "avx2": ""
     }
+   },
+   "f16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "through f32",
+     "neon": "",
+     "sm_89": "through f32",
+     "avx2": ""
+    }
    }
   },
   "cdiv": {
-   "f16": {
-    "refused": {
-     "*": "cdiv takes a: I bound to Integer, which admits integer types only; the argument is f16. Instead: convert it with .to(T.i32)"
-    }
-   },
    "bf16": {
     "refused": {
      "*": "cdiv takes a: I bound to Integer, which admits integer types only; the argument is bf16. Instead: convert it with .to(T.i32)"
@@ -6087,19 +6082,14 @@
    },
    "u1": {
     "unmeasured": "KernelErrorGroup: cell (1 sub-exception)"
+   },
+   "f16": {
+    "refused": {
+     "*": "cdiv takes a: I bound to Integer, which admits integer types only; the argument is f16. Instead: convert it with .to(T.i32)"
+    }
    }
   },
   "ceil": {
-   "f16": {
-    "reference": "numpy",
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32",
-     "neon": "",
-     "sm_89": "through f32",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "numpy",
     "bound": 2.0,
@@ -6208,19 +6198,19 @@
     "routes": {
      "*": ""
     }
+   },
+   "f16": {
+    "reference": "numpy",
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "through f32",
+     "neon": "",
+     "sm_89": "through f32",
+     "avx2": ""
+    }
    }
   },
   "chdtr": {
-   "f16": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -6356,9 +6346,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "chdtrc": {
+   },
    "f16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -6368,7 +6356,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "chdtrc": {
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -6465,20 +6455,19 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "reference": "scipy",
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "through f32, composed",
+     "neon": "",
+     "sm_89": "through f32, composed",
+     "avx2": ""
+    }
    }
   },
   "chebyc": {
-   "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 43.0,
-    "routes": {
-     "apple_m4": "composed",
-     "neon": "",
-     "sm_89": "composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -6627,20 +6616,20 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   }
-  },
-  "chebys": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 29.0,
+    "bound": 43.0,
     "routes": {
      "apple_m4": "composed",
      "neon": "",
      "sm_89": "composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "chebys": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -6780,20 +6769,20 @@
    },
    "u1": {
     "unmeasured": "disputed: 71 results of another kind than the reference's and a largest error of 0 units, so the operands or the reference of this function need an entry before it has a bound"
-   }
-  },
-  "chebyshev_polynomial_t": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 116.0,
+    "bound": 29.0,
     "routes": {
      "apple_m4": "composed",
      "neon": "",
      "sm_89": "composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "chebyshev_polynomial_t": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -6942,20 +6931,20 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   }
-  },
-  "chebyshev_polynomial_u": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 91.0,
+    "bound": 116.0,
     "routes": {
      "apple_m4": "composed",
      "neon": "",
      "sm_89": "composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "chebyshev_polynomial_u": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -7105,20 +7094,20 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   }
-  },
-  "chebyshev_polynomial_v": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 54.0,
+    "bound": 91.0,
     "routes": {
      "apple_m4": "composed",
      "neon": "",
      "sm_89": "composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "chebyshev_polynomial_v": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -7266,20 +7255,20 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   }
-  },
-  "chebyshev_polynomial_w": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 42.0,
+    "bound": 54.0,
     "routes": {
      "apple_m4": "composed",
      "neon": "",
      "sm_89": "composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "chebyshev_polynomial_w": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -7430,21 +7419,20 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   }
-  },
-  "chebyt": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 4.0,
-    "conditioned": true,
+    "bound": 42.0,
     "routes": {
      "apple_m4": "composed",
      "neon": "",
      "sm_89": "composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "chebyt": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -7595,9 +7583,7 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   }
-  },
-  "chebyu": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -7609,7 +7595,9 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "chebyu": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -7759,14 +7747,21 @@
      "sm_89": "composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 4.0,
+    "conditioned": true,
+    "routes": {
+     "apple_m4": "composed",
+     "neon": "",
+     "sm_89": "composed",
+     "avx2": ""
+    }
    }
   },
   "checked_abs": {
-   "f16": {
-    "refused": {
-     "*": "checked_abs takes x: X bound to Integer, which admits integer types only; the argument is f16. Instead: convert it with .to(T.i32)"
-    }
-   },
    "bf16": {
     "refused": {
      "*": "checked_abs takes x: X bound to Integer, which admits integer types only; the argument is bf16. Instead: convert it with .to(T.i32)"
@@ -7821,14 +7816,14 @@
    },
    "u1": {
     "unmeasured": "no library has this function under its name"
+   },
+   "f16": {
+    "refused": {
+     "*": "checked_abs takes x: X bound to Integer, which admits integer types only; the argument is f16. Instead: convert it with .to(T.i32)"
+    }
    }
   },
   "checked_add": {
-   "f16": {
-    "refused": {
-     "*": "checked_add takes a: I bound to Integer, which admits integer types only; the argument is f16. Instead: convert it with .to(T.i32)"
-    }
-   },
    "bf16": {
     "refused": {
      "*": "checked_add takes a: I bound to Integer, which admits integer types only; the argument is bf16. Instead: convert it with .to(T.i32)"
@@ -7883,14 +7878,14 @@
    },
    "u1": {
     "unmeasured": "KernelErrorGroup: cell (1 sub-exception)"
+   },
+   "f16": {
+    "refused": {
+     "*": "checked_add takes a: I bound to Integer, which admits integer types only; the argument is f16. Instead: convert it with .to(T.i32)"
+    }
    }
   },
   "checked_mul": {
-   "f16": {
-    "refused": {
-     "*": "checked_mul takes a: I bound to Integer, which admits integer types only; the argument is f16. Instead: convert it with .to(T.i32)"
-    }
-   },
    "bf16": {
     "refused": {
      "*": "checked_mul takes a: I bound to Integer, which admits integer types only; the argument is bf16. Instead: convert it with .to(T.i32)"
@@ -7945,14 +7940,14 @@
    },
    "u1": {
     "unmeasured": "no library has this function under its name"
+   },
+   "f16": {
+    "refused": {
+     "*": "checked_mul takes a: I bound to Integer, which admits integer types only; the argument is f16. Instead: convert it with .to(T.i32)"
+    }
    }
   },
   "checked_neg": {
-   "f16": {
-    "refused": {
-     "*": "checked_neg takes a: I bound to Integer, which admits integer types only; the argument is f16. Instead: convert it with .to(T.i32)"
-    }
-   },
    "bf16": {
     "refused": {
      "*": "checked_neg takes a: I bound to Integer, which admits integer types only; the argument is bf16. Instead: convert it with .to(T.i32)"
@@ -8007,14 +8002,14 @@
    },
    "u1": {
     "unmeasured": "no library has this function under its name"
+   },
+   "f16": {
+    "refused": {
+     "*": "checked_neg takes a: I bound to Integer, which admits integer types only; the argument is f16. Instead: convert it with .to(T.i32)"
+    }
    }
   },
   "checked_shl": {
-   "f16": {
-    "refused": {
-     "*": "checked_shl takes a: I bound to Integer, which admits integer types only; the argument is f16. Instead: convert it with .to(T.i32)"
-    }
-   },
    "bf16": {
     "refused": {
      "*": "checked_shl takes a: I bound to Integer, which admits integer types only; the argument is bf16. Instead: convert it with .to(T.i32)"
@@ -8069,14 +8064,14 @@
    },
    "u1": {
     "unmeasured": "KernelErrorGroup: cell (1 sub-exception)"
+   },
+   "f16": {
+    "refused": {
+     "*": "checked_shl takes a: I bound to Integer, which admits integer types only; the argument is f16. Instead: convert it with .to(T.i32)"
+    }
    }
   },
   "checked_sub": {
-   "f16": {
-    "refused": {
-     "*": "checked_sub takes a: I bound to Integer, which admits integer types only; the argument is f16. Instead: convert it with .to(T.i32)"
-    }
-   },
    "bf16": {
     "refused": {
      "*": "checked_sub takes a: I bound to Integer, which admits integer types only; the argument is bf16. Instead: convert it with .to(T.i32)"
@@ -8131,19 +8126,14 @@
    },
    "u1": {
     "unmeasured": "KernelErrorGroup: cell (1 sub-exception)"
+   },
+   "f16": {
+    "refused": {
+     "*": "checked_sub takes a: I bound to Integer, which admits integer types only; the argument is f16. Instead: convert it with .to(T.i32)"
+    }
    }
   },
   "clip": {
-   "f16": {
-    "reference": "numpy",
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "composed",
-     "neon": "",
-     "sm_89": "composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "numpy",
     "bound": 2.0,
@@ -8284,14 +8274,19 @@
      "sm_89": "composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "reference": "numpy",
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "composed",
+     "neon": "",
+     "sm_89": "composed",
+     "avx2": ""
+    }
    }
   },
   "clz": {
-   "f16": {
-    "refused": {
-     "*": "no lowering for the operand types f16"
-    }
-   },
    "bf16": {
     "refused": {
      "*": "no lowering for the operand types bf16"
@@ -8391,19 +8386,14 @@
     "routes": {
      "*": ""
     }
+   },
+   "f16": {
+    "refused": {
+     "*": "no lowering for the operand types f16"
+    }
    }
   },
   "comb": {
-   "f16": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -8539,16 +8529,19 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "reference": "scipy",
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "through f32, composed",
+     "neon": "",
+     "sm_89": "through f32, composed",
+     "avx2": ""
+    }
    }
   },
   "conj": {
-   "f16": {
-    "reference": "numpy",
-    "bound": 2.0,
-    "routes": {
-     "*": ""
-    }
-   },
    "bf16": {
     "reference": "numpy",
     "bound": 2.0,
@@ -8657,6 +8650,13 @@
    "u1": {
     "reference": "numpy",
     "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    }
+   },
+   "f16": {
+    "reference": "numpy",
     "bound": 2.0,
     "routes": {
      "*": ""
@@ -8664,13 +8664,6 @@
    }
   },
   "conjugate": {
-   "f16": {
-    "reference": "numpy",
-    "bound": 2.0,
-    "routes": {
-     "*": ""
-    }
-   },
    "bf16": {
     "reference": "numpy",
     "bound": 2.0,
@@ -8783,19 +8776,16 @@
     "routes": {
      "*": ""
     }
-   }
-  },
-  "copysign": {
+   },
    "f16": {
     "reference": "numpy",
     "bound": 2.0,
     "routes": {
-     "apple_m4": "through f32",
-     "neon": "",
-     "sm_89": "through f32",
-     "avx2": ""
+     "*": ""
     }
-   },
+   }
+  },
+  "copysign": {
    "bf16": {
     "reference": "numpy",
     "bound": 2.0,
@@ -8931,20 +8921,19 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   }
-  },
-  "cos": {
+   },
    "f16": {
-    "reference": "mpmath",
-    "finer": true,
+    "reference": "numpy",
     "bound": 2.0,
     "routes": {
-     "apple_m4": "through f32, composed",
+     "apple_m4": "through f32",
      "neon": "",
      "sm_89": "through f32",
      "avx2": ""
     }
-   },
+   }
+  },
+  "cos": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -9098,20 +9087,20 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   }
-  },
-  "cosdg": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
     "bound": 2.0,
     "routes": {
-     "apple_m4": "through f32, composed",
+     "apple_m4": "",
      "neon": "",
-     "sm_89": "through f32, composed",
+     "sm_89": "through f32",
      "avx2": ""
     }
-   },
+   }
+  },
+  "cosdg": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -9259,20 +9248,20 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "cosh": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
     "bound": 2.0,
     "routes": {
-     "apple_m4": "through f32",
+     "apple_m4": "through f32, composed",
      "neon": "",
-     "sm_89": "through f32",
+     "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "cosh": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -9417,20 +9406,20 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   }
-  },
-  "cosm1": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
     "bound": 2.0,
     "routes": {
-     "apple_m4": "through f32, composed",
+     "apple_m4": "through f32",
      "neon": "",
      "sm_89": "through f32",
      "avx2": ""
     }
-   },
+   }
+  },
+  "cosm1": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -9584,20 +9573,20 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   }
-  },
-  "cospi": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 2.0,
+    "bound": 4.0,
     "routes": {
-     "apple_m4": "through f32",
+     "apple_m4": "",
      "neon": "",
      "sm_89": "through f32",
      "avx2": ""
     }
-   },
+   }
+  },
+  "cospi": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -9744,20 +9733,20 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   }
-  },
-  "cotdg": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
     "bound": 2.0,
     "routes": {
-     "apple_m4": "through f32, composed",
+     "apple_m4": "through f32",
      "neon": "",
-     "sm_89": "through f32, composed",
+     "sm_89": "through f32",
      "avx2": ""
     }
-   },
+   }
+  },
+  "cotdg": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -9905,11 +9894,10 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "dawsn": {
+   },
    "f16": {
-    "reference": "scipy",
+    "reference": "mpmath",
+    "finer": true,
     "bound": 2.0,
     "routes": {
      "apple_m4": "through f32, composed",
@@ -9917,7 +9905,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "dawsn": {
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -10053,17 +10043,19 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "reference": "scipy",
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "through f32, composed",
+     "neon": "",
+     "sm_89": "through f32, composed",
+     "avx2": ""
+    }
    }
   },
   "deg2rad": {
-   "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 2.0,
-    "routes": {
-     "*": ""
-    }
-   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -10187,17 +10179,17 @@
     "routes": {
      "*": ""
     }
-   }
-  },
-  "degrees": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 3.0,
+    "bound": 2.0,
     "routes": {
      "*": ""
     }
-   },
+   }
+  },
+  "degrees": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -10321,20 +10313,17 @@
     "routes": {
      "*": ""
     }
-   }
-  },
-  "digamma": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 2.0,
+    "bound": 3.0,
     "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
+     "*": ""
     }
-   },
+   }
+  },
+  "digamma": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -10483,11 +10472,10 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "diric": {
+   },
    "f16": {
-    "reference": "scipy",
+    "reference": "mpmath",
+    "finer": true,
     "bound": 2.0,
     "routes": {
      "apple_m4": "through f32, composed",
@@ -10495,7 +10483,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "diric": {
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -10605,12 +10595,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "div": {
+   },
    "f16": {
-    "reference": "mpmath",
-    "finer": true,
+    "reference": "scipy",
     "bound": 2.0,
     "routes": {
      "apple_m4": "through f32, composed",
@@ -10618,7 +10605,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "div": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -10770,20 +10759,20 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "div_rd": {
+   },
    "f16": {
-    "reference": "exact fractions",
+    "reference": "mpmath",
     "finer": true,
     "bound": 2.0,
     "routes": {
-     "apple_m4": "composed",
+     "apple_m4": "through f32, composed",
      "neon": "",
-     "sm_89": "composed",
+     "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "div_rd": {
    "bf16": {
     "reference": "exact fractions",
     "finer": true,
@@ -10931,9 +10920,7 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   }
-  },
-  "div_ru": {
+   },
    "f16": {
     "reference": "exact fractions",
     "finer": true,
@@ -10944,7 +10931,9 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "div_ru": {
    "bf16": {
     "reference": "exact fractions",
     "finer": true,
@@ -11092,9 +11081,7 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   }
-  },
-  "div_rz": {
+   },
    "f16": {
     "reference": "exact fractions",
     "finer": true,
@@ -11105,7 +11092,9 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "div_rz": {
    "bf16": {
     "reference": "exact fractions",
     "finer": true,
@@ -11253,14 +11242,20 @@
      "sm_89": "composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "reference": "exact fractions",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "composed",
+     "neon": "",
+     "sm_89": "composed",
+     "avx2": ""
+    }
    }
   },
   "dp2a_hi": {
-   "f16": {
-    "refused": {
-     "*": "no lowering for the operand types f16, f16, f16"
-    }
-   },
    "bf16": {
     "refused": {
      "*": "no lowering for the operand types bf16, bf16, bf16"
@@ -11328,15 +11323,15 @@
    "u1": {
     "refused": {
      "*": "no lowering for the operand types u1, u1, u1"
+    }
+   },
+   "f16": {
+    "refused": {
+     "*": "no lowering for the operand types f16, f16, f16"
     }
    }
   },
   "dp2a_lo": {
-   "f16": {
-    "refused": {
-     "*": "no lowering for the operand types f16, f16, f16"
-    }
-   },
    "bf16": {
     "refused": {
      "*": "no lowering for the operand types bf16, bf16, bf16"
@@ -11404,15 +11399,15 @@
    "u1": {
     "refused": {
      "*": "no lowering for the operand types u1, u1, u1"
+    }
+   },
+   "f16": {
+    "refused": {
+     "*": "no lowering for the operand types f16, f16, f16"
     }
    }
   },
   "dp4a": {
-   "f16": {
-    "refused": {
-     "*": "no lowering for the operand types f16, f16, f16"
-    }
-   },
    "bf16": {
     "refused": {
      "*": "no lowering for the operand types bf16, bf16, bf16"
@@ -11481,14 +11476,14 @@
     "refused": {
      "*": "no lowering for the operand types u1, u1, u1"
     }
+   },
+   "f16": {
+    "refused": {
+     "*": "no lowering for the operand types f16, f16, f16"
+    }
    }
   },
   "ellip_harm": {
-   "f16": {
-    "refused": {
-     "*": "unsupported call `math.ellip_harm(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
    "bf16": {
     "refused": {
      "*": "unsupported call `math.ellip_harm(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
@@ -11555,17 +11550,17 @@
     }
    },
    "u1": {
+    "refused": {
+     "*": "unsupported call `math.ellip_harm(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
+   "f16": {
     "refused": {
      "*": "unsupported call `math.ellip_harm(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
     }
    }
   },
   "ellip_harm_2": {
-   "f16": {
-    "refused": {
-     "*": "unsupported call `math.ellip_harm_2(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
    "bf16": {
     "refused": {
      "*": "unsupported call `math.ellip_harm_2(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
@@ -11632,17 +11627,17 @@
     }
    },
    "u1": {
+    "refused": {
+     "*": "unsupported call `math.ellip_harm_2(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
+   "f16": {
     "refused": {
      "*": "unsupported call `math.ellip_harm_2(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
     }
    }
   },
   "ellip_normal": {
-   "f16": {
-    "refused": {
-     "*": "unsupported call `math.ellip_normal(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
    "bf16": {
     "refused": {
      "*": "unsupported call `math.ellip_normal(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
@@ -11712,20 +11707,14 @@
     "refused": {
      "*": "unsupported call `math.ellip_normal(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
     }
+   },
+   "f16": {
+    "refused": {
+     "*": "unsupported call `math.ellip_normal(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
    }
   },
   "ellipe": {
-   "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -11873,19 +11862,20 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "ellipeinc": {
+   },
    "f16": {
-    "reference": "scipy",
-    "bound": 2.0,
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 5.0,
     "routes": {
-     "apple_m4": "through f32, composed",
+     "apple_m4": "composed",
      "neon": "",
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "ellipeinc": {
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -12021,9 +12011,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "ellipj": {
+   },
    "f16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -12033,7 +12021,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "ellipj": {
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -12163,12 +12153,9 @@
    },
    "u1": {
     "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 275 units, so the operands or the reference of this function need an entry before it has a bound"
-   }
-  },
-  "ellipk": {
+   },
    "f16": {
-    "reference": "mpmath",
-    "finer": true,
+    "reference": "scipy",
     "bound": 2.0,
     "routes": {
      "apple_m4": "through f32, composed",
@@ -12176,7 +12163,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "ellipk": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -12324,19 +12313,20 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "ellipkinc": {
+   },
    "f16": {
-    "reference": "scipy",
-    "bound": 2.0,
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 5.0,
     "routes": {
-     "apple_m4": "through f32, composed",
+     "apple_m4": "composed",
      "neon": "",
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "ellipkinc": {
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -12465,9 +12455,7 @@
    },
    "u1": {
     "unmeasured": "disputed: 260 results of another kind than the reference's and a largest error of 0 units, so the operands or the reference of this function need an entry before it has a bound"
-   }
-  },
-  "ellipkm1": {
+   },
    "f16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -12477,7 +12465,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "ellipkm1": {
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -12559,19 +12549,19 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "reference": "scipy",
+    "bound": 4.0,
+    "routes": {
+     "apple_m4": "composed",
+     "neon": "",
+     "sm_89": "through f32, composed",
+     "avx2": ""
+    }
    }
   },
   "elliprc": {
-   "f16": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32",
-     "neon": "",
-     "sm_89": "through f32",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -12692,19 +12682,19 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   }
-  },
-  "elliprd": {
+   },
    "f16": {
     "reference": "scipy",
-    "bound": 2.0,
+    "bound": 7.0,
     "routes": {
-     "apple_m4": "through f32",
+     "apple_m4": "",
      "neon": "",
      "sm_89": "through f32",
      "avx2": ""
     }
-   },
+   }
+  },
+  "elliprd": {
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -12781,19 +12771,19 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   }
-  },
-  "elliprf": {
+   },
    "f16": {
     "reference": "scipy",
-    "bound": 2.0,
+    "bound": 10.0,
     "routes": {
-     "apple_m4": "through f32",
+     "apple_m4": "",
      "neon": "",
      "sm_89": "through f32",
      "avx2": ""
     }
-   },
+   }
+  },
+  "elliprf": {
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -12870,19 +12860,19 @@
      "sm_89": "through f32",
      "avx2": ""
     }
+   },
+   "f16": {
+    "reference": "scipy",
+    "bound": 7.0,
+    "routes": {
+     "apple_m4": "",
+     "neon": "",
+     "sm_89": "through f32",
+     "avx2": ""
+    }
    }
   },
   "elliprg": {
-   "f16": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -12964,19 +12954,19 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "reference": "scipy",
+    "bound": 12.0,
+    "routes": {
+     "apple_m4": "composed",
+     "neon": "",
+     "sm_89": "through f32, composed",
+     "avx2": ""
+    }
    }
   },
   "elliprj": {
-   "f16": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32",
-     "neon": "",
-     "sm_89": "through f32",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -13053,19 +13043,19 @@
      "sm_89": "through f32",
      "avx2": ""
     }
+   },
+   "f16": {
+    "reference": "scipy",
+    "bound": 9.0,
+    "routes": {
+     "apple_m4": "",
+     "neon": "",
+     "sm_89": "through f32",
+     "avx2": ""
+    }
    }
   },
   "entr": {
-   "f16": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -13201,20 +13191,19 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "reference": "scipy",
+    "bound": 3.0,
+    "routes": {
+     "apple_m4": "composed",
+     "neon": "",
+     "sm_89": "through f32, composed",
+     "avx2": ""
+    }
    }
   },
   "erf": {
-   "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32",
-     "neon": "",
-     "sm_89": "through f32",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -13347,20 +13336,20 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   }
-  },
-  "erfc": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
     "bound": 2.0,
     "routes": {
-     "apple_m4": "through f32, composed",
+     "apple_m4": "through f32",
      "neon": "",
      "sm_89": "through f32",
      "avx2": ""
     }
-   },
+   }
+  },
+  "erfc": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -13502,19 +13491,20 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   }
-  },
-  "erfcinv": {
+   },
    "f16": {
-    "reference": "scipy",
+    "reference": "mpmath",
+    "finer": true,
     "bound": 2.0,
     "routes": {
      "apple_m4": "through f32, composed",
      "neon": "",
-     "sm_89": "through f32, composed",
+     "sm_89": "through f32",
      "avx2": ""
     }
-   },
+   }
+  },
+  "erfcinv": {
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -13650,12 +13640,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "erfcx": {
+   },
    "f16": {
-    "reference": "mpmath",
-    "finer": true,
+    "reference": "scipy",
     "bound": 2.0,
     "routes": {
      "apple_m4": "through f32, composed",
@@ -13663,7 +13650,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "erfcx": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -13811,9 +13800,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "erfi": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -13824,7 +13811,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "erfi": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -13972,11 +13961,10 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "erfinv": {
+   },
    "f16": {
-    "reference": "scipy",
+    "reference": "mpmath",
+    "finer": true,
     "bound": 2.0,
     "routes": {
      "apple_m4": "through f32, composed",
@@ -13984,7 +13972,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "erfinv": {
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -14120,20 +14110,19 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "reference": "scipy",
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "through f32, composed",
+     "neon": "",
+     "sm_89": "through f32, composed",
+     "avx2": ""
+    }
    }
   },
   "eval_chebyc": {
-   "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 43.0,
-    "routes": {
-     "apple_m4": "composed",
-     "neon": "",
-     "sm_89": "composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -14282,20 +14271,20 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   }
-  },
-  "eval_chebys": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 29.0,
+    "bound": 43.0,
     "routes": {
      "apple_m4": "composed",
      "neon": "",
      "sm_89": "composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "eval_chebys": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -14435,21 +14424,20 @@
    },
    "u1": {
     "unmeasured": "disputed: 71 results of another kind than the reference's and a largest error of 0 units, so the operands or the reference of this function need an entry before it has a bound"
-   }
-  },
-  "eval_chebyt": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 4.0,
-    "conditioned": true,
+    "bound": 29.0,
     "routes": {
      "apple_m4": "composed",
      "neon": "",
      "sm_89": "composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "eval_chebyt": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -14600,9 +14588,7 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   }
-  },
-  "eval_chebyu": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -14614,7 +14600,9 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "eval_chebyu": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -14764,12 +14752,21 @@
      "sm_89": "composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 4.0,
+    "conditioned": true,
+    "routes": {
+     "apple_m4": "composed",
+     "neon": "",
+     "sm_89": "composed",
+     "avx2": ""
+    }
    }
   },
   "eval_gegenbauer": {
-   "f16": {
-    "unmeasured": "disputed: 6 results of another kind than the reference's and a largest error of 157 units, so the operands or the reference of this function need an entry before it has a bound"
-   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -14858,21 +14855,12 @@
      "sm_89": "composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "unmeasured": "disputed: 6 results of another kind than the reference's and a largest error of 157 units, so the operands or the reference of this function need an entry before it has a bound"
    }
   },
   "eval_genlaguerre": {
-   "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 15.0,
-    "conditioned": true,
-    "routes": {
-     "apple_m4": "composed",
-     "neon": "",
-     "sm_89": "composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -14961,12 +14949,21 @@
      "sm_89": "composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 15.0,
+    "conditioned": true,
+    "routes": {
+     "apple_m4": "composed",
+     "neon": "",
+     "sm_89": "composed",
+     "avx2": ""
+    }
    }
   },
   "eval_hermite": {
-   "f16": {
-    "unmeasured": "disputed: 23 results of another kind than the reference's and a largest error of 590 units, so the operands or the reference of this function need an entry before it has a bound"
-   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -15077,20 +15074,12 @@
      "sm_89": "composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "unmeasured": "disputed: 23 results of another kind than the reference's and a largest error of 590 units, so the operands or the reference of this function need an entry before it has a bound"
    }
   },
   "eval_hermitenorm": {
-   "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 62.0,
-    "routes": {
-     "apple_m4": "composed",
-     "neon": "",
-     "sm_89": "composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -15200,12 +15189,20 @@
      "sm_89": "composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 62.0,
+    "routes": {
+     "apple_m4": "composed",
+     "neon": "",
+     "sm_89": "composed",
+     "avx2": ""
+    }
    }
   },
   "eval_jacobi": {
-   "f16": {
-    "unmeasured": "disputed: 37 results of another kind than the reference's and a largest error of 172 units, so the operands or the reference of this function need an entry before it has a bound"
-   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -15294,21 +15291,12 @@
      "sm_89": "composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "unmeasured": "disputed: 37 results of another kind than the reference's and a largest error of 172 units, so the operands or the reference of this function need an entry before it has a bound"
    }
   },
   "eval_laguerre": {
-   "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 34.0,
-    "conditioned": true,
-    "routes": {
-     "apple_m4": "composed",
-     "neon": "",
-     "sm_89": "composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -15451,13 +15439,11 @@
    },
    "u1": {
     "unmeasured": "disputed: 30 results of another kind than the reference's and a largest error of 8.68 units, so the operands or the reference of this function need an entry before it has a bound"
-   }
-  },
-  "eval_legendre": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 5.0,
+    "bound": 34.0,
     "conditioned": true,
     "routes": {
      "apple_m4": "composed",
@@ -15465,7 +15451,9 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "eval_legendre": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -15616,13 +15604,11 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   }
-  },
-  "eval_sh_chebyt": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 17.0,
+    "bound": 5.0,
     "conditioned": true,
     "routes": {
      "apple_m4": "composed",
@@ -15630,7 +15616,9 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "eval_sh_chebyt": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -15781,13 +15769,11 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   }
-  },
-  "eval_sh_chebyu": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 20.0,
+    "bound": 17.0,
     "conditioned": true,
     "routes": {
      "apple_m4": "composed",
@@ -15795,7 +15781,9 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "eval_sh_chebyu": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -15945,19 +15933,21 @@
      "sm_89": "composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 20.0,
+    "conditioned": true,
+    "routes": {
+     "apple_m4": "composed",
+     "neon": "",
+     "sm_89": "composed",
+     "avx2": ""
+    }
    }
   },
   "eval_sh_jacobi": {
-   "f16": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -16054,21 +16044,19 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "reference": "scipy",
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "through f32, composed",
+     "neon": "",
+     "sm_89": "through f32, composed",
+     "avx2": ""
+    }
    }
   },
   "eval_sh_legendre": {
-   "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 41.0,
-    "conditioned": true,
-    "routes": {
-     "apple_m4": "composed",
-     "neon": "",
-     "sm_89": "composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -16217,20 +16205,21 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   }
-  },
-  "exp": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 2.0,
+    "bound": 41.0,
+    "conditioned": true,
     "routes": {
-     "apple_m4": "through f32",
+     "apple_m4": "composed",
      "neon": "",
-     "sm_89": "through f32",
+     "sm_89": "composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "exp": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -16375,19 +16364,20 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   }
-  },
-  "exp1": {
+   },
    "f16": {
-    "reference": "scipy",
+    "reference": "mpmath",
+    "finer": true,
     "bound": 2.0,
     "routes": {
-     "apple_m4": "through f32",
+     "apple_m4": "",
      "neon": "",
      "sm_89": "through f32",
      "avx2": ""
     }
-   },
+   }
+  },
+  "exp1": {
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -16508,20 +16498,19 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   }
-  },
-  "exp10": {
+   },
    "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 2.0,
+    "reference": "scipy",
+    "bound": 5.0,
     "routes": {
-     "apple_m4": "through f32",
+     "apple_m4": "",
      "neon": "",
      "sm_89": "through f32",
      "avx2": ""
     }
-   },
+   }
+  },
+  "exp10": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -16668,9 +16657,7 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   }
-  },
-  "exp2": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -16681,7 +16668,9 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   },
+   }
+  },
+  "exp2": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -16828,19 +16817,20 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   }
-  },
-  "expi": {
+   },
    "f16": {
-    "reference": "scipy",
+    "reference": "mpmath",
+    "finer": true,
     "bound": 2.0,
     "routes": {
-     "apple_m4": "through f32",
+     "apple_m4": "",
      "neon": "",
      "sm_89": "through f32",
      "avx2": ""
     }
-   },
+   }
+  },
+  "expi": {
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -16961,12 +16951,9 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   }
-  },
-  "expit": {
+   },
    "f16": {
-    "reference": "mpmath",
-    "finer": true,
+    "reference": "scipy",
     "bound": 2.0,
     "routes": {
      "apple_m4": "through f32",
@@ -16974,7 +16961,9 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   },
+   }
+  },
+  "expit": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -17107,20 +17096,20 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   }
-  },
-  "expm1": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 2.0,
+    "bound": 3.0,
     "routes": {
-     "apple_m4": "through f32, composed",
+     "apple_m4": "",
      "neon": "",
      "sm_89": "through f32",
      "avx2": ""
     }
-   },
+   }
+  },
+  "expm1": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -17274,19 +17263,20 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   }
-  },
-  "expn": {
+   },
    "f16": {
-    "reference": "scipy",
+    "reference": "mpmath",
+    "finer": true,
     "bound": 2.0,
     "routes": {
      "apple_m4": "through f32, composed",
      "neon": "",
-     "sm_89": "through f32, composed",
+     "sm_89": "through f32",
      "avx2": ""
     }
-   },
+   }
+  },
+  "expn": {
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -17422,12 +17412,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "exprel": {
+   },
    "f16": {
-    "reference": "mpmath",
-    "finer": true,
+    "reference": "scipy",
     "bound": 2.0,
     "routes": {
      "apple_m4": "through f32, composed",
@@ -17435,7 +17422,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "exprel": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -17583,17 +17572,20 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "fabs": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
     "bound": 2.0,
     "routes": {
-     "*": ""
+     "apple_m4": "through f32, composed",
+     "neon": "",
+     "sm_89": "through f32, composed",
+     "avx2": ""
     }
-   },
+   }
+  },
+  "fabs": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -17723,12 +17715,17 @@
     "routes": {
      "*": ""
     }
+   },
+   "f16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    }
    }
   },
   "factorial": {
-   "f16": {
-    "unmeasured": "disputed: 1 results of another kind than the reference's and a largest error of 0.499 units, so the operands or the reference of this function need an entry before it has a bound"
-   },
    "bf16": {
     "unmeasured": "disputed: 1 results of another kind than the reference's and a largest error of 0.495 units, so the operands or the reference of this function need an entry before it has a bound"
    },
@@ -17844,20 +17841,12 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "unmeasured": "disputed: 1 results of another kind than the reference's and a largest error of 0.499 units, so the operands or the reference of this function need an entry before it has a bound"
    }
   },
   "factorial2": {
-   "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -18005,9 +17994,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "factorialk": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -18018,7 +18005,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "factorialk": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -18166,20 +18155,20 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "fdim": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
     "bound": 2.0,
     "routes": {
-     "apple_m4": "composed",
+     "apple_m4": "through f32, composed",
      "neon": "",
-     "sm_89": "composed",
+     "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "fdim": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -18317,19 +18306,20 @@
     "refused": {
      "*": "`where` branches have types u1 and int; convert one with .to(...)"
     }
+   },
+   "f16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "composed",
+     "neon": "",
+     "sm_89": "composed",
+     "avx2": ""
+    }
    }
   },
   "fdtr": {
-   "f16": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -18438,9 +18428,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "fdtrc": {
+   },
    "f16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -18450,7 +18438,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "fdtrc": {
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -18547,14 +18537,19 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "reference": "scipy",
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "through f32, composed",
+     "neon": "",
+     "sm_89": "through f32, composed",
+     "avx2": ""
+    }
    }
   },
   "ffs": {
-   "f16": {
-    "refused": {
-     "*": "no lowering for the operand types f16"
-    }
-   },
    "bf16": {
     "refused": {
      "*": "no lowering for the operand types bf16"
@@ -18654,20 +18649,14 @@
     "routes": {
      "*": ""
     }
+   },
+   "f16": {
+    "refused": {
+     "*": "no lowering for the operand types f16"
+    }
    }
   },
   "float_power": {
-   "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32",
-     "neon": "",
-     "sm_89": "through f32",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -18799,11 +18788,10 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   }
-  },
-  "floor": {
+   },
    "f16": {
-    "reference": "numpy",
+    "reference": "mpmath",
+    "finer": true,
     "bound": 2.0,
     "routes": {
      "apple_m4": "through f32",
@@ -18811,7 +18799,9 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   },
+   }
+  },
+  "floor": {
    "bf16": {
     "reference": "numpy",
     "bound": 2.0,
@@ -18920,17 +18910,19 @@
     "routes": {
      "*": ""
     }
+   },
+   "f16": {
+    "reference": "numpy",
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "through f32",
+     "neon": "",
+     "sm_89": "through f32",
+     "avx2": ""
+    }
    }
   },
   "fma": {
-   "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 2.0,
-    "routes": {
-     "*": ""
-    }
-   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -19051,20 +19043,17 @@
     "routes": {
      "*": ""
     }
-   }
-  },
-  "fma_rd": {
+   },
    "f16": {
-    "reference": "exact fractions",
+    "reference": "mpmath",
     "finer": true,
     "bound": 2.0,
     "routes": {
-     "apple_m4": "composed",
-     "neon": "",
-     "sm_89": "composed",
-     "avx2": ""
+     "*": ""
     }
-   },
+   }
+  },
+  "fma_rd": {
    "bf16": {
     "reference": "exact fractions",
     "finer": true,
@@ -19197,9 +19186,7 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   }
-  },
-  "fma_ru": {
+   },
    "f16": {
     "reference": "exact fractions",
     "finer": true,
@@ -19210,7 +19197,9 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "fma_ru": {
    "bf16": {
     "reference": "exact fractions",
     "finer": true,
@@ -19343,9 +19332,7 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   }
-  },
-  "fma_rz": {
+   },
    "f16": {
     "reference": "exact fractions",
     "finer": true,
@@ -19356,7 +19343,9 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "fma_rz": {
    "bf16": {
     "reference": "exact fractions",
     "finer": true,
@@ -19489,11 +19478,10 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   }
-  },
-  "fmax": {
+   },
    "f16": {
-    "reference": "numpy",
+    "reference": "exact fractions",
+    "finer": true,
     "bound": 2.0,
     "routes": {
      "apple_m4": "composed",
@@ -19501,7 +19489,9 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "fmax": {
    "bf16": {
     "reference": "numpy",
     "bound": 2.0,
@@ -19615,9 +19605,7 @@
     "routes": {
      "*": ""
     }
-   }
-  },
-  "fmin": {
+   },
    "f16": {
     "reference": "numpy",
     "bound": 2.0,
@@ -19627,7 +19615,9 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "fmin": {
    "bf16": {
     "reference": "numpy",
     "bound": 2.0,
@@ -19741,20 +19731,19 @@
     "routes": {
      "*": ""
     }
+   },
+   "f16": {
+    "reference": "numpy",
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "composed",
+     "neon": "",
+     "sm_89": "composed",
+     "avx2": ""
+    }
    }
   },
   "fmod": {
-   "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32",
-     "neon": "",
-     "sm_89": "through f32",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -19821,19 +19810,20 @@
    },
    "u1": {
     "unmeasured": "KernelErrorGroup: cell (1 sub-exception)"
+   },
+   "f16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "through f32",
+     "neon": "",
+     "sm_89": "through f32",
+     "avx2": ""
+    }
    }
   },
   "fresnel": {
-   "f16": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -19969,11 +19959,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "frexp": {
+   },
    "f16": {
-    "reference": "numpy",
+    "reference": "scipy",
     "bound": 2.0,
     "routes": {
      "apple_m4": "through f32, composed",
@@ -19981,7 +19969,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "frexp": {
    "bf16": {
     "reference": "numpy",
     "bound": 2.0,
@@ -20068,12 +20058,9 @@
     "refused": {
      "*": "frexp takes x: F bound to fp, which admits float types only; the argument is u1. Instead: convert it with .to(T.f32)"
     }
-   }
-  },
-  "gamma": {
+   },
    "f16": {
-    "reference": "mpmath",
-    "finer": true,
+    "reference": "numpy",
     "bound": 2.0,
     "routes": {
      "apple_m4": "through f32, composed",
@@ -20081,7 +20068,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "gamma": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -20230,11 +20219,10 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "gammainc": {
+   },
    "f16": {
-    "reference": "scipy",
+    "reference": "mpmath",
+    "finer": true,
     "bound": 2.0,
     "routes": {
      "apple_m4": "through f32, composed",
@@ -20242,7 +20230,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "gammainc": {
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -20378,9 +20368,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "gammaincc": {
+   },
    "f16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -20390,7 +20378,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "gammaincc": {
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -20487,9 +20477,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "gammainccinv": {
+   },
    "f16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -20499,7 +20487,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "gammainccinv": {
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -20568,9 +20558,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "gammaincinv": {
+   },
    "f16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -20580,7 +20568,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "gammaincinv": {
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -20649,12 +20639,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "gammaln": {
+   },
    "f16": {
-    "reference": "mpmath",
-    "finer": true,
+    "reference": "scipy",
     "bound": 2.0,
     "routes": {
      "apple_m4": "through f32, composed",
@@ -20662,7 +20649,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "gammaln": {
    "bf16": {
     "unmeasured": "disputed: 2 results of another kind than the reference's and a largest error of 0.5 units, so the operands or the reference of this function need an entry before it has a bound"
    },
@@ -20757,11 +20746,10 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "gammasgn": {
+   },
    "f16": {
-    "reference": "scipy",
+    "reference": "mpmath",
+    "finer": true,
     "bound": 2.0,
     "routes": {
      "apple_m4": "through f32, composed",
@@ -20769,7 +20757,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "gammasgn": {
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -20905,14 +20895,19 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "reference": "scipy",
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "through f32, composed",
+     "neon": "",
+     "sm_89": "through f32, composed",
+     "avx2": ""
+    }
    }
   },
   "gcd": {
-   "f16": {
-    "refused": {
-     "*": "gcd takes a: I bound to Z, which admits integer types only; the argument is f16. Instead: convert it with .to(T.i32)"
-    }
-   },
    "bf16": {
     "refused": {
      "*": "gcd takes a: I bound to Z, which admits integer types only; the argument is bf16. Instead: convert it with .to(T.i32)"
@@ -21021,19 +21016,14 @@
     "refused": {
      "*": "`where` branches have types int and u1; convert one with .to(...)"
     }
+   },
+   "f16": {
+    "refused": {
+     "*": "gcd takes a: I bound to Z, which admits integer types only; the argument is f16. Instead: convert it with .to(T.i32)"
+    }
    }
   },
   "gdtr": {
-   "f16": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -21169,9 +21159,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "gdtrc": {
+   },
    "f16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -21181,7 +21169,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "gdtrc": {
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -21278,12 +21268,19 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "reference": "scipy",
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "through f32, composed",
+     "neon": "",
+     "sm_89": "through f32, composed",
+     "avx2": ""
+    }
    }
   },
   "gegenbauer": {
-   "f16": {
-    "unmeasured": "disputed: 6 results of another kind than the reference's and a largest error of 157 units, so the operands or the reference of this function need an entry before it has a bound"
-   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -21372,20 +21369,12 @@
      "sm_89": "composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "unmeasured": "disputed: 6 results of another kind than the reference's and a largest error of 157 units, so the operands or the reference of this function need an entry before it has a bound"
    }
   },
   "gelu": {
-   "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "composed",
-     "neon": "",
-     "sm_89": "composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -21533,21 +21522,20 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   }
-  },
-  "genlaguerre": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 15.0,
-    "conditioned": true,
+    "bound": 2.0,
     "routes": {
      "apple_m4": "composed",
      "neon": "",
      "sm_89": "composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "genlaguerre": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -21636,19 +21624,21 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   }
-  },
-  "heaviside": {
+   },
    "f16": {
-    "reference": "numpy",
-    "bound": 2.0,
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 15.0,
+    "conditioned": true,
     "routes": {
      "apple_m4": "composed",
      "neon": "",
      "sm_89": "composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "heaviside": {
    "bf16": {
     "reference": "numpy",
     "bound": 2.0,
@@ -21783,12 +21773,19 @@
     "refused": {
      "*": "`where` branches have types int and u1; convert one with .to(...)"
     }
+   },
+   "f16": {
+    "reference": "numpy",
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "composed",
+     "neon": "",
+     "sm_89": "composed",
+     "avx2": ""
+    }
    }
   },
   "hermite": {
-   "f16": {
-    "unmeasured": "disputed: 23 results of another kind than the reference's and a largest error of 590 units, so the operands or the reference of this function need an entry before it has a bound"
-   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -21899,12 +21896,12 @@
      "sm_89": "composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "unmeasured": "disputed: 23 results of another kind than the reference's and a largest error of 590 units, so the operands or the reference of this function need an entry before it has a bound"
    }
   },
   "hermite_polynomial_h": {
-   "f16": {
-    "unmeasured": "disputed: 21 results of another kind than the reference's and a largest error of 76.8 units, so the operands or the reference of this function need an entry before it has a bound"
-   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -22015,21 +22012,12 @@
      "sm_89": "composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "unmeasured": "disputed: 21 results of another kind than the reference's and a largest error of 76.8 units, so the operands or the reference of this function need an entry before it has a bound"
    }
   },
   "hermite_polynomial_he": {
-   "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 4.0,
-    "conditioned": true,
-    "routes": {
-     "apple_m4": "composed",
-     "neon": "",
-     "sm_89": "composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -22142,20 +22130,21 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   }
-  },
-  "hermitenorm": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 62.0,
+    "bound": 4.0,
+    "conditioned": true,
     "routes": {
      "apple_m4": "composed",
      "neon": "",
      "sm_89": "composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "hermitenorm": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -22265,19 +22254,20 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   }
-  },
-  "huber": {
+   },
    "f16": {
-    "reference": "scipy",
-    "bound": 3.0,
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 62.0,
     "routes": {
      "apple_m4": "composed",
      "neon": "",
      "sm_89": "composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "huber": {
    "bf16": {
     "reference": "scipy",
     "bound": 3.0,
@@ -22413,17 +22403,19 @@
      "sm_89": "composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "reference": "scipy",
+    "bound": 3.0,
+    "routes": {
+     "apple_m4": "composed",
+     "neon": "",
+     "sm_89": "composed",
+     "avx2": ""
+    }
    }
   },
   "hyp0f1": {
-   "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 23.0,
-    "routes": {
-     "*": ""
-    }
-   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -22531,20 +22523,17 @@
     "routes": {
      "*": ""
     }
-   }
-  },
-  "hyp1f1": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 2.0,
+    "bound": 23.0,
     "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
+     "*": ""
     }
-   },
+   }
+  },
+  "hyp1f1": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -22632,20 +22621,21 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "hyp2f1": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 2.0,
+    "bound": 19.0,
+    "conditioned": true,
     "routes": {
-     "apple_m4": "through f32, composed",
+     "apple_m4": "composed",
      "neon": "",
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "hyp2f1": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -22733,9 +22723,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "hyperu": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -22746,7 +22734,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "hyperu": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -22832,20 +22822,20 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "hypot": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
     "bound": 2.0,
     "routes": {
-     "apple_m4": "through f32",
+     "apple_m4": "through f32, composed",
      "neon": "",
-     "sm_89": "through f32",
+     "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "hypot": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -22978,9 +22968,7 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   }
-  },
-  "i0": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -22991,7 +22979,9 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   },
+   }
+  },
+  "i0": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -23124,9 +23114,7 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   }
-  },
-  "i0e": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -23137,7 +23125,9 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   },
+   }
+  },
+  "i0e": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -23270,20 +23260,12 @@
      "sm_89": "through f32",
      "avx2": ""
     }
+   },
+   "f16": {
+    "unmeasured": "disputed: 4 results of another kind than the reference's and a largest error of 2.91 units, so the operands or the reference of this function need an entry before it has a bound"
    }
   },
   "i1": {
-   "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -23431,9 +23413,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "i1e": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -23444,7 +23424,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "i1e": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -23592,20 +23574,12 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "unmeasured": "disputed: 4 results of another kind than the reference's and a largest error of 3.99 units, so the operands or the reference of this function need an entry before it has a bound"
    }
   },
   "ilogb": {
-   "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -23695,12 +23669,20 @@
     "refused": {
      "*": "ilogb takes x: F bound to fp, which admits float types only; the argument is u1. Instead: convert it with .to(T.f32)"
     }
+   },
+   "f16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "through f32, composed",
+     "neon": "",
+     "sm_89": "through f32, composed",
+     "avx2": ""
+    }
    }
   },
   "imag": {
-   "f16": {
-    "unmeasured": "KeyError: 'cell_result0'"
-   },
    "bf16": {
     "unmeasured": "KeyError: 'cell_result0'"
    },
@@ -23762,19 +23744,12 @@
    },
    "u1": {
     "unmeasured": "KeyError: 'cell_result0'"
+   },
+   "f16": {
+    "unmeasured": "KeyError: 'cell_result0'"
    }
   },
   "inv_boxcox": {
-   "f16": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -23910,19 +23885,19 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "inv_boxcox1p": {
+   },
    "f16": {
     "reference": "scipy",
     "bound": 2.0,
     "routes": {
-     "apple_m4": "through f32, composed",
+     "apple_m4": "through f32",
      "neon": "",
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "inv_boxcox1p": {
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -24058,17 +24033,19 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "reference": "scipy",
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "through f32, composed",
+     "neon": "",
+     "sm_89": "through f32, composed",
+     "avx2": ""
+    }
    }
   },
   "is_finite": {
-   "f16": {
-    "reference": "the bits of the value",
-    "finer": true,
-    "bound": 2.0,
-    "routes": {
-     "*": ""
-    }
-   },
    "bf16": {
     "reference": "the bits of the value",
     "finer": true,
@@ -24185,6 +24162,14 @@
     }
    },
    "u1": {
+    "reference": "the bits of the value",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    }
+   },
+   "f16": {
     "reference": "the bits of the value",
     "finer": true,
     "bound": 2.0,
@@ -24194,14 +24179,6 @@
    }
   },
   "is_inf": {
-   "f16": {
-    "reference": "the bits of the value",
-    "finer": true,
-    "bound": 2.0,
-    "routes": {
-     "*": ""
-    }
-   },
    "bf16": {
     "reference": "the bits of the value",
     "finer": true,
@@ -24318,6 +24295,14 @@
     }
    },
    "u1": {
+    "reference": "the bits of the value",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    }
+   },
+   "f16": {
     "reference": "the bits of the value",
     "finer": true,
     "bound": 2.0,
@@ -24327,14 +24312,6 @@
    }
   },
   "is_nan": {
-   "f16": {
-    "reference": "the bits of the value",
-    "finer": true,
-    "bound": 2.0,
-    "routes": {
-     "*": ""
-    }
-   },
    "bf16": {
     "reference": "the bits of the value",
     "finer": true,
@@ -24451,6 +24428,14 @@
     }
    },
    "u1": {
+    "reference": "the bits of the value",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    }
+   },
+   "f16": {
     "reference": "the bits of the value",
     "finer": true,
     "bound": 2.0,
@@ -24460,17 +24445,6 @@
    }
   },
   "is_negative": {
-   "f16": {
-    "reference": "the bits of the value",
-    "finer": true,
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "composed",
-     "neon": "",
-     "sm_89": "composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "the bits of the value",
     "finer": true,
@@ -24586,21 +24560,21 @@
     "bound": 2.0,
     "routes": {
      "*": ""
+    }
+   },
+   "f16": {
+    "reference": "the bits of the value",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "composed",
+     "neon": "",
+     "sm_89": "composed",
+     "avx2": ""
     }
    }
   },
   "is_normal": {
-   "f16": {
-    "reference": "the bits of the value",
-    "finer": true,
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "composed",
-     "neon": "",
-     "sm_89": "composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "the bits of the value",
     "finer": true,
@@ -24731,9 +24705,7 @@
     "routes": {
      "*": ""
     }
-   }
-  },
-  "is_positive": {
+   },
    "f16": {
     "reference": "the bits of the value",
     "finer": true,
@@ -24744,7 +24716,9 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "is_positive": {
    "bf16": {
     "reference": "the bits of the value",
     "finer": true,
@@ -24861,9 +24835,7 @@
     "routes": {
      "*": ""
     }
-   }
-  },
-  "is_subnormal": {
+   },
    "f16": {
     "reference": "the bits of the value",
     "finer": true,
@@ -24874,7 +24846,9 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "is_subnormal": {
    "bf16": {
     "reference": "the bits of the value",
     "finer": true,
@@ -25004,18 +24978,21 @@
     "bound": 2.0,
     "routes": {
      "*": ""
+    }
+   },
+   "f16": {
+    "reference": "the bits of the value",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "composed",
+     "neon": "",
+     "sm_89": "composed",
+     "avx2": ""
     }
    }
   },
   "is_zero": {
-   "f16": {
-    "reference": "the bits of the value",
-    "finer": true,
-    "bound": 2.0,
-    "routes": {
-     "*": ""
-    }
-   },
    "bf16": {
     "reference": "the bits of the value",
     "finer": true,
@@ -25132,6 +25109,14 @@
     }
    },
    "u1": {
+    "reference": "the bits of the value",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    }
+   },
+   "f16": {
     "reference": "the bits of the value",
     "finer": true,
     "bound": 2.0,
@@ -25141,16 +25126,6 @@
    }
   },
   "isfinite": {
-   "f16": {
-    "reference": "numpy",
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "numpy",
     "bound": 2.0,
@@ -25266,16 +25241,19 @@
     "routes": {
      "*": ""
     }
-   }
-  },
-  "isinf": {
+   },
    "f16": {
     "reference": "numpy",
     "bound": 2.0,
     "routes": {
-     "*": ""
+     "apple_m4": "through f32, composed",
+     "neon": "",
+     "sm_89": "through f32, composed",
+     "avx2": ""
     }
-   },
+   }
+  },
+  "isinf": {
    "bf16": {
     "reference": "numpy",
     "bound": 2.0,
@@ -25384,6 +25362,13 @@
    "u1": {
     "reference": "numpy",
     "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    }
+   },
+   "f16": {
+    "reference": "numpy",
     "bound": 2.0,
     "routes": {
      "*": ""
@@ -25391,16 +25376,6 @@
    }
   },
   "isnan": {
-   "f16": {
-    "reference": "numpy",
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "numpy",
     "bound": 2.0,
@@ -25516,12 +25491,9 @@
     "routes": {
      "*": ""
     }
-   }
-  },
-  "iv": {
+   },
    "f16": {
-    "reference": "mpmath",
-    "finer": true,
+    "reference": "numpy",
     "bound": 2.0,
     "routes": {
      "apple_m4": "through f32, composed",
@@ -25529,7 +25501,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "iv": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -25656,9 +25630,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "j0": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -25669,7 +25641,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "j0": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -25789,9 +25763,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "j1": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -25802,7 +25774,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "j1": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -25922,12 +25896,20 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "through f32, composed",
+     "neon": "",
+     "sm_89": "through f32, composed",
+     "avx2": ""
+    }
    }
   },
   "jacobi": {
-   "f16": {
-    "unmeasured": "disputed: 37 results of another kind than the reference's and a largest error of 172 units, so the operands or the reference of this function need an entry before it has a bound"
-   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -26016,20 +25998,12 @@
      "sm_89": "composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "unmeasured": "disputed: 37 results of another kind than the reference's and a largest error of 172 units, so the operands or the reference of this function need an entry before it has a bound"
    }
   },
   "jn": {
-   "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -26149,9 +26123,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "jv": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -26162,7 +26134,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "jv": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -26274,9 +26248,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "k0": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -26287,7 +26259,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "k0": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -26435,20 +26409,20 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "k1": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 2.0,
+    "bound": 3.0,
     "routes": {
-     "apple_m4": "through f32, composed",
+     "apple_m4": "composed",
      "neon": "",
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "k1": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -26596,20 +26570,20 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "kl_div": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 2.0,
+    "bound": 4.0,
     "routes": {
-     "apple_m4": "through f32, composed",
+     "apple_m4": "composed",
      "neon": "",
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "kl_div": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -26695,9 +26669,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "kn": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -26708,7 +26680,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "kn": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -26856,9 +26830,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "kv": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -26869,7 +26841,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "kv": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -26994,21 +26968,20 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "laguerre": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 34.0,
-    "conditioned": true,
+    "bound": 2.0,
     "routes": {
-     "apple_m4": "composed",
+     "apple_m4": "through f32, composed",
      "neon": "",
-     "sm_89": "composed",
+     "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "laguerre": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -27151,13 +27124,11 @@
    },
    "u1": {
     "unmeasured": "disputed: 30 results of another kind than the reference's and a largest error of 8.68 units, so the operands or the reference of this function need an entry before it has a bound"
-   }
-  },
-  "laguerre_polynomial_l": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 24.0,
+    "bound": 34.0,
     "conditioned": true,
     "routes": {
      "apple_m4": "composed",
@@ -27165,7 +27136,9 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "laguerre_polynomial_l": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -27246,19 +27219,21 @@
    },
    "u1": {
     "unmeasured": "disputed: 26 results of another kind than the reference's and a largest error of 8.68 units, so the operands or the reference of this function need an entry before it has a bound"
+   },
+   "f16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 24.0,
+    "conditioned": true,
+    "routes": {
+     "apple_m4": "composed",
+     "neon": "",
+     "sm_89": "composed",
+     "avx2": ""
+    }
    }
   },
   "lambertw": {
-   "f16": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -27394,12 +27369,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "lambertw_minus_one": {
+   },
    "f16": {
-    "reference": "mpmath",
-    "finer": true,
+    "reference": "scipy",
     "bound": 2.0,
     "routes": {
      "apple_m4": "through f32, composed",
@@ -27407,7 +27379,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "lambertw_minus_one": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -27555,14 +27529,20 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 48.0,
+    "routes": {
+     "apple_m4": "composed",
+     "neon": "",
+     "sm_89": "through f32, composed",
+     "avx2": ""
+    }
    }
   },
   "lcm": {
-   "f16": {
-    "refused": {
-     "*": "lcm takes a: I bound to Z, which admits integer types only; the argument is f16. Instead: convert it with .to(T.i32)"
-    }
-   },
    "bf16": {
     "refused": {
      "*": "lcm takes a: I bound to Z, which admits integer types only; the argument is bf16. Instead: convert it with .to(T.i32)"
@@ -27671,16 +27651,14 @@
     "refused": {
      "*": "`where` branches have types int and u1; convert one with .to(...)"
     }
+   },
+   "f16": {
+    "refused": {
+     "*": "lcm takes a: I bound to Z, which admits integer types only; the argument is f16. Instead: convert it with .to(T.i32)"
+    }
    }
   },
   "ldexp": {
-   "f16": {
-    "reference": "numpy",
-    "bound": 2.0,
-    "routes": {
-     "*": ""
-    }
-   },
    "bf16": {
     "reference": "numpy",
     "bound": 2.0,
@@ -27752,21 +27730,16 @@
    },
    "u1": {
     "unmeasured": "reference: TypeError: ufunc 'ldexp' not supported for the input types, and the inputs could not be safely coerced to any supported types according to the casting rule ''safe''"
+   },
+   "f16": {
+    "reference": "numpy",
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    }
    }
   },
   "legendre": {
-   "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 5.0,
-    "conditioned": true,
-    "routes": {
-     "apple_m4": "composed",
-     "neon": "",
-     "sm_89": "composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -27911,6 +27884,18 @@
     "reference": "mpmath",
     "finer": true,
     "bound": 2.0,
+    "routes": {
+     "apple_m4": "composed",
+     "neon": "",
+     "sm_89": "composed",
+     "avx2": ""
+    }
+   },
+   "f16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 5.0,
+    "conditioned": true,
     "routes": {
      "apple_m4": "composed",
      "neon": "",
@@ -27920,18 +27905,6 @@
    }
   },
   "legendre_p": {
-   "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 5.0,
-    "conditioned": true,
-    "routes": {
-     "apple_m4": "composed",
-     "neon": "",
-     "sm_89": "composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -28082,13 +28055,11 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   }
-  },
-  "legendre_polynomial_p": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 7.0,
+    "bound": 5.0,
     "conditioned": true,
     "routes": {
      "apple_m4": "composed",
@@ -28096,7 +28067,9 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "legendre_polynomial_p": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -28247,20 +28220,21 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   }
-  },
-  "llrint": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 2.0,
+    "bound": 7.0,
+    "conditioned": true,
     "routes": {
-     "apple_m4": "through f32, composed",
+     "apple_m4": "composed",
      "neon": "",
-     "sm_89": "through f32, composed",
+     "sm_89": "composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "llrint": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -28350,9 +28324,7 @@
     "refused": {
      "*": "llrint takes x: F bound to fp, which admits float types only; the argument is u1. Instead: convert it with .to(T.f32)"
     }
-   }
-  },
-  "llround": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -28363,7 +28335,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "llround": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -28453,20 +28427,20 @@
     "refused": {
      "*": "llround takes x: F bound to fp, which admits float types only; the argument is u1. Instead: convert it with .to(T.f32)"
     }
-   }
-  },
-  "log": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
     "bound": 2.0,
     "routes": {
-     "apple_m4": "through f32",
+     "apple_m4": "through f32, composed",
      "neon": "",
-     "sm_89": "through f32",
+     "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "log": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -28613,20 +28587,20 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   }
-  },
-  "log10": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
     "bound": 2.0,
     "routes": {
-     "apple_m4": "through f32",
+     "apple_m4": "",
      "neon": "",
      "sm_89": "through f32",
      "avx2": ""
     }
-   },
+   }
+  },
+  "log10": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -28773,9 +28747,7 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   }
-  },
-  "log1p": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -28786,7 +28758,9 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   },
+   }
+  },
+  "log1p": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -28933,9 +28907,7 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   }
-  },
-  "log2": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -28946,7 +28918,9 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   },
+   }
+  },
+  "log2": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -29093,17 +29067,20 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   }
-  },
-  "log_expit": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
     "bound": 2.0,
     "routes": {
-     "*": ""
+     "apple_m4": "",
+     "neon": "",
+     "sm_89": "through f32",
+     "avx2": ""
     }
-   },
+   }
+  },
+  "log_expit": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -29218,19 +29195,17 @@
     "routes": {
      "*": ""
     }
+   },
+   "f16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    }
    }
   },
   "log_ndtr": {
-   "f16": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -29360,20 +29335,19 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "logaddexp": {
+   },
    "f16": {
-    "reference": "mpmath",
-    "finer": true,
+    "reference": "scipy",
     "bound": 2.0,
     "routes": {
-     "apple_m4": "through f32",
+     "apple_m4": "through f32, composed",
      "neon": "",
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "logaddexp": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -29521,9 +29495,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "logaddexp2": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -29534,7 +29506,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "logaddexp2": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -29683,20 +29657,20 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "logb": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
     "bound": 2.0,
     "routes": {
-     "apple_m4": "through f32, composed",
+     "apple_m4": "through f32",
      "neon": "",
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "logb": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -29844,9 +29818,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "loggamma": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -29857,7 +29829,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "loggamma": {
    "bf16": {
     "unmeasured": "disputed: 2 results of another kind than the reference's and a largest error of 0.5 units, so the operands or the reference of this function need an entry before it has a bound"
    },
@@ -29952,20 +29926,20 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "logit": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
     "bound": 2.0,
     "routes": {
-     "apple_m4": "through f32",
+     "apple_m4": "through f32, composed",
      "neon": "",
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "logit": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -30113,14 +30087,20 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "through f32",
+     "neon": "",
+     "sm_89": "through f32, composed",
+     "avx2": ""
+    }
    }
   },
   "lpmv": {
-   "f16": {
-    "refused": {
-     "*": "unsupported call `math.lpmv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
    "bf16": {
     "refused": {
      "*": "unsupported call `math.lpmv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
@@ -30190,20 +30170,14 @@
     "refused": {
      "*": "unsupported call `math.lpmv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
     }
+   },
+   "f16": {
+    "refused": {
+     "*": "unsupported call `math.lpmv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
    }
   },
   "lrint": {
-   "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -30293,9 +30267,7 @@
     "refused": {
      "*": "llrint takes x: F bound to fp, which admits float types only; the argument is u1. Instead: convert it with .to(T.f32)"
     }
-   }
-  },
-  "lround": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -30306,7 +30278,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "lround": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -30396,14 +30370,20 @@
     "refused": {
      "*": "llround takes x: F bound to fp, which admits float types only; the argument is u1. Instead: convert it with .to(T.f32)"
     }
+   },
+   "f16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "through f32, composed",
+     "neon": "",
+     "sm_89": "through f32, composed",
+     "avx2": ""
+    }
    }
   },
   "mathieu_a": {
-   "f16": {
-    "refused": {
-     "*": "unsupported call `math.mathieu_a(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
    "bf16": {
     "refused": {
      "*": "unsupported call `math.mathieu_a(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
@@ -30470,17 +30450,17 @@
     }
    },
    "u1": {
+    "refused": {
+     "*": "unsupported call `math.mathieu_a(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
+   "f16": {
     "refused": {
      "*": "unsupported call `math.mathieu_a(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
     }
    }
   },
   "mathieu_b": {
-   "f16": {
-    "refused": {
-     "*": "unsupported call `math.mathieu_b(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
    "bf16": {
     "refused": {
      "*": "unsupported call `math.mathieu_b(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
@@ -30547,17 +30527,17 @@
     }
    },
    "u1": {
+    "refused": {
+     "*": "unsupported call `math.mathieu_b(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
+   "f16": {
     "refused": {
      "*": "unsupported call `math.mathieu_b(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
     }
    }
   },
   "mathieu_cem": {
-   "f16": {
-    "refused": {
-     "*": "unsupported call `math.mathieu_cem(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
    "bf16": {
     "refused": {
      "*": "unsupported call `math.mathieu_cem(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
@@ -30624,17 +30604,17 @@
     }
    },
    "u1": {
+    "refused": {
+     "*": "unsupported call `math.mathieu_cem(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
+   "f16": {
     "refused": {
      "*": "unsupported call `math.mathieu_cem(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
     }
    }
   },
   "mathieu_sem": {
-   "f16": {
-    "refused": {
-     "*": "unsupported call `math.mathieu_sem(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
    "bf16": {
     "refused": {
      "*": "unsupported call `math.mathieu_sem(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
@@ -30704,16 +30684,14 @@
     "refused": {
      "*": "unsupported call `math.mathieu_sem(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
     }
+   },
+   "f16": {
+    "refused": {
+     "*": "unsupported call `math.mathieu_sem(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
    }
   },
   "max": {
-   "f16": {
-    "reference": "numpy",
-    "bound": 2.0,
-    "routes": {
-     "*": ""
-    }
-   },
    "bf16": {
     "reference": "numpy",
     "bound": 2.0,
@@ -30819,16 +30797,16 @@
     "routes": {
      "*": ""
     }
-   }
-  },
-  "min": {
+   },
    "f16": {
     "reference": "numpy",
     "bound": 2.0,
     "routes": {
      "*": ""
     }
-   },
+   }
+  },
+  "min": {
    "bf16": {
     "reference": "numpy",
     "bound": 2.0,
@@ -30934,19 +30912,16 @@
     "routes": {
      "*": ""
     }
-   }
-  },
-  "modf": {
+   },
    "f16": {
     "reference": "numpy",
     "bound": 2.0,
     "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
+     "*": ""
     }
-   },
+   }
+  },
+  "modf": {
    "bf16": {
     "reference": "numpy",
     "bound": 2.0,
@@ -31082,17 +31057,19 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "reference": "numpy",
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "through f32, composed",
+     "neon": "",
+     "sm_89": "through f32, composed",
+     "avx2": ""
+    }
    }
   },
   "mul": {
-   "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 2.0,
-    "routes": {
-     "*": ""
-    }
-   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -31210,20 +31187,17 @@
     "routes": {
      "*": ""
     }
-   }
-  },
-  "mul_rd": {
+   },
    "f16": {
-    "reference": "exact fractions",
+    "reference": "mpmath",
     "finer": true,
     "bound": 2.0,
     "routes": {
-     "apple_m4": "composed",
-     "neon": "",
-     "sm_89": "composed",
-     "avx2": ""
+     "*": ""
     }
-   },
+   }
+  },
+  "mul_rd": {
    "bf16": {
     "reference": "exact fractions",
     "finer": true,
@@ -31371,9 +31345,7 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   }
-  },
-  "mul_ru": {
+   },
    "f16": {
     "reference": "exact fractions",
     "finer": true,
@@ -31384,7 +31356,9 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "mul_ru": {
    "bf16": {
     "reference": "exact fractions",
     "finer": true,
@@ -31532,9 +31506,7 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   }
-  },
-  "mul_rz": {
+   },
    "f16": {
     "reference": "exact fractions",
     "finer": true,
@@ -31545,7 +31517,9 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "mul_rz": {
    "bf16": {
     "reference": "exact fractions",
     "finer": true,
@@ -31693,20 +31667,20 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   }
-  },
-  "multigammaln": {
+   },
    "f16": {
-    "reference": "mpmath",
+    "reference": "exact fractions",
     "finer": true,
     "bound": 2.0,
     "routes": {
-     "apple_m4": "through f32, composed",
+     "apple_m4": "composed",
      "neon": "",
-     "sm_89": "through f32, composed",
+     "sm_89": "composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "multigammaln": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -31854,11 +31828,10 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "nbdtr": {
+   },
    "f16": {
-    "reference": "scipy",
+    "reference": "mpmath",
+    "finer": true,
     "bound": 2.0,
     "routes": {
      "apple_m4": "through f32, composed",
@@ -31866,7 +31839,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "nbdtr": {
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -31997,9 +31972,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "nbdtrc": {
+   },
    "f16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -32009,7 +31982,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "nbdtrc": {
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -32140,12 +32115,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "ndtr": {
+   },
    "f16": {
-    "reference": "mpmath",
-    "finer": true,
+    "reference": "scipy",
     "bound": 2.0,
     "routes": {
      "apple_m4": "through f32, composed",
@@ -32153,7 +32125,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "ndtr": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -32301,11 +32275,10 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "ndtri": {
+   },
    "f16": {
-    "reference": "scipy",
+    "reference": "mpmath",
+    "finer": true,
     "bound": 2.0,
     "routes": {
      "apple_m4": "through f32, composed",
@@ -32313,7 +32286,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "ndtri": {
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -32449,12 +32424,19 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "reference": "scipy",
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "through f32, composed",
+     "neon": "",
+     "sm_89": "through f32, composed",
+     "avx2": ""
+    }
    }
   },
   "ndtri_exp": {
-   "f16": {
-    "unmeasured": "disputed: 9 results of another kind than the reference's and a largest error of 3.01e+04 units, so the operands or the reference of this function need an entry before it has a bound"
-   },
    "bf16": {
     "unmeasured": "disputed: 9 results of another kind than the reference's and a largest error of 3.69e+03 units, so the operands or the reference of this function need an entry before it has a bound"
    },
@@ -32543,17 +32525,12 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "unmeasured": "disputed: 9 results of another kind than the reference's and a largest error of 3.01e+04 units, so the operands or the reference of this function need an entry before it has a bound"
    }
   },
   "nearbyint": {
-   "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 2.0,
-    "routes": {
-     "*": ""
-    }
-   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -32671,12 +32648,17 @@
     "routes": {
      "*": ""
     }
+   },
+   "f16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    }
    }
   },
   "nearbyint_rd": {
-   "f16": {
-    "unmeasured": "no library has this function under its name"
-   },
    "bf16": {
     "unmeasured": "no library has this function under its name"
    },
@@ -32725,12 +32707,12 @@
    },
    "u1": {
     "unmeasured": "no library has this function under its name"
+   },
+   "f16": {
+    "unmeasured": "no library has this function under its name"
    }
   },
   "nearbyint_ru": {
-   "f16": {
-    "unmeasured": "no library has this function under its name"
-   },
    "bf16": {
     "unmeasured": "no library has this function under its name"
    },
@@ -32779,12 +32761,12 @@
    },
    "u1": {
     "unmeasured": "no library has this function under its name"
+   },
+   "f16": {
+    "unmeasured": "no library has this function under its name"
    }
   },
   "nearbyint_rz": {
-   "f16": {
-    "unmeasured": "no library has this function under its name"
-   },
    "bf16": {
     "unmeasured": "no library has this function under its name"
    },
@@ -32833,19 +32815,12 @@
    },
    "u1": {
     "unmeasured": "no library has this function under its name"
+   },
+   "f16": {
+    "unmeasured": "no library has this function under its name"
    }
   },
   "nextafter": {
-   "f16": {
-    "reference": "numpy",
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "composed",
-     "neon": "",
-     "sm_89": "composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "numpy",
     "bound": 2.0,
@@ -32966,20 +32941,19 @@
      "sm_89": "composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "reference": "numpy",
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "composed",
+     "neon": "",
+     "sm_89": "composed",
+     "avx2": ""
+    }
    }
   },
   "norm3d": {
-   "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -33127,20 +33101,20 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "norm4d": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 2.0,
+    "bound": 4.0,
     "routes": {
-     "apple_m4": "through f32, composed",
+     "apple_m4": "composed",
      "neon": "",
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "norm4d": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -33288,14 +33262,20 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 4.0,
+    "routes": {
+     "apple_m4": "composed",
+     "neon": "",
+     "sm_89": "through f32, composed",
+     "avx2": ""
+    }
    }
   },
   "obl_ang1": {
-   "f16": {
-    "refused": {
-     "*": "unsupported call `math.obl_ang1(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
    "bf16": {
     "refused": {
      "*": "unsupported call `math.obl_ang1(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
@@ -33362,17 +33342,17 @@
     }
    },
    "u1": {
+    "refused": {
+     "*": "unsupported call `math.obl_ang1(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
+   "f16": {
     "refused": {
      "*": "unsupported call `math.obl_ang1(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
     }
    }
   },
   "obl_ang1_cv": {
-   "f16": {
-    "refused": {
-     "*": "unsupported call `math.obl_ang1_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
    "bf16": {
     "refused": {
      "*": "unsupported call `math.obl_ang1_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
@@ -33439,17 +33419,17 @@
     }
    },
    "u1": {
+    "refused": {
+     "*": "unsupported call `math.obl_ang1_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
+   "f16": {
     "refused": {
      "*": "unsupported call `math.obl_ang1_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
     }
    }
   },
   "obl_cv": {
-   "f16": {
-    "refused": {
-     "*": "unsupported call `math.obl_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
    "bf16": {
     "refused": {
      "*": "unsupported call `math.obl_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
@@ -33519,19 +33499,14 @@
     "refused": {
      "*": "unsupported call `math.obl_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
     }
+   },
+   "f16": {
+    "refused": {
+     "*": "unsupported call `math.obl_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
    }
   },
   "owens_t": {
-   "f16": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -33661,14 +33636,19 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "reference": "scipy",
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "through f32, composed",
+     "neon": "",
+     "sm_89": "through f32, composed",
+     "avx2": ""
+    }
    }
   },
   "pack": {
-   "f16": {
-    "refused": {
-     "*": "unsupported annotation `Integer`"
-    }
-   },
    "bf16": {
     "refused": {
      "*": "unsupported annotation `Integer`"
@@ -33737,14 +33717,14 @@
     "refused": {
      "*": "unsupported annotation `Integer`"
     }
+   },
+   "f16": {
+    "refused": {
+     "*": "unsupported annotation `Integer`"
+    }
    }
   },
   "pbdv": {
-   "f16": {
-    "refused": {
-     "*": "unsupported call `math.pbdv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
    "bf16": {
     "refused": {
      "*": "unsupported call `math.pbdv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
@@ -33811,17 +33791,17 @@
     }
    },
    "u1": {
+    "refused": {
+     "*": "unsupported call `math.pbdv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
+   "f16": {
     "refused": {
      "*": "unsupported call `math.pbdv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
     }
    }
   },
   "pbvv": {
-   "f16": {
-    "refused": {
-     "*": "unsupported call `math.pbvv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
    "bf16": {
     "refused": {
      "*": "unsupported call `math.pbvv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
@@ -33888,17 +33868,17 @@
     }
    },
    "u1": {
+    "refused": {
+     "*": "unsupported call `math.pbvv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
+   "f16": {
     "refused": {
      "*": "unsupported call `math.pbvv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
     }
    }
   },
   "pbwa": {
-   "f16": {
-    "refused": {
-     "*": "unsupported call `math.pbwa(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
    "bf16": {
     "refused": {
      "*": "unsupported call `math.pbwa(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
@@ -33968,19 +33948,14 @@
     "refused": {
      "*": "unsupported call `math.pbwa(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
     }
+   },
+   "f16": {
+    "refused": {
+     "*": "unsupported call `math.pbwa(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
    }
   },
   "pdtr": {
-   "f16": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -34077,9 +34052,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "pdtrc": {
+   },
    "f16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -34089,7 +34062,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "pdtrc": {
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -34225,9 +34200,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "perm": {
+   },
    "f16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -34237,7 +34210,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "perm": {
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -34373,9 +34348,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "poch": {
+   },
    "f16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -34385,7 +34358,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "poch": {
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -34462,9 +34437,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "polygamma": {
+   },
    "f16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -34474,7 +34447,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "polygamma": {
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -34556,14 +34531,19 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "reference": "scipy",
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "through f32, composed",
+     "neon": "",
+     "sm_89": "through f32, composed",
+     "avx2": ""
+    }
    }
   },
   "popc": {
-   "f16": {
-    "refused": {
-     "*": "no lowering for the operand types f16"
-    }
-   },
    "bf16": {
     "refused": {
      "*": "no lowering for the operand types bf16"
@@ -34663,20 +34643,14 @@
     "routes": {
      "*": ""
     }
+   },
+   "f16": {
+    "refused": {
+     "*": "no lowering for the operand types f16"
+    }
    }
   },
   "pow": {
-   "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32",
-     "neon": "",
-     "sm_89": "through f32",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -34808,19 +34782,20 @@
      "sm_89": "through f32",
      "avx2": ""
     }
+   },
+   "f16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "through f32",
+     "neon": "",
+     "sm_89": "through f32",
+     "avx2": ""
+    }
    }
   },
   "powm1": {
-   "f16": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -34902,240 +34877,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "pro_ang1": {
-   "f16": {
-    "refused": {
-     "*": "unsupported call `math.pro_ang1(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
    },
-   "bf16": {
-    "refused": {
-     "*": "unsupported call `math.pro_ang1(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
-   "f32": {
-    "refused": {
-     "*": "unsupported call `math.pro_ang1(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
-   "f64": {
-    "refused": {
-     "*": "unsupported call `math.pro_ang1(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
-   "c64": {
-    "refused": {
-     "*": "unsupported call `math.pro_ang1(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
-   "c128": {
-    "refused": {
-     "*": "unsupported call `math.pro_ang1(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
-   "i8": {
-    "refused": {
-     "*": "unsupported call `math.pro_ang1(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
-   "i16": {
-    "refused": {
-     "*": "unsupported call `math.pro_ang1(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
-   "i32": {
-    "refused": {
-     "*": "unsupported call `math.pro_ang1(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
-   "i64": {
-    "refused": {
-     "*": "unsupported call `math.pro_ang1(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
-   "u8": {
-    "refused": {
-     "*": "unsupported call `math.pro_ang1(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
-   "u16": {
-    "refused": {
-     "*": "unsupported call `math.pro_ang1(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
-   "u32": {
-    "refused": {
-     "*": "unsupported call `math.pro_ang1(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
-   "u64": {
-    "refused": {
-     "*": "unsupported call `math.pro_ang1(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
-   "u1": {
-    "refused": {
-     "*": "unsupported call `math.pro_ang1(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   }
-  },
-  "pro_ang1_cv": {
-   "f16": {
-    "refused": {
-     "*": "unsupported call `math.pro_ang1_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
-   "bf16": {
-    "refused": {
-     "*": "unsupported call `math.pro_ang1_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
-   "f32": {
-    "refused": {
-     "*": "unsupported call `math.pro_ang1_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
-   "f64": {
-    "refused": {
-     "*": "unsupported call `math.pro_ang1_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
-   "c64": {
-    "refused": {
-     "*": "unsupported call `math.pro_ang1_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
-   "c128": {
-    "refused": {
-     "*": "unsupported call `math.pro_ang1_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
-   "i8": {
-    "refused": {
-     "*": "unsupported call `math.pro_ang1_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
-   "i16": {
-    "refused": {
-     "*": "unsupported call `math.pro_ang1_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
-   "i32": {
-    "refused": {
-     "*": "unsupported call `math.pro_ang1_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
-   "i64": {
-    "refused": {
-     "*": "unsupported call `math.pro_ang1_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
-   "u8": {
-    "refused": {
-     "*": "unsupported call `math.pro_ang1_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
-   "u16": {
-    "refused": {
-     "*": "unsupported call `math.pro_ang1_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
-   "u32": {
-    "refused": {
-     "*": "unsupported call `math.pro_ang1_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
-   "u64": {
-    "refused": {
-     "*": "unsupported call `math.pro_ang1_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
-   "u1": {
-    "refused": {
-     "*": "unsupported call `math.pro_ang1_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   }
-  },
-  "pro_cv": {
-   "f16": {
-    "refused": {
-     "*": "unsupported call `math.pro_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
-   "bf16": {
-    "refused": {
-     "*": "unsupported call `math.pro_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
-   "f32": {
-    "refused": {
-     "*": "unsupported call `math.pro_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
-   "f64": {
-    "refused": {
-     "*": "unsupported call `math.pro_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
-   "c64": {
-    "refused": {
-     "*": "unsupported call `math.pro_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
-   "c128": {
-    "refused": {
-     "*": "unsupported call `math.pro_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
-   "i8": {
-    "refused": {
-     "*": "unsupported call `math.pro_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
-   "i16": {
-    "refused": {
-     "*": "unsupported call `math.pro_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
-   "i32": {
-    "refused": {
-     "*": "unsupported call `math.pro_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
-   "i64": {
-    "refused": {
-     "*": "unsupported call `math.pro_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
-   "u8": {
-    "refused": {
-     "*": "unsupported call `math.pro_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
-   "u16": {
-    "refused": {
-     "*": "unsupported call `math.pro_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
-   "u32": {
-    "refused": {
-     "*": "unsupported call `math.pro_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
-   "u64": {
-    "refused": {
-     "*": "unsupported call `math.pro_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
-   "u1": {
-    "refused": {
-     "*": "unsupported call `math.pro_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   }
-  },
-  "pseudo_huber": {
    "f16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -35145,7 +34887,240 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
+   }
+  },
+  "pro_ang1": {
+   "bf16": {
+    "refused": {
+     "*": "unsupported call `math.pro_ang1(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
    },
+   "f32": {
+    "refused": {
+     "*": "unsupported call `math.pro_ang1(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
+   "f64": {
+    "refused": {
+     "*": "unsupported call `math.pro_ang1(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
+   "c64": {
+    "refused": {
+     "*": "unsupported call `math.pro_ang1(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
+   "c128": {
+    "refused": {
+     "*": "unsupported call `math.pro_ang1(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
+   "i8": {
+    "refused": {
+     "*": "unsupported call `math.pro_ang1(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
+   "i16": {
+    "refused": {
+     "*": "unsupported call `math.pro_ang1(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
+   "i32": {
+    "refused": {
+     "*": "unsupported call `math.pro_ang1(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
+   "i64": {
+    "refused": {
+     "*": "unsupported call `math.pro_ang1(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
+   "u8": {
+    "refused": {
+     "*": "unsupported call `math.pro_ang1(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
+   "u16": {
+    "refused": {
+     "*": "unsupported call `math.pro_ang1(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
+   "u32": {
+    "refused": {
+     "*": "unsupported call `math.pro_ang1(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
+   "u64": {
+    "refused": {
+     "*": "unsupported call `math.pro_ang1(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
+   "u1": {
+    "refused": {
+     "*": "unsupported call `math.pro_ang1(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
+   "f16": {
+    "refused": {
+     "*": "unsupported call `math.pro_ang1(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   }
+  },
+  "pro_ang1_cv": {
+   "bf16": {
+    "refused": {
+     "*": "unsupported call `math.pro_ang1_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
+   "f32": {
+    "refused": {
+     "*": "unsupported call `math.pro_ang1_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
+   "f64": {
+    "refused": {
+     "*": "unsupported call `math.pro_ang1_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
+   "c64": {
+    "refused": {
+     "*": "unsupported call `math.pro_ang1_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
+   "c128": {
+    "refused": {
+     "*": "unsupported call `math.pro_ang1_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
+   "i8": {
+    "refused": {
+     "*": "unsupported call `math.pro_ang1_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
+   "i16": {
+    "refused": {
+     "*": "unsupported call `math.pro_ang1_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
+   "i32": {
+    "refused": {
+     "*": "unsupported call `math.pro_ang1_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
+   "i64": {
+    "refused": {
+     "*": "unsupported call `math.pro_ang1_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
+   "u8": {
+    "refused": {
+     "*": "unsupported call `math.pro_ang1_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
+   "u16": {
+    "refused": {
+     "*": "unsupported call `math.pro_ang1_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
+   "u32": {
+    "refused": {
+     "*": "unsupported call `math.pro_ang1_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
+   "u64": {
+    "refused": {
+     "*": "unsupported call `math.pro_ang1_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
+   "u1": {
+    "refused": {
+     "*": "unsupported call `math.pro_ang1_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
+   "f16": {
+    "refused": {
+     "*": "unsupported call `math.pro_ang1_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   }
+  },
+  "pro_cv": {
+   "bf16": {
+    "refused": {
+     "*": "unsupported call `math.pro_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
+   "f32": {
+    "refused": {
+     "*": "unsupported call `math.pro_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
+   "f64": {
+    "refused": {
+     "*": "unsupported call `math.pro_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
+   "c64": {
+    "refused": {
+     "*": "unsupported call `math.pro_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
+   "c128": {
+    "refused": {
+     "*": "unsupported call `math.pro_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
+   "i8": {
+    "refused": {
+     "*": "unsupported call `math.pro_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
+   "i16": {
+    "refused": {
+     "*": "unsupported call `math.pro_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
+   "i32": {
+    "refused": {
+     "*": "unsupported call `math.pro_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
+   "i64": {
+    "refused": {
+     "*": "unsupported call `math.pro_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
+   "u8": {
+    "refused": {
+     "*": "unsupported call `math.pro_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
+   "u16": {
+    "refused": {
+     "*": "unsupported call `math.pro_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
+   "u32": {
+    "refused": {
+     "*": "unsupported call `math.pro_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
+   "u64": {
+    "refused": {
+     "*": "unsupported call `math.pro_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
+   "u1": {
+    "refused": {
+     "*": "unsupported call `math.pro_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
+   "f16": {
+    "refused": {
+     "*": "unsupported call `math.pro_cv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   }
+  },
+  "pseudo_huber": {
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -35281,12 +35256,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "psi": {
+   },
    "f16": {
-    "reference": "mpmath",
-    "finer": true,
+    "reference": "scipy",
     "bound": 2.0,
     "routes": {
      "apple_m4": "through f32, composed",
@@ -35294,7 +35266,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "psi": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -35443,17 +35417,20 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "rad2deg": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 3.0,
+    "bound": 2.0,
     "routes": {
-     "*": ""
+     "apple_m4": "through f32, composed",
+     "neon": "",
+     "sm_89": "through f32, composed",
+     "avx2": ""
     }
-   },
+   }
+  },
+  "rad2deg": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -35577,16 +35554,17 @@
     "routes": {
      "*": ""
     }
-   }
-  },
-  "radian": {
+   },
    "f16": {
-    "reference": "scipy",
-    "bound": 4.0,
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 3.0,
     "routes": {
      "*": ""
     }
-   },
+   }
+  },
+  "radian": {
    "bf16": {
     "reference": "scipy",
     "bound": 3.0,
@@ -35689,17 +35667,16 @@
     "routes": {
      "*": ""
     }
-   }
-  },
-  "radians": {
+   },
    "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 2.0,
+    "reference": "scipy",
+    "bound": 4.0,
     "routes": {
      "*": ""
     }
-   },
+   }
+  },
+  "radians": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -35823,20 +35800,17 @@
     "routes": {
      "*": ""
     }
-   }
-  },
-  "rcbrt": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
     "bound": 2.0,
     "routes": {
-     "apple_m4": "through f32",
-     "neon": "",
-     "sm_89": "through f32",
-     "avx2": ""
+     "*": ""
     }
-   },
+   }
+  },
+  "rcbrt": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -35969,16 +35943,20 @@
      "sm_89": "through f32",
      "avx2": ""
     }
+   },
+   "f16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "through f32",
+     "neon": "",
+     "sm_89": "through f32",
+     "avx2": ""
+    }
    }
   },
   "real": {
-   "f16": {
-    "reference": "numpy",
-    "bound": 2.0,
-    "routes": {
-     "*": ""
-    }
-   },
    "bf16": {
     "reference": "numpy",
     "bound": 2.0,
@@ -36088,20 +36066,16 @@
     "routes": {
      "*": ""
     }
+   },
+   "f16": {
+    "reference": "numpy",
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    }
    }
   },
   "recip": {
-   "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32",
-     "neon": "",
-     "sm_89": "through f32",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -36243,20 +36217,20 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "recip_rd": {
+   },
    "f16": {
-    "reference": "exact fractions",
+    "reference": "mpmath",
     "finer": true,
     "bound": 2.0,
     "routes": {
-     "apple_m4": "composed",
+     "apple_m4": "through f32",
      "neon": "",
-     "sm_89": "composed",
+     "sm_89": "through f32",
      "avx2": ""
     }
-   },
+   }
+  },
+  "recip_rd": {
    "bf16": {
     "reference": "exact fractions",
     "finer": true,
@@ -36404,9 +36378,7 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   }
-  },
-  "recip_ru": {
+   },
    "f16": {
     "reference": "exact fractions",
     "finer": true,
@@ -36417,7 +36389,9 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "recip_ru": {
    "bf16": {
     "reference": "exact fractions",
     "finer": true,
@@ -36565,9 +36539,7 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   }
-  },
-  "recip_rz": {
+   },
    "f16": {
     "reference": "exact fractions",
     "finer": true,
@@ -36578,7 +36550,9 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "recip_rz": {
    "bf16": {
     "reference": "exact fractions",
     "finer": true,
@@ -36726,19 +36700,20 @@
      "sm_89": "composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "reference": "exact fractions",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "composed",
+     "neon": "",
+     "sm_89": "composed",
+     "avx2": ""
+    }
    }
   },
   "rel_entr": {
-   "f16": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -36874,17 +36849,19 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "reference": "scipy",
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "through f32, composed",
+     "neon": "",
+     "sm_89": "through f32, composed",
+     "avx2": ""
+    }
    }
   },
   "relu": {
-   "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 2.0,
-    "routes": {
-     "*": ""
-    }
-   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -36990,20 +36967,17 @@
     "refused": {
      "*": "`where` branches have types int and u1; convert one with .to(...)"
     }
-   }
-  },
-  "remainder": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
     "bound": 2.0,
     "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
+     "*": ""
     }
-   },
+   }
+  },
+  "remainder": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -37151,9 +37125,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "remquo": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -37164,7 +37136,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "remquo": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -37254,17 +37228,20 @@
     "refused": {
      "*": "remquo takes x: F bound to fp, which admits float types only; the argument is u1. Instead: convert it with .to(T.f32)"
     }
-   }
-  },
-  "replace_eq": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
     "bound": 2.0,
     "routes": {
-     "*": ""
+     "apple_m4": "through f32, composed",
+     "neon": "",
+     "sm_89": "through f32, composed",
+     "avx2": ""
     }
-   },
+   }
+  },
+  "replace_eq": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -37387,9 +37364,7 @@
     "routes": {
      "*": ""
     }
-   }
-  },
-  "replace_ge": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -37397,7 +37372,9 @@
     "routes": {
      "*": ""
     }
-   },
+   }
+  },
+  "replace_ge": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -37506,9 +37483,7 @@
     "routes": {
      "*": ""
     }
-   }
-  },
-  "replace_gt": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -37516,7 +37491,9 @@
     "routes": {
      "*": ""
     }
-   },
+   }
+  },
+  "replace_gt": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -37625,9 +37602,7 @@
     "routes": {
      "*": ""
     }
-   }
-  },
-  "replace_le": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -37635,7 +37610,9 @@
     "routes": {
      "*": ""
     }
-   },
+   }
+  },
+  "replace_le": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -37744,9 +37721,7 @@
     "routes": {
      "*": ""
     }
-   }
-  },
-  "replace_lt": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -37754,7 +37729,9 @@
     "routes": {
      "*": ""
     }
-   },
+   }
+  },
+  "replace_lt": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -37863,9 +37840,7 @@
     "routes": {
      "*": ""
     }
-   }
-  },
-  "replace_nan": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -37873,7 +37848,9 @@
     "routes": {
      "*": ""
     }
-   },
+   }
+  },
+  "replace_nan": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -37964,9 +37941,7 @@
     "refused": {
      "*": "replace_nan takes a float: an integer has no NaN to replace"
     }
-   }
-  },
-  "replace_ne": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -37974,7 +37949,9 @@
     "routes": {
      "*": ""
     }
-   },
+   }
+  },
+  "replace_ne": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -38097,20 +38074,17 @@
     "routes": {
      "*": ""
     }
-   }
-  },
-  "rgamma": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
     "bound": 2.0,
     "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
+     "*": ""
     }
-   },
+   }
+  },
+  "rgamma": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -38260,20 +38234,20 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "rhypot": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
     "bound": 2.0,
     "routes": {
-     "apple_m4": "through f32",
+     "apple_m4": "through f32, composed",
      "neon": "",
-     "sm_89": "through f32",
+     "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "rhypot": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -38406,16 +38380,20 @@
      "sm_89": "through f32",
      "avx2": ""
     }
+   },
+   "f16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "through f32",
+     "neon": "",
+     "sm_89": "through f32",
+     "avx2": ""
+    }
    }
   },
   "rint": {
-   "f16": {
-    "reference": "numpy",
-    "bound": 2.0,
-    "routes": {
-     "*": ""
-    }
-   },
    "bf16": {
     "reference": "numpy",
     "bound": 2.0,
@@ -38528,12 +38506,16 @@
     "routes": {
      "*": ""
     }
+   },
+   "f16": {
+    "reference": "numpy",
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    }
    }
   },
   "rint_rd": {
-   "f16": {
-    "unmeasured": "no library has this function under its name"
-   },
    "bf16": {
     "unmeasured": "no library has this function under its name"
    },
@@ -38582,12 +38564,12 @@
    },
    "u1": {
     "unmeasured": "no library has this function under its name"
+   },
+   "f16": {
+    "unmeasured": "no library has this function under its name"
    }
   },
   "rint_ru": {
-   "f16": {
-    "unmeasured": "no library has this function under its name"
-   },
    "bf16": {
     "unmeasured": "no library has this function under its name"
    },
@@ -38636,12 +38618,12 @@
    },
    "u1": {
     "unmeasured": "no library has this function under its name"
+   },
+   "f16": {
+    "unmeasured": "no library has this function under its name"
    }
   },
   "rint_rz": {
-   "f16": {
-    "unmeasured": "no library has this function under its name"
-   },
    "bf16": {
     "unmeasured": "no library has this function under its name"
    },
@@ -38690,20 +38672,12 @@
    },
    "u1": {
     "unmeasured": "no library has this function under its name"
+   },
+   "f16": {
+    "unmeasured": "no library has this function under its name"
    }
   },
   "rnorm3d": {
-   "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -38851,20 +38825,20 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "rnorm4d": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 2.0,
+    "bound": 8.0,
     "routes": {
-     "apple_m4": "through f32, composed",
+     "apple_m4": "composed",
      "neon": "",
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "rnorm4d": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -39012,16 +38986,20 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 5.0,
+    "routes": {
+     "apple_m4": "composed",
+     "neon": "",
+     "sm_89": "through f32, composed",
+     "avx2": ""
+    }
    }
   },
   "round": {
-   "f16": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "*": ""
-    }
-   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -39126,12 +39104,16 @@
     "routes": {
      "*": ""
     }
+   },
+   "f16": {
+    "reference": "scipy",
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    }
    }
   },
   "round_rd": {
-   "f16": {
-    "unmeasured": "no library has this function under its name"
-   },
    "bf16": {
     "unmeasured": "no library has this function under its name"
    },
@@ -39180,12 +39162,12 @@
    },
    "u1": {
     "unmeasured": "no library has this function under its name"
+   },
+   "f16": {
+    "unmeasured": "no library has this function under its name"
    }
   },
   "round_ru": {
-   "f16": {
-    "unmeasured": "no library has this function under its name"
-   },
    "bf16": {
     "unmeasured": "no library has this function under its name"
    },
@@ -39234,12 +39216,12 @@
    },
    "u1": {
     "unmeasured": "no library has this function under its name"
+   },
+   "f16": {
+    "unmeasured": "no library has this function under its name"
    }
   },
   "round_rz": {
-   "f16": {
-    "unmeasured": "no library has this function under its name"
-   },
    "bf16": {
     "unmeasured": "no library has this function under its name"
    },
@@ -39288,20 +39270,12 @@
    },
    "u1": {
     "unmeasured": "no library has this function under its name"
+   },
+   "f16": {
+    "unmeasured": "no library has this function under its name"
    }
   },
   "rsqrt": {
-   "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32",
-     "neon": "",
-     "sm_89": "through f32",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -39448,20 +39422,20 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "saturating_add": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
     "bound": 2.0,
     "routes": {
-     "apple_m4": "composed",
+     "apple_m4": "through f32",
      "neon": "",
-     "sm_89": "composed",
+     "sm_89": "through f32",
      "avx2": ""
     }
-   },
+   }
+  },
+  "saturating_add": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -39603,6 +39577,17 @@
    },
    "u1": {
     "reference": "exact integers",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "composed",
+     "neon": "",
+     "sm_89": "composed",
+     "avx2": ""
+    }
+   },
+   "f16": {
+    "reference": "mpmath",
     "finer": true,
     "bound": 2.0,
     "routes": {
@@ -39614,17 +39599,6 @@
    }
   },
   "saturating_sub": {
-   "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "composed",
-     "neon": "",
-     "sm_89": "composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -39766,6 +39740,17 @@
    },
    "u1": {
     "reference": "exact integers",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "composed",
+     "neon": "",
+     "sm_89": "composed",
+     "avx2": ""
+    }
+   },
+   "f16": {
+    "reference": "mpmath",
     "finer": true,
     "bound": 2.0,
     "routes": {
@@ -39777,14 +39762,6 @@
    }
   },
   "scalbln": {
-   "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 2.0,
-    "routes": {
-     "*": ""
-    }
-   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -39893,6 +39870,14 @@
     }
    },
    "u1": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    }
+   },
+   "f16": {
     "reference": "mpmath",
     "finer": true,
     "bound": 2.0,
@@ -39902,14 +39887,6 @@
    }
   },
   "scalbn": {
-   "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 2.0,
-    "routes": {
-     "*": ""
-    }
-   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -40024,21 +40001,17 @@
     "routes": {
      "*": ""
     }
-   }
-  },
-  "sh_chebyt": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 17.0,
-    "conditioned": true,
+    "bound": 2.0,
     "routes": {
-     "apple_m4": "composed",
-     "neon": "",
-     "sm_89": "composed",
-     "avx2": ""
+     "*": ""
     }
-   },
+   }
+  },
+  "sh_chebyt": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -40189,13 +40162,11 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   }
-  },
-  "sh_chebyu": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 20.0,
+    "bound": 17.0,
     "conditioned": true,
     "routes": {
      "apple_m4": "composed",
@@ -40203,7 +40174,9 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "sh_chebyu": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -40353,19 +40326,21 @@
      "sm_89": "composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 20.0,
+    "conditioned": true,
+    "routes": {
+     "apple_m4": "composed",
+     "neon": "",
+     "sm_89": "composed",
+     "avx2": ""
+    }
    }
   },
   "sh_jacobi": {
-   "f16": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -40462,21 +40437,19 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "reference": "scipy",
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "through f32, composed",
+     "neon": "",
+     "sm_89": "through f32, composed",
+     "avx2": ""
+    }
    }
   },
   "sh_legendre": {
-   "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 41.0,
-    "conditioned": true,
-    "routes": {
-     "apple_m4": "composed",
-     "neon": "",
-     "sm_89": "composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -40625,19 +40598,21 @@
      "sm_89": "composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 41.0,
+    "conditioned": true,
+    "routes": {
+     "apple_m4": "composed",
+     "neon": "",
+     "sm_89": "composed",
+     "avx2": ""
+    }
    }
   },
   "shichi": {
-   "f16": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -40773,21 +40748,19 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "reference": "scipy",
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "through f32, composed",
+     "neon": "",
+     "sm_89": "through f32, composed",
+     "avx2": ""
+    }
    }
   },
   "shifted_chebyshev_polynomial_t": {
-   "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 23.0,
-    "conditioned": true,
-    "routes": {
-     "apple_m4": "composed",
-     "neon": "",
-     "sm_89": "composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -40938,13 +40911,11 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   }
-  },
-  "shifted_chebyshev_polynomial_u": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 13.0,
+    "bound": 23.0,
     "conditioned": true,
     "routes": {
      "apple_m4": "composed",
@@ -40952,7 +40923,9 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "shifted_chebyshev_polynomial_u": {
    "bf16": {
     "unmeasured": "disputed: 2 results of another kind than the reference's and a largest error of 72.2 units, so the operands or the reference of this function need an entry before it has a bound"
    },
@@ -41094,13 +41067,11 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   }
-  },
-  "shifted_chebyshev_polynomial_v": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 20.0,
+    "bound": 13.0,
     "conditioned": true,
     "routes": {
      "apple_m4": "composed",
@@ -41108,7 +41079,9 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "shifted_chebyshev_polynomial_v": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -41258,13 +41231,11 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   }
-  },
-  "shifted_chebyshev_polynomial_w": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 42.0,
+    "bound": 20.0,
     "conditioned": true,
     "routes": {
      "apple_m4": "composed",
@@ -41272,7 +41243,9 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "shifted_chebyshev_polynomial_w": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -41422,19 +41395,21 @@
      "sm_89": "composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 42.0,
+    "conditioned": true,
+    "routes": {
+     "apple_m4": "composed",
+     "neon": "",
+     "sm_89": "composed",
+     "avx2": ""
+    }
    }
   },
   "sici": {
-   "f16": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -41564,17 +41539,12 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "unmeasured": "disputed: 286 results of another kind than the reference's and a largest error of 4.43 units, so the operands or the reference of this function need an entry before it has a bound"
    }
   },
   "sigmoid": {
-   "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 2.0,
-    "routes": {
-     "*": ""
-    }
-   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -41689,19 +41659,17 @@
     "routes": {
      "*": ""
     }
+   },
+   "f16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    }
    }
   },
   "sign": {
-   "f16": {
-    "reference": "numpy",
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "composed",
-     "neon": "",
-     "sm_89": "composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "numpy",
     "bound": 2.0,
@@ -41829,19 +41797,19 @@
    },
    "u1": {
     "unmeasured": "reference: UFuncTypeError: ufunc 'sign' did not contain a loop with signature matching types <class 'numpy.dtypes.BoolDType'> -> None"
-   }
-  },
-  "signbit": {
+   },
    "f16": {
     "reference": "numpy",
     "bound": 2.0,
     "routes": {
-     "apple_m4": "through f32",
+     "apple_m4": "composed",
      "neon": "",
-     "sm_89": "through f32",
+     "sm_89": "composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "signbit": {
    "bf16": {
     "reference": "numpy",
     "bound": 2.0,
@@ -41950,17 +41918,19 @@
     "routes": {
      "*": ""
     }
+   },
+   "f16": {
+    "reference": "numpy",
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "through f32",
+     "neon": "",
+     "sm_89": "through f32",
+     "avx2": ""
+    }
    }
   },
   "silu": {
-   "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 2.0,
-    "routes": {
-     "*": ""
-    }
-   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -42075,20 +42045,17 @@
     "routes": {
      "*": ""
     }
-   }
-  },
-  "sin": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
     "bound": 2.0,
     "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32",
-     "avx2": ""
+     "*": ""
     }
-   },
+   }
+  },
+  "sin": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -42242,20 +42209,20 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   }
-  },
-  "sinc": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
     "bound": 2.0,
     "routes": {
-     "apple_m4": "through f32, composed",
+     "apple_m4": "",
      "neon": "",
-     "sm_89": "through f32, composed",
+     "sm_89": "through f32",
      "avx2": ""
     }
-   },
+   }
+  },
+  "sinc": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -42417,9 +42384,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "sincos": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -42427,10 +42392,12 @@
     "routes": {
      "apple_m4": "through f32, composed",
      "neon": "",
-     "sm_89": "through f32",
+     "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "sincos": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -42584,20 +42551,20 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   }
-  },
-  "sincospi": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
     "bound": 2.0,
     "routes": {
-     "apple_m4": "through f32",
+     "apple_m4": "",
      "neon": "",
      "sm_89": "through f32",
      "avx2": ""
     }
-   },
+   }
+  },
+  "sincospi": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -42744,20 +42711,20 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   }
-  },
-  "sindg": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
     "bound": 2.0,
     "routes": {
-     "apple_m4": "through f32, composed",
+     "apple_m4": "through f32",
      "neon": "",
-     "sm_89": "through f32, composed",
+     "sm_89": "through f32",
      "avx2": ""
     }
-   },
+   }
+  },
+  "sindg": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -42905,20 +42872,20 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "sinh": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
     "bound": 2.0,
     "routes": {
-     "apple_m4": "through f32",
+     "apple_m4": "through f32, composed",
      "neon": "",
-     "sm_89": "through f32",
+     "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "sinh": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -43063,9 +43030,7 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   }
-  },
-  "sinpi": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -43076,7 +43041,9 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   },
+   }
+  },
+  "sinpi": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -43223,17 +43190,20 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   }
-  },
-  "softplus": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
     "bound": 2.0,
     "routes": {
-     "*": ""
+     "apple_m4": "through f32",
+     "neon": "",
+     "sm_89": "through f32",
+     "avx2": ""
     }
-   },
+   }
+  },
+  "softplus": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -43348,12 +43318,17 @@
     "routes": {
      "*": ""
     }
+   },
+   "f16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    }
    }
   },
   "spacing": {
-   "f16": {
-    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 3.07e+03 units, so the operands or the reference of this function need an entry before it has a bound"
-   },
    "bf16": {
     "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 4.5e+15 units, so the operands or the reference of this function need an entry before it has a bound"
    },
@@ -43477,19 +43452,12 @@
      "sm_89": "composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 3.07e+03 units, so the operands or the reference of this function need an entry before it has a bound"
    }
   },
   "spence": {
-   "f16": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -43625,20 +43593,19 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "sph_legendre_p": {
+   },
    "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 2.0,
+    "reference": "scipy",
+    "bound": 6.0,
     "routes": {
-     "apple_m4": "through f32, composed",
+     "apple_m4": "composed",
      "neon": "",
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "sph_legendre_p": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -43773,20 +43740,20 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "sqrt": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
     "bound": 2.0,
     "routes": {
-     "apple_m4": "through f32",
+     "apple_m4": "through f32, composed",
      "neon": "",
-     "sm_89": "through f32",
+     "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "sqrt": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -43933,20 +43900,20 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "sqrt_rd": {
+   },
    "f16": {
-    "reference": "exact fractions",
+    "reference": "mpmath",
     "finer": true,
     "bound": 2.0,
     "routes": {
-     "apple_m4": "composed",
+     "apple_m4": "",
      "neon": "",
-     "sm_89": "composed",
+     "sm_89": "through f32",
      "avx2": ""
     }
-   },
+   }
+  },
+  "sqrt_rd": {
    "bf16": {
     "reference": "exact fractions",
     "finer": true,
@@ -44085,9 +44052,7 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   }
-  },
-  "sqrt_ru": {
+   },
    "f16": {
     "reference": "exact fractions",
     "finer": true,
@@ -44098,7 +44063,9 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "sqrt_ru": {
    "bf16": {
     "reference": "exact fractions",
     "finer": true,
@@ -44237,9 +44204,7 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   }
-  },
-  "sqrt_rz": {
+   },
    "f16": {
     "reference": "exact fractions",
     "finer": true,
@@ -44250,7 +44215,9 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "sqrt_rz": {
    "bf16": {
     "reference": "exact fractions",
     "finer": true,
@@ -44389,17 +44356,20 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   }
-  },
-  "square": {
+   },
    "f16": {
-    "reference": "mpmath",
+    "reference": "exact fractions",
     "finer": true,
     "bound": 2.0,
     "routes": {
-     "*": ""
+     "apple_m4": "composed",
+     "neon": "",
+     "sm_89": "composed",
+     "avx2": ""
     }
-   },
+   }
+  },
+  "square": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -44517,19 +44487,17 @@
     "routes": {
      "*": ""
     }
+   },
+   "f16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    }
    }
   },
   "stdtr": {
-   "f16": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -44639,12 +44607,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "stirling2": {
+   },
    "f16": {
-    "reference": "mpmath",
-    "finer": true,
+    "reference": "scipy",
     "bound": 2.0,
     "routes": {
      "apple_m4": "through f32, composed",
@@ -44652,7 +44617,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "stirling2": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -44800,17 +44767,20 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "sub": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
     "bound": 2.0,
     "routes": {
-     "*": ""
+     "apple_m4": "through f32, composed",
+     "neon": "",
+     "sm_89": "through f32, composed",
+     "avx2": ""
     }
-   },
+   }
+  },
+  "sub": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -44928,20 +44898,17 @@
     "routes": {
      "*": ""
     }
-   }
-  },
-  "sub_rd": {
+   },
    "f16": {
-    "reference": "exact fractions",
+    "reference": "mpmath",
     "finer": true,
     "bound": 2.0,
     "routes": {
-     "apple_m4": "composed",
-     "neon": "",
-     "sm_89": "composed",
-     "avx2": ""
+     "*": ""
     }
-   },
+   }
+  },
+  "sub_rd": {
    "bf16": {
     "reference": "exact fractions",
     "finer": true,
@@ -45083,9 +45050,7 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   }
-  },
-  "sub_ru": {
+   },
    "f16": {
     "reference": "exact fractions",
     "finer": true,
@@ -45096,7 +45061,9 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "sub_ru": {
    "bf16": {
     "reference": "exact fractions",
     "finer": true,
@@ -45238,9 +45205,7 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   }
-  },
-  "sub_rz": {
+   },
    "f16": {
     "reference": "exact fractions",
     "finer": true,
@@ -45251,7 +45216,9 @@
      "sm_89": "composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "sub_rz": {
    "bf16": {
     "reference": "exact fractions",
     "finer": true,
@@ -45393,14 +45360,20 @@
      "sm_89": "composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "reference": "exact fractions",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "composed",
+     "neon": "",
+     "sm_89": "composed",
+     "avx2": ""
+    }
    }
   },
   "sum": {
-   "f16": {
-    "refused": {
-     "*": "in a kernel `sum` takes one generator expression, a range or a register sequence"
-    }
-   },
    "bf16": {
     "refused": {
      "*": "in a kernel `sum` takes one generator expression, a range or a register sequence"
@@ -45470,20 +45443,14 @@
     "refused": {
      "*": "in a kernel `sum` takes one generator expression, a range or a register sequence"
     }
+   },
+   "f16": {
+    "refused": {
+     "*": "in a kernel `sum` takes one generator expression, a range or a register sequence"
+    }
    }
   },
   "tan": {
-   "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -45637,9 +45604,7 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   }
-  },
-  "tandg": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -45647,10 +45612,12 @@
     "routes": {
      "apple_m4": "through f32, composed",
      "neon": "",
-     "sm_89": "through f32, composed",
+     "sm_89": "through f32",
      "avx2": ""
     }
-   },
+   }
+  },
+  "tandg": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -45798,20 +45765,20 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "tanh": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
     "bound": 2.0,
     "routes": {
-     "apple_m4": "through f32",
+     "apple_m4": "through f32, composed",
      "neon": "",
-     "sm_89": "through f32",
+     "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "tanh": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -45956,20 +45923,20 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   }
-  },
-  "tanpi": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
     "bound": 2.0,
     "routes": {
-     "apple_m4": "through f32",
+     "apple_m4": "",
      "neon": "",
      "sm_89": "through f32",
      "avx2": ""
     }
-   },
+   }
+  },
+  "tanpi": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -46116,11 +46083,10 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   }
-  },
-  "trunc": {
+   },
    "f16": {
-    "reference": "numpy",
+    "reference": "mpmath",
+    "finer": true,
     "bound": 2.0,
     "routes": {
      "apple_m4": "through f32",
@@ -46128,7 +46094,9 @@
      "sm_89": "through f32",
      "avx2": ""
     }
-   },
+   }
+  },
+  "trunc": {
    "bf16": {
     "reference": "numpy",
     "bound": 2.0,
@@ -46237,19 +46205,19 @@
     "routes": {
      "*": ""
     }
+   },
+   "f16": {
+    "reference": "numpy",
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "through f32",
+     "neon": "",
+     "sm_89": "through f32",
+     "avx2": ""
+    }
    }
   },
   "voigt_profile": {
-   "f16": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -46367,16 +46335,19 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
+   },
+   "f16": {
+    "reference": "scipy",
+    "bound": 29.0,
+    "routes": {
+     "apple_m4": "composed",
+     "neon": "",
+     "sm_89": "through f32, composed",
+     "avx2": ""
+    }
    }
   },
   "where": {
-   "f16": {
-    "reference": "numpy",
-    "bound": 2.0,
-    "routes": {
-     "*": ""
-    }
-   },
    "bf16": {
     "reference": "numpy",
     "bound": 2.0,
@@ -46489,19 +46460,16 @@
     "routes": {
      "*": ""
     }
+   },
+   "f16": {
+    "reference": "numpy",
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    }
    }
   },
   "wrightomega": {
-   "f16": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -46637,20 +46605,19 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "xlog1py": {
+   },
    "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 2.0,
+    "reference": "scipy",
+    "bound": 5.0,
     "routes": {
-     "apple_m4": "through f32",
+     "apple_m4": "composed",
      "neon": "",
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "xlog1py": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -46812,20 +46779,20 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "xlogy": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
     "bound": 2.0,
     "routes": {
-     "apple_m4": "through f32, composed",
+     "apple_m4": "through f32",
      "neon": "",
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "xlogy": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -46987,9 +46954,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "y0": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -47000,7 +46965,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "y0": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -47148,9 +47115,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "y1": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -47161,7 +47126,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "y1": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -47310,9 +47277,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "yn": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -47323,7 +47288,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "yn": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -47472,9 +47439,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "yv": {
+   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -47485,7 +47450,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "yv": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -47612,11 +47579,10 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "zeta": {
+   },
    "f16": {
-    "reference": "scipy",
+    "reference": "mpmath",
+    "finer": true,
     "bound": 2.0,
     "routes": {
      "apple_m4": "through f32, composed",
@@ -47624,7 +47590,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "zeta": {
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -47699,19 +47667,12 @@
    },
    "u1": {
     "unmeasured": "disputed: 260 results of another kind than the reference's and a largest error of 0 units, so the operands or the reference of this function need an entry before it has a bound"
+   },
+   "f16": {
+    "unmeasured": "disputed: 266 results of another kind than the reference's and a largest error of 0.497 units, so the operands or the reference of this function need an entry before it has a bound"
    }
   },
   "zetac": {
-   "f16": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
-    }
-   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -47847,12 +47808,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "Γ": {
+   },
    "f16": {
-    "reference": "mpmath",
-    "finer": true,
+    "reference": "scipy",
     "bound": 2.0,
     "routes": {
      "apple_m4": "through f32, composed",
@@ -47860,7 +47818,9 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   },
+   }
+  },
+  "Γ": {
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -48000,6 +47960,17 @@
     }
    },
    "u1": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "through f32, composed",
+     "neon": "",
+     "sm_89": "through f32, composed",
+     "avx2": ""
+    }
+   },
+   "f16": {
     "reference": "mpmath",
     "finer": true,
     "bound": 2.0,

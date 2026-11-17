@@ -129,6 +129,8 @@ class Dialect(ABC):
     float_extrema: ClassVar[bool]  # whether a floating-point atomic minimum or maximum has a spelling
     wrap_atomics: ClassVar[bool]  # whether an atomic wrapping counter (uinc_wrap, udec_wrap) has a spelling
     zero_sign_kept: ClassVar[frozenset[str]]  # libm names whose printed form returns +0 for a -0 operand
+    zero_sign_kept_half: ClassVar[frozenset[str]] = frozenset()  # the same for the half-precision form of a libm name
+    native_half: ClassVar[bool] = False  # whether a half-precision libm name prints the target's own half form
     prefetch_is_noop: ClassVar[bool]  # whether a cache prefetch is a no-op on the target, since a prefetch is a hint
     matrix_fragments: ClassVar[bool]  # whether a matrix product keeps its accumulator in the lanes' fragment registers
     wide_tile_load: ClassVar[int] = 1  # the most elements of a tile row that one load and one store move to a stage
@@ -454,6 +456,8 @@ class AIR(Dialect):
     atomic_scoped = False  # an atomic in device or threadgroup memory is ordered at the scope Metal gives it
     float_extrema = False  # Metal's atomicrmw has no fmax or fmin, which the assembler refuses
     zero_sign_kept = frozenset({"atan", "sinpi", "tanpi"})  # these return +0.0 for -0.0, measured on apple_m4
+    native_half = True  # a libm name whose row names f16 prints Metal's half form of it (air.exp.f16)
+    zero_sign_kept_half = frozenset({"sin"})  # air.sin.f16 returns +0.0 for -0.0 on apple_m4; float32 keeps the sign
     wrap_atomics = False  # nor the uinc_wrap and udec_wrap counters, so a wrapping counter is a compare-and-swap loop
     prefetch_is_noop = True  # Metal has no prefetch instruction, and a prefetch is a hint: the call prints nothing
     matrix_fragments = True  # a simdgroup keeps 8x8 accumulators across the dots of a variable only they read
@@ -524,9 +528,9 @@ class AIR(Dialect):
         return function.call(self.libm("tanh", 32), "float", (value,))
 
     def libm(self, name: str, bits: int) -> str:
-        """The precise `air.*` function of `name` in single precision. A fast row names the same function: Metal's
-        `air.fast_*` forms are never used, so `fast_` is dropped. A double precision function, and one Metal has no
-        precise form of, are refused by name with the way out."""
+        """The precise `air.*` function of `name` in single precision, or its half form at 16 bits: the same name with
+        `.f16`. A fast row names the same function: Metal's `air.fast_*` forms are never used, so `fast_` is dropped. A
+        double precision function, and one Metal has no precise form of, are refused by name with the way out."""
         name = name.removeprefix("fast_")
         if bits == 64:
             raise self.refuse(
@@ -541,7 +545,7 @@ class AIR(Dialect):
                 "launch on an NVIDIA device, or compose the result from the functions Metal lowers: exp, exp2, exp10, "
                 "log, log2, log10, pow, sin, cos, tan, asin, acos, atan, atan2, tanh and rsqrt",
             )
-        return f"{METAL_LIBM[name]}.f32"
+        return f"{METAL_LIBM[name]}.f{bits}"
 
     def stack_pointer(self, llvm_type: str) -> str:
         return f"{llvm_type}*"

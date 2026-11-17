@@ -1987,6 +1987,7 @@ _elementwise = FloatFamily("elementwise", NV, Apple)
 
 @Rounded
 @_elementwise
+@native(Apple, air={F16: "libm.sqrt"})
 @compose(_sqrt, NV, Apple, CPU, operands=FLOAT32_64)
 @operation
 def sqrt[F: fp](x: F) -> F:
@@ -2053,6 +2054,7 @@ def is_[S: Scalar](x: S) -> u1:
 
 @Analytic
 @_libm
+@native(Apple, air={F16: "libm.exp"})
 @operation
 def exp[F: fp](x: F) -> F:
     """IEEE exponential; overflow returns infinity, never an exception.
@@ -2073,6 +2075,7 @@ def exp[F: fp](x: F) -> F:
 
 @Analytic
 @_libm
+@native(Apple, air={F16: "libm.exp2"})
 @operation
 def exp2[F: fp](x: F) -> F:
     """IEEE base-two exponential; overflow returns infinity, never an exception.
@@ -2093,6 +2096,7 @@ def exp2[F: fp](x: F) -> F:
 
 @Analytic
 @_libm
+@native(Apple, air={F16: "libm.log"})
 @operation
 def log[F: fp](x: F) -> F:
     """Natural logarithm; zero gives minus infinity, a negative argument and NaN give NaN, and infinity gives infinity.
@@ -2113,6 +2117,7 @@ def log[F: fp](x: F) -> F:
 
 @Analytic
 @_libm
+@native(Apple, air={F16: "libm.log2"})
 @operation
 def log2[F: fp](x: F) -> F:
     """Base-two logarithm; zero gives minus infinity, a negative argument and NaN give NaN, and infinity gives infinity.
@@ -2365,6 +2370,7 @@ def _tan_composed[F: fp](x: F) -> F:
 
 @Analytic
 @_libm
+@native(Apple, air={F16: "libm.sin"})
 @operation
 def sin[F: fp](x: F) -> F:
     """Sine; an infinite argument and a NaN argument give NaN.
@@ -2393,6 +2399,7 @@ def sin[F: fp](x: F) -> F:
 
 @Analytic
 @_libm
+@native(Apple, air={F16: "libm.cos"})
 @operation
 def cos[F: fp](x: F) -> F:
     """Cosine; an infinite argument and a NaN argument give NaN.
@@ -2416,6 +2423,7 @@ def cos[F: fp](x: F) -> F:
 
 @Analytic
 @_libm
+@native(Apple, air={F16: "libm.tanh"})
 @operation
 def tanh[F: fp](x: F) -> F:
     """Hyperbolic tangent; an infinite argument gives 1 or -1, and a NaN argument gives NaN.

@@ -101,7 +101,8 @@ class MathFunctions:
 
     def libm(self, name: str, dtype: Dtype, operands: tuple[str, ...], span: Span | None) -> str:
         """A libm function of a float, spelled by the dialect: libdevice's `__nv_<name>` on NVIDIA, the precise Metal
-        function on Apple. A half-precision function computes in single precision and rounds once, as `value` does."""
+        function on Apple. A half-precision function is the dialect's own half form where it has one, and otherwise
+        computes in single precision and rounds once, as `value` does."""
         if dtype.kind is not Kind.FLOAT:
             raise TargetError(
                 f"the {name} function on {dtype} scalars",
@@ -114,7 +115,7 @@ class MathFunctions:
         composed = name in HOST_COMPOSED and dtype.bits in (32, 64) and (name != "exp10" or dtype.bits == 32)
         if self.function.dialect.name == "host" and composed:
             return self._host_composed(name, dtype, operands[0])
-        if dtype.bits != 16:
+        if dtype.bits != 16 or self.function.dialect.native_half:
             return self._libdevice(name, dtype, operands)
         llvm_type = ScalarType.of(dtype, span)
         wide = tuple(self.function.compute(f"fpext {llvm_type} {o} to float") for o in operands)
@@ -233,11 +234,12 @@ class MathFunctions:
 
     def _libdevice(self, name: str, dtype: Dtype, operands: tuple[str, ...]) -> str:
         """A call of the libm function `name` at the width of `dtype`: libdevice's `__nv_<name>` on NVIDIA, the precise
-        Metal function on Apple. A name the dialect lists in `zero_sign_kept` returns the operand times zero where the
-        operand is a zero, so a signed zero keeps its sign, and a subnormal is flushed to the zero of its sign as the
-        device flushes its input."""
+        Metal function on Apple. A name the dialect lists in `zero_sign_kept` (`zero_sign_kept_half` at 16 bits) returns
+        the operand times zero where the operand is a zero, so a signed zero keeps its sign, and a subnormal is flushed
+        to the zero of its sign as the device flushes its input."""
         result = self.function.call(self._symbol(name, dtype), ScalarType.of(dtype), operands)
-        if name not in self.function.dialect.zero_sign_kept:
+        dialect = self.function.dialect
+        if name not in (dialect.zero_sign_kept_half if dtype.bits == 16 else dialect.zero_sign_kept):
             return result
         llvm_type, (x,) = ScalarType.of(dtype), operands
         zero = self.function.compute(f"fcmp oeq {llvm_type} {x}, {Literal.of(0.0, dtype)}")

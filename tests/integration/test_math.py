@@ -36,14 +36,19 @@ def test_a_float_literal_is_refused_by_name_in_an_integer_position_on_every_devi
         assert "write an int literal" in str(refused.value), str(refused.value)
 
 
-def test_a_half_precision_operand_is_computed_in_f32_and_rounded_once_on_every_device() -> None:
+def test_a_half_precision_exp_takes_the_device_form_or_rounds_once_from_f32_on_every_device() -> None:
+    """Apple prints the half-precision exp of Metal; a target with no half form computes in f32 and rounds once."""
     x = np.array([1.5], np.float16)
     want = np.exp(x.astype(np.float64)).astype(np.float16)
     for device in krn.devices():
-        widened = [
-            route.text for route in capture(callers.entry_exp_half, target=device).routes if route.kind == "widened"
-        ]
-        assert len(widened) == 1 and "exp" in widened[0] and "rounded once to f16" in widened[0], (device, widened)
+        routes = capture(callers.entry_exp_half, target=device).routes
+        if isinstance(device.target, Apple):
+            native = [route.text for route in routes if route.kind == "native" and route.name == "exp"]
+            assert len(native) == 1 and "air.exp.f16" in native[0], (device, native)
+            assert not [route for route in routes if route.kind == "widened"], (device, routes)
+        else:
+            widened = [route.text for route in routes if route.kind == "widened"]
+            assert len(widened) == 1 and "exp" in widened[0] and "rounded once to f16" in widened[0], (device, widened)
         out = np.zeros(1, np.float16)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")

@@ -93,6 +93,7 @@ from .comprehension import lower_returned_comprehension
 from .contract import NumericContract, ReductionOrder, Reproducibility
 from .dtypes import (
     BF16,
+    F16,
     F32,
     F64,
     FLOAT_OF,
@@ -688,6 +689,7 @@ STDLIB_REPLACEMENTS = {
 ARITHMETIC = {"add": Op.ADD, "sub": Op.SUB, "mul": Op.MUL, "div": Op.DIV}
 NORMALIZING = ("softmax", "log_softmax")  # take `axis` and keep the shape
 FLOATS = (F32, F64)
+PRINTED_FLOATS = (F16, F32, F64)  # the float types a libm name takes when it prints: the ones its rows name
 ELEMENTWISE_METHODS = frozenset({"where"})  # the elementwise methods that are capture's own, not a delegated operation
 STEPS = frozenset({*ARITHMETIC, *NORMALIZING, "map", "to", *ELEMENTWISE_METHODS})  # steps that have an in-place twin
 
@@ -6571,7 +6573,7 @@ class Builder:
         if declared and len(set(dtypes)) > 1:
             typed, operands = self.keyed(name, values, dtypes, node)
         else:
-            typed, operands = self.elementwise(name, values, node, floats_only=not declared)
+            typed, operands = self.elementwise(name, values, node, floats=None if declared else PRINTED_FLOATS)
         if result is not None:
             typed = TileType(result, typed.shape) if isinstance(typed, TileType) else result
         self.helper_barrier(name)
@@ -6638,10 +6640,10 @@ class Builder:
         )
 
     def elementwise(
-        self, name: str, operands: Sequence[Expr], node: ast.AST, floats_only: bool = True
+        self, name: str, operands: Sequence[Expr], node: ast.AST, floats: Sequence[Dtype] | None = FLOATS
     ) -> tuple[Dtype | TileType, tuple[Expr, ...]]:
-        """The result type and the operands of a function named `name`, once broadcast and converted. Without
-        `floats_only` any arithmetic type that is not complex is accepted, and the result keeps that type."""
+        """The result type and the operands of a function named `name`, once broadcast and converted. `floats` are the
+        float types it takes; None accepts any arithmetic type that is not complex, and the result keeps that type."""
         operands = self.aligned(operands, node)
         dtype = element_dtype(operands[0].type)
         for operand in operands[1:]:
@@ -6651,8 +6653,9 @@ class Builder:
                 raise self.error(node, f"dtype mismatch in `{name}`: {got}; convert one side with .to(...)")
             dtype = common
         self.computable(name, dtype, node)
-        if floats_only and dtype not in FLOATS:
-            raise self.error(node, f"{name} needs f32 or f64, got {dtype}; convert with .to(T.f32)")
+        if floats is not None and dtype not in floats:
+            needs = " or ".join(str(float_type) for float_type in floats)
+            raise self.error(node, f"{name} needs {needs}, got {dtype}; convert with .to(T.f32)")
         shape = self.shape_of(operands, node)
         self.check_broadcast_effects(operands, shape, node)
         args = tuple(self.coerce(operand, dtype, node) for operand in operands)

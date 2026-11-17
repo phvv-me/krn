@@ -917,16 +917,49 @@ class Family(Directive):
         return self.instead
 
 
+def _lowers_unconditionally(table: Table, cls: type[Target], dtype: Dtype) -> bool:
+    """Whether a row of `table` lowers `dtype` on the target class `cls` with no condition but the target: a row that
+    names the type on `cls` alone, with no arch minimum, feature, mode, kind or bound. A row with a condition outranks
+    the refusal only where its condition holds, so the refusal stays in place for the rest."""
+    for spec in table.specs:
+        rule = spec.rule
+        if isinstance(spec.lowering, Refused) or not _unconditional(rule, cls):
+            continue
+        if isinstance(spec.lowering, Printed):
+            if any(dialect == cls.dialect and dtype in operands for dialect, operands in spec.lowering.names):
+                return True
+        elif rule.operands is not None and dtype in rule.operands:
+            return True
+    return False
+
+
+def _unconditional(rule: Rule, cls: type[Target]) -> bool:
+    return (
+        rule.targets == (cls,)
+        and rule.minimum is None
+        and not rule.requires
+        and not rule.binds
+        and rule.result is None
+        and rule.reproducibility is None
+        and rule.kinds is None
+    )
+
+
 class FloatFamily(Family):
     """A family of float functions, which take f32 or f64. A half-precision operand has no row, so each target the
-    family names refuses it by name with the way out (rule 14); a half operand in any position names the conversion."""
+    family names refuses it by name with the way out (rule 14); a half operand in any position names the conversion.
+    A half type that a row lowers on the target with no condition is the function's own form there, so it is not
+    refused."""
 
     def _declare(self, table: Table) -> None:
         super()._declare(table)
         for cls in self.targets:
+            refused = HALF - frozenset(dtype for dtype in HALF if _lowers_unconditionally(table, cls, dtype))
+            if not refused:
+                continue
             reason = f"{table.name} takes f32 or f64 operands, not a half-precision float"
             lowering = Refused(reason=reason, instead=CONVERT_HALF)
-            _add(table, Specialization(rule=Rule(targets=(cls,), operands=HALF), lowering=lowering))
+            _add(table, Specialization(rule=Rule(targets=(cls,), operands=refused), lowering=lowering))
 
     def instead_for(self, table: Table) -> str:
         return f"{table.name} takes f32 or f64 operands: {CONVERT_HALF}, and integers take the integer form"
