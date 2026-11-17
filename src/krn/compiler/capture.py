@@ -64,6 +64,7 @@ from krn.frontend.tile import Tile
 from krn.runtime.settings import current_settings, retained
 from krn.types.info import info
 from krn.types.numbers.floating import Accumulator, FloatingPoint, Selector, cfp, widens_to
+from krn.types.numbers.rational import rat
 
 from ..errors import (
     CaptureError,
@@ -662,6 +663,16 @@ COMPLEX_FOLDS: dict[Op, Callable[[complex, complex], complex]] = {
     Op.ADD: operator.add, Op.SUB: operator.sub, Op.MUL: operator.mul, Op.DIV: operator.truediv,
 }  # fmt: skip
 COMPLEX_PARTS = {"real": Fn.REAL, "imag": Fn.IMAG}  # the attributes of a complex value, each a float of its parts
+# a fraction is a pair as a complex value is: its numerator is the first part and its denominator the other
+RATIONAL_PARTS = {"num": Fn.REAL, "den": Fn.IMAG}
+RATIONAL_FILE = Path(__file__).resolve().parents[1] / "math" / "rational_rows.py"
+RATIONAL_ROWS = {Op.ADD: "total", Op.SUB: "difference", Op.MUL: "product", Op.DIV: "quotient"}
+# a comparison of fractions: the row that answers it, whether its operands change places, whether it is negated
+RATIONAL_ORDER = {
+    Op.LT: ("less", False, False), Op.GT: ("less", True, False), Op.LE: ("less", True, True),
+    Op.GE: ("less", False, True), Op.EQ: ("equal", False, False), Op.NE: ("equal", False, True),
+}  # fmt: skip
+RATIONAL_TAKES = "they take + - * /, unary - and the comparisons"
 COMPLEX_TAKES = "they take + - * /, unary -, == and !=, and have no order"
 TARGETS = tuple(Target.of(arch) for arch in ("sm_90a", "gfx942", "apple_m5", "avx512"))
 # Names a kernel local may not keep: a local that takes one is renamed. The NVVM printer needs none of them, since its
@@ -1635,6 +1646,12 @@ class Builder:
     def scalar_param(self, arg: ast.arg, dtype: Dtype, span: Span) -> Binding:
         """A runtime operand, or a `Const` parameter folded to the value its call supplies. The value keeps its type:
         `Const[int]` takes an int, `Const[float]` an int or a float, `Const[bool]` a bool. Nothing is rounded to fit."""
+        if dtype.is_rational:
+            raise self.error(
+                arg,
+                f"parameter `{arg.arg}` is a {dtype} scalar, which a launch does not pass yet: pass its 2 parts as "
+                f"integers and build the fraction in the kernel, as `T.{dtype}(num, den)`",
+            )
         if not self.module.is_const(arg.annotation):
             return Param(U1 if dtype == PY_BOOL else dtype, (arg.arg,), span=span)
         if dtype not in (PY_BOOL, PY_FLOAT, PY_INT):
@@ -1934,6 +1951,8 @@ class Builder:
             return self.unpacked(base, node)
         if node.attr in COMPLEX_PARTS and (value := self.complex_value(node.value)) is not None:
             return self.complex_math(COMPLEX_PARTS[node.attr], value, node)
+        if node.attr in RATIONAL_PARTS and (value := self.complex_value(node.value, Kind.RATIONAL)) is not None:
+            return self.complex_math(RATIONAL_PARTS[node.attr], value, node)
         if isinstance(node.value, ast.Call) and (cell := dotted(node.value.func)) in {f"{s}.{f}" for s, f in CELLS}:
             self.arguments(node.value, ())
             if node.attr not in "xyz" or len(node.attr) != 1:
@@ -2742,6 +2761,8 @@ class Builder:
                 )
             case ast.USub() if not dtype.arithmetic:
                 raise self.stored_only("-", dtype, node)
+            case ast.USub() if dtype.is_rational:
+                return self.call_row(RATIONAL_FILE, "negative", [operand], node)
             case ast.USub() if dtype == PY_COMPLEX and (literal := self.literal_value(operand)) is not None:
                 return self.complex_literal(-literal, span)
             case ast.USub() if dtype.is_float or dtype.is_py or dtype.is_complex or dtype.kind is Kind.SINT:
@@ -3112,14 +3133,15 @@ class Builder:
             span=self.module.span(node),
         )
 
-    def complex_value(self, node: ast.expr) -> Expr | None:
-        """The complex value an expression of the kernel is, else None. A name that is not a local of the kernel is left
-        to its own refusal, so that a module name such as `np` keeps its message."""
+    def complex_value(self, node: ast.expr, kind: Kind = Kind.COMPLEX) -> Expr | None:
+        """The complex value an expression of the kernel is, or the fraction for `Kind.RATIONAL`, else None. A name
+        that is not a local of the kernel is left to its own refusal, so that a module name such as `np` keeps its
+        message."""
         local = isinstance(node, ast.Name) and node.id in self.env
         if not (local or isinstance(node, (ast.Subscript, ast.BinOp, ast.UnaryOp))):
             return None
         value = self.binding(node)
-        return value if isinstance(value, Expr) and value.dtype.kind is Kind.COMPLEX else None
+        return value if isinstance(value, Expr) and value.dtype.kind is kind else None
 
     def is_complex_type(self, node: ast.expr) -> bool:
         """Whether the name or dotted name is a complex number type, `c64` or `c128`, of `krn`."""
@@ -3135,6 +3157,8 @@ class Builder:
         if op in COMPARISONS and self.mixed_integers(lhs, rhs):
             return self.compare_integers(op, lhs, rhs, node)
         left, right = element_dtype(lhs.type), element_dtype(rhs.type)
+        if Kind.RATIONAL in (left.kind, right.kind):
+            return self.rational_binary(op, lhs, rhs, node)
         if Kind.COMPLEX in (left.kind, right.kind):
             if op in (Op.EQ, Op.NE):
                 return self.complex_equality(op, lhs, rhs, node)
@@ -3239,6 +3263,8 @@ class Builder:
         source = element_dtype(e.type)
         if Kind.TOKEN in (dtype.kind, source.kind):
             raise self.opaque_token("a conversion", node)
+        if Kind.RATIONAL in (dtype.kind, source.kind):
+            return self.rational_conversion(dtype, e, node)
         if Kind.COMPLEX in (dtype.kind, source.kind):
             return self.complex_conversion(dtype, e, node)
         if Kind.PACKED in (dtype.kind, source.kind) and not all(
@@ -3252,6 +3278,96 @@ class Builder:
         if isinstance(e, Const) and not narrow:
             return Const(dtype, convert_constant(dtype, e.value, self.module.span(node)), span=e.span)
         return Cast(retype(e.type, dtype), e, span=self.module.span(node))
+
+    def call_row(self, file: Path, name: str, args: Sequence[Expr | ast.expr], node: ast.AST) -> Expr:
+        """Call the kernel `name` of a file of rows that the compiler itself calls, as a composed collective is called.
+
+        A value already captured is bound to a fresh name for the call, and an argument still in source is read where
+        the call was written."""
+        bound = {self.fresh("row"): arg for arg in args if isinstance(arg, Expr)}
+        names = iter(bound)
+        written = [ast.Name(id=next(names), ctx=ast.Load()) if isinstance(arg, Expr) else arg for arg in args]
+        module = Module.read(file)
+        function = module.defs.get(name)
+        if not isinstance(function, ast.FunctionDef):
+            raise self.error(node, f"`{name}` has no kernel in `{file.stem}` to inline")
+        call = ast.Call(func=ast.Name(id=name, ctx=ast.Load()), args=written, keywords=[])
+        self.env.update(bound)
+        try:
+            site = ast.fix_missing_locations(ast.copy_location(call, node))
+            return self.require_expr(self.inline(module, function, site, None), node)
+        finally:
+            for key in bound:
+                self.env.pop(key, None)
+
+    def rational_from_parts(self, dtype: Dtype, node: ast.Call) -> Expr:
+        """`q64(num, den)`: the fraction of two integers, in lowest terms with its sign on the numerator.
+
+        A row of `rational_rows` writes its result this way too, and there the parts are taken as written, since each
+        row keeps that form itself."""
+        args = self.arguments(node, ("num", "den"))
+        num, den = (self.expr(args[name]) for name in ("num", "den"))
+        written = self.complex_of_parts(dtype, num, den, node)
+        in_rows = self.module.path.resolve() == RATIONAL_FILE
+        return written if in_rows else self.call_row(RATIONAL_FILE, "reduced", [written], node)
+
+    def lifted_rational(self, value: Expr, dtype: Dtype, node: ast.AST) -> Expr:
+        """`value` as the rational type `dtype`: a fraction of the type is itself, and an integer of the type of its
+        parts or a Python integer is that number over one. Nothing else converts silently."""
+        own, part = element_dtype(value.type), part_of(dtype)
+        if own == dtype:
+            return value
+        if own == part or (isinstance(value, Const) and own == PY_INT):
+            return self.complex_of_parts(dtype, value, Const(PY_INT, 1, span=self.site(node)), node)
+        raise self.error(
+            node,
+            f"fraction arithmetic takes values of one rational type, its {part} parts or Python integers, got {own}: "
+            f"convert the operand with .to({dtype})",
+        )
+
+    def rational_binary(self, op: Op, lhs: Expr, rhs: Expr, node: ast.AST) -> Expr:
+        """`lhs op rhs` where an operand is a fraction, by the row of `rational_rows` for the operator.
+
+        A comparison is the row `less` or `equal`, with the operands in the order and the answer of the sign the
+        operator names."""
+        dtype = next(found for found in (element_dtype(lhs.type), element_dtype(rhs.type)) if found.is_rational)
+        if isinstance(lhs.type, TileType) or isinstance(rhs.type, TileType):
+            raise self.error(
+                node,
+                f"`{op}` on a tile of {dtype} is not built: a fraction is reduced by a greatest common divisor, which "
+                "is computed an element at a time; loop over the elements with `items`",
+            )
+        first, second = (self.lifted_rational(value, dtype, node) for value in (lhs, rhs))
+        if op in RATIONAL_ROWS:
+            return self.call_row(RATIONAL_FILE, RATIONAL_ROWS[op], [first, second], node)
+        if op not in RATIONAL_ORDER:
+            raise self.error(node, f"`{op}` is not defined for fractions: {RATIONAL_TAKES}")
+        row, swapped, negated = RATIONAL_ORDER[op]
+        answer = self.call_row(RATIONAL_FILE, row, [second, first] if swapped else [first, second], node)
+        return Unary(answer.type, Op.NOT, answer, span=self.module.span(node)) if negated else answer
+
+    def rational_conversion(self, dtype: Dtype, e: Expr, node: ast.AST) -> Expr:
+        """An explicit conversion to or from a fraction.
+
+        An integer is the fraction over one, a fraction of another width converts each part as an integer converts,
+        and a fraction becomes a float as the quotient of its parts, each converted first. A float has no conversion
+        to a fraction, which would have to choose a denominator."""
+        source = element_dtype(e.type)
+        if dtype.is_rational and (source.is_int or source == PY_INT):
+            one = Const(PY_INT, 1, span=self.site(node))
+            return self.complex_of_parts(dtype, self.convert(part_of(dtype), e, node), one, node)
+        wanted = part_of(dtype) if dtype.is_rational else dtype
+        if not source.is_rational or not (dtype.is_rational or (dtype.is_float and dtype.arithmetic)):
+            raise self.error(
+                node,
+                f"a {source} value does not convert to {dtype}: a fraction converts to a float or to a fraction of "
+                "another width, and an integer to a fraction",
+            )
+        held = self.temporary(e)
+        num, den = (self.convert(wanted, self.complex_math(fn, held, node), node) for fn in (Fn.REAL, Fn.IMAG))
+        if dtype.is_rational:
+            return self.complex_of_parts(dtype, num, den, node)
+        return self.binary(Op.DIV, num, den, node)
 
     def user_convert(self, dtype: Dtype, e: Expr, node: ast.AST) -> Expr:
         """A conversion the program wrote, checked as an operation is; the compiler's own conversions use `convert`."""
@@ -3637,6 +3753,8 @@ class Builder:
         self.reject_host(node.func)
         if get_origin(callee) is cfp:
             return self.complex_from_parts(self.module.sketch_dtype(node.func), node)
+        if get_origin(callee) is rat:
+            return self.rational_from_parts(self.module.sketch_dtype(node.func), node)
         if dtype := self.typed(callee, node.func):
             return self.user_convert(dtype.dtype, self.expr(node.args[0]), node)
         name = getattr(callee, "__name__", None) or dotted(node.func)
@@ -6055,6 +6173,8 @@ class Builder:
         to give it one. On a complex `z`, `z.dtype(real, imag)` is the complex value of those two parts."""
         if element_dtype(base.type).is_complex:
             return self.complex_from_parts(element_dtype(base.type), node)
+        if element_dtype(base.type).is_rational:
+            return self.rational_from_parts(element_dtype(base.type), node)
         args = self.arguments(node, ("value",))
         return self.user_convert(element_dtype(base.type), self.expr(args["value"]), node)
 

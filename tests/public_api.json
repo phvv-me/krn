@@ -2421,6 +2421,10 @@
         "defined_in": "krn.types.numbers.integer",
         "kind": "class"
       },
+      "Q": {
+        "defined_in": "krn.types.numbers.rational",
+        "kind": "class"
+      },
       "R": {
         "defined_in": "krn.types.numbers.scalar",
         "kind": "class"
@@ -2713,6 +2717,10 @@
         "defined_in": "krn.types",
         "kind": "value"
       },
+      "mq64": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
       "mu1": {
         "defined_in": "krn.types",
         "kind": "value"
@@ -2789,6 +2797,22 @@
         "defined_in": "krn.types.classes",
         "kind": "value"
       },
+      "q128": {
+        "defined_in": "krn.types.numbers.rational",
+        "kind": "value"
+      },
+      "q16": {
+        "defined_in": "krn.types.numbers.rational",
+        "kind": "value"
+      },
+      "q32": {
+        "defined_in": "krn.types.numbers.rational",
+        "kind": "value"
+      },
+      "q64": {
+        "defined_in": "krn.types.numbers.rational",
+        "kind": "value"
+      },
       "quiet": {
         "defined_in": "krn.types.classes",
         "kind": "value"
@@ -2796,6 +2820,10 @@
       "ra": {
         "defined_in": "krn.types.rounding",
         "kind": "value"
+      },
+      "rat": {
+        "defined_in": "krn.types.numbers.rational",
+        "kind": "class"
       },
       "rd": {
         "defined_in": "krn.types.rounding",
@@ -2994,6 +3022,10 @@
         "kind": "value"
       },
       "vint": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "vq64": {
         "defined_in": "krn.types",
         "kind": "value"
       },

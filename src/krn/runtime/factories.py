@@ -70,7 +70,26 @@ def _filled(shape: Shape, fill: bool | int | float, element: Element, target: De
     """A tensor of `shape` holding `fill`, built on the host and copied to `target` once."""
     resolved = _resolve(element, target)
     value = from_sketch(resolved).literal(fill, "krn.full: the value")
-    return target._upload(np.full(_dims(shape), value, dtype=target._numpy_dtype(resolved)), route=Route.FACTORY)
+    held = target._numpy_dtype(resolved)
+    return target._upload(_paired(np.full(_dims(shape), value, dtype=_part(held)), held), route=Route.FACTORY)
+
+
+def _part(held: np.dtype) -> np.dtype:
+    """The type of each part of a host type that is a record of 2 parts, and any other host type itself."""
+    return held if held.names is None else held[0]
+
+
+def _paired(values: np.ndarray, held: np.dtype) -> np.ndarray:
+    """`values` as an array of the host type `held`, of the same shape.
+
+    A record of 2 parts holds each value in its first part: a fraction is the value over one, and a complex
+    value has a zero imaginary part. Any other host type is the array as it is."""
+    if held.names is None:
+        return values
+    records = np.zeros(values.shape, held)
+    records[held.names[0]] = values
+    records[held.names[1]] = int(held.names[1] == "den")
+    return records
 
 
 def _allocated(shape: Shape, element: Element, target: Device) -> Tensor:
@@ -226,7 +245,8 @@ def eye(n: int, m: int | None = None, dtype: Element | None = None, device: Devi
     another type."""
     target = _target(device)
     resolved = _resolve(f32 if dtype is None else dtype, target)
-    return target._upload(np.eye(n, m, dtype=target._numpy_dtype(resolved)), route=Route.FACTORY)
+    held = target._numpy_dtype(resolved)
+    return target._upload(_paired(np.eye(n, m, dtype=_part(held)), held), route=Route.FACTORY)
 
 
 def arange(
@@ -243,7 +263,8 @@ def arange(
         start, stop = 0, start
     default = f32 if any(isinstance(value, float) for value in (start, stop, step)) else i64
     resolved = _resolve(default if dtype is None else dtype, target)
-    return target._upload(np.arange(start, stop, step, dtype=target._numpy_dtype(resolved)), route=Route.FACTORY)
+    held = target._numpy_dtype(resolved)
+    return target._upload(_paired(np.arange(start, stop, step, dtype=_part(held)), held), route=Route.FACTORY)
 
 
 def zeros_like(x: ArrayLike, dtype: Element | None = None, device: DeviceArg = None) -> Tensor:

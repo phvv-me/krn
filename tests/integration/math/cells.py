@@ -48,8 +48,13 @@ INTEGERS: dict[str, type[np.integer]] = {
 }  # fmt: skip
 # NumPy has no complex type of two float16 parts: a c32 array is a record of the two, the real part first
 HALF_COMPLEX = np.dtype([("real", np.float16), ("imag", np.float16)])
+# a fraction is a record of its two integers, the numerator first: q64 is 2 int32
+RATIONALS: dict[str, np.dtype] = {
+    f"q{2 * bits}": np.dtype([("num", f"int{bits}"), ("den", f"int{bits}")]) for bits in (8, 16, 32, 64)
+}
 NUMPY: dict[str, type[np.generic] | np.dtype] = {
     **FLOATS, **INTEGERS, "u1": np.bool_, "c32": HALF_COMPLEX, "c64": np.complex64, "c128": np.complex128,
+    **RATIONALS,
 }  # fmt: skip
 # the float type of each part of a complex host type
 PARTS: dict[np.dtype, type[np.floating]] = {
@@ -213,7 +218,7 @@ class Cell:
 
         operands: one array of shape (n,) for each vector parameter, of that parameter's NumPy type. A cell of a
         float or complex type, one the device refuses and one whose first result is no float do not convert."""
-        if self.label in FLOATS or self.label[0] == "c":
+        if self.label in FLOATS or self.label[0] in "cq":
             return ""
         try:
             first = self._result_types(device, tuple(operands))[0]

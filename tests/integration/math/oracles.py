@@ -7,6 +7,7 @@ cell is computed by NumPy in the type itself, since an integer wraps at its widt
 """
 
 import inspect
+import math
 import warnings
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -21,7 +22,7 @@ import scipy.special
 
 from tests.helpers.exact_grid import ceil_to, floor_to, step
 
-from .cells import FLOATS, PARTS, paired
+from .cells import FLOATS, PARTS, RATIONALS, paired
 
 mpmath.mp.dps = 40
 MP = mpmath.mp
@@ -414,6 +415,55 @@ WHOLE: dict[str, Callable[..., int]] = {
 }  # fmt: skip
 
 
+# the functions of `krn.math` that are closed over the fractions, each over Python's `Fraction`
+WHOLE_FRACTIONS: dict[str, Callable[[Fraction], int]] = {"rd": math.floor, "ru": math.ceil, "rz": math.trunc}
+FRACTIONS: dict[str, Callable[..., Fraction | None]] = {
+    "add": lambda x, y: x + y, "sub": lambda x, y: x - y, "mul": lambda x, y: x * y, "div": lambda x, y: x / y,
+    "recip": lambda x: 1 / x, "sign": lambda x: Fraction((x > 0) - (x < 0)), "square": lambda x: x * x,
+    **dict.fromkeys(("abs", "absolute", "fabs"), abs),
+    "floor": lambda x: Fraction(math.floor(x)), "ceil": lambda x: Fraction(math.ceil(x)),
+    "trunc": lambda x: Fraction(math.trunc(x)),
+    **dict.fromkeys(("round", "rint", "nearbyint"), lambda x: Fraction(round(x))),
+    **{
+        f"{name}_{mode}": lambda x, whole=whole: Fraction(whole(x))
+        for name in ("round", "rint", "nearbyint")
+        for mode, whole in WHOLE_FRACTIONS.items()
+    },
+    "fmax": max, "fmin": min, "where": lambda flag, x, y: x if flag else y,
+    "replace_eq": lambda x, threshold, value: value if x == threshold else x,
+    "replace_ne": lambda x, threshold, value: value if x != threshold else x,
+    "replace_lt": lambda x, threshold, value: value if x < threshold else x,
+    "replace_le": lambda x, threshold, value: value if x <= threshold else x,
+    "replace_gt": lambda x, threshold, value: value if x > threshold else x,
+    "replace_ge": lambda x, threshold, value: value if x >= threshold else x,
+    # an interval whose ends are out of order holds nothing, so it has no value to check
+    "clip": lambda x, low, high: min(max(x, low), high) if low <= high else None,
+    "conj": lambda x: x, "conjugate": lambda x: x,
+}  # fmt: skip
+
+
+def _fractions(function: Callable[..., Fraction | None]) -> Callable[..., tuple[np.ndarray, ...]]:
+    """A function over `Fraction` as a reference: an array of its values, None where it has none, as where it
+    divides by zero."""
+
+    def one(*arguments: Fraction) -> Fraction | None:
+        try:
+            return function(*arguments)
+        except ZeroDivisionError:
+            return None
+
+    def evaluated(*operands: np.ndarray) -> tuple[np.ndarray, ...]:
+        columns = [
+            [Fraction(int(num), int(den)) for num, den in zip(operand["num"], operand["den"], strict=True)]
+            if operand.dtype.names
+            else operand.tolist()  # a flag, as `where` takes one
+            for operand in operands
+        ]
+        return (np.array([one(*row) for row in zip(*columns, strict=True)], object),)
+
+    return evaluated
+
+
 def _round_parts(z: Exact) -> Exact:
     """A complex value with each part at the nearest whole number, a tie at the even one, as NumPy rounds it."""
     return mpmath.mpc(mpmath.nint(z.real), mpmath.nint(z.imag))
@@ -650,6 +700,9 @@ def reference(name: str, label: str) -> Reference | None:
     """The reference of `math.<name>` for a cell of the type `label`, or None where no library has the function."""
     name = ALIASES.get(name, name)
     spelled = NUMPY_NAMES.get(name, name)
+    if label in RATIONALS:
+        exact = FRACTIONS.get(name)
+        return None if exact is None else Reference("fractions", _fractions(exact), exact=True, typed=True)
     if name.removeprefix("is_") in CLASSED and name.startswith("is_"):
         tested = _classed(CLASSED[name.removeprefix("is_")])
         return Reference("the bits of the value", tested, exact=True, typed=True)

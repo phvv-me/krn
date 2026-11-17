@@ -29,6 +29,7 @@ from krn.errors import TargetError
 from krn.facts.targets import Dtype, Feature, Target
 
 from .integer import Integer, i8x4, i16x2, i32, i64, sint, u8x4, u16x2, u64, uint
+from .rational import rat
 from .scalar import L, Ordered, Scalar, host_arithmetic
 
 
@@ -405,7 +406,7 @@ def acc(dtype: Selector | type[Scalar]) -> Selector | type[Scalar]:
 
 
 def name_of(dtype: type[Scalar]) -> str:
-    """The short name of a type: `f16`, `bf16`, `u3`, `f8e4m3fn`, `f4e2m1`, `c64` or `u8x4`."""
+    """The short name of a type: `f16`, `bf16`, `u3`, `f8e4m3fn`, `f4e2m1`, `c64`, `q64` or `u8x4`."""
     if dtype in PACKED:
         return dtype.__name__
     origin, args = get_origin(dtype), get_args(dtype)
@@ -414,6 +415,8 @@ def name_of(dtype: type[Scalar]) -> str:
         return f"u{widths[0]}"
     if origin is sint:
         return f"i{widths[0]}"
+    if origin is rat:
+        return f"q{2 * get_args(get_args(args[0])[0])[0]}"
     if origin is cfp:
         inner = [get_args(arg)[0] for arg in get_args(args[0]) if get_origin(arg) is Literal]
         return f"c{2 * (1 + sum(inner))}"

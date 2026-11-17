@@ -11,7 +11,7 @@ from typing import Literal, TypeGuard, get_args, get_origin
 from krn._internals.dataclass import node
 from krn.frontend.records import Auto
 from krn.quantization import Special
-from krn.types.numbers import floating, integer, scalar
+from krn.types.numbers import floating, integer, rational, scalar
 
 type Sketch = ModuleType | FunctionType | BuiltinFunctionType | floating.Selector | type | int | float | str | Auto
 
@@ -25,6 +25,7 @@ class Kind(StrEnum):
     PY_FLOAT = auto()
     PACKED = auto()
     COMPLEX = auto()
+    RATIONAL = auto()  # a fraction of two signed integers: its numerator, then its denominator
     TOKEN = auto()  # an mbarrier arrival: opaque, with no arithmetic and no comparison
 
 
@@ -72,6 +73,10 @@ class Dtype:
     @property
     def is_complex(self) -> bool:
         return self.kind is Kind.COMPLEX
+
+    @property
+    def is_rational(self) -> bool:
+        return self.kind is Kind.RATIONAL
 
     @property
     def lanes(self) -> int:
@@ -199,6 +204,8 @@ class Dtype:
                 return f"{self.lane}x{self.lanes}"
             case Kind.COMPLEX:
                 return f"c{self.bits}" if self.bits else "complex"
+            case Kind.RATIONAL:
+                return f"q{self.bits}"
             case Kind.TOKEN:
                 return "token"
             case Kind.PY_BOOL:
@@ -242,10 +249,16 @@ def complex_of(part: Dtype) -> Dtype:
     return canonical(Dtype(Kind.COMPLEX, 2 * part.bits, part=part))
 
 
+def rational_of(part: Dtype) -> Dtype:
+    """The fraction of two integers of the signed type `part`: `rational_of(I32)` is q64."""
+    return canonical(Dtype(Kind.RATIONAL, 2 * part.bits, part=part))
+
+
 def part_of(complex_type: Dtype) -> Dtype:
-    """The float type of each part of a complex type: `part_of(C64)` is F32."""
+    """The type of each part of a pair: the float of a complex type, as `part_of(C64)` is F32, and the integer
+    of a rational one."""
     if complex_type.part is None:
-        raise ValueError(f"{complex_type} is not a complex type")
+        raise ValueError(f"{complex_type} is not a complex or a rational type")
     return complex_type.part
 
 
@@ -265,6 +278,8 @@ F16X2, BF16X2 = packed(F16), packed(BF16)
 C32, C64, C128 = complex_of(F16), complex_of(F32), complex_of(F64)
 C16 = complex_of(fp(4, 3))  # two f8e4m3fn codes, a byte each: stored and converted, as its parts are
 COMPLEX = frozenset({C32, C64, C128})  # the complex types a device computes in
+Q16, Q32, Q64, Q128 = (rational_of(sint(bits)) for bits in (8, 16, 32, 64))
+RATIONAL = frozenset({Q16, Q32, Q64, Q128})
 INTEGERS = frozenset({U1, U8, U16, U32, U64, sint(8), sint(16), I32, I64})  # the integers the general functions take
 HALF = frozenset({F16, BF16})  # the half precision floats
 # the float an integer operand of a float function converts to: the float of its own width, and f16 for the
@@ -294,7 +309,8 @@ PACKED_DTYPES: dict[type, Dtype] = {
 
 def is_sketch_type[V](found: Sketch | V | None) -> TypeGuard[type[scalar.Scalar]]:
     """Whether a `krn` value is a number type krn has: `T.f16`, `T.u8`, `T.uint[T.L[3]]`, `T.u8x4`."""
-    return get_origin(found) in (integer.uint, integer.sint, floating.fp, floating.cfp) or found in floating.PACKED
+    origins = (integer.uint, integer.sint, floating.fp, floating.cfp, rational.rat)
+    return get_origin(found) in origins or found in floating.PACKED
 
 
 def from_sketch[S: scalar.Scalar](sketch: type[S]) -> Dtype:
@@ -314,12 +330,14 @@ def from_sketch[S: scalar.Scalar](sketch: type[S]) -> Dtype:
             return fp(*widths[:2], fnuz=floating.fnuz in get_args(sketch), signed=floating.fnu not in get_args(sketch))
         case floating.cfp:  # a complex type names the float type of its two parts
             return complex_of(from_sketch(get_args(sketch)[0]))
+        case rational.rat:  # a rational type names the integer type of its two parts
+            return rational_of(from_sketch(get_args(sketch)[0]))
     raise TypeError(f"{sketch} has no lowering in this slice")
 
 
 SKETCH: dict[Dtype, type[scalar.Scalar]] = {
     from_sketch(alias): alias
-    for module in (integer, floating)
+    for module in (integer, floating, rational)
     for name in dir(module)
     if is_sketch_type(alias := getattr(module, name))
 }  # the named types of krn.T by dtype

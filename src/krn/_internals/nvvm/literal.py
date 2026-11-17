@@ -34,6 +34,9 @@ class Literal:
         if dtype.kind is Kind.COMPLEX and dtype.part is not None:  # a real value, with a zero imaginary part
             part = ScalarType.of(dtype.part, span)
             return f"<{part} {cls.of(float(value), dtype.part, span)}, {part} {cls.of(0.0, dtype.part, span)}>"
+        if dtype.kind is Kind.RATIONAL and dtype.part is not None:  # a whole number, over one
+            part = ScalarType.of(dtype.part, span)
+            return f"<{part} {cls.of(int(value), dtype.part, span)}, {part} 1>"
         if dtype.kind is Kind.PACKED and dtype.lane is not None:
             return cls._packed(int(value), dtype.lanes, dtype.lane, span)
         return cls._integer(int(value), dtype.bits)

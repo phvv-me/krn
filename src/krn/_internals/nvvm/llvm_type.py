@@ -21,7 +21,7 @@ class ScalarType:
             return FLOAT_TYPES[dtype.bits, dtype.man]
         if dtype.kind is Kind.FLOAT and dtype.bits <= 8:  # a narrow float is its code in one byte
             return "i8"
-        if dtype.kind is Kind.COMPLEX and dtype.part is not None:  # the real part, then the imaginary part
+        if dtype.part is not None:  # a complex value: its real part, then the other; a fraction alike
             return f"<2 x {cls.of(dtype.part, span)}>"
         if (
             dtype.kind is Kind.PACKED and dtype.lane is not None

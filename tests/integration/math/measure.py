@@ -19,6 +19,7 @@ Run from the root of krn.py:
 import hashlib
 import json
 import logging
+import math
 import re
 import signal
 import sys
@@ -27,6 +28,7 @@ import warnings
 from collections.abc import Sequence
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict, dataclass, field, replace
+from fractions import Fraction
 from functools import cache
 from itertools import repeat
 from pathlib import Path
@@ -42,7 +44,20 @@ import krn
 from krn.errors import CaptureError
 from tests.helpers.exact_grid import step
 
-from .cells import CALLED_FROM, FLOATS, INTEGERS, NUMPY, PARTS, Cell, Refused, Role, Table, hosted, paired
+from .cells import (
+    CALLED_FROM,
+    FLOATS,
+    INTEGERS,
+    NUMPY,
+    PARTS,
+    RATIONALS,
+    Cell,
+    Refused,
+    Role,
+    Table,
+    hosted,
+    paired,
+)
 from .domains import DOMAINS, RANGES, STEPPED, WIDE
 from .ledger import CREDIBLE, Ledger, route_of
 from .oracles import Reference, reference
@@ -71,6 +86,8 @@ class Sample:
         """`count` values and the edges, as an array of the NumPy type of `label` and shape (n,)."""
         rng = np.random.default_rng(self.seed + position)
         dtype = NUMPY.get(label, np.uint32)
+        if label in RATIONALS:
+            return self._fractions(rng, RATIONALS[label], zero=position == 0)
         with np.errstate(all="ignore"):
             if label[0] == "c":
                 parts = rng.standard_normal((2, self.count)) * 10.0 ** rng.uniform(-3, 2, self.count)
@@ -89,6 +106,20 @@ class Sample:
             return np.concatenate(
                 [np.roll(edges, position), rng.integers(info.min // 2, info.max // 2, self.count, dtype=dtype)]
             )
+
+    def _fractions(self, rng: np.random.Generator, dtype: np.dtype, *, zero: bool) -> np.ndarray:
+        """`count` seeded fractions in lowest terms behind a few edges, as a record array of shape (n,).
+
+        Each part is small enough that a sum or a product of 2 of them stays in the type, and only the first
+        operand of a function holds a zero, so that no cell divides by one."""
+        top = math.isqrt(int(np.iinfo(dtype["num"]).max) // 2)
+        edges = [Fraction(0) if zero else Fraction(2), Fraction(1), Fraction(-1), Fraction(1, 2), Fraction(-3, 2)]
+        nums, dens = rng.integers(-top, top + 1, self.count), rng.integers(1, top + 1, self.count)
+        drawn = [Fraction(int(num) or 1, int(den)) for num, den in zip(nums, dens, strict=True)]
+        records = np.zeros(len(edges) + self.count, dtype)
+        records["num"] = [value.numerator for value in (*edges, *drawn)]
+        records["den"] = [value.denominator for value in (*edges, *drawn)]
+        return records
 
     def within(self, label: str, position: int, size: int, kind: str) -> np.ndarray:
         """`size` seeded values of one kind of `domains`: whole numbers times a step, or values of the range the kind
@@ -133,6 +164,8 @@ class Errors:
         got: array of shape (n,) of a NumPy number type. want: array of shape (n,), mpmath numbers or integers.
         slack: for each element, what half a unit of each operand moves the exact result by; an error is then
         counted against the larger of that and one unit of the result."""
+        if got.dtype.names == ("num", "den"):
+            return self._fraction(got, want, operands)
         part = PARTS.get(got.dtype)
         values = paired(got)
         kind = "c" if part is not None else got.dtype.kind
@@ -158,8 +191,26 @@ class Errors:
                 self.worst = ", ".join(repr(operand[index].item()) for operand in operands)
             self.units.append(units)
 
+    def _fraction(self, got: np.ndarray, want: np.ndarray, operands: tuple[np.ndarray, ...]) -> None:
+        """Compare a result array of fractions with its reference: each is right or wrong, with no units between.
+
+        got: record array of shape (n,). want: array of shape (n,) of `Fraction`, or None where the function has no
+        value. A reference whose parts the type does not hold is left out, since a part past the type wraps."""
+        top = int(np.iinfo(got.dtype["num"]).max)
+        for index, exact in enumerate(want):
+            if exact is None or max(abs(exact.numerator), exact.denominator) > top:
+                continue
+            bad = (int(got["num"][index]), int(got["den"][index])) != (exact.numerator, exact.denominator)
+            self._count(bad, got[index], exact, operands, index)
+            self.units.extend([] if bad else [0.0])
+
     def _count(
-        self, bad: bool, got: np.generic, exact: mpmath.mpf | int, operands: tuple[np.ndarray, ...], index: int
+        self,
+        bad: bool,
+        got: np.generic,
+        exact: mpmath.mpf | int | Fraction,
+        operands: tuple[np.ndarray, ...],
+        index: int,
     ) -> None:
         """Count a result of the wrong kind, and keep the first one with its operands."""
         self.wrong += int(bad)
@@ -267,10 +318,12 @@ class Measurement:
         operands = []
         for position, (slot, label) in enumerate(zip(slots, cell.operand_types(), strict=True)):
             kind = kinds[position] if position < len(kinds) else WIDE
-            if kind and cell.label[0] != "c":  # an integer cell draws whole numbers of the same range
+            if kind and cell.label[0] not in "cq":  # an integer cell draws whole numbers of the same range
                 operands.append(self.sample.within(label, position, size, kind))
             elif slot.role is Role.TYPED:
-                operands.append(self.sample.of(label, position))
+                # only the first operand of a rational cell holds a zero, and a reciprocal takes none
+                divides = cell.label in RATIONALS and cell.signature.name == "recip"
+                operands.append(self.sample.of(label, position + int(divides)))
             else:
                 operands.append(self.sample.small(label, position, size))
         return tuple(operands)

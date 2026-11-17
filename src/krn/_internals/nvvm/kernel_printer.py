@@ -68,6 +68,8 @@ METAL_TYPE = {
     "double": "double",
     "<4 x i8>": "char4",
     "<2 x i16>": "short2",
+    "<2 x i32>": "int2",  # a fraction: its numerator, then its denominator
+    "<2 x i64>": "long2",
     "<2 x i8>": "char2",  # a complex value: its real part, then its imaginary part
     "<2 x half>": "half2",
     "<2 x float>": "float2",

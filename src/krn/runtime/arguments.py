@@ -34,6 +34,7 @@ from krn.compiler.dtypes import (
     PY_BOOL,
     PY_FLOAT,
     PY_INT,
+    RATIONAL,
     U1,
     U8,
     U8X4,
@@ -74,6 +75,10 @@ type Value = int | float | np.ndarray | Mapping[str, Value]
 # NumPy has no complex type of two float16 parts, so a c32 array is a record of the two, the real part first:
 # four bytes an element, as the device holds it
 HALF_COMPLEX = np.dtype([("real", np.float16), ("imag", np.float16)])
+# a fraction is a record of its two integers, the numerator first, as the device holds it
+RATIONAL_NUMPY = {
+    dtype: np.dtype([("num", f"int{dtype.bits // 2}"), ("den", f"int{dtype.bits // 2}")]) for dtype in RATIONAL
+}
 NUMPY = {
     U1: np.dtype(np.bool_), U8: np.dtype("uint8"), uint(16): np.dtype("uint16"), U32: np.dtype("uint32"),
     U64: np.dtype("uint64"),
@@ -82,6 +87,7 @@ NUMPY = {
     C32: HALF_COMPLEX, C64: np.dtype("complex64"), C128: np.dtype("complex128"),
     I8X4: np.dtype("uint32"), U8X4: np.dtype("uint32"), I16X2: np.dtype("uint32"), U16X2: np.dtype("uint32"),
     F16X2: np.dtype("uint32"), BF16X2: np.dtype("uint32"),
+    **RATIONAL_NUMPY,
 }  # fmt: skip
 DTYPES = {dtype: proto for proto, dtype in NUMPY.items() if proto.kind is not Kind.PACKED}  # a word is a u32 array
 # a card holds bf16 as ml_dtypes' bfloat16, two bytes an element; the host table has none, as numpy has no bfloat16

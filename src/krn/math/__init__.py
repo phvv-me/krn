@@ -61,6 +61,7 @@ from krn.compiler.dtypes import (
     INTEGERS,
     PY_FLOAT,
     PY_INT,
+    RATIONAL,
     U1,
     U8,
     U8X4,
@@ -93,6 +94,7 @@ from krn.compiler.ir import (
 from krn.compiler.ir import (
     Unary as UnaryNode,
 )
+from krn.compiler.source import plain
 from krn.errors import CaptureError, ConstantOverflowError, Span
 from krn.facts.targets import AMD, CPU, NV, Apple, Feature, Intel, Target
 from krn.frontend.declarations import intercepted_by_capture, native_only
@@ -103,7 +105,17 @@ from krn.frontend.scopes import brev, clz, ffs, popc
 from krn.frontend.scopes import libm as _libm
 from krn.frontend.tensor import Tensor
 from krn.frontend.tile import Rank, Tile
-from krn.math import apple_rows, classified, complex_rows, float_rows, half_rows, integer_rows, rounded, wide_rows
+from krn.math import (
+    apple_rows,
+    classified,
+    complex_rows,
+    float_rows,
+    half_rows,
+    integer_rows,
+    rational_rows,
+    rounded,
+    wide_rows,
+)
 from krn.math.airy import airy, airy_ai, airye
 from krn.math.bessel import i0, i0e, i1, i1e, iv, j0, j1, jn, k0, k1, kn, kv, y0, y1, yn
 from krn.math.bessel_jy import jv, yv
@@ -4152,6 +4164,31 @@ def _register_complex() -> None:
     specialize(sincospi, Target, operands=wider)(complex_rows.sine_and_cosine_of_pi_times)
 
 
+def _register_rationals() -> None:
+    """Register the rows of the functions above that are closed over the fractions.
+
+    Each body of `rational_rows` is the row its function takes on every target, for every rational type; the
+    operators of a fraction are the first 4 of them."""
+    rows = (
+        (add, rational_rows.total),
+        (sub, rational_rows.difference),
+        (mul, rational_rows.product),
+        (div, rational_rows.quotient),
+        (recip, rational_rows.reciprocal),
+        (abs, rational_rows.magnitude),
+        (sign, rational_rows.direction),
+        (square, rational_rows.squared),
+        (floor, rational_rows.below),
+        (ceil, rational_rows.above),
+        (trunc, rational_rows.toward_zero),
+        (round, rational_rows.nearest),
+        (fmax, rational_rows.larger),
+        (fmin, rational_rows.smaller),
+    )
+    for function, body in rows:
+        specialize(function, Target, operands=RATIONAL)(plain(body))
+
+
 def _register_integers() -> None:
     """Register the integer rows of the functions above that are closed over the integers.
 
@@ -4262,6 +4299,7 @@ def _register_floats() -> None:
 
 
 _register_complex()
+_register_rationals()
 _register_apple()
 _register_integers()
 _register_half()

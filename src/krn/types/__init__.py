@@ -81,6 +81,7 @@ from .numbers.integer import (
     u64,
     uint,
 )
+from .numbers.rational import q16, q32, q64, q128, rat
 from .numbers.scalar import L, Ordered, Scalar
 from .rounding import Rounding, ra, rd, rn, ru, rz
 
@@ -98,6 +99,7 @@ Float = FloatingPoint
 ℕ = uint
 ℤ = Integer
 ℝ = Ordered
+ℚ = rat
 ℂ = ℝ | cfp
 𝔹 = u1
 
@@ -121,6 +123,7 @@ type vf6e2m3 = _memory.Vector[f6e2m3]
 type vf6e3m2 = _memory.Vector[f6e3m2]
 type vf4e2m1 = _memory.Vector[f4e2m1]
 type ve8m0 = _memory.Vector[e8m0]
+type vq64 = _memory.Vector[q64]
 type vc16 = _memory.Vector[c16]
 type vc32 = _memory.Vector[c32]
 type vc64 = _memory.Vector[c64]
@@ -163,6 +166,7 @@ type mf6e2m3 = _memory.Matrix[f6e2m3]
 type mf6e3m2 = _memory.Matrix[f6e3m2]
 type mf4e2m1 = _memory.Matrix[f4e2m1]
 type me8m0 = _memory.Matrix[e8m0]
+type mq64 = _memory.Matrix[q64]
 type mc16 = _memory.Matrix[c16]
 type mc32 = _memory.Matrix[c32]
 type mc64 = _memory.Matrix[c64]
@@ -208,6 +212,7 @@ __all__ = [
     "L",
     "N",
     "Packed",
+    "Q",
     "R",
     "Rounding",
     "Scalar",
@@ -281,6 +286,7 @@ __all__ = [
     "mi32",
     "mi64",
     "mint",
+    "mq64",
     "mu1",
     "mu2",
     "mu3",
@@ -300,8 +306,13 @@ __all__ = [
     "nonan",
     "normal",
     "positive",
+    "q16",
+    "q32",
+    "q64",
+    "q128",
     "quiet",
     "ra",
+    "rat",
     "rd",
     "rn",
     "ru",
@@ -352,6 +363,7 @@ __all__ = [
     "vi32",
     "vi64",
     "vint",
+    "vq64",
     "vu1",
     "vu2",
     "vu3",
