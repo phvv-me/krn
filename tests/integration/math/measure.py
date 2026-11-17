@@ -387,7 +387,12 @@ def ledger(records: list[Path], out: Path | None = None) -> None:
 
 @app.default
 def measure(
-    out: Path, names: tuple[str, ...] = (), types: tuple[str, ...] = (), count: int = 256, limit: int = 90
+    out: Path,
+    names: tuple[str, ...] = (),
+    types: tuple[str, ...] = (),
+    count: int = 256,
+    limit: int = 90,
+    timed: bool = False,
 ) -> None:
     """Write a record for each cell and device to `out`, one JSON object a line; cells already there are kept.
 
@@ -396,6 +401,7 @@ def measure(
     types: the number types to measure; every type of the table when empty.
     count: the seeded operands of a cell, beside the edges of its type.
     limit: the seconds one cell may take on one device before it is recorded as failed.
+    timed: add the launches over a large array that measure a cell's speed, which the errors do not need.
     """
     signal.signal(signal.SIGALRM, _expire)
     logging.basicConfig(level=logging.INFO, format="%(message)s")
@@ -424,7 +430,7 @@ def measure(
                     continue
                 signal.alarm(limit)
                 try:
-                    record = measurement.record(cell, device, source)
+                    record = measurement.record(cell, device, source, timed=timed)
                 except Expired:
                     record = Record(
                         cell.signature.name, cell.label, device.target.arch, "failed", reason=f"no result in {limit} s"

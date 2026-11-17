@@ -4216,6 +4216,16 @@
    }
   },
   "bdtr": {
+   "f16": {
+    "reference": "scipy",
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "through f32, composed",
+     "neon": "",
+     "sm_89": "through f32, composed",
+     "avx2": ""
+    }
+   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -4229,7 +4239,6 @@
    "f32": {
     "reference": "scipy",
     "bound": 121.0,
-    "conditioned": true,
     "routes": {
      "apple_m4": "composed",
      "neon": "",
@@ -4241,17 +4250,7 @@
     "refused": {
      "apple_m4": "f64 operands: Metal has no 64-bit float"
     },
-    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 95 units, so the operands or the reference of this function need an entry before it has a bound"
-   },
-   "c64": {
-    "refused": {
-     "*": "bdtr takes k: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
-    }
-   },
-   "c128": {
-    "refused": {
-     "*": "bdtr takes k: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
-    }
+    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 94 units, so the operands or the reference of this function need an entry before it has a bound"
    },
    "i8": {
     "reference": "scipy",
@@ -4347,6 +4346,18 @@
      "avx2": ""
     }
    },
+   "c64": {
+    "refused": {
+     "*": "bdtr takes k: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
+    }
+   },
+   "c128": {
+    "refused": {
+     "*": "bdtr takes k: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
+    }
+   }
+  },
+  "bdtrc": {
    "f16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -4356,9 +4367,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "bdtrc": {
+   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -4385,16 +4394,6 @@
      "apple_m4": "f64 operands: Metal has no 64-bit float"
     },
     "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 76 units, so the operands or the reference of this function need an entry before it has a bound"
-   },
-   "c64": {
-    "refused": {
-     "*": "bdtrc takes k: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
-    }
-   },
-   "c128": {
-    "refused": {
-     "*": "bdtrc takes k: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
-    }
    },
    "i8": {
     "reference": "scipy",
@@ -4490,6 +4489,18 @@
      "avx2": ""
     }
    },
+   "c64": {
+    "refused": {
+     "*": "bdtrc takes k: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
+    }
+   },
+   "c128": {
+    "refused": {
+     "*": "bdtrc takes k: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
+    }
+   }
+  },
+  "beta": {
    "f16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -4499,9 +4510,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "beta": {
+   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -4521,16 +4530,6 @@
     },
     "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 85 units, so the operands or the reference of this function need an entry before it has a bound"
    },
-   "c64": {
-    "refused": {
-     "*": "beta takes a: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
-    }
-   },
-   "c128": {
-    "refused": {
-     "*": "beta takes a: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
-    }
-   },
    "i8": {
     "unmeasured": "disputed: 55 results of another kind than the reference's and a largest error of 0.457 units, so the operands or the reference of this function need an entry before it has a bound"
    },
@@ -4538,13 +4537,13 @@
     "unmeasured": "disputed: 55 results of another kind than the reference's and a largest error of 0.457 units, so the operands or the reference of this function need an entry before it has a bound"
    },
    "i32": {
-    "unmeasured": "disputed: 55 results of another kind than the reference's and a largest error of 60.2 units, so the operands or the reference of this function need an entry before it has a bound"
+    "unmeasured": "disputed: 55 results of another kind than the reference's and a largest error of 42.7 units, so the operands or the reference of this function need an entry before it has a bound"
    },
    "i64": {
     "refused": {
      "apple_m4": "`beta` of the i64 operand computes in f64, and apple_m4 has no f64; convert the operand with `x.to(T.f32)`"
     },
-    "unmeasured": "disputed: 55 results of another kind than the reference's and a largest error of 25 units, so the operands or the reference of this function need an entry before it has a bound"
+    "unmeasured": "disputed: 55 results of another kind than the reference's and a largest error of 35 units, so the operands or the reference of this function need an entry before it has a bound"
    },
    "u8": {
     "unmeasured": "disputed: 55 results of another kind than the reference's and a largest error of 0.457 units, so the operands or the reference of this function need an entry before it has a bound"
@@ -4553,13 +4552,13 @@
     "unmeasured": "disputed: 55 results of another kind than the reference's and a largest error of 0.457 units, so the operands or the reference of this function need an entry before it has a bound"
    },
    "u32": {
-    "unmeasured": "disputed: 55 results of another kind than the reference's and a largest error of 60.2 units, so the operands or the reference of this function need an entry before it has a bound"
+    "unmeasured": "disputed: 55 results of another kind than the reference's and a largest error of 42.7 units, so the operands or the reference of this function need an entry before it has a bound"
    },
    "u64": {
     "refused": {
      "apple_m4": "`beta` of the u64 operand computes in f64, and apple_m4 has no f64; convert the operand with `x.to(T.f32)`"
     },
-    "unmeasured": "disputed: 55 results of another kind than the reference's and a largest error of 25 units, so the operands or the reference of this function need an entry before it has a bound"
+    "unmeasured": "disputed: 55 results of another kind than the reference's and a largest error of 35 units, so the operands or the reference of this function need an entry before it has a bound"
    },
    "u1": {
     "reference": "scipy",
@@ -4571,6 +4570,18 @@
      "avx2": ""
     }
    },
+   "c64": {
+    "refused": {
+     "*": "beta takes a: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
+    }
+   },
+   "c128": {
+    "refused": {
+     "*": "beta takes a: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
+    }
+   }
+  },
+  "betainc": {
    "f16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -4580,9 +4591,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "betainc": {
+   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -4601,16 +4610,6 @@
      "apple_m4": "f64 operands: Metal has no 64-bit float"
     },
     "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 628 units, so the operands or the reference of this function need an entry before it has a bound"
-   },
-   "c64": {
-    "refused": {
-     "*": "betainc takes a: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
-    }
-   },
-   "c128": {
-    "refused": {
-     "*": "betainc takes a: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
-    }
    },
    "i8": {
     "unmeasured": "disputed: 51 results of another kind than the reference's and a largest error of 0 units, so the operands or the reference of this function need an entry before it has a bound"
@@ -4652,6 +4651,18 @@
      "avx2": ""
     }
    },
+   "c64": {
+    "refused": {
+     "*": "betainc takes a: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
+    }
+   },
+   "c128": {
+    "refused": {
+     "*": "betainc takes a: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
+    }
+   }
+  },
+  "betaincc": {
    "f16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -4661,9 +4672,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "betaincc": {
+   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -4681,17 +4690,7 @@
     "refused": {
      "apple_m4": "f64 operands: Metal has no 64-bit float"
     },
-    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 346 units, so the operands or the reference of this function need an entry before it has a bound"
-   },
-   "c64": {
-    "refused": {
-     "*": "betaincc takes a: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
-    }
-   },
-   "c128": {
-    "refused": {
-     "*": "betaincc takes a: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
-    }
+    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 340 units, so the operands or the reference of this function need an entry before it has a bound"
    },
    "i8": {
     "unmeasured": "disputed: 51 results of another kind than the reference's and a largest error of 0 units, so the operands or the reference of this function need an entry before it has a bound"
@@ -4733,6 +4732,18 @@
      "avx2": ""
     }
    },
+   "c64": {
+    "refused": {
+     "*": "betaincc takes a: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
+    }
+   },
+   "c128": {
+    "refused": {
+     "*": "betaincc takes a: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
+    }
+   }
+  },
+  "betainccinv": {
    "f16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -4742,9 +4753,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "betainccinv": {
+   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -4763,16 +4772,6 @@
      "apple_m4": "f64 operands: Metal has no 64-bit float"
     },
     "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 4.1e+04 units, so the operands or the reference of this function need an entry before it has a bound"
-   },
-   "c64": {
-    "refused": {
-     "*": "betainccinv takes a: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
-    }
-   },
-   "c128": {
-    "refused": {
-     "*": "betainccinv takes a: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
-    }
    },
    "i8": {
     "reference": "scipy",
@@ -4868,6 +4867,18 @@
      "avx2": ""
     }
    },
+   "c64": {
+    "refused": {
+     "*": "betainccinv takes a: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
+    }
+   },
+   "c128": {
+    "refused": {
+     "*": "betainccinv takes a: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
+    }
+   }
+  },
+  "betaincinv": {
    "f16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -4877,9 +4888,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "betaincinv": {
+   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -4898,16 +4907,6 @@
      "apple_m4": "f64 operands: Metal has no 64-bit float"
     },
     "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 2.35e+04 units, so the operands or the reference of this function need an entry before it has a bound"
-   },
-   "c64": {
-    "refused": {
-     "*": "betaincinv takes a: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
-    }
-   },
-   "c128": {
-    "refused": {
-     "*": "betaincinv takes a: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
-    }
    },
    "i8": {
     "reference": "scipy",
@@ -5003,6 +5002,18 @@
      "avx2": ""
     }
    },
+   "c64": {
+    "refused": {
+     "*": "betaincinv takes a: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
+    }
+   },
+   "c128": {
+    "refused": {
+     "*": "betaincinv takes a: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
+    }
+   }
+  },
+  "betaln": {
    "f16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -5012,9 +5023,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "betaln": {
+   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -5026,23 +5035,13 @@
     }
    },
    "f32": {
-    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 401 units, so the operands or the reference of this function need an entry before it has a bound"
+    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 160 units, so the operands or the reference of this function need an entry before it has a bound"
    },
    "f64": {
     "refused": {
      "apple_m4": "f64 operands: Metal has no 64-bit float"
     },
     "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 818 units, so the operands or the reference of this function need an entry before it has a bound"
-   },
-   "c64": {
-    "refused": {
-     "*": "betaln takes a: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
-    }
-   },
-   "c128": {
-    "refused": {
-     "*": "betaln takes a: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
-    }
    },
    "i8": {
     "unmeasured": "disputed: 55 results of another kind than the reference's and a largest error of 0.494 units, so the operands or the reference of this function need an entry before it has a bound"
@@ -5084,14 +5083,14 @@
      "avx2": ""
     }
    },
-   "f16": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
+   "c64": {
+    "refused": {
+     "*": "betaln takes a: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
+    }
+   },
+   "c128": {
+    "refused": {
+     "*": "betaln takes a: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
     }
    }
   },
@@ -5244,6 +5243,16 @@
    }
   },
   "binom": {
+   "f16": {
+    "reference": "scipy",
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "through f32, composed",
+     "neon": "",
+     "sm_89": "through f32, composed",
+     "avx2": ""
+    }
+   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -5256,7 +5265,7 @@
    },
    "f32": {
     "reference": "scipy",
-    "bound": 102.0,
+    "bound": 48.0,
     "routes": {
      "apple_m4": "composed",
      "neon": "",
@@ -5274,16 +5283,6 @@
     },
     "refused": {
      "apple_m4": "f64 operands: Metal has no 64-bit float"
-    }
-   },
-   "c64": {
-    "refused": {
-     "*": "binom takes n: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
-    }
-   },
-   "c128": {
-    "refused": {
-     "*": "binom takes n: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
     }
    },
    "i8": {
@@ -5308,7 +5307,7 @@
    },
    "i32": {
     "reference": "scipy",
-    "bound": 102.0,
+    "bound": 48.0,
     "routes": {
      "apple_m4": "composed",
      "neon": "",
@@ -5350,7 +5349,7 @@
    },
    "u32": {
     "reference": "scipy",
-    "bound": 102.0,
+    "bound": 48.0,
     "routes": {
      "apple_m4": "composed",
      "neon": "",
@@ -5380,14 +5379,14 @@
      "avx2": ""
     }
    },
-   "f16": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
+   "c64": {
+    "refused": {
+     "*": "binom takes n: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
+    }
+   },
+   "c128": {
+    "refused": {
+     "*": "binom takes n: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
     }
    }
   },
@@ -6211,6 +6210,16 @@
    }
   },
   "chdtr": {
+   "f16": {
+    "reference": "scipy",
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "through f32, composed",
+     "neon": "",
+     "sm_89": "through f32, composed",
+     "avx2": ""
+    }
+   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -6241,16 +6250,6 @@
     },
     "refused": {
      "apple_m4": "f64 operands: Metal has no 64-bit float"
-    }
-   },
-   "c64": {
-    "refused": {
-     "*": "chdtr takes v: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
-    }
-   },
-   "c128": {
-    "refused": {
-     "*": "chdtr takes v: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
     }
    },
    "i8": {
@@ -6285,7 +6284,7 @@
    },
    "i64": {
     "reference": "scipy",
-    "bound": 38.0,
+    "bound": 36.0,
     "routes": {
      "neon": "",
      "sm_89": "composed",
@@ -6327,7 +6326,7 @@
    },
    "u64": {
     "reference": "scipy",
-    "bound": 38.0,
+    "bound": 36.0,
     "routes": {
      "neon": "",
      "sm_89": "composed",
@@ -6347,6 +6346,18 @@
      "avx2": ""
     }
    },
+   "c64": {
+    "refused": {
+     "*": "chdtr takes v: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
+    }
+   },
+   "c128": {
+    "refused": {
+     "*": "chdtr takes v: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
+    }
+   }
+  },
+  "chdtrc": {
    "f16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -6356,9 +6367,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "chdtrc": {
+   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -6370,23 +6379,13 @@
     }
    },
    "f32": {
-    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 350 units, so the operands or the reference of this function need an entry before it has a bound"
+    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 301 units, so the operands or the reference of this function need an entry before it has a bound"
    },
    "f64": {
     "refused": {
      "apple_m4": "f64 operands: Metal has no 64-bit float"
     },
     "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 1.41e+03 units, so the operands or the reference of this function need an entry before it has a bound"
-   },
-   "c64": {
-    "refused": {
-     "*": "chdtrc takes v: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
-    }
-   },
-   "c128": {
-    "refused": {
-     "*": "chdtrc takes v: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
-    }
    },
    "i8": {
     "reference": "scipy",
@@ -6415,7 +6414,7 @@
     "refused": {
      "apple_m4": "`chdtrc` of the i64 operand computes in f64, and apple_m4 has no f64; convert the operand with `x.to(T.f32)`"
     },
-    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 156 units, so the operands or the reference of this function need an entry before it has a bound"
+    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 144 units, so the operands or the reference of this function need an entry before it has a bound"
    },
    "u8": {
     "reference": "scipy",
@@ -6444,7 +6443,7 @@
     "refused": {
      "apple_m4": "`chdtrc` of the u64 operand computes in f64, and apple_m4 has no f64; convert the operand with `x.to(T.f32)`"
     },
-    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 156 units, so the operands or the reference of this function need an entry before it has a bound"
+    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 144 units, so the operands or the reference of this function need an entry before it has a bound"
    },
    "u1": {
     "reference": "scipy",
@@ -6456,14 +6455,14 @@
      "avx2": ""
     }
    },
-   "f16": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
+   "c64": {
+    "refused": {
+     "*": "chdtrc takes v: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
+    }
+   },
+   "c128": {
+    "refused": {
+     "*": "chdtrc takes v: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
     }
    }
   },
@@ -8394,6 +8393,16 @@
    }
   },
   "comb": {
+   "f16": {
+    "reference": "scipy",
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "through f32, composed",
+     "neon": "",
+     "sm_89": "through f32, composed",
+     "avx2": ""
+    }
+   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -8424,16 +8433,6 @@
     },
     "refused": {
      "apple_m4": "f64 operands: Metal has no 64-bit float"
-    }
-   },
-   "c64": {
-    "refused": {
-     "*": "comb takes n: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
-    }
-   },
-   "c128": {
-    "refused": {
-     "*": "comb takes n: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
     }
    },
    "i8": {
@@ -8530,14 +8529,14 @@
      "avx2": ""
     }
    },
-   "f16": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
+   "c64": {
+    "refused": {
+     "*": "comb takes n: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
+    }
+   },
+   "c128": {
+    "refused": {
+     "*": "comb takes n: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
     }
    }
   },
@@ -17726,6 +17725,9 @@
    }
   },
   "factorial": {
+   "f16": {
+    "unmeasured": "disputed: 1 results of another kind than the reference's and a largest error of 0.499 units, so the operands or the reference of this function need an entry before it has a bound"
+   },
    "bf16": {
     "unmeasured": "disputed: 1 results of another kind than the reference's and a largest error of 0.495 units, so the operands or the reference of this function need an entry before it has a bound"
    },
@@ -17737,16 +17739,6 @@
      "apple_m4": "f64 operands: Metal has no 64-bit float"
     },
     "unmeasured": "disputed: 1 results of another kind than the reference's and a largest error of 709 units, so the operands or the reference of this function need an entry before it has a bound"
-   },
-   "c64": {
-    "refused": {
-     "*": "factorial takes n: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
-    }
-   },
-   "c128": {
-    "refused": {
-     "*": "factorial takes n: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
-    }
    },
    "i8": {
     "reference": "scipy",
@@ -17842,8 +17834,15 @@
      "avx2": ""
     }
    },
-   "f16": {
-    "unmeasured": "disputed: 1 results of another kind than the reference's and a largest error of 0.499 units, so the operands or the reference of this function need an entry before it has a bound"
+   "c64": {
+    "refused": {
+     "*": "factorial takes n: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
+    }
+   },
+   "c128": {
+    "refused": {
+     "*": "factorial takes n: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
+    }
    }
   },
   "factorial2": {
@@ -18320,6 +18319,16 @@
    }
   },
   "fdtr": {
+   "f16": {
+    "reference": "scipy",
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "through f32, composed",
+     "neon": "",
+     "sm_89": "through f32, composed",
+     "avx2": ""
+    }
+   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -18331,23 +18340,13 @@
     }
    },
    "f32": {
-    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 246 units, so the operands or the reference of this function need an entry before it has a bound"
+    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 210 units, so the operands or the reference of this function need an entry before it has a bound"
    },
    "f64": {
     "refused": {
      "apple_m4": "f64 operands: Metal has no 64-bit float"
     },
-    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 148 units, so the operands or the reference of this function need an entry before it has a bound"
-   },
-   "c64": {
-    "refused": {
-     "*": "fdtr takes dfn: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
-    }
-   },
-   "c128": {
-    "refused": {
-     "*": "fdtr takes dfn: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
-    }
+    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 146 units, so the operands or the reference of this function need an entry before it has a bound"
    },
    "i8": {
     "reference": "scipy",
@@ -18429,6 +18428,18 @@
      "avx2": ""
     }
    },
+   "c64": {
+    "refused": {
+     "*": "fdtr takes dfn: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
+    }
+   },
+   "c128": {
+    "refused": {
+     "*": "fdtr takes dfn: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
+    }
+   }
+  },
+  "fdtrc": {
    "f16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -18438,9 +18449,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "fdtrc": {
+   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -18452,23 +18461,13 @@
     }
    },
    "f32": {
-    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 707 units, so the operands or the reference of this function need an entry before it has a bound"
+    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 637 units, so the operands or the reference of this function need an entry before it has a bound"
    },
    "f64": {
     "refused": {
      "apple_m4": "f64 operands: Metal has no 64-bit float"
     },
-    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 773 units, so the operands or the reference of this function need an entry before it has a bound"
-   },
-   "c64": {
-    "refused": {
-     "*": "fdtrc takes dfn: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
-    }
-   },
-   "c128": {
-    "refused": {
-     "*": "fdtrc takes dfn: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
-    }
+    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 759 units, so the operands or the reference of this function need an entry before it has a bound"
    },
    "i8": {
     "reference": "scipy",
@@ -18538,14 +18537,14 @@
      "avx2": ""
     }
    },
-   "f16": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
+   "c64": {
+    "refused": {
+     "*": "fdtrc takes dfn: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
+    }
+   },
+   "c128": {
+    "refused": {
+     "*": "fdtrc takes dfn: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
     }
    }
   },
@@ -20071,6 +20070,17 @@
    }
   },
   "gamma": {
+   "f16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "through f32, composed",
+     "neon": "",
+     "sm_89": "through f32, composed",
+     "avx2": ""
+    }
+   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -20105,16 +20115,6 @@
     },
     "refused": {
      "apple_m4": "f64 operands: Metal has no 64-bit float"
-    }
-   },
-   "c64": {
-    "refused": {
-     "*": "gamma takes x: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
-    }
-   },
-   "c128": {
-    "refused": {
-     "*": "gamma takes x: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
     }
    },
    "i8": {
@@ -20220,9 +20220,20 @@
      "avx2": ""
     }
    },
+   "c64": {
+    "refused": {
+     "*": "gamma takes x: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
+    }
+   },
+   "c128": {
+    "refused": {
+     "*": "gamma takes x: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
+    }
+   }
+  },
+  "gammainc": {
    "f16": {
-    "reference": "mpmath",
-    "finer": true,
+    "reference": "scipy",
     "bound": 2.0,
     "routes": {
      "apple_m4": "through f32, composed",
@@ -20230,9 +20241,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "gammainc": {
+   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -20255,7 +20264,7 @@
    },
    "f64": {
     "reference": "scipy",
-    "bound": 122.0,
+    "bound": 116.0,
     "routes": {
      "neon": "",
      "sm_89": "composed",
@@ -20263,16 +20272,6 @@
     },
     "refused": {
      "apple_m4": "f64 operands: Metal has no 64-bit float"
-    }
-   },
-   "c64": {
-    "refused": {
-     "*": "gammainc takes a: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
-    }
-   },
-   "c128": {
-    "refused": {
-     "*": "gammainc takes a: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
     }
    },
    "i8": {
@@ -20297,7 +20296,7 @@
    },
    "i32": {
     "reference": "scipy",
-    "bound": 64.0,
+    "bound": 52.0,
     "routes": {
      "apple_m4": "composed",
      "neon": "",
@@ -20339,7 +20338,7 @@
    },
    "u32": {
     "reference": "scipy",
-    "bound": 64.0,
+    "bound": 52.0,
     "routes": {
      "apple_m4": "composed",
      "neon": "",
@@ -20369,6 +20368,18 @@
      "avx2": ""
     }
    },
+   "c64": {
+    "refused": {
+     "*": "gammainc takes a: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
+    }
+   },
+   "c128": {
+    "refused": {
+     "*": "gammainc takes a: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
+    }
+   }
+  },
+  "gammaincc": {
    "f16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -20378,9 +20389,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "gammaincc": {
+   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -20392,23 +20401,13 @@
     }
    },
    "f32": {
-    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 964 units, so the operands or the reference of this function need an entry before it has a bound"
+    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 324 units, so the operands or the reference of this function need an entry before it has a bound"
    },
    "f64": {
     "refused": {
      "apple_m4": "f64 operands: Metal has no 64-bit float"
     },
     "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 346 units, so the operands or the reference of this function need an entry before it has a bound"
-   },
-   "c64": {
-    "refused": {
-     "*": "gammaincc takes a: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
-    }
-   },
-   "c128": {
-    "refused": {
-     "*": "gammaincc takes a: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
-    }
    },
    "i8": {
     "reference": "scipy",
@@ -20431,7 +20430,7 @@
     }
    },
    "i32": {
-    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 125 units, so the operands or the reference of this function need an entry before it has a bound"
+    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 111 units, so the operands or the reference of this function need an entry before it has a bound"
    },
    "i64": {
     "refused": {
@@ -20460,7 +20459,7 @@
     }
    },
    "u32": {
-    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 125 units, so the operands or the reference of this function need an entry before it has a bound"
+    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 111 units, so the operands or the reference of this function need an entry before it has a bound"
    },
    "u64": {
     "refused": {
@@ -20478,6 +20477,18 @@
      "avx2": ""
     }
    },
+   "c64": {
+    "refused": {
+     "*": "gammaincc takes a: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
+    }
+   },
+   "c128": {
+    "refused": {
+     "*": "gammaincc takes a: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
+    }
+   }
+  },
+  "gammainccinv": {
    "f16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -20487,9 +20498,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "gammainccinv": {
+   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -20501,23 +20510,13 @@
     }
    },
    "f32": {
-    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 268 units, so the operands or the reference of this function need an entry before it has a bound"
+    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 131 units, so the operands or the reference of this function need an entry before it has a bound"
    },
    "f64": {
     "refused": {
      "apple_m4": "f64 operands: Metal has no 64-bit float"
     },
-    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 220 units, so the operands or the reference of this function need an entry before it has a bound"
-   },
-   "c64": {
-    "refused": {
-     "*": "gammainccinv takes a: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
-    }
-   },
-   "c128": {
-    "refused": {
-     "*": "gammainccinv takes a: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
-    }
+    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 215 units, so the operands or the reference of this function need an entry before it has a bound"
    },
    "i8": {
     "unmeasured": "disputed: 28 results of another kind than the reference's and a largest error of 0 units, so the operands or the reference of this function need an entry before it has a bound"
@@ -20559,6 +20558,18 @@
      "avx2": ""
     }
    },
+   "c64": {
+    "refused": {
+     "*": "gammainccinv takes a: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
+    }
+   },
+   "c128": {
+    "refused": {
+     "*": "gammainccinv takes a: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
+    }
+   }
+  },
+  "gammaincinv": {
    "f16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -20568,9 +20579,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "gammaincinv": {
+   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -20582,23 +20591,13 @@
     }
    },
    "f32": {
-    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 244 units, so the operands or the reference of this function need an entry before it has a bound"
+    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 168 units, so the operands or the reference of this function need an entry before it has a bound"
    },
    "f64": {
     "refused": {
      "apple_m4": "f64 operands: Metal has no 64-bit float"
     },
     "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 268 units, so the operands or the reference of this function need an entry before it has a bound"
-   },
-   "c64": {
-    "refused": {
-     "*": "gammaincinv takes a: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
-    }
-   },
-   "c128": {
-    "refused": {
-     "*": "gammaincinv takes a: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
-    }
    },
    "i8": {
     "unmeasured": "disputed: 28 results of another kind than the reference's and a largest error of 0 units, so the operands or the reference of this function need an entry before it has a bound"
@@ -20640,8 +20639,21 @@
      "avx2": ""
     }
    },
+   "c64": {
+    "refused": {
+     "*": "gammaincinv takes a: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
+    }
+   },
+   "c128": {
+    "refused": {
+     "*": "gammaincinv takes a: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
+    }
+   }
+  },
+  "gammaln": {
    "f16": {
-    "reference": "scipy",
+    "reference": "mpmath",
+    "finer": true,
     "bound": 2.0,
     "routes": {
      "apple_m4": "through f32, composed",
@@ -20649,9 +20661,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "gammaln": {
+   },
    "bf16": {
     "unmeasured": "disputed: 2 results of another kind than the reference's and a largest error of 0.5 units, so the operands or the reference of this function need an entry before it has a bound"
    },
@@ -20663,16 +20673,6 @@
      "apple_m4": "f64 operands: Metal has no 64-bit float"
     },
     "unmeasured": "disputed: 2 results of another kind than the reference's and a largest error of 2.56e+03 units, so the operands or the reference of this function need an entry before it has a bound"
-   },
-   "c64": {
-    "refused": {
-     "*": "gammaln takes x: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
-    }
-   },
-   "c128": {
-    "refused": {
-     "*": "gammaln takes x: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
-    }
    },
    "i8": {
     "reference": "mpmath",
@@ -20747,15 +20747,14 @@
      "avx2": ""
     }
    },
-   "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
+   "c64": {
+    "refused": {
+     "*": "gammaln takes x: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
+    }
+   },
+   "c128": {
+    "refused": {
+     "*": "gammaln takes x: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
     }
    }
   },
@@ -21024,6 +21023,16 @@
    }
   },
   "gdtr": {
+   "f16": {
+    "reference": "scipy",
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "through f32, composed",
+     "neon": "",
+     "sm_89": "through f32, composed",
+     "avx2": ""
+    }
+   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -21036,7 +21045,7 @@
    },
    "f32": {
     "reference": "scipy",
-    "bound": 105.0,
+    "bound": 91.0,
     "routes": {
      "apple_m4": "composed",
      "neon": "",
@@ -21054,16 +21063,6 @@
     },
     "refused": {
      "apple_m4": "f64 operands: Metal has no 64-bit float"
-    }
-   },
-   "c64": {
-    "refused": {
-     "*": "gdtr takes a: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
-    }
-   },
-   "c128": {
-    "refused": {
-     "*": "gdtr takes a: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
     }
    },
    "i8": {
@@ -21088,7 +21087,7 @@
    },
    "i32": {
     "reference": "scipy",
-    "bound": 64.0,
+    "bound": 48.0,
     "routes": {
      "apple_m4": "composed",
      "neon": "",
@@ -21130,7 +21129,7 @@
    },
    "u32": {
     "reference": "scipy",
-    "bound": 64.0,
+    "bound": 48.0,
     "routes": {
      "apple_m4": "composed",
      "neon": "",
@@ -21160,6 +21159,18 @@
      "avx2": ""
     }
    },
+   "c64": {
+    "refused": {
+     "*": "gdtr takes a: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
+    }
+   },
+   "c128": {
+    "refused": {
+     "*": "gdtr takes a: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
+    }
+   }
+  },
+  "gdtrc": {
    "f16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -21169,9 +21180,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "gdtrc": {
+   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -21190,16 +21199,6 @@
      "apple_m4": "f64 operands: Metal has no 64-bit float"
     },
     "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 1.08e+03 units, so the operands or the reference of this function need an entry before it has a bound"
-   },
-   "c64": {
-    "refused": {
-     "*": "gdtrc takes a: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
-    }
-   },
-   "c128": {
-    "refused": {
-     "*": "gdtrc takes a: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
-    }
    },
    "i8": {
     "reference": "scipy",
@@ -21222,7 +21221,7 @@
     }
    },
    "i32": {
-    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 125 units, so the operands or the reference of this function need an entry before it has a bound"
+    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 111 units, so the operands or the reference of this function need an entry before it has a bound"
    },
    "i64": {
     "refused": {
@@ -21251,7 +21250,7 @@
     }
    },
    "u32": {
-    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 125 units, so the operands or the reference of this function need an entry before it has a bound"
+    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 111 units, so the operands or the reference of this function need an entry before it has a bound"
    },
    "u64": {
     "refused": {
@@ -21269,14 +21268,14 @@
      "avx2": ""
     }
    },
-   "f16": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
+   "c64": {
+    "refused": {
+     "*": "gdtrc takes a: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
+    }
+   },
+   "c128": {
+    "refused": {
+     "*": "gdtrc takes a: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
     }
    }
   },
@@ -22636,6 +22635,17 @@
    }
   },
   "hyp2f1": {
+   "f16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "through f32, composed",
+     "neon": "",
+     "sm_89": "through f32, composed",
+     "avx2": ""
+    }
+   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -22671,16 +22681,6 @@
     },
     "refused": {
      "apple_m4": "f64 operands: Metal has no 64-bit float"
-    }
-   },
-   "c64": {
-    "refused": {
-     "*": "hyp2f1 takes a: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
-    }
-   },
-   "c128": {
-    "refused": {
-     "*": "hyp2f1 takes a: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
     }
    },
    "i8": {
@@ -22724,6 +22724,18 @@
      "avx2": ""
     }
    },
+   "c64": {
+    "refused": {
+     "*": "hyp2f1 takes a: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
+    }
+   },
+   "c128": {
+    "refused": {
+     "*": "hyp2f1 takes a: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
+    }
+   }
+  },
+  "hyperu": {
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -22734,9 +22746,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "hyperu": {
+   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -22751,7 +22761,7 @@
    "f32": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 111.0,
+    "bound": 97.0,
     "routes": {
      "apple_m4": "composed",
      "neon": "",
@@ -22762,7 +22772,7 @@
    "f64": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 88.0,
+    "bound": 84.0,
     "routes": {
      "neon": "",
      "sm_89": "composed",
@@ -22772,16 +22782,6 @@
      "apple_m4": "f64 operands: Metal has no 64-bit float"
     }
    },
-   "c64": {
-    "refused": {
-     "*": "hyperu takes a: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
-    }
-   },
-   "c128": {
-    "refused": {
-     "*": "hyperu takes a: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
-    }
-   },
    "i8": {
     "unmeasured": "disputed: 49 results of another kind than the reference's and a largest error of 0.501 units, so the operands or the reference of this function need an entry before it has a bound"
    },
@@ -22789,7 +22789,7 @@
     "unmeasured": "disputed: 49 results of another kind than the reference's and a largest error of 0.501 units, so the operands or the reference of this function need an entry before it has a bound"
    },
    "i32": {
-    "unmeasured": "disputed: 49 results of another kind than the reference's and a largest error of 42.6 units, so the operands or the reference of this function need an entry before it has a bound"
+    "unmeasured": "disputed: 49 results of another kind than the reference's and a largest error of 25.2 units, so the operands or the reference of this function need an entry before it has a bound"
    },
    "i64": {
     "refused": {
@@ -22804,7 +22804,7 @@
     "unmeasured": "disputed: 49 results of another kind than the reference's and a largest error of 0.495 units, so the operands or the reference of this function need an entry before it has a bound"
    },
    "u32": {
-    "unmeasured": "disputed: 49 results of another kind than the reference's and a largest error of 42.6 units, so the operands or the reference of this function need an entry before it has a bound"
+    "unmeasured": "disputed: 49 results of another kind than the reference's and a largest error of 25.2 units, so the operands or the reference of this function need an entry before it has a bound"
    },
    "u64": {
     "refused": {
@@ -22823,15 +22823,14 @@
      "avx2": ""
     }
    },
-   "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
+   "c64": {
+    "refused": {
+     "*": "hyperu takes a: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
+    }
+   },
+   "c128": {
+    "refused": {
+     "*": "hyperu takes a: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
     }
    }
   },
@@ -31681,6 +31680,17 @@
    }
   },
   "multigammaln": {
+   "f16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "through f32, composed",
+     "neon": "",
+     "sm_89": "through f32, composed",
+     "avx2": ""
+    }
+   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -31714,16 +31724,6 @@
     },
     "refused": {
      "apple_m4": "f64 operands: Metal has no 64-bit float"
-    }
-   },
-   "c64": {
-    "refused": {
-     "*": "multigammaln takes a: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
-    }
-   },
-   "c128": {
-    "refused": {
-     "*": "multigammaln takes a: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
     }
    },
    "i8": {
@@ -31829,9 +31829,20 @@
      "avx2": ""
     }
    },
+   "c64": {
+    "refused": {
+     "*": "multigammaln takes a: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
+    }
+   },
+   "c128": {
+    "refused": {
+     "*": "multigammaln takes a: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
+    }
+   }
+  },
+  "nbdtr": {
    "f16": {
-    "reference": "mpmath",
-    "finer": true,
+    "reference": "scipy",
     "bound": 2.0,
     "routes": {
      "apple_m4": "through f32, composed",
@@ -31839,9 +31850,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "nbdtr": {
+   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -31854,7 +31863,7 @@
    },
    "f32": {
     "reference": "scipy",
-    "bound": 54.0,
+    "bound": 98.0,
     "conditioned": true,
     "routes": {
      "apple_m4": "composed",
@@ -31867,17 +31876,7 @@
     "refused": {
      "apple_m4": "f64 operands: Metal has no 64-bit float"
     },
-    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 71 units, so the operands or the reference of this function need an entry before it has a bound"
-   },
-   "c64": {
-    "refused": {
-     "*": "nbdtr takes k: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
-    }
-   },
-   "c128": {
-    "refused": {
-     "*": "nbdtr takes k: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
-    }
+    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 88 units, so the operands or the reference of this function need an entry before it has a bound"
    },
    "i8": {
     "reference": "scipy",
@@ -31973,6 +31972,18 @@
      "avx2": ""
     }
    },
+   "c64": {
+    "refused": {
+     "*": "nbdtr takes k: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
+    }
+   },
+   "c128": {
+    "refused": {
+     "*": "nbdtr takes k: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
+    }
+   }
+  },
+  "nbdtrc": {
    "f16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -31982,9 +31993,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "nbdtrc": {
+   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -31998,7 +32007,6 @@
    "f32": {
     "reference": "scipy",
     "bound": 126.0,
-    "conditioned": true,
     "routes": {
      "apple_m4": "composed",
      "neon": "",
@@ -32010,17 +32018,7 @@
     "refused": {
      "apple_m4": "f64 operands: Metal has no 64-bit float"
     },
-    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 67 units, so the operands or the reference of this function need an entry before it has a bound"
-   },
-   "c64": {
-    "refused": {
-     "*": "nbdtrc takes k: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
-    }
-   },
-   "c128": {
-    "refused": {
-     "*": "nbdtrc takes k: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
-    }
+    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 66 units, so the operands or the reference of this function need an entry before it has a bound"
    },
    "i8": {
     "reference": "scipy",
@@ -32116,14 +32114,14 @@
      "avx2": ""
     }
    },
-   "f16": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
+   "c64": {
+    "refused": {
+     "*": "nbdtrc takes k: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
+    }
+   },
+   "c128": {
+    "refused": {
+     "*": "nbdtrc takes k: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
     }
    }
   },
@@ -33725,6 +33723,11 @@
    }
   },
   "pbdv": {
+   "f16": {
+    "refused": {
+     "*": "unsupported call `math.pbdv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
    "bf16": {
     "refused": {
      "*": "unsupported call `math.pbdv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
@@ -33736,16 +33739,6 @@
     }
    },
    "f64": {
-    "refused": {
-     "*": "unsupported call `math.pbdv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
-   "c64": {
-    "refused": {
-     "*": "unsupported call `math.pbdv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
-   "c128": {
     "refused": {
      "*": "unsupported call `math.pbdv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
     }
@@ -33795,13 +33788,23 @@
      "*": "unsupported call `math.pbdv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
     }
    },
-   "f16": {
+   "c64": {
+    "refused": {
+     "*": "unsupported call `math.pbdv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
+   "c128": {
     "refused": {
      "*": "unsupported call `math.pbdv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
     }
    }
   },
   "pbvv": {
+   "f16": {
+    "refused": {
+     "*": "unsupported call `math.pbvv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
    "bf16": {
     "refused": {
      "*": "unsupported call `math.pbvv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
@@ -33813,16 +33816,6 @@
     }
    },
    "f64": {
-    "refused": {
-     "*": "unsupported call `math.pbvv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
-   "c64": {
-    "refused": {
-     "*": "unsupported call `math.pbvv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
-   "c128": {
     "refused": {
      "*": "unsupported call `math.pbvv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
     }
@@ -33872,13 +33865,23 @@
      "*": "unsupported call `math.pbvv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
     }
    },
-   "f16": {
+   "c64": {
+    "refused": {
+     "*": "unsupported call `math.pbvv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
+   "c128": {
     "refused": {
      "*": "unsupported call `math.pbvv(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
     }
    }
   },
   "pbwa": {
+   "f16": {
+    "refused": {
+     "*": "unsupported call `math.pbwa(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
    "bf16": {
     "refused": {
      "*": "unsupported call `math.pbwa(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
@@ -33890,16 +33893,6 @@
     }
    },
    "f64": {
-    "refused": {
-     "*": "unsupported call `math.pbwa(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
-   "c64": {
-    "refused": {
-     "*": "unsupported call `math.pbwa(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
-    }
-   },
-   "c128": {
     "refused": {
      "*": "unsupported call `math.pbwa(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
     }
@@ -33949,13 +33942,28 @@
      "*": "unsupported call `math.pbwa(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
     }
    },
-   "f16": {
+   "c64": {
+    "refused": {
+     "*": "unsupported call `math.pbwa(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
+    }
+   },
+   "c128": {
     "refused": {
      "*": "unsupported call `math.pbwa(...)`; the standard library's math returns Python floats, which would silently become f32: write `from krn import math`"
     }
    }
   },
   "pdtr": {
+   "f16": {
+    "reference": "scipy",
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "through f32, composed",
+     "neon": "",
+     "sm_89": "through f32, composed",
+     "avx2": ""
+    }
+   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -33967,7 +33975,7 @@
     }
    },
    "f32": {
-    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 148 units, so the operands or the reference of this function need an entry before it has a bound"
+    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 136 units, so the operands or the reference of this function need an entry before it has a bound"
    },
    "f64": {
     "refused": {
@@ -33975,16 +33983,6 @@
     },
     "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 146 units, so the operands or the reference of this function need an entry before it has a bound"
    },
-   "c64": {
-    "refused": {
-     "*": "pdtr takes k: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
-    }
-   },
-   "c128": {
-    "refused": {
-     "*": "pdtr takes k: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
-    }
-   },
    "i8": {
     "reference": "scipy",
     "bound": 2.0,
@@ -34006,7 +34004,7 @@
     }
    },
    "i32": {
-    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 125 units, so the operands or the reference of this function need an entry before it has a bound"
+    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 111 units, so the operands or the reference of this function need an entry before it has a bound"
    },
    "i64": {
     "refused": {
@@ -34035,7 +34033,7 @@
     }
    },
    "u32": {
-    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 125 units, so the operands or the reference of this function need an entry before it has a bound"
+    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 111 units, so the operands or the reference of this function need an entry before it has a bound"
    },
    "u64": {
     "refused": {
@@ -34053,6 +34051,18 @@
      "avx2": ""
     }
    },
+   "c64": {
+    "refused": {
+     "*": "pdtr takes k: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
+    }
+   },
+   "c128": {
+    "refused": {
+     "*": "pdtr takes k: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
+    }
+   }
+  },
+  "pdtrc": {
    "f16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -34062,9 +34072,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "pdtrc": {
+   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -34077,7 +34085,8 @@
    },
    "f32": {
     "reference": "scipy",
-    "bound": 88.0,
+    "bound": 84.0,
+    "conditioned": true,
     "routes": {
      "apple_m4": "composed",
      "neon": "",
@@ -34095,16 +34104,6 @@
     },
     "refused": {
      "apple_m4": "f64 operands: Metal has no 64-bit float"
-    }
-   },
-   "c64": {
-    "refused": {
-     "*": "pdtrc takes k: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
-    }
-   },
-   "c128": {
-    "refused": {
-     "*": "pdtrc takes k: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
     }
    },
    "i8": {
@@ -34129,7 +34128,7 @@
    },
    "i32": {
     "reference": "scipy",
-    "bound": 64.0,
+    "bound": 61.0,
     "routes": {
      "apple_m4": "composed",
      "neon": "",
@@ -34171,7 +34170,7 @@
    },
    "u32": {
     "reference": "scipy",
-    "bound": 64.0,
+    "bound": 61.0,
     "routes": {
      "apple_m4": "composed",
      "neon": "",
@@ -34201,6 +34200,18 @@
      "avx2": ""
     }
    },
+   "c64": {
+    "refused": {
+     "*": "pdtrc takes k: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
+    }
+   },
+   "c128": {
+    "refused": {
+     "*": "pdtrc takes k: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
+    }
+   }
+  },
+  "perm": {
    "f16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -34210,9 +34221,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "perm": {
+   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -34243,16 +34252,6 @@
     },
     "refused": {
      "apple_m4": "f64 operands: Metal has no 64-bit float"
-    }
-   },
-   "c64": {
-    "refused": {
-     "*": "perm takes n: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
-    }
-   },
-   "c128": {
-    "refused": {
-     "*": "perm takes n: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
     }
    },
    "i8": {
@@ -34349,6 +34348,18 @@
      "avx2": ""
     }
    },
+   "c64": {
+    "refused": {
+     "*": "perm takes n: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
+    }
+   },
+   "c128": {
+    "refused": {
+     "*": "perm takes n: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
+    }
+   }
+  },
+  "poch": {
    "f16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -34358,9 +34369,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "poch": {
+   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -34388,16 +34397,6 @@
     },
     "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 78 units, so the operands or the reference of this function need an entry before it has a bound"
    },
-   "c64": {
-    "refused": {
-     "*": "poch takes z: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
-    }
-   },
-   "c128": {
-    "refused": {
-     "*": "poch takes z: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
-    }
-   },
    "i8": {
     "unmeasured": "disputed: 28 results of another kind than the reference's and a largest error of 0.5 units, so the operands or the reference of this function need an entry before it has a bound"
    },
@@ -34405,13 +34404,13 @@
     "unmeasured": "disputed: 28 results of another kind than the reference's and a largest error of 0.5 units, so the operands or the reference of this function need an entry before it has a bound"
    },
    "i32": {
-    "unmeasured": "disputed: 28 results of another kind than the reference's and a largest error of 101 units, so the operands or the reference of this function need an entry before it has a bound"
+    "unmeasured": "disputed: 28 results of another kind than the reference's and a largest error of 72 units, so the operands or the reference of this function need an entry before it has a bound"
    },
    "i64": {
     "refused": {
      "apple_m4": "`poch` of the i64 operand computes in f64, and apple_m4 has no f64; convert the operand with `x.to(T.f32)`"
     },
-    "unmeasured": "disputed: 28 results of another kind than the reference's and a largest error of 31 units, so the operands or the reference of this function need an entry before it has a bound"
+    "unmeasured": "disputed: 28 results of another kind than the reference's and a largest error of 34 units, so the operands or the reference of this function need an entry before it has a bound"
    },
    "u8": {
     "unmeasured": "disputed: 28 results of another kind than the reference's and a largest error of 0.5 units, so the operands or the reference of this function need an entry before it has a bound"
@@ -34420,13 +34419,13 @@
     "unmeasured": "disputed: 28 results of another kind than the reference's and a largest error of 0.5 units, so the operands or the reference of this function need an entry before it has a bound"
    },
    "u32": {
-    "unmeasured": "disputed: 28 results of another kind than the reference's and a largest error of 101 units, so the operands or the reference of this function need an entry before it has a bound"
+    "unmeasured": "disputed: 28 results of another kind than the reference's and a largest error of 72 units, so the operands or the reference of this function need an entry before it has a bound"
    },
    "u64": {
     "refused": {
      "apple_m4": "`poch` of the u64 operand computes in f64, and apple_m4 has no f64; convert the operand with `x.to(T.f32)`"
     },
-    "unmeasured": "disputed: 28 results of another kind than the reference's and a largest error of 31 units, so the operands or the reference of this function need an entry before it has a bound"
+    "unmeasured": "disputed: 28 results of another kind than the reference's and a largest error of 34 units, so the operands or the reference of this function need an entry before it has a bound"
    },
    "u1": {
     "reference": "scipy",
@@ -34438,6 +34437,18 @@
      "avx2": ""
     }
    },
+   "c64": {
+    "refused": {
+     "*": "poch takes z: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
+    }
+   },
+   "c128": {
+    "refused": {
+     "*": "poch takes z: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
+    }
+   }
+  },
+  "polygamma": {
    "f16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -34447,9 +34458,7 @@
      "sm_89": "through f32, composed",
      "avx2": ""
     }
-   }
-  },
-  "polygamma": {
+   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -34462,7 +34471,7 @@
    },
    "f32": {
     "reference": "scipy",
-    "bound": 92.0,
+    "bound": 54.0,
     "routes": {
      "apple_m4": "composed",
      "neon": "",
@@ -34482,16 +34491,6 @@
      "apple_m4": "f64 operands: Metal has no 64-bit float"
     }
    },
-   "c64": {
-    "refused": {
-     "*": "polygamma takes n: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
-    }
-   },
-   "c128": {
-    "refused": {
-     "*": "polygamma takes n: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
-    }
-   },
    "i8": {
     "unmeasured": "disputed: 31 results of another kind than the reference's and a largest error of 0.5 units, so the operands or the reference of this function need an entry before it has a bound"
    },
@@ -34499,7 +34498,7 @@
     "unmeasured": "disputed: 31 results of another kind than the reference's and a largest error of 0.5 units, so the operands or the reference of this function need an entry before it has a bound"
    },
    "i32": {
-    "unmeasured": "disputed: 31 results of another kind than the reference's and a largest error of 40.3 units, so the operands or the reference of this function need an entry before it has a bound"
+    "unmeasured": "disputed: 31 results of another kind than the reference's and a largest error of 18.1 units, so the operands or the reference of this function need an entry before it has a bound"
    },
    "i64": {
     "refused": {
@@ -34514,7 +34513,7 @@
     "unmeasured": "disputed: 31 results of another kind than the reference's and a largest error of 0.5 units, so the operands or the reference of this function need an entry before it has a bound"
    },
    "u32": {
-    "unmeasured": "disputed: 31 results of another kind than the reference's and a largest error of 40.3 units, so the operands or the reference of this function need an entry before it has a bound"
+    "unmeasured": "disputed: 31 results of another kind than the reference's and a largest error of 18.1 units, so the operands or the reference of this function need an entry before it has a bound"
    },
    "u64": {
     "refused": {
@@ -34532,14 +34531,14 @@
      "avx2": ""
     }
    },
-   "f16": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
+   "c64": {
+    "refused": {
+     "*": "polygamma takes n: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
+    }
+   },
+   "c128": {
+    "refused": {
+     "*": "polygamma takes n: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
     }
    }
   },
@@ -38085,6 +38084,17 @@
    }
   },
   "rgamma": {
+   "f16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "through f32, composed",
+     "neon": "",
+     "sm_89": "through f32, composed",
+     "avx2": ""
+    }
+   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -38099,7 +38109,7 @@
    "f32": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 83.0,
+    "bound": 79.0,
     "conditioned": true,
     "routes": {
      "apple_m4": "composed",
@@ -38120,16 +38130,6 @@
     },
     "refused": {
      "apple_m4": "f64 operands: Metal has no 64-bit float"
-    }
-   },
-   "c64": {
-    "refused": {
-     "*": "rgamma takes x: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
-    }
-   },
-   "c128": {
-    "refused": {
-     "*": "rgamma takes x: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
     }
    },
    "i8": {
@@ -38157,7 +38157,7 @@
    "i32": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 33.0,
+    "bound": 26.0,
     "routes": {
      "apple_m4": "composed",
      "neon": "",
@@ -38203,7 +38203,7 @@
    "u32": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 33.0,
+    "bound": 26.0,
     "routes": {
      "apple_m4": "composed",
      "neon": "",
@@ -38235,15 +38235,14 @@
      "avx2": ""
     }
    },
-   "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
+   "c64": {
+    "refused": {
+     "*": "rgamma takes x: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
+    }
+   },
+   "c128": {
+    "refused": {
+     "*": "rgamma takes x: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
     }
    }
   },
@@ -40341,6 +40340,16 @@
    }
   },
   "sh_jacobi": {
+   "f16": {
+    "reference": "scipy",
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "through f32, composed",
+     "neon": "",
+     "sm_89": "through f32, composed",
+     "avx2": ""
+    }
+   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -40352,23 +40361,13 @@
     }
    },
    "f32": {
-    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 1.02e+03 units, so the operands or the reference of this function need an entry before it has a bound"
+    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 1e+03 units, so the operands or the reference of this function need an entry before it has a bound"
    },
    "f64": {
     "refused": {
      "apple_m4": "f64 operands: Metal has no 64-bit float"
     },
     "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 5.22e+03 units, so the operands or the reference of this function need an entry before it has a bound"
-   },
-   "c64": {
-    "refused": {
-     "*": "sh_jacobi takes p: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
-    }
-   },
-   "c128": {
-    "refused": {
-     "*": "sh_jacobi takes p: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
-    }
    },
    "i8": {
     "reference": "scipy",
@@ -40438,14 +40437,14 @@
      "avx2": ""
     }
    },
-   "f16": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
+   "c64": {
+    "refused": {
+     "*": "sh_jacobi takes p: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
+    }
+   },
+   "c128": {
+    "refused": {
+     "*": "sh_jacobi takes p: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
     }
    }
   },
@@ -43606,6 +43605,17 @@
    }
   },
   "sph_legendre_p": {
+   "f16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "through f32, composed",
+     "neon": "",
+     "sm_89": "through f32, composed",
+     "avx2": ""
+    }
+   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -43620,8 +43630,7 @@
    "f32": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 78.0,
-    "conditioned": true,
+    "bound": 103.0,
     "routes": {
      "apple_m4": "composed",
      "neon": "",
@@ -43640,16 +43649,6 @@
     },
     "refused": {
      "apple_m4": "f64 operands: Metal has no 64-bit float"
-    }
-   },
-   "c64": {
-    "refused": {
-     "*": "sph_legendre_p takes theta: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
-    }
-   },
-   "c128": {
-    "refused": {
-     "*": "sph_legendre_p takes theta: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
     }
    },
    "i8": {
@@ -43677,7 +43676,7 @@
    "i32": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 110.0,
+    "bound": 82.0,
     "routes": {
      "apple_m4": "composed",
      "neon": "",
@@ -43716,7 +43715,7 @@
    "u32": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 110.0,
+    "bound": 82.0,
     "routes": {
      "apple_m4": "composed",
      "neon": "",
@@ -43741,15 +43740,14 @@
      "avx2": ""
     }
    },
-   "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
+   "c64": {
+    "refused": {
+     "*": "sph_legendre_p takes theta: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
+    }
+   },
+   "c128": {
+    "refused": {
+     "*": "sph_legendre_p takes theta: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
     }
    }
   },
@@ -44498,6 +44496,16 @@
    }
   },
   "stdtr": {
+   "f16": {
+    "reference": "scipy",
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "through f32, composed",
+     "neon": "",
+     "sm_89": "through f32, composed",
+     "avx2": ""
+    }
+   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -44515,17 +44523,7 @@
     "refused": {
      "apple_m4": "f64 operands: Metal has no 64-bit float"
     },
-    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 109 units, so the operands or the reference of this function need an entry before it has a bound"
-   },
-   "c64": {
-    "refused": {
-     "*": "stdtr takes df: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
-    }
-   },
-   "c128": {
-    "refused": {
-     "*": "stdtr takes df: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
-    }
+    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 114 units, so the operands or the reference of this function need an entry before it has a bound"
    },
    "i8": {
     "reference": "scipy",
@@ -44548,13 +44546,13 @@
     }
    },
    "i32": {
-    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 94.3 units, so the operands or the reference of this function need an entry before it has a bound"
+    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 69.8 units, so the operands or the reference of this function need an entry before it has a bound"
    },
    "i64": {
     "refused": {
      "apple_m4": "`stdtr` of the i64 operand computes in f64, and apple_m4 has no f64; convert the operand with `x.to(T.f32)`"
     },
-    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 67 units, so the operands or the reference of this function need an entry before it has a bound"
+    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 65 units, so the operands or the reference of this function need an entry before it has a bound"
    },
    "u8": {
     "reference": "scipy",
@@ -44578,7 +44576,7 @@
    },
    "u32": {
     "reference": "scipy",
-    "bound": 47.0,
+    "bound": 34.0,
     "routes": {
      "apple_m4": "composed",
      "neon": "",
@@ -44588,7 +44586,7 @@
    },
    "u64": {
     "reference": "scipy",
-    "bound": 30.0,
+    "bound": 32.0,
     "routes": {
      "neon": "",
      "sm_89": "composed",
@@ -44608,14 +44606,14 @@
      "avx2": ""
     }
    },
-   "f16": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
+   "c64": {
+    "refused": {
+     "*": "stdtr takes df: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
+    }
+   },
+   "c128": {
+    "refused": {
+     "*": "stdtr takes df: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
     }
    }
   },
@@ -47673,6 +47671,16 @@
    }
   },
   "zetac": {
+   "f16": {
+    "reference": "scipy",
+    "bound": 2.0,
+    "routes": {
+     "apple_m4": "through f32, composed",
+     "neon": "",
+     "sm_89": "through f32, composed",
+     "avx2": ""
+    }
+   },
    "bf16": {
     "reference": "scipy",
     "bound": 2.0,
@@ -47703,16 +47711,6 @@
     },
     "refused": {
      "apple_m4": "f64 operands: Metal has no 64-bit float"
-    }
-   },
-   "c64": {
-    "refused": {
-     "*": "zetac takes s: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
-    }
-   },
-   "c128": {
-    "refused": {
-     "*": "zetac takes s: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
     }
    },
    "i8": {
@@ -47809,14 +47807,14 @@
      "avx2": ""
     }
    },
-   "f16": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "apple_m4": "through f32, composed",
-     "neon": "",
-     "sm_89": "through f32, composed",
-     "avx2": ""
+   "c64": {
+    "refused": {
+     "*": "zetac takes s: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
+    }
+   },
+   "c128": {
+    "refused": {
+     "*": "zetac takes s: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
     }
    }
   },
