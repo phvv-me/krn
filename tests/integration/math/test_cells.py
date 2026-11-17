@@ -7,7 +7,8 @@ units of the last place, against the same reference over the same seeded operand
 is conditioned, the error is counted against the larger of one unit of the result and what half a unit of each
 operand moves the result by, which is the scale next to a zero of the function. A cell the ledger holds as
 disputed or unmeasured must still lower. A target that the ledger has no record of is held to the same bound, and
-may refuse a cell by name.
+may refuse a cell by name. A device whose key for a cell is the ledger's is skipped: the kernel is the one measured
+there. `--all-cells` measures every device.
 """
 
 from pathlib import Path
@@ -35,12 +36,16 @@ def kernels(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 @pytest.mark.parametrize(("function", "label"), CASES, ids=[f"{function}-{label}" for function, label in CASES])
 def test_a_cell_of_the_math_table_keeps_its_route_and_its_bound_on_every_device(
-    function: str, label: str, kernels: Path
+    function: str, label: str, kernels: Path, request: pytest.FixtureRequest
 ) -> None:
     entry = LEDGER.cells[function][label]
     cell = Cell(SIGNATURES[function], label, kernels)
     source = reference(function, label)
-    for device in krn.devices():
+    every = request.config.getoption("--all-cells")
+    changed = [device for device in krn.devices() if every or entry.key(device.target.arch) != cell.key(device)]
+    if not changed:
+        pytest.skip("unchanged on every device since the ledger recorded it (`--all-cells` measures it again)")
+    for device in changed:
         arch = device.target.arch
         record = MEASUREMENT.record(cell, device, source, timed=False)
         recorded = arch in LEDGER.targets

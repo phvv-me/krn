@@ -5,19 +5,29 @@ from, and the error of the device's result in units of the last place of the res
 percentile and the median over a seeded sample with the edges of the type. It also holds the seconds of the first
 launch (compilation included) and the elements a second of a later one, by the host's clock.
 
+A record also holds the key of the cell on the device (`Cell.key`), which the ledger keeps: a cell whose key is
+the ledger's computes what was measured, so `changed` lists the cells a change to krn reached and
+`--changed` measures only those again.
+
 Run from the root of krn.py:
     python -m tests.integration.math.measure --out tmp/bench/math-<host>.jsonl
+    python -m tests.integration.math.measure --out tmp/bench/math-<host>.jsonl --changed
+    python -m tests.integration.math.measure ledger tmp/bench/math-<host>.jsonl tmp/bench/math-<card>.jsonl
 """
 
 import json
 import logging
 import re
 import signal
+import sys
 import time
 import warnings
 from collections.abc import Sequence
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict, dataclass, field, replace
+from functools import cache
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import FrameType
 
 import ml_dtypes
@@ -225,6 +235,7 @@ class Record:
     steps: int = 0  # the IR operations of a composed route, where the compiler counts them
     first_seconds: float = 0.0
     elements_per_second: float = 0.0
+    key: str = ""  # the cell's key on the device (`Cell.key`): a cell whose key has not changed was measured as it is
 
 
 class Measurement:
@@ -256,6 +267,7 @@ class Measurement:
         """The record of a cell on a device. `timed` adds the launches that measure its speed."""
         operands = self.operands(cell)
         name, label, arch = cell.signature.name, cell.label, device.target.arch
+        key = cell.key(device)
         if floating := cell.converted(device, operands):
             # an integer converts to a float by a checked cast: the operands are held to the values the float holds
             digits = ml_dtypes.finfo(FLOATS[floating]).nmant + 1
@@ -266,13 +278,13 @@ class Measurement:
             try:
                 got = cell.run(device, operands)
             except Refused as refusal:
-                return Record(name, label, arch, "refused", reason=refusal.reason)
+                return Record(name, label, arch, "refused", reason=refusal.reason, key=key)
             except FAILURES as error:  # the table records a cell that fails, and the next cell still runs
-                return Record(name, label, arch, "failed", reason=f"{type(error).__name__}: {error}"[:400])
+                return Record(name, label, arch, "failed", reason=f"{type(error).__name__}: {error}"[:400], key=key)
             first = time.perf_counter() - started
         notes = "; ".join(dict.fromkeys(str(warning.message).split(": ", 1)[-1] for warning in seen))[:400]
         lowered = Record(
-            name, label, arch, "unmeasured", notes=notes, route=route_of(notes),
+            name, label, arch, "unmeasured", notes=notes, route=route_of(notes), key=key,
             steps=max((int(found[1]) for found in map(STEPS.search, [notes]) if found), default=0),
             first_seconds=round(first, 4), elements_per_second=self.speed(cell, device, operands) if timed else 0.0,
         )  # fmt: skip
@@ -385,6 +397,53 @@ def ledger(records: list[Path], out: Path | None = None) -> None:
     log.info("%d functions on %s", len(built.cells), ", ".join(built.targets))
 
 
+@cache
+def _table() -> Table:
+    return Table()
+
+
+def _function_keys(function: str) -> list[tuple[str, str, str]]:
+    """The type, the target and the key of each cell of one function on each device of this machine."""
+    with TemporaryDirectory() as directory, warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        cells = [cell for cell in _table().cells(Path(directory)) if cell.signature.name == function]
+        return [(cell.label, device.target.arch, cell.key(device)) for cell in cells for device in krn.devices()]
+
+
+def _stale(names: Sequence[str], jobs: int) -> list[tuple[str, str, str]]:
+    """The function, type and target of each cell whose key on a device of this machine is not the ledger's: the cells
+    a change to krn reached. A cell the ledger holds no key for on a device counts. The keys are computed in `jobs`
+    processes, one function a task, and nothing is compiled or launched."""
+    bounds = Ledger.load()
+    functions = [
+        signature.name
+        for signature in _table().signatures
+        if not signature.skipped and (not names or signature.name in names)
+    ]
+    with ProcessPoolExecutor(jobs) as pool:
+        keyed = zip(functions, pool.map(_function_keys, functions), strict=True)
+        return [
+            (function, label, target)
+            for function, rows in keyed
+            for label, target, key in rows
+            if bounds.key(function, label, target) != key
+        ]
+
+
+@app.command(name="changed")
+def changed_cells(names: tuple[str, ...] = (), jobs: int = 8) -> None:
+    """Print each cell whose key on a device differs from the ledger's, one a line, then the count.
+
+    names: the functions to look at; every public name of krn.math when empty.
+    jobs: the processes that compute the keys.
+    """
+    logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stdout)
+    stale = _stale(names, jobs)
+    for function, label, target in stale:
+        log.info("%s %s %s", function, label, target)
+    log.info("%d changed", len(stale))
+
+
 @app.default
 def measure(
     out: Path,
@@ -393,6 +452,8 @@ def measure(
     count: int = 256,
     limit: int = 90,
     timed: bool = False,
+    changed: bool = False,
+    jobs: int = 8,
 ) -> None:
     """Write a record for each cell and device to `out`, one JSON object a line; cells already there are kept.
 
@@ -402,10 +463,19 @@ def measure(
     count: the seeded operands of a cell, beside the edges of its type.
     limit: the seconds one cell may take on one device before it is recorded as failed.
     timed: add the launches over a large array that measure a cell's speed, which the errors do not need.
+    changed: first drop from `out` the record of each cell whose key is not the ledger's, so those are measured
+        again and every other record is kept.
+    jobs: the processes that compute the keys of `changed`.
     """
     signal.signal(signal.SIGALRM, _expire)
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     out.parent.mkdir(parents=True, exist_ok=True)
+    if changed and out.exists():
+        stale = set(_stale(names, jobs))
+        rows = [(line, json.loads(line)) for line in out.read_text().splitlines()]
+        kept = [line for line, row in rows if (row["function"], row["type"], row["target"]) not in stale]
+        out.write_text("".join(f"{line}\n" for line in kept))
+        log.info("%d cells changed since the ledger: measuring them again", len(stale))
     done = set()
     if out.exists():
         done = {(row["function"], row["type"], row["target"]) for row in map(json.loads, out.read_text().splitlines())}

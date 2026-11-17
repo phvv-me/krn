@@ -27,12 +27,18 @@ log = logging.getLogger(__name__)
 
 @retained
 def emit(kernel: Kernel, target: Target) -> str:
-    """The text the backend a launch of `target` runs on lowers `kernel` to, once that backend admits it. No launch is
-    named, so the block size is the one an `items` launch gets: the target's default threads per block."""
+    """The text of `lowered`."""
+    return lowered(kernel, target).text
+
+
+@retained
+def lowered(kernel: Kernel, target: Target) -> Lowered:
+    """`kernel` lowered by the backend a launch of `target` runs on, once that backend admits it. No launch is named,
+    so the block size is the one an `items` launch gets: the target's default threads per block."""
     backend = _launched_backend(target)
     geometry = Items(1)
     backend.admit(kernel, target, geometry)
-    return backend.lower(kernel, target, geometry).text
+    return backend.lower(kernel, target, geometry)
 
 
 def format_ir[V](value: V, depth: int = 0) -> str:

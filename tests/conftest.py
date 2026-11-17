@@ -25,6 +25,7 @@ pytest_plugins = [
     "tests.helpers.lease",  # holds the card's lease across the CUDA tests of a hardware run
     "tests.helpers.sticky",  # ends a run at a sticky CUDA error, so `hardware_run` continues in a fresh process
     "tests.helpers.refusal_summary",  # prints the checked and not-run launch counts per device at the end
+    "tests.integration.math.options",  # `--all-cells`: measures every math cell, not only the changed ones
 ]
 
 ROOT = Path(__file__).resolve().parents[1]

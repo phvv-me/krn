@@ -7,8 +7,10 @@ result to a vector of the type capture gives it, so a function that returns a fl
 """
 
 import ast
+import hashlib
 import importlib.util
 import inspect
+import re
 import sys
 from annotationlib import Format
 from collections.abc import Sequence
@@ -27,6 +29,9 @@ from krn import math
 from krn import types as T
 from krn._internals.forms import underlying
 from krn._internals.operation import registered, selection_of
+from krn.backends.lowered import Lowered
+from krn.compiler.artifacts import lowered
+from krn.compiler.ir import Kernel
 from krn.debug import capture
 from krn.errors import CaptureError, TargetError
 
@@ -52,6 +57,9 @@ MODES: dict[type, tuple[str, ...]] = {  # the constants of `krn.types` a mode is
     T.Rounding: ("rd", "ru", "rz"),
     T.Class: ("nan", "inf", "finite", "normal", "subnormal", "zero", "negative", "positive"),
 }
+# where a debug record of the lowered text points: a line of a source file, and the folder the file is in
+LOCATION = re.compile(r"\b(line|column|scopeLine)\b: \d+")
+FOLDER = re.compile(r'filename: "[^"]*?([^"/]*)", directory: "[^"]*"')
 RESULT_TYPES: dict[tuple[str, str, str], tuple[str, ...]] = {}  # function, type and target, then each result's type
 
 
@@ -196,6 +204,22 @@ class Cell:
             if slot.role in (Role.TYPED, Role.FIXED)
         )
 
+    def key(self, device: krn.host.Device) -> str:
+        """The key of the cell on a device: 16 hex digits of a hash of the program the device compiles for it.
+
+        The program is the text the device's backend lowers the cell's kernel to, its compile options, its block size
+        and its parameter types. So the key moves with the function's body, with every function the body reaches, and
+        with the compiler and the printer, and with nothing else: the folders of the source files and the line
+        numbers of the debug records are left out, so a checkout elsewhere has the same keys. A cell the device
+        refuses is keyed by its refusal reason."""
+        operands = tuple(np.zeros(1, self._numpy(name)) for name in self.operand_types())
+        try:
+            kernel, program = self._program(device, operands)
+        except Refused as refusal:
+            return hashlib.sha256(f"refused: {refusal.reason}".encode()).hexdigest()[:16]
+        text = FOLDER.sub(r'filename: "\1"', LOCATION.sub(r"\1: 0", program.text))
+        return hashlib.sha256(repr((text, program.options, program.threads, kernel.abi)).encode()).hexdigest()[:16]
+
     def run(self, device: krn.host.Device, operands: tuple[np.ndarray, ...]) -> tuple[np.ndarray, ...]:
         """The results of the function over `operands` on a device: one array of shape (n,) a result.
 
@@ -229,15 +253,30 @@ class Cell:
         return RESULT_TYPES[key]
 
     def _captured_types(self, device: krn.host.Device, operands: Sequence[np.ndarray]) -> tuple[str, ...]:
-        probe = vars(self._module(None))["cell"]
+        probe = self._capture(None, device, self.arguments(tuple(operand[:1] for operand in operands)))
+        found = {var.name: str(var.type) for var in probe.locals}
+        return tuple(found[f"{RESULT}{index}"] for index in range(self.signature.results))
+
+    def _program(self, device: krn.host.Device, operands: tuple[np.ndarray, ...]) -> tuple[Kernel, Lowered]:
+        """The kernel of the cell and what the device's backend lowers it to: nothing is compiled or launched."""
+        types = self._result_types(device, operands)
+        outs = (np.zeros(1, self._numpy(name)) for name in types)
+        kernel = self._capture(types, device, [*self.arguments(operands), *outs])
         try:
-            captured = capture(probe, *self.arguments(tuple(operand[:1] for operand in operands)), target=device)
+            return kernel, lowered(kernel, device.target)
+        except TargetError as error:
+            raise Refused(error.reason) from error
+
+    def _capture(
+        self, results: tuple[str, ...] | None, device: krn.host.Device, arguments: Sequence[np.ndarray | int | float]
+    ) -> Kernel:
+        """The IR of the kernel of `_module(results)` for a device, and `Refused` where the compiler refuses it."""
+        try:
+            return capture(vars(self._module(results))["cell"], *arguments, target=device)
         except TargetError as error:
             raise Refused(error.reason) from error
         except CaptureError as error:
             raise Refused(error.message.split("error: ")[-1]) from error
-        found = {var.name: str(var.type) for var in captured.locals}
-        return tuple(found[f"{RESULT}{index}"] for index in range(self.signature.results))
 
     @staticmethod
     def _numpy(name: str) -> type[np.generic]:

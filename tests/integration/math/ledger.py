@@ -3,7 +3,8 @@
 `bounds.json` is generated from the records of `measure` and is never written by hand. For a cell it holds the
 library the reference came from, the bound of its error in units of the last place (twice the largest error measured
 on any recorded target, and at least 2), the route the compiler named on each target, and the refusal of each target
-that refuses it. A value that every recorded target shares is stored once, under `*`. A cell whose measurement is
+that refuses it, and the key of the cell on each target, which says whether the cell has changed since it was recorded
+(`Cell.key`). A value that every recorded target shares is stored once, under `*`. A cell whose measurement is
 not credible (a result of another kind than the reference's, or an error past 64 units) has no bound: it is held
 as disputed, with the numbers that say why, until its operands or its reference get an entry.
 """
@@ -52,6 +53,7 @@ class Entry:
     routes: dict[str, str] = field(default_factory=dict)  # target, then what the compiler said of the route
     refused: dict[str, str] = field(default_factory=dict)  # target, then the compiler's reason
     unmeasured: str = ""  # why a lowered cell has no error
+    keys: dict[str, str] = field(default_factory=dict)  # target, then the key of the cell on it (`Cell.key`)
 
     def refusal(self, target: str) -> str | None:
         """The reason `target` refuses the cell, or None where it lowers it or was never recorded."""
@@ -59,6 +61,10 @@ class Entry:
 
     def route(self, target: str) -> str | None:
         return self.routes.get(target, self.routes.get(EVERY))
+
+    def key(self, target: str) -> str:
+        """The key the cell had on `target` when it was recorded, or "" where no key was."""
+        return self.keys.get(target, "")
 
 
 @dataclass(frozen=True)
@@ -119,7 +125,13 @@ class Ledger:
             routes=_shared(routes, lowering) if credible else {},
             refused=_shared(refused, targets),
             unmeasured=unmeasured,
+            keys={str(row["target"]): str(row["key"]) for row in rows if row.get("key")},
         )
+
+    def key(self, function: str, label: str, target: str) -> str:
+        """The key the ledger holds for a cell on a target, or "" where it holds none."""
+        entry = self.cells.get(function, {}).get(label)
+        return "" if entry is None else entry.key(target)
 
     def write(self, path: Path = PATH) -> None:
         cells = {
