@@ -140,9 +140,11 @@ def _carlson_rj[F: fp](x: F, y: F, z: F, p: F) -> F:
 
 @operation
 def elliprf[F: fp](x: F, y: F, z: F) -> F:
-    """Carlson's RF(x, y, z), for x, y, z >= 0 with at most one of them zero; any other argument gives NaN."""
-    valid = (x >= 0.0) and (y >= 0.0) and (z >= 0.0) and ((x > 0.0) or (y > 0.0) or (z > 0.0))
-    return math.where(valid, _carlson_rf(x, y, z), math.nan)
+    """Carlson's RF(x, y, z), for x, y, z >= 0; a negative argument gives NaN, and the integral diverges to infinity
+    when two of them are zero."""
+    two_zero = ((x == 0.0) and (y == 0.0)) or ((x == 0.0) and (z == 0.0)) or ((y == 0.0) and (z == 0.0))
+    value = math.where(two_zero, x * 0.0 + math.inf, _carlson_rf(x, y, z))
+    return math.where((x >= 0.0) and (y >= 0.0) and (z >= 0.0), value, math.nan)
 
 
 @operation
@@ -153,30 +155,44 @@ def elliprc[F: fp](x: F, y: F) -> F:
 
 @operation
 def elliprd[F: fp](x: F, y: F, z: F) -> F:
-    """Carlson's RD(x, y, z), for x, y >= 0 and z > 0; any other argument gives NaN."""
-    return math.where((x >= 0.0) and (y >= 0.0) and (z > 0.0), _carlson_rd(x, y, z), math.nan)
+    """Carlson's RD(x, y, z), for x, y, z >= 0; a negative argument gives NaN, and the integral diverges to infinity at
+    z = 0 and at x = y = 0."""
+    diverges = (z == 0.0) or ((x == 0.0) and (y == 0.0))
+    value = math.where(diverges, x * 0.0 + math.inf, _carlson_rd(x, y, z))
+    return math.where((x >= 0.0) and (y >= 0.0) and (z >= 0.0), value, math.nan)
 
 
 @operation
 def elliprj[F: fp](x: F, y: F, z: F, p: F) -> F:
-    """Carlson's RJ(x, y, z, p), for x, y, z >= 0 and p > 0; any other argument gives NaN."""
-    valid = (x >= 0.0) and (y >= 0.0) and (z >= 0.0) and (p > 0.0)
-    return math.where(valid, _carlson_rj(x, y, z, p), math.nan)
+    """Carlson's RJ(x, y, z, p), for x, y, z >= 0 and p > 0; a negative argument or p = 0 gives NaN, and the integral
+    diverges to infinity when two of x, y, z are zero."""
+    two_zero = ((x == 0.0) and (y == 0.0)) or ((x == 0.0) and (z == 0.0)) or ((y == 0.0) and (z == 0.0))
+    value = math.where(two_zero, x * 0.0 + math.inf, _carlson_rj(x, y, z, p))
+    return math.where((x >= 0.0) and (y >= 0.0) and (z >= 0.0) and (p > 0.0), value, math.nan)
 
 
 @operation
 def elliprg[F: fp](x: F, y: F, z: F) -> F:
-    """Carlson's RG(x, y, z) = (z RF(x, y, z) - (x - z)(y - z) RD(x, y, z) / 3 + sqrt(x y / z)) / 2, for x, y >= 0 and
-    z > 0; any other argument gives NaN."""
-    rg = 0.5 * (z * _carlson_rf(x, y, z) - (x - z) * (y - z) * _carlson_rd(x, y, z) / 3.0 + math.sqrt(x * y / z))
-    return math.where((x >= 0.0) and (y >= 0.0) and (z > 0.0), rg, math.nan)
+    """Carlson's RG(x, y, z) = (z RF(x, y, z) - (x - z)(y - z) RD(x, y, z) / 3 + sqrt(x y / z)) / 2, for x, y, z >= 0; a
+    negative argument gives NaN. RG is symmetric, so a zero moves into the first slot, where the formula has no pole:
+    RG(0, 0, z) = sqrt(z) / 2, and RG(0, 0, 0) = 0."""
+    p = math.where(z > 0.0, z, math.where(x > 0.0, x, y))
+    a = math.where(z > 0.0, x, z)
+    b = math.where((z > 0.0) or (x > 0.0), y, z)
+    value = 0.5 * (p * _carlson_rf(a, b, p) - (a - p) * (b - p) * _carlson_rd(a, b, p) / 3.0 + math.sqrt(a * b / p))
+    rg = math.where((a == 0.0) and (b == 0.0), 0.5 * math.sqrt(p), value)
+    return math.where((x >= 0.0) and (y >= 0.0) and (z >= 0.0), rg, math.nan)
 
 
 @operation
 def ellipkm1[F: fp](p: F) -> F:
     """The complete elliptic integral K(m) at m = 1 - p, that is pi / (2 agm(1, sqrt p)), for p >= 0, which keeps its
     accuracy as p approaches zero; any other argument gives NaN. Infinity at p = 0."""
-    return math.where(p >= 0.0, 1.5707963267948966 / agm(1.0 + p * 0.0, math.sqrt(p)), math.nan)
+    return math.where(
+        p > 0.0,
+        1.5707963267948966 / agm(1.0 + p * 0.0, math.sqrt(p)),
+        math.where(p == 0.0, p * 0.0 + math.inf, math.nan),
+    )
 
 
 @Unary
@@ -236,10 +252,12 @@ def _second_reduced[F: fp](phi: F, m: F) -> F:
 @operation
 def ellipkinc[F: fp](phi: F, m: F) -> F:
     """The incomplete elliptic integral of the first kind F(phi | m) = integral of dt / sqrt(1 - m sin(t)**2) from 0 to
-    phi, for 0 <= m <= 1. The period pi is reduced first, so any finite phi works; a NaN gives NaN."""
+    phi, for m <= 1; any larger m gives NaN. The period pi is reduced first, so any finite phi works, and F(0 | m) is
+    zero even at m = 1, where K is infinite; a NaN gives NaN."""
     periods = math.floor(phi / 3.141592653589793 + 0.5)
     reduced = phi - periods * 3.141592653589793
-    return _incomplete_reduced(reduced, m) + 2.0 * periods * ellipk(m)
+    value = _incomplete_reduced(reduced, m) + math.where(periods == 0.0, phi * 0.0, 2.0 * periods * ellipk(m))
+    return math.where(m <= 1.0, value, math.nan)
 
 
 @Binary
@@ -255,8 +273,8 @@ def ellipeinc[F: fp](phi: F, m: F) -> F:
 @operation
 def ellipj[F: fp](u: F, m: F) -> tuple[F, F, F, F]:
     """The Jacobi elliptic functions (sn, cn, dn, ph) of u with parameter m, for 0 <= m <= 1: ph is the amplitude, sn is
-    sin(ph), cn is cos(ph), and dn is sqrt(1 - m sn**2). Landen's descent of the arithmetic-geometric mean, six
-    levels."""
+    sin(ph), cn is cos(ph), and dn is sqrt(1 - m sn**2). Landen's descent of the arithmetic-geometric mean, six levels,
+    which degenerates at m = 1, where the functions are tanh(u), sech(u), sech(u) and the amplitude atan(sinh(u))."""
     a0 = m * 0.0 + 1.0
     b0 = math.sqrt(1.0 - m)
     a1 = 0.5 * (a0 + b0)
@@ -283,10 +301,12 @@ def ellipj[F: fp](u: F, m: F) -> tuple[F, F, F, F]:
     phi2 = 0.5 * (phi3 + math.asin(c3 / a3 * math.sin(phi3)))
     phi1 = 0.5 * (phi2 + math.asin(c2 / a2 * math.sin(phi2)))
     phi0 = 0.5 * (phi1 + math.asin(c1 / a1 * math.sin(phi1)))
-    sn = math.sin(phi0)
-    cn = math.cos(phi0)
-    dn = math.sqrt(1.0 - m * sn * sn)
-    return sn, cn, dn, phi0
+    at_one = m == 1.0
+    sn = math.where(at_one, math.tanh(u), math.sin(phi0))
+    cn = math.where(at_one, 1.0 / math.cosh(u), math.cos(phi0))
+    dn = math.where(at_one, 1.0 / math.cosh(u), math.sqrt(1.0 - m * sn * sn))
+    ph = math.where(at_one, math.atan(math.sinh(u)), phi0)
+    return sn, cn, dn, ph
 
 
 @specialize(ellipj, Target, operands=frozenset({F16}))

@@ -249,12 +249,14 @@ ELEMENTARY |= {
 # exact of the 2 in an `f64` cell
 FINER: dict[str, Callable[..., Exact]] = {
     "legendre": mpmath.legendre, "chebyt": mpmath.chebyt, "chebyu": mpmath.chebyu, "hermite": mpmath.hermite,
-    "laguerre": lambda n, x: mpmath.laguerre(n, 0, x), "genlaguerre": mpmath.laguerre,
+    "laguerre": lambda n, x, **o: mpmath.laguerre(n, 0, x, **o), "genlaguerre": mpmath.laguerre,
     "gegenbauer": mpmath.gegenbauer, "jacobi": mpmath.jacobi,
-    "chebyc": lambda n, x: 2 * mpmath.chebyt(n, x / 2), "chebys": lambda n, x: mpmath.chebyu(n, x / 2),
-    "hermitenorm": lambda n, x: mpmath.hermite(n, x / mpmath.sqrt(2)) / mpmath.sqrt(2) ** n,
-    "sh_legendre": lambda n, x: mpmath.legendre(n, 2 * x - 1), "sh_chebyt": lambda n, x: mpmath.chebyt(n, 2 * x - 1),
-    "sh_chebyu": lambda n, x: mpmath.chebyu(n, 2 * x - 1),
+    "chebyc": lambda n, x, **o: 2 * mpmath.chebyt(n, x / 2, **o),
+    "chebys": lambda n, x, **o: mpmath.chebyu(n, x / 2, **o),
+    "hermitenorm": lambda n, x, **o: mpmath.hermite(n, x / mpmath.sqrt(2), **o) / mpmath.sqrt(2) ** n,
+    "sh_legendre": lambda n, x, **o: mpmath.legendre(n, 2 * x - 1, **o),
+    "sh_chebyt": lambda n, x, **o: mpmath.chebyt(n, 2 * x - 1, **o),
+    "sh_chebyu": lambda n, x, **o: mpmath.chebyu(n, 2 * x - 1, **o),
     "jv": mpmath.besselj, "yv": mpmath.bessely, "iv": mpmath.besseli, "kv": mpmath.besselk,
     "jn": mpmath.besselj, "yn": mpmath.bessely, "kn": mpmath.besselk,
     "i0e": _scaled_first(0), "i1e": _scaled_first(1),
@@ -263,14 +265,14 @@ FINER: dict[str, Callable[..., Exact]] = {
 }  # fmt: skip
 FINER |= {f"eval_{name}": function for name, function in FINER.items() if hasattr(scipy.special, f"eval_{name}")}
 FINER |= {
-    "legendre_polynomial_p": lambda x, n: mpmath.legendre(n, x),
-    "chebyshev_polynomial_t": lambda x, n: mpmath.chebyt(n, x),
-    "chebyshev_polynomial_u": lambda x, n: mpmath.chebyu(n, x),
-    "hermite_polynomial_h": lambda x, n: mpmath.hermite(n, x),
-    "hermite_polynomial_he": lambda x, n: FINER["hermitenorm"](n, x),
-    "laguerre_polynomial_l": lambda x, n: mpmath.laguerre(n, 0, x),
-    "shifted_chebyshev_polynomial_t": lambda x, n: mpmath.chebyt(n, 2 * x - 1),
-    "shifted_chebyshev_polynomial_u": lambda x, n: mpmath.chebyu(n, 2 * x - 1),
+    "legendre_polynomial_p": lambda x, n, **o: mpmath.legendre(n, x, **o),
+    "chebyshev_polynomial_t": lambda x, n, **o: mpmath.chebyt(n, x, **o),
+    "chebyshev_polynomial_u": lambda x, n, **o: mpmath.chebyu(n, x, **o),
+    "hermite_polynomial_h": lambda x, n, **o: mpmath.hermite(n, x, **o),
+    "hermite_polynomial_he": lambda x, n, **o: FINER["hermitenorm"](n, x, **o),
+    "laguerre_polynomial_l": lambda x, n, **o: mpmath.laguerre(n, 0, x, **o),
+    "shifted_chebyshev_polynomial_t": lambda x, n, **o: mpmath.chebyt(n, 2 * x - 1, **o),
+    "shifted_chebyshev_polynomial_u": lambda x, n, **o: mpmath.chebyu(n, 2 * x - 1, **o),
 }  # fmt: skip
 ELEMENTARY |= {name: function for name, function in FINER.items() if name not in ELEMENTARY}
 # functions whose value at an infinity or a NaN the library gives by IEEE's rules, where mpmath raises or gives a NaN
@@ -417,6 +419,18 @@ def _described(function: Callable[..., Computed], seen: set[int]) -> Iterator[st
             yield from _described(reached, seen)
 
 
+def _decided(
+    function: Callable[..., Exact | tuple[Exact, ...]], arguments: tuple[Exact | int | float, ...]
+) -> Computed:
+    """The value of an mpmath function, asked again with `zeroprec` where it raises because it cannot tell a
+    hypergeometric sum from zero. An orthogonal polynomial at one of its roots, or a series that ends, is exactly
+    zero there, as SciPy returns; a function that takes no such option stays without a value."""
+    try:
+        return function(*arguments)
+    except ValueError:
+        return function(*arguments, zeroprec=4 * MP.prec)
+
+
 def _mpmath(
     function: Callable[..., Exact | tuple[Exact, ...]],
     real: bool,
@@ -432,7 +446,7 @@ def _mpmath(
             with np.errstate(all="ignore"):
                 return (_lifted(special(*[float(item) for item in arguments])),)
         try:
-            value = function(*arguments)
+            value = _decided(function, arguments)
         except ValueError, ZeroDivisionError, OverflowError, TypeError, mpmath.libmp.NoConvergence:
             return ()
         values = value if isinstance(value, tuple) else (value,)

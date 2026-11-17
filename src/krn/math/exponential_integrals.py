@@ -146,13 +146,15 @@ def _chi_series[F: fp](x: F) -> F:
 @kernel
 def _ci_si_tail[F: fp](x: F) -> tuple[F, F]:
     """Ci(x) and Si(x) for x above 2, from E1(ix) = -Ci(x) + i (Si(x) - pi/2), where E1(ix) = e**-ix over t_0 and t_k =
-    (2k + 1 + ix) minus (k + 1)**2 over t_(k+1) is evaluated backward from depth 60 in complex arithmetic."""
+    (2k + 1 + ix) minus (k + 1)**2 over t_(k+1) is evaluated backward from depth 60 in complex arithmetic. The factor
+    (k + 1)**2 is divided by |t|**2 first, so no product overflows a half-precision float."""
     tr = x * 0.0 + 121.0
     ti = x
     for j in range(60):
         k = 59 - j
         d = tr * tr + ti * ti
-        tr, ti = (2 * k + 1) - (k + 1) * (k + 1) * tr / d, x + (k + 1) * (k + 1) * ti / d
+        scale = (k + 1) * (k + 1) / d
+        tr, ti = (2 * k + 1) - scale * tr, x + scale * ti
     d = tr * tr + ti * ti
     c = math.cos(x)
     s = math.sin(x)

@@ -382,21 +382,24 @@ def _gamma_invert[F: fp](a: F, y: F, lower: F) -> F:
 @operation
 def gammaincinv[F: fp](a: F, y: F) -> F:
     """The x with P(a, x) = y, the inverse of gammainc in x, for a > 0 and 0 <= y <= 1: zero at y = 0 and infinity at
-    y = 1. Any other argument gives NaN. Bisection on log(x), so its accuracy is set by the bisection count and by
-    gammainc at the solution."""
+    y = 1. At a = 0 those two ends are kept, as scipy's, and any other argument gives NaN. Bisection on log(x), so its
+    accuracy is set by the bisection count and by gammainc at the solution."""
     solved = _gamma_invert(a, y, a * 0.0 + 1.0)
     value = math.where(y == 0.0, a * 0.0, math.where(y == 1.0, a * 0.0 + math.inf, solved))
-    return math.where((a > 0.0) and (y >= 0.0) and (y <= 1.0), value, math.nan)
+    ends = (y == 0.0) or (y == 1.0)
+    return math.where((a >= 0.0) and (y >= 0.0) and (y <= 1.0) and ((a > 0.0) or ends), value, math.nan)
 
 
 @Binary
 @operation
 def gammainccinv[F: fp](a: F, y: F) -> F:
     """The x with Q(a, x) = y, the inverse of gammaincc in x, for a > 0 and 0 <= y <= 1: infinity at y = 0 and zero at
-    y = 1. Any other argument gives NaN. Bisection on log(x), as gammaincinv."""
+    y = 1. At a = 0 those two ends are kept, as scipy's, and any other argument gives NaN. Bisection on log(x), as
+    gammaincinv."""
     solved = _gamma_invert(a, y, a * 0.0)
     value = math.where(y == 0.0, a * 0.0 + math.inf, math.where(y == 1.0, a * 0.0, solved))
-    return math.where((a > 0.0) and (y >= 0.0) and (y <= 1.0), value, math.nan)
+    ends = (y == 0.0) or (y == 1.0)
+    return math.where((a >= 0.0) and (y >= 0.0) and (y <= 1.0) and ((a > 0.0) or ends), value, math.nan)
 
 
 @operation
@@ -437,18 +440,20 @@ def betainccinv[F: fp](a: F, b: F, y: F) -> F:
 @Binary
 @operation
 def betaln[F: fp](a: F, b: F) -> F:
-    """log(beta(a, b)) = log|gamma(a)| + log|gamma(b)| - log|gamma(a + b)| for a > 0 and b > 0; any other argument gives
-    NaN. It is a difference of three gammaln values, so its error is absolute: measured on apple_m4 in float32 at most
-    2e-5 over a and b in [0.1, 50] (the test bound is 2e-3 relative to max(|betaln|, 2e-2))."""
+    """log(beta(a, b)) = log|gamma(a)| + log|gamma(b)| - log|gamma(a + b)| for a > 0 and b > 0, and plus infinity when
+    one operand is zero and neither is negative, as scipy's; any other argument gives NaN. It is a difference of three
+    gammaln values, so its error is absolute: measured on apple_m4 in float32 at most 2e-5 over a and b in [0.1, 50]
+    (the test bound is 2e-3 relative to max(|betaln|, 2e-2))."""
     value = gammaln(a) + gammaln(b) - gammaln(a + b)
-    return math.where((a > 0.0) and (b > 0.0), value, math.nan)
+    value = math.where((a == 0.0) or (b == 0.0), a * 0.0 + math.inf, value)
+    return math.where((a >= 0.0) and (b >= 0.0), value, math.nan)
 
 
 @Binary
 @operation
 def beta[F: fp](a: F, b: F) -> F:
-    """The beta function gamma(a) * gamma(b) / gamma(a + b) for a > 0 and b > 0, as exp of betaln; any other argument
-    gives NaN."""
+    """The beta function gamma(a) * gamma(b) / gamma(a + b) for a > 0 and b > 0, as exp of betaln; a zero operand with
+    the other not negative gives plus infinity, as scipy's, and any other argument gives NaN."""
     return math.exp(betaln(a, b))
 
 
@@ -480,18 +485,21 @@ def rgamma[F: fp](x: F) -> F:
 @Binary
 @operation
 def poch[F: fp](z: F, m: F) -> F:
-    """The Pochhammer symbol gamma(z + m) / gamma(z) for z > 0 and z + m > 0, as exp of a difference of gammaln; any
-    other argument gives NaN. Its relative error grows with |gammaln(z)| (about 1e-5 at z = 100)."""
+    """The Pochhammer symbol gamma(z + m) / gamma(z) for z > 0 and z + m > 0, as exp of a difference of gammaln; for
+    z = 0 and m >= 0 it is 1 at m = 0 and 0 above, as scipy's, and any other argument gives NaN. Its relative error
+    grows with |gammaln(z)| (about 1e-5 at z = 100)."""
     value = math.exp(gammaln(z + m) - gammaln(z))
-    return math.where((z > 0.0) and (z + m > 0.0), value, math.nan)
+    value = math.where(m == 0.0, z * 0.0 + 1.0, value)
+    return math.where(((z > 0.0) and (z + m > 0.0)) or ((z == 0.0) and (m >= 0.0)), value, math.nan)
 
 
 @Binary
 @operation
 def powm1[F: fp](x: F, y: F) -> F:
-    """x**y - 1, accurate when x is near one: expm1 of y * log(x), for x > 0; any other x gives NaN. Zero to the power
-    of a positive y gives -1, as x**y - 1 does."""
-    return math.where(x > 0.0, math.expm1(y * math.log(x)), math.nan)
+    """x**y - 1, accurate when x is near one: expm1 of y * log(x), for x >= 0; any other x gives NaN. At x = 0 it is -1
+    for a positive y, 0 for y = 0 and infinity for a negative y, as scipy's."""
+    value = math.where(y == 0.0, x * 0.0, math.expm1(y * math.log(x)))
+    return math.where(x >= 0.0, value, math.nan)
 
 
 @operation
@@ -524,7 +532,8 @@ def multigammaln[F: fp](a: F, d: int) -> F:
 def agm[F: fp](a: F, b: F) -> F:
     """The arithmetic-geometric mean of a and b, for a >= 0 and b >= 0: the common limit of the means and geometric
     means, computed by ten fixed rounds of the iteration (quadratic convergence: exact to float precision for a ratio
-    below 1e6); a zero operand gives zero, and any negative operand gives NaN."""
+    below 1e6); a zero operand gives zero, or NaN with an infinite partner as scipy's, and any negative operand gives
+    NaN."""
     first = a
     second = b
     for _ in range(10):
@@ -532,7 +541,8 @@ def agm[F: fp](a: F, b: F) -> F:
         root = math.sqrt(first * second)
         first = mean
         second = root
-    return math.where((a >= 0.0) and (b >= 0.0), first, math.nan)
+    value = math.where((a == 0.0) or (b == 0.0), a * b * 0.0, first)
+    return math.where((a >= 0.0) and (b >= 0.0), value, math.nan)
 
 
 @operation
@@ -611,10 +621,11 @@ def _zeta_shifted[F: fp](s: F, q: F) -> F:
 @Binary
 @operation
 def zeta[F: fp](s: F, q: F) -> F:
-    """The Hurwitz zeta function sum over k >= 0 of (q + k) ** -s, for s > 1 and q > 0. At s = 1 it is infinity; any
-    other argument gives NaN. Euler-Maclaurin with nine terms and six Bernoulli corrections."""
-    value = math.where(s == 1.0, s * 0.0 + math.inf, _zeta_shifted(s, q))
-    return math.where((s > 1.0) and (q > 0.0), value, math.nan)
+    """The Hurwitz zeta function sum over k >= 0 of (q + k) ** -s, for s >= 1 and q >= 0. It is infinity at s = 1 and at
+    q = 0 for s > 1, as scipy's; any other argument gives NaN. Euler-Maclaurin with nine terms and six Bernoulli
+    corrections."""
+    value = math.where((s == 1.0) or (q == 0.0), s * 0.0 + math.inf, _zeta_shifted(s, q))
+    return math.where((s >= 1.0) and (q >= 0.0), value, math.nan)
 
 
 @operation
@@ -665,15 +676,16 @@ def zetac[F: fp](s: F) -> F:
 @Binary
 @operation
 def polygamma[F: fp](n: F, x: F) -> F:
-    """The polygamma function psi^(n)(x) for an integer n >= 0 and x > 0: digamma at n = 0, and otherwise
-    (-1)**(n + 1) n! zeta(n + 1, x). Any other argument gives NaN."""
+    """The polygamma function psi^(n)(x) for an integer n >= 0 and x >= 0: digamma at n = 0, and otherwise
+    (-1)**(n + 1) n! zeta(n + 1, x), which at x = 0 is an infinity of that sign, as scipy's. Any other argument gives
+    NaN."""
     order = n + 1.0
     odd = math.floor(order * 0.5) * 2.0 != math.floor(order)
     sign = math.where(odd, -(n * 0.0 + 1.0), n * 0.0 + 1.0)
     factorial = math.exp(gammaln(n + 1.0))
     higher = sign * factorial * zeta(order, x)
     value = math.where(n == 0.0, digamma(x), higher)
-    return math.where((n >= 0.0) and (n == math.floor(n)) and (x > 0.0), value, math.nan)
+    return math.where((n >= 0.0) and (n == math.floor(n)) and (x >= 0.0), value, math.nan)
 
 
 @operation

@@ -28,6 +28,7 @@ from collections.abc import Sequence
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict, dataclass, field, replace
 from functools import cache
+from itertools import repeat
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import FrameType
@@ -488,9 +489,9 @@ def measure(
     timed: add the launches over a large array that measure a cell's speed, which the errors do not need.
     changed: first drop from `out` the record of each cell whose key is not the ledger's, so those are measured
         again and every other record is kept.
-    jobs: the processes that compute the keys of `changed`.
+    jobs: the processes that compute the keys of `changed` and that measure, each a share of the functions; a
+        timed measurement runs in one.
     """
-    signal.signal(signal.SIGALRM, _expire)
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     out.parent.mkdir(parents=True, exist_ok=True)
     if changed and out.exists():
@@ -499,23 +500,52 @@ def measure(
         kept = [line for line, row in rows if (row["function"], row["type"], row["target"]) not in dropped]
         out.write_text("".join(f"{line}\n" for line in kept))
         log.info("%d cells changed since the ledger: measuring them again", len(dropped))
-    done = set()
+    done = frozenset()
     if out.exists():
-        done = {(row["function"], row["type"], row["target"]) for row in map(json.loads, out.read_text().splitlines())}
-    kernels = out.parent / f"{out.stem}-kernels"
-    kernels.mkdir(exist_ok=True)
-    measurement = Measurement(Sample(count))
-    table = Table()
-    devices = list(krn.devices())  # the cells are walked once a device
+        rows = map(json.loads, out.read_text().splitlines())
+        done = frozenset((row["function"], row["type"], row["target"]) for row in rows)
+    table = _table()
     with out.open("a") as lines:
         for signature in table.signatures:
             if signature.skipped and (not names or signature.name in names):
-                for device in devices:
+                for device in krn.devices():
                     if (signature.name, "", device.target.arch) not in done:
                         skipped = Record(signature.name, "", device.target.arch, "unmeasured", reason=signature.skipped)
                         lines.write(json.dumps(asdict(skipped)) + "\n")
-        for cell in table.cells(kernels):
-            if (names and cell.signature.name not in names) or (types and cell.label not in types):
+    functions = [s.name for s in table.signatures if not s.skipped and (not names or s.name in names)]
+    if timed or jobs < 2:  # a timed launch wants the machine to itself
+        _measure_shard(out, functions, types, count, limit, timed, done)
+        return
+    parts = [out.with_name(f"{out.stem}.part{index}{out.suffix}") for index in range(jobs)]
+    shards = [functions[index::jobs] for index in range(jobs)]
+    with ProcessPoolExecutor(jobs) as pool:
+        fixed = (repeat(types), repeat(count), repeat(limit), repeat(timed), repeat(done))
+        list(pool.map(_measure_shard, parts, shards, *fixed))
+    with out.open("a") as lines:
+        for part in parts:
+            lines.write(part.read_text())
+            part.unlink()
+
+
+def _measure_shard(
+    out: Path,
+    functions: Sequence[str],
+    types: Sequence[str],
+    count: int,
+    limit: int,
+    timed: bool,
+    done: frozenset[tuple[str, str, str]],
+) -> None:
+    """Append to `out` the record of each cell of `functions` that `done` lacks: the work of one process."""
+    signal.signal(signal.SIGALRM, _expire)
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    kernels = out.parent / f"{out.stem}-kernels"
+    kernels.mkdir(exist_ok=True)
+    measurement = Measurement(Sample(count))
+    devices = list(krn.devices())  # the cells are walked once a device
+    with out.open("a") as lines:
+        for cell in _table().cells(kernels):
+            if cell.signature.name not in functions or (types and cell.label not in types):
                 continue
             source = reference(cell.signature.name, cell.label)
             for device in devices:
