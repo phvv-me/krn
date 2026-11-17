@@ -79,6 +79,11 @@ class Dtype:
         return self.kind is Kind.RATIONAL
 
     @property
+    def shares_a_byte(self) -> bool:
+        """Whether this is a pair of two 4-bit parts held in one byte, the first part in the low 4 bits: c8."""
+        return self.part is not None and self.part.bits == 4
+
+    @property
     def parts(self) -> tuple[str, str]:
         """The names of the 2 parts of a pair, in the order it holds them: a complex value or a fraction."""
         return ("num", "den") if self.is_rational else ("real", "imag")
@@ -282,6 +287,8 @@ I8X4, U8X4, I16X2, U16X2 = packed(sint(8)), packed(U8), packed(sint(16)), packed
 F16X2, BF16X2 = packed(F16), packed(BF16)
 C32, C64, C128 = complex_of(F16), complex_of(F32), complex_of(F64)
 C16 = complex_of(fp(4, 3))  # two f8e4m3fn codes, a byte each: stored and converted, as its parts are
+C8 = complex_of(F4E2M1)  # two f4e2m1 codes in one byte, the real one in the low 4 bits: stored and converted
+STORED_COMPLEX = frozenset({C8, C16})
 COMPLEX = frozenset({C32, C64, C128})  # the complex types a device computes in
 Q16, Q32, Q64, Q128 = (rational_of(sint(bits)) for bits in (8, 16, 32, 64))
 RATIONAL = frozenset({Q16, Q32, Q64, Q128})
@@ -347,6 +354,7 @@ SKETCH: dict[Dtype, type[scalar.Scalar]] = {
     if is_sketch_type(alias := getattr(module, name))
 }  # the named types of krn.T by dtype
 SKETCH[C16], SKETCH[C32], SKETCH[C64], SKETCH[C128] = floating.c16, floating.c32, floating.c64, floating.c128
+SKETCH[C8] = floating.c8
 
 
 def to_sketch(dtype: Dtype) -> type[scalar.Scalar]:

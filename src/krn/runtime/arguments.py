@@ -19,6 +19,7 @@ from krn.compiler.capture import ConstValue
 from krn.compiler.dtypes import (
     BF16,
     BF16X2,
+    C8,
     C16,
     C32,
     C64,
@@ -101,6 +102,8 @@ NARROW_NUMPY = (
         fp(2, 1): np.dtype(ml_dtypes.float4_e2m1fn),
         fp(8, 0, signed=False): np.dtype(ml_dtypes.float8_e8m0fnu),
         C16: np.dtype([("real", ml_dtypes.float8_e4m3fn), ("imag", ml_dtypes.float8_e4m3fn)]),
+        # NumPy has no 4-bit field: a c8 array is a record of the one byte that holds both codes
+        C8: np.dtype([("nibbles", np.uint8)]),
     }
     if ml_dtypes is not None
     else {}

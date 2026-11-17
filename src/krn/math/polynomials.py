@@ -52,6 +52,16 @@ def _leading_power[F: fp](n: i32 | int, x: F) -> F:
 
 
 @operation
+def _past[F: fp](leading: F, value: F) -> F:
+    """`value`, what a recurrence reached at a finite x, with a NaN replaced by the infinity on the side of `leading`.
+
+    Once 2 terms in a row are past the type the recurrence computes inf - inf. That happens where x is beyond every
+    zero, so the polynomial is past the type too, with the sign of its leading term; `leading` is x**n or x by the
+    parity of n, which has that sign."""
+    return math.where(value != value, leading / 0.0, value)
+
+
+@operation
 def _restored[F: fp](value: F, scaled: F) -> F:
     """`value` times 2**scaled, the power of two a recurrence divided its terms by.
 
@@ -74,7 +84,7 @@ def _chebyshev_t[F: fp](n: i32 | int, x: F) -> F:
     infinite = _leading_power(n, x)
     zero = _zero_like(x)
     # x - x is NaN for an infinite x, where the recurrence computes inf - inf, and for a NaN x, which stays one
-    reached = math.where(x - x != 0.0, math.where(x == x, infinite, current), current)
+    reached = math.where(x - x != 0.0, math.where(x == x, infinite, current), _past(infinite, current))
     return math.where(n < 0, zero, math.where(n == 0, zero + 1.0, reached))
 
 
@@ -91,7 +101,7 @@ def _chebyshev_u[F: fp](n: i32 | int, x: F) -> F:
     infinite = _leading_power(n, x)
     zero = _zero_like(x)
     # x - x is NaN for an infinite x, where the recurrence computes inf - inf, and for a NaN x, which stays one
-    reached = math.where(x - x != 0.0, math.where(x == x, infinite, current), current)
+    reached = math.where(x - x != 0.0, math.where(x == x, infinite, current), _past(infinite, current))
     return math.where(n < 0, zero, math.where(n == 0, zero + 1.0, reached))
 
 
@@ -108,7 +118,7 @@ def _chebyshev_v[F: fp](n: i32 | int, x: F) -> F:
     infinite = _leading_power(n, x)
     zero = _zero_like(x)
     # x - x is NaN for an infinite x, where the recurrence computes inf - inf, and for a NaN x, which stays one
-    reached = math.where(x - x != 0.0, math.where(x == x, infinite, current), current)
+    reached = math.where(x - x != 0.0, math.where(x == x, infinite, current), _past(infinite, current))
     return math.where(n < 0, zero, math.where(n == 0, zero + 1.0, reached))
 
 
@@ -125,7 +135,7 @@ def _chebyshev_w[F: fp](n: i32 | int, x: F) -> F:
     infinite = _leading_power(n, x)
     zero = _zero_like(x)
     # x - x is NaN for an infinite x, where the recurrence computes inf - inf, and for a NaN x, which stays one
-    reached = math.where(x - x != 0.0, math.where(x == x, infinite, current), current)
+    reached = math.where(x - x != 0.0, math.where(x == x, infinite, current), _past(infinite, current))
     return math.where(n < 0, zero, math.where(n == 0, zero + 1.0, reached))
 
 
@@ -191,7 +201,7 @@ def _laguerre[F: fp](n: i32 | int, x: F) -> F:
     infinite = _leading_power(n, -x)
     zero = _zero_like(x)
     # x - x is NaN for an infinite x, where the recurrence computes inf - inf, and for a NaN x, which stays one
-    reached = math.where(x - x != 0.0, math.where(x == x, infinite, current), current)
+    reached = math.where(x - x != 0.0, math.where(x == x, infinite, current), _past(infinite, current))
     return math.where(n < 0, zero, math.where(n == 0, zero + 1.0, reached))
 
 
@@ -210,7 +220,7 @@ def _legendre[F: fp](n: i32 | int, x: F) -> F:
     infinite = _leading_power(n, x)
     zero = _zero_like(x)
     # x - x is NaN for an infinite x, where the recurrence computes inf - inf, and for a NaN x, which stays one
-    reached = math.where(x - x != 0.0, math.where(x == x, infinite, current), current)
+    reached = math.where(x - x != 0.0, math.where(x == x, infinite, current), _past(infinite, current))
     return math.where(n < 0, zero, math.where(n == 0, zero + 1.0, reached))
 
 

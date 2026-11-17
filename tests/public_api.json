@@ -2473,6 +2473,10 @@
         "defined_in": "krn.types.numbers.floating",
         "kind": "value"
       },
+      "c8": {
+        "defined_in": "krn.types.numbers.floating",
+        "kind": "value"
+      },
       "cfp": {
         "defined_in": "krn.types.numbers.floating",
         "kind": "class"
@@ -2622,6 +2626,10 @@
         "kind": "value"
       },
       "mc64": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "mc8": {
         "defined_in": "krn.types",
         "kind": "value"
       },
@@ -2930,6 +2938,10 @@
         "kind": "value"
       },
       "vc64": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "vc8": {
         "defined_in": "krn.types",
         "kind": "value"
       },

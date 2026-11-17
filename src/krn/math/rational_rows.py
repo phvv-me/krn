@@ -3,8 +3,8 @@
 A rational value is a numerator and a denominator above zero that share no factor, so two equal fractions hold the
 same bits and zero is 0/1. Each row keeps that form. A sum, a product and a quotient divide by the greatest common
 divisors before they multiply, as Knuth's Algorithm 4.5.1 does, so a part leaves its type only when the reduced result
-does; past that it wraps, as an integer of krn does. A comparison multiplies across in 64 bits. A zero divisor is an
-integer division by zero.
+does; past that it wraps, as an integer of krn does. A comparison multiplies across in 128 bits, so it is exact
+for every width. A zero divisor is an integer division by zero.
 
 The capture compiler calls a row for each operator of a rational value (`Capture.rational_binary`), and `krn.math`
 registers the rows of its functions.
@@ -12,7 +12,7 @@ registers the rows of its functions.
 
 from .. import math
 from ..frontend.kernel import kernel
-from ..types.numbers.integer import i64, u1
+from ..types.numbers.integer import i64, u1, u64
 from ..types.numbers.rational import rat
 
 
@@ -119,8 +119,13 @@ def smaller[Q: rat](x: Q, y: Q) -> Q:
 
 @kernel
 def less[Q: rat](x: Q, y: Q) -> u1:
-    """x < y by the products across, which 64 bits hold for parts of 32 bits and fewer."""
-    return u1(x.num.to(i64) * y.den.to(i64) < y.num.to(i64) * x.den.to(i64))
+    """x < y by the products across, each taken in 128 bits as its high and its low half, so the order is exact
+    for parts of every width: the high halves decide, and the low ones, which are unsigned, where those tie."""
+    high_left = math.mul64hi(x.num.to(i64), y.den.to(i64))
+    high_right = math.mul64hi(y.num.to(i64), x.den.to(i64))
+    low_left = (x.num.to(i64) * y.den.to(i64)).to(u64)
+    low_right = (y.num.to(i64) * x.den.to(i64)).to(u64)
+    return u1((high_left < high_right) or ((high_left == high_right) and (low_left < low_right)))
 
 
 @kernel

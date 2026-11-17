@@ -231,3 +231,26 @@ def test_a_fraction_argument_whose_part_is_past_the_type_is_refused_by_name_on_e
     for device in krn.devices():
         with pytest.raises(OverflowError, match="takes i32, and 1099511627776 does not fit"):
             by_a_scalar[device](np.zeros(2, Q64), Fraction(2**40, 3), np.zeros(2, Q64))
+
+
+@kernel
+def ordered(x: Vector[T.q128], y: Vector[T.q128], flag: Matrix[T.u1], least: Vector[T.q128]) -> None:
+    for i in items(x.shape[0]):
+        flag[0, i] = x[i] < y[i]
+        flag[1, i] = x[i] >= y[i]
+        least[i] = math.fmin(x[i], y[i])
+
+
+def test_the_order_of_fractions_is_exact_where_the_products_across_pass_64_bits_on_every_device() -> None:
+    wide = np.dtype([("num", np.int64), ("den", np.int64)])
+    rng, top = np.random.default_rng(21), 2**62
+    drawn = [(rng.integers(-top, top, COUNT), rng.integers(1, top, COUNT)) for _ in range(2)]
+    xs, ys = ([Fraction(int(n), int(d)) for n, d in zip(nums, dens, strict=True)] for nums, dens in drawn)
+    ys[:8] = [Fraction(x.numerator + 1, x.denominator) for x in xs[:8]]  # one part in 2**62 apart
+    ys[8:16] = xs[8:16]
+    pairs = list(zip(xs, ys, strict=True))
+    for device in krn.devices():
+        flag, least = np.zeros((2, COUNT), np.bool_), np.zeros(COUNT, wide)
+        ordered[device](records(xs, wide), records(ys, wide), flag, least)
+        assert flag.T.tolist() == [[x < y, x >= y] for x, y in pairs], device.target.arch
+        assert fractions(least) == parts([min(x, y) for x, y in pairs]), device.target.arch

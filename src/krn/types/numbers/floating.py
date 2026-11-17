@@ -243,6 +243,7 @@ f6e2m3 = fp[L[2], L[3], nonan]
 f4e2m1 = fp[L[2], L[1], nonan]
 e8m0 = fp[L[8], L[0], fnu]
 
+c8 = cfp[f4e2m1]
 c16 = cfp[f8e4m3fn]
 c32 = cfp[f16]
 c64 = cfp[f32]

@@ -31,6 +31,8 @@ class Literal:
             return "0"
         if dtype.kind is Kind.FLOAT:
             return cls._float(float(value), dtype)
+        if dtype.kind is Kind.COMPLEX and dtype.part is not None and dtype.shares_a_byte:
+            return cls.of(float(value), dtype.part, span)  # two 4-bit codes in a byte: the value below a zero
         if dtype.kind is Kind.COMPLEX and dtype.part is not None:  # a real value, with a zero imaginary part
             part = ScalarType.of(dtype.part, span)
             return f"<{part} {cls.of(float(value), dtype.part, span)}, {part} {cls.of(0.0, dtype.part, span)}>"

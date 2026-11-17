@@ -108,6 +108,9 @@ class ComplexParts:
         )
 
     def joined(self, dtype: Dtype, real: str, imaginary: str, span: Span | None) -> str:
+        if dtype.shares_a_byte:  # the first code in the low 4 bits of the byte, the other above it
+            low = self.function.compute(f"and i8 {real}, 15")
+            return self.function.compute(f"or i8 {low}, {self.function.compute(f'shl i8 {imaginary}, 4')}")
         vector, part = ScalarType.of(dtype, span), ScalarType.of(part_of(dtype), span)
         half = self.function.compute(f"insertelement {vector} undef, {part} {real}, i32 {REAL}")
         return self.function.compute(f"insertelement {vector} {half}, {part} {imaginary}, i32 {IMAGINARY}")
@@ -141,6 +144,8 @@ class ComplexParts:
         return self.function.compute(f"fneg {ScalarType.of(dtype, span)} {value}")
 
     def part(self, dtype: Dtype, value: str, index: int, span: Span | None) -> str:
+        if dtype.shares_a_byte:
+            return self.function.compute(f"and i8 {value}, 15" if index == REAL else f"lshr i8 {value}, 4")
         return self.function.compute(f"extractelement {ScalarType.of(dtype, span)} {value}, i32 {index}")
 
     def parts(self, dtype: Dtype, value: str, span: Span | None) -> tuple[str, str]:

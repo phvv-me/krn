@@ -26,6 +26,7 @@ from .numbers.floating import (
     acc,
     bf16,
     bf16x2,
+    c8,
     c16,
     c32,
     c64,
@@ -124,6 +125,7 @@ type vf6e3m2 = _memory.Vector[f6e3m2]
 type vf4e2m1 = _memory.Vector[f4e2m1]
 type ve8m0 = _memory.Vector[e8m0]
 type vq64 = _memory.Vector[q64]
+type vc8 = _memory.Vector[c8]
 type vc16 = _memory.Vector[c16]
 type vc32 = _memory.Vector[c32]
 type vc64 = _memory.Vector[c64]
@@ -167,6 +169,7 @@ type mf6e3m2 = _memory.Matrix[f6e3m2]
 type mf4e2m1 = _memory.Matrix[f4e2m1]
 type me8m0 = _memory.Matrix[e8m0]
 type mq64 = _memory.Matrix[q64]
+type mc8 = _memory.Matrix[c8]
 type mc16 = _memory.Matrix[c16]
 type mc32 = _memory.Matrix[c32]
 type mc64 = _memory.Matrix[c64]
@@ -221,6 +224,7 @@ __all__ = [
     "acc",
     "bf16",
     "bf16x2",
+    "c8",
     "c16",
     "c32",
     "c64",
@@ -259,6 +263,7 @@ __all__ = [
     "is_instance",
     "mbf16",
     "mbf16x2",
+    "mc8",
     "mc16",
     "mc32",
     "mc64",
@@ -336,6 +341,7 @@ __all__ = [
     "uint",
     "vbf16",
     "vbf16x2",
+    "vc8",
     "vc16",
     "vc32",
     "vc64",

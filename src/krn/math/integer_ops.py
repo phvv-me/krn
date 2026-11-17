@@ -44,7 +44,7 @@ def umulhi(x: u32, y: u32) -> u32:
 
 
 @operation
-def umul64hi(x: u64, y: u64) -> u64:
+def umul64hi[U: u64](x: U, y: U) -> U:
     """The high 64 bits of the unsigned 128-bit product of x and y, as CUDA's __umul64hi, from 32-bit halves. Each
     partial product fits in 64 bits, and the middle sum is below 3 * 2**32."""
     x0 = x & 4294967295
@@ -60,14 +60,14 @@ def umul64hi(x: u64, y: u64) -> u64:
 
 
 @operation
-def mul64hi(x: i64, y: i64) -> i64:
+def mul64hi[S: i64](x: S, y: S) -> S:
     """The high 64 bits of the signed 128-bit product of x and y, as CUDA's __mul64hi: the unsigned high part, less y
     where x is negative and less x where y is negative."""
     unsigned_x = x.to(u64)
     unsigned_y = y.to(u64)
     high = umul64hi(unsigned_x, unsigned_y)
     high = high - math.where(x < 0, unsigned_y, unsigned_y * 0) - math.where(y < 0, unsigned_x, unsigned_x * 0)
-    return high.to(i64)
+    return high.to(x.dtype)
 
 
 @operation
