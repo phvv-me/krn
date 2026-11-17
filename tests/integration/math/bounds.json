@@ -4951,30 +4951,46 @@
    }
   },
   "assoc_laguerre": {
+   "f16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "52ee632ff43e6561",
+     "neon": "67677e4f303c3fec",
+     "sm_89": "95ed3fd1ba4f84b4",
+     "avx2": "e5f001a8e7ba5038"
+    }
+   },
    "bf16": {
-    "reference": "scipy",
+    "reference": "mpmath",
+    "finer": true,
     "bound": 25.0,
     "conditioned": true,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "a1a17bf109755899",
-     "neon": "cdf634c997a4e8c4",
+     "apple_m4": "d5880ce53dc7cec2",
+     "neon": "f3fca10549f539e0",
      "sm_89": "ffd2665e5b11baf4",
      "avx2": "0c3f73c1f5987b91"
     }
    },
    "f32": {
-    "reference": "scipy",
+    "reference": "mpmath",
+    "finer": true,
     "bound": 10.0,
     "conditioned": true,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "86634f5b75015821",
-     "neon": "365c67208c988f9c",
+     "apple_m4": "bef62585ce5d8ef9",
+     "neon": "69757c6f5c6820ee",
      "sm_89": "ae0b79a66dfcfa69",
      "avx2": "981d837159e24ef7"
     }
@@ -4985,17 +5001,45 @@
     },
     "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 1.66e+03 units, so the operands or the reference of this function need an entry before it has a bound",
     "keys": {
-     "apple_m4": "9aeee1518e23e8c6",
-     "neon": "98222ee9bc51836e",
+     "apple_m4": "75f63c5abfa06947",
+     "neon": "5a93acd37bc9c132",
      "sm_89": "d318a55da4a7a964",
      "avx2": "1b74c54a4da63c6d"
+    }
+   },
+   "i8": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "df668622149d14d5",
+     "neon": "f99cbd92291afb60",
+     "sm_89": "582d7d7f7095f9a9",
+     "avx2": "5280bbab1ba80508"
+    }
+   },
+   "i16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "6e37ed5ebae622ef",
+     "neon": "a4f90a36ba7114a6",
+     "sm_89": "7dcf21ca4b2498a0",
+     "avx2": "4e247481cb75a9cb"
     }
    },
    "i32": {
     "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 1.26e+07 units, so the operands or the reference of this function need an entry before it has a bound",
     "keys": {
-     "apple_m4": "c1ac71084ad2e1f5",
-     "neon": "1a75d7f9a5b3b8c5",
+     "apple_m4": "c945b5077758de9e",
+     "neon": "cd361823be0aeae3",
      "sm_89": "9d315db3595f56ad",
      "avx2": "82e66af02040a42d"
     }
@@ -5006,17 +5050,45 @@
     },
     "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 6.76e+15 units, so the operands or the reference of this function need an entry before it has a bound",
     "keys": {
-     "apple_m4": "3beacc2c8d80b648",
-     "neon": "433454403d624052",
+     "apple_m4": "048a3b43d3d2862b",
+     "neon": "3b79b701e7819888",
      "sm_89": "038b79ba6f333ac0",
      "avx2": "a0736e188fe591f6"
+    }
+   },
+   "u8": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "c43ed47c9046354c",
+     "neon": "8fe98537b8a4d65f",
+     "sm_89": "e87d22a7c38fa7ef",
+     "avx2": "96b90380acbd29c8"
+    }
+   },
+   "u16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "03c3c7c116ce8828",
+     "neon": "af5781ee268924bc",
+     "sm_89": "59ce6732208c94dc",
+     "avx2": "c00067ba830d96ce"
     }
    },
    "u32": {
     "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 1.26e+07 units, so the operands or the reference of this function need an entry before it has a bound",
     "keys": {
-     "apple_m4": "488a73625db57a21",
-     "neon": "fdf0d6bba3092403",
+     "apple_m4": "d8b5e26184049fa3",
+     "neon": "9c97cb3d2db744f4",
      "sm_89": "8ac67a8a92f16a15",
      "avx2": "29d24f24aca26ee5"
     }
@@ -5027,10 +5099,24 @@
     },
     "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 6.76e+15 units, so the operands or the reference of this function need an entry before it has a bound",
     "keys": {
-     "apple_m4": "d0d813c5dcd81b93",
-     "neon": "85fef820f6de7555",
+     "apple_m4": "fd79cf2b84117702",
+     "neon": "63f401c3a5e4b5d4",
      "sm_89": "0f0d173c9fe8a8f1",
      "avx2": "ac8bcb79fa23647b"
+    }
+   },
+   "u1": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "0fc0b04ba0cd4012",
+     "neon": "0a219ec1a6422179",
+     "sm_89": "a9ab70e94cc98468",
+     "avx2": "11cbe87f80dbba50"
     }
    },
    "c64": {
@@ -5038,8 +5124,8 @@
      "*": "assoc_laguerre takes x: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
     },
     "keys": {
-     "apple_m4": "8890122dcbbde077",
-     "neon": "8890122dcbbde077",
+     "apple_m4": "663cd221f0de4884",
+     "neon": "663cd221f0de4884",
      "sm_89": "8890122dcbbde077",
      "avx2": "8890122dcbbde077"
     }
@@ -5049,88 +5135,10 @@
      "*": "assoc_laguerre takes x: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
     },
     "keys": {
-     "apple_m4": "aab6c8ee5a8fbd97",
-     "neon": "aab6c8ee5a8fbd97",
+     "apple_m4": "7967c97f5e97e931",
+     "neon": "7967c97f5e97e931",
      "sm_89": "98851b5de1ecfc2c",
      "avx2": "98851b5de1ecfc2c"
-    }
-   },
-   "f16": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "*": ""
-    },
-    "keys": {
-     "apple_m4": "efbd5ce39b5eb96a",
-     "neon": "ce7f52090742d6ec",
-     "sm_89": "95ed3fd1ba4f84b4",
-     "avx2": "e5f001a8e7ba5038"
-    }
-   },
-   "i8": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "*": ""
-    },
-    "keys": {
-     "apple_m4": "16ebeb93f80e1bb6",
-     "neon": "4c678a09cef2359e",
-     "sm_89": "582d7d7f7095f9a9",
-     "avx2": "5280bbab1ba80508"
-    }
-   },
-   "i16": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "*": ""
-    },
-    "keys": {
-     "apple_m4": "c8cfd8c1357ca6e5",
-     "neon": "2daf150c3219311d",
-     "sm_89": "7dcf21ca4b2498a0",
-     "avx2": "4e247481cb75a9cb"
-    }
-   },
-   "u8": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "*": ""
-    },
-    "keys": {
-     "apple_m4": "4c666ea7758ee8d5",
-     "neon": "36bce2e9647bc7d8",
-     "sm_89": "e87d22a7c38fa7ef",
-     "avx2": "96b90380acbd29c8"
-    }
-   },
-   "u16": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "*": ""
-    },
-    "keys": {
-     "apple_m4": "f75fb7a076b6863d",
-     "neon": "493522191fe979dd",
-     "sm_89": "59ce6732208c94dc",
-     "avx2": "c00067ba830d96ce"
-    }
-   },
-   "u1": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "*": ""
-    },
-    "keys": {
-     "apple_m4": "5c5336db43a69c19",
-     "neon": "4696b95ce95ed1a4",
-     "sm_89": "a9ab70e94cc98468",
-     "avx2": "11cbe87f80dbba50"
     }
    }
   },
@@ -6233,7 +6241,7 @@
     },
     "keys": {
      "apple_m4": "a0beaf1def9b1bff",
-     "neon": "0aed7af6497983cc",
+     "neon": "f808baed2e5f168f",
      "sm_89": "d455119627171e94",
      "avx2": "8e946640c7be0f6e"
     }
@@ -6249,7 +6257,7 @@
     },
     "keys": {
      "apple_m4": "b8f9ad7a1372f3fc",
-     "neon": "36f78f1403e70e17",
+     "neon": "c57906066839738c",
      "sm_89": "5b71db747861493a",
      "avx2": "aa78550cc245a068"
     }
@@ -6265,7 +6273,7 @@
     },
     "keys": {
      "apple_m4": "e777d2b5420d9495",
-     "neon": "07fff07962437477",
+     "neon": "3a6fd03fc3f7f20d",
      "sm_89": "ea6714b5fe8f9b75",
      "avx2": "d3d4db7fc51f3390"
     }
@@ -6299,8 +6307,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "71681649eb925ef4",
-     "apple_m4": "4fa761b69ee9ea8d",
+     "apple_m4": "28ff3348c408ab68",
+     "neon": "5e0ffaa9b6b3395e",
      "sm_89": "bcc2ee809c359edf",
      "avx2": "7b3efce21144bf81"
     }
@@ -6312,8 +6320,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "8cd96479fae11a8b",
-     "apple_m4": "8ec860fbe9be6c84",
+     "apple_m4": "e7c5309b68857d73",
+     "neon": "f8117dfa5534a28e",
      "sm_89": "4f22d4e6bea24afa",
      "avx2": "6f742227bf349c23"
     }
@@ -6325,8 +6333,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "4845d73707ddd408",
-     "apple_m4": "a38e0273c916592a",
+     "apple_m4": "66950b5db46dcad8",
+     "neon": "6ba3288b43806fe1",
      "sm_89": "f22591bec33b9bef",
      "avx2": "890afdcdde636f74"
     }
@@ -6338,8 +6346,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "f1911699608619ce",
-     "apple_m4": "87b0b54d9e2472ef",
+     "apple_m4": "91dd6cad3bbe6d15",
+     "neon": "263c1badd35fadf8",
      "sm_89": "26c29626a2e30804",
      "avx2": "d0831ef9326137ed"
     }
@@ -6351,8 +6359,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "1414fed59a43d209",
-     "apple_m4": "0f8e74b1cf1e81ba",
+     "apple_m4": "800c0699c0924b8a",
+     "neon": "00a2403170452390",
      "sm_89": "6302a0428074c91c",
      "avx2": "f84529ae5c832a56"
     }
@@ -6364,8 +6372,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "4e5ea873807557e2",
-     "apple_m4": "2611c2436c898e44",
+     "apple_m4": "a3a1c1089b9b6807",
+     "neon": "f1e4b29901e94986",
      "sm_89": "acb176498934cfdb",
      "avx2": "a3290c629f87518f"
     }
@@ -6377,8 +6385,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "47caf76eb05a39b8",
-     "apple_m4": "b24f0da6b1d83a40",
+     "apple_m4": "7ba15620b42f5bc6",
+     "neon": "43f4117e28e72f3e",
      "sm_89": "deea3237afaa2bfc",
      "avx2": "ef63217fabaae316"
     }
@@ -6390,8 +6398,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "b1cbb9d20e776921",
-     "apple_m4": "ebac805e472029c4",
+     "apple_m4": "9fdd6c2e1df0a84b",
+     "neon": "31f457f3b01a6262",
      "sm_89": "aa88d1c5f417392a",
      "avx2": "deefa886e6856976"
     }
@@ -6403,8 +6411,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "30620ddeb0fa8a4d",
-     "apple_m4": "da337039f7b0d6b8",
+     "apple_m4": "14babb8bf869d83e",
+     "neon": "bdb59c77b7786378",
      "sm_89": "38fc0b1086b72342",
      "avx2": "2d63b125a75b6040"
     }
@@ -6416,8 +6424,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "ddeaca86d5df908e",
-     "apple_m4": "119c0e75ea875a66",
+     "apple_m4": "6c76e49176602e8d",
+     "neon": "5d3eaddb7fcdd377",
      "sm_89": "83d46cfd3b6e1037",
      "avx2": "824a27cdcc979ea6"
     }
@@ -6435,7 +6443,7 @@
     },
     "keys": {
      "apple_m4": "f4ee5b140e3d47f0",
-     "neon": "6cd94d75c2cb740a",
+     "neon": "c2ea42bb45f25f4c",
      "sm_89": "a29140e3d2644522",
      "avx2": "b24b1412a9b92448"
     }
@@ -6451,7 +6459,7 @@
     },
     "keys": {
      "apple_m4": "47e42842d9e12c71",
-     "neon": "8d0f1eed2174b2f8",
+     "neon": "08274153ad018be4",
      "sm_89": "863935ab944ce1b5",
      "avx2": "a25e96205c7abcc0"
     }
@@ -6467,7 +6475,7 @@
     },
     "keys": {
      "apple_m4": "271bf24cb9a83480",
-     "neon": "8919e7d63e6199a5",
+     "neon": "69b1e97989749012",
      "sm_89": "21a8ee30a387cdf9",
      "avx2": "80fc6838a1fe2100"
     }
@@ -6501,8 +6509,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "765eb28291d38ba6",
-     "apple_m4": "71a40fe6cd8a600e",
+     "apple_m4": "68bb18c31e03482b",
+     "neon": "5f28e665b6e166ec",
      "sm_89": "11ba7583d5bc8abf",
      "avx2": "a1d19fe8591d8623"
     }
@@ -6514,8 +6522,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "768f1310c01af832",
-     "apple_m4": "3262d656f13de137",
+     "apple_m4": "4e42f82c18d08b36",
+     "neon": "b38ba32390622d3b",
      "sm_89": "bb91a35acaf1cc54",
      "avx2": "73c75c778c6c37f6"
     }
@@ -6527,8 +6535,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "0ca0eb8fdb8415e8",
-     "apple_m4": "496c587a9a287c0e",
+     "apple_m4": "3675250992179774",
+     "neon": "5da9f83a0988e7ce",
      "sm_89": "3e7590a321f1f3b4",
      "avx2": "45da43ccce696458"
     }
@@ -6540,8 +6548,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "9dea3797fd555bbc",
-     "apple_m4": "9f9ac3e7f4af705e",
+     "apple_m4": "480cf5fe43357b59",
+     "neon": "06c9c7a4768060d1",
      "sm_89": "201f99a2546b44df",
      "avx2": "3577f04da1240783"
     }
@@ -6553,8 +6561,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "c66cbd769662e4ff",
-     "apple_m4": "fce4724cb32de151",
+     "apple_m4": "35a2d11c576db7c3",
+     "neon": "de06c913cd0faed2",
      "sm_89": "14014ceb0e12f947",
      "avx2": "002b5cfc2c9730f9"
     }
@@ -6566,8 +6574,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "d464b3ae3d28fdbe",
-     "apple_m4": "efee9d802f22655f",
+     "apple_m4": "7a07430090bc7034",
+     "neon": "f1fe991e92a1abb9",
      "sm_89": "77a8eccf1a717cb4",
      "avx2": "cf8d09f16195c470"
     }
@@ -6579,8 +6587,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "0e0fbfecaa594802",
-     "apple_m4": "41deb1bb599c6103",
+     "apple_m4": "d2b1ea3e264b2349",
+     "neon": "5fd7dd53b7341439",
      "sm_89": "fe3c7b99f81cf481",
      "avx2": "90081e8aea54e006"
     }
@@ -6592,8 +6600,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "04a4af68f0de137f",
-     "apple_m4": "a8bf6908ffb71aa1",
+     "apple_m4": "0c62514cf3c6b3ab",
+     "neon": "d6f0f634fc1a45a0",
      "sm_89": "7b49c4319fa38133",
      "avx2": "bdf167d763822cae"
     }
@@ -6605,8 +6613,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "4d6fb94d068bf7a2",
-     "apple_m4": "52ad6ad77d6c83b2",
+     "apple_m4": "d5b163d3461ffcae",
+     "neon": "223a9a32fee22ec9",
      "sm_89": "91e5d82370422010",
      "avx2": "c484580024cf174d"
     }
@@ -6618,8 +6626,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "e145a042bdd9d009",
-     "apple_m4": "b4fbec13eb3e667a",
+     "apple_m4": "cf69bfce74412286",
+     "neon": "dfdc5cdfdffaae40",
      "sm_89": "bfa1e55a8b4c429a",
      "avx2": "78de43adfffab22c"
     }
@@ -6840,7 +6848,7 @@
     },
     "keys": {
      "apple_m4": "f6b4a93c976d84ce",
-     "neon": "3547b023a58156f6",
+     "neon": "e19f788526d5dc08",
      "sm_89": "a1f09cdb597760c6",
      "avx2": "c36e7ba89783a867"
     }
@@ -6852,7 +6860,7 @@
     "unmeasured": "disputed: 51 results of another kind than the reference's and a largest error of 0 units, so the operands or the reference of this function need an entry before it has a bound",
     "keys": {
      "apple_m4": "1895bfd55ca8cd7b",
-     "neon": "c3f10e8fed4bbf59",
+     "neon": "7a64b64a40f6712a",
      "sm_89": "a72cb84e1556810b",
      "avx2": "a61bf9e77425a055"
     }
@@ -6864,7 +6872,7 @@
     "unmeasured": "disputed: 51 results of another kind than the reference's and a largest error of 0 units, so the operands or the reference of this function need an entry before it has a bound",
     "keys": {
      "apple_m4": "6cbe06df1760ed16",
-     "neon": "d9fb27e23d8b98f3",
+     "neon": "c51599304f6135ef",
      "sm_89": "a6cd2b3bc5e92a1f",
      "avx2": "61a8df83d9950001"
     }
@@ -6898,8 +6906,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "cbfb0862d5649f1b",
-     "apple_m4": "44e6131b5ae21e4a",
+     "apple_m4": "89ffcd56581072f7",
+     "neon": "23538e62f151cb17",
      "sm_89": "30526457210ccca9",
      "avx2": "69d67ffa962ac5e1"
     }
@@ -6911,8 +6919,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "8ab2b5c26780b059",
-     "apple_m4": "618a479297ed22d8",
+     "apple_m4": "0fbe612f6059cbd4",
+     "neon": "2a57e8598481786a",
      "sm_89": "40dcea43938b742d",
      "avx2": "c1f7619f0be01638"
     }
@@ -6924,8 +6932,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "041675cfb280a7dd",
-     "apple_m4": "67047b45df6018cd",
+     "apple_m4": "d78440819c0060a7",
+     "neon": "641b5d99c6aea5ba",
      "sm_89": "b82de336855432d9",
      "avx2": "e469fc761de2c353"
     }
@@ -6933,8 +6941,8 @@
    "i8": {
     "unmeasured": "disputed: 51 results of another kind than the reference's and a largest error of 0 units, so the operands or the reference of this function need an entry before it has a bound",
     "keys": {
-     "neon": "f0bf266bd7b41f58",
-     "apple_m4": "231cabbc9aea42eb",
+     "apple_m4": "a675cf9ef46582d3",
+     "neon": "15ef94c0078c964d",
      "sm_89": "a7bdd5333404c2c8",
      "avx2": "16c20a6357f0f555"
     }
@@ -6942,8 +6950,8 @@
    "i16": {
     "unmeasured": "disputed: 51 results of another kind than the reference's and a largest error of 0 units, so the operands or the reference of this function need an entry before it has a bound",
     "keys": {
-     "neon": "13ca86b54f4970ad",
-     "apple_m4": "b4726d1b48faf08d",
+     "apple_m4": "c80173a725ac5ef9",
+     "neon": "c3b2cebda8bf4d71",
      "sm_89": "0225428b2b742b0c",
      "avx2": "e9cf72a8732b90be"
     }
@@ -6951,8 +6959,8 @@
    "i32": {
     "unmeasured": "disputed: 51 results of another kind than the reference's and a largest error of 0 units, so the operands or the reference of this function need an entry before it has a bound",
     "keys": {
-     "neon": "5e80e04303ba6b68",
-     "apple_m4": "e22433f5d058a9dc",
+     "apple_m4": "a992564ed7e73e07",
+     "neon": "a0f2dcca2cdd88bb",
      "sm_89": "0bcb6c798a34de26",
      "avx2": "c1a58540f3f65a86"
     }
@@ -6960,8 +6968,8 @@
    "u8": {
     "unmeasured": "disputed: 51 results of another kind than the reference's and a largest error of 0 units, so the operands or the reference of this function need an entry before it has a bound",
     "keys": {
-     "neon": "5359dec3d696e2ba",
-     "apple_m4": "1a587a832df4c729",
+     "apple_m4": "129b1e58e7730ca6",
+     "neon": "6eaac6a3c7539f0f",
      "sm_89": "60074b9d0acdfefd",
      "avx2": "0f5ef2ca703e33fd"
     }
@@ -6969,8 +6977,8 @@
    "u16": {
     "unmeasured": "disputed: 51 results of another kind than the reference's and a largest error of 0 units, so the operands or the reference of this function need an entry before it has a bound",
     "keys": {
-     "neon": "64f44a386c13e7a2",
-     "apple_m4": "fb31d7175b14399d",
+     "apple_m4": "78b18acc23e58c5f",
+     "neon": "6e29e13aed6d4c7c",
      "sm_89": "0b9adea7aecbdbc5",
      "avx2": "badad723b41919cb"
     }
@@ -6978,8 +6986,8 @@
    "u32": {
     "unmeasured": "disputed: 51 results of another kind than the reference's and a largest error of 0 units, so the operands or the reference of this function need an entry before it has a bound",
     "keys": {
-     "neon": "0802b58adb4fc88d",
-     "apple_m4": "eb3b5ff0a397297c",
+     "apple_m4": "503069a65f10cfa8",
+     "neon": "dd7bee28047a7fc7",
      "sm_89": "d4b402b54a436f94",
      "avx2": "e3ddfec2b6236fee"
     }
@@ -6991,8 +6999,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "c88a3bca66e1757c",
-     "apple_m4": "aac7d9b88329ce51",
+     "apple_m4": "0db5df452d4f6c41",
+     "neon": "8dc2ce97926d9f44",
      "sm_89": "41c4ed284fdc3d0e",
      "avx2": "80cfdd073808d18a"
     }
@@ -7010,7 +7018,7 @@
     },
     "keys": {
      "apple_m4": "7bd4204e24d3521f",
-     "neon": "015f9b947fe8926a",
+     "neon": "4f0ee8b95b047bcc",
      "sm_89": "28c8dc5816f984d6",
      "avx2": "36d6959e80c71e8e"
     }
@@ -7022,7 +7030,7 @@
     "unmeasured": "disputed: 51 results of another kind than the reference's and a largest error of 0 units, so the operands or the reference of this function need an entry before it has a bound",
     "keys": {
      "apple_m4": "00b60439b2eb66b7",
-     "neon": "cbe1fbf887ece88b",
+     "neon": "c60a748f0ce1ce83",
      "sm_89": "f05a4d2aa620d2c6",
      "avx2": "4837dee3baba97cf"
     }
@@ -7034,7 +7042,7 @@
     "unmeasured": "disputed: 51 results of another kind than the reference's and a largest error of 0 units, so the operands or the reference of this function need an entry before it has a bound",
     "keys": {
      "apple_m4": "1af2247ca789aefd",
-     "neon": "94fa4af693aadd28",
+     "neon": "856874b54ce5ca92",
      "sm_89": "4bb667f37b34ce51",
      "avx2": "23ade3d2d2735bc9"
     }
@@ -7068,8 +7076,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "46e97f6b174259f4",
-     "apple_m4": "01b6e9be046261b7",
+     "apple_m4": "47863cf99f644d42",
+     "neon": "25c6d4119c8f8e03",
      "sm_89": "2ac9b341ce1b7cbd",
      "avx2": "2a78ac77a488f208"
     }
@@ -7081,8 +7089,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "501d084929107b26",
-     "apple_m4": "80833de73e72a441",
+     "apple_m4": "26f3bb94bd60b3da",
+     "neon": "a012346a5d932bf3",
      "sm_89": "dea197c2ecc7c43e",
      "avx2": "7f70daed77724401"
     }
@@ -7094,8 +7102,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "4de2867b5907170b",
-     "apple_m4": "a90d6a9b0c253bda",
+     "apple_m4": "424011dac9499631",
+     "neon": "4dc92abb99f835a9",
      "sm_89": "54f3655b0849c87b",
      "avx2": "a4d5b970d25342c1"
     }
@@ -7103,8 +7111,8 @@
    "i8": {
     "unmeasured": "disputed: 51 results of another kind than the reference's and a largest error of 0 units, so the operands or the reference of this function need an entry before it has a bound",
     "keys": {
-     "neon": "9e236d85d68ae9b3",
-     "apple_m4": "d47eebf5d65a6ac0",
+     "apple_m4": "b03f7825d70d8b19",
+     "neon": "023bc5889749520a",
      "sm_89": "ba6baa00dba4ceb9",
      "avx2": "f947dd0ef0f8c052"
     }
@@ -7112,8 +7120,8 @@
    "i16": {
     "unmeasured": "disputed: 51 results of another kind than the reference's and a largest error of 0 units, so the operands or the reference of this function need an entry before it has a bound",
     "keys": {
-     "neon": "5f7ca7bfd58fe195",
-     "apple_m4": "91ae10f633a36b22",
+     "apple_m4": "c6aea737e73024a4",
+     "neon": "b637e3237b24a787",
      "sm_89": "7f9108ff8ce6902c",
      "avx2": "7ceab21d7a7a0ea3"
     }
@@ -7121,8 +7129,8 @@
    "i32": {
     "unmeasured": "disputed: 51 results of another kind than the reference's and a largest error of 0 units, so the operands or the reference of this function need an entry before it has a bound",
     "keys": {
-     "neon": "25c8378631c91bdb",
-     "apple_m4": "9b9c012bdb791bdf",
+     "apple_m4": "82b99ec7f2177be8",
+     "neon": "564f22cc72a2933a",
      "sm_89": "822cdc91c45a6a8f",
      "avx2": "df8e45821c1030b8"
     }
@@ -7130,8 +7138,8 @@
    "u8": {
     "unmeasured": "disputed: 51 results of another kind than the reference's and a largest error of 0 units, so the operands or the reference of this function need an entry before it has a bound",
     "keys": {
-     "neon": "d120aedea1cc5990",
-     "apple_m4": "61945a641cee0e90",
+     "apple_m4": "bb1c148614a15900",
+     "neon": "2cc8e1896a59ea1c",
      "sm_89": "775911777f71121f",
      "avx2": "7b2be1cbce5c376a"
     }
@@ -7139,8 +7147,8 @@
    "u16": {
     "unmeasured": "disputed: 51 results of another kind than the reference's and a largest error of 0 units, so the operands or the reference of this function need an entry before it has a bound",
     "keys": {
-     "neon": "f49237feabcfb726",
-     "apple_m4": "000728fc64a308da",
+     "apple_m4": "80c15c273d1a52cf",
+     "neon": "ebb12a93c09730f8",
      "sm_89": "e75c1e46ad3d821f",
      "avx2": "40a66aa72fae3a52"
     }
@@ -7148,8 +7156,8 @@
    "u32": {
     "unmeasured": "disputed: 51 results of another kind than the reference's and a largest error of 0 units, so the operands or the reference of this function need an entry before it has a bound",
     "keys": {
-     "neon": "7f3bfc392263cbe7",
-     "apple_m4": "de2b1e354cabb101",
+     "apple_m4": "3c4218f7a99bc221",
+     "neon": "f570561bfbc257c4",
      "sm_89": "b361aabc68aa82a2",
      "avx2": "563122b3ec14f2c2"
     }
@@ -7161,8 +7169,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "58dba2774d47064c",
-     "apple_m4": "507027797443fc01",
+     "apple_m4": "2cbc75159dbb3854",
+     "neon": "83fb68a2bb399e02",
      "sm_89": "01ab62e648e5d6b7",
      "avx2": "d853dc09e1e1dc77"
     }
@@ -7176,7 +7184,7 @@
     "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 4.1e+04 units, so the operands or the reference of this function need an entry before it has a bound",
     "keys": {
      "apple_m4": "7d4919d41a194590",
-     "neon": "21f2793aee3c0060",
+     "neon": "7c083c90eaa7f960",
      "sm_89": "a11ecec8c2c0d228",
      "avx2": "582c6ac8e2a19e2a"
     }
@@ -7192,7 +7200,7 @@
     },
     "keys": {
      "apple_m4": "e1c35ecd24cfa1a9",
-     "neon": "e3f3ae3d97285d1a",
+     "neon": "351a7c179b352f0c",
      "sm_89": "66b7146b100e9179",
      "avx2": "c4fbeb5c11d149ea"
     }
@@ -7208,7 +7216,7 @@
     },
     "keys": {
      "apple_m4": "97903aef747eadce",
-     "neon": "397312ee2cb00047",
+     "neon": "7ad64e75b55ed72a",
      "sm_89": "e0c1618385f63849",
      "avx2": "c223cf9de41ab78e"
     }
@@ -7242,8 +7250,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "0b2ae156a2fa0ac3",
-     "apple_m4": "5807799ead3f679e",
+     "apple_m4": "b95aa91bf6b85a0b",
+     "neon": "6bd47bf100541677",
      "sm_89": "89d8b2d8c723742c",
      "avx2": "b3fb9e6c26e27a15"
     }
@@ -7255,8 +7263,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "987e2bd0d46d0703",
-     "apple_m4": "7761871d52e3da1a",
+     "apple_m4": "13d97bcd5e0a0972",
+     "neon": "219ae742de0bd8c0",
      "sm_89": "aa198f547b9d55ed",
      "avx2": "d04f5c6c1b340478"
     }
@@ -7268,8 +7276,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "b776e336fc363da1",
-     "apple_m4": "ba01407f94d3edea",
+     "apple_m4": "582600c08f7cc22f",
+     "neon": "184d628feb3432af",
      "sm_89": "818c14ff6bd0334d",
      "avx2": "60f2d1ce2c286dd3"
     }
@@ -7281,8 +7289,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "1ecac9bf6979b90e",
-     "apple_m4": "891bf62f65da14d7",
+     "apple_m4": "fb88c90f3df920f6",
+     "neon": "e26b52170505a3f2",
      "sm_89": "ca8cadd60f3ea924",
      "avx2": "6540ca7fbf494a3b"
     }
@@ -7294,8 +7302,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "39086b98ffec5d4e",
-     "apple_m4": "531d2db1a24a9d3a",
+     "apple_m4": "549f7f805933cb7b",
+     "neon": "394ba502b46b7fa5",
      "sm_89": "b294aed5a3d7f7bb",
      "avx2": "890348fbe08d1046"
     }
@@ -7307,8 +7315,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "b1875795c4fa71ec",
-     "apple_m4": "92cc1d25425b0608",
+     "apple_m4": "31b31378a4944107",
+     "neon": "7d5c9aef9b30ecca",
      "sm_89": "8d09984eed2b8f70",
      "avx2": "5f464537f3ac2cae"
     }
@@ -7320,8 +7328,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "4631793a981e1248",
-     "apple_m4": "3d1f4eb8f9f670ef",
+     "apple_m4": "a6c1bc255586ee47",
+     "neon": "7accf3ad83686270",
      "sm_89": "ba083a5dab26332e",
      "avx2": "4ce89d20b777e544"
     }
@@ -7333,8 +7341,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "396519ea3e69c352",
-     "apple_m4": "d1ee353e700c2c19",
+     "apple_m4": "b1ae6757497587ef",
+     "neon": "b41c604c4fe9b452",
      "sm_89": "f7a285675337cc21",
      "avx2": "c1d810874d3ffc23"
     }
@@ -7346,8 +7354,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "94e8faf4e751142d",
-     "apple_m4": "d086beb29b722418",
+     "apple_m4": "ff4fbb7640f24e7d",
+     "neon": "2b6ff871dd8ddac4",
      "sm_89": "ae4b3a58ab2a22c8",
      "avx2": "6b82ea7247cadd3a"
     }
@@ -7359,8 +7367,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "75aca21ab669a986",
-     "apple_m4": "d493b6e2d42a3a48",
+     "apple_m4": "ef49cffe167c987a",
+     "neon": "f43c69764575f9fd",
      "sm_89": "2eb142adbdc83ff1",
      "avx2": "3cd3a31966361572"
     }
@@ -7374,7 +7382,7 @@
     "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 2.35e+04 units, so the operands or the reference of this function need an entry before it has a bound",
     "keys": {
      "apple_m4": "85988525842b8e30",
-     "neon": "9fd20be97e342fff",
+     "neon": "8e7c8b1b35d4d5ff",
      "sm_89": "5a9550597dfc106b",
      "avx2": "42929332100be343"
     }
@@ -7390,7 +7398,7 @@
     },
     "keys": {
      "apple_m4": "347a9838bead2071",
-     "neon": "ea1937ed70321aa5",
+     "neon": "879b6cf655ad5055",
      "sm_89": "7aef67452846a62a",
      "avx2": "2d539416f319650b"
     }
@@ -7406,7 +7414,7 @@
     },
     "keys": {
      "apple_m4": "ca906177b62f3c4c",
-     "neon": "86b53ab1848db0a3",
+     "neon": "c2d31610019e5a75",
      "sm_89": "240296030ed24799",
      "avx2": "d8942ebfe114f462"
     }
@@ -7440,8 +7448,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "6c1f1595626a17f1",
-     "apple_m4": "ff631b092dd892d1",
+     "apple_m4": "8d8fd9b49f892c75",
+     "neon": "0aa6579dd204e7b5",
      "sm_89": "de52ca6f74723e75",
      "avx2": "8671ef8c7cb1683a"
     }
@@ -7453,8 +7461,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "2af80c624cceaa08",
-     "apple_m4": "c77657b150c56878",
+     "apple_m4": "6ae9e4a351571e5c",
+     "neon": "e82fabb8e73ed285",
      "sm_89": "ffdf104319273d00",
      "avx2": "30d6db5ed3851347"
     }
@@ -7466,8 +7474,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "570fc47d96e8ea56",
-     "apple_m4": "5a09ac216d8e8e38",
+     "apple_m4": "8fd97c2453562c4e",
+     "neon": "da23f736dd026e2b",
      "sm_89": "285ec9e11a4fe49b",
      "avx2": "2f33c9ab152aa3ee"
     }
@@ -7479,8 +7487,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "a81b16968216c47b",
-     "apple_m4": "63e87f317eb5c008",
+     "apple_m4": "9bf1ffa0205dc35d",
+     "neon": "f4e4e556150aaa42",
      "sm_89": "5487f9e136dc6df8",
      "avx2": "2e71932df04317ca"
     }
@@ -7492,8 +7500,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "b88e3e617f782012",
-     "apple_m4": "207b19f5ccc70843",
+     "apple_m4": "f3b8333886491032",
+     "neon": "1ecae8decd5e542e",
      "sm_89": "08b74146b7c4658f",
      "avx2": "62bb8e55e52d6eb9"
     }
@@ -7505,8 +7513,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "6200ec1c31e19778",
-     "apple_m4": "cdf1fb27a72b6246",
+     "apple_m4": "c0eabc977a2397d3",
+     "neon": "b6e7d2cdb8f68264",
      "sm_89": "4f39ddd461659376",
      "avx2": "f1844b39dde0a7f9"
     }
@@ -7518,8 +7526,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "09dcc47cdf8983af",
-     "apple_m4": "1cd18519b1544e80",
+     "apple_m4": "76e32281b42d71d3",
+     "neon": "2bc4bbbf08505c2c",
      "sm_89": "9d58699959a569cb",
      "avx2": "8a540eb93f7f21e1"
     }
@@ -7531,8 +7539,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "edeb28f79bfb8969",
-     "apple_m4": "397de655180f557c",
+     "apple_m4": "5c9ed2897c6311f3",
+     "neon": "42e5b4bbc3e4217c",
      "sm_89": "0534d661b83bec1d",
      "avx2": "23fcb507c019fcd1"
     }
@@ -7544,8 +7552,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "baf6ca80d732c086",
-     "apple_m4": "223dfafd900cfcfb",
+     "apple_m4": "b7315e0b77cf6f6d",
+     "neon": "ffeff6561be0a364",
      "sm_89": "ef54ce99cfc91836",
      "avx2": "5c1b207d89a70cb2"
     }
@@ -7557,8 +7565,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "15fa2deb97f56f60",
-     "apple_m4": "7cb32dbe9da7f66e",
+     "apple_m4": "b182dd4f48248fb4",
+     "neon": "8831fd1618f02518",
      "sm_89": "8af785ee684381cf",
      "avx2": "3faa02cd070197e1"
     }
@@ -22920,21 +22928,6 @@
    }
   },
   "eval_genlaguerre": {
-   "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 15.0,
-    "conditioned": true,
-    "routes": {
-     "*": ""
-    },
-    "keys": {
-     "apple_m4": "652f6f7035b9db03",
-     "neon": "981babe6cb529ac2",
-     "sm_89": "dbe3bd8b79a44891",
-     "avx2": "d4069d665b8daf6a"
-    }
-   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -22983,24 +22976,6 @@
      "avx2": "8155879538fe0ea3"
     }
    },
-   "i8": {
-    "unmeasured": "disputed: 1 results of another kind than the reference's and a largest error of 27 units, so the operands or the reference of this function need an entry before it has a bound",
-    "keys": {
-     "apple_m4": "99dbf85cd78dc2da",
-     "neon": "c73b40af2e1ca52e",
-     "sm_89": "5a5a1d37f8d76c35",
-     "avx2": "1a92e97cb88b121a"
-    }
-   },
-   "i16": {
-    "unmeasured": "disputed: 1 results of another kind than the reference's and a largest error of 27 units, so the operands or the reference of this function need an entry before it has a bound",
-    "keys": {
-     "apple_m4": "0d78b68828a77cc3",
-     "neon": "516d465e07b853fa",
-     "sm_89": "a7f693551dd429ac",
-     "avx2": "5400d126d05867bc"
-    }
-   },
    "i32": {
     "reference": "mpmath",
     "finer": true,
@@ -23030,24 +23005,6 @@
      "neon": "a6ec08244b543c04",
      "sm_89": "a90d41e55581f314",
      "avx2": "cde8c767342ae894"
-    }
-   },
-   "u8": {
-    "unmeasured": "disputed: 1 results of another kind than the reference's and a largest error of 27 units, so the operands or the reference of this function need an entry before it has a bound",
-    "keys": {
-     "apple_m4": "3f7d13f95d5ddcea",
-     "neon": "196c6d0e5002c04b",
-     "sm_89": "1d2e044843154fcb",
-     "avx2": "d68bef4227adf422"
-    }
-   },
-   "u16": {
-    "unmeasured": "disputed: 1 results of another kind than the reference's and a largest error of 27 units, so the operands or the reference of this function need an entry before it has a bound",
-    "keys": {
-     "apple_m4": "5516f7a0b2bd1b7d",
-     "neon": "71b67c77b589cc47",
-     "sm_89": "7306087ed4a4e5da",
-     "avx2": "a3f8b9868e5bddf9"
     }
    },
    "u32": {
@@ -23081,20 +23038,6 @@
      "avx2": "25e8529a91d6c9a7"
     }
    },
-   "u1": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 3.0,
-    "routes": {
-     "*": ""
-    },
-    "keys": {
-     "apple_m4": "d67c9711a15b5914",
-     "neon": "e6536233d9cd7df8",
-     "sm_89": "cb83b52367425d03",
-     "avx2": "65e36cc99e50d353"
-    }
-   },
    "c64": {
     "refused": {
      "*": "genlaguerre takes alpha: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
@@ -23115,6 +23058,71 @@
      "neon": "92ee70de840fc278",
      "sm_89": "e527496cec09acf0",
      "avx2": "e527496cec09acf0"
+    }
+   },
+   "f16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 15.0,
+    "conditioned": true,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "fa786d6e7455001c",
+     "neon": "019f768b984b1535",
+     "sm_89": "dbe3bd8b79a44891",
+     "avx2": "d4069d665b8daf6a"
+    }
+   },
+   "i8": {
+    "unmeasured": "disputed: 1 results of another kind than the reference's and a largest error of 27 units, so the operands or the reference of this function need an entry before it has a bound",
+    "keys": {
+     "apple_m4": "6700a6b3cb1e5155",
+     "neon": "7f785452e5876702",
+     "sm_89": "5a5a1d37f8d76c35",
+     "avx2": "1a92e97cb88b121a"
+    }
+   },
+   "i16": {
+    "unmeasured": "disputed: 1 results of another kind than the reference's and a largest error of 27 units, so the operands or the reference of this function need an entry before it has a bound",
+    "keys": {
+     "apple_m4": "313073952f927eaf",
+     "neon": "1e66a8f69c37b598",
+     "sm_89": "a7f693551dd429ac",
+     "avx2": "5400d126d05867bc"
+    }
+   },
+   "u8": {
+    "unmeasured": "disputed: 1 results of another kind than the reference's and a largest error of 27 units, so the operands or the reference of this function need an entry before it has a bound",
+    "keys": {
+     "apple_m4": "33610213f249f16d",
+     "neon": "f6a23349f264387e",
+     "sm_89": "1d2e044843154fcb",
+     "avx2": "d68bef4227adf422"
+    }
+   },
+   "u16": {
+    "unmeasured": "disputed: 1 results of another kind than the reference's and a largest error of 27 units, so the operands or the reference of this function need an entry before it has a bound",
+    "keys": {
+     "apple_m4": "24047e38f1079977",
+     "neon": "f250089f23444cc9",
+     "sm_89": "7306087ed4a4e5da",
+     "avx2": "a3f8b9868e5bddf9"
+    }
+   },
+   "u1": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 3.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "a199d38ae646ecd6",
+     "neon": "7e9d7878add3e35d",
+     "sm_89": "cb83b52367425d03",
+     "avx2": "65e36cc99e50d353"
     }
    }
   },
@@ -23332,6 +23340,20 @@
    }
   },
   "eval_hermitenorm": {
+   "f16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "9353107f63444b0b",
+     "neon": "b2d84414d54a6fce",
+     "sm_89": "ad9f659a1e79522c",
+     "avx2": "7c5c954e55c4892f"
+    }
+   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -23340,8 +23362,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "0306576fe4d0219f",
-     "neon": "534b1c51223030ec",
+     "apple_m4": "10ba1999cc13c896",
+     "neon": "a533ff01529f5992",
      "sm_89": "de553db03c454601",
      "avx2": "b2dc937983a1eba6"
     }
@@ -23354,8 +23376,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "a7ca8f7e2c149004",
-     "neon": "190b59d0b3dbedb5",
+     "apple_m4": "b95119dc2923abaf",
+     "neon": "e9b22463638ec885",
      "sm_89": "fceaa5c0281c3add",
      "avx2": "614df0039eac02c8"
     }
@@ -23371,93 +23393,10 @@
      "apple_m4": "f64 operands: Metal has no 64-bit float"
     },
     "keys": {
-     "apple_m4": "c5b9b9fea2c2b025",
-     "neon": "ac74aad222741387",
+     "apple_m4": "2bb4e84243f6e235",
+     "neon": "7de6d26be0765f07",
      "sm_89": "3bed4b12f1b16375",
      "avx2": "98460315b3cd937a"
-    }
-   },
-   "i32": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 2.0,
-    "routes": {
-     "*": ""
-    },
-    "keys": {
-     "apple_m4": "9ce39924b0a465a7",
-     "neon": "10d126e75d2cf496",
-     "sm_89": "4314546ad002de40",
-     "avx2": "a6823627fee64fae"
-    }
-   },
-   "i64": {
-    "refused": {
-     "apple_m4": "`hermitenorm` of the i64 operand computes in f64, and apple_m4 has no f64; convert the operand with `x.to(T.f32)`"
-    },
-    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 7.2e+15 units, so the operands or the reference of this function need an entry before it has a bound",
-    "keys": {
-     "apple_m4": "f539ef267f5e9979",
-     "neon": "a5af11137eb2099d",
-     "sm_89": "286537b72e648847",
-     "avx2": "7cb0887be7a7b606"
-    }
-   },
-   "u32": {
-    "unmeasured": "disputed: 12 results of another kind than the reference's and a largest error of 5.96e-07 units, so the operands or the reference of this function need an entry before it has a bound",
-    "keys": {
-     "apple_m4": "1aafc15bc4f902d9",
-     "neon": "adc038745db12c3b",
-     "sm_89": "9000b5fa4b2a0e60",
-     "avx2": "183781802c62bfb0"
-    }
-   },
-   "u64": {
-    "refused": {
-     "apple_m4": "`hermitenorm` of the u64 operand computes in f64, and apple_m4 has no f64; convert the operand with `x.to(T.f32)`"
-    },
-    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 7.2e+15 units, so the operands or the reference of this function need an entry before it has a bound",
-    "keys": {
-     "apple_m4": "7d6d574a3cb5acfa",
-     "neon": "337984afb8ac6583",
-     "sm_89": "41dbef710472f8e1",
-     "avx2": "2e91cabf4937ff0b"
-    }
-   },
-   "c64": {
-    "refused": {
-     "*": "hermitenorm takes x: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
-    },
-    "keys": {
-     "apple_m4": "9162bd8011c366ba",
-     "neon": "9162bd8011c366ba",
-     "sm_89": "9162bd8011c366ba",
-     "avx2": "9162bd8011c366ba"
-    }
-   },
-   "c128": {
-    "refused": {
-     "*": "hermitenorm takes x: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
-    },
-    "keys": {
-     "apple_m4": "49e9a43c7e8d9a4c",
-     "neon": "49e9a43c7e8d9a4c",
-     "sm_89": "1bed3f985a56067e",
-     "avx2": "1bed3f985a56067e"
-    }
-   },
-   "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 2.0,
-    "routes": {
-     "*": ""
-    },
-    "keys": {
-     "apple_m4": "546f02f45fbd5504",
-     "neon": "89a30cef39bf2b7a",
-     "sm_89": "ad9f659a1e79522c",
-     "avx2": "7c5c954e55c4892f"
     }
    },
    "i8": {
@@ -23468,8 +23407,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "ca25c4862f8f75bd",
-     "neon": "45e89710f101e69d",
+     "apple_m4": "36709afcb18e56ab",
+     "neon": "cecc2a46a15dd376",
      "sm_89": "cce560e2733f3def",
      "avx2": "ccfa3498496a9f46"
     }
@@ -23482,10 +23421,36 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "ae344a5e733d7875",
-     "neon": "0c61d0ae877d04d0",
+     "apple_m4": "7256ab4473d7531e",
+     "neon": "efaeb421fc24a31a",
      "sm_89": "0356deacc005ef2e",
      "avx2": "92a32258395187db"
+    }
+   },
+   "i32": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "caa82320215fa627",
+     "neon": "895642bec85f9800",
+     "sm_89": "4314546ad002de40",
+     "avx2": "a6823627fee64fae"
+    }
+   },
+   "i64": {
+    "refused": {
+     "apple_m4": "`hermitenorm` of the i64 operand computes in f64, and apple_m4 has no f64; convert the operand with `x.to(T.f32)`"
+    },
+    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 7.2e+15 units, so the operands or the reference of this function need an entry before it has a bound",
+    "keys": {
+     "apple_m4": "fff863731d7f8d7e",
+     "neon": "ea4f70045361000d",
+     "sm_89": "286537b72e648847",
+     "avx2": "7cb0887be7a7b606"
     }
    },
    "u8": {
@@ -23496,8 +23461,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "aefd7593a9960394",
-     "neon": "ca3b06ca9623dd0e",
+     "apple_m4": "c604871be845c923",
+     "neon": "fe25ace7d363248b",
      "sm_89": "d0f9f42497db007c",
      "avx2": "92d5f83d1e685872"
     }
@@ -23510,10 +23475,31 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "f8f3dcc1754f32d7",
-     "neon": "a1370dd063806a95",
+     "apple_m4": "3112a5f0647a1f00",
+     "neon": "f94a1d8f46d33952",
      "sm_89": "ffa8803a2a55b1f3",
      "avx2": "67fae955f4249d7c"
+    }
+   },
+   "u32": {
+    "unmeasured": "disputed: 12 results of another kind than the reference's and a largest error of 5.96e-07 units, so the operands or the reference of this function need an entry before it has a bound",
+    "keys": {
+     "apple_m4": "7c912fe66954bdf5",
+     "neon": "df9b4a06219cd693",
+     "sm_89": "9000b5fa4b2a0e60",
+     "avx2": "183781802c62bfb0"
+    }
+   },
+   "u64": {
+    "refused": {
+     "apple_m4": "`hermitenorm` of the u64 operand computes in f64, and apple_m4 has no f64; convert the operand with `x.to(T.f32)`"
+    },
+    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 7.2e+15 units, so the operands or the reference of this function need an entry before it has a bound",
+    "keys": {
+     "apple_m4": "80147d343ecf311e",
+     "neon": "48d65bc7c99f8a99",
+     "sm_89": "41dbef710472f8e1",
+     "avx2": "2e91cabf4937ff0b"
     }
    },
    "u1": {
@@ -23524,10 +23510,32 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "b871189f435766c6",
-     "neon": "350bc6e94e487bed",
+     "apple_m4": "2c9978f2f020d08b",
+     "neon": "04db914f66b7206d",
      "sm_89": "5fdccca8c1a89f1c",
      "avx2": "ea0da5cbcad171c5"
+    }
+   },
+   "c64": {
+    "refused": {
+     "*": "hermitenorm takes x: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
+    },
+    "keys": {
+     "apple_m4": "7c9af96a9f30417e",
+     "neon": "7c9af96a9f30417e",
+     "sm_89": "9162bd8011c366ba",
+     "avx2": "9162bd8011c366ba"
+    }
+   },
+   "c128": {
+    "refused": {
+     "*": "hermitenorm takes x: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
+    },
+    "keys": {
+     "apple_m4": "9e114c5de76a6549",
+     "neon": "9e114c5de76a6549",
+     "sm_89": "1bed3f985a56067e",
+     "avx2": "1bed3f985a56067e"
     }
    }
   },
@@ -24625,16 +24633,90 @@
    }
   },
   "eval_sh_jacobi": {
+   "f16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "e7c8a2f62e36a617",
+     "neon": "e5ad1fe66af2ade5",
+     "sm_89": "284b374bc4225dd1",
+     "avx2": "81070bb533372f22"
+    }
+   },
+   "bf16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "a8816ed35d43ec20",
+     "neon": "603b60e0e2edd526",
+     "sm_89": "24e26ce05dc8853e",
+     "avx2": "bc21a43b0e0ca5ac"
+    }
+   },
+   "f32": {
+    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 989 units, so the operands or the reference of this function need an entry before it has a bound",
+    "keys": {
+     "apple_m4": "f5d3a4bda7a2ae24",
+     "neon": "2051bf945509d4e4",
+     "sm_89": "7a8ee10b1c173961",
+     "avx2": "8bc6e4ab69080433"
+    }
+   },
    "f64": {
     "refused": {
      "apple_m4": "f64 operands: Metal has no 64-bit float"
     },
     "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 5.22e+03 units, so the operands or the reference of this function need an entry before it has a bound",
     "keys": {
-     "apple_m4": "79a56eed3192c429",
-     "neon": "f96264ee3e19dc64",
+     "apple_m4": "f2c441f248c18125",
+     "neon": "d9545468e89f9830",
      "sm_89": "6bd778b3a605dea5",
      "avx2": "3cb761f19e31b8b1"
+    }
+   },
+   "i8": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "ee5b922775199dca",
+     "neon": "f1a229d11a8f5618",
+     "sm_89": "f053a11f96de4451",
+     "avx2": "23cb7b9ba5b858f0"
+    }
+   },
+   "i16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "4837805bcf5ed439",
+     "neon": "779cf036d0f38146",
+     "sm_89": "79eeb124ef311162",
+     "avx2": "937e6922792bd580"
+    }
+   },
+   "i32": {
+    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 1.26e+07 units, so the operands or the reference of this function need an entry before it has a bound",
+    "keys": {
+     "apple_m4": "ddaf5893bff82544",
+     "neon": "b6f1d2009d1ae2ff",
+     "sm_89": "39f1ff02b6829290",
+     "avx2": "2778e4faf3028324"
     }
    },
    "i64": {
@@ -24643,10 +24725,47 @@
     },
     "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 6.76e+15 units, so the operands or the reference of this function need an entry before it has a bound",
     "keys": {
-     "apple_m4": "3b90ac33d49d241f",
-     "neon": "31e66b4636060c1e",
+     "apple_m4": "2cf58b7dbf6384f3",
+     "neon": "d46fd6be06012f80",
      "sm_89": "2cd4cba6ee99532b",
      "avx2": "06c99a15bf170471"
+    }
+   },
+   "u8": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "c0f51db793821176",
+     "neon": "b57409776672f09d",
+     "sm_89": "1d6385dc674d6e2b",
+     "avx2": "a00168a41df6ef51"
+    }
+   },
+   "u16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "730b8e110428d793",
+     "neon": "b003d218a03985ad",
+     "sm_89": "2568329b0a07c87a",
+     "avx2": "fbaa854898674b46"
+    }
+   },
+   "u32": {
+    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 1.26e+07 units, so the operands or the reference of this function need an entry before it has a bound",
+    "keys": {
+     "apple_m4": "1d736a359db5dcb6",
+     "neon": "e935bdac811dd1dc",
+     "sm_89": "59aefb398462592f",
+     "avx2": "d2a43dfd22cb35c4"
     }
    },
    "u64": {
@@ -24655,10 +24774,24 @@
     },
     "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 6.76e+15 units, so the operands or the reference of this function need an entry before it has a bound",
     "keys": {
-     "apple_m4": "0f7de966b3674acd",
-     "neon": "b00b323233bc9b93",
+     "apple_m4": "21faec43aca608f4",
+     "neon": "73ae345ef26201c1",
      "sm_89": "3f77b5d26983e873",
      "avx2": "080085ded59d6fd8"
+    }
+   },
+   "u1": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "3cd873a808746dc6",
+     "neon": "6cafb647f973d993",
+     "sm_89": "a8dd1603f7b4e12f",
+     "avx2": "dc0d60f7cd25a99e"
     }
    },
    "c64": {
@@ -24666,8 +24799,8 @@
      "*": "sh_jacobi takes p: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
     },
     "keys": {
-     "apple_m4": "80fa0a5ae4979006",
-     "neon": "80fa0a5ae4979006",
+     "apple_m4": "ad04c90d909c4f3c",
+     "neon": "ad04c90d909c4f3c",
      "sm_89": "80fa0a5ae4979006",
      "avx2": "80fa0a5ae4979006"
     }
@@ -24677,128 +24810,10 @@
      "*": "sh_jacobi takes p: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
     },
     "keys": {
-     "apple_m4": "b4e4035a56d6400a",
-     "neon": "b4e4035a56d6400a",
+     "apple_m4": "5c926ed626050128",
+     "neon": "5c926ed626050128",
      "sm_89": "54e951dc4a148870",
      "avx2": "54e951dc4a148870"
-    }
-   },
-   "bf16": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "*": ""
-    },
-    "keys": {
-     "apple_m4": "60dc2768e9f770bf",
-     "neon": "5e971a1e8fca30c8",
-     "sm_89": "24e26ce05dc8853e",
-     "avx2": "bc21a43b0e0ca5ac"
-    }
-   },
-   "f32": {
-    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 989 units, so the operands or the reference of this function need an entry before it has a bound",
-    "keys": {
-     "apple_m4": "072be4641c410226",
-     "neon": "900708467423b36e",
-     "sm_89": "7a8ee10b1c173961",
-     "avx2": "8bc6e4ab69080433"
-    }
-   },
-   "i32": {
-    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 1.26e+07 units, so the operands or the reference of this function need an entry before it has a bound",
-    "keys": {
-     "apple_m4": "648fd148ef5d6c32",
-     "neon": "77f4abb816d227e2",
-     "sm_89": "39f1ff02b6829290",
-     "avx2": "2778e4faf3028324"
-    }
-   },
-   "u32": {
-    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 1.26e+07 units, so the operands or the reference of this function need an entry before it has a bound",
-    "keys": {
-     "apple_m4": "172df8a1c178594c",
-     "neon": "bb58ee30b9538aa7",
-     "sm_89": "59aefb398462592f",
-     "avx2": "d2a43dfd22cb35c4"
-    }
-   },
-   "f16": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "*": ""
-    },
-    "keys": {
-     "apple_m4": "b3cfa21eac934f28",
-     "neon": "9dc7946f7a02bd4f",
-     "sm_89": "284b374bc4225dd1",
-     "avx2": "81070bb533372f22"
-    }
-   },
-   "i8": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "*": ""
-    },
-    "keys": {
-     "apple_m4": "e5a9c429e1d68d2e",
-     "neon": "369929f83bc8fab6",
-     "sm_89": "f053a11f96de4451",
-     "avx2": "23cb7b9ba5b858f0"
-    }
-   },
-   "i16": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "*": ""
-    },
-    "keys": {
-     "apple_m4": "8613f37f50543382",
-     "neon": "1aadd673b5fc9a88",
-     "sm_89": "79eeb124ef311162",
-     "avx2": "937e6922792bd580"
-    }
-   },
-   "u8": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "*": ""
-    },
-    "keys": {
-     "apple_m4": "1e092ba1c9ca198b",
-     "neon": "f959018055900820",
-     "sm_89": "1d6385dc674d6e2b",
-     "avx2": "a00168a41df6ef51"
-    }
-   },
-   "u16": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "*": ""
-    },
-    "keys": {
-     "apple_m4": "e278cf3a28c4231f",
-     "neon": "5231f90dbae60969",
-     "sm_89": "2568329b0a07c87a",
-     "avx2": "fbaa854898674b46"
-    }
-   },
-   "u1": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "*": ""
-    },
-    "keys": {
-     "apple_m4": "299afd0f1215bea9",
-     "neon": "2f1d751e422e69b1",
-     "sm_89": "a8dd1603f7b4e12f",
-     "avx2": "dc0d60f7cd25a99e"
     }
    }
   },
@@ -28019,7 +28034,7 @@
     },
     "keys": {
      "apple_m4": "3f85925d208b3b74",
-     "neon": "c54d14493a82defe",
+     "neon": "8809dfd467df52d0",
      "sm_89": "7afcfe07b9130140",
      "avx2": "d1dff2c2930c1cd8"
     }
@@ -28035,7 +28050,7 @@
     },
     "keys": {
      "apple_m4": "fb0361cece512963",
-     "neon": "6a00accaeeeb8c12",
+     "neon": "c8789065e7817263",
      "sm_89": "d8475c5c6e84cb85",
      "avx2": "08308a3eed2424b6"
     }
@@ -28051,7 +28066,7 @@
     },
     "keys": {
      "apple_m4": "fb4e36347e66806c",
-     "neon": "be8949dca3bdf050",
+     "neon": "b0b7a95b888754b5",
      "sm_89": "adb53c8ff0ddb7e0",
      "avx2": "5932e86badb5b8d9"
     }
@@ -28085,8 +28100,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "20755a7bea0e7275",
-     "apple_m4": "189a9687f75d243f",
+     "apple_m4": "7fe79406c0bfc645",
+     "neon": "cb2ebbb4df0ea133",
      "sm_89": "696bb6a88873830c",
      "avx2": "a885eafc8c953cde"
     }
@@ -28098,8 +28113,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "f66306463f021264",
-     "apple_m4": "5f2c598bea3b5b35",
+     "apple_m4": "1614496042b3280f",
+     "neon": "5d4defa44d48d9a3",
      "sm_89": "3af08ba26e5115c1",
      "avx2": "087537fecce740d5"
     }
@@ -28111,8 +28126,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "cf820e516131d0a9",
-     "apple_m4": "a231ee97f6928253",
+     "apple_m4": "1aecca027b19bcfc",
+     "neon": "85f18a986b708319",
      "sm_89": "2d14008c6d4fefb1",
      "avx2": "f39b7feab305241b"
     }
@@ -28124,8 +28139,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "9cd49637c5564316",
-     "apple_m4": "a27a563d155b3d9b",
+     "apple_m4": "fec042d33c68a442",
+     "neon": "dc8f1aaa5a9096ee",
      "sm_89": "4fcf192bfe9c3b09",
      "avx2": "52371be2dbd3f23f"
     }
@@ -28137,8 +28152,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "571ac4a1b32d0626",
-     "apple_m4": "4a38f15113a047f3",
+     "apple_m4": "166a0c32f861f993",
+     "neon": "58350df34e0849d8",
      "sm_89": "968bba70dba5cb8d",
      "avx2": "015b8babbe1aa02a"
     }
@@ -28150,8 +28165,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "85dc5b6708fada0d",
-     "apple_m4": "19065b845c04fd1b",
+     "apple_m4": "71df17010126f092",
+     "neon": "b773ceefad0a3bd3",
      "sm_89": "885cb1bdbc7967dd",
      "avx2": "3a71343e2d681e0b"
     }
@@ -28163,8 +28178,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "17d638fb4d5deeda",
-     "apple_m4": "b58a92f016160be4",
+     "apple_m4": "07a4facaba6e57ee",
+     "neon": "035bd7e675c51be9",
      "sm_89": "bc6159b2979c84df",
      "avx2": "141692b46d82c9db"
     }
@@ -28176,8 +28191,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "ec97b9755882a603",
-     "apple_m4": "c7a2a31619f278f0",
+     "apple_m4": "5508778aa33fb6b5",
+     "neon": "4161367ed7eea413",
      "sm_89": "41c96cffcf80154d",
      "avx2": "a47907ec38661242"
     }
@@ -28189,8 +28204,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "5f9199aa1485b318",
-     "apple_m4": "6b2c15d127340d9b",
+     "apple_m4": "0bc7eedbce180333",
+     "neon": "2ad7f9b93a108fcd",
      "sm_89": "11e78163b5690588",
      "avx2": "30748a3b96315f1c"
     }
@@ -28202,8 +28217,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "15af525c59b4e25c",
-     "apple_m4": "a89f0e034f9db9cf",
+     "apple_m4": "2d2b0a66987b71eb",
+     "neon": "9ee8e85b97464b6d",
      "sm_89": "e6c1c6dafb6f220e",
      "avx2": "0014a231d4d9add4"
     }
@@ -28221,7 +28236,7 @@
     },
     "keys": {
      "apple_m4": "8a24bbd750618bd4",
-     "neon": "21d50f34e2175755",
+     "neon": "5ee55f44b278faf1",
      "sm_89": "b828a5da7308925f",
      "avx2": "f0efa86038544e86"
     }
@@ -28237,7 +28252,7 @@
     },
     "keys": {
      "apple_m4": "d1c02f2ad28a5ff3",
-     "neon": "772518535dc06972",
+     "neon": "46529370781020a3",
      "sm_89": "4570f5a88878cd56",
      "avx2": "7ac9ec08f23de557"
     }
@@ -28253,7 +28268,7 @@
     },
     "keys": {
      "apple_m4": "eb2d7ce1926068d6",
-     "neon": "44b682068e6e1c62",
+     "neon": "84393221666a55f4",
      "sm_89": "3e4605b1726d35b8",
      "avx2": "c426de9f0055035b"
     }
@@ -28287,8 +28302,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "06ac221af6e24c94",
-     "apple_m4": "0423efcbdea57459",
+     "apple_m4": "0edbd42dd196d47d",
+     "neon": "20ac5db8595886a0",
      "sm_89": "72a2f143785b965e",
      "avx2": "97b13f6086a8a4cc"
     }
@@ -28300,8 +28315,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "8d650c68abc8d995",
-     "apple_m4": "f79da75367134365",
+     "apple_m4": "ed928935a12ff1d7",
+     "neon": "871c40ed70d8e06c",
      "sm_89": "48cc530186ad2aaa",
      "avx2": "01f0cab1b8862bcc"
     }
@@ -28313,8 +28328,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "3361e15fb5fdf057",
-     "apple_m4": "f0ef0a5223554f42",
+     "apple_m4": "416f5d38c1d0d444",
+     "neon": "2b89236fd0346140",
      "sm_89": "8e3df508d8822af4",
      "avx2": "90afa7025bbab700"
     }
@@ -28326,8 +28341,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "aee306892220d90f",
-     "apple_m4": "4a5ee01fea6952b2",
+     "apple_m4": "489d3559df5ab693",
+     "neon": "eb401b37286deee4",
      "sm_89": "2bc2d1e96742741d",
      "avx2": "a52e13e82f2eb49d"
     }
@@ -28339,8 +28354,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "c3f561cf871f5d23",
-     "apple_m4": "25fbdec8b4d9e6e8",
+     "apple_m4": "7258a8a638d65b3b",
+     "neon": "f2dc24dd805b6893",
      "sm_89": "1921694c66b93082",
      "avx2": "2fd467628218af46"
     }
@@ -28352,8 +28367,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "df8277d5e91c8f47",
-     "apple_m4": "cc7455c52d5b8667",
+     "apple_m4": "6d38c08f23ff02eb",
+     "neon": "a8592b2374753f15",
      "sm_89": "407119ba51a69c94",
      "avx2": "bf90f94db5050c70"
     }
@@ -28365,8 +28380,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "5709d4368c991d29",
-     "apple_m4": "6abcbc3d0cc0fb4b",
+     "apple_m4": "db5662121d96a5a0",
+     "neon": "3cc4bed498f84a18",
      "sm_89": "08daea14be6d5062",
      "avx2": "af2318722c42ca45"
     }
@@ -28378,8 +28393,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "844285c3b44caae1",
-     "apple_m4": "2cf5fabce46e2a30",
+     "apple_m4": "ffd5abc426bc75b6",
+     "neon": "26e8ba698ab9c52e",
      "sm_89": "ed1495d25ac92034",
      "avx2": "cd16adce554ddecf"
     }
@@ -28391,8 +28406,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "af2cd89aa73e57ae",
-     "apple_m4": "3ff91e8253535e60",
+     "apple_m4": "d9a07c646d8e0790",
+     "neon": "b63e4881d27901fd",
      "sm_89": "bf1c86542e9805ea",
      "avx2": "f1766f7c6218de15"
     }
@@ -28404,8 +28419,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "62b4174af9cd41cd",
-     "apple_m4": "5596f2fbb535c67e",
+     "apple_m4": "b100bd9bab885283",
+     "neon": "293b8ee1e2390753",
      "sm_89": "344fe88fd1a825b1",
      "avx2": "4357fba6e25edd32"
     }
@@ -33267,21 +33282,6 @@
    }
   },
   "genlaguerre": {
-   "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 15.0,
-    "conditioned": true,
-    "routes": {
-     "*": ""
-    },
-    "keys": {
-     "apple_m4": "5ebc7f65654bcf6f",
-     "neon": "45ca35c1291774df",
-     "sm_89": "378ff0481f382ca6",
-     "avx2": "bb9808bfc4ec04a1"
-    }
-   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -33330,24 +33330,6 @@
      "avx2": "ec05371efb52d5b5"
     }
    },
-   "i8": {
-    "unmeasured": "disputed: 1 results of another kind than the reference's and a largest error of 27 units, so the operands or the reference of this function need an entry before it has a bound",
-    "keys": {
-     "apple_m4": "3187daa9fbabc912",
-     "neon": "a1cf44a1e635b30b",
-     "sm_89": "b0032a5c21b8d779",
-     "avx2": "f1e194c1ca079159"
-    }
-   },
-   "i16": {
-    "unmeasured": "disputed: 1 results of another kind than the reference's and a largest error of 27 units, so the operands or the reference of this function need an entry before it has a bound",
-    "keys": {
-     "apple_m4": "aba7086a03217ecd",
-     "neon": "a92f2a8c03335fd9",
-     "sm_89": "48a1af51b978d7ca",
-     "avx2": "f869f00350fae502"
-    }
-   },
    "i32": {
     "reference": "mpmath",
     "finer": true,
@@ -33377,24 +33359,6 @@
      "neon": "f78a989033c6d15c",
      "sm_89": "4f0ba4d1babbaa86",
      "avx2": "abb726925748dd3e"
-    }
-   },
-   "u8": {
-    "unmeasured": "disputed: 1 results of another kind than the reference's and a largest error of 27 units, so the operands or the reference of this function need an entry before it has a bound",
-    "keys": {
-     "apple_m4": "eafa91bfc958e136",
-     "neon": "2b7d6514a100e00c",
-     "sm_89": "df0df8c78d56c4e0",
-     "avx2": "e7a76a2a4dca3eb7"
-    }
-   },
-   "u16": {
-    "unmeasured": "disputed: 1 results of another kind than the reference's and a largest error of 27 units, so the operands or the reference of this function need an entry before it has a bound",
-    "keys": {
-     "apple_m4": "3b477fd0ae9e3e74",
-     "neon": "38d17457cd570730",
-     "sm_89": "6b70910084e89aa8",
-     "avx2": "bf94cf236a1f3f9f"
     }
    },
    "u32": {
@@ -33428,20 +33392,6 @@
      "avx2": "652f7f930f9381bf"
     }
    },
-   "u1": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 3.0,
-    "routes": {
-     "*": ""
-    },
-    "keys": {
-     "apple_m4": "742bbb8ca8ca10fc",
-     "neon": "d98777c04bb5bf47",
-     "sm_89": "14b66470e58f659d",
-     "avx2": "d9baa5f50e4b6d02"
-    }
-   },
    "c64": {
     "refused": {
      "*": "genlaguerre takes alpha: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
@@ -33462,6 +33412,71 @@
      "neon": "92ee70de840fc278",
      "sm_89": "e527496cec09acf0",
      "avx2": "e527496cec09acf0"
+    }
+   },
+   "f16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 15.0,
+    "conditioned": true,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "d6c867f1586c1973",
+     "neon": "0da2dff1b11dbc81",
+     "sm_89": "378ff0481f382ca6",
+     "avx2": "bb9808bfc4ec04a1"
+    }
+   },
+   "i8": {
+    "unmeasured": "disputed: 1 results of another kind than the reference's and a largest error of 27 units, so the operands or the reference of this function need an entry before it has a bound",
+    "keys": {
+     "apple_m4": "3a2cc4773c37e3bd",
+     "neon": "d91e02e7a9c30a10",
+     "sm_89": "b0032a5c21b8d779",
+     "avx2": "f1e194c1ca079159"
+    }
+   },
+   "i16": {
+    "unmeasured": "disputed: 1 results of another kind than the reference's and a largest error of 27 units, so the operands or the reference of this function need an entry before it has a bound",
+    "keys": {
+     "apple_m4": "ec1512e05b8ae762",
+     "neon": "e2521a59648ea877",
+     "sm_89": "48a1af51b978d7ca",
+     "avx2": "f869f00350fae502"
+    }
+   },
+   "u8": {
+    "unmeasured": "disputed: 1 results of another kind than the reference's and a largest error of 27 units, so the operands or the reference of this function need an entry before it has a bound",
+    "keys": {
+     "apple_m4": "3a7b8c9ced66cc6e",
+     "neon": "a2314ae86141c6db",
+     "sm_89": "df0df8c78d56c4e0",
+     "avx2": "e7a76a2a4dca3eb7"
+    }
+   },
+   "u16": {
+    "unmeasured": "disputed: 1 results of another kind than the reference's and a largest error of 27 units, so the operands or the reference of this function need an entry before it has a bound",
+    "keys": {
+     "apple_m4": "c845df58d3009a77",
+     "neon": "da5314af5f523861",
+     "sm_89": "6b70910084e89aa8",
+     "avx2": "bf94cf236a1f3f9f"
+    }
+   },
+   "u1": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 3.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "c67c5d43da731ff0",
+     "neon": "e0d26d8f20047669",
+     "sm_89": "14b66470e58f659d",
+     "avx2": "d9baa5f50e4b6d02"
     }
    }
   },
@@ -34297,6 +34312,20 @@
    }
   },
   "hermitenorm": {
+   "f16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "436fcf5e84ed36ed",
+     "neon": "f8e62ae529c93b29",
+     "sm_89": "3c8152dac040e6b5",
+     "avx2": "4b0152836cb6bf23"
+    }
+   },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
@@ -34305,8 +34334,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "5495564bf13a9c8b",
-     "neon": "d943de0f1e2fe19c",
+     "apple_m4": "f0fa420d5edd5bbd",
+     "neon": "8486f764bb810a80",
      "sm_89": "36414be571831b01",
      "avx2": "26a2472b939e0132"
     }
@@ -34319,8 +34348,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "20e22d37ca3fabed",
-     "neon": "67d1d143a18618d7",
+     "apple_m4": "e7689f5b2e03f1b7",
+     "neon": "7eca5e2477d86d66",
      "sm_89": "e7f052cc611b851b",
      "avx2": "e2db51197e214b39"
     }
@@ -34336,93 +34365,10 @@
      "apple_m4": "f64 operands: Metal has no 64-bit float"
     },
     "keys": {
-     "apple_m4": "c5b9b9fea2c2b025",
-     "neon": "1dc3aa238a46b650",
+     "apple_m4": "2bb4e84243f6e235",
+     "neon": "dfcb7dfb45966ac9",
      "sm_89": "b6ecb991f403c0b8",
      "avx2": "4434ba7ba30c47d5"
-    }
-   },
-   "i32": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 2.0,
-    "routes": {
-     "*": ""
-    },
-    "keys": {
-     "apple_m4": "53dbc2307cc75e2b",
-     "neon": "c94e0460618e8099",
-     "sm_89": "535e642cfe9c5fb9",
-     "avx2": "29cd2100fcfe3696"
-    }
-   },
-   "i64": {
-    "refused": {
-     "apple_m4": "`hermitenorm` of the i64 operand computes in f64, and apple_m4 has no f64; convert the operand with `x.to(T.f32)`"
-    },
-    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 7.2e+15 units, so the operands or the reference of this function need an entry before it has a bound",
-    "keys": {
-     "apple_m4": "f539ef267f5e9979",
-     "neon": "42f6bc8c185baf92",
-     "sm_89": "cc07f84f9a9959ac",
-     "avx2": "14639839e41d4fce"
-    }
-   },
-   "u32": {
-    "unmeasured": "disputed: 12 results of another kind than the reference's and a largest error of 5.96e-07 units, so the operands or the reference of this function need an entry before it has a bound",
-    "keys": {
-     "apple_m4": "d278f592e2e4a819",
-     "neon": "e838260e06b5b5e4",
-     "sm_89": "4768cd4ce915b910",
-     "avx2": "cc3d4d6f15adb86a"
-    }
-   },
-   "u64": {
-    "refused": {
-     "apple_m4": "`hermitenorm` of the u64 operand computes in f64, and apple_m4 has no f64; convert the operand with `x.to(T.f32)`"
-    },
-    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 7.2e+15 units, so the operands or the reference of this function need an entry before it has a bound",
-    "keys": {
-     "apple_m4": "7d6d574a3cb5acfa",
-     "neon": "171fbf6564828df1",
-     "sm_89": "1152c6e2cd32e4a3",
-     "avx2": "bf15775bff18997b"
-    }
-   },
-   "c64": {
-    "refused": {
-     "*": "hermitenorm takes x: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
-    },
-    "keys": {
-     "apple_m4": "9162bd8011c366ba",
-     "neon": "9162bd8011c366ba",
-     "sm_89": "9162bd8011c366ba",
-     "avx2": "9162bd8011c366ba"
-    }
-   },
-   "c128": {
-    "refused": {
-     "*": "hermitenorm takes x: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
-    },
-    "keys": {
-     "apple_m4": "49e9a43c7e8d9a4c",
-     "neon": "49e9a43c7e8d9a4c",
-     "sm_89": "1bed3f985a56067e",
-     "avx2": "1bed3f985a56067e"
-    }
-   },
-   "f16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 2.0,
-    "routes": {
-     "*": ""
-    },
-    "keys": {
-     "apple_m4": "f0274be16f1938b2",
-     "neon": "f6641341941bb958",
-     "sm_89": "3c8152dac040e6b5",
-     "avx2": "4b0152836cb6bf23"
     }
    },
    "i8": {
@@ -34433,8 +34379,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "0bed7d8dad055cb2",
-     "neon": "530472f8637de5c9",
+     "apple_m4": "03d549e22578853a",
+     "neon": "bc1831aa848b5f89",
      "sm_89": "33ed93bad352db44",
      "avx2": "c2502bb43cefdafa"
     }
@@ -34447,10 +34393,36 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "f9100af839368c40",
-     "neon": "2acfe7477c702c6e",
+     "apple_m4": "dce30d954db9da0d",
+     "neon": "eb4953b0a0732d7d",
      "sm_89": "1d914df6d41e627b",
      "avx2": "73467de1980116fb"
+    }
+   },
+   "i32": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "9d3e2f71fb87eb84",
+     "neon": "fe55386f0f58526f",
+     "sm_89": "535e642cfe9c5fb9",
+     "avx2": "29cd2100fcfe3696"
+    }
+   },
+   "i64": {
+    "refused": {
+     "apple_m4": "`hermitenorm` of the i64 operand computes in f64, and apple_m4 has no f64; convert the operand with `x.to(T.f32)`"
+    },
+    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 7.2e+15 units, so the operands or the reference of this function need an entry before it has a bound",
+    "keys": {
+     "apple_m4": "fff863731d7f8d7e",
+     "neon": "1ed772a296754081",
+     "sm_89": "cc07f84f9a9959ac",
+     "avx2": "14639839e41d4fce"
     }
    },
    "u8": {
@@ -34461,8 +34433,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "4aae41a793bc306c",
-     "neon": "35373e37ed58d0aa",
+     "apple_m4": "a55d90e69ad12972",
+     "neon": "297d916b843fdaa6",
      "sm_89": "918a16b30c77164a",
      "avx2": "63e3b262cfd32db8"
     }
@@ -34475,10 +34447,31 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "37d2527017aeb294",
-     "neon": "e8dae7dccd267b75",
+     "apple_m4": "bfe2344cb706bea0",
+     "neon": "ad5009cfa6361cdf",
      "sm_89": "49b7b5819869a8a1",
      "avx2": "ae872e618f078c93"
+    }
+   },
+   "u32": {
+    "unmeasured": "disputed: 12 results of another kind than the reference's and a largest error of 5.96e-07 units, so the operands or the reference of this function need an entry before it has a bound",
+    "keys": {
+     "apple_m4": "263375130d2c0bf7",
+     "neon": "d03fc4061750db2b",
+     "sm_89": "4768cd4ce915b910",
+     "avx2": "cc3d4d6f15adb86a"
+    }
+   },
+   "u64": {
+    "refused": {
+     "apple_m4": "`hermitenorm` of the u64 operand computes in f64, and apple_m4 has no f64; convert the operand with `x.to(T.f32)`"
+    },
+    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 7.2e+15 units, so the operands or the reference of this function need an entry before it has a bound",
+    "keys": {
+     "apple_m4": "80147d343ecf311e",
+     "neon": "703d70ec12d7a4ad",
+     "sm_89": "1152c6e2cd32e4a3",
+     "avx2": "bf15775bff18997b"
     }
    },
    "u1": {
@@ -34489,10 +34482,32 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "6679631255bdf4a4",
-     "neon": "c4ea2232d14bbe27",
+     "apple_m4": "033ce969089f83db",
+     "neon": "1aad906bbfc4fc7a",
      "sm_89": "7b1152a04a233705",
      "avx2": "e87fd4c85afe2a4f"
+    }
+   },
+   "c64": {
+    "refused": {
+     "*": "hermitenorm takes x: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
+    },
+    "keys": {
+     "apple_m4": "7c9af96a9f30417e",
+     "neon": "7c9af96a9f30417e",
+     "sm_89": "9162bd8011c366ba",
+     "avx2": "9162bd8011c366ba"
+    }
+   },
+   "c128": {
+    "refused": {
+     "*": "hermitenorm takes x: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
+    },
+    "keys": {
+     "apple_m4": "9e114c5de76a6549",
+     "neon": "9e114c5de76a6549",
+     "sm_89": "1bed3f985a56067e",
+     "avx2": "1bed3f985a56067e"
     }
    }
   },
@@ -45278,40 +45293,43 @@
   },
   "log_ndtr": {
    "f16": {
-    "reference": "scipy",
+    "reference": "mpmath",
+    "finer": true,
     "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "neon": "29c6a42555c03a1e",
-     "apple_m4": "1a7a99de2d903a9f",
+     "apple_m4": "7a3cc093c9e6cd33",
+     "neon": "3796884e3e0807ef",
      "sm_89": "e9cbae6128198c43",
      "avx2": "7aa3fbd0c2839df1"
     }
    },
    "bf16": {
-    "reference": "scipy",
+    "reference": "mpmath",
+    "finer": true,
     "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "neon": "f21801918bb00766",
-     "apple_m4": "39621ed04afc427a",
+     "apple_m4": "46717e51e4963e98",
+     "neon": "a4cb88f5c1451daf",
      "sm_89": "b91434be2f54d05e",
      "avx2": "7a14ab95d07d39a6"
     }
    },
    "f32": {
-    "reference": "scipy",
+    "reference": "mpmath",
+    "finer": true,
     "bound": 6.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "neon": "0e17426e1dea7ef5",
-     "apple_m4": "d51766a42bb152ef",
+     "apple_m4": "1ee705aea9298da7",
+     "neon": "3a7ca024f32a8a4d",
      "sm_89": "2f3c9f80d20eb26d",
      "avx2": "da2072cacdf6190b"
     }
@@ -45320,55 +45338,59 @@
     "refused": {
      "apple_m4": "f64 operands: Metal has no 64-bit float"
     },
-    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 905 units, so the operands or the reference of this function need an entry before it has a bound",
+    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 904 units, so the operands or the reference of this function need an entry before it has a bound",
     "keys": {
-     "apple_m4": "644e9af447b9319b",
-     "neon": "904bdeb378a531cd",
+     "apple_m4": "b42c4d6882b93980",
+     "neon": "8aa8a56d46d5f7d6",
      "sm_89": "b466d674bdd27e17",
      "avx2": "f60afacb3e646c50"
     }
    },
    "i8": {
-    "reference": "scipy",
+    "reference": "mpmath",
+    "finer": true,
     "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "neon": "5845d5381551cba6",
-     "apple_m4": "248994ce7c40c5b2",
+     "apple_m4": "66a280b5ab5b2eb0",
+     "neon": "22796c0b53b90557",
      "sm_89": "a123571b26ba108e",
      "avx2": "c8d712e8cf6e5eda"
     }
    },
    "i16": {
-    "reference": "scipy",
+    "reference": "mpmath",
+    "finer": true,
     "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "neon": "6b283288c9787371",
-     "apple_m4": "844b81f08a5921ce",
+     "apple_m4": "cd0c7fee7e9a8df5",
+     "neon": "c0d3e7309103dc70",
      "sm_89": "38a789c746fc2400",
      "avx2": "382129a94b2c98f1"
     }
    },
    "i32": {
-    "reference": "scipy",
+    "reference": "mpmath",
+    "finer": true,
     "bound": 3.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "neon": "8af881a3971dc6e3",
-     "apple_m4": "83a6813d6fd2f915",
+     "apple_m4": "2f65e7c24f2532e2",
+     "neon": "0ae029bb7f53c124",
      "sm_89": "7334cf968a105a3d",
      "avx2": "4b6de6dd2f1f3639"
     }
    },
    "i64": {
-    "reference": "scipy",
+    "reference": "mpmath",
+    "finer": true,
     "bound": 10.0,
     "routes": {
      "*": ""
@@ -45377,53 +45399,57 @@
      "apple_m4": "`log_ndtr` of the i64 operand computes in f64, and apple_m4 has no f64; convert the operand with `x.to(T.f32)`"
     },
     "keys": {
-     "apple_m4": "84abb899a1f1c180",
-     "neon": "8b975e28720fb72a",
+     "apple_m4": "5350901a039c511b",
+     "neon": "3f83c5bd0b68ffe9",
      "sm_89": "76e59cbb76e24799",
      "avx2": "8fb1c7810dd452d0"
     }
    },
    "u8": {
-    "reference": "scipy",
+    "reference": "mpmath",
+    "finer": true,
     "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "neon": "aa4688265cf028aa",
-     "apple_m4": "ba5162a37be991a2",
+     "apple_m4": "8e8911b2b6ada21f",
+     "neon": "fb6c0a962e9266be",
      "sm_89": "2cd83afd68b3a13a",
      "avx2": "4c4088b666f7116e"
     }
    },
    "u16": {
-    "reference": "scipy",
+    "reference": "mpmath",
+    "finer": true,
     "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "neon": "cb1f8baf03de0b11",
-     "apple_m4": "0c9d06ed3dc5a042",
+     "apple_m4": "2a8d087674ab28a7",
+     "neon": "d3ad96e3834856fa",
      "sm_89": "aef4b040f6fb298b",
      "avx2": "e5dc01f5242c9821"
     }
    },
    "u32": {
-    "reference": "scipy",
+    "reference": "mpmath",
+    "finer": true,
     "bound": 3.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "neon": "6a6e1fe4e65ceb93",
-     "apple_m4": "ae038139a529dd6a",
+     "apple_m4": "e17f9dee342fce40",
+     "neon": "23e8469d54a8774b",
      "sm_89": "b134f00a20b981b4",
      "avx2": "aeb0ca581e91e95e"
     }
    },
    "u64": {
-    "reference": "scipy",
+    "reference": "mpmath",
+    "finer": true,
     "bound": 10.0,
     "routes": {
      "*": ""
@@ -45432,21 +45458,22 @@
      "apple_m4": "`log_ndtr` of the u64 operand computes in f64, and apple_m4 has no f64; convert the operand with `x.to(T.f32)`"
     },
     "keys": {
-     "apple_m4": "f467df8c0346deb5",
-     "neon": "860fa6664df1854f",
+     "apple_m4": "a92194b01b3a2a67",
+     "neon": "ae7a2aa071771013",
      "sm_89": "c7af5f1a9cb41402",
      "avx2": "410e2c8753e05c66"
     }
    },
    "u1": {
-    "reference": "scipy",
+    "reference": "mpmath",
+    "finer": true,
     "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "neon": "7125600282a8fa34",
-     "apple_m4": "fc218c4ad569322d",
+     "apple_m4": "30b3513b3e7dc3ab",
+     "neon": "b77a3ea47a9e9820",
      "sm_89": "bab3d16e3620ba91",
      "avx2": "a29f88b411157cdf"
     }
@@ -45456,8 +45483,8 @@
      "*": "log_ndtr takes x: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
     },
     "keys": {
-     "apple_m4": "5c229afce784a94c",
-     "neon": "5c229afce784a94c",
+     "apple_m4": "79e4af30b3a0ccdd",
+     "neon": "79e4af30b3a0ccdd",
      "sm_89": "5c229afce784a94c",
      "avx2": "5c229afce784a94c"
     }
@@ -45467,8 +45494,8 @@
      "*": "log_ndtr takes x: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
     },
     "keys": {
-     "apple_m4": "c8313ab2406b6366",
-     "neon": "c8313ab2406b6366",
+     "apple_m4": "bedfa4e73b0c676a",
+     "neon": "bedfa4e73b0c676a",
      "sm_89": "78d088bc1a0f8cff",
      "avx2": "78d088bc1a0f8cff"
     }
@@ -49451,7 +49478,7 @@
     },
     "keys": {
      "apple_m4": "78658c3b29bab8af",
-     "neon": "5c255c22f9a78e0d",
+     "neon": "3babbdb6bb8fa8b9",
      "sm_89": "7e7789e054cb02bd",
      "avx2": "ac6e5a65b3ce2705"
     }
@@ -49467,7 +49494,7 @@
     },
     "keys": {
      "apple_m4": "14a115c4dabf1b0a",
-     "neon": "d7461cd02c3a1ba2",
+     "neon": "522e5d7a8286f1f4",
      "sm_89": "b643b06bca27c147",
      "avx2": "252d46c9251bf048"
     }
@@ -49483,7 +49510,7 @@
     },
     "keys": {
      "apple_m4": "b08e094a21e7d4d9",
-     "neon": "1b865950e6ca6716",
+     "neon": "c5456457938e8a50",
      "sm_89": "d5658d31e430ec6b",
      "avx2": "f7689fa7d1a7fe2f"
     }
@@ -49517,8 +49544,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "a7da8b5e0dfce1e6",
-     "apple_m4": "d1229dbb77450438",
+     "apple_m4": "f2656921aa6259c1",
+     "neon": "c9d5120d3741112b",
      "sm_89": "4b33c7e16c36aae9",
      "avx2": "5962d321741229ee"
     }
@@ -49530,8 +49557,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "2775f674654bf9ca",
-     "apple_m4": "3eb57875b2c1f09e",
+     "apple_m4": "b0ca1fe38c7130b0",
+     "neon": "86bac63494559a0c",
      "sm_89": "0a033417b370d653",
      "avx2": "4a2647760ddeec82"
     }
@@ -49543,8 +49570,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "740fe81b465d7e02",
-     "apple_m4": "797ed527016c04f7",
+     "apple_m4": "d1209a36aadc64b5",
+     "neon": "8ed8c33130a45154",
      "sm_89": "575ce1785c56e7ad",
      "avx2": "a75c3977f79e3061"
     }
@@ -49556,8 +49583,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "201b1c807e70a565",
-     "apple_m4": "01757cacc92374c4",
+     "apple_m4": "729bcc7f16437967",
+     "neon": "11ba15c025de1a91",
      "sm_89": "02ebe0bfe7182130",
      "avx2": "60c02110a68b62d7"
     }
@@ -49569,8 +49596,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "87adc97ab51b3e23",
-     "apple_m4": "8b04f5de8d7dcc49",
+     "apple_m4": "14a9c07696ba0743",
+     "neon": "73ca60de78585976",
      "sm_89": "131e4d198d2f76f9",
      "avx2": "9ea3c241e89acb77"
     }
@@ -49582,8 +49609,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "decca48fda4bc607",
-     "apple_m4": "ee4508c0b6ec2458",
+     "apple_m4": "86cef42db00b4211",
+     "neon": "2a152c503356467a",
      "sm_89": "824c5400a06db9de",
      "avx2": "45b10f7cc08413c5"
     }
@@ -49595,8 +49622,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "fb3b86a6b3cc3385",
-     "apple_m4": "70be773ee48f7258",
+     "apple_m4": "d14ae648843bda72",
+     "neon": "a6cb1e22df63e73f",
      "sm_89": "1c4895977b8d1a81",
      "avx2": "398a70e5a1744cee"
     }
@@ -49608,8 +49635,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "afbb96d68f77337f",
-     "apple_m4": "78249b0c292aaa1a",
+     "apple_m4": "3095b325975bec08",
+     "neon": "7384dd5b5aa2a9ee",
      "sm_89": "9af69cda27efa8de",
      "avx2": "31d81883d7a98b0d"
     }
@@ -49621,8 +49648,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "11adcb17e91c6f35",
-     "apple_m4": "b2c5d658f598bc3c",
+     "apple_m4": "dca09c4d74509f0b",
+     "neon": "5facac49779fccea",
      "sm_89": "eb1bccc6b8d7ed4b",
      "avx2": "79991cadb760ab33"
     }
@@ -49634,8 +49661,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "16977a5dd2532604",
-     "apple_m4": "5fad287b99f9b8f7",
+     "apple_m4": "78208f5dfee4bfdd",
+     "neon": "9e9066dc203a6c5d",
      "sm_89": "a35c4dce6d0aded3",
      "avx2": "83fcbd3d29a265ef"
     }
@@ -49653,7 +49680,7 @@
     },
     "keys": {
      "apple_m4": "1bab331ea87fd559",
-     "neon": "b3e5995376cf8724",
+     "neon": "e3a3424e59b42841",
      "sm_89": "3a013eede72685a2",
      "avx2": "f144f68a910f7a87"
     }
@@ -49669,7 +49696,7 @@
     },
     "keys": {
      "apple_m4": "3646dd769ac33e87",
-     "neon": "d7ce60f0656127a7",
+     "neon": "81b0232918a71033",
      "sm_89": "4ac3243258e3fb5d",
      "avx2": "8f47ff5238e764b2"
     }
@@ -49685,7 +49712,7 @@
     },
     "keys": {
      "apple_m4": "1d29e052006cf6f4",
-     "neon": "c70cf9ed2c225b68",
+     "neon": "6e96414c72c3a1af",
      "sm_89": "b12d383247888daa",
      "avx2": "43b1a1f29eac842c"
     }
@@ -49719,8 +49746,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "b3228ccfd6397df3",
-     "apple_m4": "bc33ed5a0510f032",
+     "apple_m4": "5eb6e22657b2fbe2",
+     "neon": "f39695df78ddf8d2",
      "sm_89": "4fb69727d7994e9b",
      "avx2": "9ea15a44e2e3caf2"
     }
@@ -49732,8 +49759,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "cd1d20a21b7d412b",
-     "apple_m4": "eff1876e61aeef84",
+     "apple_m4": "8f871a0d39bdd9a7",
+     "neon": "d5e86bf58813a46b",
      "sm_89": "62cbef5b7e0a7a81",
      "avx2": "4ca11a58b88b2ab8"
     }
@@ -49745,8 +49772,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "d7db8b389115ef8b",
-     "apple_m4": "5b21eda3fe51ab0d",
+     "apple_m4": "eaed5637ae114e05",
+     "neon": "7b301ee91211d563",
      "sm_89": "ce0e0cff9d5cd7a3",
      "avx2": "f5539e9495adef96"
     }
@@ -49758,8 +49785,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "0ee45e80acbe842a",
-     "apple_m4": "8aacc8679ad09c8a",
+     "apple_m4": "00c94883692fbd01",
+     "neon": "877f1ef0e00d5017",
      "sm_89": "ec7d32c3267b2bd6",
      "avx2": "adc532af30a4baeb"
     }
@@ -49771,8 +49798,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "eccef78a168d523e",
-     "apple_m4": "4671851ca8c007f0",
+     "apple_m4": "7794806067a35680",
+     "neon": "c58b958b88f9c57e",
      "sm_89": "5d0eea05a28f93cd",
      "avx2": "04b0b1d89d93892b"
     }
@@ -49784,8 +49811,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "1fff8da896e54b44",
-     "apple_m4": "a0b22feccb045034",
+     "apple_m4": "cc8b35d3d707d6d6",
+     "neon": "4f228f984a4a7f20",
      "sm_89": "7c9b691186492ba1",
      "avx2": "4b88c13092413de2"
     }
@@ -49797,8 +49824,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "9afeeecbac537e04",
-     "apple_m4": "b86e3300aa231cf1",
+     "apple_m4": "414296a3f76115ae",
+     "neon": "b0576c0601ee724f",
      "sm_89": "fb238d54bded16c4",
      "avx2": "9cace31565652080"
     }
@@ -49810,8 +49837,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "9591d7a3649f0891",
-     "apple_m4": "071d8d0df6b53c37",
+     "apple_m4": "4d1882154b50bc3d",
+     "neon": "43e83ad6f153552b",
      "sm_89": "5aa3627d1c8c3914",
      "avx2": "9a16838381fd95a7"
     }
@@ -49823,8 +49850,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "d8d44af8f0258ef6",
-     "apple_m4": "165b1d2d6a591663",
+     "apple_m4": "ba062ef3e61f0074",
+     "neon": "74fe00754ffc78e4",
      "sm_89": "9f0fcca3fb0bf8a0",
      "avx2": "cb0de1c8463c5548"
     }
@@ -49836,8 +49863,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "7e4c2e2b7c4ca3b4",
-     "apple_m4": "43341010bd46565f",
+     "apple_m4": "62fc4dbc7e4e5fbd",
+     "neon": "d94a14c0d9755df1",
      "sm_89": "5acbaad37f1d360c",
      "avx2": "026c7f44ae59a8c7"
     }
@@ -52247,40 +52274,43 @@
   },
   "owens_t": {
    "f16": {
-    "reference": "scipy",
+    "reference": "mpmath",
+    "finer": true,
     "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "neon": "2577911a1d416aac",
-     "apple_m4": "253d66dc2e645bf8",
+     "apple_m4": "b1e368eda12f82cc",
+     "neon": "4f077c8c99bfe76d",
      "sm_89": "c6f84a3ab225146e",
      "avx2": "8958570f461f85f8"
     }
    },
    "bf16": {
-    "reference": "scipy",
+    "reference": "mpmath",
+    "finer": true,
     "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "neon": "3acf7e7d11151769",
-     "apple_m4": "81af67f54ac50ae9",
+     "apple_m4": "35ae58fe74fd59ca",
+     "neon": "3e0a02d799afd403",
      "sm_89": "417110084e10f5ee",
      "avx2": "bbcd736280a61021"
     }
    },
    "f32": {
-    "reference": "scipy",
+    "reference": "mpmath",
+    "finer": true,
     "bound": 12.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "neon": "cc04a2503fc53747",
-     "apple_m4": "fea41cbcbd2e997b",
+     "apple_m4": "b1f88a814d29a458",
+     "neon": "cc1fdd31d65f05d0",
      "sm_89": "7b1fdf1d93b99601",
      "avx2": "a25fac6f3853cc76"
     }
@@ -52291,54 +52321,58 @@
     },
     "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 900 units, so the operands or the reference of this function need an entry before it has a bound",
     "keys": {
-     "apple_m4": "1c56e2c9a92ea628",
-     "neon": "9fb21cc3cc2311a9",
+     "apple_m4": "777180a8d9528799",
+     "neon": "85b478833fb2b572",
      "sm_89": "489197e9f1c9e0ca",
      "avx2": "29c4df466c52a2fe"
     }
    },
    "i8": {
-    "reference": "scipy",
+    "reference": "mpmath",
+    "finer": true,
     "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "neon": "fa2249239009ce66",
-     "apple_m4": "a5e5c81f5d0fa578",
+     "apple_m4": "444f65234effb869",
+     "neon": "6104b1edd5391f7c",
      "sm_89": "aa3977962c21d67d",
      "avx2": "a66426d6684ce5d6"
     }
    },
    "i16": {
-    "reference": "scipy",
+    "reference": "mpmath",
+    "finer": true,
     "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "neon": "e3736c7af309592b",
-     "apple_m4": "fbae66b4c017b406",
+     "apple_m4": "e8af7cab676f94a2",
+     "neon": "f9c955ac4126bf62",
      "sm_89": "ec90de23e8c26649",
      "avx2": "1f2c1d4b862d51d9"
     }
    },
    "i32": {
-    "reference": "scipy",
+    "reference": "mpmath",
+    "finer": true,
     "bound": 4.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "neon": "2a18ceca4e427c1e",
-     "apple_m4": "b4661998db2164b4",
+     "apple_m4": "ac447b44cf6e94d7",
+     "neon": "5cb4c0a22f83ea05",
      "sm_89": "d00b89ca39865d57",
      "avx2": "c139bcdf8a2d4e2a"
     }
    },
    "i64": {
-    "reference": "scipy",
-    "bound": 14.0,
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 12.0,
     "routes": {
      "*": ""
     },
@@ -52346,54 +52380,58 @@
      "apple_m4": "`owens_t` of the i64 operand computes in f64, and apple_m4 has no f64; convert the operand with `x.to(T.f32)`"
     },
     "keys": {
-     "apple_m4": "4e482df0bab037aa",
-     "neon": "49d6fb99f2f05374",
+     "apple_m4": "2e5aafe0fc8b937b",
+     "neon": "8cd2f8bc5b1a1516",
      "sm_89": "1f7fc21bb7f4f4a8",
      "avx2": "23045f45fe14d97b"
     }
    },
    "u8": {
-    "reference": "scipy",
+    "reference": "mpmath",
+    "finer": true,
     "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "neon": "4c8d4df67586f4b5",
-     "apple_m4": "71e6339d928ee683",
+     "apple_m4": "ca9eabd0c59e4a8c",
+     "neon": "f9bbb3e1420deb3f",
      "sm_89": "960c5d826ff9594c",
      "avx2": "fd07bab1f0186ac5"
     }
    },
    "u16": {
-    "reference": "scipy",
+    "reference": "mpmath",
+    "finer": true,
     "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "neon": "f63b2098c13b8998",
-     "apple_m4": "7a126c7d1603ee4c",
+     "apple_m4": "133b99fc412d9e28",
+     "neon": "f62895fd4caa123f",
      "sm_89": "70fcbf8167dccf21",
      "avx2": "9e39bc3a95269deb"
     }
    },
    "u32": {
-    "reference": "scipy",
+    "reference": "mpmath",
+    "finer": true,
     "bound": 4.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "neon": "1822700030ed1cf3",
-     "apple_m4": "dd533ec75e347081",
+     "apple_m4": "792c6fa8e7928551",
+     "neon": "5be9b87c63502b02",
      "sm_89": "3fbbd854d2c11142",
      "avx2": "95ba0896d2bfeab0"
     }
    },
    "u64": {
-    "reference": "scipy",
-    "bound": 14.0,
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 12.0,
     "routes": {
      "*": ""
     },
@@ -52401,21 +52439,22 @@
      "apple_m4": "`owens_t` of the u64 operand computes in f64, and apple_m4 has no f64; convert the operand with `x.to(T.f32)`"
     },
     "keys": {
-     "apple_m4": "cab4413667993e2f",
-     "neon": "0fd4081f1371ddf0",
+     "apple_m4": "b091a6305d9a4603",
+     "neon": "face388f8d84011e",
      "sm_89": "d2df8a86ff6e871a",
      "avx2": "dfddb28a77c327ab"
     }
    },
    "u1": {
-    "reference": "scipy",
+    "reference": "mpmath",
+    "finer": true,
     "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "neon": "a05967aea1d1b973",
-     "apple_m4": "a844feb9e037ea77",
+     "apple_m4": "644b9612ad8b25a4",
+     "neon": "b95956f085cc2a4e",
      "sm_89": "f85036d6816c15d3",
      "avx2": "5cc04b4870094511"
     }
@@ -52425,8 +52464,8 @@
      "*": "owens_t takes h: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
     },
     "keys": {
-     "apple_m4": "e02b78dc4bc9624c",
-     "neon": "e02b78dc4bc9624c",
+     "apple_m4": "c4384b832f5c30ed",
+     "neon": "c4384b832f5c30ed",
      "sm_89": "e02b78dc4bc9624c",
      "avx2": "e02b78dc4bc9624c"
     }
@@ -52436,8 +52475,8 @@
      "*": "owens_t takes h: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
     },
     "keys": {
-     "apple_m4": "0f55afe523bb203f",
-     "neon": "0f55afe523bb203f",
+     "apple_m4": "2b60c2baad7ce750",
+     "neon": "2b60c2baad7ce750",
      "sm_89": "68109e0e91b5eec6",
      "avx2": "68109e0e91b5eec6"
     }
@@ -63516,16 +63555,90 @@
    }
   },
   "sh_jacobi": {
+   "f16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "15b9abfd35465f3c",
+     "neon": "08b7175ca923a461",
+     "sm_89": "e3699b9ea158f827",
+     "avx2": "8d6f5596e02e55d8"
+    }
+   },
+   "bf16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "76966e84548931d5",
+     "neon": "3d8f05cf5573bf15",
+     "sm_89": "1a65215f423bf3f4",
+     "avx2": "eecbcdb25d3ce060"
+    }
+   },
+   "f32": {
+    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 989 units, so the operands or the reference of this function need an entry before it has a bound",
+    "keys": {
+     "apple_m4": "1e87b1f702411b0e",
+     "neon": "870d1149bc1f998c",
+     "sm_89": "4635374140105dd6",
+     "avx2": "2183c1430d93056e"
+    }
+   },
    "f64": {
     "refused": {
      "apple_m4": "f64 operands: Metal has no 64-bit float"
     },
     "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 5.22e+03 units, so the operands or the reference of this function need an entry before it has a bound",
     "keys": {
-     "apple_m4": "79a56eed3192c429",
-     "neon": "4d68d4a78321b62a",
+     "apple_m4": "f2c441f248c18125",
+     "neon": "8da44401dda8766f",
      "sm_89": "557dd5ec1a166a37",
      "avx2": "531ef6e5a8ff33e3"
+    }
+   },
+   "i8": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "8217fdac9383783b",
+     "neon": "0949089db73930b1",
+     "sm_89": "7beb99b48b875b62",
+     "avx2": "2427842ecdb2cde9"
+    }
+   },
+   "i16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "2d32c41227fe1ab5",
+     "neon": "02b2b593b72b2203",
+     "sm_89": "51c3b9e229d35953",
+     "avx2": "62557d8bbf507e2e"
+    }
+   },
+   "i32": {
+    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 1.26e+07 units, so the operands or the reference of this function need an entry before it has a bound",
+    "keys": {
+     "apple_m4": "f4696ba6c5276548",
+     "neon": "e498ea317509e153",
+     "sm_89": "c36b1384ba70b4db",
+     "avx2": "cdddc5a328a78e76"
     }
    },
    "i64": {
@@ -63534,10 +63647,47 @@
     },
     "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 6.76e+15 units, so the operands or the reference of this function need an entry before it has a bound",
     "keys": {
-     "apple_m4": "3b90ac33d49d241f",
-     "neon": "6d897267a6728e4f",
+     "apple_m4": "2cf58b7dbf6384f3",
+     "neon": "66ff9a66262697cd",
      "sm_89": "07d776805892e6ae",
      "avx2": "179c6c951d8a6d31"
+    }
+   },
+   "u8": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "c0a0cc17877fb4ac",
+     "neon": "d9927b83fc467e53",
+     "sm_89": "46b8577fadd62e89",
+     "avx2": "eb3a2c4b0115b014"
+    }
+   },
+   "u16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "485e0a78551a60fa",
+     "neon": "dcccc7c64ac4db55",
+     "sm_89": "149de92f2b910733",
+     "avx2": "27effd992f3c11a6"
+    }
+   },
+   "u32": {
+    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 1.26e+07 units, so the operands or the reference of this function need an entry before it has a bound",
+    "keys": {
+     "apple_m4": "cfa0fc678306ee35",
+     "neon": "ba5ad4a10dc667bd",
+     "sm_89": "659ba4f7a194245a",
+     "avx2": "eca0f4e0f29dba55"
     }
    },
    "u64": {
@@ -63546,10 +63696,24 @@
     },
     "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 6.76e+15 units, so the operands or the reference of this function need an entry before it has a bound",
     "keys": {
-     "apple_m4": "0f7de966b3674acd",
-     "neon": "1623833525a19297",
+     "apple_m4": "21faec43aca608f4",
+     "neon": "724874a651a1005e",
      "sm_89": "dc3637f87cecb3de",
      "avx2": "d1c635886bbe2351"
+    }
+   },
+   "u1": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "5374c203b89f80c9",
+     "neon": "4c780bcb57263b77",
+     "sm_89": "1b70584994849c03",
+     "avx2": "249a833d0c59c13e"
     }
    },
    "c64": {
@@ -63557,8 +63721,8 @@
      "*": "sh_jacobi takes p: F bound to fp, which admits float types only; the argument is c64. Instead: convert it with .to(T.f32)"
     },
     "keys": {
-     "apple_m4": "80fa0a5ae4979006",
-     "neon": "80fa0a5ae4979006",
+     "apple_m4": "ad04c90d909c4f3c",
+     "neon": "ad04c90d909c4f3c",
      "sm_89": "80fa0a5ae4979006",
      "avx2": "80fa0a5ae4979006"
     }
@@ -63568,128 +63732,10 @@
      "*": "sh_jacobi takes p: F bound to fp, which admits float types only; the argument is c128. Instead: convert it with .to(T.f32)"
     },
     "keys": {
-     "apple_m4": "b4e4035a56d6400a",
-     "neon": "b4e4035a56d6400a",
+     "apple_m4": "5c926ed626050128",
+     "neon": "5c926ed626050128",
      "sm_89": "54e951dc4a148870",
      "avx2": "54e951dc4a148870"
-    }
-   },
-   "bf16": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "*": ""
-    },
-    "keys": {
-     "apple_m4": "a260ed2111abb542",
-     "neon": "04d50d2f757a3d6a",
-     "sm_89": "1a65215f423bf3f4",
-     "avx2": "eecbcdb25d3ce060"
-    }
-   },
-   "f32": {
-    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 989 units, so the operands or the reference of this function need an entry before it has a bound",
-    "keys": {
-     "apple_m4": "3ab5cc63f0ba12c2",
-     "neon": "6e300ec71eb7e8cf",
-     "sm_89": "4635374140105dd6",
-     "avx2": "2183c1430d93056e"
-    }
-   },
-   "i32": {
-    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 1.26e+07 units, so the operands or the reference of this function need an entry before it has a bound",
-    "keys": {
-     "apple_m4": "0f6d3efc1a9114a8",
-     "neon": "3bd8f30f1c5354d7",
-     "sm_89": "c36b1384ba70b4db",
-     "avx2": "cdddc5a328a78e76"
-    }
-   },
-   "u32": {
-    "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 1.26e+07 units, so the operands or the reference of this function need an entry before it has a bound",
-    "keys": {
-     "apple_m4": "fb0cc009075d5d76",
-     "neon": "fd3b8ecd5ddda783",
-     "sm_89": "659ba4f7a194245a",
-     "avx2": "eca0f4e0f29dba55"
-    }
-   },
-   "f16": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "*": ""
-    },
-    "keys": {
-     "apple_m4": "c178116904cecd02",
-     "neon": "31a5591305370a69",
-     "sm_89": "e3699b9ea158f827",
-     "avx2": "8d6f5596e02e55d8"
-    }
-   },
-   "i8": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "*": ""
-    },
-    "keys": {
-     "apple_m4": "3e8c8fbe826977ba",
-     "neon": "c975049427b63e64",
-     "sm_89": "7beb99b48b875b62",
-     "avx2": "2427842ecdb2cde9"
-    }
-   },
-   "i16": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "*": ""
-    },
-    "keys": {
-     "apple_m4": "f5ddeaffc66149ef",
-     "neon": "ccebe8eb46903e14",
-     "sm_89": "51c3b9e229d35953",
-     "avx2": "62557d8bbf507e2e"
-    }
-   },
-   "u8": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "*": ""
-    },
-    "keys": {
-     "apple_m4": "86bd8f009bdd102c",
-     "neon": "bd58c219eee9ff9a",
-     "sm_89": "46b8577fadd62e89",
-     "avx2": "eb3a2c4b0115b014"
-    }
-   },
-   "u16": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "*": ""
-    },
-    "keys": {
-     "apple_m4": "ea2cd87b6b6a12ee",
-     "neon": "9c0bbfa72383d6cd",
-     "sm_89": "149de92f2b910733",
-     "avx2": "27effd992f3c11a6"
-    }
-   },
-   "u1": {
-    "reference": "scipy",
-    "bound": 2.0,
-    "routes": {
-     "*": ""
-    },
-    "keys": {
-     "apple_m4": "bd267db9841249fe",
-     "neon": "b8ed4ee70a6da9f4",
-     "sm_89": "1b70584994849c03",
-     "avx2": "249a833d0c59c13e"
     }
    }
   },
@@ -64994,7 +65040,7 @@
     "unmeasured": "disputed: 0 results of another kind than the reference's and a largest error of 2.39e+03 units, so the operands or the reference of this function need an entry before it has a bound",
     "keys": {
      "apple_m4": "c34d2dba95ddbab9",
-     "neon": "637d075c05c29385",
+     "neon": "c051e97801a5e36b",
      "sm_89": "fb2c72602836373e",
      "avx2": "d848bfd9cd4efb9c"
     }
@@ -65010,7 +65056,7 @@
     },
     "keys": {
      "apple_m4": "a0634c9d498f42ba",
-     "neon": "c9b3bfce2d17f100",
+     "neon": "52e1122a79dbe212",
      "sm_89": "119511d7c6c63182",
      "avx2": "c822eb2e2f5209e3"
     }
@@ -65026,7 +65072,7 @@
     },
     "keys": {
      "apple_m4": "2f616eb624be9468",
-     "neon": "ac43a0d59a0d6b82",
+     "neon": "35435cfe30bc2dbe",
      "sm_89": "57f042805b6ba6ff",
      "avx2": "8fa23546e268f213"
     }
@@ -65060,8 +65106,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "7bbf64f3311c5c2e",
-     "neon": "4df02bf2d63c8aa2",
+     "apple_m4": "e3fd3b4e6c627a2d",
+     "neon": "2a6b36f61c16f494",
      "sm_89": "21f9b407bb5c1dae",
      "avx2": "c4951917bad665db"
     }
@@ -65073,8 +65119,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "b51bf52ad3ee5bef",
-     "neon": "faf908de6aae0a2e",
+     "apple_m4": "ebc48c68f1ee5740",
+     "neon": "226608fd02339055",
      "sm_89": "658846a4ac7f683d",
      "avx2": "06834c39c424d724"
     }
@@ -65086,8 +65132,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "f88bcf0418142b6f",
-     "neon": "2671d0a60fbb644a",
+     "apple_m4": "8546c82c534042a3",
+     "neon": "60688da40ae0b723",
      "sm_89": "fcea23eab2c4b57e",
      "avx2": "52d3171faf1ae101"
     }
@@ -65099,8 +65145,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "1b08c02442b108bb",
-     "neon": "43c1f8043c118beb",
+     "apple_m4": "8518cda3ff88c658",
+     "neon": "38bb1afd243b8343",
      "sm_89": "fdbe535e6fdd342d",
      "avx2": "3ebc96a2408ce04f"
     }
@@ -65112,8 +65158,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "7b86f6899bc48740",
-     "neon": "eb3dc9cf36ebdff5",
+     "apple_m4": "3c063dacd85da190",
+     "neon": "86fb9a038698f002",
      "sm_89": "1bdd72dc2f415a24",
      "avx2": "72a10d1a7e418f09"
     }
@@ -65125,8 +65171,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "ab219192affc4dc3",
-     "neon": "a6c2f67064dac372",
+     "apple_m4": "48b52aa134fdb9f8",
+     "neon": "a6f9a08f8dc79d89",
      "sm_89": "57a19ba3b403e45c",
      "avx2": "63eed5fdad18929b"
     }
@@ -65138,8 +65184,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "f533c8f068a884f3",
-     "neon": "94d9a5c0330c1a26",
+     "apple_m4": "9ff20dff708992b0",
+     "neon": "abacd07f55cf7646",
      "sm_89": "f6236541335e44fe",
      "avx2": "da6bfe0e0684270c"
     }
@@ -65151,8 +65197,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "60d53ecab4bcf63c",
-     "neon": "9a97aa5a36c2451f",
+     "apple_m4": "ac9bb4ddb5fd769e",
+     "neon": "8129718a8b1d6902",
      "sm_89": "a0525769f960f207",
      "avx2": "48c8e540b520341f"
     }
@@ -65164,8 +65210,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "673b5be8dd2c8f6b",
-     "neon": "e5bae9d45313cbaf",
+     "apple_m4": "59f268f9c7c60eaf",
+     "neon": "1f9681042e690925",
      "sm_89": "addad125caa329ec",
      "avx2": "7ae880aa3e2c1150"
     }
@@ -65177,8 +65223,8 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "ce5f95cee83dc864",
-     "neon": "b2b188a4eed58b23",
+     "apple_m4": "62e72cc6416d6454",
+     "neon": "38e6482259b57276",
      "sm_89": "da9a6ee82c627777",
      "avx2": "66d4c043a1bd8d9d"
     }
@@ -69516,7 +69562,7 @@
     },
     "keys": {
      "apple_m4": "fd23d3b1e0347eea",
-     "neon": "53c60166aea22740",
+     "neon": "fd35f5c09d86f8ae",
      "sm_89": "202bfb2382cb34c2",
      "avx2": "59f8c8dd5b717b3a"
     }
@@ -69532,7 +69578,7 @@
     },
     "keys": {
      "apple_m4": "d0f2ca773a2ffd91",
-     "neon": "39a039a03496440d",
+     "neon": "213dd53ee35da5ff",
      "sm_89": "c547aeb7647a52aa",
      "avx2": "69c79bf6bb783f98"
     }
@@ -69548,7 +69594,7 @@
     },
     "keys": {
      "apple_m4": "bc47d9baa58c9ffd",
-     "neon": "7764ace2ea90f095",
+     "neon": "00a54d0422df6f64",
      "sm_89": "3e82022d144a5210",
      "avx2": "c3cdf36f557d0ac2"
     }
@@ -69582,8 +69628,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "6f60d5932c66b545",
-     "apple_m4": "8137c07862e6cbcc",
+     "apple_m4": "9d561d5994b41dce",
+     "neon": "db910194a2be8fa8",
      "sm_89": "cf7b547c6f15800f",
      "avx2": "eabd23cf05f70789"
     }
@@ -69595,8 +69641,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "5a20286f351d9410",
-     "apple_m4": "ecb0d18ca7e3db02",
+     "apple_m4": "ec57ccde08e43273",
+     "neon": "c701a24179994a96",
      "sm_89": "ef3a97977884404e",
      "avx2": "c1a9269dcd321d5a"
     }
@@ -69608,8 +69654,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "596e0af99a33d4d6",
-     "apple_m4": "c998663dae712842",
+     "apple_m4": "46d987a2b67b4b21",
+     "neon": "ebc2ba01302c2e00",
      "sm_89": "851b69ea92b20e9a",
      "avx2": "262d99a769a2032a"
     }
@@ -69621,8 +69667,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "7c296ecc79f5c0ac",
-     "apple_m4": "bac66fa5dc430572",
+     "apple_m4": "68d32e0fce321d27",
+     "neon": "b290733fd17aba5b",
      "sm_89": "9ffa1e31f25303ae",
      "avx2": "5419baae5442c4cf"
     }
@@ -69634,8 +69680,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "6e00340652246bd0",
-     "apple_m4": "ad6d8820ec588d99",
+     "apple_m4": "213d736e750b0ffe",
+     "neon": "16e5171c129924ca",
      "sm_89": "68bdffe9fcdfa181",
      "avx2": "47af3bd57075b3f7"
     }
@@ -69647,8 +69693,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "5f6049d27d275fcb",
-     "apple_m4": "6d60e5af5ba8b63f",
+     "apple_m4": "e16bae7edbf45df5",
+     "neon": "6c5fee3afeea01fe",
      "sm_89": "6b8e51e2f0d462ee",
      "avx2": "29e8b9fd7282d00c"
     }
@@ -69660,8 +69706,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "263b1c4bf8c0a700",
-     "apple_m4": "17eb502b4f3e429c",
+     "apple_m4": "a10cdfb411796f0c",
+     "neon": "eee3b3ff081bd18a",
      "sm_89": "c6057f51a1ff5f14",
      "avx2": "a1556c0553f89a8c"
     }
@@ -69673,8 +69719,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "cc2ec95a7347d375",
-     "apple_m4": "aea6aabf13205f04",
+     "apple_m4": "0f39b3b8da08e47d",
+     "neon": "5a25f2ecb5b84a7b",
      "sm_89": "c0db9e42c41536f5",
      "avx2": "602248acba34abba"
     }
@@ -69686,8 +69732,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "9dc020413931ac18",
-     "apple_m4": "5527e8368208ba3d",
+     "apple_m4": "22d6a5a5d1e120dc",
+     "neon": "80ec4b9f9e074887",
      "sm_89": "b1d71d4261e2f7d2",
      "avx2": "f4941224a874c8fa"
     }
@@ -69699,8 +69745,8 @@
      "*": ""
     },
     "keys": {
-     "neon": "3d465678a1d4a68b",
-     "apple_m4": "1a3f620ef9928795",
+     "apple_m4": "7b8fc7200aef60ac",
+     "neon": "c3a884f706cc76f1",
      "sm_89": "cc1e3d397c91b0b2",
      "avx2": "447768ecba6f2474"
     }

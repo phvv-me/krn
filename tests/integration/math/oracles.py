@@ -111,6 +111,28 @@ def _spacing(x: np.ndarray) -> np.ndarray:
     return np.array([_lifted(item) for item in np.nextafter(x, away) - x], object)
 
 
+def _log_ndtr(x: Exact) -> Exact:
+    """The logarithm of the normal distribution function: above zero from the upper tail, which 40 digits still hold
+    where the function itself rounds to one."""
+    return mpmath.log1p(-mpmath.ncdf(-x)) if x > 0 else mpmath.log(mpmath.ncdf(x))
+
+
+def _owens_t(h: Exact, a: Exact) -> Exact:
+    """Owen's T: the integral of exp(-h**2 (1 + u**2) / 2) / (1 + u**2) over u from 0 to a, over 2 pi."""
+    return mpmath.quad(lambda u: mpmath.exp(-h * h * (1 + u * u) / 2) / (1 + u * u), [0, a]) / (2 * mpmath.pi)
+
+
+def _hermitenorm(n: Exact, x: Exact, **options: int) -> Exact:
+    """He_n(x): by its recurrence where n is a whole number of at least 0, which is exact at a whole root (He_2(1) is
+    0, where the formula through sqrt(2) gives 1e-41), and by the physicists' polynomial elsewhere."""
+    if n != mpmath.floor(n) or n < 0:
+        return mpmath.hermite(n, x / mpmath.sqrt(2), **options) / mpmath.sqrt(2) ** n
+    previous, value = mpmath.mpf(0), mpmath.mpf(1)
+    for k in range(int(n)):
+        previous, value = value, x * value - k * previous
+    return value
+
+
 def _integer(value: Exact) -> bool:
     """Whether a value is a finite whole number, where a NaN or an infinity is not."""
     return mpmath.isfinite(value) and value == int(value)
@@ -219,6 +241,7 @@ ELEMENTARY: dict[str, Callable[..., Exact]] = {
     "i0": lambda x: mpmath.besseli(0, x), "i1": lambda x: mpmath.besseli(1, x),
     "k0": lambda x: mpmath.besselk(0, x), "k1": lambda x: mpmath.besselk(1, x),
     "ndtr": mpmath.ncdf, "ellipk": mpmath.ellipk, "ellipe": mpmath.ellipe,
+    "log_ndtr": _log_ndtr, "owens_t": _owens_t,
     "abs": abs, "fabs": abs, "absolute": abs,
     "relu": lambda x: x if x > 0 or mpmath.isnan(x) else mpmath.mpf(0), "silu": lambda x: x / (1 + mpmath.exp(-x)),
     "gelu": lambda x: x * mpmath.erfc(-x / mpmath.sqrt(2)) / 2, "nearbyint": mpmath.nint,
@@ -261,7 +284,11 @@ FINER: dict[str, Callable[..., Exact]] = {
     "gegenbauer": mpmath.gegenbauer, "jacobi": mpmath.jacobi,
     "chebyc": lambda n, x, **o: 2 * mpmath.chebyt(n, x / 2, **o),
     "chebys": lambda n, x, **o: mpmath.chebyu(n, x / 2, **o),
-    "hermitenorm": lambda n, x, **o: mpmath.hermite(n, x / mpmath.sqrt(2), **o) / mpmath.sqrt(2) ** n,
+    "hermitenorm": _hermitenorm,
+    "assoc_laguerre": lambda x, n, k, **o: mpmath.laguerre(n, k, x, **o),
+    "sh_jacobi": lambda n, p, q, x, **o: (
+        mpmath.jacobi(n, p - q, q - 1, 2 * x - 1, **o) / mpmath.binomial(2 * n + p - 1, n)
+    ),
     "sh_legendre": lambda n, x, **o: mpmath.legendre(n, 2 * x - 1, **o),
     "sh_chebyt": lambda n, x, **o: mpmath.chebyt(n, 2 * x - 1, **o),
     "sh_chebyu": lambda n, x, **o: mpmath.chebyu(n, 2 * x - 1, **o),

@@ -337,31 +337,45 @@ def _beta_lower[F: fp](a: F, b: F, x: F) -> F:
 
 
 @operation
+def _beta_edge[F: fp](a: F, x: F) -> F:
+    """I_x(a, b) when one shape is zero and the other positive: with a = 0 it is zero at x = 0 and one above it, and
+    with b = 0 it is zero below x = 1 and one at x = 1, the values scipy gives at those edges."""
+    return math.where(a == 0.0, math.where(x > 0.0, 1.0, 0.0), math.where(x < 1.0, 0.0, 1.0))
+
+
+@operation
 def betainc[F: fp](a: F, b: F, x: F) -> F:
-    """The regularized incomplete beta function I_x(a, b), in [0, 1], for a > 0, b > 0 and 0 <= x <= 1; any other
-    argument gives NaN. Below the mean a / (a + b) it is computed directly, and above it as one minus the mirror
-    I_(1-x)(b, a), so the small side is never the complement of a larger value. Measured against the study's reference
-    (scipy float64): at most 16 units in float32 on apple_m4 and neon, and at most 20 units in float64 on neon; the
-    worst are far tails, near e**-27 in float32, where the rounding of the exponent sets the floor."""
+    """The regularized incomplete beta function I_x(a, b), in [0, 1], for a, b >= 0 not both zero and 0 <= x <= 1; any
+    other argument gives NaN. With a = 0 it is zero at x = 0 and one above, and with b = 0 it is zero below x = 1 and
+    one at x = 1 (scipy's edges). Below the mean a / (a + b) it is computed directly, and above it as one minus the
+    mirror I_(1-x)(b, a), so the small side is never the complement of a larger value. Measured against the study's
+    reference (scipy float64): at most 16 units in float32 on apple_m4 and neon, and at most 20 units in float64 on
+    neon; the worst are far tails, near e**-27 in float32, where the rounding of the exponent sets the floor."""
     near = x < a / (a + b)
     lower = _beta_lower(a, b, math.where(near, x, 0.25))
     upper = _beta_lower(b, a, math.where(near, 0.25, 1.0 - x))
     value = math.where(near, lower, 1.0 - upper)
-    return math.where((a > 0.0) and (b > 0.0) and (x >= 0.0) and (x <= 1.0), value, math.nan)
+    value = math.where((a == 0.0) or (b == 0.0), _beta_edge(a, x), value)
+    return math.where(
+        (a >= 0.0) and (b >= 0.0) and ((a > 0.0) or (b > 0.0)) and (x >= 0.0) and (x <= 1.0), value, math.nan
+    )
 
 
 @operation
 def betaincc[F: fp](a: F, b: F, x: F) -> F:
-    """The complementary regularized incomplete beta function 1 - I_x(a, b), in [0, 1], with the same domain as betainc.
-    Below the mean it is one minus the direct value, and above it the mirror I_(1-x)(b, a) itself, so the upper tail
-    keeps its relative accuracy. Measured against the study's reference (scipy float64): at most 32 units in float32 on
-    apple_m4 and 19 on neon, and at most 21 units in float64 on neon; the worst are tails near e**-16 to e**-19, where
-    the rounding of the exponent sets the floor."""
+    """The complementary regularized incomplete beta function 1 - I_x(a, b), in [0, 1], with the same domain and
+    zero-shape edges as betainc. Below the mean it is one minus the direct value, and above it the mirror I_(1-x)(b, a)
+    itself, so the upper tail keeps its relative accuracy. Measured against the study's reference (scipy float64): at
+    most 32 units in float32 on apple_m4 and 19 on neon, and at most 21 units in float64 on neon; the worst are tails
+    near e**-16 to e**-19, where the rounding of the exponent sets the floor."""
     near = x < a / (a + b)
     lower = 1.0 - _beta_lower(a, b, math.where(near, x, 0.25))
     upper = _beta_lower(b, a, math.where(near, 0.25, 1.0 - x))
     value = math.where(near, lower, upper)
-    return math.where((a > 0.0) and (b > 0.0) and (x >= 0.0) and (x <= 1.0), value, math.nan)
+    value = math.where((a == 0.0) or (b == 0.0), 1.0 - _beta_edge(a, x), value)
+    return math.where(
+        (a >= 0.0) and (b >= 0.0) and ((a > 0.0) or (b > 0.0)) and (x >= 0.0) and (x <= 1.0), value, math.nan
+    )
 
 
 @operation

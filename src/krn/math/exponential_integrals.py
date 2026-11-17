@@ -99,10 +99,11 @@ def _expn_recurrence[F: fp](x: F, n: F) -> F:
 
 @kernel
 def _si_series[F: fp](x: F) -> F:
-    """Si(x) = sum of (-1)**k x**(2k+1) / ((2k+1) (2k+1)!) over k, for 0 at most x at most 2."""
+    """Si(x) = sum of (-1)**k x**(2k+1) / ((2k+1) (2k+1)!) over k, for 0 at most x at most 2.5: 20 terms reach float64
+    there, and the largest term is 1.1, so the alternating sum loses less than one digit."""
     term = x
     total = x * 0.0
-    for k in range(0, 14):
+    for k in range(0, 20):
         total = total + term / (2 * k + 1)
         term = term * (-x * x) / ((2 * k + 2) * (2 * k + 3))
     return total
@@ -110,10 +111,10 @@ def _si_series[F: fp](x: F) -> F:
 
 @kernel
 def _ci_series[F: fp](x: F) -> F:
-    """Ci(x) = gamma + log(x) + sum of (-1)**k x**(2k) / (2k (2k)!) over k at least 1, for 0 < x at most 2."""
+    """Ci(x) = gamma + log(x) + sum of (-1)**k x**(2k) / (2k (2k)!) over k at least 1, for 0 < x at most 2.5."""
     term = x * 0.0 + 1.0
     total = x * 0.0
-    for k in range(1, 14):
+    for k in range(1, 20):
         term = term * (-x * x) / ((2 * k - 1) * (2 * k))
         total = total + term / (2 * k)
     return 0.5772156649015329 + math.log(x) + total  # gamma, Euler's constant
@@ -145,7 +146,7 @@ def _chi_series[F: fp](x: F) -> F:
 
 @kernel
 def _ci_si_tail[F: fp](x: F) -> tuple[F, F]:
-    """Ci(x) and Si(x) for x above 2, from E1(ix) = -Ci(x) + i (Si(x) - pi/2), where E1(ix) = e**-ix over t_0 and t_k =
+    """Ci(x) and Si(x) above 2.5, from E1(ix) = -Ci(x) + i (Si(x) - pi/2), where E1(ix) = e**-ix over t_0 and t_k =
     (2k + 1 + ix) minus (k + 1)**2 over t_(k+1) is evaluated backward from depth 60 in complex arithmetic. The factor
     (k + 1)**2 is divided by |t|**2 first, so no product overflows a half-precision float."""
     tr = x * 0.0 + 121.0
@@ -272,8 +273,8 @@ def sici[F: fp](x: F) -> tuple[F, F]:
     small_ci = _ci_series(ax)
     mid_ci, mid_si = _ci_si_tail(ax)
     far_ci, far_si = _ci_si_asymptotic(ax)
-    si = math.where(ax <= 2.0, small_si, math.where(ax <= 40.0, mid_si, far_si))
-    ci = math.where(ax <= 2.0, small_ci, math.where(ax <= 40.0, mid_ci, far_ci))
+    si = math.where(ax <= 2.5, small_si, math.where(ax <= 40.0, mid_si, far_si))
+    ci = math.where(ax <= 2.5, small_ci, math.where(ax <= 40.0, mid_ci, far_ci))
     si = math.where(ax == math.inf, 1.5707963267948966, si)
     ci = math.where(ax == math.inf, 0.0, ci)
     return math.where(x < 0.0, -si, si), math.where(ax == 0.0, -math.inf, math.where(x == -math.inf, math.nan, ci))

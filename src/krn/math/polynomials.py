@@ -534,6 +534,12 @@ def _hermite_polynomial_he_half[F: fp](x: F, n: i32 | int) -> F:
     return hermite_polynomial_he(x.to(f32), n).to(x.dtype)
 
 
+@specialize(genlaguerre, Target, binds=HALF_OPERAND)
+def _genlaguerre_half[F: fp](n: i32 | int, alpha: F, x: F) -> F:
+    """`genlaguerre` of half precision operands, computed in float32 and rounded once."""
+    return genlaguerre(n, alpha.to(f32), x.to(f32)).to(x.dtype)
+
+
 @specialize(assoc_laguerre, Target, binds=HALF_OPERAND)
 def _assoc_laguerre_half[F: fp](x: F, n: i32 | int, k: F) -> F:
     """`assoc_laguerre` of a half precision operand, computed in float32 and rounded once."""
