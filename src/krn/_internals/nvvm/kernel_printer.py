@@ -68,7 +68,9 @@ METAL_TYPE = {
     "double": "double",
     "<4 x i8>": "char4",
     "<2 x i16>": "short2",
-    "<2 x float>": "float2",  # a complex value: its real part, then its imaginary part
+    "<2 x i8>": "char2",  # a complex value: its real part, then its imaginary part
+    "<2 x half>": "half2",
+    "<2 x float>": "float2",
 }
 STORED_BYTES = {
     "i8": 1,

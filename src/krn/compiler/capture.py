@@ -93,6 +93,9 @@ from .comprehension import lower_returned_comprehension
 from .contract import NumericContract, ReductionOrder, Reproducibility
 from .dtypes import (
     BF16,
+    C32,
+    C64,
+    COMPLEX,
     F16,
     F32,
     F64,
@@ -1373,11 +1376,13 @@ class Builder:
         return cls(node if isinstance(node, Span) else self.module.span(node), message)
 
     def stored_only(self, op: str, dtype: Dtype, node: ast.AST) -> CaptureError:
-        """The refusal of arithmetic on a float stored and converted but never computed on: fewer than 16 bits."""
+        """The refusal of arithmetic on a float stored and converted but never computed on, of fewer than 16 bits,
+        or on a complex value of two such parts."""
+        wide = "c64" if dtype.is_complex else "f32"
         return self.error(
             node,
             f"`{op}` on {dtype}: {dtype} values are stored and converted, not computed; "
-            "convert with .to(T.f32) first, as in x.to(T.f32)",
+            f"convert with .to(T.{wide}) first, as in x.to(T.{wide})",
         )
 
     def opaque_token(self, what: str, node: ast.AST) -> CaptureError:
@@ -2932,7 +2937,10 @@ class Builder:
         between float types silently."""
         if op not in COMPLEX_OPS:
             raise self.error(node, f"`{op}` is not defined for complex values: {COMPLEX_TAKES}")
-        return self.complex_pair(lhs, rhs, node)
+        first, second = self.complex_pair(lhs, rhs, node)
+        if not first.dtype.arithmetic:
+            raise self.stored_only(str(op), first.dtype, node)
+        return first, second
 
     def complex_equality(self, op: Op, lhs: Expr, rhs: Expr, node: ast.AST) -> Expr:
         """`lhs == rhs` or `lhs != rhs` of complex values, from their parts, as NumPy compares them.
@@ -2974,11 +2982,11 @@ class Builder:
         if typed is not None:
             return typed
         real = right if left == PY_COMPLEX else left
-        if real not in (F32, F64):
+        if complex_of(real) not in COMPLEX:
             raise self.error(
                 node,
-                f"a complex literal beside a {real} value has no complex type to take: the parts of one are f32 (c64) "
-                "or f64 (c128), so convert the value with .to(T.f32) first",
+                f"a complex literal beside a {real} value has no complex type to take: the parts of one are f16 (c32), "
+                "f32 (c64) or f64 (c128), so convert the value with .to(T.f32) first",
             )
         return complex_of(real)
 
@@ -3966,7 +3974,7 @@ class Builder:
         floats = [
             element_dtype(arg.type) for arg in args if isinstance(arg, Expr) and not isinstance(arg.type, SliceType)
         ]
-        half = next((dtype for dtype in floats if dtype in HALF), None)
+        half = next((dtype for dtype in floats if dtype in HALF or dtype == C32), None)
         if half is None or (wide := wider.through(self.operation_key(function, args), half)) is None:
             return args
         narrow.append(half)
@@ -4050,7 +4058,13 @@ class Builder:
         return result
 
     def rounded_value(self, value: Expr, half: Dtype, node: ast.Call) -> Expr:
-        return self.convert(half, value, node) if element_dtype(value.type) == F32 else value
+        """A value of the wider type as `half`, and a real result of a complex call (its modulus, its angle, a
+        part) as the type of the parts of `half`."""
+        found = element_dtype(value.type)
+        if half.is_complex:
+            narrow = {C64: half, F32: part_of(half)}.get(found)
+            return value if narrow is None else self.convert(narrow, value, node)
+        return self.convert(half, value, node) if found == F32 else value
 
     def through_wider(self, function: FunctionType, half: Dtype, wide: Dtype, node: ast.Call) -> None:
         """Record the route of a call computed through a wider type, and warn once that it is no native form."""
@@ -4445,8 +4459,18 @@ class Builder:
         raise self.error(
             site,
             f"{fn.name} takes {param.arg}: {name} bound to {ast.unparse(typevar.bound)}, which admits {admitted} types "
-            f"only; the argument is {dtype}. Instead: convert it with .to(T.{hint})",
+            f"only; the argument is {dtype}. Instead: {self.complex_remedy(dtype) or f'convert it with .to(T.{hint})'}",
         )
+
+    @staticmethod
+    def complex_remedy(dtype: Dtype) -> str:
+        """What to do with a complex argument that a function does not take, or "" for any other type: a stored
+        type converts to the one that computes, and a computed one has no conversion to a real number."""
+        if not dtype.is_complex:
+            return ""
+        if not dtype.arithmetic:
+            return "convert it with .to(T.c64), since a stored type computes nothing"
+        return "pass its .real, its .imag or abs of it, which say which real number is meant"
 
     def admits(self, module: Module, typevar: ast.TypeVar, dtype: Dtype) -> bool:
         """Whether the bound of a type parameter admits the number type `dtype`, or no bound is written."""

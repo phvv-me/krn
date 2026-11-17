@@ -9,6 +9,9 @@ such rows, computes in the type.
 The call's own row is read from its table by its key. The functions its body calls are read from the body's source, so
 the answer for them is by type and target family: a call on a value the body converted itself (`sqrt(x.to(f64))`) is
 not a call on the half type. `krn.fast` and the group operations never take this route.
+
+A complex value of two half parts, a `c32`, follows the same rule by its rows: a function with a row written for
+`c32` computes in half parts, and a function with a row for `c64` alone computes in `c64` and rounds each part once.
 """
 
 import ast
@@ -16,7 +19,7 @@ from collections.abc import Iterator
 from functools import cache
 from types import FunctionType, ModuleType
 
-from ..compiler.dtypes import F32, HALF, Dtype
+from ..compiler.dtypes import C32, C64, F32, HALF, Dtype
 from ..compiler.source import plain
 from ..facts.targets import Target
 from ..frontend.declarations import intercepted_by_capture, native_only
@@ -36,6 +39,8 @@ def through(key: operation.Key, dtype: Dtype) -> Dtype | None:
     `dtype` is the type of the call's half precision operand."""
     table, function = key.table, key.function
     strict = table.numerics is not operation.Numerics.FAST and table.collective is None
+    if dtype == C32 and strict:
+        return _through_complex(function, type(key.target))
     if dtype not in HALF or not strict or not _is_float_function(function):
         return None
     try:
@@ -48,6 +53,12 @@ def through(key: operation.Key, dtype: Dtype) -> Dtype | None:
         case operation.Body() if not operation.names_operands(key):
             return F32 if _unformed(function, dtype, type(key.target), ()) else None
     return None
+
+
+def _through_complex(function: FunctionType, family: type[Target]) -> Dtype | None:
+    """`c64` for a function whose complex row was written for the wider parts alone, else None."""
+    own = operation.names_type(function, C32, family)
+    return C64 if not own and operation.names_type(function, C64, family) else None
 
 
 def _is_float_function(function: FunctionType) -> bool:

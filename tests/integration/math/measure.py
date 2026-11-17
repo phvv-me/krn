@@ -42,7 +42,7 @@ import krn
 from krn.errors import CaptureError
 from tests.helpers.exact_grid import step
 
-from .cells import CALLED_FROM, FLOATS, INTEGERS, NUMPY, Cell, Refused, Role, Table
+from .cells import CALLED_FROM, FLOATS, INTEGERS, NUMPY, PARTS, Cell, Refused, Role, Table, hosted, paired
 from .domains import DOMAINS, RANGES, STEPPED, WIDE
 from .ledger import CREDIBLE, Ledger, route_of
 from .oracles import Reference, reference
@@ -51,6 +51,9 @@ log = logging.getLogger("krn.math.table")
 app = App(help="Measure the cells of the math table on this machine's devices.")
 EDGES = (0.0, -0.0, 1.0, -1.0, 0.5, 2.0, 3.0, np.inf, -np.inf, np.nan)
 LARGE = 1 << 16  # the elements of the timed launch
+# how many times the least normal value a complex result's larger part is before its units count: a half
+# has 10 bits after its first, so 2**13 there, as 1e8 is for the wider parts
+SMALL: dict[type[np.floating], float] = {np.float16: 2.0**13}
 STEPS = re.compile(r"sequence of (\d+) IR operations")
 # what a cell or its reference may raise for operands it does not take; a kernel that raises for an element
 # (a checked overflow, an integer division by zero) raises a group
@@ -72,7 +75,7 @@ class Sample:
             if label[0] == "c":
                 parts = rng.standard_normal((2, self.count)) * 10.0 ** rng.uniform(-3, 2, self.count)
                 edges = np.array([0, 1, -1, 1j, -1j, 1 + 1j, 0.5 - 2j], np.complex128)
-                return np.concatenate([edges, parts[0] + 1j * parts[1]]).astype(dtype)
+                return hosted(np.concatenate([edges, parts[0] + 1j * parts[1]]), dtype)
             if label in ("f16", "bf16", "f32", "f64"):
                 near = rng.uniform(-4, 4, self.count // 2)
                 wide = rng.standard_normal(self.count - near.size) * 10.0 ** rng.uniform(-6, 3, self.count - near.size)
@@ -130,7 +133,9 @@ class Errors:
         got: array of shape (n,) of a NumPy number type. want: array of shape (n,), mpmath numbers or integers.
         slack: for each element, what half a unit of each operand moves the exact result by; an error is then
         counted against the larger of that and one unit of the result."""
-        kind = got.dtype.kind
+        part = PARTS.get(got.dtype)
+        values = paired(got)
+        kind = "c" if part is not None else got.dtype.kind
         for index in range(got.shape[0]):
             exact = want[index]
             if kind in "iub":
@@ -140,8 +145,8 @@ class Errors:
                     self.units.extend([] if bad else [0.0])
                 continue
             units = (
-                self._complex(got[index], exact, got.dtype)
-                if kind == "c"
+                self._complex(values[index], exact, part)
+                if part is not None
                 else self._float(float(got[index]), exact, got.dtype, slack[index] if slack else None)
             )
             if units is None:
@@ -193,15 +198,19 @@ class Errors:
         self.relative = max(self.relative, float(difference / size))
         return float(difference / spacing)
 
-    def _complex(self, got: complex, exact: mpmath.mpc | mpmath.mpf, dtype: np.dtype) -> float | None:
-        part = np.float32 if dtype == np.complex64 else np.float64
+    def _complex(self, got: complex, exact: mpmath.mpc | mpmath.mpf, part: type[np.floating]) -> float | None:
+        """The error of one complex value in units of the last place of its larger part, of the float type `part`.
+
+        None where the reference is no finite value and the result is none either, or where its larger part is
+        too near an end of the type to count units: within 2 bits of the largest value, or so small that a
+        subnormal smaller part is within a unit of it."""
         info = np.finfo(part)
         exact = mpmath.mpc(exact)
         parts = (exact.real, exact.imag)
         if any(mpmath.isnan(value) or mpmath.isinf(value) for value in parts):
             return None if not (np.isfinite(got.real) and np.isfinite(got.imag)) else np.inf
         size = max(abs(value) for value in parts)
-        if size > float(info.max) / 4 or size < float(info.tiny) * 1e8:
+        if size > float(info.max) / 4 or size < float(info.tiny) * SMALL.get(part, 1e8):
             return None
         if not (np.isfinite(got.real) and np.isfinite(got.imag)):
             return np.inf

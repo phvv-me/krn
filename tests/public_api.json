@@ -2457,6 +2457,10 @@
         "defined_in": "krn.types.numbers.floating",
         "kind": "value"
       },
+      "c16": {
+        "defined_in": "krn.types.numbers.floating",
+        "kind": "value"
+      },
       "c32": {
         "defined_in": "krn.types.numbers.floating",
         "kind": "value"
@@ -2602,6 +2606,10 @@
         "kind": "value"
       },
       "mc128": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "mc16": {
         "defined_in": "krn.types",
         "kind": "value"
       },
@@ -2882,6 +2890,10 @@
         "kind": "value"
       },
       "vc128": {
+        "defined_in": "krn.types",
+        "kind": "value"
+      },
+      "vc16": {
         "defined_in": "krn.types",
         "kind": "value"
       },

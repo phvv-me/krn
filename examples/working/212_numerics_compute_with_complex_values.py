@@ -5,7 +5,9 @@ A complex tensor takes the operators and the functions of krn.math, and c128 is 
 `+ - * /` with another complex value, with a real of the type of its parts or with a Python number; `.real`, `.imag`,
 `.conj()` and `abs` read it, and `T.c64(real, imag)` builds one. The functions of `krn.math` that are closed over the
 complex numbers take it under their own names, here `exp` and `sqrt`, with the branch cut of the square root chosen
-by the sign of a zero imaginary part. `T.c128` has f64 parts, so a target without f64 refuses it by name.
+by the sign of a zero imaginary part. `T.c128` has f64 parts, so a target without f64 refuses it by name. `T.c32`
+has f16 parts: NumPy has no such type, so its array is a record of two float16, four bytes an element. Its
+operators are the half precision arithmetic of the parts, and a function of it is the `c64` one rounded once.
 
 Milestone: 2
 Topics: complex numbers, branch cuts, target refusals
@@ -22,6 +24,7 @@ from krn import types as T
 from krn.errors import TargetError
 
 log = logging.getLogger("212_numerics_compute_with_complex_values")
+HALF_COMPLEX = np.dtype([("real", np.float16), ("imag", np.float16)])  # the host array of a `T.c32` tensor
 
 
 @kernel
@@ -52,6 +55,14 @@ def wide_square(z: Vector[T.c128], out: Vector[T.c128]) -> None:
         out[i] = z[i] * z[i]
 
 
+@kernel
+def half_turn(z: Vector[T.c32], turned: Vector[T.c32], root: Vector[T.c32]) -> None:
+    """Each value turned a quarter in half precision, and its square root."""
+    for i in items(z.shape[0]):
+        turned[i] = z[i] * T.c32(0.0, 1.0)
+        root[i] = math.sqrt(z[i])
+
+
 def main() -> None:
     for device in krn.devices():
         level = f"[device {device.target.arch}]"
@@ -59,6 +70,7 @@ def main() -> None:
         _check_euler(device, level)
         _check_branch_cut(device, level)
         _check_wide(device, level)
+        _check_halves(device, level)
 
 
 def _check_arithmetic(device: krn.host.Device, level: str) -> None:
@@ -102,6 +114,18 @@ def _check_wide(device: krn.host.Device, level: str) -> None:
         log.info("%s c128 is refused by name: its parts are f64, which the target lacks", level)
     else:
         raise AssertionError("expected TargetError for c128")
+
+
+def _check_halves(device: krn.host.Device, level: str) -> None:
+    z = np.zeros(3, HALF_COMPLEX)
+    z["real"], z["imag"] = [3.0, -4.0, 0.25], [4.0, 0.0, -1.5]
+    turned, root = np.zeros_like(z), np.zeros_like(z)
+    half_turn[device](z, turned, root)
+    assert np.array_equal(turned["real"], -z["imag"]) and np.array_equal(turned["imag"], z["real"]), turned
+    exact = np.sqrt(z["real"].astype(np.float64) + 1j * z["imag"])
+    assert np.array_equal(root["real"], exact.real.astype(np.float16)), root
+    assert np.array_equal(root["imag"], exact.imag.astype(np.float16)), root
+    log.info("%s c32 holds 4 bytes a value: sqrt(3 + 4i) = %s, the c64 root rounded once", level, root[0])
 
 
 if __name__ == "__main__":

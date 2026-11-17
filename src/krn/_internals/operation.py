@@ -535,6 +535,11 @@ def has_row_for(function: FunctionType, dtype: Dtype, family: type[Target]) -> b
     )
 
 
+def names_type(function: FunctionType, dtype: Dtype, family: type[Target]) -> bool:
+    """Whether a row of `function` was written for `dtype` on targets of `family` and lowers it."""
+    return any(not isinstance(spec.lowering, Refused) for spec in _rows_naming(function, dtype, family))
+
+
 def refuses_type(function: FunctionType, dtype: Dtype, family: type[Target]) -> bool:
     """Whether the rows of `function` that name `dtype` all refuse it, with at least one such row."""
     named = _rows_naming(function, dtype, family)

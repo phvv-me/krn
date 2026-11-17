@@ -46,8 +46,14 @@ INTEGERS: dict[str, type[np.integer]] = {
     "i8": np.int8, "i16": np.int16, "i32": np.int32, "i64": np.int64, "u8": np.uint8, "u16": np.uint16,
     "u32": np.uint32, "u64": np.uint64,
 }  # fmt: skip
-NUMPY: dict[str, type[np.generic]] = {
-    **FLOATS, **INTEGERS, "u1": np.bool_, "c64": np.complex64, "c128": np.complex128,
+# NumPy has no complex type of two float16 parts: a c32 array is a record of the two, the real part first
+HALF_COMPLEX = np.dtype([("real", np.float16), ("imag", np.float16)])
+NUMPY: dict[str, type[np.generic] | np.dtype] = {
+    **FLOATS, **INTEGERS, "u1": np.bool_, "c32": HALF_COMPLEX, "c64": np.complex64, "c128": np.complex128,
+}  # fmt: skip
+# the float type of each part of a complex host type
+PARTS: dict[np.dtype, type[np.floating]] = {
+    HALF_COMPLEX: np.float16, np.dtype(np.complex64): np.float32, np.dtype(np.complex128): np.float64,
 }  # fmt: skip
 PACKED = ("i8x4", "u8x4", "i16x2", "u16x2", "f16x2", "bf16x2")  # words a function may fix a parameter to
 GENERIC = frozenset({"Scalar", "Ordered", "Integer", "FloatingPoint", "Float", "cfp"})
@@ -62,6 +68,24 @@ MODES: dict[type, tuple[str, ...]] = {  # the constants of `krn.types` a mode is
 LOCATION = re.compile(r"\b(line|column|scopeLine)\b: \d+")
 FOLDER = re.compile(r'filename: "[^"]*?([^"/]*)", directory: "[^"]*"')
 RESULT_TYPES: dict[tuple[str, str, str], tuple[str, ...]] = {}  # function, type and target, then each result's type
+
+
+def hosted(values: np.ndarray, dtype: type[np.generic] | np.dtype) -> np.ndarray:
+    """Complex `values` of shape (n,) as an array of a complex host type, each part rounded to the type's part."""
+    if np.dtype(dtype).names is None:
+        return values.astype(dtype)
+    records = np.zeros(values.shape, dtype)
+    records["real"], records["imag"] = values.real, values.imag
+    return records
+
+
+def paired(values: np.ndarray) -> np.ndarray:
+    """A record array of two parts as a complex128 array of the same values, and any other array as it is."""
+    if values.dtype.names is None:
+        return values
+    wide = np.zeros(values.shape, np.complex128)
+    wide.real, wide.imag = values["real"], values["imag"]
+    return wide
 
 
 class Role(StrEnum):
@@ -284,7 +308,7 @@ class Cell:
             raise Refused(error.message.split("error: ")[-1]) from error
 
     @staticmethod
-    def _numpy(name: str) -> type[np.generic]:
+    def _numpy(name: str) -> type[np.generic] | np.dtype:
         return NUMPY.get(name, np.uint32)  # a packed word is 32 bits on the host
 
     def _module(self, results: tuple[str, ...] | None) -> ModuleType:

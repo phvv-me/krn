@@ -21,7 +21,7 @@ import scipy.special
 
 from tests.helpers.exact_grid import ceil_to, floor_to, step
 
-from .cells import FLOATS
+from .cells import FLOATS, PARTS, paired
 
 mpmath.mp.dps = 40
 MP = mpmath.mp
@@ -414,6 +414,11 @@ WHOLE: dict[str, Callable[..., int]] = {
 }  # fmt: skip
 
 
+def _round_parts(z: Exact) -> Exact:
+    """A complex value with each part at the nearest whole number, a tie at the even one, as NumPy rounds it."""
+    return mpmath.mpc(mpmath.nint(z.real), mpmath.nint(z.imag))
+
+
 def _lifted(value: complex | float | int | np.generic) -> Exact:
     if isinstance(value, (complex, np.complexfloating)):
         return mpmath.mpc(float(value.real), float(value.imag))
@@ -427,12 +432,20 @@ class Reference:
     source: str
     function: Callable[..., tuple[np.ndarray, ...]]
     exact: bool
+    typed: bool = False  # the function reads the type of its operands, so a record of halves reaches it as it is
 
     def values(self, *operands: np.ndarray | int | float) -> tuple[np.ndarray, ...]:
-        """One array a result, each of shape (n,): mpmath numbers for a float or complex cell, or NumPy integers."""
+        """One array a result, each of shape (n,): mpmath numbers for a float or complex cell, or NumPy integers.
+
+        A c32 operand, a record of two halves, reaches the function as the complex128 array of the same values."""
+        given = (
+            operands
+            if self.typed
+            else [paired(operand) if isinstance(operand, np.ndarray) else operand for operand in operands]
+        )
         with warnings.catch_warnings(), np.errstate(all="ignore"):
             warnings.simplefilter("ignore")
-            return self.function(*operands)
+            return self.function(*given)
 
     @cached_property
     def digest(self) -> str:
@@ -544,10 +557,11 @@ def _in_type(function: Callable[..., np.ndarray | tuple[np.ndarray, ...]]) -> Ca
 def _classed(test: Callable[[np.ndarray, float], np.ndarray]) -> Callable[..., tuple[np.ndarray, ...]]:
     def evaluated(*operands: np.ndarray | int | float) -> tuple[np.ndarray, ...]:
         (x,) = (operand for operand in operands if isinstance(operand, np.ndarray))
-        if x.dtype.kind == "c":  # infinite when a part is, else a NaN when a part is, else its larger part
-            real, imag = np.abs(x.real.astype(np.float64)), np.abs(x.imag.astype(np.float64))
+        if x.dtype in PARTS:  # infinite when a part is, else a NaN when a part is, else its larger part
+            wide = paired(x)
+            real, imag = np.abs(wide.real.astype(np.float64)), np.abs(wide.imag.astype(np.float64))
             endless = np.isinf(real) | np.isinf(imag)
-            least = float(np.finfo(x.real.dtype).smallest_normal)
+            least = float(np.finfo(PARTS[x.dtype]).smallest_normal)
             return (test(np.where(endless, np.inf, np.maximum(real, imag)), least),)
         least = float(ml_dtypes.finfo(x.dtype).smallest_normal) if x.dtype.kind in "fV" else 1.0
         return (test(x.astype(np.float64), least),)
@@ -637,7 +651,8 @@ def reference(name: str, label: str) -> Reference | None:
     name = ALIASES.get(name, name)
     spelled = NUMPY_NAMES.get(name, name)
     if name.removeprefix("is_") in CLASSED and name.startswith("is_"):
-        return Reference("the bits of the value", _classed(CLASSED[name.removeprefix("is_")]), exact=True)
+        tested = _classed(CLASSED[name.removeprefix("is_")])
+        return Reference("the bits of the value", tested, exact=True, typed=True)
     if label[0] in "iu":
         if name in WHOLE:
             return Reference("exact integers", _whole(WHOLE[name]), exact=True)
@@ -653,6 +668,8 @@ def reference(name: str, label: str) -> Reference | None:
         return Reference("exact fractions", _directed_root(SIDES[mode], label), exact=True)
     if not complex_cell and (extra := _float_extras(name, label)) is not None:
         return Reference("mpmath", _mpmath(extra, real=True), exact=True)
+    if complex_cell and name == "round":
+        return Reference("mpmath", _mpmath(_round_parts, real=False), exact=True)
     if name in ELEMENTARY:
         library = getattr(scipy.special, spelled, None) or getattr(np, spelled, None)
         special = library if name in SPECIAL_BY_LIBRARY and not complex_cell else None

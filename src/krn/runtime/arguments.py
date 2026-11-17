@@ -19,6 +19,8 @@ from krn.compiler.capture import ConstValue
 from krn.compiler.dtypes import (
     BF16,
     BF16X2,
+    C16,
+    C32,
     C64,
     C128,
     F4E2M1,
@@ -69,12 +71,15 @@ if TYPE_CHECKING:
 type Argument = HostArgument
 type Value = int | float | np.ndarray | Mapping[str, Value]
 
+# NumPy has no complex type of two float16 parts, so a c32 array is a record of the two, the real part first:
+# four bytes an element, as the device holds it
+HALF_COMPLEX = np.dtype([("real", np.float16), ("imag", np.float16)])
 NUMPY = {
     U1: np.dtype(np.bool_), U8: np.dtype("uint8"), uint(16): np.dtype("uint16"), U32: np.dtype("uint32"),
     U64: np.dtype("uint64"),
     sint(8): np.dtype("int8"), sint(16): np.dtype("int16"), sint(32): np.dtype("int32"), sint(64): np.dtype("int64"),
     F16: np.dtype("float16"), F32: np.dtype("float32"), F64: np.dtype("float64"),
-    C64: np.dtype("complex64"), C128: np.dtype("complex128"),
+    C32: HALF_COMPLEX, C64: np.dtype("complex64"), C128: np.dtype("complex128"),
     I8X4: np.dtype("uint32"), U8X4: np.dtype("uint32"), I16X2: np.dtype("uint32"), U16X2: np.dtype("uint32"),
     F16X2: np.dtype("uint32"), BF16X2: np.dtype("uint32"),
 }  # fmt: skip
@@ -89,6 +94,7 @@ NARROW_NUMPY = (
         fp(3, 2): np.dtype(ml_dtypes.float6_e3m2fn),
         fp(2, 1): np.dtype(ml_dtypes.float4_e2m1fn),
         fp(8, 0, signed=False): np.dtype(ml_dtypes.float8_e8m0fnu),
+        C16: np.dtype([("real", ml_dtypes.float8_e4m3fn), ("imag", ml_dtypes.float8_e4m3fn)]),
     }
     if ml_dtypes is not None
     else {}

@@ -132,8 +132,10 @@ class Dtype:
     @property
     def arithmetic(self) -> bool:
         """Whether arithmetic computes in this type. A float of fewer than 16 bits is stored and converted only, so its
-        operations go through `.to(T.f32)`, where its rounding is chosen. A token has no arithmetic at all."""
-        return self.kind is not Kind.TOKEN and not (self.is_float and self.bits < 16)
+        operations go through `.to(T.f32)`, where its rounding is chosen, and so is a complex value of two such parts.
+        A token has no arithmetic at all."""
+        stored = (self.is_float and self.bits < 16) or (self.part is not None and not self.part.arithmetic)
+        return self.kind is not Kind.TOKEN and not stored
 
     @property
     def max_finite(self) -> float:
@@ -260,7 +262,9 @@ TOKEN = canonical(Dtype(Kind.TOKEN))
 U1, U8, U16, U32, U64, I32, I64 = uint(1), uint(8), uint(16), uint(32), uint(64), sint(32), sint(64)
 I8X4, U8X4, I16X2, U16X2 = packed(sint(8)), packed(U8), packed(sint(16)), packed(U16)
 F16X2, BF16X2 = packed(F16), packed(BF16)
-C64, C128 = complex_of(F32), complex_of(F64)
+C32, C64, C128 = complex_of(F16), complex_of(F32), complex_of(F64)
+C16 = complex_of(fp(4, 3))  # two f8e4m3fn codes, a byte each: stored and converted, as its parts are
+COMPLEX = frozenset({C32, C64, C128})  # the complex types a device computes in
 INTEGERS = frozenset({U1, U8, U16, U32, U64, sint(8), sint(16), I32, I64})  # the integers the general functions take
 HALF = frozenset({F16, BF16})  # the half precision floats
 # the float an integer operand of a float function converts to: the float of its own width, and f16 for the
@@ -319,7 +323,7 @@ SKETCH: dict[Dtype, type[scalar.Scalar]] = {
     for name in dir(module)
     if is_sketch_type(alias := getattr(module, name))
 }  # the named types of krn.T by dtype
-SKETCH[C64], SKETCH[C128] = floating.c64, floating.c128
+SKETCH[C16], SKETCH[C32], SKETCH[C64], SKETCH[C128] = floating.c16, floating.c32, floating.c64, floating.c128
 
 
 def to_sketch(dtype: Dtype) -> type[scalar.Scalar]:

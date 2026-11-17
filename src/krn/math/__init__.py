@@ -48,6 +48,7 @@ from krn.compiler.dtypes import (
     BF16X2,
     C64,
     C128,
+    COMPLEX,
     F16,
     F16X2,
     F32,
@@ -4087,7 +4088,11 @@ def _register_complex() -> None:
     """Register the complex rows of the functions above.
 
     Each body of `complex_rows` is the row its function takes for a `c64` or a `c128` operand, on every target that
-    has the float type of the parts."""
+    has the float type of the parts. The bodies that only move, compare or do the arithmetic of parts are the rows
+    of a `c32` too, in half parts, as its operators are; every other function computes in `c64` and rounds once, as
+    the bodies scale by powers of two that a half does not hold."""
+    wider = frozenset({C64, C128})
+    halves = (add, sub, mul, div, conj, real, imag, replace_nan, isnan, isinf, isfinite, round, square, fma)
     rows: tuple[tuple[Callable[..., Scalar | Tile | Tensor], FunctionType], ...] = (
         (abs, complex_rows.modulus),
         (add, complex_rows.total),
@@ -4142,9 +4147,9 @@ def _register_complex() -> None:
         (fma, complex_rows.fused_product),
     )
     for function, body in rows:
-        specialize(function, Target, operands=frozenset({C64, C128}))(body)
-    specialize(sincos, Target, operands=frozenset({C64, C128}))(complex_rows.sine_and_cosine)
-    specialize(sincospi, Target, operands=frozenset({C64, C128}))(complex_rows.sine_and_cosine_of_pi_times)
+        specialize(function, Target, operands=COMPLEX if function in halves else wider)(body)
+    specialize(sincos, Target, operands=wider)(complex_rows.sine_and_cosine)
+    specialize(sincospi, Target, operands=wider)(complex_rows.sine_and_cosine_of_pi_times)
 
 
 def _register_integers() -> None:

@@ -31,7 +31,7 @@ from krn.types.numbers.integer import Integer
 
 from .._internals.budget import BoundedMap
 from ..errors import CaptureError, Span, UnknownName
-from .dtypes import F32, F64, PY_BOOL, PY_FLOAT, PY_INT, Dtype, Sketch, complex_of, from_sketch, is_sketch_type
+from .dtypes import C16, COMPLEX, PY_BOOL, PY_FLOAT, PY_INT, Dtype, Sketch, complex_of, from_sketch, is_sketch_type
 from .ir import TensorType
 
 type FuncOrClass = ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
@@ -833,13 +833,14 @@ class Module:
         return from_sketch(found)
 
     def complex_dtype(self, found: Sketch | None, node: ast.expr) -> Dtype:
-        """The complex type `c64` or `c128` of two f32 or f64 parts. Narrower parts (`c32`) need a component policy."""
+        """The complex type of two f8e4m3fn, f16, f32 or f64 parts: `c16`, `c32`, `c64` or `c128`."""
         part = from_sketch(get_args(found)[0])
-        if part not in (F32, F64):
+        if complex_of(part) not in COMPLEX | {C16}:
             raise CaptureError(
                 self.span(node),
-                f"complex parts must be f32 (c64) or f64 (c128), got {part}: a c32 with f16 parts needs an explicit "
-                "component policy (#complex-arithmetic)",
+                f"complex parts must be f8e4m3fn (c16), f16 (c32), f32 (c64) or f64 (c128), got {part}: each width "
+                "has one complex type, and two parts of 4 bits share a byte, which no device stores an element of "
+                "yet (#surface-narrow-complex)",
             )
         return complex_of(part)
 
