@@ -265,7 +265,11 @@ def jv[F: fp](v: F, x: F) -> F:
     """
     one = math.abs(math.copysign(1.0, x))
     j, _ = _jy_guarded(one * v, one * x)
-    return j
+    # at the orders 0, 1 and -1 and a finite x, the functions of that order: they factor their first zeros out
+    # exactly, where the recurrence loses the digits of a value next to a zero
+    lowest = math.where(v == 0.0, math.j0(x), v * math.j1(x))
+    taken = (x - x == 0.0) and (math.abs(v) <= 1.0) and (v == math.rint(v))
+    return math.where(taken, lowest, j)
 
 
 @specialize(jv, Target, operands=frozenset({F16}))

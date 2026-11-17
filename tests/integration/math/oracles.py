@@ -282,10 +282,56 @@ ELEMENTARY |= {
     "stirling2": _stirling2, "multigammaln": _multigammaln, "legendre_p": mpmath.legendre,
     "assoc_legendre_p": _assoc_legendre_p, "sph_legendre_p": _sph_legendre_p,
 }  # fmt: skip
+
+
 # an orthogonal polynomial of a whole order n at x, by SciPy's order of the arguments and then by PyTorch's; a Bessel
 # function of a real order; and the confluent hypergeometric functions: mpmath's, where SciPy's float64 is the less
 # exact of the 2 in an `f64` cell
-FINER: dict[str, Callable[..., Exact]] = {
+def _chi_square(v: Exact, x: Exact) -> Exact:
+    """The chi-square distribution with v degrees of freedom at x where it is an integral, v > 0 and x >= 0, and
+    SciPy's value elsewhere, which says what the edges are."""
+    if v > 0 and x >= 0:
+        return mpmath.gammainc(v / 2, 0, x / 2, regularized=True)
+    return _lifted(scipy.special.chdtr(float(v), float(x)))
+
+
+def _chi_square_tail(v: Exact, x: Exact) -> Exact:
+    """The chi-square survival function, as `_chi_square` is the distribution: SciPy's float64 is 144 units off at
+    (1, 2), where the value is erfc(1)."""
+    if v > 0 and x >= 0:
+        return mpmath.gammainc(v / 2, x / 2, mpmath.inf, regularized=True)
+    return _lifted(scipy.special.chdtrc(float(v), float(x)))
+
+
+def _log_beta(a: Exact, b: Exact) -> Exact:
+    """The logarithm of the beta function for 2 positive operands, by the 3 log gammas, and SciPy's value elsewhere.
+    Next to (1, 1), where the value is near zero, SciPy's float64 is 90 units off."""
+    if a > 0 and b > 0:
+        return mpmath.loggamma(a) + mpmath.loggamma(b) - mpmath.loggamma(a + b)
+    return _lifted(scipy.special.betaln(float(a), float(b)))
+
+
+def _dirichlet(x: Exact, n: Exact) -> Exact:
+    """The Dirichlet kernel sin(n x / 2) / (n sin(x / 2)) of a whole n >= 1, and a NaN for any other n, as SciPy
+    gives. It is computed at 80 digits, so the phase n x / 2 of the largest whole operands of an integer cell
+    (2**53 each) keeps its digits, which SciPy's float64 loses."""
+    if not (mpmath.isfinite(x) and mpmath.isfinite(n)) or n < 1 or n != int(n):
+        return mpmath.nan
+    with mpmath.workdps(80):
+        below = mpmath.sin(x / 2)
+        return mpmath.mpf(1) if below == 0 else mpmath.sin(n * x / 2) / (n * below)
+
+
+def _sine_cosine_integrals(x: Exact) -> tuple[Exact, Exact]:
+    """Si(x) and Ci(|x|), as SciPy pairs them, and SciPy's pair at an infinity or a NaN. Next to the zero of Ci at
+    3.38, SciPy's float64 is 500 units off."""
+    if not mpmath.isfinite(x):
+        sine, cosine = scipy.special.sici(float(x))
+        return _lifted(sine), _lifted(cosine)
+    return mpmath.si(x), mpmath.ci(abs(x))
+
+
+FINER: dict[str, Callable[..., Exact | tuple[Exact, Exact]]] = {
     "legendre": mpmath.legendre, "chebyt": mpmath.chebyt, "chebyu": mpmath.chebyu, "hermite": mpmath.hermite,
     "laguerre": lambda n, x, **o: mpmath.laguerre(n, 0, x, **o), "genlaguerre": mpmath.laguerre,
     "gegenbauer": mpmath.gegenbauer, "jacobi": mpmath.jacobi,
@@ -303,7 +349,8 @@ FINER: dict[str, Callable[..., Exact]] = {
     "jn": mpmath.besselj, "yn": mpmath.bessely, "kn": mpmath.besselk,
     "i0e": _scaled_first(0), "i1e": _scaled_first(1),
     "hyp0f1": mpmath.hyp0f1, "hyp1f1": mpmath.hyp1f1, "hyp2f1": mpmath.hyp2f1, "hyperu": mpmath.hyperu,
-    "kl_div": _kl_div,
+    "kl_div": _kl_div, "chdtr": _chi_square, "chdtrc": _chi_square_tail, "betaln": _log_beta,
+    "sici": _sine_cosine_integrals, "diric": _dirichlet,
 }  # fmt: skip
 FINER |= {f"eval_{name}": function for name, function in FINER.items() if hasattr(scipy.special, f"eval_{name}")}
 FINER |= {
