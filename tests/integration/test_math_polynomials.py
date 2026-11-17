@@ -385,3 +385,19 @@ def test_a_negative_degree_gives_zero_on_every_device() -> None:
         out = np.zeros_like(x)
         if launched(device, chebyt_each, "chebyt", n, x, out):
             np.testing.assert_array_equal(out, np.array([0.0, 0.0, 0.0, 1.0], np.float32))
+
+
+def test_a_hermite_polynomial_past_the_type_is_the_infinity_of_its_sign_on_every_device() -> None:
+    # at x = 2**24 the terms of degree 6 and up are past float32: 2 infinite terms in a row once made a NaN
+    n = np.array([5, 6, 7, 8, 9, 7, 8, 12], np.int32)
+    x = np.array([2.0**24] * 5 + [-(2.0**24)] * 2 + [2.0**11], np.float32)
+    with np.errstate(over="ignore"):
+        wants = [sp.eval_hermite(n, x.astype(np.float64)), sp.eval_hermitenorm(n, x.astype(np.float64))]
+    for device in krn.devices():
+        for name, each, want in zip(("hermite", "hermitenorm"), (hermite_each, hermitenorm_each), wants, strict=True):
+            out = np.zeros(n.size, np.float32)
+            if not launched(device, each, name, n, x, out):
+                continue
+            past = np.abs(want) > np.finfo(np.float32).max
+            assert np.array_equal(out[past], np.sign(want[past]) * np.inf), (device.target.arch, name, out)
+            assert np.allclose(out[~past], want[~past], rtol=1e-5, atol=0), (device.target.arch, name, out)

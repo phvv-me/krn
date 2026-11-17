@@ -52,6 +52,16 @@ def _leading_power[F: fp](n: i32 | int, x: F) -> F:
 
 
 @operation
+def _restored[F: fp](value: F, scaled: F) -> F:
+    """`value` times 2**scaled, the power of two a recurrence divided its terms by.
+
+    The product is taken in 2 steps, so a value that is back inside the type is exact and one past it is the
+    infinity of its sign. A zero stays zero."""
+    half = math.exp2(scaled * 0.5)
+    return math.where(value == 0.0, value, value * half * half)
+
+
+@operation
 def _chebyshev_t[F: fp](n: i32 | int, x: F) -> F:
     """T_n(x), the Chebyshev polynomial of the first kind: T_0 = 1, T_1 = x, T_(k+1) = 2 x T_k - T_(k-1)."""
     one = _zero_like(x) + 1.0
@@ -121,39 +131,48 @@ def _chebyshev_w[F: fp](n: i32 | int, x: F) -> F:
 
 @operation
 def _hermite_h[F: fp](n: i32 | int, x: F) -> F:
-    """H_n(x), the physicists' Hermite polynomial: H_0 = 1, H_1 = 2 x, H_(k+1) = 2 x H_k - 2 k H_(k-1)."""
+    """H_n(x), the physicists' Hermite polynomial: H_0 = 1, H_1 = 2 x, H_(k+1) = 2 x H_k - 2 k H_(k-1).
+
+    The 2 terms are divided by 2**60 whenever the new one passes it, and the result is multiplied back
+    (`_restored`), so a value past the type is the infinity of its own sign, where 2 infinite terms would give a NaN."""
     one = _zero_like(x) + 1.0
     previous = one
     current = 2.0 * x
     index = one
+    scaled = _zero_like(x)
     for _ in range(n - 1):
         following = 2.0 * x * current - 2.0 * index * previous
-        previous = current
-        current = following
+        large = math.abs(following) > 1.152921504606847e18
+        previous = math.where(large, current * 8.673617379884035e-19, current)
+        current = math.where(large, following * 8.673617379884035e-19, following)
+        scaled = scaled + math.where(large, 60.0, 0.0)
         index = index + 1.0
-    infinite = _leading_power(n, x)
     zero = _zero_like(x)
     # x - x is NaN for an infinite x, where the recurrence computes inf - inf, and for a NaN x, which stays one
-    reached = math.where(x - x != 0.0, math.where(x == x, infinite, current), current)
+    reached = math.where(x - x != 0.0, math.where(x == x, _leading_power(n, x), current), _restored(current, scaled))
     return math.where(n < 0, zero, math.where(n == 0, zero + 1.0, reached))
 
 
 @operation
 def _hermite_he[F: fp](n: i32 | int, x: F) -> F:
-    """He_n(x), the probabilists' Hermite polynomial: He_0 = 1, He_1 = x, He_(k+1) = x He_k - k He_(k-1)."""
+    """He_n(x), the probabilists' Hermite polynomial: He_0 = 1, He_1 = x, He_(k+1) = x He_k - k He_(k-1).
+
+    The 2 terms are kept inside the type as those of `_hermite_h` are."""
     one = _zero_like(x) + 1.0
     previous = one
     current = x
     index = one
+    scaled = _zero_like(x)
     for _ in range(n - 1):
         following = x * current - index * previous
-        previous = current
-        current = following
+        large = math.abs(following) > 1.152921504606847e18
+        previous = math.where(large, current * 8.673617379884035e-19, current)
+        current = math.where(large, following * 8.673617379884035e-19, following)
+        scaled = scaled + math.where(large, 60.0, 0.0)
         index = index + 1.0
-    infinite = _leading_power(n, x)
     zero = _zero_like(x)
     # x - x is NaN for an infinite x, where the recurrence computes inf - inf, and for a NaN x, which stays one
-    reached = math.where(x - x != 0.0, math.where(x == x, infinite, current), current)
+    reached = math.where(x - x != 0.0, math.where(x == x, _leading_power(n, x), current), _restored(current, scaled))
     return math.where(n < 0, zero, math.where(n == 0, zero + 1.0, reached))
 
 
