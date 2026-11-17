@@ -9,6 +9,7 @@ the printed kernel keeps a validity byte for those and for nothing else.
 
 import dataclasses
 from collections.abc import Iterator, Mapping
+from functools import cache
 
 from krn._internals import operation
 from krn._internals.dataclass import value
@@ -71,9 +72,15 @@ def walk(body: tuple[Stmt, ...]) -> Iterator[Stmt]:
                 yield from walk(final)
 
 
+@cache
+def _field_names(kind: type[Expr | Stmt]) -> tuple[str, ...]:
+    """The fields of a node class, read once: the passes ask for the children of millions of nodes."""
+    return tuple(field.name for field in dataclasses.fields(kind))
+
+
 def children(e: Expr | Stmt) -> Iterator[Expr]:
-    for field in dataclasses.fields(e):
-        value = getattr(e, field.name)
+    for name in _field_names(type(e)):
+        value = getattr(e, name)
         if isinstance(value, Expr):
             yield value
         elif isinstance(value, tuple):

@@ -228,11 +228,13 @@ PACKAGE = Path(__file__).resolve().parents[1]
 def host_declaration(file: Path, found: FuncOrClass) -> bool:
     """A plain function of the krn package, such as `krn.math.min`, is a declaration: a call dispatches on its module
     and name where it is written, and its body is never inlined, in its own file as much as in an importing one."""
-    return (
-        file.resolve().is_relative_to(PACKAGE)
-        and isinstance(found, ast.FunctionDef)
-        and not KERNEL_DECORATORS & set(decorators(found))
-    )
+    return _in_package(file) and isinstance(found, ast.FunctionDef) and not KERNEL_DECORATORS & set(decorators(found))
+
+
+@cache
+def _in_package(file: Path) -> bool:
+    """Whether a source file is one of the krn package, resolved once a file: capture asks at every name it looks up."""
+    return file.resolve().is_relative_to(PACKAGE)
 
 
 def foldable(fn: ast.FunctionDef) -> bool:

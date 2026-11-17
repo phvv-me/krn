@@ -307,6 +307,7 @@ class _Exits:
         self.failures: list[tuple[Span, str]] = []  # the exits and `try` regions that strand a barrier
         self.collectives: list[tuple[Span, str]] = []  # the collectives some threads of their group do not reach
         self.deferred: set[int] = set()  # the raise sites of generated checks that run deferred, Rule 5
+        self.barriers: dict[int, bool] = {}  # whether each statement is a barrier, by its identity
 
     def block(self, body: tuple[Stmt, ...], after: Span | None, path: _Path) -> Span | None:
         """The first barrier reached from the top of `body`; `after` is the first one reached once `body` ends."""
@@ -465,14 +466,15 @@ class _Exits:
         return next((statement.span for statement in walk(body) if self.collective(statement)), None)
 
     def collective(self, statement: Stmt) -> bool:
-        """Whether the statement is a barrier or calls a collective operation, not counting nested statements."""
-        if isinstance(statement, Sync):
-            return True
-        return any(
-            isinstance(found, Intrinsic) and not is_elementwise(found) and operation.is_collective(found.name)
-            for expression in expressions(statement)
-            for found in nested(expression)
-        )
+        """Whether the statement is a barrier or calls a collective operation, not counting nested statements. The
+        answer is kept, since `first_barrier` asks it again for each `if` around the statement."""
+        if (known := self.barriers.get(id(statement))) is None:
+            known = self.barriers[id(statement)] = isinstance(statement, Sync) or any(
+                isinstance(found, Intrinsic) and not is_elementwise(found) and operation.is_collective(found.name)
+                for expression in expressions(statement)
+                for found in nested(expression)
+            )
+        return known
 
     def uniform(self, e: Expr) -> bool:
         return is_uniform(e, definitions=self.definitions)

@@ -1262,6 +1262,7 @@ class Builder:
         # One identity per struct class and its type arguments, shared by every argument of that type.
         self.specializations: dict[tuple[Span, tuple[Dtype, ...]], StructType] = {}
         self.names = set(RESERVED)
+        self.suffixes: dict[str, int] = {}  # the last suffix `fresh` gave each name, where its search resumes
         self.assigned: Counter[str] = Counter()
         self.returned: Binding | None = None
         self.weak: dict[str, Weak] = {}
@@ -1785,10 +1786,14 @@ class Builder:
         return value
 
     def fresh(self, name: str) -> str:
-        unique, count = name, 1
+        """A name no variable of the kernel has: `name`, else `name_2`, `name_3` and so on. Names are never given
+        back, so the search resumes after the last suffix the name got, and a body with thousands of temporaries
+        does not try the taken ones again at each one."""
+        unique, count = name, self.suffixes.get(name, 1)
         while unique in self.names:
             count += 1
             unique = f"{name}_{count}"
+        self.suffixes[name] = count
         self.names.add(unique)
         return unique
 

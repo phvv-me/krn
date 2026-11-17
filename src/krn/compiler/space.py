@@ -451,12 +451,7 @@ def closed(expression: Expr, definitions: Mapping[str, Expr]) -> Expr:
 
 def expressions(statement: Stmt) -> Iterator[Expr]:
     """The expressions a statement holds directly, not those of the statements nested in it."""
-    for field in dataclasses.fields(statement):
-        value = getattr(statement, field.name)
-        if isinstance(value, Expr):
-            yield value
-        elif isinstance(value, tuple):
-            yield from (item for item in value if isinstance(item, Expr))
+    return children(statement)
 
 
 def nested(expression: Expr) -> Iterator[Expr]:
