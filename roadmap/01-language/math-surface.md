@@ -58,6 +58,7 @@ The set `krn.math` must support, by the shape of the function. Scalar to scalar 
 | Classes of a value | `is_(x, classes)` | 3, and no test for normal, subnormal or zero | 1 |
 | Choosing | `where`, `min`, `max`, `fmin`, `fmax`, `clip`, `relu`, `lerp`, `inverse_lerp`, `in_range` | 10, and 7 `replace_*` | 10 |
 | Activations | `sigmoid` (`expit`), `log_expit`, `logit`, `softplus`, `silu`, `gelu`, `huber`, `pseudo_huber` | 8, and 8 with a type in the name | 8 |
+| Series of written coefficients (ℝ) | `polyval(x, (c0, ..., cn))` and `chebval(x, (c0, ..., cn))`, with the names and the order of `numpy.polynomial`; the coefficients are a tuple written at the call, and the call is the kernel's own arithmetic | 2, built 2026-11-17 (#tower-groups) | 2 |
 
 **B. Integer and bit functions, scalar to scalar. Bound ℤ or ℕ.**
 
@@ -171,6 +172,8 @@ Each step ends with its cells in the math table and the whole gate (`krn-fast`, 
 
 - *What the numbers say.* The gain of `f16` on the GPU is the same 1.3 for the 99 functions in the type and the 215 through `f32`, so it comes from moving half the bytes, not from the arithmetic: most functions cost about 1 ns an element, which is the launch and its memory, and a launch here takes NumPy arrays. Where the function's own work dominates, a half through `f32` gains nothing, as expected, and on the CPU `f64` costs 9 percent more than `f32`, since the CPU rows are scalar code that a narrower type does not make wider.
 - *Outliers worth a look:* `mul` toward plus infinity in `f64` on the CPU is 21 times its `f32` time (the composed wide row), `hyperu` in `f16` is 3 times slower than in `f32` on the CPU, and `erfcx` in `f16` is 1.4 times slower than in `f32` on the GPU.
+
+*Built, 2026-11-17 (night), the first of (b)* (#tower-groups). `sqrt`, `exp`, `exp2`, `log`, `log2`, `sin`, `cos` and `tanh` lower an `f16` operand to the device's own half function on the Apple GPU, at 0.48 to 0.49 units. A body that reaches only such rows computes in `f16` itself, so 35 more cells of the Apple GPU are in the type, with the error their `f32` cells have in units (1.3 to 5 for most) where the `f32` route gave 0.5. Their speed in the type is not measured yet. The polynomial block (`polyval`, `chebval`) is written out as the body's own arithmetic, so it never widens a half precision body.
 
 **Do.** (a) A throughput measurement that leaves out the launch: device arrays in, device arrays out, many elements, per type, as a column of the math table. (b) True half rows where the device computes halves (Metal's `half` functions on the GPU, the FP16 instructions on the CPU), each measured for speed and for the error it costs against the `f32` route, so the choice between exact and fast is made function by function with both numbers. (c) Vector code on the CPU, whose width doubles as the type halves. **Check.** For each function and device the table shows time and error in every type, and a narrower type is never slower.
 

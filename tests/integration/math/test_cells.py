@@ -8,7 +8,8 @@ is conditioned, the error is counted against the larger of one unit of the resul
 operand moves the result by, which is the scale next to a zero of the function. A cell the ledger holds as
 disputed or unmeasured must still lower. A target that the ledger has no record of is held to the same bound, and
 may refuse a cell by name. A device whose key for a cell is the ledger's is skipped: the kernel is the one measured
-there. `--all-cells` measures every device.
+there. `--all-cells` measures every device, and 5 of the device's own functions are measured in `f32` every session,
+since a driver or a toolchain changes no key.
 """
 
 from pathlib import Path
@@ -19,13 +20,16 @@ import krn
 
 from .cells import Cell, Table
 from .ledger import Ledger
-from .measure import Measurement, Sample
+from .measure import Measurement, Sample, stale
 from .oracles import reference
 
 LEDGER = Ledger.load()
 CASES = [(function, label) for function, by_type in LEDGER.cells.items() for label in by_type]
 SIGNATURES = Table().by_name
 MEASUREMENT = Measurement(Sample())  # the operands the records were measured over
+# measured in f32 every session, changed or not: the device's own functions answer for its driver and its
+# toolchain, which no key holds
+SENTINELS = frozenset({"add", "exp", "log", "sqrt", "sin"})
 
 
 @pytest.fixture(scope="session")
@@ -34,18 +38,35 @@ def kernels(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return tmp_path_factory.mktemp("math_cells")
 
 
+@pytest.fixture(scope="session")
+def changed(request: pytest.FixtureRequest) -> frozenset[tuple[str, str, str]] | None:
+    """The function, type and target of each cell whose key is not the ledger's, among the functions this session
+    selected: found once, in several processes. None with `--all-cells`, which measures every cell."""
+    if request.config.getoption("--all-cells"):
+        return None
+    selected = (getattr(item, "callspec", None) for item in request.session.items)
+    functions = sorted(
+        {str(spec.params["function"]) for spec in selected if spec is not None and "function" in spec.params}
+    )
+    return frozenset(stale(functions, jobs=8))
+
+
 @pytest.mark.parametrize(("function", "label"), CASES, ids=[f"{function}-{label}" for function, label in CASES])
 def test_a_cell_of_the_math_table_keeps_its_route_and_its_bound_on_every_device(
-    function: str, label: str, kernels: Path, request: pytest.FixtureRequest
+    function: str, label: str, kernels: Path, changed: frozenset[tuple[str, str, str]] | None
 ) -> None:
     entry = LEDGER.cells[function][label]
     cell = Cell(SIGNATURES[function], label, kernels)
     source = reference(function, label)
-    every = request.config.getoption("--all-cells")
-    changed = [device for device in krn.devices() if every or entry.key(device.target.arch) != cell.key(device)]
-    if not changed:
+    sentinel = function in SENTINELS and label == "f32"
+    devices = [
+        device
+        for device in krn.devices()
+        if changed is None or sentinel or (function, label, device.target.arch) in changed
+    ]
+    if not devices:
         pytest.skip("unchanged on every device since the ledger recorded it (`--all-cells` measures it again)")
-    for device in changed:
+    for device in devices:
         arch = device.target.arch
         record = MEASUREMENT.record(cell, device, source, timed=False)
         recorded = arch in LEDGER.targets

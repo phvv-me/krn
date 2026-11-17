@@ -410,7 +410,7 @@ def _function_keys(function: str) -> list[tuple[str, str, str]]:
         return [(cell.label, device.target.arch, cell.key(device)) for cell in cells for device in krn.devices()]
 
 
-def _stale(names: Sequence[str], jobs: int) -> list[tuple[str, str, str]]:
+def stale(names: Sequence[str], jobs: int) -> list[tuple[str, str, str]]:
     """The function, type and target of each cell whose key on a device of this machine is not the ledger's: the cells
     a change to krn reached. A cell the ledger holds no key for on a device counts. The keys are computed in `jobs`
     processes, one function a task, and nothing is compiled or launched."""
@@ -438,10 +438,10 @@ def changed_cells(names: tuple[str, ...] = (), jobs: int = 8) -> None:
     jobs: the processes that compute the keys.
     """
     logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stdout)
-    stale = _stale(names, jobs)
-    for function, label, target in stale:
+    found = stale(names, jobs)
+    for function, label, target in found:
         log.info("%s %s %s", function, label, target)
-    log.info("%d changed", len(stale))
+    log.info("%d changed", len(found))
 
 
 @app.default
@@ -471,11 +471,11 @@ def measure(
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     out.parent.mkdir(parents=True, exist_ok=True)
     if changed and out.exists():
-        stale = set(_stale(names, jobs))
+        dropped = set(stale(names, jobs))
         rows = [(line, json.loads(line)) for line in out.read_text().splitlines()]
-        kept = [line for line, row in rows if (row["function"], row["type"], row["target"]) not in stale]
+        kept = [line for line, row in rows if (row["function"], row["type"], row["target"]) not in dropped]
         out.write_text("".join(f"{line}\n" for line in kept))
-        log.info("%d cells changed since the ledger: measuring them again", len(stale))
+        log.info("%d cells changed since the ledger: measuring them again", len(dropped))
     done = set()
     if out.exists():
         done = {(row["function"], row["type"], row["target"]) for row in map(json.loads, out.read_text().splitlines())}

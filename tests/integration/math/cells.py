@@ -211,14 +211,18 @@ class Cell:
         and its parameter types. So the key moves with the function's body, with every function the body reaches, and
         with the compiler and the printer, and with nothing else: the folders of the source files and the line
         numbers of the debug records are left out, so a checkout elsewhere has the same keys. A cell the device
-        refuses is keyed by its refusal reason."""
+        refuses is keyed by its refusal reason, and a cell whose probe binds no result by that failure."""
         operands = tuple(np.zeros(1, self._numpy(name)) for name in self.operand_types())
         try:
             kernel, program = self._program(device, operands)
         except Refused as refusal:
-            return hashlib.sha256(f"refused: {refusal.reason}".encode()).hexdigest()[:16]
-        text = FOLDER.sub(r'filename: "\1"', LOCATION.sub(r"\1: 0", program.text))
-        return hashlib.sha256(repr((text, program.options, program.threads, kernel.abi)).encode()).hexdigest()[:16]
+            identity = f"refused: {refusal.reason}"
+        except LookupError as error:  # `imag` of a real is the operand's zero, so the probe has no result local
+            identity = f"failed: {error!r}"
+        else:
+            text = FOLDER.sub(r'filename: "\1"', LOCATION.sub(r"\1: 0", program.text))
+            identity = repr((text, program.options, program.threads, kernel.abi))
+        return hashlib.sha256(identity.encode()).hexdigest()[:16]
 
     def run(self, device: krn.host.Device, operands: tuple[np.ndarray, ...]) -> tuple[np.ndarray, ...]:
         """The results of the function over `operands` on a device: one array of shape (n,) a result.
