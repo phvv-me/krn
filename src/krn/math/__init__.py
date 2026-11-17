@@ -2928,17 +2928,44 @@ def _expm1_apple[F: fp](x: F) -> F:
 def log1p[F: fp](x: F) -> F:
     """log(1 + x), accurate near zero: -infinity at -1, NaN below -1, and infinity at infinity.
 
-    Apple: Kahan's correction, log(u) / (u - 1) * x with u = 1 + x, which returns x when u rounds to one. Measured on
-    apple_m4 over every float32 input: 3.92 ulp on normal inputs; a subnormal input returns itself.
+    Apple: fdlibm's log1pf, the reduction of 1 + x to [sqrt(2)/2, sqrt(2)) and the series of 2 atanh, in float32:
+    0.55 ulp over a sixteenth of the float32 inputs. A tile keeps Kahan's correction, log(u) / (u - 1) * x with
+    u = 1 + x (3.92 ulp on normal inputs), until the bits of a tile can be read.
     """
     intercepted_by_capture("math.log1p")
 
 
-@specialize(log1p, Apple, operands=frozenset({F32}))
+@specialize(log1p, Apple, operands=frozenset({F32}), kinds=frozenset({Container.TILE}))
 def _log1p_apple[F: fp](x: F) -> F:
+    """Kahan's correction, log(u) / (u - 1) * x with u = 1 + x, for a tile: the bits of a tile are not read yet."""
     u = 1.0 + x
     value = log(u) / (u - 1.0) * x
     return x if u == 1.0 else value if (isfinite(u) or x < 0.0) else x
+
+
+@specialize(log1p, Apple, operands=frozenset({F32}), kinds=frozenset({Container.SCALAR, Container.TENSOR}))
+def _log1p_apple_fdlibm[F: fp](x: F) -> F:
+    """fdlibm's log1pf. u = 1 + x is reduced to 2**k m with m in [sqrt(2)/2, sqrt(2)), and log(m) is 2 atanh(s) with
+    s = f / (2 + f) and f = m - 1. For x in (-0.2929, 0.4142) k is 0 and f is x itself, so nothing rounds before the
+    series; elsewhere the rounding of 1 + x is carried by the correction c. The exponent and the reduced value are
+    read from the bits of u, shifted so that the exponent rolls over at sqrt(2)."""
+    u = 1.0 + x
+    shifted = bitcast(u, i32) + 0x004AFB0D
+    near = (x > -0.29289323091506958) and (x < 0.41421353816986084)
+    k = where(near, 0, (shifted >> 23) - 127)
+    f = where(near, x, bitcast((shifted & 0x007FFFFF) + 0x3F3504F3, x.dtype) - 1.0)
+    rounding = where(k >= 2, 1.0 - (u - x), x - (u - 1.0)) / u
+    c = where(near or (k >= 25), x * 0.0, rounding)
+    s = f / (2.0 + f)
+    z = s * s
+    w = z * z
+    r = z * polyval(w, (0.66666662693, 0.28498786688)) + w * polyval(w, (0.40000972152, 0.24279078841))
+    hfsq = 0.5 * f * f
+    dk = k.to(x.dtype)
+    value = s * (hfsq + r) + (dk * 9.0580006145e-06 + c) - hfsq + f + dk * 6.9313812256e-01
+    value = where(abs(x) < 5.9604644775390625e-08, x, value)
+    value = where(x <= -1.0, log(u), value)  # -infinity at -1 and NaN below it, as the device's log gives
+    return where((x != x) or (x > 3.4028234663852886e38), x, value)
 
 
 @kernel
