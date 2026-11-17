@@ -457,7 +457,7 @@ class AIR(Dialect):
     float_extrema = False  # Metal's atomicrmw has no fmax or fmin, which the assembler refuses
     zero_sign_kept = frozenset({"atan", "sinpi", "tanpi"})  # these return +0.0 for -0.0, measured on apple_m4
     native_half = True  # a libm name whose row names f16 prints Metal's half form of it (air.exp.f16)
-    zero_sign_kept_half = frozenset({"sin"})  # air.sin.f16 returns +0.0 for -0.0 on apple_m4; float32 keeps the sign
+    zero_sign_kept_half = frozenset({"sin", "tan", "asin"})  # these air.*.f16 return +0.0 for -0.0 on apple_m4
     wrap_atomics = False  # nor the uinc_wrap and udec_wrap counters, so a wrapping counter is a compare-and-swap loop
     prefetch_is_noop = True  # Metal has no prefetch instruction, and a prefetch is a hint: the call prints nothing
     matrix_fragments = True  # a simdgroup keeps 8x8 accumulators across the dots of a variable only they read

@@ -495,6 +495,7 @@ METAL_LIBM: Mapping[str, str] = {
     "copysign": "llvm.copysign", "round": "air.round", "sinh": "air.sinh", "cosh": "air.cosh", "asinh": "air.asinh",
     "acosh": "air.acosh", "atanh": "air.atanh", "sinpi": "air.sinpi", "cospi": "air.cospi", "tanpi": "air.tanpi",
     "sqrt": "llvm.sqrt",  # the LLVM intrinsic every float32 square root prints, at the half width for f16
+    "ceil": "llvm.ceil", "trunc": "llvm.trunc", "rint": "llvm.rint", "abs": "llvm.fabs",
 }  # fmt: skip
 
 # The C library's precise float functions the host CPU backend calls, by the names krn gives them: float32 is `name` with

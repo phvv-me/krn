@@ -12,8 +12,11 @@ elliprf 3.1e-7, elliprd 4.5e-7, elliprc 2.9e-7, elliprj 4.0e-7 on [0.01, 5] (1e-
 
 from krn import math
 from krn._internals.forms import Binary, Unary
-from krn._internals.operation import operation
+from krn._internals.operation import operation, specialize
+from krn.compiler.dtypes import F16
+from krn.facts.targets import Target
 from krn.math.gamma_beta import agm
+from krn.types import f32
 from krn.types.numbers.floating import fp
 
 
@@ -284,3 +287,10 @@ def ellipj[F: fp](u: F, m: F) -> tuple[F, F, F, F]:
     cn = math.cos(phi0)
     dn = math.sqrt(1.0 - m * sn * sn)
     return sn, cn, dn, phi0
+
+
+@specialize(ellipj, Target, operands=frozenset({F16}))
+def _ellipj_half[F: fp](u: F, m: F) -> tuple[F, F, F, F]:
+    """Half precision computed in float32 and rounded once: the descent loses the digits a half cannot hold."""
+    sn, cn, dn, phi = ellipj(u.to(f32), m.to(f32))
+    return sn.to(u.dtype), cn.to(u.dtype), dn.to(u.dtype), phi.to(u.dtype)

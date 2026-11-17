@@ -56,6 +56,27 @@ def test_a_half_precision_exp_takes_the_device_form_or_rounds_once_from_f32_on_e
         assert abs(int(out.view(np.int16)[0]) - int(want.view(np.int16)[0])) <= 1, (device, out, want)
 
 
+def test_a_half_precision_copysign_takes_the_sign_bit_of_a_nan_operand_on_every_device() -> None:
+    x = np.array([0x03FE], np.uint16).view(np.float16)
+    y = np.array([0xFE00], np.uint16).view(np.float16)
+    for device in krn.devices():
+        out = np.zeros(1, np.float16)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            callers.entry_copysign_half[device](x, y, out, launch=Items(1))
+        assert out.view(np.uint16)[0] == 0x83FE, (device, out)
+
+
+def test_a_half_precision_zero_keeps_its_sign_through_sin_tan_and_asin_on_every_device() -> None:
+    x = np.array([-0.0], np.float16)
+    for device in krn.devices():
+        out = np.zeros(3, np.float16)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            callers.entry_signed_zero_half[device](x, out, launch=Items(1))
+        assert np.signbit(out).all(), (device, out)
+
+
 def test_a_float_literal_takes_the_float_of_an_integer_base_on_every_device() -> None:
     """The i32 base converts to f32, the float of its width, and the literal takes f32, never the integer type."""
     n = np.array([3], np.int32)

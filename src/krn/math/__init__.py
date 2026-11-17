@@ -2140,6 +2140,7 @@ def log2[F: fp](x: F) -> F:
 
 @Analytic
 @_libm
+@native(Apple, air={F16: "libm.log10"})
 @operation
 def log10[F: fp](x: F) -> F:
     """Base-ten logarithm; zero gives minus infinity, a negative argument and NaN give NaN, and infinity gives infinity.
@@ -2468,6 +2469,7 @@ def tanh[F: fp](x: F) -> F:
 
 @Analytic
 @_libm
+@native(Apple, air={F16: "libm.tan"})
 @operation
 def tan[F: fp](x: F) -> F:
     """Tangent of x in radians, correctly rounded where libm is; an infinite argument and a NaN argument give NaN.
@@ -2567,6 +2569,7 @@ def _tan_apple[F: fp](x: F) -> F:
 
 @Analytic
 @_libm
+@native(Apple, air={F16: "libm.asin"})
 @operation
 def asin[F: fp](x: F) -> F:
     """Inverse sine of x in radians, for x in [-1, 1]; an argument outside it gives NaN, and a NaN argument gives NaN.
@@ -2581,6 +2584,7 @@ def asin[F: fp](x: F) -> F:
 
 @Analytic
 @_libm
+@native(Apple, air={F16: "libm.acos"})
 @operation
 def acos[F: fp](x: F) -> F:
     """Inverse cosine of x in radians, in [0, pi], for x in [-1, 1]; an argument outside it gives NaN, and a NaN
@@ -2596,6 +2600,7 @@ def acos[F: fp](x: F) -> F:
 
 @Analytic
 @_libm
+@native(Apple, air={F16: "libm.atan"})
 @operation
 def atan[F: fp](x: F) -> F:
     """Inverse tangent of x in radians, in (-pi/2, pi/2); an infinite argument gives plus or minus pi/2, and a NaN
@@ -2611,6 +2616,7 @@ def atan[F: fp](x: F) -> F:
 
 @Analytic
 @_libm
+@native(Apple, air={F16: "libm.sinh"})
 @operation
 def sinh[F: fp](x: F) -> F:
     """Hyperbolic sine of x; an infinite argument gives infinity with its sign, and a NaN argument gives NaN.
@@ -2625,6 +2631,7 @@ def sinh[F: fp](x: F) -> F:
 
 @Analytic
 @_libm
+@native(Apple, air={F16: "libm.cosh"})
 @operation
 def cosh[F: fp](x: F) -> F:
     """Hyperbolic cosine of x; an infinite argument gives +infinity, and a NaN argument gives NaN.
@@ -2768,6 +2775,7 @@ def _cospi_cpu[F: fp](x: F) -> F:
 
 @Analytic
 @_libm
+@native(Apple, air={F16: "libm.exp10"})
 @operation
 def exp10[F: fp](x: F) -> F:
     """IEEE base-ten exponential; overflow returns infinity, never an exception.
@@ -2786,6 +2794,7 @@ def exp10[F: fp](x: F) -> F:
 
 @Power
 @_libm
+@native(Apple, air={(F16, F16): "libm.pow"})
 @operation
 def pow[F: fp](
     x: F | Tile[F] | Tensor[F],
@@ -3355,6 +3364,7 @@ def floor[F: fp](x: F) -> F:
 
 @Unary
 @_elementwise
+@native(Apple, air={F16: "libm.ceil"})
 @compose(_ceil, NV, Apple, CPU, operands=FLOAT32_64)
 @operation
 def ceil[F: fp](x: F) -> F:
@@ -3374,6 +3384,7 @@ def ceil[F: fp](x: F) -> F:
 
 @Binary
 @_libm
+@native(Apple, air={(F16, F16): "libm.copysign"})
 @operation
 def copysign[F: fp](x: F, y: F) -> F:
     """Magnitude of x with the sign of y, including signed zero; a NaN operand passes through.
@@ -3551,6 +3562,7 @@ def ldexp[F: fp](x: F, exponent: i32) -> F:
 
 @Unary
 @_elementwise
+@native(Apple, air={F16: "libm.trunc"})
 @compose(_trunc, NV, Apple, CPU, operands=FLOAT32_64)
 @operation
 def trunc[F: fp](x: F) -> F:
@@ -3576,6 +3588,7 @@ def fma[T: Scalar](
 
 
 @Modulus
+@native(Apple, air={F16: "libm.abs"})
 @compose(_absolute_float, Target, operands=FLOATS | {PY_FLOAT})
 @compose(_absolute_signed, Target, operands=SIGNED)
 @compose(_identity, Target, operands=UNSIGNED)
@@ -3605,6 +3618,7 @@ def checked_abs[X: Integer](x: X | Tile[X]) -> X | Tile[X]:
 
 
 @Wholed
+@native(Apple, air={F16: "libm.rint"})
 @compose(_round_float, Target, operands=FLOATS | {PY_FLOAT})
 @operation
 def round[X: Scalar](
