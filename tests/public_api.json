@@ -795,6 +795,10 @@
         "defined_in": "krn.math.distributions",
         "kind": "function"
       },
+      "chebval": {
+        "defined_in": "krn.math",
+        "kind": "function"
+      },
       "chebyc": {
         "defined_in": "krn.math.polynomials",
         "kind": "function"
@@ -1706,6 +1710,10 @@
       "polygamma": {
         "defined_in": "krn.math.gamma_beta",
         "kind": "value"
+      },
+      "polyval": {
+        "defined_in": "krn.math",
+        "kind": "function"
       },
       "popc": {
         "defined_in": "krn.frontend.scopes",

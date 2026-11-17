@@ -2838,6 +2838,50 @@ class Builder:
         self.refuse_joined_arms(then, orelse, then_body, else_body, node)
         return self.branch_value(condition, then, then_body, orelse, else_body, node)
 
+    def polyval_call(self, node: ast.Call) -> Expr:
+        """`polyval(x, (c0, c1, ..., cn))` is c0 + c1 x + ... + cn x**n by Horner's rule, captured as the products and
+        sums a body would write, (cn x + c(n-1)) x + ..., so each coefficient is a literal of the type of x and the
+        rules of the target for a product and a sum apply."""
+        x, coefficients = self.series_operands("polyval", node)
+        total = coefficients[-1]
+        for coefficient in reversed(coefficients[:-1]):
+            total = ast.BinOp(ast.BinOp(total, ast.Mult(), x), ast.Add(), coefficient)
+        return self.expr(ast.fix_missing_locations(ast.copy_location(total, node)))
+
+    def chebval_call(self, node: ast.Call) -> Expr:
+        """`chebval(x, (c0, c1, ..., cn))` is the Chebyshev series c0 T0(x) + ... + cn Tn(x) by Clenshaw's recurrence
+        b(k) = c(k) + 2 x b(k+1) - b(k+2), from b(n+1) = b(n+2) = 0 down to c0 + x b(1) - b(2). The two zeros are
+        x * 0.0, so a NaN or an infinite x gives NaN, and each b is held once."""
+        x, coefficients = self.series_operands("chebval", node)
+        first = second = self.series_term(ast.BinOp(x, ast.Mult(), ast.Constant(0.0)), node)
+        for coefficient in reversed(coefficients[1:]):
+            twice = ast.BinOp(ast.BinOp(ast.Constant(2.0), ast.Mult(), x), ast.Mult(), first)
+            step = ast.BinOp(ast.BinOp(coefficient, ast.Add(), twice), ast.Sub(), second)
+            first, second = self.series_term(step, node), first
+        last = ast.BinOp(ast.BinOp(coefficients[0], ast.Add(), ast.BinOp(x, ast.Mult(), first)), ast.Sub(), second)
+        return self.expr(ast.fix_missing_locations(ast.copy_location(last, node)))
+
+    def series_operands(self, name: str, node: ast.Call) -> tuple[ast.Name, list[ast.expr]]:
+        """The value and the coefficients of a `polyval` or `chebval` call: the value held under a name, so each term
+        reads it once, and the coefficients as the call writes them, the constant term first. They are a tuple written
+        at the call, since the terms are captured as the kernel's own arithmetic."""
+        args = self.arguments(node, ("x", "c"))
+        match args["c"]:
+            case ast.Tuple(elts=[_, _, *_] as coefficients) if not any(
+                isinstance(c, ast.Starred) for c in coefficients
+            ):
+                return self.series_term(args["x"], node), coefficients
+        raise self.error(
+            args["c"],
+            f"`{name}` takes its coefficients as a tuple of 2 or more written at the call, the constant term first: "
+            f"`{name}(x, (c0, c1, c2))`",
+        )
+
+    def series_term(self, written: ast.expr, node: ast.Call) -> ast.Name:
+        """The value of an expression of a series, computed once and read back through a name."""
+        located = ast.fix_missing_locations(ast.copy_location(written, node))
+        return self.held_operand(self.temporary(self.expr(located)), node)
+
     def arm(self, side: Expr, node: ast.expr, site: ast.AST) -> tuple[Expr, list[Stmt]]:
         """An arm of a `where`, its value and its statements, captured with the lanes `side` admits: the lanes of an
         enclosing arm narrow it further, so a nested `where` is predicated by every side around it."""
@@ -3792,6 +3836,10 @@ class Builder:
             return self.where_call(function, node)
         if function is operation_source.named_function("krn.math._native_row"):
             return self.native_row_call(node)
+        if function is operation_source.named_function("krn.math.polyval"):
+            return self.polyval_call(node)
+        if function is operation_source.named_function("krn.math.chebval"):
+            return self.chebval_call(node)
         return self.expand_operation(function, node)
 
     def selected(self, function: FunctionType, node: ast.Call) -> tuple[FunctionType, ast.Call]:

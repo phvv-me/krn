@@ -151,7 +151,7 @@ class Signature:
         """The slot of a parameter annotated `written`, or None where no cell can pass it.
 
         A name that `krn.types` does not hold is a type parameter of the function, which takes the type under test."""
-        if "type[" in written:
+        if "type[" in written or "tuple[" in written:  # a type, or a tuple written at the call (`polyval`)
             return None
         if written in ("int", "float"):
             return Slot(name, Role.SELECTOR if written == "int" else Role.NUMBER)

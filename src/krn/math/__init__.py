@@ -379,6 +379,7 @@ __all__ = [
     "ceil",
     "chdtr",
     "chdtrc",
+    "chebval",
     "chebyc",
     "chebys",
     "chebyshev_polynomial_t",
@@ -607,6 +608,7 @@ __all__ = [
     "pi",
     "poch",
     "polygamma",
+    "polyval",
     "popc",
     "pow",
     "powm1",
@@ -2155,6 +2157,28 @@ def log10[F: fp](x: F) -> F:
 
 
 @operation
+def polyval[F: fp](x: F, c: tuple[float, ...]) -> F:
+    """The polynomial c[0] + c[1] x + ... + c[n] x**n, as numpy.polynomial.polynomial.polyval.
+
+    The coefficients are a tuple of 2 or more written at the call, the constant term first, as in
+    `polyval(x, (1.0, 0.5, 0.25))`. The call is captured as Horner's rule in the arithmetic of the kernel,
+    (c[n] x + c[n-1]) x + ..., one product and one sum a coefficient, each coefficient a literal of the type of x.
+    """
+    intercepted_by_capture("krn.math.polyval")
+
+
+@operation
+def chebval[F: fp](x: F, c: tuple[float, ...]) -> F:
+    """The Chebyshev series c[0] T0(x) + c[1] T1(x) + ... + c[n] Tn(x), as numpy.polynomial.chebyshev.chebval.
+
+    The coefficients are a tuple of 2 or more written at the call, as in `chebval(x, (1.0, 0.5, 0.25))`, and x lies
+    in [-1, 1]. The call is captured as Clenshaw's recurrence b(k) = c[k] + 2 x b(k+1) - b(k+2) in the arithmetic of
+    the kernel, two products and two sums a coefficient, each coefficient a literal of the type of x.
+    """
+    intercepted_by_capture("krn.math.chebval")
+
+
+@operation
 def _native_row[F: fp](x: F) -> F:
     """The printed row of the operation whose body calls it, on the operands it gets: a composed body keeps the native
     form below its bound through this, so it never calls its own operation."""
@@ -3114,74 +3138,57 @@ def _erfc_tail[F: fp](ax: F) -> F:
     underflows, so ax is clamped."""
     t = ax if ax < 28.0 else recip(ax) * 0.0 + 28.0  # 28 for every larger ax, infinity included
     s = 1.0 / (t * t)
-    r = -9.86494403484714822705e-03 + s * (
-        -6.93858572707181764372e-01
-        + s
-        * (
-            -1.05586262253232909814e01
-            + s
-            * (
-                -6.23753324503260060396e01
-                + s
-                * (
-                    -1.62396669462573470355e02
-                    + s
-                    * (-1.84605092906711035994e02 + s * (-8.12874355063065934246e01 + s * -9.81432934416914548592e00))
-                )
-            )
-        )
+    r = polyval(
+        s,
+        (
+            -9.86494403484714822705e-03,
+            -6.93858572707181764372e-01,
+            -1.05586262253232909814e01,
+            -6.23753324503260060396e01,
+            -1.62396669462573470355e02,
+            -1.84605092906711035994e02,
+            -8.12874355063065934246e01,
+            -9.81432934416914548592e00,
+        ),
     )
-    q = 1.0 + s * (
-        1.96512716674392571292e01
-        + s
-        * (
-            1.37657754143519042600e02
-            + s
-            * (
-                4.34565877475229228821e02
-                + s
-                * (
-                    6.45387271733267880336e02
-                    + s
-                    * (
-                        4.29008140027567833386e02
-                        + s
-                        * (
-                            1.08635005541779435134e02
-                            + s * (6.57024977031928170135e00 + s * -6.04244152148580987438e-02)
-                        )
-                    )
-                )
-            )
-        )
+    q = polyval(
+        s,
+        (
+            1.0,
+            1.96512716674392571292e01,
+            1.37657754143519042600e02,
+            4.34565877475229228821e02,
+            6.45387271733267880336e02,
+            4.29008140027567833386e02,
+            1.08635005541779435134e02,
+            6.57024977031928170135e00,
+            -6.04244152148580987438e-02,
+        ),
     )
-    rb = -9.86494292470009928597e-03 + s * (
-        -7.99283237680523006574e-01
-        + s
-        * (
-            -1.77579549177547519889e01
-            + s
-            * (
-                -1.60636384855821916062e02
-                + s * (-6.37566443368389627722e02 + s * (-1.02509074650356538176e03 + s * -4.83519191608651397019e02))
-            )
-        )
+    rb = polyval(
+        s,
+        (
+            -9.86494292470009928597e-03,
+            -7.99283237680523006574e-01,
+            -1.77579549177547519889e01,
+            -1.60636384855821916062e02,
+            -6.37566443368389627722e02,
+            -1.02509074650356538176e03,
+            -4.83519191608651397019e02,
+        ),
     )
-    qb = 1.0 + s * (
-        3.03380607434824582924e01
-        + s
-        * (
-            3.25792512996573918826e02
-            + s
-            * (
-                1.53672958608443695994e03
-                + s
-                * (
-                    3.19985821950859553908e03
-                    + s * (2.55305040643316442583e03 + s * (4.74528541206955367215e02 + s * -2.24409524465858183362e01))
-                )
-            )
-        )
+    qb = polyval(
+        s,
+        (
+            1.0,
+            3.03380607434824582924e01,
+            3.25792512996573918826e02,
+            1.53672958608443695994e03,
+            3.19985821950859553908e03,
+            2.55305040643316442583e03,
+            4.74528541206955367215e02,
+            -2.24409524465858183362e01,
+        ),
     )
     ratio = r / q if t < 2.857142857142857 else rb / qb
     c = t * 4097.0

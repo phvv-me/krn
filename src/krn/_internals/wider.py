@@ -26,6 +26,8 @@ from . import operation, operation_source
 from .forms import Form
 
 DECLARATIONS = frozenset({intercepted_by_capture, native_only})
+# written out at the call as the arithmetic of the calling body, so they have no form of their own to ask about
+ARITHMETIC = ("krn.math.polyval", "krn.math.chebval")
 
 
 def through(key: operation.Key, dtype: Dtype) -> Dtype | None:
@@ -110,7 +112,7 @@ def _named(function: FunctionType, callee: ast.expr) -> FunctionType | None:
         case _:
             return None
     behind = found.function if isinstance(found, Form) else plain(found) if isinstance(found, Kernel) else found
-    if not isinstance(behind, FunctionType):
+    if not isinstance(behind, FunctionType) or behind in map(operation_source.named_function, ARITHMETIC):
         return None
     expanded = isinstance(found, Form | Kernel) or behind in DECLARATIONS or operation.registered(behind)
     return behind if expanded else None
