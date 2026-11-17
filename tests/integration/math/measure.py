@@ -539,12 +539,11 @@ def _measure_shard(
     """Append to `out` the record of each cell of `functions` that `done` lacks: the work of one process."""
     signal.signal(signal.SIGALRM, _expire)
     logging.basicConfig(level=logging.INFO, format="%(message)s")
-    kernels = out.parent / f"{out.stem}-kernels"
-    kernels.mkdir(exist_ok=True)
     measurement = Measurement(Sample(count))
     devices = list(krn.devices())  # the cells are walked once a device
-    with out.open("a") as lines:
-        for cell in _table().cells(kernels):
+    # the generated kernels live as long as the shard: a key does not hold their folder, and nothing reads them later
+    with out.open("a") as lines, TemporaryDirectory(prefix="krn_math_") as kernels:
+        for cell in _table().cells(Path(kernels)):
             if cell.signature.name not in functions or (types and cell.label not in types):
                 continue
             source = reference(cell.signature.name, cell.label)
