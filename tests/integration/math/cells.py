@@ -29,11 +29,13 @@ from krn import math
 from krn import types as T
 from krn._internals.forms import underlying
 from krn._internals.operation import registered, selection_of
-from krn.backends.lowered import Lowered
+from krn.backends import Lowered
 from krn.compiler.artifacts import lowered
 from krn.compiler.ir import Kernel
 from krn.debug import capture
 from krn.errors import CaptureError, TargetError
+
+from .constants import RESULT
 
 # the number types of the table, each with the NumPy type that holds its values on the host
 # ml_dtypes declares bfloat16 as a plain `np.generic`, though it is a float type that NumPy arrays hold: the cast
@@ -50,7 +52,6 @@ NUMPY: dict[str, type[np.generic]] = {
 PACKED = ("i8x4", "u8x4", "i16x2", "u16x2", "f16x2", "bf16x2")  # words a function may fix a parameter to
 GENERIC = frozenset({"Scalar", "Ordered", "Integer", "FloatingPoint", "Float", "cfp"})
 CONTAINERS = frozenset({"Tile", "Tensor", "Rank", "Vector", "Matrix", "float", "int", "bool", "None"})
-RESULT = "cell_result"  # the local each result is bound to, which no body of `krn.math` names
 CALLED_FROM = ", called from "  # what the compiler appends to a reason: the file and line of the call
 SELECTOR, NUMBER = 3, 1.5  # the Python integer and the Python float a cell passes
 MODES: dict[type, tuple[str, ...]] = {  # the constants of `krn.types` a mode is measured with, a cell each
@@ -151,7 +152,7 @@ class Signature:
         """The slot of a parameter annotated `written`, or None where no cell can pass it.
 
         A name that `krn.types` does not hold is a type parameter of the function, which takes the type under test."""
-        if "type[" in written or "tuple[" in written:  # a type, or a tuple written at the call (`polyval`)
+        if "type[" in written or "Sequence[" in written:  # a type, or coefficients written at the call (`polyval`)
             return None
         if written in ("int", "float"):
             return Slot(name, Role.SELECTOR if written == "int" else Role.NUMBER)
@@ -186,8 +187,8 @@ class Cell:
     def converted(self, device: krn.host.Device, operands: Sequence[np.ndarray]) -> str:
         """The float type the integer operands of the cell convert to on the device, or "" where they do not.
 
-        operands: one array of shape (n,) for each vector parameter. A cell of a float or complex type, one the
-        device refuses and one whose first result is no float do not convert."""
+        operands: one array of shape (n,) for each vector parameter, of that parameter's NumPy type. A cell of a
+        float or complex type, one the device refuses and one whose first result is no float do not convert."""
         if self.label in FLOATS or self.label[0] == "c":
             return ""
         try:
@@ -274,7 +275,7 @@ class Cell:
     def _capture(
         self, results: tuple[str, ...] | None, device: krn.host.Device, arguments: Sequence[np.ndarray | int | float]
     ) -> Kernel:
-        """The IR of the kernel of `_module(results)` for a device, and `Refused` where the compiler refuses it."""
+        """The IR of the kernel of `_module(results)` for a device, or `Refused` where it is refused."""
         try:
             return capture(vars(self._module(results))["cell"], *arguments, target=device)
         except TargetError as error:

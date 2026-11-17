@@ -30,7 +30,8 @@ import krn
 from krn.debug import capture
 from krn.errors import CaptureError, TargetError
 
-from .cells import FLOATS, NUMPY, RESULT, Cell, Role, Table
+from .cells import FLOATS, NUMPY, Cell, Role, Table
+from .constants import RESULT
 from .measure import FAILURES
 from .oracles import NUMPY_NAMES
 

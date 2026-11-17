@@ -102,7 +102,7 @@ from krn.frontend.scopes import brev, clz, ffs, popc
 from krn.frontend.scopes import libm as _libm
 from krn.frontend.tensor import Tensor
 from krn.frontend.tile import Rank, Tile
-from krn.math import classified, complex_rows, float_rows, half_rows, integer_rows, rounded, wide_rows
+from krn.math import apple_rows, classified, complex_rows, float_rows, half_rows, integer_rows, rounded, wide_rows
 from krn.math.airy import airy, airy_ai, airye
 from krn.math.bessel import i0, i0e, i1, i1e, iv, j0, j1, jn, k0, k1, kn, kv, y0, y1, yn
 from krn.math.bessel_jy import jv, yv
@@ -293,6 +293,7 @@ from krn.math.roots import (
     roots_sh_jacobi,
     roots_sh_legendre,
 )
+from krn.math.series import chebval, polyval
 from krn.math.spheroidal import obl_ang1, obl_ang1_cv, obl_cv, pro_ang1, pro_ang1_cv, pro_cv
 from krn.math.trig_degrees import cosdg, cosm1, cotdg, diric, radian, sinc, sindg, tandg
 from krn.math.voigt import voigt_profile
@@ -2158,28 +2159,6 @@ def log10[F: fp](x: F) -> F:
 
 
 @operation
-def polyval[F: fp](x: F, c: tuple[float, ...]) -> F:
-    """The polynomial c[0] + c[1] x + ... + c[n] x**n, as numpy.polynomial.polynomial.polyval.
-
-    The coefficients are a tuple of 2 or more written at the call, the constant term first, as in
-    `polyval(x, (1.0, 0.5, 0.25))`. The call is captured as Horner's rule in the arithmetic of the kernel,
-    (c[n] x + c[n-1]) x + ..., one product and one sum a coefficient, each coefficient a literal of the type of x.
-    """
-    intercepted_by_capture("krn.math.polyval")
-
-
-@operation
-def chebval[F: fp](x: F, c: tuple[float, ...]) -> F:
-    """The Chebyshev series c[0] T0(x) + c[1] T1(x) + ... + c[n] Tn(x), as numpy.polynomial.chebyshev.chebval.
-
-    The coefficients are a tuple of 2 or more written at the call, as in `chebval(x, (1.0, 0.5, 0.25))`, and x lies
-    in [-1, 1]. The call is captured as Clenshaw's recurrence b(k) = c[k] + 2 x b(k+1) - b(k+2) in the arithmetic of
-    the kernel, two products and two sums a coefficient, each coefficient a literal of the type of x.
-    """
-    intercepted_by_capture("krn.math.chebval")
-
-
-@operation
 def _native_row[F: fp](x: F) -> F:
     """The printed row of the operation whose body calls it, on the operands it gets: a composed body keeps the native
     form below its bound through this, so it never calls its own operation."""
@@ -2749,12 +2728,12 @@ def _sinpi_cpu[F: fp](x: F) -> F:
     """sin(pi x) from x reduced by halves, which is exact: x = n / 2 + r with n whole and |r| at most 1/4. The rounded
     pi then multiplies r alone, so a whole x gives a zero with the sign of x, and a large x loses nothing."""
     even = abs(x) >= 9007199254740992.0  # from 2**53 on every float is an even whole number, and x + x may overflow
-    t = where(even, x * 0.0, x)  # zero for a finite x, a NaN for an infinite one
-    n = rint(t + t)
-    r = t - n * 0.5
+    held = where(even, x * 0.0, x)  # zero for a finite x, a NaN for an infinite one
+    n = rint(held + held)
+    rest = held - n * 0.5
     q = n - 4.0 * floor(n * 0.25)
-    s = sin(r * 3.141592653589793)
-    c = cos(r * 3.141592653589793)
+    s = sin(rest * 3.141592653589793)
+    c = cos(rest * 3.141592653589793)
     value = where(q == 0.0, s, where(q == 1.0, c, where(q == 2.0, -s, -c)))
     return where(value == 0.0, copysign(0.0, x), value)
 
@@ -2763,12 +2742,12 @@ def _sinpi_cpu[F: fp](x: F) -> F:
 def _cospi_cpu[F: fp](x: F) -> F:
     """cos(pi x) from x reduced by halves, as `_sinpi_cpu` reduces it: a half integer gives +0."""
     even = abs(x) >= 9007199254740992.0  # from 2**53 on every float is an even whole number, and x + x may overflow
-    t = where(even, x * 0.0, x)  # zero for a finite x, a NaN for an infinite one
-    n = rint(t + t)
-    r = t - n * 0.5
+    held = where(even, x * 0.0, x)  # zero for a finite x, a NaN for an infinite one
+    n = rint(held + held)
+    rest = held - n * 0.5
     q = n - 4.0 * floor(n * 0.25)
-    s = sin(r * 3.141592653589793)
-    c = cos(r * 3.141592653589793)
+    s = sin(rest * 3.141592653589793)
+    c = cos(rest * 3.141592653589793)
     value = where(q == 0.0, c, where(q == 1.0, -s, where(q == 2.0, -c, s)))
     return where(value == 0.0, 0.0, value)
 
@@ -2935,44 +2914,11 @@ def log1p[F: fp](x: F) -> F:
     intercepted_by_capture("math.log1p")
 
 
-@specialize(log1p, Apple, operands=frozenset({F32}), kinds=frozenset({Container.TILE}))
-def _log1p_apple[F: fp](x: F) -> F:
-    """Kahan's correction, log(u) / (u - 1) * x with u = 1 + x, for a tile: the bits of a tile are not read yet."""
-    u = 1.0 + x
-    value = log(u) / (u - 1.0) * x
-    return x if u == 1.0 else value if (isfinite(u) or x < 0.0) else x
-
-
-@specialize(log1p, Apple, operands=frozenset({F32}), kinds=frozenset({Container.SCALAR, Container.TENSOR}))
-def _log1p_apple_fdlibm[F: fp](x: F) -> F:
-    """fdlibm's log1pf. u = 1 + x is reduced to 2**k m with m in [sqrt(2)/2, sqrt(2)), and log(m) is 2 atanh(s) with
-    s = f / (2 + f) and f = m - 1. For x in (-0.2929, 0.4142) k is 0 and f is x itself, so nothing rounds before the
-    series; elsewhere the rounding of 1 + x is carried by the correction c. The exponent and the reduced value are
-    read from the bits of u, shifted so that the exponent rolls over at sqrt(2)."""
-    u = 1.0 + x
-    shifted = bitcast(u, i32) + 0x004AFB0D
-    near = (x > -0.29289323091506958) and (x < 0.41421353816986084)
-    k = where(near, 0, (shifted >> 23) - 127)
-    f = where(near, x, bitcast((shifted & 0x007FFFFF) + 0x3F3504F3, x.dtype) - 1.0)
-    rounding = where(k >= 2, 1.0 - (u - x), x - (u - 1.0)) / u
-    c = where(near or (k >= 25), x * 0.0, rounding)
-    s = f / (2.0 + f)
-    z = s * s
-    w = z * z
-    r = z * polyval(w, (0.66666662693, 0.28498786688)) + w * polyval(w, (0.40000972152, 0.24279078841))
-    hfsq = 0.5 * f * f
-    dk = k.to(x.dtype)
-    value = s * (hfsq + r) + (dk * 9.0580006145e-06 + c) - hfsq + f + dk * 6.9313812256e-01
-    value = where(abs(x) < 5.9604644775390625e-08, x, value)
-    value = where(x <= -1.0, log(u), value)  # -infinity at -1 and NaN below it, as the device's log gives
-    return where((x != x) or (x > 3.4028234663852886e38), x, value)
-
-
 @kernel
 def _erf_near[F: fp](ax: F) -> F:
     """fdlibm's R / S on [0, 0.84375), so that erf(ax) = ax + ax * R / S with z = ax * ax."""
     z = ax * ax
-    r = polyval(
+    numerator = polyval(
         z,
         (
             1.28379167095512558561e-01,
@@ -2982,7 +2928,7 @@ def _erf_near[F: fp](ax: F) -> F:
             -2.37630166566501626084e-05,
         ),
     )
-    s = polyval(
+    denominator = polyval(
         z,
         (
             1.0,
@@ -2993,14 +2939,14 @@ def _erf_near[F: fp](ax: F) -> F:
             -3.96022827877536812320e-06,
         ),
     )
-    return r / s
+    return numerator / denominator
 
 
 @kernel
 def _erf_middle[F: fp](ax: F) -> F:
     """fdlibm's P / Q on [0.84375, 1.25), so that erf(ax) = erx + P / Q with s = ax - 1."""
     s = ax - 1.0
-    p = polyval(
+    numerator = polyval(
         s,
         (
             -2.36211856075265944077e-03,
@@ -3012,7 +2958,7 @@ def _erf_middle[F: fp](ax: F) -> F:
             -2.16637559486879084300e-03,
         ),
     )
-    q = polyval(
+    denominator = polyval(
         s,
         (
             1.0,
@@ -3024,7 +2970,7 @@ def _erf_middle[F: fp](ax: F) -> F:
             1.19844998467991074170e-02,
         ),
     )
-    return p / q
+    return numerator / denominator
 
 
 @kernel
@@ -3087,7 +3033,7 @@ def _erfc_tail_dd(ax):
     -z * z - 9/16 + (z - t) * (z + t) + R / S, then divided by t: the only rounding left is the final one."""
     t = where(ax < 1.25, 1.25, where(ax < 28.0, ax, 28.0))
     s = 1.0 / (t * t)
-    r = polyval(
+    numerator = polyval(
         s,
         (
             -9.86494403484714822705e-03,
@@ -3100,7 +3046,7 @@ def _erfc_tail_dd(ax):
             -9.81432934416914548592e00,
         ),
     )
-    q = polyval(
+    denominator = polyval(
         s,
         (
             1.0,
@@ -3114,7 +3060,7 @@ def _erfc_tail_dd(ax):
             -6.04244152148580987438e-02,
         ),
     )
-    rb = polyval(
+    numerator_far = polyval(
         s,
         (
             -9.86494292470009928597e-03,
@@ -3126,7 +3072,7 @@ def _erfc_tail_dd(ax):
             -4.83519191608651397019e02,
         ),
     )
-    qb = polyval(
+    denominator_far = polyval(
         s,
         (
             1.0,
@@ -3139,8 +3085,8 @@ def _erfc_tail_dd(ax):
             -2.24409524465858183362e01,
         ),
     )
-    num = where(t < 2.857142857142857, r, rb)
-    den = where(t < 2.857142857142857, q, qb)
+    num = where(t < 2.857142857142857, numerator, numerator_far)
+    den = where(t < 2.857142857142857, denominator, denominator_far)
     qh = num / den
     ph, pe = _two_prod(qh, den)
     qlo = ((num - ph) - pe) / den
@@ -3153,10 +3099,10 @@ def _erfc_tail_dd(ax):
     p1h, p1l, k1 = _exp_dd_raw(ah, al)
     p2h, p2l, k2 = _exp_dd_raw(bh, bl)
     pdh, pdl = _dd_mul(p1h, p1l, p2h, p2l)
-    q = (pdh + pdl) / t
+    denominator = (pdh + pdl) / t
     kk = k1 + k2
     half = (kk.to(f32) * 0.5).to(i32)
-    return q * _two_to(half) * _two_to(kk - half)
+    return denominator * _two_to(half) * _two_to(kk - half)
 
 
 @kernel
@@ -3166,7 +3112,7 @@ def _erfc_tail[F: fp](ax: F) -> F:
     underflows, so ax is clamped."""
     t = ax if ax < 28.0 else recip(ax) * 0.0 + 28.0  # 28 for every larger ax, infinity included
     s = 1.0 / (t * t)
-    r = polyval(
+    numerator = polyval(
         s,
         (
             -9.86494403484714822705e-03,
@@ -3179,7 +3125,7 @@ def _erfc_tail[F: fp](ax: F) -> F:
             -9.81432934416914548592e00,
         ),
     )
-    q = polyval(
+    denominator = polyval(
         s,
         (
             1.0,
@@ -3193,7 +3139,7 @@ def _erfc_tail[F: fp](ax: F) -> F:
             -6.04244152148580987438e-02,
         ),
     )
-    rb = polyval(
+    numerator_far = polyval(
         s,
         (
             -9.86494292470009928597e-03,
@@ -3205,7 +3151,7 @@ def _erfc_tail[F: fp](ax: F) -> F:
             -4.83519191608651397019e02,
         ),
     )
-    qb = polyval(
+    denominator_far = polyval(
         s,
         (
             1.0,
@@ -3218,7 +3164,7 @@ def _erfc_tail[F: fp](ax: F) -> F:
             -2.24409524465858183362e01,
         ),
     )
-    ratio = r / q if t < 2.857142857142857 else rb / qb
+    ratio = numerator / denominator if t < 2.857142857142857 else numerator_far / denominator_far
     c = t * 4097.0
     z = c - (c - t)
     return exp(z * z * -1.0) * 0.569782824730923 * exp((z - t) * (z + t) + ratio) / t
@@ -4292,6 +4238,13 @@ def _register_wide() -> None:
         specialize(function, Target, operands=frozenset({F64}))(body)
 
 
+def _register_apple() -> None:
+    """Register the rows of libm functions that the Apple GPU lacks or has less exact, by the container they take."""
+    single = frozenset({Container.SCALAR, Container.TENSOR})
+    specialize(log1p, Apple, operands=frozenset({F32}), kinds=frozenset({Container.TILE}))(apple_rows.log1p_kahan)
+    specialize(log1p, Apple, operands=frozenset({F32}), kinds=single)(apple_rows.log1p_fdlibm)
+
+
 def _register_floats() -> None:
     """Register the float rows of functions written for the integers that have a meaning for a float too."""
     rows = (
@@ -4304,6 +4257,7 @@ def _register_floats() -> None:
 
 
 _register_complex()
+_register_apple()
 _register_integers()
 _register_half()
 _register_wide()

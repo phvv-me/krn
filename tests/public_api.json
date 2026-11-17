@@ -796,7 +796,7 @@
         "kind": "function"
       },
       "chebval": {
-        "defined_in": "krn.math",
+        "defined_in": "krn.math.series",
         "kind": "function"
       },
       "chebyc": {
@@ -1712,7 +1712,7 @@
         "kind": "value"
       },
       "polyval": {
-        "defined_in": "krn.math",
+        "defined_in": "krn.math.series",
         "kind": "function"
       },
       "popc": {

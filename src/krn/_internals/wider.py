@@ -63,13 +63,13 @@ def _unformed(function: FunctionType, dtype: Dtype, family: type[Target], caller
     It has none when it is a declaration, when it writes a float literal that `dtype` cannot hold (a scale of
     float32's range), or when it calls a function that has none."""
     inner = (*callers, function)
-    return _outgrown(function, dtype) or any(
+    return _has_unheld_literal(function, dtype) or any(
         callee in DECLARATIONS or (callee not in inner and _refuses(callee, dtype, family, inner))
         for callee in _callees(function)
     )
 
 
-def _outgrown(function: FunctionType, dtype: Dtype) -> bool:
+def _has_unheld_literal(function: FunctionType, dtype: Dtype) -> bool:
     """Whether a body writes a float literal past the largest finite value of `dtype`."""
     _, definition = operation_source.definition_of(function)
     nodes = (node for statement in definition.body for node in ast.walk(statement))

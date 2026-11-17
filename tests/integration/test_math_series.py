@@ -5,7 +5,7 @@ Chebyshev series from cos(k acos(x)), so neither Horner's rule nor Clenshaw's re
 held to the rounding of the method the docstrings name: a few units of the last place of the sum of the absolute terms.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from functools import partial
 
 import ml_dtypes
@@ -77,8 +77,10 @@ def _exact_powers(x: float) -> tuple[mpmath.mpf, mpmath.mpf]:
     return mpmath.fsum(terms), mpmath.fsum(abs(term) for term in terms)
 
 
-def _exact_series(x: float, coefficients: tuple[float, ...]) -> tuple[mpmath.mpf, mpmath.mpf]:
-    """The Chebyshev series at x in [-1, 1], each T(k) as cos(k acos(x)), and the sum of its absolute coefficients."""
+def _exact_series(x: float, coefficients: Sequence[float]) -> tuple[mpmath.mpf, mpmath.mpf]:
+    """The Chebyshev series at x and the sum of its absolute coefficients.
+
+    x is in [-1, 1], and each T(k) is cos(k acos(x))."""
     angle = mpmath.acos(mpmath.mpf(x))
     terms = [mpmath.mpf(c) * mpmath.cos(k * angle) for k, c in enumerate(coefficients)]
     return mpmath.fsum(terms), mpmath.fsum(abs(mpmath.mpf(c)) for c in coefficients)
