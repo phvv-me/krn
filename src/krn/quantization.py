@@ -253,6 +253,7 @@ _FRONTEND = {
     "QMatrix": "krn.frontend.memory",
     "QTile": "krn.frontend.memory",
     "quantize": "krn.frontend.block_scaling",
+    "quantize_integers": "krn.frontend.block_scaling",
     "dequantize": "krn.frontend.block_scaling",
     "quantize_nvfp4": "krn.frontend.block_scaling",
     "dequantize_nvfp4": "krn.frontend.block_scaling",

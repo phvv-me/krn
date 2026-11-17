@@ -10,6 +10,10 @@ largest exponent of the element format, found by saturating a large value into i
 a block holding a NaN takes the NaN scale, with NaN elements. NVFP4 (NVIDIA): a block of 16 takes the E4M3 scale
 amax / 6 / tensor_scale, rounded to E4M3, and its elements are x / (scale * tensor_scale) in the element format. The
 caller passes tensor_scale = amax_tensor / (448 * 6), since a kernel holds no whole-tensor reduction yet.
+
+An integer with a scale is the same storage with integer codes (`quantize_integers`): an `i8`, `i16` or `i32`
+code times the power of two of its block, where the block is a value, a row, a tile or the whole vector by the
+length of the scales array. `dequantize` reads it back as it reads MX codes.
 """
 
 from krn import items, kernel, math
@@ -54,10 +58,45 @@ def quantize(x, codes, scales) -> None:
 
 @kernel
 def dequantize(codes, scales, out) -> None:
-    """The float vector of MX codes and scales: each code times its block's scale, exact in float32."""
+    """The float vector of codes and scales, each code times its block's scale: exact in float32 for MX codes and
+    for integer codes of 24 bits and fewer, and rounded once for wider integers."""
     size = codes.shape[0] // scales.shape[0]
     for i in items(codes.shape[0]):
         out[i] = codes[i].to(T.f32) * scales[i // size].to(T.f32)
+
+
+@kernel
+def quantize_integers(x, codes, scales) -> None:
+    """Integer codes and e8m0 scales of the float vector `x`, one power-of-two scale per block of
+    `codes.shape[0] // scales.shape[0]` values: a block of 1 is a scale a value, a block the length of a row or a tile
+    is one for it, and one scale covers the whole vector.
+
+    A block takes the scale 2^(floor(log2 amax) - digits), where `digits` is the bits of a code after its sign and its
+    first bit, so the largest value of a block uses every bit of a code. A value over its scale is exact, and is
+    rounded to the nearest whole number, a tie to the even one; a value that rounds up to the first number past the
+    type is held at the top of it. A block of zeros takes the scale 1, and a block holding a NaN takes the NaN scale
+    with zero codes, so `dequantize` gives a NaN for each of its values. The least scale is 2^-126, the least
+    normal float32, since a device may read a smaller one as zero."""
+    size = codes.shape[0] // scales.shape[0]
+    digits = T.info(codes.dtype).bits - 2
+    top = math.nextafter(math.exp2(T.f32(digits + 1)), T.f32(0.0))
+    for b in items(scales.shape[0]):
+        amax = T.f32(0.0)
+        bad = False
+        for j in range(size):
+            value = x[b * size + j]
+            bad = bad or math.isnan(value)
+            amax = math.max(amax, math.abs(value))
+        scale = T.f32(1.0)
+        if bad:
+            scale = math.sqrt(T.f32(-1.0))
+        elif amax > 0.0:
+            exponent = math.min(math.max(block_exponent(amax) - digits, T.i32(-126)), T.i32(127))
+            scale = math.exp2(T.f32(exponent))
+        scales[b] = scale.to(scales.dtype)
+        for j in range(size):
+            whole = math.min(math.max(math.rint(x[b * size + j] / scale), -top), top)
+            codes[b * size + j] = (T.f32(0.0) if bad else whole).to(codes.dtype)
 
 
 @kernel
