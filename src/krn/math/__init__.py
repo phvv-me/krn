@@ -2709,8 +2709,10 @@ def _tanpi_nv[F: fp](x: F) -> F:
 def _sinpi_cpu[F: fp](x: F) -> F:
     """sin(pi x) from x reduced by halves, which is exact: x = n / 2 + r with n whole and |r| at most 1/4. The rounded
     pi then multiplies r alone, so a whole x gives a zero with the sign of x, and a large x loses nothing."""
-    n = rint(x + x)
-    r = x - n * 0.5
+    even = abs(x) >= 9007199254740992.0  # from 2**53 on every float is an even whole number, and x + x may overflow
+    t = where(even, x * 0.0, x)  # zero for a finite x, a NaN for an infinite one
+    n = rint(t + t)
+    r = t - n * 0.5
     q = n - 4.0 * floor(n * 0.25)
     s = sin(r * 3.141592653589793)
     c = cos(r * 3.141592653589793)
@@ -2721,8 +2723,10 @@ def _sinpi_cpu[F: fp](x: F) -> F:
 @specialize(cospi, CPU, operands=frozenset({F32, F64}))
 def _cospi_cpu[F: fp](x: F) -> F:
     """cos(pi x) from x reduced by halves, as `_sinpi_cpu` reduces it: a half integer gives +0."""
-    n = rint(x + x)
-    r = x - n * 0.5
+    even = abs(x) >= 9007199254740992.0  # from 2**53 on every float is an even whole number, and x + x may overflow
+    t = where(even, x * 0.0, x)  # zero for a finite x, a NaN for an infinite one
+    n = rint(t + t)
+    r = t - n * 0.5
     q = n - 4.0 * floor(n * 0.25)
     s = sin(r * 3.141592653589793)
     c = cos(r * 3.141592653589793)

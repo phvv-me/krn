@@ -196,6 +196,22 @@ The owner's table, generated, never written by hand. One record for each cell of
 
 *The order of work follows the graph, most used first:* the 20 base functions (`exp`, `log`, `exp2`, `log2`, `log1p`, `expm1`, `sqrt`, `sin`, `cos`, `sinpi`, `cospi`, `erf`, `erfc`, `sinh`, `cosh`, `tanh`, `floor`, `trunc`, `abs`, `copysign`) are measured completely on each device and given their half precision rows before any function of a higher layer is touched; a function is studied only after everything it uses.
 
+**Owner, 2026-11-17 (night, after the graph).** "Let's find the patterns and build functions from those as well so we can optimize by bits and pieces each part."
+
+*The patterns inside the bodies* (`tmp/study-2026-11-17/graph/patterns.py`, a count over every function of `krn.math`). Each is written by hand where it is used today, and each becomes a block of `math/blocks.py` that is measured and tuned once, under the functions of the graph:
+
+| Pattern | Functions | The block |
+|---|---|---|
+| A polynomial or series of 8 or more float coefficients, written inline | 189 | `horner(x, c0, ..., cn)`, with `estrin` as its faster order |
+| `x * 0.0` for a zero that passes a NaN, `x - x` for a finite test, `x != x` | 181, 72, 20 | one zero and one class test, read from the bits (`is_`) |
+| A loop of a constant count (3 to 3,000 steps; 400 six times, 256 four times) | 108 | a series, a recurrence (forward, backward as Miller's), a continued fraction, a quadrature rule, each with the count its type needs |
+| A product with pi, and a reflection through `sinpi`, `cospi`, `tanpi` | 20, 13 | an exact product with a split pi, and the reduced argument |
+| Scaling by a power of two | 17 | one scaling block |
+| `fma` for an exact residual, and the split constants 4097 and 134217729 | 16, 12 | the exact sum and the exact product by type |
+| The exponential of a difference of log-gammas | 11 | a ratio of gammas computed as one |
+
+47 private helpers already have the shape of a block (the series of the Bessel, exponential-integral and hypergeometric files, the 2 backward recurrences), each in its own file. *Order:* the polynomial block first, since 189 functions hold it; a function is rewritten onto a block only with its error shown identical before and after, and the faster order replaces the plain one only where it is no less exact.
+
 **Do.**
 1. *Group 1, the device's own functions, first.* Measured once for a device and a toolchain and kept as device facts: every `f16` and `bf16` operand (65,536 of them), every `f32` operand of a function of one operand against a float64 host reference, a sample against mpmath for `f64` and for functions of 2 operands. Measured again only when the device, the driver or the toolchain changes.
 2. *Group 2, the composed functions, by layer:* those over group 1 alone, then those over other composed functions (the gamma family before the distributions built on it). A function whose dependency is disputed is recorded as blocked by it, and is neither measured nor disputed on its own.
