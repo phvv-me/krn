@@ -80,6 +80,13 @@ def where_literal_first(x: Matrix[T.f32], out: Matrix[T.f32]) -> None:
 
 
 @kernel
+def where_of_two_integers(x: Matrix[T.i32], out: Matrix[T.i32]) -> None:
+    rows, cols = block.tile(8, 8)
+    sign = where(x[rows, cols] < 0, -1, 1)
+    out[rows, cols] = sign * x[rows, cols]
+
+
+@kernel
 def tile_replace_lt(x: Matrix[T.f32], out: Matrix[T.f32]) -> None:
     rows, cols = block.tile(4), slice(0, 250)
     out[rows, cols] = x[rows, cols].replace_lt(0.5, 7.0)

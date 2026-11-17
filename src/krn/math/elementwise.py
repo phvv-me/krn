@@ -187,13 +187,14 @@ def sincos[F: fp](x: F) -> tuple[F, F]:
     return math.sin(x), math.cos(x)
 
 
+@Binary
 @operation
-def gcd[I: ℤ](a: I, b: I | int) -> I:
-    """Greatest common divisor of |a| and |b| by Euclid's algorithm; gcd(0, 0) is 0. A scalar form: an array takes the
-    function per element. The loop has a fixed count of 96 passes, more than the steps any 64-bit pair needs, and a
-    finished pair holds its value."""
-    x = math.abs(a)
-    y = math.abs(b)
+def gcd[I: ℤ](a: I, b: I) -> I:
+    """Greatest common divisor of |a| and |b| by Euclid's algorithm, of each element of a tile; gcd(0, 0) is 0. The
+    loop has a fixed count of 96 passes, more than the steps any 64-bit pair needs, and a finished pair holds its
+    value."""
+    x = math.abs(a) + 0 * b  # each takes the shape of both, so a tile beside a scalar is a tile from the start
+    y = math.abs(b) + 0 * a
     for _ in range(96):
         done = y == 0
         r = x % math.where(done, 1, y)
@@ -202,8 +203,9 @@ def gcd[I: ℤ](a: I, b: I | int) -> I:
     return math.abs(x)  # the least value of a signed type is its own negation, and leaves a remainder of either sign
 
 
+@Binary
 @operation
-def lcm[I: ℤ](a: I, b: I | int) -> I:
+def lcm[I: ℤ](a: I, b: I) -> I:
     """Least common multiple of |a| and |b|, zero when either is zero, as NumPy gives it. A scalar form, as gcd."""
     divisor = gcd(a, b)
     return math.abs(a // math.where(divisor == 0, 1, divisor) * b)

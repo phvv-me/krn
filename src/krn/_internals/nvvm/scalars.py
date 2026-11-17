@@ -232,8 +232,8 @@ class Scalars:
                 return self.math(fn, expr.dtype, tuple(self.value(arg) for arg in args), expr.span)
             case Var() if isinstance(expr.type, Dtype):
                 return self.function.load(expr.name)
-            case Param(path=path) if expr.dtype.kind is Kind.COMPLEX and isinstance(expr.type, Dtype):
-                real, imaginary = (f"%{llvm_name(qualified((*path, part)))}" for part in ("real", "imag"))
+            case Param(path=path) if expr.dtype.part is not None and isinstance(expr.type, Dtype):
+                real, imaginary = (f"%{llvm_name(qualified((*path, part)))}" for part in expr.dtype.parts)
                 return self.complex.joined(expr.dtype, real, imaginary, expr.span)
             case Param(path=path) if isinstance(expr.type, Dtype):
                 word = f"%{llvm_name(qualified(path))}"
@@ -523,7 +523,9 @@ class Scalars:
         return self.truncate(source, target, inner, span)
 
     def truncate(self, source: Dtype, target: Dtype, inner: str, span: Span | None) -> str:
-        """The low bits of an integer in any integer type: an integer conversion never raises."""
+        """The low bits of an integer in any integer type: an integer conversion never raises. A Python integer is
+        the i64 that a launch's integers are, on either side."""
+        source, target = (I64 if dtype == PY_INT else dtype for dtype in (source, target))
         if target.bits < source.bits:
             return self._emit(f"trunc {ScalarType.of(source, span)} {inner} to {ScalarType.of(target, span)}")
         return self._widen(source, target, inner, span)

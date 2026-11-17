@@ -101,6 +101,16 @@ def test_where_with_a_literal_first_takes_the_type_of_the_array_on_every_device(
         _check(out, want, f"where with a literal first on {device}")
 
 
+def test_a_where_of_two_python_integers_takes_the_type_of_the_tile_beside_it_on_every_device() -> None:
+    """`where(x < 0, -1, 1) * x` on an i32 tile: the 2 integers have no width until the tile gives them one, and the
+    conversion to it once printed a widening of 64 bits to 32 that no compiler takes."""
+    x = np.random.default_rng(17).integers(-9, 28, (8, 8), dtype=np.int32)
+    for device in krn.devices():
+        out = np.zeros_like(x)
+        callers.where_of_two_integers[device](x, out)
+        np.testing.assert_array_equal(out, np.abs(x), err_msg=f"where of 2 integers on {device}")
+
+
 def test_a_checked_arm_of_where_runs_only_on_the_lanes_that_take_it_on_every_device() -> None:
     """`where(d != 0, n // d, 0)` with zeros in d: the division runs where d is not zero, and zeros raise nothing."""
     rng = np.random.default_rng(13)

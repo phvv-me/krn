@@ -16,6 +16,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import fields, is_dataclass, replace
+from fractions import Fraction
 from functools import cache, lru_cache
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
@@ -751,7 +752,7 @@ def _value(argument: HostArgument) -> Value:
             return argument.item()
         case Scalar():
             return argument.value
-        case LaunchTensor() | int() | float() | complex():
+        case LaunchTensor() | int() | float() | complex() | Fraction():
             return argument
         case np.ndarray():
             raise PlacementError(

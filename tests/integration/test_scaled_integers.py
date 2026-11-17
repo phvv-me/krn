@@ -6,7 +6,13 @@ it reads MX codes. The scale of a block is 2 to the floor of log2 of its largest
 after its sign and its first bit, so that magnitude uses every bit. The codes and the scales are checked bit for bit
 against the same rule in NumPy's float64, written here without krn, and the decisions of the rule each have a case: a
 tie rounds to the even code, a value that rounds past the type is held at its top, a block of zeros takes the scale 1,
-a block holding a NaN reads back as NaNs, and a scale stops at the least normal float32."""
+a block holding a NaN reads back as NaNs, and a scale stops at the least normal float32.
+
+`scaled_product` and `scaled_sum` are the arithmetic that carries the scale. A product is checked exactly, as
+fractions, in codes of twice the bits; a sum is checked against its rule in Python integers (the coarser scale,
+the finer codes rounded to it) and held to half of that scale against the exact sum."""
+
+from fractions import Fraction
 
 import ml_dtypes
 import numpy as np
@@ -14,7 +20,7 @@ import pytest
 
 import krn
 from krn import Items
-from krn.frontend.block_scaling import dequantize, quantize_integers
+from krn.frontend.block_scaling import dequantize, quantize_integers, scaled_product, scaled_sum
 
 E8M0 = ml_dtypes.float8_e8m0fnu
 COUNT = 64
@@ -92,3 +98,76 @@ def test_a_scale_stops_at_the_ends_of_its_format_on_every_device() -> None:
         assert scales.view(np.uint8).tolist() == [1], (device.target.arch, scales)
         assert codes.tolist() == [64, 32, 0, -64], (device.target.arch, codes)
         assert np.array_equal(back, x), (device.target.arch, back)
+
+
+def exact_values(codes: np.ndarray, scales: np.ndarray, block: int) -> list[Fraction]:
+    """Each value a vector of codes of shape (n,) holds with the scales of shape (n // block,), as an exact fraction."""
+    exponents = np.repeat(scales.view(np.uint8).astype(np.int64) - 127, block)
+    return [Fraction(int(code)) * Fraction(2) ** int(exponent) for code, exponent in zip(codes, exponents, strict=True)]
+
+
+def moved(code: int, places: int) -> int:
+    """`code` over 2**places, rounded to the nearest whole number with a tie to the even one."""
+    if places == 0:
+        return code
+    whole = code >> places
+    rest, half = code - (whole << places), 1 << (places - 1)
+    return whole + int(rest > half or (rest == half and whole % 2 != 0))
+
+
+def operands(device: krn.host.Device, block: int) -> tuple[np.ndarray, ...]:
+    """The i16 codes and the scales of 2 seeded float vectors on a device, for blocks of `block` values."""
+    rng = np.random.default_rng(13)
+    held = []
+    for _ in range(2):
+        x = (rng.standard_normal(COUNT) * 10.0 ** rng.uniform(-2, 2, COUNT)).astype(np.float32)
+        codes, scales, _ = launched(device, x, block, np.int16)
+        held += [codes, scales]
+    return tuple(held)
+
+
+@pytest.mark.parametrize("block", [1, 8, COUNT], ids=["a value", "a row", "the vector"])
+def test_the_product_of_scaled_integers_is_exact_in_codes_of_twice_the_bits_on_every_device(block: int) -> None:
+    for device in krn.devices():
+        a, a_scales, b, b_scales = operands(device, block)
+        codes, scales = np.zeros(COUNT, np.int32), np.zeros(COUNT // block, E8M0)
+        scaled_product[device](a, a_scales, b, b_scales, codes, scales, launch=Items(scales.size))
+        both = zip(exact_values(a, a_scales, block), exact_values(b, b_scales, block), strict=True)
+        assert exact_values(codes, scales, block) == [left * right for left, right in both], device.target.arch
+
+
+@pytest.mark.parametrize("block", [1, 8, COUNT], ids=["a value", "a row", "the vector"])
+def test_the_sum_of_scaled_integers_takes_the_coarser_scale_and_rounds_the_finer_codes_on_every_device(
+    block: int,
+) -> None:
+    for device in krn.devices():
+        a, a_scales, b, b_scales = operands(device, block)
+        codes, scales = np.zeros(COUNT, np.int32), np.zeros(COUNT // block, E8M0)
+        scaled_sum[device](a, a_scales, b, b_scales, codes, scales, launch=Items(scales.size))
+        first = np.repeat(a_scales.view(np.uint8).astype(np.int64), block)
+        second = np.repeat(b_scales.view(np.uint8).astype(np.int64), block)
+        coarse = np.maximum(first, second)
+        want = [
+            moved(int(a[i]), int(coarse[i] - first[i])) + moved(int(b[i]), int(coarse[i] - second[i]))
+            for i in range(COUNT)
+        ]
+        assert codes.tolist() == want, device.target.arch
+        assert np.array_equal(scales.view(np.uint8), coarse[::block].astype(np.uint8)), device.target.arch
+        # the sum is within half of the coarser scale of the exact sum of the 2 values
+        sums = zip(exact_values(a, a_scales, block), exact_values(b, b_scales, block), strict=True)
+        errors = [abs(got - (x + y)) for got, (x, y) in zip(exact_values(codes, scales, block), sums, strict=True)]
+        assert all(error * 2 <= Fraction(2) ** int(e - 127) for error, e in zip(errors, coarse, strict=True))
+
+
+def test_a_nan_block_stays_one_through_the_product_and_the_sum_on_every_device() -> None:
+    x = np.array([1.0, np.nan, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], np.float32)
+    y = np.arange(1, 9, dtype=np.float32)
+    for device in krn.devices():
+        a, a_scales, _ = launched(device, x, 4, np.int16)
+        b, b_scales, _ = launched(device, y, 4, np.int16)
+        for combined in (scaled_product, scaled_sum):
+            codes, scales, back = np.zeros(8, np.int32), np.zeros(2, E8M0), np.zeros(8, np.float32)
+            combined[device](a, a_scales, b, b_scales, codes, scales, launch=Items(2))
+            dequantize[device](codes, scales, back, launch=Items(8))
+            assert scales.view(np.uint8)[0] == NAN_SCALE and np.isnan(back[:4]).all(), (device.target.arch, back)
+            assert np.isfinite(back[4:]).all(), (device.target.arch, back)

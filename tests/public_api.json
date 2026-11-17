@@ -1257,7 +1257,7 @@
       },
       "gcd": {
         "defined_in": "krn.math.elementwise",
-        "kind": "function"
+        "kind": "value"
       },
       "gdtr": {
         "defined_in": "krn.math.distributions",
@@ -1465,7 +1465,7 @@
       },
       "lcm": {
         "defined_in": "krn.math.elementwise",
-        "kind": "function"
+        "kind": "value"
       },
       "ldexp": {
         "defined_in": "krn.math",

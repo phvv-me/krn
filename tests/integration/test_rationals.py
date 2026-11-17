@@ -4,8 +4,9 @@ A fraction holds a numerator and a denominator above zero with no common factor.
 integers, the numerator first. Every result is checked against Python's `Fraction` of the same operands, part for part,
 so a result that is right but not in lowest terms fails. The operators, the comparisons, the constructor, the
 conversions and the functions of `krn.math` that are closed over the fractions are exact while the parts stay in the
-type. A zero divisor raises, as an integer division by zero does, and what a fraction does not take is refused by
-name; a remainder and a sum of 2 widths are refused by the type checkers already, so no kernel here writes one."""
+type, for a scalar and for each element of a tile. A zero divisor and a zero denominator raise, as an integer
+division by zero does. A float does not convert to a fraction, which is refused by name; a remainder and a sum of
+2 widths are refused by the type checkers already, so no kernel here writes one."""
 
 import math as exact_math
 from fractions import Fraction
@@ -87,15 +88,17 @@ def from_a_float(x: Vector[T.f32], out: Vector[T.q64]) -> None:
 
 
 @kernel
-def of_a_tile(a: Matrix[T.q64], out: Matrix[T.q64]) -> None:
+def of_tiles(a: Matrix[T.q64], b: Matrix[T.q64], out: Matrix[T.q64], low: Matrix[T.q64], flag: Matrix[T.u1]) -> None:
     rows, cols = block.tile(8, 8)
-    out[rows, cols] = a[rows, cols] * a[rows, cols]
+    out[rows, cols] = a[rows, cols] * b[rows, cols] + a[rows, cols] / b[rows, cols] - 2
+    low[rows, cols] = math.fmin(math.floor(a[rows, cols]), -b[rows, cols])
+    flag[rows, cols] = a[rows, cols] < b[rows, cols]
 
 
 @kernel
 def by_a_scalar(x: Vector[T.q64], by: T.q64, out: Vector[T.q64]) -> None:
     for i in items(x.shape[0]):
-        out[i] = x[i] * by
+        out[i] = x[i] * by + by
 
 
 def records(values: list[Fraction], dtype: np.dtype = Q64) -> np.ndarray:
@@ -185,26 +188,46 @@ def test_a_factory_of_fractions_holds_whole_numbers_over_one_on_every_device() -
         assert fractions(krn.arange(3, dtype=T.q64, device=device).numpy()) == [(0, 1), (1, 1), (2, 1)]
 
 
-def test_a_zero_divisor_raises_as_an_integer_division_by_zero_on_every_device() -> None:
+def test_a_zero_divisor_and_a_zero_denominator_raise_as_an_integer_division_by_zero_on_every_device() -> None:
     xs = [Fraction(1, 2), Fraction(3)]
+    n, d = np.array([5, 3], np.int32), np.array([2, 0], np.int32)
     for device in krn.devices():
+        with pytest.raises(ZeroDivisionError, match="item 1"):
+            built[device](n, d, np.zeros((2, 2), Q64), np.zeros(2, np.int32), np.zeros(2, np.int32))
         with pytest.raises(ZeroDivisionError, match="item 1"):
             divided[device](records(xs), records([Fraction(1), Fraction(0)]), np.zeros(2, Q64))
 
 
-@pytest.mark.parametrize(
-    ("refused", "arguments", "reason"),
-    [
-        (from_a_float, (np.zeros(2, np.float32),), "a f32 value does not convert to q64"),
-        (of_a_tile, (np.zeros((8, 8), Q64),), r"`\*` on a tile of q64 is not built"),
-        (by_a_scalar, (np.zeros(2, Q64), 3), "is a q64 scalar, which a launch does not pass yet"),
-    ],
-    ids=["a float", "a tile", "a scalar parameter"],
-)
-def test_what_a_fraction_does_not_take_is_refused_by_name_on_every_device(
-    refused: krn.Kernel, arguments: tuple[np.ndarray | int, ...], reason: str
-) -> None:
-    out = np.zeros((8, 8) if refused is of_a_tile else 2, Q64)
+def test_a_float_does_not_convert_to_a_fraction_and_is_refused_by_name_on_every_device() -> None:
     for device in krn.devices():
-        with pytest.raises(CaptureError, match=reason):
-            refused[device](*arguments, out)
+        with pytest.raises(CaptureError, match="a f32 value does not convert to q64"):
+            from_a_float[device](np.zeros(2, np.float32), np.zeros(2, Q64))
+
+
+def test_fraction_arithmetic_on_a_tile_is_the_arithmetic_of_each_element_on_every_device() -> None:
+    xs, ys = sample(7, top=40)[:64], sample(8, top=40, zero=False)[:64]
+    a, b = records(xs).reshape(8, 8), records(ys).reshape(8, 8)
+    pairs = list(zip(xs, ys, strict=True))
+    value = [x * y + x / y - 2 for x, y in pairs]
+    least = [min(Fraction(exact_math.floor(x)), -y) for x, y in pairs]
+    for device in krn.devices():
+        out, low, flag = np.zeros((8, 8), Q64), np.zeros((8, 8), Q64), np.zeros((8, 8), np.bool_)
+        of_tiles[device](a, b, out, low, flag)
+        assert fractions(out.reshape(-1)) == parts(value), device.target.arch
+        assert fractions(low.reshape(-1)) == parts(least), device.target.arch
+        assert flag.reshape(-1).tolist() == [x < y for x, y in pairs], device.target.arch
+
+
+@pytest.mark.parametrize("factor", [Fraction(2, 3), Fraction(-7, 4), 3], ids=["a fraction", "a negative one", "an int"])
+def test_a_fraction_scalar_parameter_takes_a_fraction_or_an_integer_on_every_device(factor: Fraction | int) -> None:
+    xs = sample(9, top=100)
+    for device in krn.devices():
+        out = np.zeros(len(xs), Q64)
+        by_a_scalar[device](records(xs), factor, out)
+        assert fractions(out) == parts([x * factor + factor for x in xs]), device.target.arch
+
+
+def test_a_fraction_argument_whose_part_is_past_the_type_is_refused_by_name_on_every_device() -> None:
+    for device in krn.devices():
+        with pytest.raises(OverflowError, match="takes i32, and 1099511627776 does not fit"):
+            by_a_scalar[device](np.zeros(2, Q64), Fraction(2**40, 3), np.zeros(2, Q64))

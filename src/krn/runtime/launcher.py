@@ -15,6 +15,7 @@ from collections.abc import Callable, Collection, Generator, Hashable, Mapping
 from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import is_dataclass
+from fractions import Fraction
 from hashlib import sha256
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
@@ -633,10 +634,14 @@ class Bound[**P]:
 
 
 def _adopted(kernel: str, name: str, declared: ParamType | None, value: HostArgument) -> HostArgument:
-    """A Python number passed to a scalar parameter, as that parameter's type. Typed values, arrays and parameters that
-    are not scalars (a Const parameter folds into the body and has no entry) pass unchanged."""
+    """A Python number passed to a scalar parameter, as that parameter's type, and a `Fraction` passed to a rational
+    one, checked part by part. Typed values, arrays and parameters that are not scalars (a Const parameter folds into
+    the body and has no entry) pass unchanged."""
     if isinstance(declared, Dtype) and isinstance(value, bool | int | float) and not isinstance(value, np.generic):
         return declared.literal(value, f"`{name}` of {kernel}()")
+    if isinstance(declared, Dtype) and declared.is_rational and isinstance(value, Fraction):
+        for part in value.as_integer_ratio():  # each part must fit the integer type of the parts
+            declared.literal(part, f"`{name}` of {kernel}()")
     return value
 
 

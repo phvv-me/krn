@@ -3,6 +3,7 @@ values that every backend passes. Only the reductions `on_tree` names are lane t
 block."""
 
 from dataclasses import fields, is_dataclass
+from fractions import Fraction
 
 import numpy as np
 
@@ -23,7 +24,7 @@ def value_of[A](argument: A) -> Value:
             return argument.item()
         case Scalar():
             return argument.value
-        case LaunchTensor() | int() | float() | complex():
+        case LaunchTensor() | int() | float() | complex() | Fraction():
             return argument
         case _ if is_dataclass(argument) and not isinstance(argument, type):
             return {field.name: value_of(getattr(argument, field.name)) for field in fields(argument)}

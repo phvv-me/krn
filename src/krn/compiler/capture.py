@@ -1646,12 +1646,6 @@ class Builder:
     def scalar_param(self, arg: ast.arg, dtype: Dtype, span: Span) -> Binding:
         """A runtime operand, or a `Const` parameter folded to the value its call supplies. The value keeps its type:
         `Const[int]` takes an int, `Const[float]` an int or a float, `Const[bool]` a bool. Nothing is rounded to fit."""
-        if dtype.is_rational:
-            raise self.error(
-                arg,
-                f"parameter `{arg.arg}` is a {dtype} scalar, which a launch does not pass yet: pass its 2 parts as "
-                f"integers and build the fraction in the kernel, as `T.{dtype}(num, den)`",
-            )
         if not self.module.is_const(arg.annotation):
             return Param(U1 if dtype == PY_BOOL else dtype, (arg.arg,), span=span)
         if dtype not in (PY_BOOL, PY_FLOAT, PY_INT):
@@ -3331,12 +3325,6 @@ class Builder:
         A comparison is the row `less` or `equal`, with the operands in the order and the answer of the sign the
         operator names."""
         dtype = next(found for found in (element_dtype(lhs.type), element_dtype(rhs.type)) if found.is_rational)
-        if isinstance(lhs.type, TileType) or isinstance(rhs.type, TileType):
-            raise self.error(
-                node,
-                f"`{op}` on a tile of {dtype} is not built: a fraction is reduced by a greatest common divisor, which "
-                "is computed an element at a time; loop over the elements with `items`",
-            )
         first, second = (self.lifted_rational(value, dtype, node) for value in (lhs, rhs))
         if op in RATIONAL_ROWS:
             return self.call_row(RATIONAL_FILE, RATIONAL_ROWS[op], [first, second], node)

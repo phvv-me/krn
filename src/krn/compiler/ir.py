@@ -1084,8 +1084,8 @@ def qualified(path: tuple[str, ...]) -> str:
 def slots(name: str, type: ParamType) -> list[Slot]:
     """The flat C fields of one parameter, in declaration order, each named by its qualified path."""
     match type:
-        case Dtype(is_complex=True):  # no C call passes a complex value alike, so it is its real part, then the other
-            return [Slot(qualified((name, part)), part_of(type), "scalar") for part in ("real", "imag")]
+        case Dtype(part=Dtype()):  # no C call passes a pair alike, so it is its first part, then the other
+            return [Slot(qualified((name, part)), part_of(type), "scalar") for part in type.parts]
         case Dtype():
             return [Slot(name, type, "scalar")]
         case TensorType():

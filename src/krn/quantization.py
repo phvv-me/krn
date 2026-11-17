@@ -254,6 +254,8 @@ _FRONTEND = {
     "QTile": "krn.frontend.memory",
     "quantize": "krn.frontend.block_scaling",
     "quantize_integers": "krn.frontend.block_scaling",
+    "scaled_product": "krn.frontend.block_scaling",
+    "scaled_sum": "krn.frontend.block_scaling",
     "dequantize": "krn.frontend.block_scaling",
     "quantize_nvfp4": "krn.frontend.block_scaling",
     "dequantize_nvfp4": "krn.frontend.block_scaling",

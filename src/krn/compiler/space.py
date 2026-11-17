@@ -10,6 +10,7 @@ import dataclasses
 import operator
 from collections import Counter, defaultdict
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from fractions import Fraction
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -54,7 +55,7 @@ if TYPE_CHECKING:
 
 ITEM_GRID = "items().grid"  # the prefix of the locals of an `items(n, m)` loop that reads its pair from the grid
 
-type Number = np.generic | Scalar | int | float | complex
+type Number = np.generic | Scalar | int | float | complex | Fraction
 type Operand = Tensor | np.ndarray | Number | Mapping[str, Operand] | DataclassInstance
 
 BINARY: dict[Op, Callable[[int, int], int | bool]] = {

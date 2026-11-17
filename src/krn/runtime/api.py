@@ -35,6 +35,7 @@ from collections.abc import Callable, Generator, Hashable, Iterable, Iterator, M
 from contextvars import ContextVar, Token
 from dataclasses import fields, is_dataclass
 from datetime import UTC, datetime
+from fractions import Fraction
 from functools import cached_property, partial
 from importlib import import_module
 from types import TracebackType
@@ -73,7 +74,7 @@ if TYPE_CHECKING:
     from krn.runtime.launcher import Launcher
 
 type Launch = Items | Blocks | Tiles
-type HostArgument = Tensor | np.ndarray | np.generic | Scalar | int | float | complex | DataclassInstance
+type HostArgument = Tensor | np.ndarray | np.generic | Scalar | int | float | complex | Fraction | DataclassInstance
 type Returned = Tensor | tuple[Tensor, ...] | None  # the array a kernel returns, the arrays of several, or none
 
 log = logging.getLogger(__name__)

@@ -11,6 +11,7 @@ import struct
 from abc import ABC, abstractmethod
 from collections.abc import Iterator, Mapping
 from dataclasses import replace
+from fractions import Fraction
 from functools import cached_property
 
 import numpy as np
@@ -45,7 +46,7 @@ FORMATS = {
 }  # fmt: skip
 
 type Number = int | float
-type Value = Number | complex | LaunchTensor | Mapping[str, Value]
+type Value = Number | complex | Fraction | LaunchTensor | Mapping[str, Value]
 
 
 class LaunchTensor(ABC):
@@ -95,6 +96,8 @@ def flatten(name: str, kind: ParamType, value: Value) -> Iterator[Number]:
     match kind, value:
         case Dtype(is_complex=True), int() | float() | complex():
             yield from (complex(value).real, complex(value).imag)
+        case Dtype(is_rational=True), int() | Fraction():
+            yield from Fraction(value).as_integer_ratio()
         case Dtype(), int() | float():
             yield value
         case TensorType(), LaunchTensor():

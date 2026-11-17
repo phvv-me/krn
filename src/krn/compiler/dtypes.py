@@ -79,6 +79,11 @@ class Dtype:
         return self.kind is Kind.RATIONAL
 
     @property
+    def parts(self) -> tuple[str, str]:
+        """The names of the 2 parts of a pair, in the order it holds them: a complex value or a fraction."""
+        return ("num", "den") if self.is_rational else ("real", "imag")
+
+    @property
     def lanes(self) -> int:
         """The number of lanes of a packed word."""
         assert self.lane is not None, f"{self} is not packed"

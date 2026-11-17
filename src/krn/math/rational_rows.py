@@ -20,7 +20,7 @@ from ..types.numbers.rational import rat
 def reduced[Q: rat](x: Q) -> Q:
     """Any two parts as the fraction in lowest terms, the sign on the numerator. A zero denominator divides by zero."""
     shared = math.gcd(x.num, x.den)
-    sign = math.where(x.den < 0, -1, 1)
+    sign = math.sign(x.den) * (x.den // x.den)  # the division is what raises for a zero denominator
     return x.dtype(sign * (x.num // shared), sign * (x.den // shared))
 
 
@@ -55,8 +55,8 @@ def quotient[Q: rat](x: Q, y: Q) -> Q:
 @kernel
 def reciprocal[Q: rat](x: Q) -> Q:
     """1 / x: the parts change places, and the sign stays on the numerator. A zero x divides by zero."""
-    sign = math.where(x.num < 0, -1, 1)
-    return x.dtype(sign * x.den * (x.num // x.num), sign * x.num)
+    sign = math.sign(x.num) * (x.num // x.num)  # the division is what raises for a zero x
+    return x.dtype(sign * x.den, sign * x.num)
 
 
 @kernel

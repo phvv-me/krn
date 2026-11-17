@@ -13,7 +13,8 @@ caller passes tensor_scale = amax_tensor / (448 * 6), since a kernel holds no wh
 
 An integer with a scale is the same storage with integer codes (`quantize_integers`): an `i8`, `i16` or `i32`
 code times the power of two of its block, where the block is a value, a row, a tile or the whole vector by the
-length of the scales array. `dequantize` reads it back as it reads MX codes.
+length of the scales array. `dequantize` reads it back as it reads MX codes. `scaled_product` and `scaled_sum` are
+the arithmetic that carries the scale: the codes are multiplied or added as integers and the scales follow.
 """
 
 from krn import items, kernel, math
@@ -97,6 +98,59 @@ def quantize_integers(x, codes, scales) -> None:
         for j in range(size):
             whole = math.min(math.max(math.rint(x[b * size + j] / scale), -top), top)
             codes[b * size + j] = (T.f32(0.0) if bad else whole).to(codes.dtype)
+
+
+@kernel
+def scaled_product(a, a_scales, b, b_scales, codes, scales) -> None:
+    """The product of 2 vectors of integer codes with block scales: `codes` and `scales` of a * b.
+
+    A code of the result is the product of the 2 codes in the integer type of `codes`, and a scale the product of the
+    2 scales, so the product is exact where `codes` has twice the bits of the operands and the scale is a normal
+    float32; past that a code wraps, as an integer does, and a scale is held at the end of e8m0. The 3 vectors share
+    one block size, and a NaN scale stays one."""
+    size = codes.shape[0] // scales.shape[0]
+    for block in items(scales.shape[0]):
+        scales[block] = (a_scales[block].to(T.f32) * b_scales[block].to(T.f32)).to(scales.dtype)
+        for j in range(size):
+            at = block * size + j
+            codes[at] = a[at].to(codes.dtype) * b[at].to(codes.dtype)
+
+
+@kernel
+def moved_to_scale(code: T.i64, places: T.i32) -> T.i64:
+    """`code` divided by 2**places and rounded to the nearest whole number, a tie to the even one: a code moved to a
+    scale that is `places` powers of two coarser. Past 62 places nothing is left of a code."""
+    shift = math.min(places, T.i32(62)).to(T.i64)
+    whole = code >> shift
+    rest = code - (whole << shift)
+    half = (T.i64(1) << shift) >> T.i64(1)
+    raised = (rest > half) or ((rest == half) and (whole % T.i64(2) != T.i64(0)))
+    moved = whole + math.where(raised and (places > 0), T.i64(1), T.i64(0))
+    return math.where(places > 62, T.i64(0), moved)
+
+
+@kernel
+def scaled_sum(a, a_scales, b, b_scales, codes, scales) -> None:
+    """The sum of 2 vectors of integer codes with block scales: `codes` and `scales` of a + b.
+
+    A block of the result takes the coarser of the 2 scales, and the codes of the finer operand move to it, each
+    rounded to the nearest whole number with a tie to the even one, as a float sum drops the low bits of its smaller
+    operand. The sum of 2 codes is taken in the integer type of `codes`, which holds every sum when it is wider than
+    the operands and wraps past its ends as an integer does. The 3 vectors share one block size, and a NaN scale
+    stays one."""
+    size = codes.shape[0] // scales.shape[0]
+    for block in items(scales.shape[0]):
+        first, second = a_scales[block].to(T.f32), b_scales[block].to(T.f32)
+        bad = math.isnan(first) or math.isnan(second)
+        coarse = math.max(first, second)
+        scales[block] = (first + second if bad else coarse).to(scales.dtype)
+        left_places = block_exponent(T.f32(1.0) if bad else coarse / first)
+        right_places = block_exponent(T.f32(1.0) if bad else coarse / second)
+        for j in range(size):
+            at = block * size + j
+            left = moved_to_scale(a[at].to(T.i64), left_places)
+            right = moved_to_scale(b[at].to(T.i64), right_places)
+            codes[at] = (left + right).to(codes.dtype)
 
 
 @kernel
