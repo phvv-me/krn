@@ -153,7 +153,7 @@ def test_bessel_real_order_special_values_on_every_device() -> None:
         assert abs(j[7] - sp.jv(3.0, -2.0)) < 1e-6 and np.isnan(y[7]), "J(3, -2) = -J(3, 2) and Y at negative x"
         assert np.isnan(j[8]) and np.isnan(y[8]), "non-integer order at negative x"
         assert np.isnan(j[9]) and np.isnan(y[9]), "NaN order"
-        assert np.isnan(j[10]) and np.isnan(y[10]), "order above 255.5 is outside the domain"
+        assert j[10] == 0.0 and y[10] == -np.inf, "an order above 255.5 at a small argument: J underflows, Y overflows"
         amplitude_301 = float(np.hypot(sp.jv(1.0, 301.0), sp.yv(1.0, 301.0)))
         relative_301 = F32_RELATIVE if dtype == np.float32 else F64_RELATIVE
         assert abs(j[11] - sp.jv(1.0, 301.0)) <= relative_301 * amplitude_301, "J(1, 301): the Hankel route"

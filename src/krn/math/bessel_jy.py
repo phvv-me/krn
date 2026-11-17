@@ -1,5 +1,6 @@
 """The Bessel functions of the first and second kind of real order, J(v, x) and Y(v, x), of `krn.math` (scipy jv and
-yv), for |v| at most 255.5 and any positive x. The order is reduced to mu = v - nl with |mu| at most 1/2 (nl
+yv), for |v| at most 255.5 and any positive x, and above that order for x at most |v| / 2 (Debye's expansion, the
+exponential region). The order is reduced to mu = v - nl with |mu| at most 1/2 (nl
 the nearest integer). At mu, Y comes from Temme's series below x = 2 (Temme 1975, with gam1 and gam2 of
 `_temme_gammas`) and from Steed's continued fraction above, evaluated in complex arithmetic at z = -i x. The ratios
 J(k + 1) / J(k) come from the downward recurrence started 400 orders above mu, where J is positive, so the sign of J at
@@ -180,22 +181,44 @@ def _jy_nonneg[F: fp](nu: F, x: F) -> tuple[F, F]:
 
 
 @kernel
+def _jy_debye_order[F: fp](nu: F, x: F) -> tuple[F, F]:
+    """J(nu, x) and Y(nu, x) for nu above 255.5 and x at most nu / 2, by Debye's expansion where both are exponential.
+    With z = x / nu, s = sqrt(1 - z**2) and xi = ln((1 + s) / z) - s, J is exp(-nu xi) / sqrt(2 pi nu s) times
+    1 + U1 / nu + U2 / nu**2, and Y is -exp(nu xi) / sqrt(pi nu s / 2) times 1 - U1 / nu + U2 / nu**2, with U1 and U2 at
+    p = 1 / s. Each exponential is 0 or infinite where the value leaves the float range, and the expansion is NaN above
+    x = nu / 2, where it is not computed (the turning point at z = 1 and the oscillatory region beyond)."""
+    z = x / nu
+    s = math.sqrt(1.0 - z * z)
+    xi = math.log((1.0 + s) / z) - s
+    p = 1.0 / s
+    u1 = (3.0 * p - 5.0 * p * p * p) / 24.0 / nu
+    u2 = (81.0 * p * p - 462.0 * p * p * p * p + 385.0 * p * p * p * p * p * p) / 1152.0 / (nu * nu)
+    j = math.exp(-nu * xi) * (1.0 + u1 + u2) / math.sqrt(2.0 * math.pi * nu * s)
+    y = -math.exp(nu * xi) * (1.0 - u1 + u2) / math.sqrt(0.5 * math.pi * nu * s)
+    return math.where(z <= 0.5, j, math.nan), math.where(z <= 0.5, y, math.nan)
+
+
+@kernel
 def _jy_real[F: fp](v: F, x: F) -> tuple[F, F]:
-    """J(v, x) and Y(v, x) for |v| at most 255.5 and any positive x. The magnitude a = |v| gives (J(a), Y(a)); for
-    negative v the reflections J(-a) = cos(a pi) J(a) - sin(a pi) Y(a) and Y(-a) = sin(a pi) J(a) + cos(a pi) Y(a)
-    apply, with sin(a pi) and cos(a pi) taken from the nearest integer n of a (their signs by parity) and the remainder
-    a - n, which keeps them exact at integer and half-integer orders."""
+    """J(v, x) and Y(v, x) for any positive x. The magnitude a = |v| gives (J(a), Y(a)), from the route of `_jy_nonneg`
+    up to 255.5 and from `_jy_debye_order` above; for negative v the reflections J(-a) = cos(a pi) J(a) - sin(a pi) Y(a)
+    and Y(-a) = sin(a pi) J(a) + cos(a pi) Y(a) apply, with sin(a pi) and cos(a pi) taken from the nearest integer n of
+    a (their signs by parity) and the remainder a - n, which keeps them exact at integer and half-integer orders. An
+    infinite Y is not multiplied by the sine at an integer order, where the sine is exactly zero."""
     one = math.abs(math.copysign(1.0, x))
     zero = one * 0.0
     a = math.abs(v)
-    jp, yp = _jy_nonneg(a, x)
+    jr, yr = _jy_nonneg(a, x)
+    jd, yd = _jy_debye_order(a, x)
+    jp = math.where(a > 255.5, jd, jr)
+    yp = math.where(a > 255.5, yd, yr)
     n = math.floor(a + 0.5)
     rem = a - n
     sgn = one - 2.0 * (n - 2.0 * math.floor(n * 0.5))
     sinp = sgn * math.sin(math.pi * rem)
     half = math.abs(rem) == 0.5
     cosp = sgn * math.cos(math.pi * rem)
-    j_neg = math.where(half, zero, cosp * jp) - sinp * yp
+    j_neg = math.where(half, zero, cosp * jp) - math.where(sinp == 0.0, zero, sinp * yp)
     y_neg = sinp * jp + math.where(half, zero, cosp * yp)
     negative = v < 0.0
     return math.where(negative, j_neg, jp), math.where(negative, y_neg, yp)
@@ -203,57 +226,42 @@ def _jy_real[F: fp](v: F, x: F) -> tuple[F, F]:
 
 @kernel
 def _jy_guarded[F: fp](v: F, x: F) -> tuple[F, F]:
-    """J(v, x) and Y(v, x) with the domain and the special values. NaN for a NaN argument, for |v| above 255.5, and for
-    x below zero except J at an integer order, where J(v, -x) = (-1)**v J(v, x) and Y is NaN. J and Y are zero at
-    x = +infinity (the limits; scipy gives NaN there). At x = 0, J is 1 at order 0, 0 above 0, zero with the sign of
-    (-1)**n at a negative integer order -n, and infinite at other negative orders; Y is
-    -infinity, except at a negative integer order -n, where it is (-1)**n times minus infinity."""
+    """J(v, x) and Y(v, x) with the domain and the special values. NaN for a NaN argument, for x below zero except J at
+    an integer order, where J(v, -x) = (-1)**v J(v, x) and Y is NaN, and for |v| above 255.5 at x above |v| / 2, where
+    the expansion is not computed. J and Y are zero at x = +infinity (the limits; scipy gives NaN there). At x = 0, J is
+    1 at order 0, 0 above 0, zero with the sign of (-1)**n at a negative integer order -n, and infinite at other
+    negative orders; Y is -infinity, except at a negative integer order -n, where it is (-1)**n times minus infinity."""
     one = math.abs(math.copysign(1.0, x))
     zero = one * 0.0
     nan = math.nan
     xa = math.abs(x)
     xin = math.where(xa > 0.0, xa, one)
-    vin = math.where(math.abs(v) <= 255.5, v, zero + 0.5)
-    j, y = _jy_real(vin, xin)
+    j, y = _jy_real(v, xin)
     isint = v == math.floor(v)
     sgn_v = one - 2.0 * (v - 2.0 * math.floor(v * 0.5))
     j_zero = math.where(v == 0.0, one, math.where(v > 0.0, zero, math.where(isint, sgn_v * zero, math.inf)))
     y_zero = math.where(isint, math.where(v < 0.0, sgn_v * -math.inf, -math.inf), -math.inf)
     j_finite = math.where(x > 0.0, j, math.where(x == 0.0, j_zero, math.where(isint, sgn_v * j, nan)))
     y_finite = math.where(x > 0.0, y, math.where(x == 0.0, y_zero, nan))
-    j_out = math.where(
-        x != x,
-        nan,
-        math.where(
-            v != v,
-            nan,
-            math.where(math.abs(v) > 255.5, nan, math.where(x == math.inf, zero, j_finite)),
-        ),
-    )
-    y_out = math.where(
-        x != x,
-        nan,
-        math.where(
-            v != v,
-            nan,
-            math.where(math.abs(v) > 255.5, nan, math.where(x == math.inf, zero, y_finite)),
-        ),
-    )
+    j_out = math.where(x != x, nan, math.where(v != v, nan, math.where(x == math.inf, zero, j_finite)))
+    y_out = math.where(x != x, nan, math.where(v != v, nan, math.where(x == math.inf, zero, y_finite)))
     return j_out, y_out
 
 
 @Binary
 @operation
 def jv[F: fp](v: F, x: F) -> F:
-    """The Bessel function of the first kind of real order v (scipy jv), for |v| at most 255.5 and any positive x: the
+    """The Bessel function of the first kind of real order v (scipy jv), for any positive x: for |v| at most 255.5 the
     order recurrence and the Temme and Steed route up to x = 300, and the Hankel expansion with forward recurrences
-    beyond. It is NaN beyond the order domain, at NaN, and at negative x except for integer v, where
+    beyond; above it Debye's expansion for x at most |v| / 2, where J is exponentially small (0 where it leaves the
+    float range), and NaN beyond. It is NaN at NaN, and at negative x except for integer v, where
     J(v, -x) = (-1)**v J(v, x). At x = +infinity it is 0 (the limit; scipy gives NaN there).
 
     Approximate, measured against mpmath over orders from -255.5 to 255.5 and x from 1e-3 to 3000: the error is at most
     3.6e-15 of the local amplitude sqrt(J**2 + Y**2) on neon (float64, the large-x part at 3.6e-15 as well) and 3.6e-6
     on apple_m4 (float32). In float32 the reflection for a negative order needs Y(|v|, x), which overflows past the
-    float32 range, so J(-40.1, 3) is not representable there (its value is 2.7e38).
+    float32 range, so J(-40.1, 3) is not representable there (its value is 2.7e38). Above 255.5 and up to x = |v| / 2
+    it agrees with scipy to 2.4e-8 relative in float64 on neon for orders 256 to 2048 (the worst at x = |v| / 2).
     """
     one = math.abs(math.copysign(1.0, x))
     j, _ = _jy_guarded(one * v, one * x)
@@ -269,9 +277,10 @@ def _jv_half[F: fp](v: F, x: F) -> F:
 @Binary
 @operation
 def yv[F: fp](v: F, x: F) -> F:
-    """The Bessel function of the second kind of real order v (scipy yv), for |v| at most 255.5 and any positive x (the
-    route of `jv`): -inf at zero (+inf at negative integer orders of odd magnitude), NaN beyond the order domain and at
-    negative x, and 0 at x = +infinity (the limit; scipy gives NaN there).
+    """The Bessel function of the second kind of real order v (scipy yv), for any positive x (the route of `jv`): -inf
+    at zero (+inf at negative integer orders of odd magnitude), and above |v| = 255.5 at x up to |v| / 2 Debye's
+    expansion, which is -inf where it leaves the float range (NaN beyond). It is NaN at negative x, and 0 at
+    x = +infinity (the limit; scipy gives NaN there).
 
     Approximate, measured against mpmath over orders from -255.5 to 255.5 and x from 1e-3 to 3000: the error is at most
     3.6e-15 of the local amplitude on neon (float64) and 3.6e-6 on apple_m4 (float32), with the same float32 overflow of

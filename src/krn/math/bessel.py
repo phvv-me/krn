@@ -4,9 +4,11 @@ function beyond 20, with the unscaled value rebuilt from it. Each keeps scipy's 
 
 from krn import math
 from krn._internals.forms import Binary, Unary
-from krn._internals.operation import operation
+from krn._internals.operation import operation, specialize
+from krn.compiler.dtypes import F16
+from krn.facts.targets import Target
 from krn.frontend.kernel import kernel
-from krn.types import i32
+from krn.types import f32, i32
 from krn.types.numbers.floating import fp
 
 
@@ -73,6 +75,13 @@ def i0e[F: fp](x: F) -> F:
     )
 
 
+@specialize(i0e, Target, operands=frozenset({F16}))
+def _i0e_half[F: fp](x: F) -> F:
+    """Half precision computed in float32 and rounded once: the series of i0e holds I0 past a half's range from |x| of
+    about 14, and e**-x itself underflows a half from about 17."""
+    return i0e(x.to(f32)).to(x.dtype)
+
+
 @Unary
 @operation
 def i0[F: fp](x: F) -> F:
@@ -107,6 +116,13 @@ def i1e[F: fp](x: F) -> F:
         math.where(ax <= 20.0, math.exp(-ax) * _i1_series(ax), _i_scaled_asymptotic(ax, ax * 0.0 + 4.0)),
     )
     return math.where(x < 0.0, -value, value)
+
+
+@specialize(i1e, Target, operands=frozenset({F16}))
+def _i1e_half[F: fp](x: F) -> F:
+    """Half precision computed in float32 and rounded once: the series of i1e holds I1 past a half's range from |x| of
+    about 14, and e**-x itself underflows a half from about 17."""
+    return i1e(x.to(f32)).to(x.dtype)
 
 
 @Unary
@@ -1234,12 +1250,28 @@ def _scaled_k_pair[F: fp](x: F, v: F) -> tuple[F, F, F, F]:
     return m0, e0, m1, e1
 
 
+@kernel
+def _debye_pair[F: fp](x: F, nu: F) -> tuple[F, F]:
+    """I(nu, x) and K(nu, x) for large nu by Debye's uniform expansion at z = x / nu, with the first two correction
+    terms of U(p) at p = 1 / sqrt(1 + z**2). Each is an exponential of nu eta(z), so a value past the float range comes
+    out as exactly 0 or infinity from the type's own exp, with no range test."""
+    z = x / nu
+    root = math.sqrt(1.0 + z * z)
+    t = 1.0 / root
+    eta = root + math.log(z / (1.0 + root))
+    u1 = (3.0 * t - 5.0 * t * t * t) / 24.0 / nu
+    u2 = (81.0 * t * t - 462.0 * t * t * t * t + 385.0 * t * t * t * t * t * t) / 1152.0 / (nu * nu)
+    i_value = math.exp(nu * eta) * (1.0 + u1 + u2) / math.sqrt(2.0 * math.pi * nu * root)
+    k_value = math.sqrt(math.pi / (2.0 * nu)) * math.exp(-nu * eta) * (1.0 - u1 + u2) / math.sqrt(root)
+    return i_value, k_value
+
+
 @Binary
 @operation
 def kv[F: fp](v: F, x: F) -> F:
-    """The modified Bessel function of the second kind of real order v, even in v, for 0 at most |v| at most 255.5:
-    infinite at zero, zero at infinity, and NaN below zero (scipy kv). The seeds K(mu) and K(mu + 1) at mu = |v| - nl,
-    where nl is the nearest integer to |v|, come from Temme's series below 2, Steed's continued fraction up to 100 and
+    """The modified Bessel function of the second kind of real order v, even in v: infinite at zero, zero at infinity,
+    and NaN below zero (scipy kv). Up to |v| = 255.5 the seeds K(mu) and K(mu + 1) at mu = |v| - nl, where nl is the
+    nearest integer to |v|, come from Temme's series below 2, Steed's continued fraction up to 100 and
     the asymptotic series beyond. They are scaled by e**x, so the forward recurrence K(k+1) = K(k-1) + (2k / x) K(k),
     which is stable for K, runs without underflow; the mantissa carries a power-of-two exponent, and e**-x is applied
     once at the end, split as in kn.
@@ -1249,7 +1281,8 @@ def kv[F: fp](v: F, x: F) -> F:
     2 to 100 (Steed's continued fraction, worst at order 150, where the forward recurrence accumulates the rounding of
     its steps), and
     12 ulp above 100 (the asymptotic series). neon gives 14, 46 and 13 ulp. Float64 on neon agrees with scipy to 1.4e-13
-    relative. Orders beyond |v| = 255.5 are NaN (not computed).
+    relative. Above |v| = 255.5 the value is Debye's expansion (`_debye_pair`), which is exactly 0 or infinity where the
+    value leaves the float range; orders from 256 to 2048 agree with scipy to 1e-9 relative in float64 on neon.
     """
     order = math.abs(v)
     one = math.abs(math.copysign(1.0, x))
@@ -1260,7 +1293,9 @@ def kv[F: fp](v: F, x: F) -> F:
     value = math.ldexp(m0 * math.exp(r), (e0 - shift).to(i32))
     value = math.where(x == 0.0, math.inf, value)
     value = math.where(math.abs(x) >= 1000.0, 0.0, value)
-    return math.where((x < 0.0) or (x != x) or (order > 255.5), math.nan, value)
+    _, big_k = _debye_pair(x, order)
+    value = math.where(order > 255.5, big_k, value)
+    return math.where((x < 0.0) or (x != x), math.nan, value)
 
 
 @Binary
@@ -1271,14 +1306,16 @@ def iv[F: fp](v: F, x: F) -> F:
     zero for a negative non-integer v, 1 at zero for v zero, NaN at infinity, and I(-v) = I(v) + (2 / pi) sin(v pi) K(v)
     for negative v (scipy iv). Computed as in kv, with the Wronskian I(nu) K(nu + 1) + I(nu + 1) K(nu) = 1 / x: the
     ratio I(nu + 1) / I(nu) comes from its continued fraction, evaluated backward for 300 terms, and I(nu) follows from
-    the scaled K values of kv. The domain is |v| at most 255.5 for any x: the value overflows to infinity past the float
-    range (from about 709 in float64 and 89 in float32), and it is infinite from |x| = 1000 on.
+    the scaled K values of kv. For |v| at most 255.5 the value overflows to infinity past the float range (from about
+    709 in float64 and 89 in float32), and it is infinite from |x| = 1000 on. Above 255.5 it is Debye's expansion
+    (`_debye_pair`), which is exactly 0 or infinity where the value leaves the float range.
 
     Approximate, measured on apple_m4 over a dense grid of float32 values: 22 ulp for |x| below 2 (the worst at order
     -1/2, x = 1e-20; neon 11 ulp), 37 ulp for 2 to 100 (worst at order 150), 19 ulp for 100 to 300, and 6 ulp at
     negative x (neon 5). Float64 on neon agrees with scipy to 1.9e-13 relative below 300, and to 1.5e-15 for x from 301
     to 1500 (checked against mpmath as well; the order-255.5 case needed the forward loop of `_scaled_k_pair` to run
-    through order 256). Orders beyond |v| = 255.5 are NaN (not computed).
+    through order 256). Orders from 256 to 2048 agree with scipy to 1e-9 relative in float64 on neon, for x from 0 to
+    3000.
     """
     order = math.abs(v)
     ax = math.abs(x)
@@ -1299,9 +1336,12 @@ def iv[F: fp](v: F, x: F) -> F:
     sign = one - 2.0 * parity
     term = math.ldexp((2.0 / math.pi) * sign * math.sin(math.pi * mu) * m0 * math.exp(-rp), (e0 - shift).to(i32))
     value = math.where(v < 0.0, pos + term, pos)
+    value = math.where(ax >= 1000.0, math.inf, value)
+    big_i, big_k = _debye_pair(ax, order)
+    big_term = math.where(mu == 0.0, 0.0, (2.0 / math.pi) * sign * math.sin(math.pi * mu) * big_k)
+    value = math.where(order > 255.5, math.where(v < 0.0, big_i + big_term, big_i), value)
     nonint = order != math.floor(order)
     at_zero = math.where(order == 0.0, one, math.where(v < 0.0, math.where(nonint, math.inf, 0.0), 0.0))
     value = math.where(ax == 0.0, at_zero, value)
-    value = math.where(ax >= 1000.0, math.inf, value)
     value = math.where(x < 0.0, math.where(nonint, math.nan, sign * value), value)
-    return math.where((x != x) or (order > 255.5), math.nan, value)
+    return math.where(x != x, math.nan, value)
