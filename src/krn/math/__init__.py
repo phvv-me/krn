@@ -2008,6 +2008,7 @@ _elementwise = FloatFamily("elementwise", NV, Apple)
 @Rounded
 @_elementwise
 @native(Apple, air={F16: "libm.sqrt"})
+@compose(_sqrt, CPU, operands=frozenset({F16}))  # the root instruction of the type, which rounds once
 @compose(_sqrt, NV, Apple, CPU, operands=FLOAT32_64)
 @operation
 def sqrt[F: fp](x: F) -> F:

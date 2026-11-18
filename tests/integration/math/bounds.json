@@ -85845,15 +85845,13 @@
      "*": ""
     },
     "refused": {
-     "neon": "sqrt has no f16 form on this target, and krn computes no function in a wider type for its caller",
-     "sm_89": "sqrt has no f16 form on this target, and krn computes no function in a wider type for its caller",
-     "avx2": "sqrt has no f16 form on this target, and krn computes no function in a wider type for its caller"
+     "sm_89": "sqrt has no f16 form on this target, and krn computes no function in a wider type for its caller"
     },
     "keys": {
      "apple_m4": "b3173505c6a94fbd",
-     "neon": "19d8f90703fd579e",
+     "neon": "f9ebb5e88f9c1a6f",
      "sm_89": "19d8f90703fd579e",
-     "avx2": "19d8f90703fd579e"
+     "avx2": "8e25c8f741c53f0f"
     }
    },
    "f32": {
@@ -85895,15 +85893,13 @@
      "*": ""
     },
     "refused": {
-     "neon": "sqrt has no f16 form on this target, and krn computes no function in a wider type for its caller",
-     "sm_89": "sqrt has no f16 form on this target, and krn computes no function in a wider type for its caller",
-     "avx2": "sqrt has no f16 form on this target, and krn computes no function in a wider type for its caller"
+     "sm_89": "sqrt has no f16 form on this target, and krn computes no function in a wider type for its caller"
     },
     "keys": {
      "apple_m4": "9de427ed9aa0a66c",
-     "neon": "e20c15650ecffd0a",
+     "neon": "f8b05e914c0eea4f",
      "sm_89": "e20c15650ecffd0a",
-     "avx2": "e20c15650ecffd0a"
+     "avx2": "bb43b1be4c9d06d7"
     }
    },
    "i16": {
@@ -85914,15 +85910,13 @@
      "*": ""
     },
     "refused": {
-     "neon": "sqrt has no f16 form on this target, and krn computes no function in a wider type for its caller",
-     "sm_89": "sqrt has no f16 form on this target, and krn computes no function in a wider type for its caller",
-     "avx2": "sqrt has no f16 form on this target, and krn computes no function in a wider type for its caller"
+     "sm_89": "sqrt has no f16 form on this target, and krn computes no function in a wider type for its caller"
     },
     "keys": {
      "apple_m4": "f4274fe0a7fbfbdf",
-     "neon": "def96a7c0131da95",
+     "neon": "64f549a686bb5e36",
      "sm_89": "def96a7c0131da95",
-     "avx2": "def96a7c0131da95"
+     "avx2": "eccbda2fc7d4d3dc"
     }
    },
    "i32": {
@@ -85964,15 +85958,13 @@
      "*": ""
     },
     "refused": {
-     "neon": "sqrt has no f16 form on this target, and krn computes no function in a wider type for its caller",
-     "sm_89": "sqrt has no f16 form on this target, and krn computes no function in a wider type for its caller",
-     "avx2": "sqrt has no f16 form on this target, and krn computes no function in a wider type for its caller"
+     "sm_89": "sqrt has no f16 form on this target, and krn computes no function in a wider type for its caller"
     },
     "keys": {
      "apple_m4": "259c40c62cd5e105",
-     "neon": "0d1bf2ca5d9b756c",
+     "neon": "708c470ffd962d7b",
      "sm_89": "0d1bf2ca5d9b756c",
-     "avx2": "0d1bf2ca5d9b756c"
+     "avx2": "5612f8b466a957b2"
     }
    },
    "u16": {
@@ -85983,15 +85975,13 @@
      "*": ""
     },
     "refused": {
-     "neon": "sqrt has no f16 form on this target, and krn computes no function in a wider type for its caller",
-     "sm_89": "sqrt has no f16 form on this target, and krn computes no function in a wider type for its caller",
-     "avx2": "sqrt has no f16 form on this target, and krn computes no function in a wider type for its caller"
+     "sm_89": "sqrt has no f16 form on this target, and krn computes no function in a wider type for its caller"
     },
     "keys": {
      "apple_m4": "8455e440501468ae",
-     "neon": "838809dc0bf63738",
+     "neon": "fc5090b14070307f",
      "sm_89": "838809dc0bf63738",
-     "avx2": "838809dc0bf63738"
+     "avx2": "9ba7034fd83864b7"
     }
    },
    "u32": {
@@ -86033,15 +86023,13 @@
      "*": ""
     },
     "refused": {
-     "neon": "sqrt has no f16 form on this target, and krn computes no function in a wider type for its caller",
-     "sm_89": "sqrt has no f16 form on this target, and krn computes no function in a wider type for its caller",
-     "avx2": "sqrt has no f16 form on this target, and krn computes no function in a wider type for its caller"
+     "sm_89": "sqrt has no f16 form on this target, and krn computes no function in a wider type for its caller"
     },
     "keys": {
      "apple_m4": "8c15783f83fb4bfc",
-     "neon": "5e6ab14ad29a405c",
+     "neon": "05446239c2701f10",
      "sm_89": "5e6ab14ad29a405c",
-     "avx2": "5e6ab14ad29a405c"
+     "avx2": "082191ab81de3f44"
     }
    },
    "c64": {
