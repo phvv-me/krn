@@ -83,7 +83,7 @@ from ..frontend.ein import REDUCTIONS, Elementwise, is_reduction, parse, solve
 from ..frontend.ein import is_elementwise as combines
 from ..types.numbers.integer import sint, uint
 from ..types.rounding import Rounding
-from . import loop_exits
+from . import loop_exits, tabled
 from .admission import shared_array_bytes
 from .arithmetic_spec import ArithmeticSpec, Family, Format
 from .binding import BindingError, Source, assign, default_values, parameters, unsupported_call
@@ -271,6 +271,11 @@ BOUND_WORDS = {  # a bound in an error
     "B": "boolean",
 }
 PACKED_ROWS = {Op.ADD: "vadd", Op.SUB: "vsub", Op.EQ: "vcmpeq", Op.NE: "vcmpne"}
+# the operators of a float of 8 bits or fewer, each by the name of its table (`krn.compiler.tabled`)
+TABLED_OPERATORS = {
+    Op.ADD: "add", Op.SUB: "sub", Op.MUL: "mul", Op.DIV: "div",
+    Op.LT: "lt", Op.LE: "le", Op.GT: "gt", Op.GE: "ge", Op.EQ: "eq", Op.NE: "ne",
+}  # fmt: skip
 ELEMENTWISE_OPERATORS = {"add": Op.ADD, "subtract": Op.SUB, "multiply": Op.MUL}  # the tile operators of `Tile.ein`
 ORDERED_ROWS = {Op.LT: "lt", Op.LE: "le", Op.GT: "gt", Op.GE: "ge"}
 MAX_TRY_DEPTH = 4  # Proposed: each depth holds one set of pending-record registers in the lowered kernel
@@ -1386,9 +1391,14 @@ class Builder:
         return cls(node if isinstance(node, Span) else self.module.span(node), message)
 
     def stored_only(self, op: str, dtype: Dtype, node: ast.AST) -> CaptureError:
-        """The refusal of arithmetic on a float stored and converted but never computed on, of fewer than 16 bits,
-        or on a complex value of two such parts."""
+        """The refusal of an operation on a float of fewer than 16 bits that has no table of it, or on a type that
+        is stored and converted but never computed on: a block scale, or a complex value of two narrow parts."""
         wide = "c64" if dtype.is_complex else "f32"
+        if dtype in tabled.TABLED:
+            reason = "a float of 8 bits or fewer computes `+ - * /`, the comparisons and the basic functions"
+            return self.error(
+                node, f"`{op}` on {dtype}: {reason} by tables, and `{op}` has none; convert with .to(T.{wide}) first"
+            )
         return self.error(
             node,
             f"`{op}` on {dtype}: {dtype} values are stored and converted, not computed; "
@@ -2752,6 +2762,8 @@ class Builder:
                     if isinstance(operand, Const)
                     else Unary(operand.type, Op.NOT, operand, span=span)  # a tile of answers negates to a tile
                 )
+            case ast.USub() if dtype in tabled.TABLED:
+                return self.table_read("negative", dtype, [operand], node)
             case ast.USub() if not dtype.arithmetic:
                 raise self.stored_only("-", dtype, node)
             case ast.USub() if dtype.is_rational:
@@ -3177,6 +3189,8 @@ class Builder:
         compare = op in (Op.LT, Op.LE, Op.GT, Op.GE, Op.EQ, Op.NE, Op.LAND, Op.LOR)
         if op in (Op.LAND, Op.LOR) and dtype != U1:
             raise self.error(node, f"`{op}` needs u1 operands, got {dtype}")
+        if dtype in tabled.TABLED and op in TABLED_OPERATORS:
+            return self.table_read(TABLED_OPERATORS[op], dtype, [lhs, rhs], node)
         if not dtype.arithmetic:
             raise self.stored_only(op, dtype, node)
         lhs, rhs = self.coerce(lhs, dtype, node), (rhs if shift else self.coerce(rhs, dtype, node))
@@ -4057,17 +4071,51 @@ class Builder:
                 definition,
                 node,
                 None,
-                lower=lambda args: self.lower_operation(
-                    function,
-                    self.half_formed(function, self.float_arguments(function, args, node), node),
-                    node,
-                    pushed,
+                lower=lambda args: (
+                    self.table_call(function, args, node)
+                    or self.lower_operation(
+                        function,
+                        self.half_formed(function, self.float_arguments(function, args, node), node),
+                        node,
+                        pushed,
+                    )
                 ),
             )
         finally:
             for _ in pushed:
                 self.operations.pop()
         return result
+
+    def table_call(self, function: FunctionType, args: list[Binding | None], node: ast.Call) -> Expr | None:
+        """The read of the table of `function` for operands of a float of 8 bits or fewer, or None for any other
+        operands, which take the rows of the function."""
+        operands = [arg for arg in args if isinstance(arg, Expr) and not isinstance(arg.type, SliceType)]
+        narrow = next((dtype for arg in operands if (dtype := element_dtype(arg.type)) in tabled.TABLED), None)
+        if narrow is None or len(operands) != len(args):
+            return None
+        return self.table_read(function.__name__, narrow, operands, node)
+
+    def table_read(self, name: str, dtype: Dtype, operands: Sequence[Expr], node: ast.AST) -> Expr:
+        """The result of the function or the operator `name` of operands of the narrow float `dtype`, read from the
+        table of every code that `krn.compiler.tabled` builds: the type computes in itself, and nothing is decoded
+        to a wider float. A function with no table, or one of more operands than a table holds, is refused by
+        name."""
+        fmt = tabled.TABLED[dtype]
+        data = tabled.table(fmt, name)
+        if data is None or len(data) != (1 << fmt.bits) ** len(operands):
+            raise TargetError(
+                f"{name} of a {dtype} operand",
+                self.target.arch,
+                f"{name} has no table for {dtype}: a float of 8 bits or fewer computes by the tables of the basic "
+                "functions of one or 2 operands, and krn computes no function in a wider type for its caller",
+                f"convert the operand with .to(T.f32) and the result back with .to(T.{dtype})",
+                span=self.module.span(node),
+            )
+        coerced = tuple(self.coerce(operand, dtype, node) for operand in operands)
+        shape = self.shape_of(coerced, node)
+        result = U1 if name in tabled.TESTS or name in tabled.ORDERS or name == "signbit" else dtype
+        kind = TileType(result, shape) if shape is not None else result
+        return Intrinsic(kind, tabled.intrinsic(fmt, data), coerced, span=self.module.span(node))
 
     def half_formed(self, function: FunctionType, args: list[Binding | None], node: ast.Call) -> list[Binding | None]:
         """The arguments of a call, or a refusal where a half precision operand meets a function that has no form in

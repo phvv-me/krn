@@ -140,6 +140,7 @@ class Dialect(ABC):
     # the integer types whose checked product reads its overflow from the quotient, since the target's compiler
     # stops on LLVM's overflow intrinsic for them or gives a wrong flag
     product_by_quotient: ClassVar[frozenset[Dtype]]
+    constant_space: ClassVar[int] = 0  # the address space of a constant array of the module, which a table is
     block_shared: ClassVar[bool] = True  # whether a block's threads share one array in memory the printer can declare
     # whether the arrays reach a thread as pointer arguments, not module globals
     shared_arguments: ClassVar[bool] = False
@@ -477,6 +478,7 @@ class AIR(Dialect):
     # overflows and 256 * 256 does not, seen on the M4 in 2026-11, and the same for a product widened to 64 bits and
     # compared with 65535), so these products read the overflow from their quotient.
     product_by_quotient = frozenset({I64, U64, U16})
+    constant_space = CONSTANT_SPACE
 
     def matrix_dtypes(self) -> frozenset[Dtype]:
         """The operand dtypes the simdgroup printer forms blocks of: float16 and float32 (bfloat16 has no verified block

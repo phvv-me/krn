@@ -14,6 +14,7 @@ from krn._internals.operation import lowers
 from krn.compiler.dtypes import BF16, F16, F32, F64, I64, PY_FLOAT, PY_INT, U1, U32, Dtype, Kind
 from krn.compiler.ir import (
     COMPLEX_FUNCTIONS,
+    TABLE_PREFIX,
     Atomic,
     Binary,
     Bitcast,
@@ -56,6 +57,7 @@ from .narrow_floats import NarrowFloats
 from .packed import PAIR_PREFIXES, FloatPair, Packed
 from .shared_arrays import SharedArrays
 from .synchronization import SYNCHRONIZED, Synchronization
+from .tables import Tables
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -189,6 +191,8 @@ class Scalars:
                 return self.memory.cached(expr)
             case Intrinsic(name=name) if name.startswith("bits."):
                 return self.bits.value(expr)
+            case Intrinsic(name=name, args=args) if name.startswith(TABLE_PREFIX):
+                return Tables(self.function).value(expr, tuple(map(self.value, args)))
             case Intrinsic(name="ldexp", args=args):
                 return MathFunctions(self.function).named("ldexp", expr.dtype, tuple(map(self.value, args)), expr.span)
             case Intrinsic(name="fma", args=args) if expr.dtype in (F16, BF16):

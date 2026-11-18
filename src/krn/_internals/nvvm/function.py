@@ -1,6 +1,7 @@
 """One LLVM function of a module, a `ptx_kernel`: its typed parameters, its basic blocks, the stack slots of its scalar
 locals, and, with line tables, the debug locations of its instructions."""
 
+import hashlib
 import re
 from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
@@ -379,6 +380,15 @@ class Function:
         name = f"@krn.text{self._number()}"
         data = text.encode() + b"\0"
         spelled = "".join(chr(byte) if 32 <= byte < 127 and byte not in (34, 92) else f"\\{byte:02X}" for byte in data)
+        qualifier = f"addrspace({space}) " if space else ""
+        self._declared[name] = f'{name} = private unnamed_addr {qualifier}constant [{len(data)} x i8] c"{spelled}"'
+        return name
+
+    def table(self, data: bytes, space: int = 0) -> str:
+        """A module constant holding the bytes `data`, in address space `space`, and the name of its global: one for
+        each distinct table, however many reads name it."""
+        name = f"@krn.table.{hashlib.sha256(data).hexdigest()[:16]}"
+        spelled = "".join(f"\\{byte:02X}" for byte in data)
         qualifier = f"addrspace({space}) " if space else ""
         self._declared[name] = f'{name} = private unnamed_addr {qualifier}constant [{len(data)} x i8] c"{spelled}"'
         return name

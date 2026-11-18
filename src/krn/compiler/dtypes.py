@@ -146,9 +146,10 @@ class Dtype:
 
     @property
     def arithmetic(self) -> bool:
-        """Whether arithmetic computes in this type. A float of fewer than 16 bits is stored and converted only, so its
-        operations go through `.to(T.f32)`, where its rounding is chosen, and so is a complex value of two such parts.
-        A token has no arithmetic at all."""
+        """Whether the machine computes in this type. A float of fewer than 16 bits has no instruction: its operators
+        and its basic functions read a table of every code (`krn.compiler.tabled`), and anything else goes through
+        `.to(T.f32)`. A complex value of two such parts is stored and converted only. A token has no arithmetic at
+        all."""
         stored = (self.is_float and self.bits < 16) or (self.part is not None and not self.part.arithmetic)
         return self.kind is not Kind.TOKEN and not stored
 

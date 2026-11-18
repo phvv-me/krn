@@ -91,6 +91,8 @@ COMPLEX_FUNCTIONS = frozenset({Fn.COMPLEX, Fn.REAL, Fn.IMAG, Fn.CONJ})
 LIBM_PREFIX = (
     "libm."  # the printed name of a libm function: an `Intrinsic` of this name is an elementwise float function
 )
+# the name of a read of a constant table by the codes of its operands (`krn.compiler.tabled`): elementwise too
+TABLE_PREFIX = "table."
 
 
 class Reduction(StrEnum):
@@ -264,7 +266,7 @@ def is_elementwise(e: Expr) -> bool:
     libm call (an `Intrinsic` whose printed name is a libm function, which lanes evaluate as `Math` does). A match over
     several of these classes and `Intrinsic` takes the guard for all of them, so every class listed here must hold."""
     return isinstance(e, Unary | Binary | Truncate | Cast | Bitcast | Select | Local | Math) or (
-        isinstance(e, Intrinsic) and e.name.startswith(LIBM_PREFIX)
+        isinstance(e, Intrinsic) and e.name.startswith((LIBM_PREFIX, TABLE_PREFIX))
     )
 
 

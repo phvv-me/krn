@@ -15,6 +15,7 @@ from krn.compiler.admission import STATIC_SHARED_BYTES
 from krn.compiler.blocks import unlowered
 from krn.compiler.ir import (
     LIBM_PREFIX,
+    TABLE_PREFIX,
     Accumulate,
     Arange,
     Binary,
@@ -104,6 +105,7 @@ from .pointer import bare
 from .reduce_tree import PARTIAL, PARTIAL_COUNT, LaneTree
 from .scalars import constant_count
 from .simdgroup import BLOCK, ZERO, Accumulators, SimdgroupMatrix
+from .tables import Tables
 
 if TYPE_CHECKING:
     from krn.facts.targets import Target
@@ -867,6 +869,10 @@ class Tiles:
             case Intrinsic(name=name, args=args) if name.startswith(LIBM_PREFIX):
                 parts = [self._operand(arg, expr, idx, expr.dtype) for arg in args]
                 result = self.scalars.native(name, expr.dtype, tuple(part.value for part in parts), expr.span)
+                return Element(result, self._all(part.valid for part in parts))
+            case Intrinsic(name=name, args=args) if name.startswith(TABLE_PREFIX):
+                parts = [self._operand(arg, expr, idx, arg.dtype) for arg in args]
+                result = Tables(self.function).value(expr, tuple(part.value for part in parts))
                 return Element(result, self._all(part.valid for part in parts))
             case Arange(axis=axis, start=start):
                 index = self.scalars.truncate(sint(64), expr.dtype, idx[axis], expr.span)
