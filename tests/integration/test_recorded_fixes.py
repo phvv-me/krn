@@ -18,7 +18,7 @@ from krn import Const, Vector, block, empty, items, kernel, pipelined, struct, z
 from krn import math as kmath
 from krn import types as T
 from krn.errors import PrecisionWarning, TargetError
-from krn.facts.targets import NV
+from krn.facts.targets import Dtype as Token
 
 GRID = np.linspace(-4.0, 4.0, 33)
 
@@ -126,7 +126,9 @@ def test_an_f32_product_on_a_target_without_a_matrix_unit_fuses_each_product_on_
     b = np.array([[1.0], [1.0 - 2.0**-23]], np.float32)
     fused = np.float32(-(2.0**-46))
     for device in krn.devices():
-        matrix_unit = device.target.vendor == "apple" or (isinstance(device.target, NV) and device.target.sm >= 80)
+        # the unit takes this product where the target lists float32 operands into a float32 accumulator: Apple's
+        # simdgroup matrix does, and NVIDIA's takes halves, bytes and float64, so a card folds a float32 product
+        matrix_unit = (Token("f32"), Token("f32"), Token("f32")) in device.target.tensor_core
         with krn.configure(device=device.token):
             da, db = krn.tensor(a, device=device), krn.tensor(b, device=device)
             route = [row[1] for row in product.explain(Tiling(), da, db).decisions if row[0].startswith("dot")]
