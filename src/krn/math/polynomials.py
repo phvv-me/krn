@@ -581,6 +581,13 @@ def _assoc_legendre_p_half[F: fp](n: i32 | int, m: i32 | int, x: F) -> F:
     return assoc_legendre_p(n, m, x.to(f32)).to(x.dtype)
 
 
+@specialize(gegenbauer, Target, binds=HALF_OPERAND)
+def _gegenbauer_half[F: fp](n: i32 | int, alpha: F, x: F) -> F:
+    """`gegenbauer` of half precision operands, computed in float32 and rounded once: a term of the recurrence is
+    past a half where the value is not."""
+    return gegenbauer(n, alpha.to(f32), x.to(f32)).to(x.dtype)
+
+
 @specialize(jacobi, Target, binds=HALF_OPERAND)
 def _jacobi_half[F: fp](n: i32 | int, alpha: F, beta: F, x: F) -> F:
     """`jacobi` of half precision operands, computed in float32 and rounded once."""

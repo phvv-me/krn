@@ -118,6 +118,17 @@ def _airy(x: Exact) -> tuple[Exact, ...]:
     return mpmath.airyai(x), mpmath.airyai(x, derivative=1), mpmath.airybi(x), mpmath.airybi(x, derivative=1)
 
 
+def _airye(x: Exact) -> tuple[Exact, ...]:
+    """The scaled Airy functions: Ai and its derivative times exp(zeta), Bi and its derivative times exp(-zeta),
+    with zeta = 2/3 x**1.5, for x at least 0. Below zero zeta is imaginary and the scale has size one, so the
+    values are the unscaled ones, which is what krn returns; SciPy gives a NaN for the first 2 there."""
+    values = _airy(x)
+    if x < 0:
+        return values
+    grown = mpmath.exp(mpmath.mpf(2) / 3 * x * mpmath.sqrt(x))
+    return values[0] * grown, values[1] * grown, values[2] / grown, values[3] / grown
+
+
 def _log_ndtr(x: Exact) -> Exact:
     """The logarithm of the normal distribution function: above zero from the upper tail, which 40 digits still hold
     where the function itself rounds to one."""
@@ -248,7 +259,7 @@ ELEMENTARY: dict[str, Callable[..., Exact]] = {
     "i0": lambda x: mpmath.besseli(0, x), "i1": lambda x: mpmath.besseli(1, x),
     "k0": lambda x: mpmath.besselk(0, x), "k1": lambda x: mpmath.besselk(1, x),
     "ndtr": mpmath.ncdf, "ellipk": mpmath.ellipk, "ellipe": mpmath.ellipe,
-    "log_ndtr": _log_ndtr, "owens_t": _owens_t, "airy": _airy,
+    "log_ndtr": _log_ndtr, "owens_t": _owens_t, "airy": _airy, "airye": _airye,
     "abs": abs, "fabs": abs, "absolute": abs,
     "relu": lambda x: x if x > 0 or mpmath.isnan(x) else mpmath.mpf(0), "silu": lambda x: x / (1 + mpmath.exp(-x)),
     "gelu": lambda x: x * mpmath.erfc(-x / mpmath.sqrt(2)) / 2, "nearbyint": mpmath.nint,
@@ -287,6 +298,25 @@ ELEMENTARY |= {
 # an orthogonal polynomial of a whole order n at x, by SciPy's order of the arguments and then by PyTorch's; a Bessel
 # function of a real order; and the confluent hypergeometric functions: mpmath's, where SciPy's float64 is the less
 # exact of the 2 in an `f64` cell
+# the edges where krn takes the limit and a library's value is a quirk (owner, 2026-11-18): each names what the
+# library gives there
+def _gegenbauer(n: Exact, alpha: Exact, x: Exact, **options: int) -> Exact:
+    """The Gegenbauer polynomial, and one at degree 0 for every alpha: SciPy and mpmath give 0 at alpha = 0."""
+    return mpmath.mpf(1) if n == 0 else mpmath.gegenbauer(n, alpha, x, **options)
+
+
+def _gauss(a: Exact, b: Exact, c: Exact, x: Exact, **options: int) -> Exact:
+    """The Gauss hypergeometric function, and one at x = 0 for every c: mpmath has no value at c = 0 there, and
+    SciPy gives one."""
+    return mpmath.mpf(1) if x == 0 else mpmath.hyp2f1(a, b, c, x, **options)
+
+
+def _tricomi(a: Exact, b: Exact, x: Exact, **options: int) -> Exact:
+    """Tricomi's function, and one at a = 0 for every b and x: SciPy and mpmath give an infinity at x = 0 for b
+    of 2 or more."""
+    return mpmath.mpf(1) if a == 0 else mpmath.hyperu(a, b, x, **options)
+
+
 def _chi_square(v: Exact, x: Exact) -> Exact:
     """The chi-square distribution with v degrees of freedom at x where it is an integral, v > 0 and x >= 0, and
     SciPy's value elsewhere, which says what the edges are."""
@@ -334,7 +364,7 @@ def _sine_cosine_integrals(x: Exact) -> tuple[Exact, Exact]:
 FINER: dict[str, Callable[..., Exact | tuple[Exact, Exact]]] = {
     "legendre": mpmath.legendre, "chebyt": mpmath.chebyt, "chebyu": mpmath.chebyu, "hermite": mpmath.hermite,
     "laguerre": lambda n, x, **o: mpmath.laguerre(n, 0, x, **o), "genlaguerre": mpmath.laguerre,
-    "gegenbauer": mpmath.gegenbauer, "jacobi": mpmath.jacobi,
+    "gegenbauer": _gegenbauer, "jacobi": mpmath.jacobi,
     "chebyc": lambda n, x, **o: 2 * mpmath.chebyt(n, x / 2, **o),
     "chebys": lambda n, x, **o: mpmath.chebyu(n, x / 2, **o),
     "hermitenorm": _hermitenorm,
@@ -348,7 +378,7 @@ FINER: dict[str, Callable[..., Exact | tuple[Exact, Exact]]] = {
     "jv": mpmath.besselj, "yv": mpmath.bessely, "iv": mpmath.besseli, "kv": mpmath.besselk,
     "jn": mpmath.besselj, "yn": mpmath.bessely, "kn": mpmath.besselk,
     "i0e": _scaled_first(0), "i1e": _scaled_first(1),
-    "hyp0f1": mpmath.hyp0f1, "hyp1f1": mpmath.hyp1f1, "hyp2f1": mpmath.hyp2f1, "hyperu": mpmath.hyperu,
+    "hyp0f1": mpmath.hyp0f1, "hyp1f1": mpmath.hyp1f1, "hyp2f1": _gauss, "hyperu": _tricomi,
     "kl_div": _kl_div, "chdtr": _chi_square, "chdtrc": _chi_square_tail, "betaln": _log_beta,
     "sici": _sine_cosine_integrals, "diric": _dirichlet,
 }  # fmt: skip

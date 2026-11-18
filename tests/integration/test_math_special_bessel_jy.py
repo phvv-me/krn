@@ -145,7 +145,8 @@ def test_bessel_real_order_special_values_on_every_device() -> None:
         j, y = (a.astype(np.float64) for a in _run(device, v, x, dtype))
         assert j[0] == 1.0 and y[0] == -np.inf, "J(0, 0) = 1 and Y(0, 0) = -inf"
         assert j[1] == 0.0 and y[1] == -np.inf, "positive order at x = 0"
-        assert j[2] == np.inf and y[2] == -np.inf, "non-integer negative order at x = 0"
+        # Y(-1/2, x) is J(1/2, x), so it is zero at x = 0: the limit, where SciPy gives -inf (owner, 2026-11-18)
+        assert j[2] == np.inf and y[2] == 0.0 and not np.signbit(y[2]), "the order -1/2 at x = 0"
         assert j[3] == 0.0 and np.signbit(j[3]) and y[3] == np.inf, "negative integer order at x = 0"
         assert j[4] == 0.0 and y[4] == 0.0, "the limit at x = +infinity"
         assert j[5] == 0.0 and y[5] == 0.0, "the limit at x = +infinity"

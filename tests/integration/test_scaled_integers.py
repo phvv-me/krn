@@ -10,7 +10,11 @@ a block holding a NaN reads back as NaNs, and a scale stops at the least normal 
 
 `scaled_product` and `scaled_sum` are the arithmetic that carries the scale. A product is checked exactly, as
 fractions, in codes of twice the bits; a sum is checked against its rule in Python integers (the coarser scale,
-the finer codes rounded to it) and held to half of that scale against the exact sum."""
+the finer codes rounded to it) and held to half of that scale against the exact sum.
+
+`quantize_affine` and `dequantize_affine` are the form of int8 inference: a float32 scale and an integer zero point
+a block, so that a value is scale * (code - zero). The codes, the scales and the zero points are checked bit for
+bit against the same rule in NumPy's float32."""
 
 from fractions import Fraction
 
@@ -20,7 +24,14 @@ import pytest
 
 import krn
 from krn import Items
-from krn.frontend.block_scaling import dequantize, quantize_integers, scaled_product, scaled_sum
+from krn.frontend.block_scaling import (
+    dequantize,
+    dequantize_affine,
+    quantize_affine,
+    quantize_integers,
+    scaled_product,
+    scaled_sum,
+)
 
 E8M0 = ml_dtypes.float8_e8m0fnu
 COUNT = 64
@@ -171,3 +182,51 @@ def test_a_nan_block_stays_one_through_the_product_and_the_sum_on_every_device()
             dequantize[device](codes, scales, back, launch=Items(8))
             assert scales.view(np.uint8)[0] == NAN_SCALE and np.isnan(back[:4]).all(), (device.target.arch, back)
             assert np.isfinite(back[4:]).all(), (device.target.arch, back)
+
+
+def affine(x: np.ndarray, block: int, dtype: type[np.integer]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """The codes of shape (n,), the float32 scales and the int32 zero points of shape (n // block,) that the affine
+    rule gives a float32 vector `x` of shape (n,) without a NaN, in the float32 operations the kernel performs."""
+    single = np.float32
+    bottom, top = single(np.iinfo(dtype).min), single(np.iinfo(dtype).max)
+    groups = x.reshape(-1, block)
+    low, high = np.minimum(groups.min(axis=1), single(0)), np.maximum(groups.max(axis=1), single(0))
+    scale = np.where(high > low, (high - low) / (top - bottom), single(1)).astype(single)
+    zero = np.clip(np.rint(bottom - low / scale), bottom, top).astype(single)
+    codes = np.clip(np.rint(groups / scale[:, None]) + zero[:, None], bottom, top)
+    return codes.astype(dtype).reshape(-1), scale, zero.astype(np.int32)
+
+
+@pytest.mark.parametrize("dtype", [np.int8, np.uint8, np.int16, np.uint16], ids=["i8", "u8", "i16", "u16"])
+@pytest.mark.parametrize("block", [1, 8, COUNT], ids=["a value", "a row", "the vector"])
+def test_affine_codes_scales_and_zero_points_follow_the_rule_bit_for_bit_on_every_device(
+    dtype: type[np.integer], block: int
+) -> None:
+    rng = np.random.default_rng(19)
+    x = (rng.standard_normal(COUNT) * 3.0 + 1.5).astype(np.float32)  # a range that is not centered on zero
+    x[:4] = [0.0, 7.25, -2.5, 0.125]
+    want, want_scales, want_zeros = affine(x, block, dtype)
+    for device in krn.devices():
+        codes, scales = np.zeros(COUNT, dtype), np.zeros(COUNT // block, np.float32)
+        zeros, back = np.zeros(COUNT // block, np.int32), np.zeros(COUNT, np.float32)
+        quantize_affine[device](x, codes, scales, zeros, launch=Items(scales.size))
+        dequantize_affine[device](codes, scales, zeros, back, launch=Items(COUNT))
+        assert np.array_equal(codes, want), device.target.arch
+        assert np.array_equal(scales, want_scales) and np.array_equal(zeros, want_zeros), device.target.arch
+        # a value is within half a scale of what is read back, with a part in 2**20 for the float32 product
+        each = np.repeat(scales, block).astype(np.float64)
+        assert np.all(np.abs(back.astype(np.float64) - x) <= each * (0.5 + 2.0**-20)), device.target.arch
+        assert np.array_equal(back[x == 0.0], x[x == 0.0]), device.target.arch  # zero is a code, so it is exact
+
+
+def test_an_affine_block_of_zeros_takes_the_scale_one_and_a_nan_block_reads_back_as_nans_on_every_device() -> None:
+    x = np.array([0.0, 0.0, 0.0, 0.0, 1.0, np.nan, -3.0, 2.0, 5.0, 6.0, 7.0, 260.0], np.float32)
+    for device in krn.devices():
+        codes, scales = np.zeros(12, np.uint8), np.zeros(3, np.float32)
+        zeros, back = np.zeros(3, np.int32), np.zeros(12, np.float32)
+        quantize_affine[device](x, codes, scales, zeros, launch=Items(3))
+        dequantize_affine[device](codes, scales, zeros, back, launch=Items(12))
+        assert scales[0] == 1.0 and np.isnan(scales[1]) and scales[2] == np.float32(260.0) / np.float32(255.0)
+        assert zeros.tolist() == [0, 0, 0] and not codes[:8].any(), (device.target.arch, zeros, codes)
+        assert not back[:4].any() and np.isnan(back[4:8]).all(), (device.target.arch, back)
+        assert codes[8:].tolist() == [5, 6, 7, 255] and back[11] == 260.0, (device.target.arch, codes, back)

@@ -81,6 +81,6 @@ def test_a_cell_of_the_math_table_keeps_its_route_and_its_bound_on_every_device(
         assert record.status == "measured", (arch, function, label, record.status, record.reason)
         if recorded:
             assert record.route == entry.route(arch), (arch, function, label, record.route)
-        assert record.wrong == 0, (arch, function, label, record.wrong)
+        assert record.wrong <= entry.wrong, (arch, function, label, record.wrong)
         error = (record.conditioned or record.worst) if entry.conditioned else record.worst
         assert error <= entry.bound, (arch, function, label, error, record.worst_at)

@@ -82,7 +82,9 @@ def hyp1f1[F: fp](a: F, b: F, x: F) -> F:
     bound is relative 1e-4 with an absolute floor of 1e-6."""
     positive = _series_1f1(a, b, math.where(x < 0.0, x * 0.0 - x, x))
     negative = math.exp(x) * _series_1f1(b - a, b, math.where(x < 0.0, x * 0.0 - x, x))
-    return math.where(x < 0.0, negative, positive)
+    # at b = 0 the function has a pole, except where it is one for every b: a = 0 or x = 0, which is the limit
+    constant = (b == 0.0) and ((a == 0.0) or (x == 0.0))
+    return math.where(constant, 1.0, math.where(x < 0.0, negative, positive))
 
 
 @operation
@@ -125,8 +127,8 @@ def hyperu[F: fp](a: F, b: F, z: F) -> F:
     (a in (0.05, 8), b in (-4, 4), z in (0.05, 8)): maximum relative error 4e-6 in float32 on apple_m4 and neon, and
     6e-15 in float64 on neon; the test bound is relative 1e-5 with an absolute floor of 1e-6. At a = 0 it is one
     (DLMF 13.2.7). At z = 0 it is Gamma(1 - b) / Gamma(a - b + 1) for b below one, infinity for b at least one and
-    a above zero, and one at a = 0 and b at most one; NaN for z below zero, a below zero, and a = 0 with b above one,
-    where SciPy's infinity disagrees with the limit one."""
+    a above zero, and one at a = 0 for every b, the limit, where SciPy gives an infinity for b above one (owner,
+    2026-11-18: an edge takes the limit where SciPy's value is a quirk); NaN for z below zero and a below zero."""
     c = b - a - 1.0
     top = math.log((a + math.abs(c) + 1.0) / z) + 10.0
     low_bound = top * 0.0 - 60.0
@@ -151,6 +153,6 @@ def hyperu[F: fp](a: F, b: F, z: F) -> F:
     at_zero = math.where(
         a > 0.0,
         math.where(b < 1.0, math.gamma(1.0 - b) / math.gamma(a - b + 1.0), math.inf),
-        math.where(b <= 1.0, 1.0, math.nan),
+        1.0,  # U(0, b, z) is one for every b and z, so one is the limit where SciPy gives an infinity
     )
     return math.where(z > 0.0, positive, math.where((z == 0.0) and (a >= 0.0), at_zero, math.nan))

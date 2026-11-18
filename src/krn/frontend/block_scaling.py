@@ -15,6 +15,8 @@ An integer with a scale is the same storage with integer codes (`quantize_intege
 code times the power of two of its block, where the block is a value, a row, a tile or the whole vector by the
 length of the scales array. `dequantize` reads it back as it reads MX codes. `scaled_product` and `scaled_sum` are
 the arithmetic that carries the scale: the codes are multiplied or added as integers and the scales follow.
+`quantize_affine` and `dequantize_affine` are the other integer form, a float32 scale and a zero point a block
+(owner, 2026-11-18), which holds a range that is not centered on zero in every code.
 """
 
 from krn import items, kernel, math
@@ -151,6 +153,49 @@ def scaled_sum(a, a_scales, b, b_scales, codes, scales) -> None:
             left = moved_to_scale(a[at].to(T.i64), left_places)
             right = moved_to_scale(b[at].to(T.i64), right_places)
             codes[at] = (left + right).to(codes.dtype)
+
+
+@kernel
+def quantize_affine(x, codes, scales, zeros) -> None:
+    """Integer codes of the float vector `x` with a float32 scale and a zero point a block, the form int8 inference
+    uses: a value is scale * (code - zero). The codes are `i8`, `u8`, `i16` or `u16`, and a block is
+    `codes.shape[0] // scales.shape[0]` values: one, a row or a tile, or the whole vector.
+
+    A block takes the scale (high - low) / (top - bottom), where low and high are its least and its largest value
+    with zero taken among them, so that zero is itself a code, and bottom and top are the ends of the type of the
+    codes. Its zero point is bottom - low / scale, rounded to the nearest whole number. A code is x / scale rounded to
+    the nearest whole number, a tie to the even one, plus the zero point, held at the ends of the type. A block that
+    is zero everywhere takes the scale 1, and a block holding a NaN takes a NaN scale with zero codes, so
+    `dequantize_affine` gives a NaN for each of its values."""
+    size = codes.shape[0] // scales.shape[0]
+    bottom, top = T.f32(T.info(codes.dtype).min), T.f32(T.info(codes.dtype).max)
+    for block in items(scales.shape[0]):
+        low, high, bad = T.f32(0.0), T.f32(0.0), False
+        for j in range(size):
+            value = x[block * size + j]
+            bad = bad or math.isnan(value)
+            low, high = math.min(low, value), math.max(high, value)
+        scale = T.f32(1.0)
+        if bad:
+            scale = math.sqrt(T.f32(-1.0))
+        elif high > low:
+            scale = (high - low) / (top - bottom)
+        zero = T.f32(0.0) if bad else math.min(math.max(math.rint(bottom - low / scale), bottom), top)
+        scales[block] = scale
+        zeros[block] = zero.to(zeros.dtype)
+        for j in range(size):
+            at = block * size + j
+            whole = T.f32(0.0) if bad else math.min(math.max(math.rint(x[at] / scale) + zero, bottom), top)
+            codes[at] = whole.to(codes.dtype)
+
+
+@kernel
+def dequantize_affine(codes, scales, zeros, out) -> None:
+    """The float vector of affine codes: scale * (code - zero) for each code and the scale and zero point of its block,
+    in float32."""
+    size = codes.shape[0] // scales.shape[0]
+    for i in items(codes.shape[0]):
+        out[i] = scales[i // size] * (codes[i].to(T.f32) - zeros[i // size].to(T.f32))
 
 
 @kernel

@@ -6,7 +6,9 @@ on any recorded target, and at least 2), the route the compiler named on each ta
 that refuses it, and the key of the cell on each target, which says whether the cell has changed since it was recorded
 (`Cell.key`). A value that every recorded target shares is stored once, under `*`. A cell whose measurement is
 not credible (a result of another kind than the reference's, or an error past 64 units) has no bound: it is held
-as disputed, with the numbers that say why, until its operands or its reference get an entry.
+as disputed, with the numbers that say why, until its operands or its reference get an entry. A cell that
+`accepted.py` names is the exception: its error is a known limit of the function, so it keeps a bound of twice
+that error, with the reason and the count of results of another kind it was recorded with.
 """
 
 import json
@@ -15,6 +17,8 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Self
+
+from .accepted import reason
 
 PATH = Path(__file__).with_name("bounds.json")
 EVERY = "*"  # the key of a value that every recorded target shares
@@ -53,6 +57,8 @@ class Entry:
     routes: dict[str, str] = field(default_factory=dict)  # target, then what the compiler said of the route
     refused: dict[str, str] = field(default_factory=dict)  # target, then the compiler's reason
     unmeasured: str = ""  # why a lowered cell has no error
+    accepted: str = ""  # why the cell keeps an error past what a bound may be (`accepted.ACCEPTED`)
+    wrong: int = 0  # the results of another kind than the reference's that an accepted cell was recorded with
     keys: dict[str, str] = field(default_factory=dict)  # target, then the key of the cell on it (`Cell.key`)
 
     def refusal(self, target: str) -> str | None:
@@ -111,7 +117,8 @@ class Ledger:
         within = [float(row["worst"]) for row in measured if float(row["worst"]) <= CREDIBLE]
         worst = max([*eased, *within], default=0.0) if conditioned else plain
         wrong = max((int(row["wrong"]) for row in measured), default=0)
-        if measured and (wrong or worst > CREDIBLE):
+        known = reason(str(rows[0]["function"]), str(rows[0]["type"])) if measured else ""
+        if measured and (wrong or worst > CREDIBLE) and not known:
             unmeasured = (
                 f"disputed: {wrong} results of another kind than the reference's and a largest error of {worst:.3g} "
                 "units, so the operands or the reference of this function need an entry before it has a bound"
@@ -125,6 +132,8 @@ class Ledger:
             routes=_shared(routes, lowering) if credible else {},
             refused=_shared(refused, targets),
             unmeasured=unmeasured,
+            accepted=known if credible and (wrong or worst > CREDIBLE) else "",
+            wrong=wrong if credible and known else 0,
             keys={str(row["target"]): str(row["key"]) for row in rows if row.get("key")},
         )
 

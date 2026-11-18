@@ -232,6 +232,7 @@ from krn.math.information import (
     xlogy,
 )
 from krn.math.integer_ops import (
+    bitwise_count,
     bswap16,
     bswap32,
     bswap64,
@@ -336,7 +337,6 @@ e: float = _math.e
 tau: float = _math.tau
 inf: float = _math.inf
 nan: float = _math.nan
-bitwise_count = popc
 
 __all__ = [
     "Γ",

@@ -744,7 +744,7 @@
         "kind": "function"
       },
       "bitwise_count": {
-        "defined_in": "krn.frontend.scopes",
+        "defined_in": "krn.math.integer_ops",
         "kind": "function"
       },
       "boxcox": {

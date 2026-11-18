@@ -8,6 +8,13 @@ from ..types.numbers.integer import Integer, i32, i64, u16, u32, u64
 
 
 @operation
+def bitwise_count[S: Integer](x: S) -> u32:
+    """The number of 1 bits of |x|, as NumPy's bitwise_count: a negative value counts as its magnitude does (-15
+    has 4), where `popc` counts the bits of the two's complement pattern, as CUDA's __popc does (5 in 8 bits)."""
+    return math.popc(math.abs(x))
+
+
+@operation
 def hadd(x: i32, y: i32) -> i32:
     """The average of x and y rounded down, without overflow: (x & y) + ((x ^ y) >> 1), as CUDA's __hadd."""
     return (x & y) + ((x ^ y) >> 1)
