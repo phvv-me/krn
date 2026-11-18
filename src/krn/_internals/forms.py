@@ -14,7 +14,7 @@ if TYPE_CHECKING:
 
     from ..types import ℂ, ℝ, i32, u1
     from ..types.classes import Class
-    from ..types.numbers.floating import cfp, fp
+    from ..types.numbers.floating import FloatingPoint, cfp, fp
     from ..types.numbers.scalar import Scalar
 
 NEAREST = Rounding.NEAREST
@@ -106,7 +106,7 @@ class Modulus(Form):
     def __call__(self, x: float) -> float: ...
 
     @overload
-    def __call__[F: fp](self, x: cfp[F]) -> F: ...
+    def __call__[F: FloatingPoint](self, x: cfp[F]) -> F: ...
 
     @overload
     def __call__[X: ℝ, D: Rank](self, x: Tile[X, D]) -> Tile[X, D]: ...
@@ -115,10 +115,10 @@ class Modulus(Form):
     def __call__[X: ℝ, D: Rank](self, x: Tensor[X, D]) -> Tensor[X, D]: ...
 
     @overload
-    def __call__[F: fp, D: Rank](self, x: Tile[cfp[F], D]) -> Tile[F, D]: ...
+    def __call__[F: FloatingPoint, D: Rank](self, x: Tile[cfp[F], D]) -> Tile[F, D]: ...
 
     @overload
-    def __call__[F: fp, D: Rank](self, x: Tensor[cfp[F], D]) -> Tensor[F, D]: ...
+    def __call__[F: FloatingPoint, D: Rank](self, x: Tensor[cfp[F], D]) -> Tensor[F, D]: ...
 
     def __call__(self, x: ℂ | Tile | Tensor | float) -> ℝ | Tile | Tensor | float:
         return self.function(x)

@@ -100,6 +100,8 @@ NARROW_NUMPY = (
         fp(2, 3): np.dtype(ml_dtypes.float6_e2m3fn),
         fp(3, 2): np.dtype(ml_dtypes.float6_e3m2fn),
         fp(2, 1): np.dtype(ml_dtypes.float4_e2m1fn),
+        fp(4, 3, fnuz=True): np.dtype(ml_dtypes.float8_e4m3fnuz),
+        fp(5, 2, fnuz=True): np.dtype(ml_dtypes.float8_e5m2fnuz),
         fp(8, 0, signed=False): np.dtype(ml_dtypes.float8_e8m0fnu),
         C16: np.dtype([("real", ml_dtypes.float8_e4m3fn), ("imag", ml_dtypes.float8_e4m3fn)]),
         # NumPy has no 4-bit field: a c8 array is a record of the one byte that holds both codes

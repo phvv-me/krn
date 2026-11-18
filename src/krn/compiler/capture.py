@@ -671,6 +671,10 @@ COMPLEX_PARTS = {"real": Fn.REAL, "imag": Fn.IMAG}  # the attributes of a comple
 # a fraction is a pair as a complex value is: its numerator is the first part and its denominator the other
 RATIONAL_PARTS = {"num": Fn.REAL, "den": Fn.IMAG}
 RATIONAL_FILE = Path(__file__).resolve().parents[1] / "math" / "rational_rows.py"
+# the rows of a complex value of 2 narrow floats of a byte each, by the operator or the function each serves
+STORED_FILE = Path(__file__).resolve().parents[1] / "math" / "stored_rows.py"
+STORED_ROWS = {Op.ADD: "total", Op.SUB: "difference", Op.MUL: "product", Op.DIV: "quotient"}
+STORED_FUNCTIONS = {"abs": "modulus", "absolute": "modulus", "conj": "conjugate", "conjugate": "conjugate"}
 RATIONAL_ROWS = {Op.ADD: "total", Op.SUB: "difference", Op.MUL: "product", Op.DIV: "quotient"}
 # a comparison of fractions: the row that answers it, whether its operands change places, whether it is negated
 RATIONAL_ORDER = {
@@ -2763,6 +2767,8 @@ class Builder:
                     if isinstance(operand, Const)
                     else Unary(operand.type, Op.NOT, operand, span=span)  # a tile of answers negates to a tile
                 )
+            case ast.USub() if dtype in tabled.PAIRS:
+                return self.call_row(STORED_FILE, "negative", [operand], node)
             case ast.USub() if dtype in tabled.TABLED or dtype in tabled.COMPLEX:
                 return self.table_read("negative", dtype, [operand], node)
             case ast.USub() if not dtype.arithmetic:
@@ -3166,6 +3172,8 @@ class Builder:
         if Kind.RATIONAL in (left.kind, right.kind):
             return self.rational_binary(op, lhs, rhs, node)
         if Kind.COMPLEX in (left.kind, right.kind):
+            if (left in tabled.PAIRS or right in tabled.PAIRS) and op in STORED_ROWS:
+                return self.call_row(STORED_FILE, STORED_ROWS[op], list(self.complex_pair(lhs, rhs, node)), node)
             if (left in tabled.COMPLEX or right in tabled.COMPLEX) and op in TABLED_COMPLEX:
                 stored = left if left in tabled.COMPLEX else right
                 return self.table_read(TABLED_OPERATORS[op], stored, self.complex_pair(lhs, rhs, node), node)
@@ -4094,11 +4102,11 @@ class Builder:
         """The read of the table of `function` for operands of a float of 8 bits or fewer, or None for any other
         operands, which take the rows of the function."""
         operands = [arg for arg in args if isinstance(arg, Expr) and not isinstance(arg.type, SliceType)]
-        tables = (tabled.TABLED, tabled.COMPLEX)
+        tables = (tabled.TABLED, tabled.COMPLEX, tabled.PAIRS)
         narrow = next(
             (dtype for arg in operands if any((dtype := element_dtype(arg.type)) in table for table in tables)), None
         )
-        if narrow is None or len(operands) != len(args):
+        if narrow is None or len(operands) != len(args) or function.__name__ in tabled.SELECTING:
             return None
         return self.table_read(function.__name__, narrow, operands, node)
 
@@ -4107,6 +4115,8 @@ class Builder:
         table of every code that `krn.compiler.tabled` builds: the type computes in itself, and nothing is decoded
         to a wider float. A function with no table, or one of more operands than a table holds, is refused by
         name."""
+        if dtype in tabled.PAIRS:
+            return self.pair_read(name, dtype, operands, node)
         paired = dtype in tabled.COMPLEX
         fmt = tabled.COMPLEX[dtype] if paired else tabled.TABLED[dtype]
         data = tabled.complex_table(fmt, name) if paired else tabled.table(fmt, name)
@@ -4115,15 +4125,43 @@ class Builder:
                 f"{name} of a {dtype} operand",
                 self.target.arch,
                 f"{name} has no table for {dtype}: a float of 8 bits or fewer computes by the tables of the basic "
-                "functions of one or 2 operands, and krn computes no function in a wider type for its caller",
+                "functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no "
+                "function in a wider type for its caller",
                 f"convert the operand with .to(T.{'c64' if paired else 'f32'}) and the result back with .to(T.{dtype})",
                 span=self.module.span(node),
             )
         coerced = tuple(self.coerce(operand, dtype, node) for operand in operands)
         shape = self.shape_of(coerced, node)
-        result = U1 if name in tabled.TESTS or name in tabled.ORDERS or name == "signbit" else dtype
+        whole = dtype.part if paired and name in tabled.COMPLEX_REAL and dtype.part is not None else dtype
+        result = U1 if name in tabled.TESTS or name in tabled.ORDERS or name == "signbit" else whole
         kind = TileType(result, shape) if shape is not None else result
         return Intrinsic(kind, tabled.intrinsic(dtype.bits, data), coerced, span=self.module.span(node))
+
+    def pair_read(self, name: str, dtype: Dtype, operands: Sequence[Expr], node: ast.AST) -> Expr:
+        """The function `name` of a complex value of 2 narrow floats of a byte each, such as a `c16`.
+
+        `abs` and `conj` are rows on the parts. Any other function of one value is 2 tables read by the 2 codes of
+        the operand, one for each part of the result, and a function with no table is refused by name."""
+        if name in STORED_FUNCTIONS and len(operands) == 1:
+            return self.call_row(STORED_FILE, STORED_FUNCTIONS[name], list(operands), node)
+        fmt = tabled.PAIRS[dtype]
+        tables = tabled.part_tables(fmt, name) if len(operands) == 1 else None
+        if tables is None:
+            raise TargetError(
+                f"{name} of a {dtype} operand",
+                self.target.arch,
+                f"{name} has no table for {dtype}: a complex value of 2 narrow floats computes `+ - * /` on its parts "
+                "and the basic functions of one value by tables",
+                f"convert the operand with .to(T.c64) and the result back with .to(T.{dtype})",
+                span=self.module.span(node),
+            )
+        held, part = self.temporary(operands[0]), part_of(dtype)
+        codes = tuple(self.complex_math(fn, held, node) for fn in (Fn.REAL, Fn.IMAG))
+        kind = TileType(part, held.shape) if held.shape else part
+        real, imag = (
+            Intrinsic(kind, tabled.intrinsic(part.bits, table), codes, span=self.module.span(node)) for table in tables
+        )
+        return self.complex_of_parts(dtype, real, imag, node)
 
     def half_formed(self, function: FunctionType, args: list[Binding | None], node: ast.Call) -> list[Binding | None]:
         """The arguments of a call, or a refusal where a half precision operand meets a function that has no form in

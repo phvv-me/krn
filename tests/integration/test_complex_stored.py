@@ -1,22 +1,19 @@
 """`c16` and `c8`, the complex values of two `f8e4m3fn` parts and of two `f4e2m1` parts, on every device
 `krn.devices()` lists. A `c8` value is one byte, the code of its real part in the low 4 bits, so its host array is a
-record of that byte; it is checked over all 256 values. Its arithmetic, which reads tables of every byte, is in
-test_tabled_types.py.
+record of that byte; it is checked over all 256 values.
 
-Its parts are stored and converted, never computed on, so a `c16` value is read, converted to `c64`, computed there and
-converted back, each part rounded once to the nearest code, as a real `f8e4m3fn` value is. Its host array is a record of
+Here a `c16` value is read, converted to `c64`, computed there and converted back, each part rounded once to the
+nearest code, as a real `f8e4m3fn` value is. Its host array is a record of
 two ml_dtypes float8_e4m3fn codes, the real part first, two bytes an element as the device holds it. The references
-are the same conversions in ml_dtypes and NumPy's complex64 arithmetic. Arithmetic on a `c16` value and a function of
-it are refused by name."""
+are the same conversions in ml_dtypes and NumPy's complex64 arithmetic. The arithmetic of both types in their own
+type is in test_tabled_types.py."""
 
 import ml_dtypes
 import numpy as np
-import pytest
 
 import krn
-from krn import Vector, items, kernel, math
+from krn import Vector, items, kernel
 from krn import types as T
-from krn.errors import CaptureError
 
 E4M3 = ml_dtypes.float8_e4m3fn
 STORED_COMPLEX = np.dtype([("real", E4M3), ("imag", E4M3)])
@@ -36,24 +33,6 @@ def parts(z: Vector[T.c16], real: Vector[T.f8e4m3fn], imag: Vector[T.f32], swapp
         real[i] = z[i].real
         imag[i] = z[i].imag.to(T.f32)
         swapped[i] = T.c16(z[i].imag, z[i].real)
-
-
-@kernel
-def multiplied(z: Vector[T.c16], out: Vector[T.c16]) -> None:
-    for i in items(z.shape[0]):
-        out[i] = z[i] * z[i]
-
-
-@kernel
-def negated(z: Vector[T.c16], out: Vector[T.c16]) -> None:
-    for i in items(z.shape[0]):
-        out[i] = -z[i]
-
-
-@kernel
-def exponential(z: Vector[T.c16], out: Vector[T.c16]) -> None:
-    for i in items(z.shape[0]):
-        out[i] = math.exp(z[i])
 
 
 def stored(count: int, seed: int) -> np.ndarray:
@@ -87,23 +66,6 @@ def test_the_parts_of_a_c16_value_are_its_codes_and_two_codes_build_one_on_every
         assert np.array_equal(imag, z["imag"].astype(np.float32)), device.target.arch
         assert np.array_equal(swapped["real"].view(np.uint8), z["imag"].view(np.uint8)), device.target.arch
         assert np.array_equal(swapped["imag"].view(np.uint8), z["real"].view(np.uint8)), device.target.arch
-
-
-@pytest.mark.parametrize(
-    ("computed", "reason"),
-    [
-        (multiplied, r"`\*` on c16: c16 values are stored and converted, not computed; convert with \.to\(T\.c64\)"),
-        (negated, r"`-` on c16: c16 values are stored and converted, not computed; convert with \.to\(T\.c64\)"),
-        (exponential, r"the argument is c16\. Instead: convert it with \.to\(T\.c64\)"),
-    ],
-    ids=["product", "negation", "function"],
-)
-def test_arithmetic_and_a_function_of_a_c16_value_are_refused_by_name_on_every_device(
-    computed: krn.Kernel, reason: str
-) -> None:
-    for device in krn.devices():
-        with pytest.raises(CaptureError, match=reason):
-            computed[device](stored(4, 5), np.zeros(4, STORED_COMPLEX))
 
 
 E2M1 = ml_dtypes.float4_e2m1fn

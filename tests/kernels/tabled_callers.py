@@ -34,6 +34,24 @@ def operators[F: T.fp](a: Vector[F], b: Vector[F], out: Matrix[F], by_float32: M
 
 
 @kernel
+def in_type[F: T.fp](a: Vector[F], b: Vector[F], out: Matrix[F], order: Matrix[T.u1]) -> None:
+    """The 4 operators and the 6 comparisons of 2 vectors, with no conversion.
+
+    It is the form of `operators` for a type that no device converts to float32."""
+    for i in items(a.shape[0]):
+        out[0, i] = a[i] + b[i]
+        out[1, i] = a[i] - b[i]
+        out[2, i] = a[i] * b[i]
+        out[3, i] = a[i] / b[i]
+        order[0, i] = a[i] < b[i]
+        order[1, i] = a[i] <= b[i]
+        order[2, i] = a[i] > b[i]
+        order[3, i] = a[i] >= b[i]
+        order[4, i] = a[i] == b[i]
+        order[5, i] = a[i] != b[i]
+
+
+@kernel
 def functions[F: T.fp](x: Vector[F], out: Matrix[F], negated: Vector[F]) -> None:
     """Row k of `out` is the k-th function of one value of each operand, and `negated` is its negation."""
     for i in items(x.shape[0]):
@@ -105,6 +123,39 @@ def unpacked(a: Vector[T.f4e2m1x2], b: Vector[T.f4e2m1x2], total: Vector[T.f4e2m
 
 
 @kernel
+def fused3[F: T.fp](a: Vector[F], b: Vector[F], c: Vector[F], out: Vector[F]) -> None:
+    for i in items(a.shape[0]):
+        out[i] = math.fma(a[i], b[i], c[i])
+
+
+@kernel
+def limited[F: T.fp](x: Vector[F], low: Vector[F], high: Vector[F], out: Matrix[F]) -> None:
+    """Row 0 of `out` is x limited to [low, high], and row 1 is x with `high` in place of each value below `low`."""
+    for i in items(x.shape[0]):
+        out[0, i] = math.clip(x[i], low[i], high[i])
+        out[1, i] = math.replace_lt(x[i], low[i], high[i])
+
+
+@kernel
+def scales(
+    a: Vector[T.e8m0],
+    b: Vector[T.e8m0],
+    product: Vector[T.e8m0],
+    quotient: Vector[T.e8m0],
+    total: Vector[T.e8m0],
+    difference: Vector[T.e8m0],
+    less: Vector[T.u1],
+) -> None:
+    """The arithmetic and the order of 2 vectors of block scales, each a power of two."""
+    for i in items(a.shape[0]):
+        product[i] = a[i] * b[i]
+        quotient[i] = a[i] / b[i]
+        total[i] = a[i] + b[i]
+        difference[i] = a[i] - b[i]
+        less[i] = a[i] < b[i]
+
+
+@kernel
 def unlisted(x: Vector[T.f8e4m3fn], out: Vector[T.f8e4m3fn]) -> None:
     for i in items(x.shape[0]):
         out[i] = math.sinpi(x[i])
@@ -118,12 +169,18 @@ def fused(x: Vector[T.f8e4m3fn], out: Vector[T.f8e4m3fn]) -> None:
 
 @kernel
 def computed_in_a_byte(
-    a: Vector[T.c8], b: Vector[T.c8], out: Vector[T.c8], turned: Vector[T.c8], same: Vector[T.u1]
+    a: Vector[T.c8],
+    b: Vector[T.c8],
+    out: Vector[T.c8],
+    turned: Vector[T.c8],
+    size: Vector[T.f4e2m1],
+    same: Vector[T.u1],
 ) -> None:
     """The arithmetic of every pair of `c8` values.
 
     `out` holds 4 runs of n values: the sum, the difference, the product and the quotient. `turned` holds 2 runs:
-    the negation and the conjugate of a. `same` says whether the pair is equal."""
+    the negation and the conjugate of a. `size` is the absolute value of a, and `same` says whether the pair is
+    equal."""
     count = a.shape[0]
     for i in items(count):
         out[i] = a[i] + b[i]
@@ -132,6 +189,7 @@ def computed_in_a_byte(
         out[3 * count + i] = a[i] / b[i]
         turned[i] = -a[i]
         turned[count + i] = math.conj(a[i])
+        size[i] = math.abs(a[i])
         same[i] = a[i] == b[i]
 
 
@@ -145,3 +203,37 @@ def root_in_a_byte(z: Vector[T.c8], out: Vector[T.c8]) -> None:
 def unlisted_in_a_byte(z: Vector[T.c8], out: Vector[T.c8]) -> None:
     for i in items(z.shape[0]):
         out[i] = math.tanh(math.atan(z[i]))
+
+
+@kernel
+def computed_in_2_bytes(
+    a: Vector[T.c16],
+    b: Vector[T.c16],
+    out: Vector[T.c16],
+    turned: Vector[T.c16],
+    size: Vector[T.f8e4m3fn],
+    same: Vector[T.u1],
+) -> None:
+    """The arithmetic of pairs of `c16` values, laid out as `computed_in_a_byte` lays out that of `c8`."""
+    count = a.shape[0]
+    for i in items(count):
+        out[i] = a[i] + b[i]
+        out[count + i] = a[i] - b[i]
+        out[2 * count + i] = a[i] * b[i]
+        out[3 * count + i] = a[i] / b[i]
+        turned[i] = -a[i]
+        turned[count + i] = math.conj(a[i])
+        size[i] = math.abs(a[i])
+        same[i] = a[i] == b[i]
+
+
+@kernel
+def root_in_2_bytes(z: Vector[T.c16], out: Vector[T.c16]) -> None:
+    for i in items(z.shape[0]):
+        out[i] = math.sqrt(z[i])
+
+
+@kernel
+def unlisted_in_2_bytes(z: Vector[T.c16], out: Vector[T.c16]) -> None:
+    for i in items(z.shape[0]):
+        out[i] = math.atan(z[i])

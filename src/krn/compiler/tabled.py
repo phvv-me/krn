@@ -7,14 +7,18 @@ with ties to even, the largest finite value past the range, and the type's NaN f
 it has none. So `x + y` in `f8e4m3fn` is the sum rounded to `f8e4m3fn`, in the type, with no float32 between: the
 kernel reads one byte of a constant of the module (`krn._internals.nvvm.tables`). Float64 holds a sum, a product and
 a square of 2 such values exactly, and a quotient, a root and the functions of libm within 2**-52, which cannot move
-a value across the middle of 2 neighbors of a grid this coarse; tests/integration/test_narrow_floats.py holds every
+a value across the middle of 2 neighbors of a grid this coarse; tests/integration/test_tabled_types.py holds every
 entry to exact fractions and to mpmath.
 
 `c8`, the complex value of 2 `f4e2m1` parts in one byte with the real one in the low 4 bits, has 256 codes too: its
 operators and functions are tables of every byte, each part rounded as an `f4e2m1` is. A quotient is formed in exact
 fractions, since a float64 complex division rounds more than once.
 
-The FNUZ formats and e8m0 have no table: a conversion to them is not composed either (`krn.compiler.narrow`).
+The FNUZ floats have tables too, though no device composes a conversion to them: a table needs none. They have no
+negative zero and one NaN, the code of the sign bit alone, so their sign functions are functions of the value. The
+block scale e8m0, an unsigned power of two, has tables as well, so 2 scales multiply and divide in their own type:
+a result rounds to the power of two that a conversion gives it, up from 1.5 of the one below, a positive result
+past either end is held there, and a zero, a negative result and a NaN are the all-ones code.
 """
 
 import math
@@ -25,12 +29,15 @@ from functools import cache
 
 import numpy as np
 
-from krn.quantization import E2M1, E2M3, E3M2, E4M3FN, E5M2, FloatFormat
+from krn.quantization import E2M1, E2M3, E3M2, E4M3FN, E4M3FNUZ, E5M2, E5M2FNUZ, E8M0, FloatFormat, Special
 
 from .dtypes import Dtype, complex_of, fp
 from .ir import TABLE_PREFIX
 
-TABLED: dict[Dtype, FloatFormat] = {fp(4, 3): E4M3FN, fp(5, 2): E5M2, fp(2, 3): E2M3, fp(3, 2): E3M2, fp(2, 1): E2M1}
+TABLED: dict[Dtype, FloatFormat] = {
+    fp(4, 3): E4M3FN, fp(5, 2): E5M2, fp(2, 3): E2M3, fp(3, 2): E3M2, fp(2, 1): E2M1,
+    fp(4, 3, fnuz=True): E4M3FNUZ, fp(5, 2, fnuz=True): E5M2FNUZ, fp(8, 0, signed=False): E8M0,
+}  # fmt: skip
 
 
 def _expit(x: float) -> float:
@@ -76,6 +83,14 @@ BINARY: dict[str, Callable[[float, float], float]] = {
     "fdim": lambda x, y: np.maximum(x - y, 0.0) if x == x and y == y else math.nan,
     "logaddexp": np.logaddexp, "logaddexp2": np.logaddexp2,
 }  # fmt: skip
+# the function of 3 values, tabled for a type of 6 bits or fewer: 262,144 triples at most, where a type of 8 bits
+# has 16,777,216. Float64 holds the product and the sum of 3 such values exactly, so the result rounds once
+TERNARY: dict[str, Callable[[float, float, float], float]] = {"fma": lambda x, y, z: x * y + z}
+TERNARY_BITS = 6
+# the functions whose bodies only compare and select: they run as they are written, on the tables of the comparisons
+SELECTING = frozenset(
+    {"clip", "where", "replace_eq", "replace_ne", "replace_lt", "replace_le", "replace_gt", "replace_ge"}
+)
 # the test of one value, and of 2
 TESTS: dict[str, Callable[[float], bool]] = {"isnan": np.isnan, "isinf": np.isinf, "isfinite": np.isfinite}
 # the functions of the sign bit of a code alone, which IEEE 754 keeps off the value: an infinity and a NaN keep
@@ -100,6 +115,9 @@ ORDERS: dict[str, Callable[[float, float], bool]] = {
 
 # the complex types whose 2 parts share one byte, each with the format of a part
 COMPLEX: dict[Dtype, FloatFormat] = {complex_of(fp(2, 1)): E2M1}
+# the complex types of 2 parts of a byte each: too many codes for a table of pairs, so only a function of one value
+# is tabled, by the 2 codes of its operand, and the operators are rows on the parts (`krn.math.stored_rows`)
+PAIRS: dict[Dtype, FloatFormat] = {complex_of(fp(4, 3)): E4M3FN}
 
 
 def _quotient(x: complex, y: complex) -> complex:
@@ -127,6 +145,8 @@ COMPLEX_BINARY: dict[str, Callable[[complex, complex], complex]] = {
     "div": _divided,
 }
 COMPLEX_ORDERS: dict[str, Callable[[complex, complex], bool]] = {"eq": np.equal, "ne": np.not_equal}
+# the functions of a complex value whose result is a real number, a float of the type of its parts
+COMPLEX_REAL: dict[str, Callable[[complex], float]] = {"abs": np.abs, "absolute": np.abs}
 # the functions of the sign bits of the 2 parts alone: bit 3 is the sign of the real part and bit 7 of the other
 COMPLEX_SIGNS = {"negative": 0x88, "conj": 0x80, "conjugate": 0x80}
 
@@ -146,6 +166,8 @@ def complex_table(fmt: FloatFormat, name: str) -> bytes | None:
     with np.errstate(all="ignore"):
         if (unary := COMPLEX_UNARY.get(name)) is not None:
             return bytes(joined(unary(values[a])) for a in codes)
+        if (real := COMPLEX_REAL.get(name)) is not None:
+            return bytes(encode(fmt, float(real(values[a]))) for a in codes)
         if (binary := COMPLEX_BINARY.get(name)) is not None:
             return bytes(joined(binary(values[a], values[b])) for a in codes for b in codes)
         if (order := COMPLEX_ORDERS.get(name)) is not None:
@@ -153,27 +175,79 @@ def complex_table(fmt: FloatFormat, name: str) -> bytes | None:
     return None
 
 
+@cache
+def part_tables(fmt: FloatFormat, name: str) -> tuple[bytes, bytes] | None:
+    """The 2 tables of the function `name` of one complex value of 2 parts of `fmt`, or None where it has none.
+
+    The first holds the code of the real part of the result and the second that of the imaginary part, each for
+    every pair of codes of the operand, with the code of its real part in the high bits."""
+    if (unary := COMPLEX_UNARY.get(name)) is None:
+        return None
+    values, codes = fmt.table, range(1 << fmt.bits)
+    with np.errstate(all="ignore"):
+        results = [unary(np.complex128(complex(values[a], values[b]))) for a in codes for b in codes]
+    reals = bytes(encode(fmt, float(np.real(result))) for result in results)
+    return reals, bytes(encode(fmt, float(np.imag(result))) for result in results)
+
+
 def encode(fmt: FloatFormat, value: float) -> int:
-    """The code of the float of `fmt` nearest `value`, a tie to the even code: the largest finite value past the range
-    or for an infinity, the largest NaN code for a NaN (the largest value where the format has none), and the sign of
-    `value` on every other code, a zero included."""
+    """The code of the float of `fmt` nearest `value`, a tie to the even code.
+
+    A value past the range, or an infinity, is the largest finite value. A NaN is the largest NaN code, the largest
+    value where the format has none, and the code of the sign bit alone in an FNUZ format. Every other code takes
+    the sign of `value`, a zero included, except that an FNUZ format has no negative zero."""
+    if fmt.special is Special.FNU:
+        return _scale_code(fmt, value)
     sizes = fmt.table[: 1 << (fmt.bits - 1)]
     largest = max(code for code, size in enumerate(sizes) if math.isfinite(size))
+    sign, fnuz = 1 << (fmt.bits - 1), fmt.special is Special.FNUZ
     if value != value:
-        return max((code for code, size in enumerate(sizes) if size != size), default=largest)
+        return sign if fnuz else max((code for code, size in enumerate(sizes) if size != size), default=largest)
     size = abs(float(value))
     below = min(bisect_right(sizes, size, 0, largest + 1) - 1, largest)
     above = min(below + 1, largest)
     low, high = size - sizes[below], sizes[above] - size
     code = below if low < high or (low == high and below % 2 == 0) or size >= sizes[largest] else above
-    return code | (1 << (fmt.bits - 1)) if math.copysign(1.0, value) < 0 else code
+    negative = math.copysign(1.0, value) < 0 and not (fnuz and code == 0)
+    return code | sign if negative else code
+
+
+def _scale_code(fmt: FloatFormat, value: float) -> int:
+    """The code of the unsigned power of two of `fmt` that `value` rounds to.
+
+    The exponent rounds up from 1.5 of its power of two, as the conversion of the format does. A positive value past
+    either end is held at that end, an infinity at the largest, and a zero, a negative value and a NaN have no
+    code, so they are the all-ones one."""
+    top = (1 << fmt.bits) - 1
+    if not value > 0:
+        return top
+    if math.isinf(value):
+        return top - 1
+    mantissa, exponent = math.frexp(value)
+    return min(max(exponent - 1 + fmt.exp_bias + (mantissa >= 0.75), 0), top - 1)
+
+
+def _signs_of_values(fmt: FloatFormat, name: str) -> bytes:
+    """The table of a sign function of a format with no sign bit to act on: a function of the value.
+
+    An FNUZ format has its sign bit alone as its NaN, and an unsigned scale has no sign bit at all."""
+    values, codes = fmt.table, range(1 << fmt.bits)
+    if name == "copysign":
+        return bytes(encode(fmt, math.copysign(values[a], values[b])) for a in codes for b in codes)
+    if name == "signbit":
+        return bytes(int(values[a] < 0) for a in codes)
+    return bytes(encode(fmt, -values[a] if name == "negative" else abs(values[a])) for a in codes)
 
 
 @cache
 def table(fmt: FloatFormat, name: str) -> bytes | None:
-    """The table of the function or the test `name` over every code of `fmt`, or every pair of codes with the first in
-    the high bits; None where the function has no table. A value is the code of the result, and a test is 0 or 1."""
+    """The table of the function or the test `name` over every code of `fmt`, or None where it has none.
+
+    A function of 2 values is tabled over every pair of codes and one of 3 over every triple, the first operand in
+    the high bits. A value is the code of the result, and a test is 0 or 1."""
     codes = range(1 << fmt.bits)
+    if name in SIGNS and fmt.special in (Special.FNUZ, Special.FNU):
+        return _signs_of_values(fmt, name)
     if (signed := SIGNS.get(name)) is not None:
         sign = 1 << (fmt.bits - 1)
         if name == "copysign":
@@ -190,6 +264,9 @@ def table(fmt: FloatFormat, name: str) -> bytes | None:
             return bytes(encode(fmt, float(binary(x, y))) for x, y in pairs)
         if (order := ORDERS.get(name)) is not None:
             return bytes(int(order(values[a], values[b])) for a in codes for b in codes)
+        if (ternary := TERNARY.get(name)) is not None and fmt.bits <= TERNARY_BITS:
+            triples = ((values[a], values[b], values[c]) for a in codes for b in codes for c in codes)
+            return bytes(encode(fmt, ternary(x, y, z)) for x, y, z in triples)
     return None
 
 
