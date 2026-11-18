@@ -13,7 +13,7 @@ operand or result.
 
 A function with none of these forms runs its own body in the half type, or a body built from the functions the type
 has (`sinpi`, `atan2`, `pow`): its kernel holds no wider float, and the math table bounds its error. One whose body
-does not hold in a half, such as `gamma`, is refused by name with the conversion to write."""
+does not hold in a half, such as `betaln`, is refused by name with the conversion to write."""
 
 import numpy as np
 import pytest
@@ -124,6 +124,6 @@ def test_a_function_with_no_row_is_computed_in_the_half_type_itself_on_every_dev
 def test_a_function_whose_body_does_not_hold_in_a_half_names_the_conversion_on_every_device(grid: Grid) -> None:
     x = np.ones(4, grid)
     for device in krn.devices():
-        with pytest.raises(TargetError, match=r"gamma has no \w+ form") as refusal:
+        with pytest.raises(TargetError, match=r"betaln has no \w+ form") as refusal:
             callers.unheld[device](x, np.zeros_like(x))
         assert ".to(T.f32)" in str(refusal.value), (device.target.arch, str(refusal.value))

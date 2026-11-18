@@ -94,4 +94,4 @@ def composed[F: T.fp](a: Vector[F], b: Vector[F], out: Matrix[F]) -> None:
 def unheld[F: T.fp](x: Vector[F], out: Vector[F]) -> None:
     """A function whose own body does not hold in a half type."""
     for i in items(x.shape[0]):
-        out[i] = math.gamma(x[i])
+        out[i] = math.betaln(x[i], x[i])

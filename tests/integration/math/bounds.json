@@ -13935,14 +13935,17 @@
     }
    },
    "f16": {
-    "refused": {
-     "*": "gammaln has no f16 form on this target, and krn computes no function in a wider type for its caller"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 14.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "13501b46d1a30033",
-     "neon": "13501b46d1a30033",
-     "sm_89": "13501b46d1a30033",
-     "avx2": "13501b46d1a30033"
+     "apple_m4": "50ae10ba6b0f6256",
+     "neon": "498c6185d56686da",
+     "sm_89": "fba6342f0f744946",
+     "avx2": "625609b2539d5a38"
     }
    },
    "bf16": {
@@ -13953,65 +13956,80 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "ee3bbf649a7e69a3",
-     "neon": "a1eab512685f60a0",
-     "sm_89": "ad11318c71cc5e1e",
-     "avx2": "69822c74733b41c2"
+     "apple_m4": "5ce627bc5d881c95",
+     "neon": "86111074c1242623",
+     "sm_89": "98f8be9aa5ea7814",
+     "avx2": "ee352858d334233a"
     }
    },
    "i8": {
-    "refused": {
-     "*": "gammaln has no f16 form on this target, and krn computes no function in a wider type for its caller"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 14.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "69c117d04272537f",
-     "neon": "69c117d04272537f",
-     "sm_89": "69c117d04272537f",
-     "avx2": "69c117d04272537f"
+     "apple_m4": "2edac3e955267577",
+     "neon": "73886ae1e28ce732",
+     "sm_89": "4d8e970ba47ffadc",
+     "avx2": "222d2e0afc85e148"
     }
    },
    "i16": {
-    "refused": {
-     "*": "gammaln has no f16 form on this target, and krn computes no function in a wider type for its caller"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 14.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "1c573d20429279c4",
-     "neon": "1c573d20429279c4",
-     "sm_89": "1c573d20429279c4",
-     "avx2": "1c573d20429279c4"
+     "apple_m4": "d2509b57f93b0b11",
+     "neon": "08a92055e96fee52",
+     "sm_89": "a8268a29cdd1f5f7",
+     "avx2": "d92cf02e0a7aa7ea"
     }
    },
    "u8": {
-    "refused": {
-     "*": "gammaln has no f16 form on this target, and krn computes no function in a wider type for its caller"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 14.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "69c117d04272537f",
-     "neon": "69c117d04272537f",
-     "sm_89": "69c117d04272537f",
-     "avx2": "69c117d04272537f"
+     "apple_m4": "188ed7e107576508",
+     "neon": "4fa043231f9e5e4c",
+     "sm_89": "9d8eb9a9cc4716e2",
+     "avx2": "adb508154b32ae2f"
     }
    },
    "u16": {
-    "refused": {
-     "*": "gammaln has no f16 form on this target, and krn computes no function in a wider type for its caller"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 14.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "1c573d20429279c4",
-     "neon": "1c573d20429279c4",
-     "sm_89": "1c573d20429279c4",
-     "avx2": "1c573d20429279c4"
+     "apple_m4": "b5a71bf8f322bda6",
+     "neon": "ffa2b02f78f9c4e8",
+     "sm_89": "78d271a616e4e164",
+     "avx2": "63eff547239fd8cf"
     }
    },
    "u1": {
-    "refused": {
-     "*": "gammaln has no f16 form on this target, and krn computes no function in a wider type for its caller"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "987dfc839c66aef8",
-     "neon": "987dfc839c66aef8",
-     "sm_89": "987dfc839c66aef8",
-     "avx2": "987dfc839c66aef8"
+     "apple_m4": "70fc53d76b64040b",
+     "neon": "47ac343bcea5b3ef",
+     "sm_89": "365f2fd8be1704a6",
+     "avx2": "6d1c9e9f856afcf4"
     }
    }
   },
@@ -16647,14 +16665,17 @@
     }
    },
    "f16": {
-    "refused": {
-     "*": "gammaln has no f16 form on this target, and krn computes no function in a wider type for its caller"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 13.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "77a0b6dcec0574f9",
-     "neon": "77a0b6dcec0574f9",
-     "sm_89": "77a0b6dcec0574f9",
-     "avx2": "77a0b6dcec0574f9"
+     "apple_m4": "c6810b0cdda24d0a",
+     "neon": "83e7202b082901fa",
+     "sm_89": "8ca1b41d4a43f7b9",
+     "avx2": "9ae742c1766503ab"
     }
    },
    "bf16": {
@@ -16665,65 +16686,80 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "8206e16e486f9ab5",
-     "neon": "2550dd1bacc04c63",
-     "sm_89": "29a454cdd5607ff7",
-     "avx2": "719f39fa21a6a8ee"
+     "apple_m4": "d667bc581692aedd",
+     "neon": "518aa6f5c44c1a2d",
+     "sm_89": "2a7ccfeb07261f6d",
+     "avx2": "945b502e74f83fb3"
     }
    },
    "i8": {
-    "refused": {
-     "*": "gammaln has no f16 form on this target, and krn computes no function in a wider type for its caller"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 8.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "1e8398c7ddc3bde5",
-     "neon": "1e8398c7ddc3bde5",
-     "sm_89": "1e8398c7ddc3bde5",
-     "avx2": "1e8398c7ddc3bde5"
+     "apple_m4": "16e4d7cbe80ab425",
+     "neon": "d372b7864cde07cb",
+     "sm_89": "f998a59f288f6a1a",
+     "avx2": "b4a81c09f1dded89"
     }
    },
    "i16": {
-    "refused": {
-     "*": "gammaln has no f16 form on this target, and krn computes no function in a wider type for its caller"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 8.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "3dcb67d31f68dc2a",
-     "neon": "3dcb67d31f68dc2a",
-     "sm_89": "3dcb67d31f68dc2a",
-     "avx2": "3dcb67d31f68dc2a"
+     "apple_m4": "146f071b5c42a510",
+     "neon": "d88cca5fb925b1c2",
+     "sm_89": "2b3238538fcc6933",
+     "avx2": "a27090051b966e59"
     }
    },
    "u8": {
-    "refused": {
-     "*": "gammaln has no f16 form on this target, and krn computes no function in a wider type for its caller"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 8.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "1e8398c7ddc3bde5",
-     "neon": "1e8398c7ddc3bde5",
-     "sm_89": "1e8398c7ddc3bde5",
-     "avx2": "1e8398c7ddc3bde5"
+     "apple_m4": "e6c51eac22d5b54a",
+     "neon": "4cc00cb0b3229dde",
+     "sm_89": "59939b7c16cdb023",
+     "avx2": "eb4ebcc1186bb1c5"
     }
    },
    "u16": {
-    "refused": {
-     "*": "gammaln has no f16 form on this target, and krn computes no function in a wider type for its caller"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 8.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "3dcb67d31f68dc2a",
-     "neon": "3dcb67d31f68dc2a",
-     "sm_89": "3dcb67d31f68dc2a",
-     "avx2": "3dcb67d31f68dc2a"
+     "apple_m4": "81dd8dd20f6a20d9",
+     "neon": "7d666a642854391f",
+     "sm_89": "98031fa175645a77",
+     "avx2": "7fa241d7d0462c3d"
     }
    },
    "u1": {
-    "refused": {
-     "*": "gammaln has no f16 form on this target, and krn computes no function in a wider type for its caller"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 3.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "673bd5289902ccd1",
-     "neon": "673bd5289902ccd1",
-     "sm_89": "673bd5289902ccd1",
-     "avx2": "673bd5289902ccd1"
+     "apple_m4": "e439f8ac1bd9187b",
+     "neon": "66fb33a99784ba45",
+     "sm_89": "7c4b568a314dbfb1",
+     "avx2": "fde3f06e6980da98"
     }
    }
   },
@@ -17049,10 +17085,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "07efdb93455b49c1",
-     "neon": "38bcfdac4043789e",
-     "sm_89": "e2247dbe04207135",
-     "avx2": "9a234c23651cb531"
+     "apple_m4": "d026d90d352d8756",
+     "neon": "dbcd77d4ea576b0c",
+     "sm_89": "6fc339eb886a3d18",
+     "avx2": "8dc12afb791532bc"
     }
    }
   },
@@ -22718,80 +22754,101 @@
     }
    },
    "f16": {
-    "refused": {
-     "*": "gamma has no f16 form on this target, and krn computes no function in a wider type for its caller"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "1d2ee9df3d3efbf6",
-     "neon": "1d2ee9df3d3efbf6",
-     "sm_89": "1d2ee9df3d3efbf6",
-     "avx2": "1d2ee9df3d3efbf6"
+     "apple_m4": "fb03fc57d68b9062",
+     "neon": "caf3a0ca54f58d7b",
+     "sm_89": "1781ef92d6ed6915",
+     "avx2": "1e9bff227489b7c9"
     }
    },
    "bf16": {
-    "refused": {
-     "*": "gamma has no bf16 form on this target, and krn computes no function in a wider type for its caller"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "04b177d29b4e2d4c",
-     "neon": "04b177d29b4e2d4c",
-     "sm_89": "04b177d29b4e2d4c",
-     "avx2": "04b177d29b4e2d4c"
+     "apple_m4": "e79b456bd0b39a85",
+     "neon": "af4b0fff5e022d9f",
+     "sm_89": "a2005dad43a185ea",
+     "avx2": "c61bf5c525bdfe61"
     }
    },
    "i8": {
-    "refused": {
-     "*": "gamma has no f16 form on this target, and krn computes no function in a wider type for its caller"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "ca1c40a5c10108b3",
-     "neon": "ca1c40a5c10108b3",
-     "sm_89": "ca1c40a5c10108b3",
-     "avx2": "ca1c40a5c10108b3"
+     "apple_m4": "5af4b7058b0a3456",
+     "neon": "df0b36aa7ff791f3",
+     "sm_89": "e3a77388cdd02532",
+     "avx2": "c059db54181cbda3"
     }
    },
    "i16": {
-    "refused": {
-     "*": "gamma has no f16 form on this target, and krn computes no function in a wider type for its caller"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "1b3729ca4c17fe94",
-     "neon": "1b3729ca4c17fe94",
-     "sm_89": "1b3729ca4c17fe94",
-     "avx2": "1b3729ca4c17fe94"
+     "apple_m4": "bd7f2195d1b1d4cd",
+     "neon": "ceb91664779afc86",
+     "sm_89": "2a31e9f7d4773bbb",
+     "avx2": "2dc1c958449b2397"
     }
    },
    "u8": {
-    "refused": {
-     "*": "gamma has no f16 form on this target, and krn computes no function in a wider type for its caller"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "ca1c40a5c10108b3",
-     "neon": "ca1c40a5c10108b3",
-     "sm_89": "ca1c40a5c10108b3",
-     "avx2": "ca1c40a5c10108b3"
+     "apple_m4": "d16641e01a073558",
+     "neon": "eec8e6cc86fb1eb5",
+     "sm_89": "829796017dcb43bc",
+     "avx2": "dd73f3a53abd3301"
     }
    },
    "u16": {
-    "refused": {
-     "*": "gamma has no f16 form on this target, and krn computes no function in a wider type for its caller"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "1b3729ca4c17fe94",
-     "neon": "1b3729ca4c17fe94",
-     "sm_89": "1b3729ca4c17fe94",
-     "avx2": "1b3729ca4c17fe94"
+     "apple_m4": "e36fe6df18eefbc7",
+     "neon": "447b394269582681",
+     "sm_89": "0433cd090ddf531c",
+     "avx2": "bd0fb06bd69222af"
     }
    },
    "u1": {
-    "refused": {
-     "*": "gamma has no f16 form on this target, and krn computes no function in a wider type for its caller"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "ebcae54382c2b9f6",
-     "neon": "ebcae54382c2b9f6",
-     "sm_89": "ebcae54382c2b9f6",
-     "avx2": "ebcae54382c2b9f6"
+     "apple_m4": "830636990e08f3cb",
+     "neon": "edb3a76116a77f20",
+     "sm_89": "2f166d0d0d44a06d",
+     "avx2": "521a72634ae1c275"
     }
    }
   },
@@ -24539,15 +24596,15 @@
    "f16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 4.0,
+    "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "012d2ed88d839635",
-     "neon": "125dc59297cd85ed",
-     "sm_89": "27d66f1cebd1a8b7",
-     "avx2": "f88ba1a437fa4291"
+     "apple_m4": "a5d89f0365fbaede",
+     "neon": "d2f56ea6aa6f2e6e",
+     "sm_89": "b937705a43131538",
+     "avx2": "1ccbf942139b3299"
     }
    },
    "bf16": {
@@ -24558,24 +24615,24 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "f0c9665ed06b5d61",
-     "neon": "74557a148cd99581",
-     "sm_89": "7d5394fc9cf6b8b8",
-     "avx2": "ab3fc3f91a8241cf"
+     "apple_m4": "9d4d6d560a1b1026",
+     "neon": "d47529f2bf8016ff",
+     "sm_89": "21d6efaaaaf95152",
+     "avx2": "0e72b463ee86be88"
     }
    },
    "i8": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 4.0,
+    "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "098a69887e194551",
-     "neon": "3582056424ce483c",
-     "sm_89": "81a1698bb6efd0ef",
-     "avx2": "164329c4db942c64"
+     "apple_m4": "924d7f7551676c6f",
+     "neon": "e6e310b21b004575",
+     "sm_89": "b486b42d5ad709a5",
+     "avx2": "9d0059af7d5b6934"
     }
    },
    "i16": {
@@ -24586,24 +24643,24 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "a05b172be3e99aeb",
-     "neon": "ed317ccfbc0ad063",
-     "sm_89": "757876d3e43b5be9",
-     "avx2": "4ce7d198521c41cc"
+     "apple_m4": "1ecb74a1a9a0bb82",
+     "neon": "98b47d51777b0849",
+     "sm_89": "ddbc9fdadfbbff68",
+     "avx2": "c475d37e27b94b8a"
     }
    },
    "u8": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 4.0,
+    "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "d4783313c3968df7",
-     "neon": "5c164528c104502a",
-     "sm_89": "77ab8676f5d05cff",
-     "avx2": "75620da67e74b7ca"
+     "apple_m4": "b570d937a371b2ad",
+     "neon": "7b2c918dc7ffb4e1",
+     "sm_89": "fd5c0fec38c55809",
+     "avx2": "b65a1e21871fa274"
     }
    },
    "u16": {
@@ -24614,10 +24671,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "b7bff5fc74cd98d7",
-     "neon": "e597f72fd2533ae6",
-     "sm_89": "e6cdd2bec6e389fd",
-     "avx2": "8896eae59a2b3a78"
+     "apple_m4": "158dc421fabdc633",
+     "neon": "b99a6ebc4f1768ea",
+     "sm_89": "705cf8e8ff111066",
+     "avx2": "f3fee6d37528680b"
     }
    },
    "u1": {
@@ -24628,10 +24685,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "6ca177f97ca99dc4",
-     "neon": "dec3cdd171aae3db",
-     "sm_89": "0ace12264e494015",
-     "avx2": "19455d46dddac98f"
+     "apple_m4": "081450656cd70139",
+     "neon": "a9343332a93296e1",
+     "sm_89": "aab3fbb9ab42df72",
+     "avx2": "e8d395e2552baebe"
     }
    }
   },
@@ -25272,85 +25329,85 @@
    "f16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 4.0,
+    "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "d13725c33e816321",
-     "neon": "14a61d14b1b7b6ad",
-     "sm_89": "72d986aaa04d7170",
-     "avx2": "fd5e41f2b6850dd8"
+     "apple_m4": "3584a0fa88747f34",
+     "neon": "8789d063a542edc0",
+     "sm_89": "7689fef1be696479",
+     "avx2": "6d00d756c57910e8"
     }
    },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 3.0,
+    "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "7200c9046a75e6a0",
-     "neon": "f04fb40c4e502ea6",
-     "sm_89": "3a577f716aa7191d",
-     "avx2": "4680fe770c28aa0b"
+     "apple_m4": "1b6531298fcb8127",
+     "neon": "2b8d47be46475f2e",
+     "sm_89": "16789d3543b64b53",
+     "avx2": "c1c5aa549f0685d6"
     }
    },
    "i8": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 3.0,
+    "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "67f41b502b23bb8e",
-     "neon": "ded578f7a260d66d",
-     "sm_89": "eb4c43b29b918f5f",
-     "avx2": "1e5ffdb632fb05f2"
+     "apple_m4": "09e4cc9861393993",
+     "neon": "c354688dccc26126",
+     "sm_89": "983073a4f924ac47",
+     "avx2": "ce58949875182954"
     }
    },
    "i16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 3.0,
+    "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "32f87a2a87d6b94b",
-     "neon": "82fe352a6fccc790",
-     "sm_89": "f81cc5ca9596ff0b",
-     "avx2": "5964f1e6bc1941e4"
+     "apple_m4": "f11e56fa85fbd18b",
+     "neon": "771edf090837cfbe",
+     "sm_89": "c2ffa842ea0235fc",
+     "avx2": "50f35db87a9d23fd"
     }
    },
    "u8": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 3.0,
+    "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "7390ff92b5fa48d2",
-     "neon": "4bbbbfeaced5a9c7",
-     "sm_89": "4ba2527e030f51a6",
-     "avx2": "18f5281af8b1521e"
+     "apple_m4": "0a9ec02528b6cf66",
+     "neon": "882dc83937a75eb1",
+     "sm_89": "682dc448921745b0",
+     "avx2": "d938732c07448abe"
     }
    },
    "u16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 3.0,
+    "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "73372a2ef0600913",
-     "neon": "8616067b4ddf68b6",
-     "sm_89": "0d8d11ce12af1372",
-     "avx2": "484327683ce38277"
+     "apple_m4": "01cf779f43e0357f",
+     "neon": "88a4f28a5a027514",
+     "sm_89": "057ede24e0fb615a",
+     "avx2": "88a1fdeb76501744"
     }
    },
    "u1": {
@@ -25361,10 +25418,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "5dfdf9f3ec894259",
-     "neon": "d8f95ba6c76ca448",
-     "sm_89": "8dcaf76cf6951f64",
-     "avx2": "a42a61348b465618"
+     "apple_m4": "c45d4437371b4b26",
+     "neon": "69662bc242db5f9a",
+     "sm_89": "ddcb5a376ddc59fe",
+     "avx2": "0c62fd9b2ca3462c"
     }
    }
   },
@@ -25633,10 +25690,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "7422adbf2fc845c6",
-     "neon": "38ccb9ad3d823d4b",
-     "sm_89": "64226607c7805028",
-     "avx2": "44287725a498b69c"
+     "apple_m4": "6d44f31dbee6820d",
+     "neon": "625030f4a3ef83f5",
+     "sm_89": "8b6e01658366e383",
+     "avx2": "5ee36ecb4233cab2"
     }
    },
    "bf16": {
@@ -25647,10 +25704,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "57b993cedecd7f9f",
-     "neon": "e77a93157a5b63d6",
-     "sm_89": "6a534ad1cd821e3e",
-     "avx2": "bbb01070dbf1da87"
+     "apple_m4": "3762801fe1e2846d",
+     "neon": "460296a84d4ad945",
+     "sm_89": "0c03f585d90806ed",
+     "avx2": "a16a61bbd853e58f"
     }
    },
    "i8": {
@@ -25661,10 +25718,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "595ec0eab1702270",
-     "neon": "c67843cdd232a5f1",
-     "sm_89": "a11e9f2d0375342d",
-     "avx2": "11d0e63987504ebc"
+     "apple_m4": "990db7ddc6904061",
+     "neon": "1714d4d96dee0692",
+     "sm_89": "fa9b45059f192eb6",
+     "avx2": "836ab67f5b831611"
     }
    },
    "i16": {
@@ -25675,10 +25732,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "fcdbf4ef1fbf01cc",
-     "neon": "f78e1a4e02aca441",
-     "sm_89": "8f7cecd1611327e9",
-     "avx2": "f4669c8f2379f4fb"
+     "apple_m4": "428bb724059c5e17",
+     "neon": "3888d110ef0de325",
+     "sm_89": "3ef3c1d5f4524437",
+     "avx2": "bfcf063b3e3a8e91"
     }
    },
    "u8": {
@@ -25689,10 +25746,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "74f226d638975e7f",
-     "neon": "8092c1c7d9c02f67",
-     "sm_89": "9372d91ec02eed94",
-     "avx2": "7457452a1e51b28e"
+     "apple_m4": "4ca7dfbd1cca140b",
+     "neon": "64013fe74416d2d7",
+     "sm_89": "1488862445922e0f",
+     "avx2": "b48919143e0e54e3"
     }
    },
    "u16": {
@@ -25703,10 +25760,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "df32c4c3f3f6235c",
-     "neon": "ce094f6c617ede7b",
-     "sm_89": "75a2b470f4128b55",
-     "avx2": "54dcc2faeda10e68"
+     "apple_m4": "5ddab054e45ddbac",
+     "neon": "bc7093552ccfa51b",
+     "sm_89": "953101983f6613da",
+     "avx2": "12153d6906e7c551"
     }
    },
    "u1": {
@@ -25717,10 +25774,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "39296d92b886e9a8",
-     "neon": "09e98099ff22a989",
-     "sm_89": "e930cdb4c5b22281",
-     "avx2": "24707913fd8c59ba"
+     "apple_m4": "972c218af72b8742",
+     "neon": "bb371d074299f722",
+     "sm_89": "f46f193f78a475ec",
+     "avx2": "5277f692fb395352"
     }
    }
   },
@@ -25975,85 +26032,85 @@
    "f16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 10.0,
+    "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "4b8bbf256cbb0cfe",
-     "neon": "4adf181500703b8c",
-     "sm_89": "fe1756bcbcd77a4c",
-     "avx2": "dcb888619bc05e1f"
+     "apple_m4": "d20aa389c88860ac",
+     "neon": "49ee94702e2af23a",
+     "sm_89": "b00f07bffb4f1ffa",
+     "avx2": "b9790209b22763f6"
     }
    },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 5.0,
+    "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "02f72198be2e8c40",
-     "neon": "2349ffd206cf7a0c",
-     "sm_89": "40a220e166605109",
-     "avx2": "75307d70559427bd"
+     "apple_m4": "780291f571fe8585",
+     "neon": "e1e8a9a81cb30e49",
+     "sm_89": "749babf7af527da0",
+     "avx2": "c2c34a411c0ff8f2"
     }
    },
    "i8": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 6.0,
+    "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "ccd12ff8641351c2",
-     "neon": "e952a11294d8f0e1",
-     "sm_89": "7a65b9c708f89efd",
-     "avx2": "cde36d2705dbf5bb"
+     "apple_m4": "318831a53b279ebf",
+     "neon": "ea6418ad7dbf23b6",
+     "sm_89": "8297c9274e4e1b41",
+     "avx2": "9e61f75ea4b69f59"
     }
    },
    "i16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 6.0,
+    "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "cc9ed12d519d50d2",
-     "neon": "5f779e53f54c93cb",
-     "sm_89": "1cb71a8be50795e8",
-     "avx2": "c48abac54e25200d"
+     "apple_m4": "d85fa37f7e34eb8f",
+     "neon": "fd125cb1c3b7fb39",
+     "sm_89": "46ad118419f4d3bf",
+     "avx2": "411fed852185142e"
     }
    },
    "u8": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 6.0,
+    "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "620d3ec59c1ed674",
-     "neon": "334ad1b9ed7e43ab",
-     "sm_89": "b2ce74148f1b4eb4",
-     "avx2": "cc8fa3759fdbdec5"
+     "apple_m4": "a57fa786872b21e0",
+     "neon": "407a01f68ce8343c",
+     "sm_89": "3f1b823ea20b4b43",
+     "avx2": "bd422d31eba9424d"
     }
    },
    "u16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 4.0,
+    "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "63a0ab25a387b92d",
-     "neon": "59d4425ddc495035",
-     "sm_89": "733ebe6a547fe002",
-     "avx2": "bc76ce3743ae99d4"
+     "apple_m4": "d5578134ee7237ea",
+     "neon": "45bc00e285b2a760",
+     "sm_89": "1c5e591ad8c2f667",
+     "avx2": "f9df5fafec9f4226"
     }
    },
    "u1": {
@@ -26064,10 +26121,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "2b0ea9a61af82c0c",
-     "neon": "8f900cf58ec06740",
-     "sm_89": "2fc6d027c25a0a9b",
-     "avx2": "e6b4f1fa47d3cb35"
+     "apple_m4": "d3c2f331eb7887d1",
+     "neon": "adde6f193c81d67f",
+     "sm_89": "f62e75e1e9da9759",
+     "avx2": "d45e21887b615aad"
     }
    }
   },
@@ -27495,10 +27552,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "ca77192454093604",
-     "neon": "28846bfb6c24e843",
-     "sm_89": "1c6ecf7b5baa3cab",
-     "avx2": "5bf6191b7e4121d0"
+     "apple_m4": "e7849e0d219e125b",
+     "neon": "c22982af672d7d46",
+     "sm_89": "6bd8e443bf1e6bd7",
+     "avx2": "5baf18359c1b00ca"
     }
    }
   },
@@ -35103,29 +35160,29 @@
    "f16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 3.0,
+    "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "ec397f426cb2513d",
-     "neon": "a595f14188544619",
-     "sm_89": "a3c89dc9f26e879e",
-     "avx2": "f681ebb1ad5cc73a"
+     "apple_m4": "a5f09ed7b1cbcd64",
+     "neon": "27f5153c61a06516",
+     "sm_89": "d8148fbeef548fd4",
+     "avx2": "f3575ab312bfe7cc"
     }
    },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 3.0,
+    "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "af63fbc5ab442f76",
-     "neon": "afdd4b0ae076d754",
-     "sm_89": "bbf6ac5dc1076658",
-     "avx2": "5552128af56623ac"
+     "apple_m4": "c98bb8f977fe3e35",
+     "neon": "96a7369665010031",
+     "sm_89": "10d5c04849bf4f75",
+     "avx2": "84fa4238ef0e62df"
     }
    },
    "i8": {
@@ -35136,10 +35193,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "b60c2f5bf6cf1baa",
-     "neon": "b902f0d8e43219aa",
-     "sm_89": "ca08e7f3102476a6",
-     "avx2": "cf5d745fa80f4874"
+     "apple_m4": "00e4928c620f29e9",
+     "neon": "849b7afbfdc9f249",
+     "sm_89": "573546a6e9c8915f",
+     "avx2": "429b00f7b19612ac"
     }
    },
    "i16": {
@@ -35150,10 +35207,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "325e912303804e65",
-     "neon": "166524f9e5882116",
-     "sm_89": "5dd7b9a935ed51bc",
-     "avx2": "b46cf2273519e11d"
+     "apple_m4": "c5ebae4d2fedf147",
+     "neon": "c1fa859452ca4a08",
+     "sm_89": "1202b006ad5d5b9a",
+     "avx2": "7e94add654b019f1"
     }
    },
    "u8": {
@@ -35164,10 +35221,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "6f40b74893c5e33c",
-     "neon": "36cffe84ea61c4d2",
-     "sm_89": "38e0b809329c3636",
-     "avx2": "b6d08e432128a700"
+     "apple_m4": "891343cc5e2f15f6",
+     "neon": "a20730d2b00b1767",
+     "sm_89": "a8922b349e386718",
+     "avx2": "444e89ed7cb4d82b"
     }
    },
    "u16": {
@@ -35178,10 +35235,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "7b747f4236dba6d7",
-     "neon": "935b2aad59a166a6",
-     "sm_89": "9cadc93dd0cb654a",
-     "avx2": "6e50f749cd09caff"
+     "apple_m4": "a31d4397e79e1b27",
+     "neon": "12e67fbc14d2c67f",
+     "sm_89": "07f387da2f7bb16e",
+     "avx2": "0d352deea1a92da6"
     }
    },
    "u1": {
@@ -35192,10 +35249,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "cadebf81eaa69d49",
-     "neon": "3aabcc634d356ce5",
-     "sm_89": "4977f0c510e4e879",
-     "avx2": "26201c28ec26bfec"
+     "apple_m4": "4561b9b97e7a1915",
+     "neon": "e51f941d7ceca7fb",
+     "sm_89": "76fef4c17e932970",
+     "avx2": "12836499b6de0c93"
     }
    }
   },
@@ -45417,83 +45474,101 @@
     }
    },
    "f16": {
-    "refused": {
-     "*": "literal 1.651636254994e+38 does not fit f16"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "86331356b0fe7148",
-     "neon": "86331356b0fe7148",
-     "sm_89": "86331356b0fe7148",
-     "avx2": "86331356b0fe7148"
+     "apple_m4": "eb7a760668338da1",
+     "neon": "d96bfec1c4606748",
+     "sm_89": "76abe9388796bc27",
+     "avx2": "075097c29e04fb1b"
     }
    },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 3.0,
+    "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "3bfa1aa4a82d9244",
-     "neon": "1472f6f4517a2ad5",
-     "sm_89": "aedf0fa0f36f6bc0",
-     "avx2": "90ae6143d1df912c"
+     "apple_m4": "1db51ae2df65b36c",
+     "neon": "52a6939401ec2ce7",
+     "sm_89": "ee7d266c709a3867",
+     "avx2": "acd52bbf5471624a"
     }
    },
    "i8": {
-    "refused": {
-     "*": "literal 1.651636254994e+38 does not fit f16"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "9f7c55a4317de26f",
-     "neon": "9f7c55a4317de26f",
-     "sm_89": "9f7c55a4317de26f",
-     "avx2": "9f7c55a4317de26f"
+     "apple_m4": "8eb0c250901ecf0f",
+     "neon": "60ed50490ca36b0c",
+     "sm_89": "54b8450dae008652",
+     "avx2": "d9cda7b2ba3639bb"
     }
    },
    "i16": {
-    "refused": {
-     "*": "literal 1.651636254994e+38 does not fit f16"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "5f80ff9f3796c25a",
-     "neon": "5f80ff9f3796c25a",
-     "sm_89": "5f80ff9f3796c25a",
-     "avx2": "5f80ff9f3796c25a"
+     "apple_m4": "0cb08949703d09d2",
+     "neon": "1bb823272ad91225",
+     "sm_89": "ace01dc918a02ccf",
+     "avx2": "7a7002ca7b528eec"
     }
    },
    "u8": {
-    "refused": {
-     "*": "literal 1.651636254994e+38 does not fit f16"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "afb56a94edf3c732",
-     "neon": "afb56a94edf3c732",
-     "sm_89": "afb56a94edf3c732",
-     "avx2": "afb56a94edf3c732"
+     "apple_m4": "0c973fa2f14a355e",
+     "neon": "afe3081c28c22a45",
+     "sm_89": "6672252d646c6e95",
+     "avx2": "ae9ce1c1eddb4467"
     }
    },
    "u16": {
-    "refused": {
-     "*": "literal 1.651636254994e+38 does not fit f16"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "a0ceb6587e03d2e0",
-     "neon": "a0ceb6587e03d2e0",
-     "sm_89": "a0ceb6587e03d2e0",
-     "avx2": "a0ceb6587e03d2e0"
+     "apple_m4": "9a0dfa64362a5c1f",
+     "neon": "830645fc996066af",
+     "sm_89": "290ad51554bfca65",
+     "avx2": "03f56f9c728bc028"
     }
    },
    "u1": {
-    "refused": {
-     "*": "literal 1.651636254994e+38 does not fit f16"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "1ec8dfb066699442",
-     "neon": "1ec8dfb066699442",
-     "sm_89": "1ec8dfb066699442",
-     "avx2": "1ec8dfb066699442"
+     "apple_m4": "66ca7a13826d4078",
+     "neon": "705e4edb8d9e6206",
+     "sm_89": "0a244c7d5863e8c6",
+     "avx2": "7836783e35ed5402"
     }
    }
   },
@@ -45881,28 +45956,6 @@
    }
   },
   "factorial": {
-   "f16": {
-    "refused": {
-     "*": "factorial has no f16 form on this target, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "20a14401347a92c7",
-     "neon": "20a14401347a92c7",
-     "sm_89": "20a14401347a92c7",
-     "avx2": "20a14401347a92c7"
-    }
-   },
-   "bf16": {
-    "refused": {
-     "*": "factorial has no bf16 form on this target, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "8d366c02f623b5fe",
-     "neon": "8d366c02f623b5fe",
-     "sm_89": "8d366c02f623b5fe",
-     "avx2": "8d366c02f623b5fe"
-    }
-   },
    "f32": {
     "reference": "mpmath",
     "finer": true,
@@ -45932,28 +45985,6 @@
      "neon": "c3bf0f5798b83531",
      "sm_89": "0aa9fc7c3d6da0f8",
      "avx2": "a8a667b489657c11"
-    }
-   },
-   "i8": {
-    "refused": {
-     "*": "factorial has no f16 form on this target, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "23fb6dee4fd33908",
-     "neon": "23fb6dee4fd33908",
-     "sm_89": "23fb6dee4fd33908",
-     "avx2": "23fb6dee4fd33908"
-    }
-   },
-   "i16": {
-    "refused": {
-     "*": "factorial has no f16 form on this target, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "4d553c49450a8365",
-     "neon": "4d553c49450a8365",
-     "sm_89": "4d553c49450a8365",
-     "avx2": "4d553c49450a8365"
     }
    },
    "i32": {
@@ -45987,28 +46018,6 @@
      "avx2": "9cd92e001d402ca9"
     }
    },
-   "u8": {
-    "refused": {
-     "*": "factorial has no f16 form on this target, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "d138da4787cc88c8",
-     "neon": "d138da4787cc88c8",
-     "sm_89": "d138da4787cc88c8",
-     "avx2": "d138da4787cc88c8"
-    }
-   },
-   "u16": {
-    "refused": {
-     "*": "factorial has no f16 form on this target, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "cbed397eb793b14b",
-     "neon": "cbed397eb793b14b",
-     "sm_89": "cbed397eb793b14b",
-     "avx2": "cbed397eb793b14b"
-    }
-   },
    "u32": {
     "reference": "mpmath",
     "finer": true,
@@ -46038,17 +46047,6 @@
      "neon": "224f575aaa9a377a",
      "sm_89": "333a1dda4a4042fc",
      "avx2": "5aebf4b2b908ac64"
-    }
-   },
-   "u1": {
-    "refused": {
-     "*": "factorial has no f16 form on this target, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "6a1a6917b27fe602",
-     "neon": "6a1a6917b27fe602",
-     "sm_89": "6a1a6917b27fe602",
-     "avx2": "6a1a6917b27fe602"
     }
    },
    "c32": {
@@ -46203,6 +46201,104 @@
      "neon": "4e275018fbb3fb02",
      "sm_89": "4e275018fbb3fb02",
      "avx2": "4e275018fbb3fb02"
+    }
+   },
+   "f16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 29.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "952596e60926e230",
+     "neon": "a477f2904ac38a08",
+     "sm_89": "77193d309e410acd",
+     "avx2": "63b504b9573a3ef1"
+    }
+   },
+   "bf16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 12.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "3523e82b5f998adf",
+     "neon": "c5ed8997fc9cc5a5",
+     "sm_89": "eab0858679a78275",
+     "avx2": "60c1048bc27c79c1"
+    }
+   },
+   "i8": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "271841aacc130fc3",
+     "neon": "cce4f167e46c7f83",
+     "sm_89": "c99a07df970c6e3c",
+     "avx2": "94677abca4b414a8"
+    }
+   },
+   "i16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "760a5b010962effb",
+     "neon": "e693b492acc3f360",
+     "sm_89": "a9d2783b85f4dded",
+     "avx2": "5c66e15a43afd34c"
+    }
+   },
+   "u8": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "2523da1e8822011c",
+     "neon": "e005f7acad3d0f15",
+     "sm_89": "ef04f875669e4720",
+     "avx2": "4351024e68731bae"
+    }
+   },
+   "u16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "5ddf6a2be514faf8",
+     "neon": "cdc2e8579aa404a0",
+     "sm_89": "94e500185418172f",
+     "avx2": "b3b2bdd324c10216"
+    }
+   },
+   "u1": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "8a250d209095b6a4",
+     "neon": "e51720c9a003d79c",
+     "sm_89": "102c8f4337667109",
+     "avx2": "eef3f14875100e3c"
     }
    }
   },
@@ -52316,83 +52412,6 @@
      "avx2": "8756cccd56cc1db6"
     }
    },
-   "f16": {
-    "refused": {
-     "*": "gamma has no f16 form on this target, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "6f2fae88a1b12d94",
-     "neon": "6f2fae88a1b12d94",
-     "sm_89": "6f2fae88a1b12d94",
-     "avx2": "6f2fae88a1b12d94"
-    }
-   },
-   "bf16": {
-    "refused": {
-     "*": "gamma has no bf16 form on this target, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "517a037459715778",
-     "neon": "517a037459715778",
-     "sm_89": "517a037459715778",
-     "avx2": "517a037459715778"
-    }
-   },
-   "i8": {
-    "refused": {
-     "*": "gamma has no f16 form on this target, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "0313ca4c82fc1f41",
-     "neon": "0313ca4c82fc1f41",
-     "sm_89": "0313ca4c82fc1f41",
-     "avx2": "0313ca4c82fc1f41"
-    }
-   },
-   "i16": {
-    "refused": {
-     "*": "gamma has no f16 form on this target, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "8d5caa45ffa971b2",
-     "neon": "8d5caa45ffa971b2",
-     "sm_89": "8d5caa45ffa971b2",
-     "avx2": "8d5caa45ffa971b2"
-    }
-   },
-   "u8": {
-    "refused": {
-     "*": "gamma has no f16 form on this target, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "2b35ef0b4b55bd3e",
-     "neon": "2b35ef0b4b55bd3e",
-     "sm_89": "2b35ef0b4b55bd3e",
-     "avx2": "2b35ef0b4b55bd3e"
-    }
-   },
-   "u16": {
-    "refused": {
-     "*": "gamma has no f16 form on this target, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "2d50bd2dec7c763f",
-     "neon": "2d50bd2dec7c763f",
-     "sm_89": "2d50bd2dec7c763f",
-     "avx2": "2d50bd2dec7c763f"
-    }
-   },
-   "u1": {
-    "refused": {
-     "*": "gamma has no f16 form on this target, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "42f5ded705607ba3",
-     "neon": "42f5ded705607ba3",
-     "sm_89": "42f5ded705607ba3",
-     "avx2": "42f5ded705607ba3"
-    }
-   },
    "f8e4m3fn": {
     "refused": {
      "*": "gamma has no table for f8e4m3fn: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
@@ -52468,6 +52487,104 @@
      "neon": "2e06ea070da01e29",
      "sm_89": "2e06ea070da01e29",
      "avx2": "2e06ea070da01e29"
+    }
+   },
+   "f16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "8286ed667323b1e6",
+     "neon": "887094906af9b497",
+     "sm_89": "f9117ea48991bfd7",
+     "avx2": "b24b7accbf5101f3"
+    }
+   },
+   "bf16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "6dbed5f083659254",
+     "neon": "8e3e8d3731a07b6f",
+     "sm_89": "6af814be294ad709",
+     "avx2": "8f75d5565fa6e96b"
+    }
+   },
+   "i8": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "a8b139ed90151c89",
+     "neon": "255c3bac9fecf9bd",
+     "sm_89": "e83b552e53aa1acd",
+     "avx2": "004505771b2f1e8c"
+    }
+   },
+   "i16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "cb93b92c1b491e07",
+     "neon": "9401816535f9b2a3",
+     "sm_89": "1c10201ab1435a17",
+     "avx2": "702c0165b9f7c867"
+    }
+   },
+   "u8": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "27f295aa0b4485a4",
+     "neon": "3166ce49e3462cee",
+     "sm_89": "b7070ae404f02cea",
+     "avx2": "667ea3c6393cc51d"
+    }
+   },
+   "u16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "00e1d049b726872c",
+     "neon": "2569236f2939de28",
+     "sm_89": "9549f41f26460aae",
+     "avx2": "c2e10a991ace4714"
+    }
+   },
+   "u1": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "8251c0ff9b78ef12",
+     "neon": "dedd1a0161093438",
+     "sm_89": "04932ed2708eea48",
+     "avx2": "5090291bf389668d"
     }
    }
   },
@@ -52720,14 +52837,17 @@
     }
    },
    "f16": {
-    "refused": {
-     "*": "gammaln has no f16 form on this target, and krn computes no function in a wider type for its caller"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 25.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "9c166412ad5dded2",
-     "neon": "9c166412ad5dded2",
-     "sm_89": "9c166412ad5dded2",
-     "avx2": "9c166412ad5dded2"
+     "apple_m4": "e6e34f8c4b33bf1e",
+     "neon": "408adac426a51702",
+     "sm_89": "ba28715a314f8b37",
+     "avx2": "96100e29f4b48ca9"
     }
    },
    "bf16": {
@@ -52738,65 +52858,80 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "a34708c06ee5b3cd",
-     "neon": "e6d53bcae7ed72b3",
-     "sm_89": "f68672262cffc916",
-     "avx2": "6b77cacb8a82c2bf"
+     "apple_m4": "78b83d17d75be2f8",
+     "neon": "6d32f0a8d61a4270",
+     "sm_89": "221588a2f5090c46",
+     "avx2": "321b627846152ec7"
     }
    },
    "i8": {
-    "refused": {
-     "*": "gammaln has no f16 form on this target, and krn computes no function in a wider type for its caller"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 10.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "cd8a1837dc696bf5",
-     "neon": "cd8a1837dc696bf5",
-     "sm_89": "cd8a1837dc696bf5",
-     "avx2": "cd8a1837dc696bf5"
+     "apple_m4": "f1eec382cfbe904e",
+     "neon": "3fad79396456a16b",
+     "sm_89": "9c05f93106d647bd",
+     "avx2": "3508523c3fef4187"
     }
    },
    "i16": {
-    "refused": {
-     "*": "gammaln has no f16 form on this target, and krn computes no function in a wider type for its caller"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 10.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "a46a2ee81707646f",
-     "neon": "a46a2ee81707646f",
-     "sm_89": "a46a2ee81707646f",
-     "avx2": "a46a2ee81707646f"
+     "apple_m4": "d2cc2d97dfd060dc",
+     "neon": "13210779d630a116",
+     "sm_89": "4e697cc153236b3c",
+     "avx2": "2f3999f4574ba4e9"
     }
    },
    "u8": {
-    "refused": {
-     "*": "gammaln has no f16 form on this target, and krn computes no function in a wider type for its caller"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 10.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "cd8a1837dc696bf5",
-     "neon": "cd8a1837dc696bf5",
-     "sm_89": "cd8a1837dc696bf5",
-     "avx2": "cd8a1837dc696bf5"
+     "apple_m4": "b54733a15ce2549d",
+     "neon": "67020d53b9f3e834",
+     "sm_89": "b69233eef7132b88",
+     "avx2": "d63b52ed21f3216e"
     }
    },
    "u16": {
-    "refused": {
-     "*": "gammaln has no f16 form on this target, and krn computes no function in a wider type for its caller"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 10.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "a46a2ee81707646f",
-     "neon": "a46a2ee81707646f",
-     "sm_89": "a46a2ee81707646f",
-     "avx2": "a46a2ee81707646f"
+     "apple_m4": "70c22ea5255cadcf",
+     "neon": "83518cc15b2bdc02",
+     "sm_89": "139693cc0dfee96d",
+     "avx2": "68a7d2929692cb33"
     }
    },
    "u1": {
-    "refused": {
-     "*": "gammaln has no f16 form on this target, and krn computes no function in a wider type for its caller"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "7764aa962426e111",
-     "neon": "7764aa962426e111",
-     "sm_89": "7764aa962426e111",
-     "avx2": "7764aa962426e111"
+     "apple_m4": "eb9439dc2dda8e82",
+     "neon": "2e7492c5f6b74584",
+     "sm_89": "48da14c1cc15c4d3",
+     "avx2": "3d1303bdea091a0e"
     }
    }
   },
@@ -53059,20 +53194,6 @@
      "avx2": "363b06014fcff737"
     }
    },
-   "bf16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 18.0,
-    "routes": {
-     "*": ""
-    },
-    "keys": {
-     "apple_m4": "3304c64b8ef046fd",
-     "neon": "bac01e5566df8273",
-     "sm_89": "1920d4a6bcd29601",
-     "avx2": "3af79cbb1335a20a"
-    }
-   },
    "i8": {
     "refused": {
      "*": "digamma has no f16 form on this target, and krn computes no function in a wider type for its caller"
@@ -53126,6 +53247,20 @@
      "neon": "421c2adf46fa7d16",
      "sm_89": "421c2adf46fa7d16",
      "avx2": "421c2adf46fa7d16"
+    }
+   },
+   "bf16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 18.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "a1bbdb2fcd39fa7f",
+     "neon": "98322481f6cffbbf",
+     "sm_89": "4c84175ed4b38a20",
+     "avx2": "f1bca7b4d5a81e35"
     }
    }
   },
@@ -53451,10 +53586,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "07b1271a713a6714",
-     "neon": "0ee859bf4d2700f0",
-     "sm_89": "8f4630787b01efd9",
-     "avx2": "9f6b9db80d2c6e54"
+     "apple_m4": "71a150ffa789cf2c",
+     "neon": "c6c9dc53d6e849ab",
+     "sm_89": "0164a3076b178424",
+     "avx2": "ebaeedf3c2298e06"
     }
    }
   },
@@ -53780,10 +53915,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "81085285e31ea347",
-     "neon": "2d57c9e6424819f7",
-     "sm_89": "412d3df27e1da778",
-     "avx2": "772cd37deb4ffef3"
+     "apple_m4": "59105f5fb22c0131",
+     "neon": "144983f9ab984d8e",
+     "sm_89": "b05c1e41335c26cc",
+     "avx2": "8c6c91d4009a17dd"
     }
    }
   },
@@ -53958,72 +54093,6 @@
      "avx2": "1f134cf3e9df9d89"
     }
    },
-   "f16": {
-    "refused": {
-     "*": "gammaln has no f16 form on this target, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "c246717c19a07ca1",
-     "neon": "c246717c19a07ca1",
-     "sm_89": "c246717c19a07ca1",
-     "avx2": "c246717c19a07ca1"
-    }
-   },
-   "i8": {
-    "refused": {
-     "*": "gammaln has no f16 form on this target, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "2bdbdbd91aec7099",
-     "neon": "2bdbdbd91aec7099",
-     "sm_89": "2bdbdbd91aec7099",
-     "avx2": "2bdbdbd91aec7099"
-    }
-   },
-   "i16": {
-    "refused": {
-     "*": "gammaln has no f16 form on this target, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "a9189ea88a28b736",
-     "neon": "a9189ea88a28b736",
-     "sm_89": "a9189ea88a28b736",
-     "avx2": "a9189ea88a28b736"
-    }
-   },
-   "u8": {
-    "refused": {
-     "*": "gammaln has no f16 form on this target, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "35faeac2a259554a",
-     "neon": "35faeac2a259554a",
-     "sm_89": "35faeac2a259554a",
-     "avx2": "35faeac2a259554a"
-    }
-   },
-   "u16": {
-    "refused": {
-     "*": "gammaln has no f16 form on this target, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "ce3da215fca03108",
-     "neon": "ce3da215fca03108",
-     "sm_89": "ce3da215fca03108",
-     "avx2": "ce3da215fca03108"
-    }
-   },
-   "u1": {
-    "refused": {
-     "*": "gammaln has no f16 form on this target, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "834b6d4df0a3f947",
-     "neon": "834b6d4df0a3f947",
-     "sm_89": "834b6d4df0a3f947",
-     "avx2": "834b6d4df0a3f947"
-    }
-   },
    "f8e4m3fn": {
     "refused": {
      "*": "gammaln has no table for f8e4m3fn: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
@@ -54101,18 +54170,102 @@
      "avx2": "64b69e1a9f6e464e"
     }
    },
-   "bf16": {
+   "f16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 127.0,
+    "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "1bede10ac5cef840",
-     "neon": "272ea48d0ec21415",
-     "sm_89": "dd4abf985e3c0ee5",
-     "avx2": "312fd5e1e39d72ab"
+     "apple_m4": "226052c890528a4e",
+     "neon": "26c60341ff2b6886",
+     "sm_89": "f95fd1a972bd33d6",
+     "avx2": "062a381e9efbf53b"
+    }
+   },
+   "bf16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "8ab5ce55a9dbd733",
+     "neon": "b077510ab3266832",
+     "sm_89": "e86a69f1f4bf3f6b",
+     "avx2": "2dc2435baa584674"
+    }
+   },
+   "i8": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "e45c48f78511245d",
+     "neon": "0b09053ff2386331",
+     "sm_89": "1b1694cfeb9cb2cd",
+     "avx2": "c1fbc957ceca46d6"
+    }
+   },
+   "i16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "8417d751c389309f",
+     "neon": "daa34288bf8f5a18",
+     "sm_89": "fed224776572773e",
+     "avx2": "6c0971ca91549b9b"
+    }
+   },
+   "u8": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "b492e4cb912c398d",
+     "neon": "105765982462c8bb",
+     "sm_89": "ccafdc1cd16c547a",
+     "avx2": "1431e691ffa476f5"
+    }
+   },
+   "u16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "39c25822df4c9b80",
+     "neon": "51eb47927a89e83f",
+     "sm_89": "eb9b6742a090d518",
+     "avx2": "ce758bbb55e50a45"
+    }
+   },
+   "u1": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "32f93668de624c3f",
+     "neon": "4de006bb8fd9b45f",
+     "sm_89": "033569852be709fb",
+     "avx2": "848c9788b7f1a364"
     }
    }
   },
@@ -55025,14 +55178,17 @@
     }
    },
    "f16": {
-    "refused": {
-     "*": "gammaln has no f16 form on this target, and krn computes no function in a wider type for its caller"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 19.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "8b9e7800c46efe25",
-     "neon": "8b9e7800c46efe25",
-     "sm_89": "8b9e7800c46efe25",
-     "avx2": "8b9e7800c46efe25"
+     "apple_m4": "f7134b7f890bb674",
+     "neon": "0797f2983dec1da5",
+     "sm_89": "abd33a50381a871e",
+     "avx2": "42defc73597ec1c5"
     }
    },
    "bf16": {
@@ -55043,65 +55199,80 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "ec6d73c06b7c146f",
-     "neon": "46b7bbc708c703b3",
-     "sm_89": "114f8f3e4edfc5d3",
-     "avx2": "460376dde2a7a189"
+     "apple_m4": "24586a204d7e93e2",
+     "neon": "fc763b96e172e012",
+     "sm_89": "4bba75bfd11fe403",
+     "avx2": "eab764edb7fda48f"
     }
    },
    "i8": {
-    "refused": {
-     "*": "gammaln has no f16 form on this target, and krn computes no function in a wider type for its caller"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 10.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "a8ecd3cc27ddf167",
-     "neon": "a8ecd3cc27ddf167",
-     "sm_89": "a8ecd3cc27ddf167",
-     "avx2": "a8ecd3cc27ddf167"
+     "apple_m4": "94999cbe7ee80cbe",
+     "neon": "bbac81b7e0d70777",
+     "sm_89": "5335fe72237bb6b7",
+     "avx2": "3cb70abfcc24b47c"
     }
    },
    "i16": {
-    "refused": {
-     "*": "gammaln has no f16 form on this target, and krn computes no function in a wider type for its caller"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 10.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "5306797cea795981",
-     "neon": "5306797cea795981",
-     "sm_89": "5306797cea795981",
-     "avx2": "5306797cea795981"
+     "apple_m4": "34b03fdc40b8e77d",
+     "neon": "be1e57b4a567ec87",
+     "sm_89": "96b57143066da749",
+     "avx2": "7f2365c9299dd47d"
     }
    },
    "u8": {
-    "refused": {
-     "*": "gammaln has no f16 form on this target, and krn computes no function in a wider type for its caller"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 10.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "a8ecd3cc27ddf167",
-     "neon": "a8ecd3cc27ddf167",
-     "sm_89": "a8ecd3cc27ddf167",
-     "avx2": "a8ecd3cc27ddf167"
+     "apple_m4": "9da87762055d46d7",
+     "neon": "ffa4e38d2483cf4b",
+     "sm_89": "a777fb91cc3b6fbd",
+     "avx2": "72308f61d14bb821"
     }
    },
    "u16": {
-    "refused": {
-     "*": "gammaln has no f16 form on this target, and krn computes no function in a wider type for its caller"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 10.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "5306797cea795981",
-     "neon": "5306797cea795981",
-     "sm_89": "5306797cea795981",
-     "avx2": "5306797cea795981"
+     "apple_m4": "4f97a8df601c7832",
+     "neon": "9ff151ae6e20073e",
+     "sm_89": "0d30e7fafe2e66c3",
+     "avx2": "9570f0d30caf78cb"
     }
    },
    "u1": {
-    "refused": {
-     "*": "gammaln has no f16 form on this target, and krn computes no function in a wider type for its caller"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "937b91ac5591e041",
-     "neon": "937b91ac5591e041",
-     "sm_89": "937b91ac5591e041",
-     "avx2": "937b91ac5591e041"
+     "apple_m4": "fa0ff9a7d5b22d42",
+     "neon": "50c8c5206978e395",
+     "sm_89": "03e6a470a443532d",
+     "avx2": "705e4dd41c7b8cfc"
     }
    }
   },
@@ -59447,14 +59618,17 @@
     }
    },
    "bf16": {
-    "refused": {
-     "*": "gamma has no bf16 form on this target, and krn computes no function in a wider type for its caller"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 100.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "b7e6f72af850a49a",
-     "neon": "b7e6f72af850a49a",
-     "sm_89": "b7e6f72af850a49a",
-     "avx2": "b7e6f72af850a49a"
+     "apple_m4": "32d9295d919aa6bf",
+     "neon": "d5c38495dfa137bf",
+     "sm_89": "5115c23edfa8dbb6",
+     "avx2": "4cb25ce48a3a49a9"
     }
    }
   },
@@ -59719,68 +59893,68 @@
    },
    "f16": {
     "refused": {
-     "*": "gammaln has no f16 form on this target, and krn computes no function in a wider type for its caller"
+     "*": "hyperu has no f16 form on this target, and krn computes no function in a wider type for its caller"
     },
     "keys": {
-     "apple_m4": "a9ac8a27e50d8400",
-     "neon": "a9ac8a27e50d8400",
-     "sm_89": "a9ac8a27e50d8400",
-     "avx2": "a9ac8a27e50d8400"
+     "apple_m4": "32dc2e659581692a",
+     "neon": "32dc2e659581692a",
+     "sm_89": "32dc2e659581692a",
+     "avx2": "32dc2e659581692a"
     }
    },
    "i8": {
     "refused": {
-     "*": "gammaln has no f16 form on this target, and krn computes no function in a wider type for its caller"
+     "*": "hyperu has no f16 form on this target, and krn computes no function in a wider type for its caller"
     },
     "keys": {
-     "apple_m4": "6d78e565c978167d",
-     "neon": "6d78e565c978167d",
-     "sm_89": "6d78e565c978167d",
-     "avx2": "6d78e565c978167d"
+     "apple_m4": "e9eee29cc1925c9d",
+     "neon": "e9eee29cc1925c9d",
+     "sm_89": "e9eee29cc1925c9d",
+     "avx2": "e9eee29cc1925c9d"
     }
    },
    "i16": {
     "refused": {
-     "*": "gammaln has no f16 form on this target, and krn computes no function in a wider type for its caller"
+     "*": "hyperu has no f16 form on this target, and krn computes no function in a wider type for its caller"
     },
     "keys": {
-     "apple_m4": "73722375978c3855",
-     "neon": "73722375978c3855",
-     "sm_89": "73722375978c3855",
-     "avx2": "73722375978c3855"
+     "apple_m4": "313f69293712283f",
+     "neon": "313f69293712283f",
+     "sm_89": "313f69293712283f",
+     "avx2": "313f69293712283f"
     }
    },
    "u8": {
     "refused": {
-     "*": "gammaln has no f16 form on this target, and krn computes no function in a wider type for its caller"
+     "*": "hyperu has no f16 form on this target, and krn computes no function in a wider type for its caller"
     },
     "keys": {
-     "apple_m4": "6d78e565c978167d",
-     "neon": "6d78e565c978167d",
-     "sm_89": "6d78e565c978167d",
-     "avx2": "6d78e565c978167d"
+     "apple_m4": "e9eee29cc1925c9d",
+     "neon": "e9eee29cc1925c9d",
+     "sm_89": "e9eee29cc1925c9d",
+     "avx2": "e9eee29cc1925c9d"
     }
    },
    "u16": {
     "refused": {
-     "*": "gammaln has no f16 form on this target, and krn computes no function in a wider type for its caller"
+     "*": "hyperu has no f16 form on this target, and krn computes no function in a wider type for its caller"
     },
     "keys": {
-     "apple_m4": "73722375978c3855",
-     "neon": "73722375978c3855",
-     "sm_89": "73722375978c3855",
-     "avx2": "73722375978c3855"
+     "apple_m4": "313f69293712283f",
+     "neon": "313f69293712283f",
+     "sm_89": "313f69293712283f",
+     "avx2": "313f69293712283f"
     }
    },
    "u1": {
     "refused": {
-     "*": "gammaln has no f16 form on this target, and krn computes no function in a wider type for its caller"
+     "*": "hyperu has no f16 form on this target, and krn computes no function in a wider type for its caller"
     },
     "keys": {
-     "apple_m4": "886d4e67e5423540",
-     "neon": "886d4e67e5423540",
-     "sm_89": "886d4e67e5423540",
-     "avx2": "886d4e67e5423540"
+     "apple_m4": "b3ab82a94e7005cd",
+     "neon": "b3ab82a94e7005cd",
+     "sm_89": "b3ab82a94e7005cd",
+     "avx2": "b3ab82a94e7005cd"
     }
    }
   },
@@ -75811,10 +75985,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "3776ddfb9a8d7e72",
-     "neon": "846aef89ebb5c824",
-     "sm_89": "18ffb50c73e768f4",
-     "avx2": "dd387b038c064179"
+     "apple_m4": "32a41f936a544253",
+     "neon": "3f791f99ed020fc6",
+     "sm_89": "ff23e676d96986d3",
+     "avx2": "8cf83913ff1551cf"
     }
    },
    "bf16": {
@@ -75825,10 +75999,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "761c087cb5426528",
-     "neon": "5c5fa39eb5d16862",
-     "sm_89": "1ac4465697bc880d",
-     "avx2": "67cc3a9fa06bf359"
+     "apple_m4": "e8c74fb0087e5d83",
+     "neon": "56971c3564713142",
+     "sm_89": "e9ab5941d23b506b",
+     "avx2": "6d18546fe365e534"
     }
    },
    "i8": {
@@ -75839,10 +76013,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "41952275b7e18fce",
-     "neon": "eef5a5af6db05ea8",
-     "sm_89": "3c3f9ce718c92aa2",
-     "avx2": "f0f48301a097bb2e"
+     "apple_m4": "bda26ee56c59332d",
+     "neon": "cf6bc1f20fc07693",
+     "sm_89": "c8ff69635a278e52",
+     "avx2": "ee5578f4256636be"
     }
    },
    "i16": {
@@ -75853,10 +76027,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "28c57ac8027992f0",
-     "neon": "dc50b35329754c45",
-     "sm_89": "12b413ed6246cc2a",
-     "avx2": "ca790fae8ffeec87"
+     "apple_m4": "3c053e7dc2b0ab9f",
+     "neon": "6cdead85e1a54435",
+     "sm_89": "d3327489173241e7",
+     "avx2": "55111f895ff89fc5"
     }
    },
    "u8": {
@@ -75867,10 +76041,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "34bee49de3f9f26a",
-     "neon": "c5b0a893e7cac40e",
-     "sm_89": "4734f4e2351b049d",
-     "avx2": "5857b2bb457d736c"
+     "apple_m4": "5a44a343d46f362d",
+     "neon": "1d61b5b9b8c2ec88",
+     "sm_89": "5721f3aa92666589",
+     "avx2": "bc7350874c7dea31"
     }
    },
    "u16": {
@@ -75881,10 +76055,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "1dc3db0bce9b2c7f",
-     "neon": "fe800113d90ba030",
-     "sm_89": "b6f67aa245a08406",
-     "avx2": "d1ef4a1aa7d8be0e"
+     "apple_m4": "5458535fdd5a20d3",
+     "neon": "1701e78f3d9dc69a",
+     "sm_89": "d9f10aa67b83285b",
+     "avx2": "50c8da9935a7adae"
     }
    },
    "u1": {
@@ -75895,10 +76069,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "241e9d14d111f02f",
-     "neon": "add4bf747d2c2551",
-     "sm_89": "6366218c89e24b7d",
-     "avx2": "238fa283eef84125"
+     "apple_m4": "f13a301da7ce341d",
+     "neon": "12a840652496d404",
+     "sm_89": "3722359ddbf5f09a",
+     "avx2": "1b15b84267f761b4"
     }
    }
   },
@@ -77504,72 +77678,6 @@
      "avx2": "1f134cf3e9df9d89"
     }
    },
-   "f16": {
-    "refused": {
-     "*": "gammaln has no f16 form on this target, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "c246717c19a07ca1",
-     "neon": "c246717c19a07ca1",
-     "sm_89": "c246717c19a07ca1",
-     "avx2": "c246717c19a07ca1"
-    }
-   },
-   "i8": {
-    "refused": {
-     "*": "gammaln has no f16 form on this target, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "2bdbdbd91aec7099",
-     "neon": "2bdbdbd91aec7099",
-     "sm_89": "2bdbdbd91aec7099",
-     "avx2": "2bdbdbd91aec7099"
-    }
-   },
-   "i16": {
-    "refused": {
-     "*": "gammaln has no f16 form on this target, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "a9189ea88a28b736",
-     "neon": "a9189ea88a28b736",
-     "sm_89": "a9189ea88a28b736",
-     "avx2": "a9189ea88a28b736"
-    }
-   },
-   "u8": {
-    "refused": {
-     "*": "gammaln has no f16 form on this target, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "35faeac2a259554a",
-     "neon": "35faeac2a259554a",
-     "sm_89": "35faeac2a259554a",
-     "avx2": "35faeac2a259554a"
-    }
-   },
-   "u16": {
-    "refused": {
-     "*": "gammaln has no f16 form on this target, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "ce3da215fca03108",
-     "neon": "ce3da215fca03108",
-     "sm_89": "ce3da215fca03108",
-     "avx2": "ce3da215fca03108"
-    }
-   },
-   "u1": {
-    "refused": {
-     "*": "gammaln has no f16 form on this target, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "834b6d4df0a3f947",
-     "neon": "834b6d4df0a3f947",
-     "sm_89": "834b6d4df0a3f947",
-     "avx2": "834b6d4df0a3f947"
-    }
-   },
    "f8e4m3fn": {
     "refused": {
      "*": "gammaln has no table for f8e4m3fn: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
@@ -77647,18 +77755,102 @@
      "avx2": "64b69e1a9f6e464e"
     }
    },
-   "bf16": {
+   "f16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 127.0,
+    "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "8a0996ccf4dd2100",
-     "neon": "97cd0bb2cc26319e",
-     "sm_89": "b08186b4e33ec59e",
-     "avx2": "1b38a8709c897f35"
+     "apple_m4": "ac7802401a8955d8",
+     "neon": "afa0f2f17f2b1d57",
+     "sm_89": "771988a733fb14a5",
+     "avx2": "bfc1c3f1d8dfdddb"
+    }
+   },
+   "bf16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "ceaf25e40d0d58e8",
+     "neon": "1afb1b4774442974",
+     "sm_89": "471e7c7366ca703b",
+     "avx2": "8b3697d84c382f90"
+    }
+   },
+   "i8": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "faf20a3bd259a357",
+     "neon": "62ad0910a2256bd7",
+     "sm_89": "0edd13564cf8f2b1",
+     "avx2": "a25cb542626a3b31"
+    }
+   },
+   "i16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "a4f70932aa4a78cb",
+     "neon": "3243bec6a69058b7",
+     "sm_89": "f656e2f4dbe3a96e",
+     "avx2": "80d6279990a3c423"
+    }
+   },
+   "u8": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "c919cc83cb58bd6d",
+     "neon": "9a8f3134d0205e09",
+     "sm_89": "b3c232ea2b3912fc",
+     "avx2": "d6febf6a36a0c62c"
+    }
+   },
+   "u16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "6c77e6863d4f4300",
+     "neon": "2a4aa64479b08c8b",
+     "sm_89": "14b04c028b9ae9bd",
+     "avx2": "7ed6d6efc13d8250"
+    }
+   },
+   "u1": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "f96f6355f5fffe27",
+     "neon": "a1f705b02eee3a8e",
+     "sm_89": "bb69df9086d692b2",
+     "avx2": "cc3992fb14f56597"
     }
    }
   },
@@ -77913,29 +78105,29 @@
    "f16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 3.0,
+    "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "26483148e98cb107",
-     "neon": "62b25c37cb9dcd09",
-     "sm_89": "f244bbfaae6d9756",
-     "avx2": "ff7e53afc00b020d"
+     "apple_m4": "14fdb52f817ffbbb",
+     "neon": "f5fe8895989364bb",
+     "sm_89": "200089e88b9a0300",
+     "avx2": "e045e391a35ee67f"
     }
    },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 3.0,
+    "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "8ff59fcb11ae2d00",
-     "neon": "c0eeb9a2c4318a9a",
-     "sm_89": "55a671c62923318b",
-     "avx2": "e69ce578f5f47b86"
+     "apple_m4": "277ebbea62118dd0",
+     "neon": "84b1bbe3adb80050",
+     "sm_89": "87bd902b445aa870",
+     "avx2": "d66e02e512a5b013"
     }
    },
    "i8": {
@@ -77946,10 +78138,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "baf73ac56b1b2dca",
-     "neon": "2c190c3311cd4eec",
-     "sm_89": "0aadea07aa557fc9",
-     "avx2": "1e88ba0e14292c75"
+     "apple_m4": "ae25ff1b597d0ae6",
+     "neon": "b01bb9209c2a0411",
+     "sm_89": "d898857411a71757",
+     "avx2": "a193341de85c1e21"
     }
    },
    "i16": {
@@ -77960,10 +78152,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "ba2bba4f46bb566b",
-     "neon": "d2858ffa9a097fab",
-     "sm_89": "c967aa5d84d0e0dc",
-     "avx2": "78f7fca55ad128ab"
+     "apple_m4": "b9c6c16c54517d73",
+     "neon": "e387bedf3195a07d",
+     "sm_89": "883dd42106dd814f",
+     "avx2": "da3baadad365b809"
     }
    },
    "u8": {
@@ -77974,10 +78166,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "8dab9eddaa8b9087",
-     "neon": "8240391519f7277d",
-     "sm_89": "0ae2a5a0f7075c0b",
-     "avx2": "8a391005e0921576"
+     "apple_m4": "bb260c8d3f04f109",
+     "neon": "b6b4358493f4e611",
+     "sm_89": "8788106f86a3116f",
+     "avx2": "ea62ec482fece5f9"
     }
    },
    "u16": {
@@ -77988,10 +78180,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "539c580249e3d7a1",
-     "neon": "e5a550afe7c41e20",
-     "sm_89": "fb4afa97a3deb3cd",
-     "avx2": "0bf387d04c9265d6"
+     "apple_m4": "dafeab53d2aa9b0a",
+     "neon": "afe42935c7337b4f",
+     "sm_89": "1fecc23f0875cdc4",
+     "avx2": "965662203721f6ac"
     }
    },
    "u1": {
@@ -78002,10 +78194,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "b028b81c65f1b894",
-     "neon": "a1f81276f7077c07",
-     "sm_89": "4711e72d5f737aa7",
-     "avx2": "f15ff260260470ae"
+     "apple_m4": "7794188fbd184cfd",
+     "neon": "2ff3b71c9e1b72fd",
+     "sm_89": "2bbac2862971c0c8",
+     "avx2": "4e88db4b7cd0c3b3"
     }
    }
   },
@@ -83151,69 +83343,87 @@
     }
    },
    "f16": {
-    "refused": {
-     "*": "gammaln has no f16 form on this target, and krn computes no function in a wider type for its caller"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 4.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "853a9e5fa6723bcc",
-     "neon": "853a9e5fa6723bcc",
-     "sm_89": "853a9e5fa6723bcc",
-     "avx2": "853a9e5fa6723bcc"
+     "apple_m4": "594c5d5a98ffd32d",
+     "neon": "a47673a7136bd025",
+     "sm_89": "5815ae834c206371",
+     "avx2": "9ab60940b5ab5a28"
     }
    },
    "i8": {
-    "refused": {
-     "*": "gammaln has no f16 form on this target, and krn computes no function in a wider type for its caller"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 3.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "e313a25f675ded36",
-     "neon": "e313a25f675ded36",
-     "sm_89": "e313a25f675ded36",
-     "avx2": "e313a25f675ded36"
+     "apple_m4": "cc8996c8d8e0c4d8",
+     "neon": "bb8f20d714573d38",
+     "sm_89": "4cbd54a6cb9497ae",
+     "avx2": "d312b1a18e46e3c1"
     }
    },
    "i16": {
-    "refused": {
-     "*": "gammaln has no f16 form on this target, and krn computes no function in a wider type for its caller"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 3.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "371cea27717d97d9",
-     "neon": "371cea27717d97d9",
-     "sm_89": "371cea27717d97d9",
-     "avx2": "371cea27717d97d9"
+     "apple_m4": "d1b617be6eac0c28",
+     "neon": "44a890f8b0c4c3e7",
+     "sm_89": "6f47400e040b2851",
+     "avx2": "be9abc5dba37f8a4"
     }
    },
    "u8": {
-    "refused": {
-     "*": "gammaln has no f16 form on this target, and krn computes no function in a wider type for its caller"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 4.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "a7cc31d9d407037b",
-     "neon": "a7cc31d9d407037b",
-     "sm_89": "a7cc31d9d407037b",
-     "avx2": "a7cc31d9d407037b"
+     "apple_m4": "9a8860f0af5cfefd",
+     "neon": "76b9728b1ed124d1",
+     "sm_89": "8a2cff955091a66a",
+     "avx2": "08cc88b539004703"
     }
    },
    "u16": {
-    "refused": {
-     "*": "gammaln has no f16 form on this target, and krn computes no function in a wider type for its caller"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 3.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "f1affc6ccc9b3ec8",
-     "neon": "f1affc6ccc9b3ec8",
-     "sm_89": "f1affc6ccc9b3ec8",
-     "avx2": "f1affc6ccc9b3ec8"
+     "apple_m4": "c40a3c8cff11d288",
+     "neon": "bd07f4609a8b79b5",
+     "sm_89": "6e19aaf45bf6ac45",
+     "avx2": "f739fb1d7b0758de"
     }
    },
    "u1": {
-    "refused": {
-     "*": "gammaln has no f16 form on this target, and krn computes no function in a wider type for its caller"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "9a9e14353a6769f7",
-     "neon": "9a9e14353a6769f7",
-     "sm_89": "9a9e14353a6769f7",
-     "avx2": "9a9e14353a6769f7"
+     "apple_m4": "7d20c8d0404acc6c",
+     "neon": "7fb65deee6c71517",
+     "sm_89": "cfbe9b15d5bfbb10",
+     "avx2": "02b2c4c17b036224"
     }
    }
   },
@@ -84120,57 +84330,57 @@
    "f16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 16.0,
+    "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "9cfa732ff9977a3f",
-     "neon": "de8f6489abba5217",
-     "sm_89": "ef61c645efaf0ff9",
-     "avx2": "eafd0296d8757d3e"
+     "apple_m4": "d6d93f0216953f21",
+     "neon": "202badd24015a99b",
+     "sm_89": "a868cea07918e83d",
+     "avx2": "691b555c77709079"
     }
    },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 72.0,
+    "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "890607b6a83b04f2",
-     "neon": "c6eaee7a75842aa3",
-     "sm_89": "25cc5033edbfb322",
-     "avx2": "450e7173892d6045"
+     "apple_m4": "273fc8561f03225f",
+     "neon": "3c28cc4123e71802",
+     "sm_89": "7f2c0663a108316d",
+     "avx2": "457382c53e77c87c"
     }
    },
    "i8": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 4.0,
+    "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "d63910c9a2b29ce2",
-     "neon": "4e1112ee73f16d10",
-     "sm_89": "1a0a58a20809a7d8",
-     "avx2": "9ed02e17e42a123e"
+     "apple_m4": "a309367b3a599760",
+     "neon": "606c994d5b8ac4e5",
+     "sm_89": "1816bda2ee9e61a6",
+     "avx2": "64959a9a46ce4691"
     }
    },
    "i16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 3.0,
+    "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "fb09b16682523fb4",
-     "neon": "5a9dc8f73d3cdd8d",
-     "sm_89": "6b0972d8a685bd4e",
-     "avx2": "e1d377ca47bde3c1"
+     "apple_m4": "58ec93c4666ffbc1",
+     "neon": "f09b2ddfbeb80f2a",
+     "sm_89": "3e39e23943fec457",
+     "avx2": "b4854bcc7975d8e8"
     }
    },
    "u8": {
@@ -84181,10 +84391,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "0b2590a355fc160d",
-     "neon": "70ec655615bfcf89",
-     "sm_89": "28172b2feb47a7b7",
-     "avx2": "b9454245ff5156a7"
+     "apple_m4": "0f983b0545a69371",
+     "neon": "fe2e350aba0198a2",
+     "sm_89": "8b476b91dd939177",
+     "avx2": "90dda920b70a5002"
     }
    },
    "u16": {
@@ -84195,10 +84405,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "30670342cfe04ff4",
-     "neon": "ea4567dd10e8d7f9",
-     "sm_89": "6f0dd988fd831e43",
-     "avx2": "6a141e492417be7c"
+     "apple_m4": "6ee6090024dc3027",
+     "neon": "968538e451d5d3a7",
+     "sm_89": "923810c4952d27b9",
+     "avx2": "ee22e5c58125fec8"
     }
    },
    "u1": {
@@ -84209,10 +84419,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "fdfeef840131cfea",
-     "neon": "3ceb04325bcc7044",
-     "sm_89": "49d8e777277b7562",
-     "avx2": "ed97330d6ea5c92a"
+     "apple_m4": "c6797b9c03e56391",
+     "neon": "dd1d7f6957c5b798",
+     "sm_89": "66b067c434baa98d",
+     "avx2": "e84658ae22af1b2f"
     }
    }
   },
@@ -88294,85 +88504,85 @@
    "f16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 22.0,
+    "bound": 11.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "613ea82fa1e5f48c",
-     "neon": "94c7d5cb5a91f6b2",
-     "sm_89": "ba3bbd8e3081bf13",
-     "avx2": "851c545c88a88e7d"
+     "apple_m4": "966c6a38d3c8dc73",
+     "neon": "9e13b58e6c3eebae",
+     "sm_89": "4fe50d8c2c4707d1",
+     "avx2": "eda36c160019f6f5"
     }
    },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 18.0,
+    "bound": 9.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "05812386d8f5c60e",
-     "neon": "bc1c0c8bd6e46831",
-     "sm_89": "faa1dbfb1d211f86",
-     "avx2": "16655c3dae830d26"
+     "apple_m4": "84bad300d09283e1",
+     "neon": "35a14d69ad0af4be",
+     "sm_89": "56138c86cfb9dbaa",
+     "avx2": "132d548614ca14ed"
     }
    },
    "i8": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 4.0,
+    "bound": 3.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "5a5bea4326653795",
-     "neon": "60ba0ac86993c217",
-     "sm_89": "e5f63cb0c07c9995",
-     "avx2": "276d4f2856941247"
+     "apple_m4": "f162061c140647c5",
+     "neon": "6defb3dd26bef8fd",
+     "sm_89": "a9581d320c123b4e",
+     "avx2": "6d47a25c8e7ebbc3"
     }
    },
    "i16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 4.0,
+    "bound": 3.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "faeb27134eb29636",
-     "neon": "e172c17bcbcd1870",
-     "sm_89": "25662d37829402dc",
-     "avx2": "0b94cbfe1df2e43e"
+     "apple_m4": "8d89ec5a56638a55",
+     "neon": "4d9b4303ef675971",
+     "sm_89": "5e795689a2ef3740",
+     "avx2": "ba302bbdb99ec0d4"
     }
    },
    "u8": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 4.0,
+    "bound": 3.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "fde2843a1b992183",
-     "neon": "fb32dd1435f7b218",
-     "sm_89": "60eaec30ce1a200d",
-     "avx2": "ee9e644e8b085e37"
+     "apple_m4": "7dcc91950d172b8b",
+     "neon": "f7382f6d55a1d5fa",
+     "sm_89": "41433363217893ec",
+     "avx2": "f01b24e04d6133cd"
     }
    },
    "u16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 4.0,
+    "bound": 3.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "50ec98be6768e459",
-     "neon": "9bbd4c63b0317c0c",
-     "sm_89": "815a73c10dbbde78",
-     "avx2": "19ea28a4d0c210ed"
+     "apple_m4": "ffdcc638a6f6aff9",
+     "neon": "9671e3c1d4417235",
+     "sm_89": "46dbc6b806ecab57",
+     "avx2": "3ee9f785ee0cd7af"
     }
    },
    "u1": {
@@ -88383,10 +88593,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "bc35c9f1ba020ebb",
-     "neon": "da3d014629c91dd0",
-     "sm_89": "46140b2c9fa71400",
-     "avx2": "7064483217da76f8"
+     "apple_m4": "a55d8ba08667204c",
+     "neon": "d4c8da726d8a2f4e",
+     "sm_89": "b54b6e895ad74b31",
+     "avx2": "432c1335a0a95d34"
     }
    }
   },
@@ -89844,20 +90054,6 @@
      "avx2": "3d8afcd99ff0d906"
     }
    },
-   "bf16": {
-    "reference": "mpmath",
-    "finer": true,
-    "bound": 13.0,
-    "routes": {
-     "*": ""
-    },
-    "keys": {
-     "apple_m4": "c210feeb00de2673",
-     "neon": "3636fe4d68f5a537",
-     "sm_89": "f7faa3e8444969fa",
-     "avx2": "36103de665498e5f"
-    }
-   },
    "i8": {
     "refused": {
      "*": "digamma has no f16 form on this target, and krn computes no function in a wider type for its caller"
@@ -89911,6 +90107,20 @@
      "neon": "24a8377dd538050f",
      "sm_89": "24a8377dd538050f",
      "avx2": "24a8377dd538050f"
+    }
+   },
+   "bf16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 13.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "c61a1e1a04ca9cbb",
+     "neon": "4988c4064f66fd55",
+     "sm_89": "927526a24eb8892c",
+     "avx2": "79b54b9ebf0e54c9"
     }
    }
   },
@@ -90163,14 +90373,17 @@
     }
    },
    "f16": {
-    "refused": {
-     "*": "gammaln has no f16 form on this target, and krn computes no function in a wider type for its caller"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 18.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "51cbbfa6ac050c1a",
-     "neon": "51cbbfa6ac050c1a",
-     "sm_89": "51cbbfa6ac050c1a",
-     "avx2": "51cbbfa6ac050c1a"
+     "apple_m4": "41f2227696ef8fc0",
+     "neon": "424fa94552fd62ec",
+     "sm_89": "e72bed34b58390ef",
+     "avx2": "928931ab7968134d"
     }
    },
    "bf16": {
@@ -90181,65 +90394,80 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "39627c5178fd304f",
-     "neon": "d96ae84e622ee05d",
-     "sm_89": "b225171c22110560",
-     "avx2": "b3567b16fc1ab281"
+     "apple_m4": "4164832d5a7f5c18",
+     "neon": "940813fde619e997",
+     "sm_89": "d4923d0f4237b410",
+     "avx2": "67066cc893741b80"
     }
    },
    "i8": {
-    "refused": {
-     "*": "gammaln has no f16 form on this target, and krn computes no function in a wider type for its caller"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 29.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "958948691d91764b",
-     "neon": "958948691d91764b",
-     "sm_89": "958948691d91764b",
-     "avx2": "958948691d91764b"
+     "apple_m4": "1f97b88fe7e1ceee",
+     "neon": "72feda6871e8a96c",
+     "sm_89": "6ab6539d73e682db",
+     "avx2": "77c0a9e6f3cb6c65"
     }
    },
    "i16": {
-    "refused": {
-     "*": "gammaln has no f16 form on this target, and krn computes no function in a wider type for its caller"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 29.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "558d5147cea9936b",
-     "neon": "558d5147cea9936b",
-     "sm_89": "558d5147cea9936b",
-     "avx2": "558d5147cea9936b"
+     "apple_m4": "7f33c3617a89e27f",
+     "neon": "febdcaa5c287ca06",
+     "sm_89": "fa4e8c678d45b401",
+     "avx2": "da8965a15fd768c2"
     }
    },
    "u8": {
-    "refused": {
-     "*": "gammaln has no f16 form on this target, and krn computes no function in a wider type for its caller"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 29.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "958948691d91764b",
-     "neon": "958948691d91764b",
-     "sm_89": "958948691d91764b",
-     "avx2": "958948691d91764b"
+     "apple_m4": "122de57b405a39bc",
+     "neon": "431ce2a18858e9b9",
+     "sm_89": "4bc9f9a35d133cf1",
+     "avx2": "ad33804b42d58590"
     }
    },
    "u16": {
-    "refused": {
-     "*": "gammaln has no f16 form on this target, and krn computes no function in a wider type for its caller"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 29.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "558d5147cea9936b",
-     "neon": "558d5147cea9936b",
-     "sm_89": "558d5147cea9936b",
-     "avx2": "558d5147cea9936b"
+     "apple_m4": "acd08b59dcca8434",
+     "neon": "848779ca896439dd",
+     "sm_89": "209672d52e585de9",
+     "avx2": "4bcf186ecd32098d"
     }
    },
    "u1": {
-    "refused": {
-     "*": "gammaln has no f16 form on this target, and krn computes no function in a wider type for its caller"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "3b9c5601b639a21c",
-     "neon": "3b9c5601b639a21c",
-     "sm_89": "3b9c5601b639a21c",
-     "avx2": "3b9c5601b639a21c"
+     "apple_m4": "c47b23878c70732f",
+     "neon": "8d9f24d9c4edee89",
+     "sm_89": "67b60956d4d240dc",
+     "avx2": "dcbcc8c24da8ad2a"
     }
    }
   },
@@ -90492,80 +90720,101 @@
     }
    },
    "f16": {
-    "refused": {
-     "*": "gamma has no f16 form on this target, and krn computes no function in a wider type for its caller"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "fb94f380816b1986",
-     "neon": "fb94f380816b1986",
-     "sm_89": "fb94f380816b1986",
-     "avx2": "fb94f380816b1986"
+     "apple_m4": "37e92185ecef08ae",
+     "neon": "4272cb21802f1c1b",
+     "sm_89": "6992f9de7579190c",
+     "avx2": "3f8cd2334476ebf0"
     }
    },
    "bf16": {
-    "refused": {
-     "*": "gamma has no bf16 form on this target, and krn computes no function in a wider type for its caller"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "beb08b9088c20911",
-     "neon": "beb08b9088c20911",
-     "sm_89": "beb08b9088c20911",
-     "avx2": "beb08b9088c20911"
+     "apple_m4": "a017fbc3dcbbc78a",
+     "neon": "de234384a25228e9",
+     "sm_89": "65d73c73af78fde0",
+     "avx2": "1def67ed1ffb93f5"
     }
    },
    "i8": {
-    "refused": {
-     "*": "gamma has no f16 form on this target, and krn computes no function in a wider type for its caller"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "a1092a2ee52facde",
-     "neon": "a1092a2ee52facde",
-     "sm_89": "a1092a2ee52facde",
-     "avx2": "a1092a2ee52facde"
+     "apple_m4": "7d2e199f8cce991f",
+     "neon": "b1a9b9e011758a8a",
+     "sm_89": "453cc8ce48a37c6c",
+     "avx2": "87cd6d1715d532a7"
     }
    },
    "i16": {
-    "refused": {
-     "*": "gamma has no f16 form on this target, and krn computes no function in a wider type for its caller"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "99c7ab34985b0c53",
-     "neon": "99c7ab34985b0c53",
-     "sm_89": "99c7ab34985b0c53",
-     "avx2": "99c7ab34985b0c53"
+     "apple_m4": "45a5abcbbabbd1d9",
+     "neon": "3f63971f91cdbab9",
+     "sm_89": "af95c832cee3892a",
+     "avx2": "f84beb127237c9c2"
     }
    },
    "u8": {
-    "refused": {
-     "*": "gamma has no f16 form on this target, and krn computes no function in a wider type for its caller"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "a1092a2ee52facde",
-     "neon": "a1092a2ee52facde",
-     "sm_89": "a1092a2ee52facde",
-     "avx2": "a1092a2ee52facde"
+     "apple_m4": "3dcc35350b48b990",
+     "neon": "73c6292685a46624",
+     "sm_89": "4ead0f7e9c4d7346",
+     "avx2": "70ee5f12e8760f4e"
     }
    },
    "u16": {
-    "refused": {
-     "*": "gamma has no f16 form on this target, and krn computes no function in a wider type for its caller"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "99c7ab34985b0c53",
-     "neon": "99c7ab34985b0c53",
-     "sm_89": "99c7ab34985b0c53",
-     "avx2": "99c7ab34985b0c53"
+     "apple_m4": "19899c997be24417",
+     "neon": "dabcc08b5c428126",
+     "sm_89": "a39338948aac4ee9",
+     "avx2": "a61aa0d0b22f464e"
     }
    },
    "u1": {
-    "refused": {
-     "*": "gamma has no f16 form on this target, and krn computes no function in a wider type for its caller"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "f9e2010187fbbf08",
-     "neon": "f9e2010187fbbf08",
-     "sm_89": "f9e2010187fbbf08",
-     "avx2": "f9e2010187fbbf08"
+     "apple_m4": "df3367841579b24c",
+     "neon": "031a5c1a05a58528",
+     "sm_89": "af34ac7aa80b6641",
+     "avx2": "d9717d2eca6e490b"
     }
    }
   },
@@ -91238,10 +91487,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "ff74f5d588d87051",
-     "neon": "84dbc8f785324edc",
-     "sm_89": "841a5100e49d5db6",
-     "avx2": "f72e6497fa45ace1"
+     "apple_m4": "1853cd88bb5377e2",
+     "neon": "63fe62c52c25d089",
+     "sm_89": "ef42c7625cec561a",
+     "avx2": "238a45da9664ec7f"
     }
    }
   },
@@ -93867,10 +94116,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "3cdabe85e6d02dac",
-     "neon": "486e0b7d985c013a",
-     "sm_89": "29547201144d8931",
-     "avx2": "8b6ca9cd9c72b811"
+     "apple_m4": "081efbcdcae28885",
+     "neon": "6b2cc789902e5700",
+     "sm_89": "de87ef73d4284fbf",
+     "avx2": "1f8599c2fc5678e7"
     }
    }
   },
@@ -95226,71 +95475,71 @@
    "f16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 3.0,
+    "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "ced1962038e8c98c",
-     "neon": "33052153813eda37",
-     "sm_89": "f920b41ce2be0e53",
-     "avx2": "72fbf357b888c359"
+     "apple_m4": "cc199622caf3c5d7",
+     "neon": "3d27283f9aa2fc25",
+     "sm_89": "db1e54ec9f90e51f",
+     "avx2": "288cd06fa5979358"
     }
    },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 3.0,
+    "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "0ab87c84349ad77a",
-     "neon": "8663586225ed081c",
-     "sm_89": "5fd9c54c77750cb6",
-     "avx2": "6975a5fd33410ee7"
+     "apple_m4": "8368d7f43717ab92",
+     "neon": "82f0ccaa7222ca76",
+     "sm_89": "ce5e05f0c15b1548",
+     "avx2": "9a6d0389ba5cb244"
     }
    },
    "i8": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 3.0,
+    "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "0c2e1a88741f878d",
-     "neon": "a5fdb18e23da93b4",
-     "sm_89": "b2218ab6838150fe",
-     "avx2": "33ca45799f54c3b3"
+     "apple_m4": "f6ae8b6ca485597d",
+     "neon": "f4686696676d904b",
+     "sm_89": "608119b83a793449",
+     "avx2": "9770f67c1d913247"
     }
    },
    "i16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 3.0,
+    "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "b8b97085b1c71f96",
-     "neon": "c345f8232a51ed04",
-     "sm_89": "d7fe658924208225",
-     "avx2": "2e6dea5b2273bbc0"
+     "apple_m4": "e4fe5e71c2afea4a",
+     "neon": "47f93cf6ca50a750",
+     "sm_89": "e747ecc14279edd3",
+     "avx2": "29dfa7df6e2863de"
     }
    },
    "u8": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 3.0,
+    "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "69465a6be88024f3",
-     "neon": "7db9283563da0df8",
-     "sm_89": "c2e6b9ae3c63bf9c",
-     "avx2": "68c012a1eb6e08d9"
+     "apple_m4": "2a8fa0b221b400b8",
+     "neon": "941c99f7d6e9f2a8",
+     "sm_89": "8b178f1db9950f8e",
+     "avx2": "817d0f0b6231a286"
     }
    },
    "u16": {
@@ -95301,10 +95550,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "e804415b950b2b51",
-     "neon": "af26a2e305066b87",
-     "sm_89": "93f4297b5dc87244",
-     "avx2": "3a3048f18c07c2d4"
+     "apple_m4": "a1de0e13ac8b907f",
+     "neon": "ce76aa923eff863b",
+     "sm_89": "35e3ce2c6209b97a",
+     "avx2": "5c281cfcde26adda"
     }
    },
    "u1": {
@@ -95315,10 +95564,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "20068cdbccd61d32",
-     "neon": "64bdeefe722113e4",
-     "sm_89": "6a6d3834ef362799",
-     "avx2": "bf1a5f16a6d11d03"
+     "apple_m4": "2b933f4cad679531",
+     "neon": "82d1b17f255afe8e",
+     "sm_89": "64f1226977696163",
+     "avx2": "754be06ebb23f90e"
     }
    }
   },
@@ -101256,72 +101505,6 @@
      "avx2": "c24d35e12fad54ee"
     }
    },
-   "f16": {
-    "refused": {
-     "*": "rgamma has no f16 form on this target, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "3fdefe238b4e6f1e",
-     "neon": "3fdefe238b4e6f1e",
-     "sm_89": "3fdefe238b4e6f1e",
-     "avx2": "3fdefe238b4e6f1e"
-    }
-   },
-   "i8": {
-    "refused": {
-     "*": "rgamma has no f16 form on this target, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "85a95a147cfdc850",
-     "neon": "85a95a147cfdc850",
-     "sm_89": "85a95a147cfdc850",
-     "avx2": "85a95a147cfdc850"
-    }
-   },
-   "i16": {
-    "refused": {
-     "*": "rgamma has no f16 form on this target, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "26ee93e357be6fea",
-     "neon": "26ee93e357be6fea",
-     "sm_89": "26ee93e357be6fea",
-     "avx2": "26ee93e357be6fea"
-    }
-   },
-   "u8": {
-    "refused": {
-     "*": "rgamma has no f16 form on this target, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "bed02ebff2877b94",
-     "neon": "bed02ebff2877b94",
-     "sm_89": "bed02ebff2877b94",
-     "avx2": "bed02ebff2877b94"
-    }
-   },
-   "u16": {
-    "refused": {
-     "*": "rgamma has no f16 form on this target, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "616adde2e6e96f2b",
-     "neon": "616adde2e6e96f2b",
-     "sm_89": "616adde2e6e96f2b",
-     "avx2": "616adde2e6e96f2b"
-    }
-   },
-   "u1": {
-    "refused": {
-     "*": "rgamma has no f16 form on this target, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "04c6dbeeb2f80b0c",
-     "neon": "04c6dbeeb2f80b0c",
-     "sm_89": "04c6dbeeb2f80b0c",
-     "avx2": "04c6dbeeb2f80b0c"
-    }
-   },
    "f8e4m3fn": {
     "refused": {
      "*": "rgamma has no table for f8e4m3fn: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
@@ -101399,18 +101582,102 @@
      "avx2": "a7bd506dacdcfa29"
     }
    },
-   "bf16": {
+   "f16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 105.0,
+    "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "a3763adf3b1f905b",
-     "neon": "c6a9f8e218441fd3",
-     "sm_89": "8d014c2a1c5550f6",
-     "avx2": "e331356d3fdad95a"
+     "apple_m4": "0bc99ca857c244f5",
+     "neon": "e4cce6a420a75d01",
+     "sm_89": "ed326470b2061d04",
+     "avx2": "4019895d07bbc180"
+    }
+   },
+   "bf16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "9fa2917111002c8c",
+     "neon": "22b1d46de740916c",
+     "sm_89": "554cfc13df40d795",
+     "avx2": "c8bad4b7dbc5285d"
+    }
+   },
+   "i8": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "bfd2b3947bc011b9",
+     "neon": "a7be4781f043e943",
+     "sm_89": "e79a7c21439bbe61",
+     "avx2": "af8a776fd69b10fa"
+    }
+   },
+   "i16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "f64aeec49dea08c5",
+     "neon": "b54ec94f00b06d12",
+     "sm_89": "926938c1466e3e9d",
+     "avx2": "54986b3dc94123ec"
+    }
+   },
+   "u8": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "074c4b3022e8a093",
+     "neon": "a4e9d8315c6e007b",
+     "sm_89": "6dcafa0c6dddaacb",
+     "avx2": "bae56969f76718ab"
+    }
+   },
+   "u16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "ab666619caeef770",
+     "neon": "34a0b42616d82023",
+     "sm_89": "7d2a5a91f8385db4",
+     "avx2": "3348d401f71e3e23"
+    }
+   },
+   "u1": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "d76c46b305de2997",
+     "neon": "c2bcdadfb39529e7",
+     "sm_89": "dfe40268322193a9",
+     "avx2": "5443d6891df27cb2"
     }
    }
   },
@@ -112065,29 +112332,29 @@
    "f16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 6.0,
+    "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "594444235cfa0877",
-     "neon": "5546f9cb7da06fa5",
-     "sm_89": "1191178d81616756",
-     "avx2": "f073578cd1650def"
+     "apple_m4": "61bf6e50f08e4ba4",
+     "neon": "e65e93373f077bbd",
+     "sm_89": "1184915afc92b5ca",
+     "avx2": "e1ab6be7fbe40c73"
     }
    },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 5.0,
+    "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "c9cf904d97bd88fe",
-     "neon": "f943f9606d6262d5",
-     "sm_89": "0bf310dae0ebec72",
-     "avx2": "ddabb51998e80236"
+     "apple_m4": "062e77d9fba40cd1",
+     "neon": "f2e63f10e6fbce83",
+     "sm_89": "a9e3fdba1b7288de",
+     "avx2": "e32f2277e5e99dda"
     }
    },
    "i8": {
@@ -112098,10 +112365,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "41e6b1e80ca134b1",
-     "neon": "57fd5f2f72cadeb3",
-     "sm_89": "f55456190a6ccbb6",
-     "avx2": "23147e6f3693b482"
+     "apple_m4": "d01a980c7e600317",
+     "neon": "a81ea52d37d4ecfe",
+     "sm_89": "7c111af9b1a68c04",
+     "avx2": "507587a051fdd68c"
     }
    },
    "i16": {
@@ -112112,10 +112379,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "382361b0fe32ae07",
-     "neon": "e8cb5c5691798faf",
-     "sm_89": "f3f527a491b0daa2",
-     "avx2": "fc2fb77c7df17404"
+     "apple_m4": "00a309812d60a988",
+     "neon": "65bbea981f013944",
+     "sm_89": "5c6c56d0c0c0ba40",
+     "avx2": "e52eb88089ee660d"
     }
    },
    "u8": {
@@ -112126,10 +112393,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "6e81c1caba4acba6",
-     "neon": "33a8a15c97097e40",
-     "sm_89": "6683057b4ee31b62",
-     "avx2": "a93244486678c0f1"
+     "apple_m4": "ffaf5957653fdaec",
+     "neon": "b6cd488105bf05b0",
+     "sm_89": "fc5995a0e7f73c77",
+     "avx2": "a83c1cb9355a40da"
     }
    },
    "u16": {
@@ -112140,10 +112407,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "13ff0eee02637b3e",
-     "neon": "cdbb03173886b49c",
-     "sm_89": "8d41872fbe914283",
-     "avx2": "1bf964fe56dfc922"
+     "apple_m4": "766b9ada26db2d25",
+     "neon": "5cf0ed9bab49b9ea",
+     "sm_89": "2d499d32076a459e",
+     "avx2": "373e849980bb6393"
     }
    },
    "u1": {
@@ -112154,10 +112421,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "67f5ee819b9ce1f9",
-     "neon": "26aaa4ed72173953",
-     "sm_89": "2d4f8107acc10e82",
-     "avx2": "06b3136d42dad1d7"
+     "apple_m4": "15c19d0cd7f6faa1",
+     "neon": "b44bb9dd186a1b37",
+     "sm_89": "d2c6f268529323c4",
+     "avx2": "b0de651140f0f75e"
     }
    }
   },
@@ -112782,10 +113049,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "158a3de5a93728b6",
-     "neon": "7948473e51f1bf16",
-     "sm_89": "62d7e57352896868",
-     "avx2": "1356a3efd810d687"
+     "apple_m4": "61c9d3d99ed457c8",
+     "neon": "19743510724b99f0",
+     "sm_89": "0a2ba5c6cbfb6b57",
+     "avx2": "46a6b2bfca0e347e"
     }
    },
    "bf16": {
@@ -112796,10 +113063,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "73d8f02768d6d681",
-     "neon": "98bb954e193a7bfa",
-     "sm_89": "6a1fb81558b9947d",
-     "avx2": "900ac349ab1a17e8"
+     "apple_m4": "2016c77ecc9007d7",
+     "neon": "20cbedc82479e1dd",
+     "sm_89": "8d100128e34d0ba9",
+     "avx2": "c683988eb3cf2aad"
     }
    },
    "i8": {
@@ -112810,10 +113077,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "eb58b3505c27b9d4",
-     "neon": "dc60b13d45438798",
-     "sm_89": "172cc9f76a460723",
-     "avx2": "a3540b946e711b9b"
+     "apple_m4": "befbd48bb08bc633",
+     "neon": "d132b6f8a0c2d5cf",
+     "sm_89": "1ad5fc51ed09c32f",
+     "avx2": "885c12a685566b5d"
     }
    },
    "i16": {
@@ -112824,10 +113091,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "97fe96547137f0b7",
-     "neon": "c3a94252d52e3fe5",
-     "sm_89": "0dff1e692d2f01b1",
-     "avx2": "dec5c26e5904b2eb"
+     "apple_m4": "6b4f4bad19be5073",
+     "neon": "1a293ad1f6ca4bb0",
+     "sm_89": "cf34758985a2adb1",
+     "avx2": "850e4668928e426c"
     }
    },
    "u8": {
@@ -112838,10 +113105,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "bc016d205156ca8d",
-     "neon": "f02cd1d989932f6a",
-     "sm_89": "d46b9ff3286dca7b",
-     "avx2": "d3cb1028b61a07b8"
+     "apple_m4": "054b1e96b3c40c8f",
+     "neon": "3b4f1d80a4621fc6",
+     "sm_89": "5ac5a8ad0a8c40c1",
+     "avx2": "1a73019200d952af"
     }
    },
    "u16": {
@@ -112852,10 +113119,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "c3a6a8854ff3f62e",
-     "neon": "3a693be7b50692df",
-     "sm_89": "3ffcef3d55db5dc8",
-     "avx2": "6bb793644d51d38c"
+     "apple_m4": "5771448ff8311618",
+     "neon": "0ce8be8a379e7033",
+     "sm_89": "0d2f0df256c12f0a",
+     "avx2": "9f61f32322f0a08e"
     }
    },
    "u1": {
@@ -112866,10 +113133,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "4424d087c52b11e1",
-     "neon": "78815947fe9ddfdd",
-     "sm_89": "af144a3e5d3337d0",
-     "avx2": "03b01eb666cd6874"
+     "apple_m4": "48d9264116cf56df",
+     "neon": "0b2fdbe4bf016183",
+     "sm_89": "f86dc8f95ea2312c",
+     "avx2": "7d8d711912047f85"
     }
    }
   },
@@ -113124,71 +113391,71 @@
    "f16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 5.0,
+    "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "0649b7007747fced",
-     "neon": "dcbb24777defbd70",
-     "sm_89": "749d964266e8cf17",
-     "avx2": "ed523e05139a7e9e"
+     "apple_m4": "46d2f9e73f6dfc3e",
+     "neon": "00a87303e99b2dae",
+     "sm_89": "8ec70114a003ae3a",
+     "avx2": "5e8ba801964dbd40"
     }
    },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 3.0,
+    "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "94282e9255db3bc2",
-     "neon": "9be1619f015a5433",
-     "sm_89": "0d9ab87a795c7334",
-     "avx2": "8f9e53f5346c28fd"
+     "apple_m4": "90b80809e721beb5",
+     "neon": "4c73650bc5c332d1",
+     "sm_89": "c143d1ca4815c2e8",
+     "avx2": "f59ef6e18a28d451"
     }
    },
    "i8": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 4.0,
+    "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "899feb427391f5c6",
-     "neon": "ca382c6ca6136911",
-     "sm_89": "b80ef3b0924d45ee",
-     "avx2": "2dab18b4c22b1256"
+     "apple_m4": "48941642f7d98a0b",
+     "neon": "2cd4e5c36a37c126",
+     "sm_89": "00eeb7baad6c3838",
+     "avx2": "7be24ab2d4f22b0d"
     }
    },
    "i16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 3.0,
+    "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "412d840d14462974",
-     "neon": "ec623359e910dd31",
-     "sm_89": "9693227358ae020d",
-     "avx2": "f06f851319f4387f"
+     "apple_m4": "739f0989652fdd30",
+     "neon": "2225014846914d84",
+     "sm_89": "368531174540f8df",
+     "avx2": "e39db6c79a3f1975"
     }
    },
    "u8": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 3.0,
+    "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "d17a83a76bf79757",
-     "neon": "af1422fa0bbb2a80",
-     "sm_89": "976e236e4ed1297b",
-     "avx2": "1f0bf8850e17454a"
+     "apple_m4": "37f49dbdac4cc337",
+     "neon": "e220782106e44c1d",
+     "sm_89": "e2d30ed64da30309",
+     "avx2": "16d0a5f94fc3ef8f"
     }
    },
    "u16": {
@@ -113199,10 +113466,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "5d32a1d7cb64bce3",
-     "neon": "6da70b57a4a4a911",
-     "sm_89": "ffa9d58ef7174382",
-     "avx2": "d19441b465feecb3"
+     "apple_m4": "e59e2d4d5804ea5b",
+     "neon": "0da2609ce527208e",
+     "sm_89": "d2ce106919fc4bb2",
+     "avx2": "a9b217e18c6ab221"
     }
    },
    "u1": {
@@ -113213,10 +113480,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "39eb899137d2eae9",
-     "neon": "5f93ddd900aa6813",
-     "sm_89": "6d12986005711836",
-     "avx2": "c398580fea9a596f"
+     "apple_m4": "2c5993a07f0dd0d8",
+     "neon": "11f9c402de1b42ed",
+     "sm_89": "12e56d23ef214124",
+     "avx2": "bc965c9950a1093f"
     }
    }
   },
@@ -113862,10 +114129,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "36d5e997c4e15332",
-     "neon": "2dadf67feb9caddb",
-     "sm_89": "fcbc2d282210cb5b",
-     "avx2": "e3294baea07150be"
+     "apple_m4": "22210af320c020dd",
+     "neon": "75eaac763b108217",
+     "sm_89": "4c32bf54b94f7c96",
+     "avx2": "b96ec253a8045804"
     }
    },
    "bf16": {
@@ -113876,10 +114143,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "48d2c517711fabf0",
-     "neon": "06e8fe349750bbe7",
-     "sm_89": "c582f4d83ebb7bcd",
-     "avx2": "20a1e87e660ceea2"
+     "apple_m4": "514eee5c62161a82",
+     "neon": "50ad604f92ea2da0",
+     "sm_89": "26c63e589788692d",
+     "avx2": "bd13ecf68b299f89"
     }
    },
    "i8": {
@@ -113890,10 +114157,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "6841aad9900c8a86",
-     "neon": "0575c8b4f8c582db",
-     "sm_89": "69e45fdf18e49cc0",
-     "avx2": "97784143c4bf4729"
+     "apple_m4": "3103fa87a28877d7",
+     "neon": "551ddb87620dfff1",
+     "sm_89": "991c994d3cb2f93f",
+     "avx2": "ce86f86053a11258"
     }
    },
    "i16": {
@@ -113904,10 +114171,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "1411a6c168182291",
-     "neon": "a716109957030098",
-     "sm_89": "dab06af5320e5fae",
-     "avx2": "1f3b4dd4726926f3"
+     "apple_m4": "0fdcb2db86f1b1b6",
+     "neon": "efac2f51d4df591e",
+     "sm_89": "6b3ec96b7d55b4c1",
+     "avx2": "5a915f4a650fc65a"
     }
    },
    "u8": {
@@ -113918,10 +114185,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "19d8a9156deacc22",
-     "neon": "08a36598cbbf6eb8",
-     "sm_89": "988c9b7db6f7186d",
-     "avx2": "b94aab2dc74b1c41"
+     "apple_m4": "d06b3a344f900c59",
+     "neon": "532ebbb07c39d280",
+     "sm_89": "017151a75941f672",
+     "avx2": "5588ead9586c05ac"
     }
    },
    "u16": {
@@ -113932,10 +114199,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "e082cd2cb60ae3e0",
-     "neon": "b703ba164e43668e",
-     "sm_89": "983b3927eeca1d99",
-     "avx2": "c240d7cefec91cc2"
+     "apple_m4": "903fddc6ea264549",
+     "neon": "b1ebfea6a6c107e6",
+     "sm_89": "d95314b11a316341",
+     "avx2": "0854ec8803765bf5"
     }
    },
    "u1": {
@@ -113946,10 +114213,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "f063a32b3e3cda47",
-     "neon": "c9fe5c08ee9e10d1",
-     "sm_89": "65d0b00d70823e75",
-     "avx2": "45fc14263d341c03"
+     "apple_m4": "943fc02f6313e062",
+     "neon": "ae11e5959c421a9b",
+     "sm_89": "e1fc78f2463c9ff7",
+     "avx2": "983fe429e0c29bca"
     }
    }
   },
@@ -115334,15 +115601,15 @@
    "bf16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 47.0,
+    "bound": 31.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "715679423b18e800",
-     "neon": "b5debfeff0dcf4af",
-     "sm_89": "0455c68123c1365f",
-     "avx2": "da180cf6621c16f3"
+     "apple_m4": "bcd93a64550ff674",
+     "neon": "2371a2f130918aa0",
+     "sm_89": "68a8a0b175bb0700",
+     "avx2": "5b176a9b7943acea"
     }
    }
   },
@@ -120156,85 +120423,85 @@
    "f16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 6.0,
+    "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "9d701879a8a6f937",
-     "neon": "34c2727df1b1f87c",
-     "sm_89": "76c83e96ac3eb26a",
-     "avx2": "f9982f68b9f37799"
+     "apple_m4": "b4df8d05b286df8e",
+     "neon": "1db6c83560e2d621",
+     "sm_89": "8ebdf181638af796",
+     "avx2": "27111560782ee9c2"
     }
    },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 4.0,
+    "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "0ee778e279bc6bab",
-     "neon": "99c2d68fa2abd715",
-     "sm_89": "19dd5b3147c6e6ca",
-     "avx2": "e8861975e4a05f00"
+     "apple_m4": "0682a2603dc5afce",
+     "neon": "27218333d83d2dd0",
+     "sm_89": "2da92543adb4a01c",
+     "avx2": "7360cf89369f3b21"
     }
    },
    "i8": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 6.0,
+    "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "09a864f54e189748",
-     "neon": "43fbca5cf2cb903f",
-     "sm_89": "68aca6660a7edb2d",
-     "avx2": "39e5b29debd235cd"
+     "apple_m4": "3d4e5cf80b61396e",
+     "neon": "07508a89bea71b45",
+     "sm_89": "2d2962a5e2a8dd75",
+     "avx2": "aa339a4003547ddb"
     }
    },
    "i16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 4.0,
+    "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "f29966b7f661d459",
-     "neon": "d2cfb77e7ca6d707",
-     "sm_89": "9e54aeff5ed246c5",
-     "avx2": "42eb77915d2f8b40"
+     "apple_m4": "eefe9a2329865164",
+     "neon": "6f34743d50cbbc87",
+     "sm_89": "f4c4bba65a7a81e0",
+     "avx2": "7c9185fdfa40b7d3"
     }
    },
    "u8": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 6.0,
+    "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "a08ad70b43d08185",
-     "neon": "7b8adbd89afcc143",
-     "sm_89": "1d79fa1e4176d1a9",
-     "avx2": "1c7c7252384597ac"
+     "apple_m4": "bb66cf173aaa4826",
+     "neon": "ecc4b67252034ba4",
+     "sm_89": "f08e1c368b472553",
+     "avx2": "db7ae8c3b6f2bbf6"
     }
    },
    "u16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 4.0,
+    "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "50666a1327d5ebaa",
-     "neon": "38c02b5901561fab",
-     "sm_89": "0264e35543f34a72",
-     "avx2": "a5525676dcf7fac0"
+     "apple_m4": "bb45b522b7619041",
+     "neon": "7cbc206321c55f8b",
+     "sm_89": "cb17aa1c1fe44911",
+     "avx2": "fc5ac81c47619de1"
     }
    },
    "u1": {
@@ -120245,10 +120512,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "7a3a61f51fd8b518",
-     "neon": "315b2e64b38724fe",
-     "sm_89": "ed40bf0427245cb6",
-     "avx2": "ee107552f33f9086"
+     "apple_m4": "ef94ecc5c8f9bc31",
+     "neon": "3190c97c5306f63e",
+     "sm_89": "030e6712ff2435e1",
+     "avx2": "acf3f91a3f6133d3"
     }
    }
   },
@@ -120889,29 +121156,29 @@
    "f16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 4.0,
+    "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "2325242ad7fffb3f",
-     "neon": "a8b89bc91ab7d0f4",
-     "sm_89": "a76b064aa1325717",
-     "avx2": "9d6dce8422ec7395"
+     "apple_m4": "810ca5fd07e9cf7a",
+     "neon": "43cda96a50fb92fd",
+     "sm_89": "5a7ca0f479ff40d3",
+     "avx2": "f64e74c84a491671"
     }
    },
    "bf16": {
     "reference": "mpmath",
     "finer": true,
-    "bound": 3.0,
+    "bound": 2.0,
     "routes": {
      "*": ""
     },
     "keys": {
-     "apple_m4": "9e203772913c5e0a",
-     "neon": "5b76719a2e121d1b",
-     "sm_89": "44ade79b962102c4",
-     "avx2": "19e631d96a257491"
+     "apple_m4": "739819171351efd1",
+     "neon": "652a29b3849abdcf",
+     "sm_89": "de1830758605e3ae",
+     "avx2": "eb0d7da81ff28bf8"
     }
    },
    "i8": {
@@ -120922,10 +121189,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "f9d7cbf8633f0618",
-     "neon": "ab4aa77629f0d23b",
-     "sm_89": "c78fb554f3874973",
-     "avx2": "5b5da2545cd8336a"
+     "apple_m4": "91477f96b10f6ea7",
+     "neon": "0d4aa5cf1f1d300f",
+     "sm_89": "c7c065dbecc8db98",
+     "avx2": "290ea5cf759dd988"
     }
    },
    "i16": {
@@ -120936,10 +121203,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "d101e31805244ed3",
-     "neon": "a653158c3c208dda",
-     "sm_89": "eb78c3d211df6497",
-     "avx2": "5b9053e19f300e44"
+     "apple_m4": "645c9e0de585c963",
+     "neon": "884d7fb78bd592c5",
+     "sm_89": "5ba8e22470040503",
+     "avx2": "68d2082700fb49ab"
     }
    },
    "u8": {
@@ -120950,10 +121217,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "b5d1a7970c02e5b0",
-     "neon": "7a47002758f807d8",
-     "sm_89": "f1aa0eab0725ec92",
-     "avx2": "818ccebd25496db0"
+     "apple_m4": "e0c49b9ed52d5a90",
+     "neon": "52b213c41d372174",
+     "sm_89": "1423909ecacaba12",
+     "avx2": "23040f64a11370fe"
     }
    },
    "u16": {
@@ -120964,10 +121231,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "dca53f0362f77cc5",
-     "neon": "d483d2c85110e267",
-     "sm_89": "49128c71277ef604",
-     "avx2": "4cd32b73f44c195d"
+     "apple_m4": "431b38bdf32643a1",
+     "neon": "83ca7cc26be85a11",
+     "sm_89": "7b74fbd879138da6",
+     "avx2": "2294f339d1296070"
     }
    },
    "u1": {
@@ -120978,10 +121245,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "131f11df4a530151",
-     "neon": "f2c7596ee6a7d47f",
-     "sm_89": "98fa144eec147987",
-     "avx2": "dd4c45594d870248"
+     "apple_m4": "e4623e56b2e34ef2",
+     "neon": "925b259facbfdfae",
+     "sm_89": "cd5e9d7d80bdd85d",
+     "avx2": "a88f9650f5ea0059"
     }
    }
   },
@@ -125363,14 +125630,17 @@
     }
    },
    "bf16": {
-    "refused": {
-     "*": "gamma has no bf16 form on this target, and krn computes no function in a wider type for its caller"
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 10.0,
+    "routes": {
+     "*": ""
     },
     "keys": {
-     "apple_m4": "653404ce297ceb56",
-     "neon": "653404ce297ceb56",
-     "sm_89": "653404ce297ceb56",
-     "avx2": "653404ce297ceb56"
+     "apple_m4": "e194a66cad810bf1",
+     "neon": "fb05472e524cbc6f",
+     "sm_89": "7e0b7221f44aa57e",
+     "avx2": "8ef1920207af0934"
     }
    }
   },
@@ -125545,83 +125815,6 @@
      "avx2": "8756cccd56cc1db6"
     }
    },
-   "f16": {
-    "refused": {
-     "*": "gamma has no f16 form on this target, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "6f2fae88a1b12d94",
-     "neon": "6f2fae88a1b12d94",
-     "sm_89": "6f2fae88a1b12d94",
-     "avx2": "6f2fae88a1b12d94"
-    }
-   },
-   "bf16": {
-    "refused": {
-     "*": "gamma has no bf16 form on this target, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "517a037459715778",
-     "neon": "517a037459715778",
-     "sm_89": "517a037459715778",
-     "avx2": "517a037459715778"
-    }
-   },
-   "i8": {
-    "refused": {
-     "*": "gamma has no f16 form on this target, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "0313ca4c82fc1f41",
-     "neon": "0313ca4c82fc1f41",
-     "sm_89": "0313ca4c82fc1f41",
-     "avx2": "0313ca4c82fc1f41"
-    }
-   },
-   "i16": {
-    "refused": {
-     "*": "gamma has no f16 form on this target, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "8d5caa45ffa971b2",
-     "neon": "8d5caa45ffa971b2",
-     "sm_89": "8d5caa45ffa971b2",
-     "avx2": "8d5caa45ffa971b2"
-    }
-   },
-   "u8": {
-    "refused": {
-     "*": "gamma has no f16 form on this target, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "2b35ef0b4b55bd3e",
-     "neon": "2b35ef0b4b55bd3e",
-     "sm_89": "2b35ef0b4b55bd3e",
-     "avx2": "2b35ef0b4b55bd3e"
-    }
-   },
-   "u16": {
-    "refused": {
-     "*": "gamma has no f16 form on this target, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "2d50bd2dec7c763f",
-     "neon": "2d50bd2dec7c763f",
-     "sm_89": "2d50bd2dec7c763f",
-     "avx2": "2d50bd2dec7c763f"
-    }
-   },
-   "u1": {
-    "refused": {
-     "*": "gamma has no f16 form on this target, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "42f5ded705607ba3",
-     "neon": "42f5ded705607ba3",
-     "sm_89": "42f5ded705607ba3",
-     "avx2": "42f5ded705607ba3"
-    }
-   },
    "f8e4m3fn": {
     "refused": {
      "*": "gamma has no table for f8e4m3fn: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
@@ -125697,6 +125890,104 @@
      "neon": "2e06ea070da01e29",
      "sm_89": "2e06ea070da01e29",
      "avx2": "2e06ea070da01e29"
+    }
+   },
+   "f16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "2be6fda67526a62a",
+     "neon": "98eb279513209cf2",
+     "sm_89": "b877c32a505942ca",
+     "avx2": "5b5ad997301e1887"
+    }
+   },
+   "bf16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "b70ba2badff8ed4a",
+     "neon": "d608c9b9bc20a12d",
+     "sm_89": "0ac7177d1f63a960",
+     "avx2": "19c5971ff5385bab"
+    }
+   },
+   "i8": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "9895f5f237a2d01b",
+     "neon": "44e57fc3b940968c",
+     "sm_89": "6f0c0adad3654322",
+     "avx2": "2424c0db7a4cd01c"
+    }
+   },
+   "i16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "1b5f20ec7150df34",
+     "neon": "aab76940d4ee6661",
+     "sm_89": "83470f979365c18a",
+     "avx2": "b6527a6e4f6a4334"
+    }
+   },
+   "u8": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "e623027922f32d95",
+     "neon": "aa51038c68feb79b",
+     "sm_89": "aecd009564a1da9e",
+     "avx2": "8956c4e217db4031"
+    }
+   },
+   "u16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "7fb9f519f54f64c3",
+     "neon": "62c42d7f88693246",
+     "sm_89": "96b741e1ab17a1cf",
+     "avx2": "81d38eac0f835ade"
+    }
+   },
+   "u1": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "3fa2679c8f9148c1",
+     "neon": "ea984bd694869959",
+     "sm_89": "d847bc71957e2787",
+     "avx2": "50f9e46b03f85d2b"
     }
    }
   }

@@ -26,28 +26,26 @@ from . import operation, operation_source
 
 # written out at the call as the arithmetic of the calling body, so they have no form of their own to ask about
 ARITHMETIC = ("krn.math.polyval", "krn.math.chebval")
-# the functions whose own body does not hold in a half type, by the measurement of 2026-11-18 on apple_m4 and neon
+# the functions whose own body does not hold in a half type, by the measurement of 2026-11-18 on the 4 devices
 UNHELD: dict[Dtype, frozenset[str]] = {
     F16: frozenset({
         "assoc_laguerre", "assoc_legendre_p", "bdtr", "bdtrc", "betainc", "betaincc", "betainccinv",
-        "betaincinv", "betaln", "chdtrc", "chebyt", "chebyu", "digamma", "diric", "ellipj", "erfi", "factorial",
-        "fdtr", "fdtrc", "fresnel", "gamma", "gammainccinv", "gammaincinv", "gammaln", "gegenbauer",
-        "genlaguerre", "hyp1f1", "hyp2f1", "i0", "i1", "jacobi", "laguerre", "laguerre_polynomial_l",
-        "legendre", "legendre_polynomial_p", "nbdtr", "nbdtrc", "polygamma", "rgamma", "sh_chebyt", "sh_chebyu",
-        "sh_jacobi", "sh_legendre", "shifted_chebyshev_polynomial_t", "shifted_chebyshev_polynomial_u",
-        "shifted_chebyshev_polynomial_v", "shifted_chebyshev_polynomial_w", "sph_legendre_p", "stdtr",
-        "stirling2", "yv", "zeta", "zetac",
+        "betaincinv", "betaln", "chdtrc", "chebyt", "chebyu", "digamma", "diric", "ellipj", "erfi", "fdtr",
+        "fdtrc", "fresnel", "gammainccinv", "gammaincinv", "gegenbauer", "genlaguerre", "hyp1f1", "hyp2f1",
+        "hyperu", "i0", "i1", "jacobi", "laguerre", "laguerre_polynomial_l", "legendre", "legendre_polynomial_p",
+        "nbdtr", "nbdtrc", "polygamma", "sh_chebyt", "sh_chebyu", "sh_jacobi", "sh_legendre",
+        "shifted_chebyshev_polynomial_t", "shifted_chebyshev_polynomial_u", "shifted_chebyshev_polynomial_v",
+        "shifted_chebyshev_polynomial_w", "sph_legendre_p", "stdtr", "stirling2", "yv", "zeta", "zetac",
     }),
     # `multigammaln` is here for another reason: its body in bf16 makes LLVM's x86 back end abort the process
     BF16: frozenset({
         "airy", "airy_ai", "airye", "assoc_laguerre", "bdtr", "bdtrc", "betainc", "betaincc", "betainccinv",
         "betaincinv", "betaln", "chebyshev_polynomial_t", "chebyshev_polynomial_w", "chebyt", "diric", "ellipj",
-        "factorial", "fdtr", "fdtrc", "gamma", "gdtrc", "gegenbauer", "genlaguerre", "hermite",
-        "hermite_polynomial_h", "hermite_polynomial_he", "hyp0f1", "hyperu", "j1", "jacobi", "jv", "laguerre",
-        "laguerre_polynomial_l", "legendre", "legendre_polynomial_p", "multigammaln", "nbdtr", "nbdtrc",
-        "sh_chebyt", "sh_jacobi", "sh_legendre", "shifted_chebyshev_polynomial_t",
-        "shifted_chebyshev_polynomial_u", "shifted_chebyshev_polynomial_v", "stdtr", "stirling2", "y1", "yn",
-        "yv",
+        "fdtr", "fdtrc", "gdtrc", "gegenbauer", "genlaguerre", "hermite", "hermite_polynomial_h",
+        "hermite_polynomial_he", "hyp0f1", "hyperu", "j1", "jacobi", "jv", "laguerre", "laguerre_polynomial_l",
+        "legendre", "legendre_polynomial_p", "multigammaln", "nbdtr", "nbdtrc", "sh_chebyt", "sh_jacobi",
+        "sh_legendre", "shifted_chebyshev_polynomial_t", "shifted_chebyshev_polynomial_u",
+        "shifted_chebyshev_polynomial_v", "stdtr", "stirling2", "y1", "yn", "yv",
     }),
 }  # fmt: skip
 

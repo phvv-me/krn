@@ -4266,12 +4266,9 @@ def _register_directed_halves() -> None:
 
 
 def _register_composed_halves() -> None:
-    """Give `sinpi`, `cospi`, `tanpi`, `atan2` and `pow` a form in a half type, built from the functions the type
-    already has (`half_composed`), on each target family with no form of the function for the type."""
-    rows = (
-        (sinpi, half_composed.sine_of_turns), (cospi, half_composed.cosine_of_turns),
-        (tanpi, half_composed.tangent_of_turns), (atan2, half_composed.angle), (pow, half_composed.power),
-    )  # fmt: skip
+    """Give `atan2` and `pow` a form in a half type, built from the functions the type already has
+    (`half_composed`), on each target family with no form of the function for the type."""
+    rows = ((atan2, half_composed.angle), (pow, half_composed.power))
     for (function, body), family in itertools.product(rows, (NV, Apple, CPU)):
         own = underlying(function)
         if own is not None and (missing := _halves_without(own, family)):

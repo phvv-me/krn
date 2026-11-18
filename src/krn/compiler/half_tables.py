@@ -2,7 +2,9 @@
 
 An `f16` or a `bf16` has 65,536 codes, so a function of one such value is a table of its result for every code: 2
 bytes a code, 131,072 bytes a function. A half reads its table only where its target has no form of the function in
-the type (`krn._internals.half`), so the device's own instruction comes first. Each result is computed on the host in
+the type (`krn._internals.half`), so the device's own instruction comes first. The functions are the elementary ones
+of the narrow floats and those of `host_values`: the gamma function and its logarithm, the sines of turns and of
+degrees, and a few closed forms. Each result is computed on the host in
 float64, where every half is exact, and rounded once to the type: to nearest with ties to even, an infinity past the
 range, as IEEE 754 rounds a half. So `exp(x)` of an `f16` is the exponential rounded to `f16`, with no `f32` between,
 and the kernel reads one word of a constant of the module (`krn._internals.nvvm.tables`).
@@ -20,11 +22,15 @@ from functools import cache
 import numpy as np
 
 from .dtypes import BF16, F16, Dtype
+from .host_values import SPECIAL
 from .tabled import UNARY
 
 MODES = ("rd", "ru", "rz")  # the sides a mode rounds toward: minus infinity, plus infinity, zero
 DIRECTED = frozenset({"sqrt", "recip"})  # the functions of one value that take a mode
 NAN = {F16: 0x7E00, BF16: 0x7FC0}  # the quiet NaN of each type
+# the functions of one value a half has a table for: those of the narrow floats, and the ones the standard library
+# reaches (`host_values`), which the narrow floats do not take yet
+FUNCTIONS = {**UNARY, **SPECIAL}
 
 
 def operands(dtype: Dtype) -> np.ndarray:
@@ -92,7 +98,7 @@ def table(dtype: Dtype, name: str) -> bytes | None:
     The table is 65,536 words of 16 bits, least significant byte first, the word at a code the code of the result."""
     base, _, side = name.rpartition("_")
     directed = side in MODES and base in DIRECTED
-    function = UNARY.get(base if directed else name)
+    function = FUNCTIONS.get(base if directed else name)
     if function is None:
         return None
     with np.errstate(all="ignore"):

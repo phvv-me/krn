@@ -1,11 +1,11 @@
-"""Functions of a half precision value built from the functions its type already has.
+"""Functions of 2 half precision values built from the functions their type already has.
 
-`sinpi`, `cospi`, `tanpi`, `atan2` and `pow` have a device function for `f32` and `f64` and none for `f16` or `bf16`,
-so their half forms are written here in the type itself: the exact remainder of a turn, the product with pi as 2
-terms of the type under one fused rounding, and the sine, the arctangent, the logarithm and the exponential the type
-has, a device function or a table of every code. Nothing is computed in a wider type (owner, 2026-11-18: "build
-everything using the native hardware or the other functions that exist from that type already"). They are not
-correctly rounded: each rounds a few times, and the math table holds the bound each reaches on each device.
+`atan2` and `pow` have a device function for `f32` and `f64` and none for `f16` or `bf16`, and a function of 2 values
+has too many pairs for a table, so their half forms are written here in the type itself: the arctangent, the
+logarithm and the exponential the type has (a device function or a table of every code), and pi as 2 terms of the
+type. Nothing is computed in a wider type (owner, 2026-11-18: "build everything using the native hardware or the
+other functions that exist from that type already"). They are not correctly rounded: each rounds a few times, and
+the math table holds the bound each reaches on each device.
 
 `krn.math` registers the rows for `f16` and `bf16` on the targets that have no form of the function for the type.
 """
@@ -14,38 +14,6 @@ from .. import math
 from ..frontend.kernel import kernel
 from ..types import info
 from ..types.numbers.floating import fp
-
-
-@kernel
-def _turned[H: fp](part: H) -> H:
-    """sin(pi * part) for a part of a turn in [-0.5, 0.5].
-
-    pi is 2 terms of the type, its nearest value and what that leaves, and the product is rounded once by the fused
-    product, so the argument of the sine is within half a unit."""
-    unit = 1.0 / info(part.dtype).eps
-    high = int(3.141592653589793 * unit / 2.0 + 0.5) * 2.0 / unit  # pi rounded to the type: 2 / unit apart in [2, 4)
-    return math.sin(math.fma(part, part * 0.0 + high, part * (3.141592653589793 - high)))
-
-
-@kernel
-def sine_of_turns[H: fp](x: H) -> H:
-    """sin(pi * x): the remainder of x by a whole turn, which is exact, folded into [-0.5, 0.5] and turned."""
-    rest = math.remainder(x, x * 0.0 + 2.0)
-    folded = math.where(math.abs(rest) > 0.5, math.copysign(rest * 0.0 + 1.0, rest) - rest, rest)
-    return _turned(folded)
-
-
-@kernel
-def cosine_of_turns[H: fp](x: H) -> H:
-    """cos(pi * x), as the sine of a quarter turn less the size of the remainder of x by a whole turn."""
-    rest = math.abs(math.remainder(x, x * 0.0 + 2.0))
-    return _turned(0.5 - rest)
-
-
-@kernel
-def tangent_of_turns[H: fp](x: H) -> H:
-    """tan(pi * x), the quotient of the sine and the cosine of the same turns."""
-    return sine_of_turns(x) / cosine_of_turns(x)
 
 
 @kernel

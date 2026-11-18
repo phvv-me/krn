@@ -7,8 +7,8 @@ type: `sigmoid(x)` of an `f16` is the sigmoid rounded to `f16`, with no float32 
 mode is the result of the type, stepped one place where the exact result lies on the other side of it: `1 / 3` toward
 minus infinity and toward plus infinity are the 2 neighbors that hold a third between them. A fused product is one
 rounding of the exact `a * b + c`, so `fma(x, x, -(x * x))` is the error the square made, exactly. Any other
-function runs its own body in the half type; one whose body does not hold there, such as `gamma`, is refused by name
-with the conversion to write.
+function runs its own body in the half type; one whose body does not hold there, such as `digamma`, is refused by
+name with the conversion to write.
 
 Milestone: 2
 Topics: half precision, constant tables, directed rounding, fused product
@@ -45,7 +45,7 @@ def halves[F: T.fp](
 @kernel
 def unlisted[F: T.fp](x: Vector[F], out: Vector[F]) -> None:
     for i in items(x.shape[0]):
-        out[i] = math.gamma(x[i])
+        out[i] = math.digamma(x[i])
 
 
 def main() -> None:
@@ -82,7 +82,7 @@ def _check_refusal(device: krn.host.Device) -> None:
     try:
         unlisted[device](x, np.zeros_like(x))
     except TargetError as error:
-        log.info("[device %s] gamma of an f16 is refused: %s", device.target.arch, error.instead)
+        log.info("[device %s] digamma of an f16 is refused: %s", device.target.arch, error.instead)
     else:
         raise AssertionError("expected a TargetError for a function of a half with no form")
 
