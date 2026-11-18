@@ -10,7 +10,7 @@ from krn.types.numbers.floating import fp
 
 
 @operation
-def _reduce[F: fp](ax: F, ay: F) -> tuple[F, i32]:
+def partial_remainder[F: fp](ax: F, ay: F) -> tuple[F, i32]:
     """|x| modulo |y| for non-negative operands with |y| nonzero and finite: (m, q) with |x| = n |y| + m, 0 <= m < |y|,
     and q the quotient n modulo 8. A |x| below |y| gives m = |x| and q = 0."""
     _, ex = math.frexp(ax)
@@ -34,7 +34,7 @@ def remainder[F: fp](x: F, y: F) -> F:
     """The IEEE remainder of x by y: x - n y for the integer n nearest to x / y, ties to the even n. The result has the
     sign of x and magnitude at most |y| / 2. A zero y, an infinite x or a NaN gives NaN; an infinite y gives x.
     Exact."""
-    m, low = _reduce(math.abs(x), math.abs(y))
+    m, low = partial_remainder(math.abs(x), math.abs(y))
     half = math.abs(y) - m
     up = m > half
     odd_tie = (m == half) and ((low & 1) == 1)
@@ -48,7 +48,7 @@ def remainder[F: fp](x: F, y: F) -> F:
 def remquo[F: fp](x: F, y: F) -> tuple[F, i32]:
     """The IEEE remainder of x by y, with the quotient's sign (that of x / y) and its last three bits, as C's remquo.
     The quotient is 0 where the remainder is NaN. Exact."""
-    m, low = _reduce(math.abs(x), math.abs(y))
+    m, low = partial_remainder(math.abs(x), math.abs(y))
     half = math.abs(y) - m
     up = m > half
     odd_tie = (m == half) and ((low & 1) == 1)
@@ -59,3 +59,12 @@ def remquo[F: fp](x: F, y: F) -> tuple[F, i32]:
     quotient = math.where(negative, low * 0 - count, count)
     invalid = (y == 0.0) or math.isinf(x) or math.isnan(x) or math.isnan(y)
     return math.where(invalid, math.nan, value), math.where(invalid, low * 0, quotient)
+
+
+def truncated[F: fp](x: F, y: F) -> F:
+    """The remainder of x by y with the quotient rounded toward zero, as C's fmod: the reduced |x| with the sign of x.
+    A zero y, an infinite x or a NaN gives NaN; an infinite y gives x. Exact, and the form of a type whose target has
+    no instruction for it."""
+    reduced, _ = partial_remainder(math.abs(x), math.abs(y))
+    invalid = (y == 0.0) or math.isinf(x) or math.isnan(x) or math.isnan(y)
+    return math.where(invalid, math.nan, math.copysign(reduced, x))

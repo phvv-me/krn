@@ -11,12 +11,9 @@ never multiplied). The reflections J(-a) = cos(a pi) J(a) - sin(a pi) Y(a) and Y
 give negative orders (DLMF 10.4.6)."""
 
 from krn import math
-from krn._internals.operation import operation, specialize
-from krn.compiler.dtypes import F16
-from krn.facts.targets import Target
+from krn._internals.operation import operation
 from krn.frontend.kernel import kernel
 from krn.math.bessel import _jy_large_nonneg, _temme_gammas
-from krn.types import f32
 
 from .._internals.forms import Binary
 from ..types.numbers.floating import fp
@@ -272,12 +269,6 @@ def jv[F: fp](v: F, x: F) -> F:
     return math.where(taken, lowest, j)
 
 
-@specialize(jv, Target, operands=frozenset({F16}))
-def _jv_half[F: fp](v: F, x: F) -> F:
-    """Half precision computed in float32 and rounded once: the recurrences lose the digits a half cannot hold."""
-    return jv(v.to(f32), x.to(f32)).to(v.dtype)
-
-
 @Binary
 @operation
 def yv[F: fp](v: F, x: F) -> F:
@@ -298,9 +289,3 @@ def yv[F: fp](v: F, x: F) -> F:
     odd = count - 2.0 * math.floor(count * 0.5)
     half_order = (x == 0.0) and (v < 0.0) and (v - math.floor(v) == 0.5)
     return math.where(half_order, (1.0 - 2.0 * odd) * 0.0, y)
-
-
-@specialize(yv, Target, operands=frozenset({F16}))
-def _yv_half[F: fp](v: F, x: F) -> F:
-    """Half precision computed in float32 and rounded once: the recurrences lose the digits a half cannot hold."""
-    return yv(v.to(f32), x.to(f32)).to(v.dtype)

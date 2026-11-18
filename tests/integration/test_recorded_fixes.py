@@ -1,5 +1,6 @@
-"""Recorded basic-math fixes on every device `krn.devices()` lists. GELU in float32 and float16 is the exact
-Gaussian form, checked against Python's erf in float64. A call's operands are evaluated once: a helper that counts
+"""Recorded basic-math fixes on every device `krn.devices()` lists. GELU in float32 is the exact Gaussian form,
+checked against Python's erf in float64, and a half operand is refused with the conversion to write, since a half
+has no form of it. A call's operands are evaluated once: a helper that counts
 its calls runs once per element. A target that flushes subnormals warns once per site over repeated launches. An
 f32 product on a target without a matrix unit takes the scalar fallback, which fuses each product:
 1 * -1 + (1 + 2**-23) * (1 - 2**-23) is -2**-46 when fused and 0 when each product rounds first.
@@ -10,12 +11,13 @@ import math
 import warnings
 
 import numpy as np
+import pytest
 
 import krn
 from krn import Const, Vector, block, empty, items, kernel, pipelined, struct, zeros
 from krn import math as kmath
 from krn import types as T
-from krn.errors import PrecisionWarning
+from krn.errors import PrecisionWarning, TargetError
 from krn.facts.targets import NV
 
 GRID = np.linspace(-4.0, 4.0, 33)
@@ -78,7 +80,7 @@ def exact_gelu(x: np.ndarray) -> np.ndarray:
     return np.array([0.5 * v * (1.0 + math.erf(v / math.sqrt(2.0))) for v in x.astype(np.float64)])
 
 
-def test_gelu_is_the_exact_gaussian_form_in_float32_and_float16_on_every_device() -> None:
+def test_gelu_is_the_exact_gaussian_form_in_float32_and_names_the_conversion_for_a_half() -> None:
     x16 = GRID.astype(np.float16)
     for device in krn.devices():
         out = np.zeros(GRID.size, np.float32)
@@ -87,15 +89,10 @@ def test_gelu_is_the_exact_gaussian_form_in_float32_and_float16_on_every_device(
             out, exact_gelu(GRID.astype(np.float32)), rtol=2**-19, atol=2**-22, err_msg=str(device.target.arch)
         )
 
-        out = np.zeros(GRID.size, np.float16)
-        gelu16[device](x16, out)
-        np.testing.assert_allclose(
-            out.astype(np.float64),
-            exact_gelu(x16).astype(np.float16),
-            rtol=2**-10,
-            atol=2**-14,
-            err_msg=str(device.target.arch),
-        )
+        # a half has no form of gelu: krn computes no function in float32 for its caller
+        with pytest.raises(TargetError, match="gelu has no f16 form") as refusal:
+            gelu16[device](x16, np.zeros(GRID.size, np.float16))
+        assert ".to(T.f32)" in str(refusal.value), (device.target.arch, str(refusal.value))
 
 
 def test_each_operand_call_runs_once_per_element_on_every_device() -> None:

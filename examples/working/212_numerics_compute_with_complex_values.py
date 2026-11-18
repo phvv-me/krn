@@ -7,7 +7,8 @@ A complex tensor takes the operators and the functions of krn.math, and c128 is 
 complex numbers take it under their own names, here `exp` and `sqrt`, with the branch cut of the square root chosen
 by the sign of a zero imaginary part. `T.c128` has f64 parts, so a target without f64 refuses it by name. `T.c32`
 has f16 parts: NumPy has no such type, so its array is a record of two float16, four bytes an element. Its
-operators are the half precision arithmetic of the parts, and a function of it is the `c64` one rounded once.
+operators are the half precision arithmetic of the parts. A function with no `c32` form refuses it by name, so the
+kernel converts to `c64` and back, which rounds each part once.
 
 Milestone: 2
 Topics: complex numbers, branch cuts, target refusals
@@ -57,10 +58,11 @@ def wide_square(z: Vector[T.c128], out: Vector[T.c128]) -> None:
 
 @kernel
 def half_turn(z: Vector[T.c32], turned: Vector[T.c32], root: Vector[T.c32]) -> None:
-    """Each value turned a quarter in half precision, and its square root."""
+    """Each value turned a quarter in half precision, and its square root, taken in `c64` by the kernel's own
+    conversion: a function with no `c32` form refuses a `c32` value by name."""
     for i in items(z.shape[0]):
         turned[i] = z[i] * T.c32(0.0, 1.0)
-        root[i] = math.sqrt(z[i])
+        root[i] = math.sqrt(z[i].to(T.c64)).to(T.c32)
 
 
 def main() -> None:

@@ -5,11 +5,8 @@ rule is exact to float64 rounding), and the Abramowitz and Stegun 7.3.9 and 7.3.
 beyond 5 with the phase pi x**2 / 2 reduced exactly modulo 2 pi."""
 
 from krn import math
-from krn._internals.operation import operation, specialize
-from krn.compiler.dtypes import F16
-from krn.facts.targets import Target
+from krn._internals.operation import operation
 from krn.frontend.kernel import kernel
-from krn.types import f32
 from krn.types.numbers.floating import fp
 
 
@@ -161,10 +158,3 @@ def fresnel[F: fp](x: F) -> tuple[F, F]:
     s = math.where(x < 0.0, -s, s)
     c = math.where(x < 0.0, -c, c)
     return math.where(x != x, math.nan, s), math.where(x != x, math.nan, c)
-
-
-@specialize(fresnel, Target, operands=frozenset({F16}))
-def _fresnel_half[F: fp](x: F) -> tuple[F, F]:
-    """Half precision computed in float32 and rounded once: the squared argument overflows a half above 255."""
-    s, c = fresnel(x.to(f32))
-    return s.to(x.dtype), c.to(x.dtype)

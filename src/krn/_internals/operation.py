@@ -395,7 +395,7 @@ class Table:
 
     def refuse_without_row(self, target: Target) -> Refused:
         """The refusal of a native-only body that reaches `raise NotImplementedError` on a target with no row: the way
-        out names the targets whose rows the table has."""
+        out is the one the table states, else the targets whose rows it has."""
         targets = " or ".join(
             dict.fromkeys(
                 cls.__name__
@@ -406,7 +406,7 @@ class Table:
         )
         return Refused(
             reason=f"{self.name} has no portable form, and {target.arch} has no native row",
-            instead=f"run it on {targets}",
+            instead=self.instead or f"run it on {targets}",
         )
 
     def defaults(self, numerics: Numerics, work: Work, instead: str) -> None:

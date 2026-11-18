@@ -3,8 +3,9 @@
 A rational value is a numerator and a denominator above zero that share no factor, so two equal fractions hold the
 same bits and zero is 0/1. Each row keeps that form. A sum, a product and a quotient divide by the greatest common
 divisors before they multiply, as Knuth's Algorithm 4.5.1 does, so a part leaves its type only when the reduced result
-does; past that it wraps, as an integer of krn does. A comparison multiplies across in 128 bits, so it is exact
-for every width. A zero divisor is an integer division by zero.
+does; past that it raises OverflowError, since every product and sum of parts is a checked one, and nothing is
+computed in a wider type (owner, 2026-11-18). A comparison multiplies across in the type of the parts, checked
+alike. A zero divisor is an integer division by zero.
 
 The capture compiler calls a row for each operator of a rational value (`Capture.rational_binary`), and `krn.math`
 registers the rows of its functions.
@@ -12,7 +13,7 @@ registers the rows of its functions.
 
 from .. import math
 from ..frontend.kernel import kernel
-from ..types.numbers.integer import i64, u1, u64
+from ..types.numbers.integer import u1
 from ..types.numbers.rational import rat
 
 
@@ -29,9 +30,9 @@ def total[Q: rat](x: Q, y: Q) -> Q:
     """x + y: the denominators share `common`, and the sum of the scaled numerators shares `again` with it."""
     common = math.gcd(x.den, y.den)
     left = x.den // common
-    top = x.num * (y.den // common) + y.num * left
+    top = math.checked_add(math.checked_mul(x.num, y.den // common), math.checked_mul(y.num, left))
     again = math.gcd(top, common)
-    return x.dtype(top // again, left * (y.den // again))
+    return x.dtype(top // again, math.checked_mul(left, y.den // again))
 
 
 @kernel
@@ -43,7 +44,8 @@ def difference[Q: rat](x: Q, y: Q) -> Q:
 def product[Q: rat](x: Q, y: Q) -> Q:
     """x * y: each numerator is reduced against the other value's denominator first."""
     first, second = math.gcd(x.num, y.den), math.gcd(y.num, x.den)
-    return x.dtype((x.num // first) * (y.num // second), (x.den // second) * (y.den // first))
+    num = math.checked_mul(x.num // first, y.num // second)
+    return x.dtype(num, math.checked_mul(x.den // second, y.den // first))
 
 
 @kernel
@@ -77,7 +79,7 @@ def direction[Q: rat](x: Q) -> Q:
 
 @kernel
 def squared[Q: rat](x: Q) -> Q:
-    return x.dtype(x.num * x.num, x.den * x.den)
+    return x.dtype(math.checked_mul(x.num, x.num), math.checked_mul(x.den, x.den))
 
 
 @kernel
@@ -119,13 +121,8 @@ def smaller[Q: rat](x: Q, y: Q) -> Q:
 
 @kernel
 def less[Q: rat](x: Q, y: Q) -> u1:
-    """x < y by the products across, each taken in 128 bits as its high and its low half, so the order is exact
-    for parts of every width: the high halves decide, and the low ones, which are unsigned, where those tie."""
-    high_left = math.mul64hi(x.num.to(i64), y.den.to(i64))
-    high_right = math.mul64hi(y.num.to(i64), x.den.to(i64))
-    low_left = (x.num.to(i64) * y.den.to(i64)).to(u64)
-    low_right = (y.num.to(i64) * x.den.to(i64)).to(u64)
-    return u1((high_left < high_right) or ((high_left == high_right) and (low_left < low_right)))
+    """x < y by the products across, taken in the type of the parts: a product that leaves it raises."""
+    return u1(math.checked_mul(x.num, y.den) < math.checked_mul(y.num, x.den))
 
 
 @kernel

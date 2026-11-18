@@ -5,10 +5,7 @@ steps: on erf where erf resolves the step, and on log erfc of the exact compleme
 erfc(x) below 2 and the Laplace continued fraction above."""
 
 from krn import math
-from krn._internals.operation import operation, specialize
-from krn.compiler.dtypes import F16
-from krn.facts.targets import Target
-from krn.types import f32
+from krn._internals.operation import operation
 from krn.types.numbers.floating import fp
 
 
@@ -183,9 +180,3 @@ def erfi_wide[F: fp](x: F) -> F:
     low = x - high
     residual = ((high * high - square) + 2.0 * high * low) + low * low
     return 1.1283791670955126 * math.exp(square) * (1.0 + residual) * dawsn(x)
-
-
-@specialize(erfi, Target, operands=frozenset({F16}))
-def _erfi_half[F: fp](x: F) -> F:
-    """Half precision computed in float32 and rounded once: exp(x * x) overflows a half before erfi does."""
-    return erfi(x.to(f32)).to(x.dtype)

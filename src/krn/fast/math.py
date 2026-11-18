@@ -108,8 +108,9 @@ def sqrt[F: fp](x: F) -> F:
     ),
     cpu=_cpu(
         "rsqrt",
-        0.5,
-        "1 / sqrt(x) in float64, rounded once; special values measured on neon: rsqrt(+0) = inf, rsqrt(-0) = -inf, "
+        1.5,
+        "1 / sqrt(x) in float32, the root and the quotient each rounded once (1.49 measured on neon over a sweep of "
+        "every 256th float32 and the ends of each binade); special values: rsqrt(+0) = inf, rsqrt(-0) = -inf, "
         "rsqrt(inf) = 0; rsqrt(-inf), rsqrt(-1) and rsqrt(NaN) are NaN; a subnormal input is kept "
         "(rsqrt(1e-40) = 1e20)",
     ),

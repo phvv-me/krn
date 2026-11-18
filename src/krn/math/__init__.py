@@ -4,6 +4,7 @@ integer operators wrap. The selecting and sign operations, float-to-float conver
 the NaN predicates pass a NaN through instead."""
 
 import builtins
+import itertools
 import math as _math
 from collections.abc import Callable, Sequence
 from functools import reduce
@@ -22,6 +23,7 @@ from krn._internals.forms import (
     RoundedQuotient,
     Unary,
     Wholed,
+    underlying,
 )
 from krn._internals.operation import (
     FLOAT32_64,
@@ -33,6 +35,7 @@ from krn._internals.operation import (
     compose,
     compose_aligned,
     declaration,
+    has_row_for,
     missing,
     native,
     operation,
@@ -107,6 +110,7 @@ from krn.frontend.tensor import Tensor
 from krn.frontend.tile import Rank, Tile
 from krn.math import (
     apple_rows,
+    bit_rows,
     classified,
     complex_rows,
     float_rows,
@@ -289,7 +293,7 @@ from krn.math.polynomials import (
     shifted_chebyshev_polynomial_w,
     sph_legendre_p,
 )
-from krn.math.remainder import remainder, remquo
+from krn.math.remainder import partial_remainder, remainder, remquo, truncated
 from krn.math.roots import (
     roots_chebyc,
     roots_chebys,
@@ -324,7 +328,7 @@ from krn.math.zeros import (
     yn_zeros,
     ynp_zeros,
 )
-from krn.types import ℝ, cfp, f32, f64, i32, u32
+from krn.types import ℝ, cfp, f32, i32, u32
 from krn.types.classes import Class
 from krn.types.numbers.floating import fp
 from krn.types.numbers.integer import Integer, Packed, i8, i8x4, i16, i16x2, i64, u1, u8, u8x4, u16, u16x2, u64
@@ -3291,10 +3295,8 @@ def recip[F: fp](x: F) -> F:
 @compose(_rsqrt, NV, Apple, operands=FLOAT32_64)
 @operation
 def rsqrt[F: fp](x: F) -> F:
-    """1 / sqrt(x), computed in float64 and rounded once to the operand's type. The float64 square root and division
-    carry about 2**-52 relative error, so for float32 the result is within half an ULP of the true value, plus that
-    error. Rounding the root and the quotient separately in float32 gives up to 1.45 ULP, so this body does not do
-    that. The NVIDIA and Apple rows are their own precise forms and do not use this body.
+    """1 / sqrt(x) in the operand's own type: the root and the quotient each round once, which is up to 1.49 ULP in
+    float32 (measured on neon). The NVIDIA and Apple rows are their own forms and do not use this body.
 
     A negative x returns NaN, never an exception.
 
@@ -3307,7 +3309,7 @@ def rsqrt[F: fp](x: F) -> F:
         gfx942: gfx942; CPU from avx2: AVX2.
 
     """
-    return (1.0 / sqrt(x.to(f64))).to(x.dtype)
+    return 1.0 / sqrt(x)
 
 
 @RoundedQuotient
@@ -3559,7 +3561,8 @@ def trunc[F: fp](x: F) -> F:
 
 @Fused
 @missing(
-    instead="fma takes one float type: f32 or f64, and f16 or bf16 on NVIDIA; convert the operands with .to(T.f32)"
+    instead="fma takes f32 or f64, and a half type where the target has a fused instruction for it: convert the "
+    "operands with .to(T.f32)"
 )
 @compose(_fma_half, NV, Apple, operands=frozenset({F16}))
 @compose(_fma_half, NV, minimum=at_least(NV, "sm_80"), operands=frozenset({BF16}))
@@ -3684,58 +3687,6 @@ def sigmoid[F: fp](
 def softplus[F: fp](x: F) -> F:
     """Log(1 + e^x), computed as max(x, 0) + log1p(e^-|x|), so the exponential never overflows."""
     return where(x > 0.0, x, 0.0) + log1p(exp(-abs(x)))
-
-
-@specialize(gelu, Target, operands=frozenset({F16}))
-def half_gelu[F: fp](x: F) -> F:
-    """Half precision computes in f32 and rounds once: the activations' exponentials need f32 libm functions."""
-    return gelu(x.to(f32)).to(x.dtype)
-
-
-@specialize(gelu, Target, operands=frozenset({BF16}))
-def bfloat_gelu[F: fp](x: F) -> F:
-    """Bfloat16 computes in f32 and rounds once, as half precision does."""
-    return gelu(x.to(f32)).to(x.dtype)
-
-
-@specialize(sigmoid, Target, operands=frozenset({F16}))
-def half_sigmoid[F: fp](
-    x: F | Tile[F] | Tensor[F],
-) -> F | Tile[F] | Tensor[F]:
-    """Half precision computes in f32 and rounds once."""
-    return sigmoid(x.to(f32)).to(x.dtype)
-
-
-@specialize(sigmoid, Target, operands=frozenset({BF16}))
-def bfloat_sigmoid[F: fp](
-    x: F | Tile[F] | Tensor[F],
-) -> F | Tile[F] | Tensor[F]:
-    """Bfloat16 computes in f32 and rounds once."""
-    return sigmoid(x.to(f32)).to(x.dtype)
-
-
-@specialize(silu, Target, operands=frozenset({F16}))
-def half_silu[F: fp](x: F) -> F:
-    """Half precision computes in f32 and rounds once."""
-    return silu(x.to(f32)).to(x.dtype)
-
-
-@specialize(silu, Target, operands=frozenset({BF16}))
-def bfloat_silu[F: fp](x: F) -> F:
-    """Bfloat16 computes in f32 and rounds once."""
-    return silu(x.to(f32)).to(x.dtype)
-
-
-@specialize(softplus, Target, operands=frozenset({F16}))
-def half_softplus[F: fp](x: F) -> F:
-    """Half precision computes in f32 and rounds once."""
-    return softplus(x.to(f32)).to(x.dtype)
-
-
-@specialize(softplus, Target, operands=frozenset({BF16}))
-def bfloat_softplus[F: fp](x: F) -> F:
-    """Bfloat16 computes in f32 and rounds once."""
-    return softplus(x.to(f32)).to(x.dtype)
 
 
 @overload
@@ -4104,7 +4055,7 @@ def _register_complex() -> None:
     of a `c32` too, in half parts, as its operators are; every other function computes in `c64` and rounds once, as
     the bodies scale by powers of two that a half does not hold."""
     wider = frozenset({C64, C128})
-    halves = (add, sub, mul, div, conj, real, imag, replace_nan, isnan, isinf, isfinite, round, square, fma)
+    halves = (add, sub, mul, div, recip, conj, real, imag, replace_nan, isnan, isinf, isfinite, round, square, fma)
     rows: tuple[tuple[Callable[..., Scalar | Tile | Tensor], FunctionType], ...] = (
         (abs, complex_rows.modulus),
         (add, complex_rows.total),
@@ -4214,40 +4165,68 @@ def _register_integers() -> None:
     for function, body in rows:
         specialize(function, Target, operands=INTEGERS)(body)
     specialize(sign, Target, operands=frozenset({U1, U8, U16, U32, U64}))(integer_rows.unsigned_sign)
+    specialize(ilogb, Target, operands=INTEGERS)(integer_rows.whole_exponent)  # the place of the highest bit
 
 
 def _register_half() -> None:
-    """Register the half precision rows of the functions above that depend on the grid of the operand's own type.
+    """Register the rows of the functions above that walk the grid of a half precision operand's own type.
 
-    Each body of `half_rows` is the row its function takes for an `f16` or a `bf16` operand, on every target. `ldexp`
-    names its exponent's type beside them, and `fma` keeps the native row of a target that has one. The libm family
-    refuses a half precision operand on each of its targets, so the row of `nextafter` names each of them."""
-    rows = (
-        (rounded.add_rd, half_rows.sum_down),
-        (rounded.add_ru, half_rows.sum_up),
-        (rounded.add_rz, half_rows.sum_inward),
-        (rounded.mul_rd, half_rows.product_down),
-        (rounded.mul_ru, half_rows.product_up),
-        (rounded.mul_rz, half_rows.product_inward),
-        (rounded.div_rd, half_rows.quotient_down),
-        (rounded.div_ru, half_rows.quotient_up),
-        (rounded.div_rz, half_rows.quotient_inward),
-        (rounded.recip_rd, half_rows.reciprocal_down),
-        (rounded.recip_ru, half_rows.reciprocal_up),
-        (rounded.recip_rz, half_rows.reciprocal_inward),
-        (rounded.sqrt_rd, half_rows.root_down),
-        (rounded.sqrt_ru, half_rows.root_up),
-        (rounded.sqrt_rz, half_rows.root_down),
-        (rounded.fma_rd, half_rows.fused_down),
-        (rounded.fma_ru, half_rows.fused_up),
-        (rounded.fma_rz, half_rows.fused_inward),
-        (fma, half_rows.fused),
-    )
-    for function, body in rows:
-        specialize(function, Target, operands=HALF)(body)
-    specialize(ldexp, Target, operands=HALF | {I32})(half_rows.scaled)
+    `nextafter` steps on the bits of the value (`half_rows`) and `ldexp` scales on them (`bit_rows`), on every target.
+    The libm family refuses a half precision operand on each of its targets, so the row of `nextafter` names each of
+    them. A directed rounding and a fused product of halves have the form their target has and no other: krn computes
+    none of them in float32 for its caller."""
+    specialize(ldexp, Target, operands=HALF | {I32})(plain(bit_rows.scaled))
     for family in (NV, Apple, CPU):
         specialize(nextafter, family, operands=HALF)(half_rows.following)
+
+
+def _register_exact_halves() -> None:
+    """Give the functions whose own bodies are exact in a half type those bodies as their half form.
+
+    A half precision operand lowers only where a row names its type (`krn._internals.half`). These bodies are the
+    arithmetic of the type itself, one correctly rounded operation, or comparisons, selections and the bits of the
+    value, so they lose nothing in `f16` or `bf16`: each was exact over the table's sample on the 4 devices. A function
+    that is not listed here and has no device half function refuses a half operand by name."""
+    exact = (
+        add, sub, mul, div, recip, square, fdim, clip, fmax, fmin, heaviside, relu, sign, isnan, isinf, isfinite,
+        replace_eq, replace_ne, replace_lt, replace_le, replace_gt, replace_ge, replace_nan, remainder, remquo,
+        llrint, llround, lrint, lround, spacing, real, imag, ilogb, logb, partial_remainder,
+    )  # fmt: skip
+    for function, family in itertools.product(exact, (NV, Apple, CPU)):
+        own = underlying(function)
+        if own is not None and (missing := _halves_without(own, family)):
+            specialize(own, family, operands=missing)(own)
+    _register_bit_halves()
+
+
+def _halves_without(own: FunctionType, family: type[Target]) -> frozenset[Dtype]:
+    """The half types that have no form of the function `own` on `family`: the operands of the family's refusal,
+    which a row registered for exactly them takes the place of."""
+    return frozenset(dtype for dtype in HALF if not has_row_for(own, dtype, family))
+
+
+def _register_bit_halves() -> None:
+    """Give the basic functions a form on the bits of a half precision value, on each target family whose own row
+    refuses the type: the sign functions, the whole-number roundings and the split into a mantissa and an exponent
+    (`bit_rows`), and the remainder of a division toward zero, which is exact by its steps (`remainder`)."""
+    rows = (
+        (copysign, bit_rows.signed_as),
+        (trunc, bit_rows.toward_zero),
+        (floor, bit_rows.downward),
+        (ceil, bit_rows.upward),
+    )
+    for (function, body), family in itertools.product(rows, (NV, Apple, CPU)):
+        own = underlying(function)
+        if own is not None and (missing := _halves_without(own, family)):
+            specialize(own, family, operands=missing)(plain(body))
+    for family in (NV, Apple, CPU):  # the rows of another shape: a flag, and a pair
+        others = ((signbit, bit_rows.negative_bit), (modf, bit_rows.split), (frexp, bit_rows.parted))
+        for function, other in others:
+            own = underlying(function)
+            if own is not None and (missing := _halves_without(own, family)):
+                specialize(own, family, operands=missing)(plain(other))
+        if (own := underlying(fmod)) is not None and (missing := _halves_without(own, family)):
+            specialize(own, family, operands=missing)(truncated)
 
 
 def _register_wide() -> None:
@@ -4303,6 +4282,7 @@ _register_rationals()
 _register_apple()
 _register_integers()
 _register_half()
+_register_exact_halves()
 _register_wide()
 _register_floats()
 

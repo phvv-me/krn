@@ -9,7 +9,7 @@ result leaves the integers (`sqrt`, `exp`, `div`) has no row, and is refused by 
 """
 
 from .. import math
-from ..types.numbers.integer import Integer, u1
+from ..types.numbers.integer import Integer, i32, u1
 
 
 def whole[I: Integer](x: I) -> I:
@@ -80,3 +80,12 @@ def truncated_remainder[I: Integer](x: I, y: I) -> I:
     raises, as `%` does."""
     floored = x % y
     return math.where(floored != 0 and (x < 0) != (y < 0), floored - y, floored)
+
+
+def whole_exponent[I: Integer](x: I) -> i32:
+    """floor(log2 |x|), the place of the highest set bit of the size of x, from the count of its leading zeros. Zero
+    gives the minimum of i32, as `ilogb` of a float zero does. The size is read in the unsigned type, which holds the
+    size of a signed minimum."""
+    size = math.abs_diff(x, x * 0)
+    place = (math.clz(size * 0) - 1 - math.clz(size)).to(i32)
+    return math.where(x == 0, place * 0 - 2147483647 - 1, place)

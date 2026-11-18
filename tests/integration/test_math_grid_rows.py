@@ -1,12 +1,12 @@
 """The functions of `krn.math` whose result depends on the grid of the operand's own type, on every device.
 
-They are the directed sum, difference, product, quotient, reciprocal, root and fused product of `f16`, `bf16` and
-`f64` operands, and `nextafter`, `spacing`, `fma` and `ldexp` of the half precision types. The reference is exact
-rational arithmetic: the exact value of the operation as a fraction, placed on the grid of the type by comparing
-fractions, so no float rounding stands between a device and the answer. The grid of a half precision type is walked
-through its bits here as well, by code that shares nothing with the rows under test. `f64` is refused by name where
-the target has no 64-bit float. A `bf16` operand is kept where its products stay above 2**-126, the open range of the
-float32 rows it computes through, and a target that flushes subnormals is not asked for one."""
+They are the directed sum, difference, product, quotient, reciprocal, root and fused product of `f64` operands, and
+`nextafter`, `spacing`, `fma` and `ldexp` of the half precision types. The reference is exact rational arithmetic: the
+exact value of the operation as a fraction, placed on the grid of the type by comparing fractions, so no float
+rounding stands between a device and the answer. The grid of a half precision type is walked through its bits here as
+well, by code that shares nothing with the rows under test. `f64` is refused by name where the target has no 64-bit
+float. A directed operation of halves, and a fused product of halves on a target with no instruction for it, is
+refused by name with the conversion to write, since krn computes no function in a wider type for its caller."""
 
 from collections.abc import Callable
 from fractions import Fraction
@@ -196,24 +196,33 @@ def gap_of(here: np.floating) -> np.floating:
 
 
 @pytest.mark.parametrize("name", DIRECTED)
-@pytest.mark.parametrize("grid", [*HALVES, np.float64], ids=["f16", "bf16", "f64"])
-def test_a_directed_result_is_the_grid_value_on_its_side_of_the_exact_one(grid: Grid, name: str) -> None:
-    first, second, third = operands(grid, 150 if grid is np.float64 else 200)
+def test_a_directed_result_is_the_grid_value_on_its_side_of_the_exact_one(name: str) -> None:
+    grid = np.float64
+    first, second, third = operands(grid, 150)
     wants = [wanted(name, *row) for row in zip(first, second, third, strict=True)]
-    # the fused product of bf16 computes through float32, whose product overflows from 2**128: its stated open range
-    product = np.abs(first.astype(np.float64) * second.astype(np.float64))
-    open_range = (product >= 2.0**128) & (grid is ml_dtypes.bfloat16) & name.startswith("fma")
     for device in krn.devices():
         out = np.zeros((len(DIRECTED), first.size), grid)
-        if grid is np.float64 and Feature.FLOAT64 not in device.target.features:
+        if Feature.FLOAT64 not in device.target.features:
             with pytest.raises(TargetError, match=NO_FLOAT64):
                 directed[device](first, second, third, out)
             continue
         directed[device](first, second, third, out)
         got = out[DIRECTED.index(name)]
-        wrong = [i for i in mismatches(device, got, wants, count=first.size) if not open_range[i]]
+        wrong = mismatches(device, got, wants, count=first.size)
         shown = [(first[i], second[i], third[i], got[i], wants[i]) for i in wrong[:3]]
         assert not wrong, (device.target.arch, name, shown)
+
+
+@pytest.mark.parametrize(("grid", "label"), [(np.float16, "f16"), (ml_dtypes.bfloat16, "bf16")], ids=["f16", "bf16"])
+def test_a_directed_operation_of_halves_is_refused_with_the_directed_conversion_on_every_device(
+    grid: Grid, label: str
+) -> None:
+    first, second, third = operands(grid, 8)
+    for device in krn.devices():
+        out = np.zeros((len(DIRECTED), first.size), grid)
+        with pytest.raises(TargetError, match=f"add_rd has no {label} form") as refusal:
+            directed[device](first, second, third, out)
+        assert f".to(T.{label}, T.rd)" in str(refusal.value), (device.target.arch, str(refusal.value))
 
 
 @pytest.mark.parametrize("grid", HALVES, ids=["f16", "bf16"])
@@ -236,7 +245,7 @@ def test_the_next_value_and_the_spacing_of_a_half_are_on_its_own_grid_on_every_d
 
 
 @pytest.mark.parametrize("grid", HALVES, ids=["f16", "bf16"])
-def test_a_fused_product_of_halves_rounds_the_exact_value_once_on_every_device(grid: Grid) -> None:
+def test_a_fused_product_of_halves_rounds_the_exact_value_once_or_is_refused_by_name(grid: Grid) -> None:
     first, second, third = operands(grid, 400)
     # each product is a tie of one grid (289 for bf16, 2049 for f16) beside a c below half a float32 spacing of it,
     # so a float32 sum lands on the tie and a second rounding would go to even whatever the sign of c
@@ -257,7 +266,11 @@ def test_a_fused_product_of_halves_rounds_the_exact_value_once_on_every_device(g
         wants.append(placed(zero_of((x * y, z), "up"), grid) if exact == 0 else nearest(exact, grid))
     for device in krn.devices():
         out = np.zeros_like(first)
-        fused[device](first, second, third, out)
+        try:
+            fused[device](first, second, third, out)
+        except TargetError as refusal:  # a target with no fused instruction for the type refuses it by name
+            assert "fma" in refusal.reason and ".to(T.f32)" in refusal.instead, (device.target.arch, str(refusal))
+            continue
         wrong = mismatches(device, out, wants)
         assert not wrong, (device.target.arch, [(first[i], second[i], third[i], out[i], wants[i]) for i in wrong])
 

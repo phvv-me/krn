@@ -4,10 +4,7 @@ operand's type while the products are, and the generalized forms (a real N or k)
 There is no exact= keyword: the result is in the operand's type, as in every other krn function."""
 
 from krn import math
-from krn._internals.operation import operation, specialize
-from krn.compiler.dtypes import F16
-from krn.facts.targets import Target
-from krn.types import f32
+from krn._internals.operation import operation
 from krn.types.numbers.floating import fp
 
 
@@ -155,9 +152,3 @@ def stirling2[F: fp](n: F, k: F) -> F:
     integers = (_is_integer(n) > 0.0) and (_is_integer(k) > 0.0)
     zero = (n < 0.0) or (k < 0.0) or (k > n)
     return math.where(integers, math.where(zero, n * 0.0, value), math.nan)
-
-
-@specialize(stirling2, Target, operands=frozenset({F16}))
-def _stirling2_half[F: fp](n: F, k: F) -> F:
-    """Half precision computed in float32 and rounded once: the sum is exact there, and a half rounds its terms."""
-    return stirling2(n.to(f32), k.to(f32)).to(n.dtype)

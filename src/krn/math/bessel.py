@@ -4,11 +4,9 @@ value rebuilt by e**|x|. Each keeps scipy's special cases."""
 
 from krn import math
 from krn._internals.forms import Binary, Unary
-from krn._internals.operation import operation, specialize
-from krn.compiler.dtypes import F16
-from krn.facts.targets import Target
+from krn._internals.operation import operation
 from krn.frontend.kernel import kernel
-from krn.types import f32, i32
+from krn.types import i32
 from krn.types.numbers.floating import fp
 
 
@@ -165,13 +163,6 @@ def i0e[F: fp](x: F) -> F:
     return math.where(ax == math.inf, 0.0, value)
 
 
-@specialize(i0e, Target, operands=frozenset({F16}))
-def _i0e_half[F: fp](x: F) -> F:
-    """Half precision computed in float32 and rounded once, so the series and the Chebyshev fit keep their float32
-    accuracy."""
-    return i0e(x.to(f32)).to(x.dtype)
-
-
 @Unary
 @operation
 def i0[F: fp](x: F) -> F:
@@ -188,12 +179,6 @@ def i0[F: fp](x: F) -> F:
     return math.where(ax == math.inf, math.nan, value)
 
 
-@specialize(i0, Target, operands=frozenset({F16}))
-def _i0_half[F: fp](x: F) -> F:
-    """Half precision computed in float32 and rounded once: I0 leaves a half's range from |x| of about 13."""
-    return i0(x.to(f32)).to(x.dtype)
-
-
 @Unary
 @operation
 def i1e[F: fp](x: F) -> F:
@@ -206,13 +191,6 @@ def i1e[F: fp](x: F) -> F:
     large = _i1e_above_8(ax)
     value = math.where(ax == math.inf, 0.0, math.where(ax <= 8.0, small, large))
     return math.where(x < 0.0, -value, value)
-
-
-@specialize(i1e, Target, operands=frozenset({F16}))
-def _i1e_half[F: fp](x: F) -> F:
-    """Half precision computed in float32 and rounded once, so the series and the Chebyshev fit keep their float32
-    accuracy."""
-    return i1e(x.to(f32)).to(x.dtype)
 
 
 @Unary
@@ -229,12 +207,6 @@ def i1[F: fp](x: F) -> F:
     above = math.exp(head) * (math.exp(ax - head) * _i1e_above_8(ax))
     value = math.where(ax == math.inf, math.nan, math.where(ax <= 8.0, series, above))
     return math.where(x < 0.0, -value, value)
-
-
-@specialize(i1, Target, operands=frozenset({F16}))
-def _i1_half[F: fp](x: F) -> F:
-    """Half precision computed in float32 and rounded once: I1 leaves a half's range from |x| of about 13."""
-    return i1(x.to(f32)).to(x.dtype)
 
 
 @kernel

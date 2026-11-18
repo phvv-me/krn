@@ -323,21 +323,20 @@ class Scalars:
     def _product_overflows(self, dtype: Dtype, lhs: str, rhs: str, span: Span | None) -> str:
         """Whether `lhs * rhs` leaves `dtype`: the overflow flag of LLVM's multiply, which a 64-bit check reads in place
         of a division of the wrapped product, since the card has no 64-bit integer divider. A target whose compiler
-        stops on the 64-bit intrinsic reads the same flag from the quotient, as `_product_overflows_by_quotient`
-        does."""
-        if dtype.bits == 64 and not self.function.dialect.product_intrinsic_64:
-            return self._product_overflows_by_quotient(dtype, lhs, rhs)
+        mishandles the intrinsic of a type reads the same flag from the quotient, as
+        `_product_overflows_by_quotient` does."""
         operand = ScalarType.of(dtype, span)
+        if dtype in self.function.dialect.product_by_quotient:
+            return self._product_overflows_by_quotient(dtype, operand, lhs, rhs)
         pair = f"{{ {operand}, i1 }}"
         symbol = f"llvm.{'s' if dtype.kind is Kind.SINT else 'u'}mul.with.overflow.{operand}"
         product = self.function.invoke(symbol, pair, ((operand, lhs), (operand, rhs)))
         return self._emit(f"extractvalue {pair} {product}, 1")
 
-    def _product_overflows_by_quotient(self, dtype: Dtype, lhs: str, rhs: str) -> str:
-        """The overflow of a 64-bit product from its wrapped value: the product overflows when dividing it by a nonzero
+    def _product_overflows_by_quotient(self, dtype: Dtype, operand: str, lhs: str, rhs: str) -> str:
+        """The overflow of a product from its wrapped value: the product overflows when dividing it by a nonzero
         `lhs` gives other than `rhs`. A zero `lhs` never overflows, and a minus one `lhs` overflows only for the minimum
         `rhs`, which the division would not show, since the minimum divided by minus one wraps to itself."""
-        operand = "i64"
         product = self._emit(f"mul {operand} {lhs}, {rhs}")
         if dtype.kind is Kind.UINT:
             zero = self._emit(f"icmp eq {operand} {lhs}, 0")
@@ -345,7 +344,7 @@ class Scalars:
             quotient = self._emit(f"udiv {operand} {product}, {divisor}")
             wrong = self._emit(f"icmp ne {operand} {quotient}, {rhs}")
             return self._emit(f"and i1 {self._emit(f'xor i1 {zero}, true')}, {wrong}")
-        minimum = str(-(1 << 63))
+        minimum = str(-(1 << (dtype.bits - 1)))
         zero = self._emit(f"icmp eq {operand} {lhs}, 0")
         minus_one = self._emit(f"icmp eq {operand} {lhs}, -1")
         trivial = self._emit(f"or i1 {zero}, {minus_one}")

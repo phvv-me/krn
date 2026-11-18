@@ -4,9 +4,10 @@ A fraction holds a numerator and a denominator above zero with no common factor.
 integers, the numerator first. Every result is checked against Python's `Fraction` of the same operands, part for part,
 so a result that is right but not in lowest terms fails. The operators, the comparisons, the constructor, the
 conversions and the functions of `krn.math` that are closed over the fractions are exact while the parts stay in the
-type, for a scalar and for each element of a tile. A zero divisor and a zero denominator raise, as an integer
-division by zero does. A float does not convert to a fraction, which is refused by name; a remainder and a sum of
-2 widths are refused by the type checkers already, so no kernel here writes one."""
+type, for a scalar and for each element of a tile. A product or a sum of parts that leaves the type raises
+OverflowError, in a comparison too: nothing is computed in a wider type. A zero divisor and a zero denominator
+raise, as an integer division by zero does. A float does not convert to a fraction, which is refused by name; a
+remainder and a sum of 2 widths are refused by the type checkers already, so no kernel here writes one."""
 
 import math as exact_math
 from fractions import Fraction
@@ -234,23 +235,27 @@ def test_a_fraction_argument_whose_part_is_past_the_type_is_refused_by_name_on_e
 
 
 @kernel
-def ordered(x: Vector[T.q128], y: Vector[T.q128], flag: Matrix[T.u1], least: Vector[T.q128]) -> None:
+def ordered(x: Vector[T.q64], y: Vector[T.q64], flag: Vector[T.u1]) -> None:
     for i in items(x.shape[0]):
-        flag[0, i] = x[i] < y[i]
-        flag[1, i] = x[i] >= y[i]
-        least[i] = math.fmin(x[i], y[i])
+        flag[i] = x[i] < y[i]
 
 
-def test_the_order_of_fractions_is_exact_where_the_products_across_pass_64_bits_on_every_device() -> None:
-    wide = np.dtype([("num", np.int64), ("den", np.int64)])
-    rng, top = np.random.default_rng(21), 2**62
-    drawn = [(rng.integers(-top, top, COUNT), rng.integers(1, top, COUNT)) for _ in range(2)]
-    xs, ys = ([Fraction(int(n), int(d)) for n, d in zip(nums, dens, strict=True)] for nums, dens in drawn)
-    ys[:8] = [Fraction(x.numerator + 1, x.denominator) for x in xs[:8]]  # one part in 2**62 apart
-    ys[8:16] = xs[8:16]
-    pairs = list(zip(xs, ys, strict=True))
+@kernel
+def summed(x: Vector[T.q64], y: Vector[T.q64], out: Vector[T.q64]) -> None:
+    for i in items(x.shape[0]):
+        out[i] = x[i] + y[i]
+
+
+def test_a_part_that_leaves_the_type_raises_and_is_never_computed_in_a_wider_one_on_every_device() -> None:
+    # the products across of the second pair are 2**40, past the i32 of a q64's parts; the first pair stays inside
+    xs = [Fraction(1, 2), Fraction(2**20 + 1, 2**20)]
+    ys = [Fraction(1, 3), Fraction(2**20 + 3, 2**20 + 1)]
     for device in krn.devices():
-        flag, least = np.zeros((2, COUNT), np.bool_), np.zeros(COUNT, wide)
-        ordered[device](records(xs, wide), records(ys, wide), flag, least)
-        assert flag.T.tolist() == [[x < y, x >= y] for x, y in pairs], device.target.arch
-        assert fractions(least) == parts([min(x, y) for x, y in pairs]), device.target.arch
+        with pytest.raises(OverflowError, match="item 1"):
+            ordered[device](records(xs), records(ys), np.zeros(2, np.bool_))
+        with pytest.raises(OverflowError, match="item 1"):
+            summed[device](records(xs), records(ys), np.zeros(2, Q64))
+        flag, out = np.zeros(1, np.bool_), np.zeros(1, Q64)
+        ordered[device](records(xs[:1]), records(ys[:1]), flag)
+        summed[device](records(xs[:1]), records(ys[:1]), out)
+        assert not flag[0] and fractions(out) == [(5, 6)], (device.target.arch, flag, out)

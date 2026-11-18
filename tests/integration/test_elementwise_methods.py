@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 
 import krn
+from krn.errors import TargetError
 from tests.kernels import elementwise_callers as callers
 
 EDGES = (np.nan, np.inf, -np.inf, -0.0, 0.5, -1.0, 1.5, 0.0)
@@ -140,12 +141,13 @@ def test_the_taken_checked_arm_of_where_still_raises_overflow_on_every_device() 
         n[0, 0], d[0, 0] = 7, 2
 
 
-HALF = {
-    "gelu": (callers.half_gelu, lambda x: 0.5 * x * (1.0 + _erf(x / math.sqrt(2.0)))),
-    "sigmoid": (callers.half_sigmoid, lambda x: 1.0 / (1.0 + np.exp(-x))),
-    "silu": (callers.half_silu, lambda x: x / (1.0 + np.exp(-x))),
-    "softplus": (callers.half_softplus, lambda x: np.logaddexp(0.0, x)),
-    "relu": (callers.half_relu, lambda x: np.where(x < 0.0, 0.0, x)),
+HALF = {"relu": (callers.half_relu, lambda x: np.where(x < 0.0, 0.0, x))}
+# an activation that needs an exponential has no half form: krn computes no function in float32 for its caller
+REFUSED_HALF = {
+    "gelu": callers.half_gelu,
+    "sigmoid": callers.half_sigmoid,
+    "silu": callers.half_silu,
+    "softplus": callers.half_softplus,
 }
 
 
@@ -158,6 +160,15 @@ def test_a_half_precision_method_matches_numpy_on_every_device(name: str) -> Non
         out = np.zeros_like(x)
         kernel[device](x, out)
         _check(out.astype(np.float32), want, f"half {name} on {device}", rtol=2e-3, atol=1e-3)
+
+
+@pytest.mark.parametrize("name", list(REFUSED_HALF))
+def test_a_half_precision_activation_is_refused_with_the_conversion_to_write_on_every_device(name: str) -> None:
+    x = np.zeros((5, 250), np.float16)
+    for device in krn.devices():
+        with pytest.raises(TargetError, match=f"{name} has no f16 form") as refusal:
+            REFUSED_HALF[name][device](x, np.zeros_like(x))
+        assert ".to(T.f32)" in str(refusal.value), (device.target.arch, str(refusal.value))
 
 
 INTEGER = {

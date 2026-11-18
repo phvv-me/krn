@@ -33,7 +33,7 @@ from types import FunctionType, UnionType
 from typing import NoReturn, get_args, get_origin
 
 from krn import catalog
-from krn._internals import delegation, operation, operation_source, wider
+from krn._internals import delegation, half, operation, operation_source
 from krn._internals.dataclass import node
 from krn._internals.floats import float_if_exact
 from krn._internals.operation import Aligned as AlignedLowering
@@ -95,7 +95,6 @@ from .contract import NumericContract, ReductionOrder, Reproducibility
 from .dtypes import (
     BF16,
     C32,
-    C64,
     COMPLEX,
     F16,
     F32,
@@ -4052,7 +4051,6 @@ class Builder:
             definition.args = copy.copy(definition.args)
             definition.args.vararg = None
 
-        narrow: list[Dtype] = []  # the half type whose call is computed in a wider one, when this call is
         try:
             result = self.inline(
                 module,
@@ -4061,7 +4059,7 @@ class Builder:
                 None,
                 lower=lambda args: self.lower_operation(
                     function,
-                    self.wider_arguments(function, self.float_arguments(function, args, node), node, narrow),
+                    self.half_formed(function, self.float_arguments(function, args, node), node),
                     node,
                     pushed,
                 ),
@@ -4069,26 +4067,28 @@ class Builder:
         finally:
             for _ in pushed:
                 self.operations.pop()
-        return self.rounded_back(result, narrow[0], node) if narrow else result
+        return result
 
-    def wider_arguments(
-        self, function: FunctionType, args: list[Binding | None], node: ast.Call, narrow: list[Dtype]
-    ) -> list[Binding | None]:
-        """The arguments of a call that is computed through a wider type, each half precision operand converted to it,
-        which is exact; any other call keeps its arguments. `narrow` receives the type the result returns to."""
+    def half_formed(self, function: FunctionType, args: list[Binding | None], node: ast.Call) -> list[Binding | None]:
+        """The arguments of a call, or a refusal where a half precision operand meets a function that has no form in
+        its type on the target: krn computes no function in a wider type for its caller."""
         args = self.defaulted(function, args, node)
         floats = [
             element_dtype(arg.type) for arg in args if isinstance(arg, Expr) and not isinstance(arg.type, SliceType)
         ]
-        half = next((dtype for dtype in floats if dtype in HALF or dtype == C32), None)
-        if half is None or (wide := wider.through(self.operation_key(function, args), half)) is None:
+        held = next((dtype for dtype in floats if dtype in HALF or dtype == C32), None)
+        if held is None or (wide := half.wider_of(self.operation_key(function, args), held)) is None:
             return args
-        narrow.append(half)
-        self.through_wider(function, half, wide, node)
-        return [
-            self.convert(wide, arg, node) if isinstance(arg, Expr) and element_dtype(arg.type) == half else arg
-            for arg in args
-        ]
+        name = function.__qualname__
+        side = name.rsplit("_", 1)[-1]  # a directed function narrows its result toward the same side
+        back = f".to(T.{held}, T.{side})" if side in ("rd", "ru", "rz") else f".to(T.{held})"
+        raise TargetError(
+            f"{name} of a {held} operand",
+            self.target.arch,
+            f"{name} has no {held} form on this target, and krn computes no function in a wider type for its caller",
+            f"convert the operand with .to(T.{wide}) and the result back with {back}",
+            span=self.module.span(node),
+        )
 
     def float_arguments(
         self, function: FunctionType, args: list[Binding | None], node: ast.Call
@@ -4110,6 +4110,7 @@ class Builder:
             for index, value, name, dtype in found
             if dtype.is_int
             and not self.admits(module, typevars[name], dtype)
+            and self.admits(module, typevars[name], FLOAT_OF[dtype])
             and not operation.has_row_for(function, dtype, family)
             and not operation.refuses_type(function, dtype, family)
         ]
@@ -4149,44 +4150,6 @@ class Builder:
         message = f"{value.dtype} value is not held exactly by {target}"
         self.out.append(self.failure(Check(changed, OverflowError, message), span))
         return wide
-
-    def rounded_back(self, result: Binding | None, half: Dtype, node: ast.Call) -> Binding | None:
-        """The result of a call computed through a wider type, rounded once to the operand's type; a part of the result
-        that is no float of the wider type (a flag, an exponent) stays as it is."""
-        match result:
-            case Packed(items=items):
-                return Packed(tuple(self.rounded_value(item, half, node) for item in items))
-            case Seq(items=items, name=name):  # a body that returns a tuple: each float of it is rounded
-                rounded = (self.rounded_value(item, half, node) if isinstance(item, Expr) else item for item in items)
-                return Seq(tuple(rounded), name)
-            case Expr():
-                return self.rounded_value(result, half, node)
-        return result
-
-    def rounded_value(self, value: Expr, half: Dtype, node: ast.Call) -> Expr:
-        """A value of the wider type as `half`, and a real result of a complex call (its modulus, its angle, a
-        part) as the type of the parts of `half`."""
-        found = element_dtype(value.type)
-        if half.is_complex:
-            narrow = {C64: half, F32: part_of(half)}.get(found)
-            return value if narrow is None else self.convert(narrow, value, node)
-        return self.convert(half, value, node) if found == F32 else value
-
-    def through_wider(self, function: FunctionType, half: Dtype, wide: Dtype, node: ast.Call) -> None:
-        """Record the route of a call computed through a wider type, and warn once that it is no native form."""
-        name, span = function.__qualname__, self.module.span(node)
-        text = f"{name} on {self.target.arch} ({half}): computed in {wide} and rounded once to {half}"
-        self.routes.append(Route(name=name, kind="widened", text=text, span=span))
-        if self.entry is None or not (
-            self.target.software_fallback_warns and current_settings().warn.warn_software_fallback
-        ):
-            return
-        kernel, anchor = self.entry
-        message = (
-            f"{name} on {half} has no {half} form on {self.target.arch}; it is computed in {wide} and rounded once to "
-            f"{half}, as CUDA's half functions are"
-        )
-        warn_once(kernel, self.target.arch, f"through-wider:{name}", message, PerformanceWarning, span, anchor)
 
     def lower_operation(
         self,
@@ -4553,8 +4516,11 @@ class Builder:
         members = union_members(typevar.bound)
         bounds = bound_classes(module, members)
         admitted = " or ".join(BOUND_WORDS.get(ast.unparse(member), ast.unparse(member)) for member in members)
+        named = [str(from_sketch(bound)) for bound in bounds if is_sketch_type(bound)]
         hint = (
-            "f32"
+            named[0]
+            if named
+            else "f32"
             if any(isinstance(bound, type) and issubclass(bound, FloatingPoint) for bound in bounds)
             else "u32"
             if uint in bounds and sint not in bounds

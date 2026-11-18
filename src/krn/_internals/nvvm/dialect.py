@@ -13,7 +13,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar
 
 from krn._internals.jit import exports, host
-from krn.compiler.dtypes import F16, F32, Dtype
+from krn.compiler.dtypes import F16, F32, I64, U16, U64, Dtype
 from krn.compiler.matrix import MATRIX_DTYPES
 from krn.errors import Span, TargetError
 from krn.facts.catalog import HOST_LIBM, METAL_LIBM
@@ -137,7 +137,9 @@ class Dialect(ABC):
     simdgroup_matrix: ClassVar[bool]  # whether the matrix product is simdgroup 8x8 blocks through memory, not mma.sync
     counting_barrier: ClassVar[bool]  # whether a barrier returns the count of its block's predicates (barrier0.popc)
     full_warp_barrier: ClassVar[bool]  # whether a warp barrier waits for every lane of the warp: no partial mask
-    product_intrinsic_64: ClassVar[bool]  # whether a 64-bit checked product takes LLVM's overflow intrinsic
+    # the integer types whose checked product reads its overflow from the quotient, since the target's compiler
+    # stops on LLVM's overflow intrinsic for them or gives a wrong flag
+    product_by_quotient: ClassVar[frozenset[Dtype]]
     block_shared: ClassVar[bool] = True  # whether a block's threads share one array in memory the printer can declare
     # whether the arrays reach a thread as pointer arguments, not module globals
     shared_arguments: ClassVar[bool] = False
@@ -312,7 +314,7 @@ class NVVM(Dialect):
     counting_barrier = True
     full_warp_barrier = False
 
-    product_intrinsic_64 = True
+    product_by_quotient = frozenset()
 
     def matrix_dtypes(self) -> frozenset[Dtype]:
         """The operand dtypes the m16n8k16 product takes here: those of `MATRIX_DTYPES` whose f32 accumulating pair the
@@ -471,8 +473,10 @@ class AIR(Dialect):
     counting_barrier = False  # a count sums the simdgroups' ballots through a shared array, then a barrier
     full_warp_barrier = True  # the SIMD-group barrier waits for every lane of the simdgroup
     # Metal's compiler stops on llvm.smul.with.overflow.i64 of two runtime values (XPC_ERROR_CONNECTION_INTERRUPTED,
-    # example 710), so a 64-bit checked product reads the overflow from its quotient instead.
-    product_intrinsic_64 = False
+    # example 710), and its llvm.umul.with.overflow.i16 sets the flag where the wrapped product is nonzero (1 * 1
+    # overflows and 256 * 256 does not, seen on the M4 in 2026-11, and the same for a product widened to 64 bits and
+    # compared with 65535), so these products read the overflow from their quotient.
+    product_by_quotient = frozenset({I64, U64, U16})
 
     def matrix_dtypes(self) -> frozenset[Dtype]:
         """The operand dtypes the simdgroup printer forms blocks of: float16 and float32 (bfloat16 has no verified block
@@ -754,7 +758,7 @@ class HOST(Dialect):
     matrix_fragments = False
     simdgroup_matrix = False
     counting_barrier = False
-    product_intrinsic_64 = True
+    product_by_quotient = frozenset()
     approximate_sqrt = "llvm.sqrt.f32"
     approximate_reciprocal = "fdiv float 1.0"
     approximate_division = "fdiv float"

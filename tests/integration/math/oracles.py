@@ -489,7 +489,29 @@ WHOLE: dict[str, Callable[..., int]] = {
     "replace_le": lambda x, threshold, value, bits, signed: value if x <= threshold else x,
     "replace_gt": lambda x, threshold, value, bits, signed: value if x > threshold else x,
     "replace_ge": lambda x, threshold, value, bits, signed: value if x >= threshold else x,
+    "checked_add": lambda x, y, bits, signed: x + y,
+    "checked_sub": lambda x, y, bits, signed: x - y,
+    "checked_mul": lambda x, y, bits, signed: x * y,
+    "checked_neg": lambda x, bits, signed: -x,
+    "checked_abs": lambda x, bits, signed: abs(x),
+    "checked_shl": lambda x, count, bits, signed: x << count,
+    "cdiv": lambda x, y, bits, signed: -(-x // y),
+    "ilogb": lambda x, bits, signed: abs(x).bit_length() - 1 if x else -(1 << 31),
 }  # fmt: skip
+# an integer function that raises outside the operands it is defined for, with the test of those operands: the
+# result must stay in the type, between `low` and `high`, and a divisor is nonzero. A kernel that raises for one
+# element fails its whole launch, so a cell is measured over the defined operands (`Measurement.operands`), and the
+# raising itself is tested by tests/integration/test_checked_boundary.py
+DEFINED: dict[str, Callable[..., bool]] = {
+    "checked_add": lambda x, y, low, high: low <= x + y <= high,
+    "checked_sub": lambda x, y, low, high: low <= x - y <= high,
+    "checked_mul": lambda x, y, low, high: low <= x * y <= high,
+    "checked_neg": lambda x, low, high: low <= -x <= high,
+    "checked_abs": lambda x, low, high: abs(x) <= high,
+    "checked_shl": lambda x, count, low, high: 0 <= count < high.bit_length() + (low < 0) and low <= x << count <= high,
+    "cdiv": lambda x, y, low, high: y != 0 and low <= -(-x // y) <= high,
+    "fmod": lambda x, y, low, high: y != 0,
+}
 
 
 # the functions of `krn.math` that are closed over the fractions, each over Python's `Fraction`

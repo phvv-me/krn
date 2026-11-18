@@ -25,7 +25,7 @@ import signal
 import sys
 import time
 import warnings
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict, dataclass, field, replace
 from fractions import Fraction
@@ -60,7 +60,7 @@ from .cells import (
 )
 from .domains import DOMAINS, RANGES, STEPPED, WIDE
 from .ledger import CREDIBLE, Ledger, route_of
-from .oracles import Reference, reference
+from .oracles import DEFINED, Reference, reference
 
 log = logging.getLogger("krn.math.table")
 app = App(help="Measure the cells of the math table on this machine's devices.")
@@ -326,7 +326,21 @@ class Measurement:
                 operands.append(self.sample.of(label, position + int(divides)))
             else:
                 operands.append(self.sample.small(label, position, size))
-        return tuple(operands)
+        defined = DEFINED.get(cell.signature.name) if cell.label[0] in "iu" else None
+        return tuple(operands) if defined is None else self._defined(tuple(operands), defined)
+
+    @staticmethod
+    def _defined(operands: tuple[np.ndarray, ...], defined: Callable[..., bool]) -> tuple[np.ndarray, ...]:
+        """Integer operands with each row a function is not defined for replaced by the first row it is defined for.
+
+        operands: one array of shape (n,) an operand; `defined` takes a row of them and the ends of the first one's
+        type."""
+        first = operands[0].dtype
+        low, high = (0, 1) if first.kind == "b" else (int(np.iinfo(first).min), int(np.iinfo(first).max))
+        rows = list(zip(*[[int(item) for item in operand] for operand in operands], strict=True))
+        kept = [defined(*row, low, high) for row in rows]
+        source = np.where(kept, np.arange(len(rows)), kept.index(True))
+        return tuple(operand[source] for operand in operands)
 
     def key(self, cell: Cell, device: krn.host.Device) -> str:
         """The key of a record: the cell's program on the device, its references and its operands."""

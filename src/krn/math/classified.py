@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from .._internals.operation import Services, compose, declaration, missing
 from ..compiler.dtypes import (
     BF16,
+    C32,
     C64,
     C128,
     F16,
@@ -232,7 +233,7 @@ def _built(lower: Services, operands: tuple[Expr, ...], shape: tuple[int, ...] |
 @compose(
     _built,
     Target,
-    operands=frozenset({F16, BF16, F32, F64, C64, C128, PY_INT, PY_FLOAT, *SUB_BYTE_INTEGERS}) | INTEGERS,
+    operands=frozenset({F16, BF16, F32, F64, C32, C64, C128, PY_INT, PY_FLOAT, *SUB_BYTE_INTEGERS}) | INTEGERS,
 )
 @missing(instead="is_ reads the classes of a float, a complex value or an integer: convert the value with .to(T.f32)")
 @declaration

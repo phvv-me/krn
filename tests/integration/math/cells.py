@@ -351,7 +351,8 @@ class Cell:
         bound = ", ".join(f"{RESULT}{index}" for index in range(self.signature.results))
         arguments += [self.signature.mode] if self.signature.mode else []
         called = self.signature.function or self.signature.name
-        lines = [f"        {bound} = math.{called}({', '.join(arguments)})"]
+        # the probe binds each result twice: a literal bound once stays a literal, with no local to read a type from
+        lines = [f"        {bound} = math.{called}({', '.join(arguments)})"] * (2 if results is None else 1)
         for index, name in enumerate(results or ()):
             parameters.append(f"out{index}: Vector[T.{name}]")
             lines.append(f"        out{index}[i] = {RESULT}{index}")

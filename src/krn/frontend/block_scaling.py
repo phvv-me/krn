@@ -119,16 +119,19 @@ def scaled_product(a, a_scales, b, b_scales, codes, scales) -> None:
 
 
 @kernel
-def moved_to_scale(code: T.i64, places: T.i32) -> T.i64:
+def moved_to_scale[I: T.sint](code: I, places: T.i32) -> I:
     """`code` divided by 2**places and rounded to the nearest whole number, a tie to the even one: a code moved to a
-    scale that is `places` powers of two coarser. Past 62 places nothing is left of a code."""
-    shift = math.min(places, T.i32(62)).to(T.i64)
+    scale that is `places` powers of two coarser, in the integer type of the code. Past the bits of the type less 2
+    nothing is left of a code."""
+    most = T.info(code.dtype).bits - 2
+    one = code * 0 + 1
+    shift = math.min(places, T.i32(most)).to(code.dtype)
     whole = code >> shift
     rest = code - (whole << shift)
-    half = (T.i64(1) << shift) >> T.i64(1)
-    raised = (rest > half) or ((rest == half) and (whole % T.i64(2) != T.i64(0)))
-    moved = whole + math.where(raised and (places > 0), T.i64(1), T.i64(0))
-    return math.where(places > 62, T.i64(0), moved)
+    half = (one << shift) >> one
+    raised = (rest > half) or ((rest == half) and (whole % 2 != 0))
+    moved = whole + math.where(raised and (places > 0), one, one * 0)
+    return math.where(places > most, one * 0, moved)
 
 
 @kernel
@@ -150,9 +153,9 @@ def scaled_sum(a, a_scales, b, b_scales, codes, scales) -> None:
         right_places = block_exponent(T.f32(1.0) if bad else coarse / second)
         for j in range(size):
             at = block * size + j
-            left = moved_to_scale(a[at].to(T.i64), left_places)
-            right = moved_to_scale(b[at].to(T.i64), right_places)
-            codes[at] = (left + right).to(codes.dtype)
+            left = moved_to_scale(a[at].to(codes.dtype), left_places)
+            right = moved_to_scale(b[at].to(codes.dtype), right_places)
+            codes[at] = left + right
 
 
 @kernel

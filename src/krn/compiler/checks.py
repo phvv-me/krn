@@ -161,7 +161,7 @@ class Checks:
 
     def add(self, a: Expr, b: Expr) -> tuple[Check, ...]:
         message = f"{self.dtype} addition overflows"
-        if self.bits < 64:
+        if not self.machine_width:
             return (Check(self.outside(self.widened(Op.ADD, a, b)), OverflowError, message),)
         total = self.bitwise(Op.WADD, a, b)
         if not self.signed:
@@ -173,7 +173,7 @@ class Checks:
         message = f"{self.dtype} subtraction overflows"
         if not self.signed:
             return (Check(self.compare(Op.LT, a, b), OverflowError, message),)
-        if self.bits < 64:
+        if not self.machine_width:
             return (Check(self.outside(self.widened(Op.SUB, a, b)), OverflowError, message),)
         total = self.bitwise(Op.WSUB, a, b)
         sign = self.bitwise(Op.AND, self.bitwise(Op.XOR, a, b), self.bitwise(Op.XOR, a, total))
@@ -181,7 +181,7 @@ class Checks:
 
     def multiply(self, a: Expr, b: Expr) -> tuple[Check, ...]:
         message = f"{self.dtype} multiplication overflows"
-        if self.bits < 64:
+        if not self.machine_width:
             return (Check(self.outside(self.widened(Op.MUL, a, b)), OverflowError, message),)
         return (Check(self.compare(Op.MUL_OVERFLOWS, a, b), OverflowError, message),)  # the multiply's overflow flag
 
@@ -249,14 +249,15 @@ class Checks:
         return f"conversion to {self.dtype} does not fit"
 
     def outside(self, total: Expr) -> Expr:
-        """Whether a 64-bit result of narrower operands leaves the range of the dtype."""
+        """Whether a 64-bit result of sub-byte operands leaves the range of the dtype."""
         above = self.compare(Op.GT, total, Const(total.dtype, self.high, span=self.span))
         if not self.signed:
             return above
         return self.compare(Op.LOR, self.compare(Op.LT, total, Const(total.dtype, self.low, span=self.span)), above)
 
     def widened(self, op: Op, a: Expr, b: Expr) -> Binary:
-        """The operation in 64 bits, where two operands of at most 32 bits cannot overflow."""
+        """The operation in 64 bits, for a sub-byte integer: its word holds more bits than its type, so the wrapped
+        result of the word does not show an overflow of the type."""
         wide = sint(64) if self.signed else uint(64)
         return Binary(
             self.typed(wide),
@@ -296,6 +297,12 @@ class Checks:
     @property
     def bits(self) -> int:
         return self.dtype.bits
+
+    @property
+    def machine_width(self) -> bool:
+        """Whether the type fills an integer word of the machine, so a wrapped result of the type itself shows its
+        overflow and nothing is computed in a wider word."""
+        return self.bits in (8, 16, 32, 64)
 
     @property
     def signed(self) -> bool:
