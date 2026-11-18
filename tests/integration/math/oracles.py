@@ -1,4 +1,5 @@
-"""What each function of `krn.math` should give: mpmath at 40 digits where it has the function, else SciPy or NumPy.
+"""What each function of `krn.math` should give: mpmath at 40 digits where it has the function or `special` writes its
+definition, else SciPy or NumPy.
 
 A reference takes the operands a cell passes and gives the exact values as mpmath numbers, so one comparison serves
 every float and complex type. mpmath is exact enough for an `f64` cell; a SciPy or NumPy reference is float64, which
@@ -22,6 +23,7 @@ import scipy.special
 
 from tests.helpers.exact_grid import ceil_to, floor_to, step
 
+from . import special
 from .cells import FLOATS, PARTS, RATIONALS, paired
 
 mpmath.mp.dps = 40
@@ -383,6 +385,7 @@ FINER: dict[str, Callable[..., Exact | tuple[Exact, Exact]]] = {
     "sici": _sine_cosine_integrals, "diric": _dirichlet,
 }  # fmt: skip
 FINER |= {f"eval_{name}": function for name, function in FINER.items() if hasattr(scipy.special, f"eval_{name}")}
+FINER |= special.FUNCTIONS  # the functions SciPy alone had, each from its definition over a stated domain
 FINER |= {
     "legendre_polynomial_p": lambda x, n, **o: mpmath.legendre(n, x, **o),
     "chebyshev_polynomial_t": lambda x, n, **o: mpmath.chebyt(n, x, **o),
@@ -606,12 +609,12 @@ class Reference:
 
 def _described(function: Callable[..., Computed], seen: set[int]) -> Iterator[str]:
     """The text of a function a reference calls: its source, and that of each function it closes over or names, where
-    this module wrote it; its name where a library did."""
+    this module or `special` wrote it; its name where a library did."""
     if id(function) in seen:
         return
     seen.add(id(function))
     code = getattr(function, "__code__", None)
-    if code is None or getattr(function, "__module__", None) != __name__:
+    if code is None or getattr(function, "__module__", None) not in (__name__, special.__name__):
         yield f"{getattr(function, '__module__', '')}.{getattr(function, '__name__', type(function).__name__)}"
         return
     yield inspect.getsource(function)
