@@ -26,7 +26,7 @@ The dated sections this page held until 2026-11-18 are in [history.md](history.m
 ## What the last week says
 
 1. **The front moved sideways.** The aim was set on 2026-11-16 with a compiler lane of 9 steps. Since then C1 got its first 2 parts and nothing else in that lane started; the 3 days went to `krn.math`. That work was asked for and it paid: a table that gates every change, exact references, and wrong answers found and fixed on the way (the Apple GPU's `u16` overflow flag, the far tail of `voigt_profile`, `rsqrt` on the CPU, a float32 inside half and narrow functions). But no number of the aim moved, and the 2 compiler modules grew by 1,211 lines.
-2. **`krn.math` has no natural end.** "Every function in every type" grows with each type and each function: 9,936 cells a device today. The work needs a stated end, or it keeps the second slot forever. The end proposed below is the table gate green, the 2 steps that rename the public surface (S3 and S5), and one independent review; the special functions of a half and of a narrow float stay named refusals unless the owner wants tables for them too.
+2. **`krn.math` has no natural end.** "Every function in every type" grows with each type and each function: 9,936 cells a device today. The work needs a stated end, or it keeps the second slot forever. The end proposed below is the table gate green, the 2 steps that rename the public surface (S3 and S5), the half functions built in the type (the owner's clarification of the same evening), and one independent review.
 3. **Built is far ahead of accepted.** 398 built items in M0 to M4 carry no acceptance, 158 of them in M1, and none of the math work of 2026-11-16 to 2026-11-18 has had its independent review. One reader overstates by about half, so part of what this page calls built is not.
 4. **The plan is much wider than the front.** M5 to M19 hold about 1,000 open items and 36 built ones. They are a backlog of ideas with contracts, not work in progress, and the page should say so: the table below sets each milestone in a tier.
 5. **Evidence is thin where the aim is measured.** 5 days without the lake mean no fleet round, no leaderboard and one card. The aim needs timings against other languages on a quiet card, and none has been taken since 2026-11-15.
@@ -39,7 +39,7 @@ Proposed by the manager on 2026-11-18; it keeps the approved compiler order of 2
 **Slot 1, the compiler lane, unchanged:** C1 (finish) → L2 (operation bodies as functions) → C2 (declared reductions and scans) → F1 → O1 → L3 and C3 → the method's instruments and L4 → O2 to O4, F2 to F4, L5 → a third dialect. Each step states the line counts of the modules it touches, before and after.
 
 **Slot 2, the side lanes, in this order:**
-1. **Close `krn.math` 1.** An independent review of T1, T2, T5, S11, S12 and S14 against the table and the tests; then S3 and S5, the 2 steps that change public names, before more examples are written on the old ones. After that the second slot leaves `krn.math`: S6, S9, S10 and T7 wait behind the compiler lane.
+1. **Close `krn.math` 1.** An independent review of T1, T2, T5, S11, S12 and S14 against the table and the tests; then S3 and S5 with the short names (owner, 2026-11-18), the 2 steps that change public names, before more examples are written on the old ones; then the functions that still refuse a half, each built in the type from the type's own functions (owner, same day), measured in the table with the bound it reaches. After that the second slot leaves `krn.math`: S6, S9, S10 and T7 wait behind the compiler lane.
 2. **Sweep and measure.** All 215 examples on the 4 devices, the kernelbench rows, and the 15 study rows against the other languages on a quiet card: the 1.3 figure of today, not of 2026-11-15.
 3. **B, the runtime floor** (the launch, the sync, the allocation of a result): the cause behind most small rows that miss 1.3.
 4. **Known defects:** the first MPS operation after krn launches; out-of-range reads that are silent on `apple_m4`; `T.mf32` row indexing; the tile max that races its partials; a failed output that reads as zeros (#launch-result-readiness).
@@ -48,14 +48,19 @@ Proposed by the manager on 2026-11-18; it keeps the approved compiler order of 2
 
 **Not in the order:** M5 to M19 beyond the items the steps above name, the test-runner system (it needs the lake and the hosts), and M21.
 
+## Answered by the owner, 2026-11-18 (evening)
+
+1. **S5, one name a function: the short names.** `acos`, `atan2`, `neg`, `shl`, `pow` stay, and the NumPy long names leave. This unblocks S3 for `neg` and `shl`.
+2. **Half precision: the rule was misread.** Asked whether the functions that still refuse a half should get tables filled on the host, the owner wrote: "you didn't understand what I said. I mean build everything using the native hardware or the other functions that exist from that type already". So "Half precision bodies in general, let it fail or error" does not mean refuse a half: a function of a half is built in the type itself, from the device's instructions for the type and from the functions the type already has (its arithmetic, and now its tables of `exp`, `log` and the rest), with nothing wider inside; what cannot be built that way errors. The 187 refusals of today are therefore work to do, not the end state, and no host-filled table is wanted.
+3. **Stop and report** was the owner's choice for the session of 2026-11-18; the order below is still a proposal.
+
 ## Waiting on the owner
 
-1. **This order**, and the proposed end of `krn.math` 1.
-2. **Tables for special functions of a half or a narrow float?** A function such as `gamma` has no half form: the owner's rule forbids its float32 body. A table is possible for a function of one value if capture may run the function's own float64 kernel on the host CPU to fill it, which makes capture depend on a backend. Recommended: no, keep the named refusal, until a kernel that needs one exists.
-3. **The lake drive**, which only the owner can reseat or replace.
-4. **2 Apple reports to file** with the owner's Apple ID: A6 (the branch on the `u16` overflow flag), whose text is ready in `tmp/upstream-reports/apple-umul-overflow-i16-branch/FEEDBACK.md`, and A1 (`interleave`), whose files are kept and whose text is to be written again from the forum post.
-5. **The 47 scoped lint exceptions** in `pyproject.toml` (#tooling-type-debt).
-6. **Small open choices of the number tower** (#tower-decisions): `krn.fast` beyond `f32`, the parts of a `c32`, the fourth selector bit of `byte_perm`, the order of the zeros in `fmax`, and the 2 inside T7.
+1. **The order above**, with the 2 answers folded in: S3 and S5 with the short names, and the half functions built in the type, as the first steps of the second slot.
+2. **The lake drive**, which only the owner can reseat or replace.
+3. **2 Apple reports to file** with the owner's Apple ID: A6 (the branch on the `u16` overflow flag), whose text is ready in `tmp/upstream-reports/apple-umul-overflow-i16-branch/FEEDBACK.md`, and A1 (`interleave`), whose files are kept and whose text is to be written again from the forum post.
+4. **The 47 scoped lint exceptions** in `pyproject.toml` (#tooling-type-debt).
+5. **Small open choices of the number tower** (#tower-decisions): `krn.fast` beyond `f32`, the parts of a `c32`, the fourth selector bit of `byte_perm`, the order of the zeros in `fmax`, and the 2 inside T7.
 
 ## Milestones
 
