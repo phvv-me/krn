@@ -9,13 +9,19 @@ placed on the grid of the type by comparing fractions (tests/helpers/half_exact.
 of a zero included. The
 Apple GPU has its own `f16` form of the elementary functions, which the math table bounds, so those are held to
 their tables on the other devices and in `bf16`. A target that flushes subnormals is not asked for a subnormal
-operand or result."""
+operand or result.
+
+A function with none of these forms runs its own body in the half type, or a body built from the functions the type
+has (`sinpi`, `atan2`, `pow`): its kernel holds no wider float, and the math table bounds its error. One whose body
+does not hold in a half, such as `gamma`, is refused by name with the conversion to write."""
 
 import numpy as np
 import pytest
 
 import krn
 from krn import Items
+from krn.debug import capture
+from krn.errors import TargetError
 from krn.facts.targets import Apple
 from krn.runtime.host import Device
 
@@ -101,3 +107,23 @@ def test_the_length_of_2_halves_is_the_exact_root_rounded_once_on_every_device(g
         keep = half_exact.asked(device, first, second)
         other = mismatches(device, out[keep], [want for want, kept in zip(wants, keep, strict=True) if kept])
         assert not other, (device.target.arch, grid.__name__, other, first[keep][other], second[keep][other])
+
+
+@pytest.mark.parametrize("grid", half_exact.GRIDS)
+def test_a_function_with_no_row_is_computed_in_the_half_type_itself_on_every_device(grid: Grid) -> None:
+    first, second = np.linspace(0.25, 3.0, 64).astype(grid), np.linspace(3.0, 0.5, 64).astype(grid)
+    for device in krn.devices():
+        out = np.zeros((8, first.size), grid)
+        held = {str(var.type) for var in capture(callers.composed, first, second, out, target=device).locals}
+        assert not held & {"f32", "f64"}, (device.target.arch, grid.__name__, sorted(held))
+        callers.composed[device](first, second, out, launch=Items(first.size))
+        assert np.isfinite(out.astype(np.float64)).all(), (device.target.arch, grid.__name__, out)
+
+
+@pytest.mark.parametrize("grid", half_exact.GRIDS)
+def test_a_function_whose_body_does_not_hold_in_a_half_names_the_conversion_on_every_device(grid: Grid) -> None:
+    x = np.ones(4, grid)
+    for device in krn.devices():
+        with pytest.raises(TargetError, match=r"gamma has no \w+ form") as refusal:
+            callers.unheld[device](x, np.zeros_like(x))
+        assert ".to(T.f32)" in str(refusal.value), (device.target.arch, str(refusal.value))

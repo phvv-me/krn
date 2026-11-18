@@ -73,3 +73,25 @@ def lengths[F: T.fp](a: Vector[F], b: Vector[F], out: Vector[F]) -> None:
     """The length sqrt(a * a + b * b) of each pair of halves."""
     for i in items(a.shape[0]):
         out[i] = math.hypot(a[i], b[i])
+
+
+@kernel
+def composed[F: T.fp](a: Vector[F], b: Vector[F], out: Matrix[F]) -> None:
+    """8 functions of halves with no row of their own on most devices: 5 built from the functions the type has, and
+    3 that run their own body in the type."""
+    for i in items(a.shape[0]):
+        out[0, i] = math.sinpi(a[i])
+        out[1, i] = math.cospi(a[i])
+        out[2, i] = math.tanpi(a[i])
+        out[3, i] = math.atan2(a[i], b[i])
+        out[4, i] = math.pow(a[i], b[i])
+        out[5, i] = math.lambertw(a[i])
+        out[6, i] = math.logaddexp(a[i], b[i])
+        out[7, i] = math.erfinv(a[i] / 4.0)
+
+
+@kernel
+def unheld[F: T.fp](x: Vector[F], out: Vector[F]) -> None:
+    """A function whose own body does not hold in a half type."""
+    for i in items(x.shape[0]):
+        out[i] = math.gamma(x[i])

@@ -6,8 +6,9 @@ table of its result for every code, built when the kernel is captured from the e
 type: `sigmoid(x)` of an `f16` is the sigmoid rounded to `f16`, with no float32 between. An operation with a rounding
 mode is the result of the type, stepped one place where the exact result lies on the other side of it: `1 / 3` toward
 minus infinity and toward plus infinity are the 2 neighbors that hold a third between them. A fused product is one
-rounding of the exact `a * b + c`, so `fma(x, x, -(x * x))` is the error the square made, exactly. A function of a
-half that has none of these forms, such as `gamma`, is refused by name with the conversion to write.
+rounding of the exact `a * b + c`, so `fma(x, x, -(x * x))` is the error the square made, exactly. Any other
+function runs its own body in the half type; one whose body does not hold there, such as `gamma`, is refused by name
+with the conversion to write.
 
 Milestone: 2
 Topics: half precision, constant tables, directed rounding, fused product

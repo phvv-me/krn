@@ -4190,14 +4190,17 @@ class Builder:
         return self.complex_of_parts(dtype, real, imag, node)
 
     def half_formed(self, function: FunctionType, args: list[Binding | None], node: ast.Call) -> list[Binding | None]:
-        """The arguments of a call, or a refusal where a half precision operand meets a function that has no form in
-        its type on the target: krn computes no function in a wider type for its caller."""
+        """The arguments of a call, or a refusal where a half precision operand meets a function that has no row for
+        its type on the target and whose own body does not hold in the type (`half.UNHELD`): krn computes no function
+        in a wider type for its caller. Any other function with no row runs its own body in the half type."""
         args = self.defaulted(function, args, node)
         floats = [
             element_dtype(arg.type) for arg in args if isinstance(arg, Expr) and not isinstance(arg.type, SliceType)
         ]
         held = next((dtype for dtype in floats if dtype in HALF or dtype == C32), None)
         if held is None or (wide := half.wider_of(self.operation_key(function, args), held)) is None:
+            return args
+        if held in HALF and not half.is_unheld(function, held):
             return args
         name = function.__qualname__
         side = name.rsplit("_", 1)[-1]  # a directed function narrows its result toward the same side

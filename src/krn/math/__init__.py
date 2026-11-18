@@ -114,6 +114,7 @@ from krn.math import (
     classified,
     complex_rows,
     float_rows,
+    half_composed,
     half_directed,
     half_fused,
     half_length,
@@ -4264,6 +4265,19 @@ def _register_directed_halves() -> None:
             specialize(own, family, operands=missing)(own if body is None else plain(body))
 
 
+def _register_composed_halves() -> None:
+    """Give `sinpi`, `cospi`, `tanpi`, `atan2` and `pow` a form in a half type, built from the functions the type
+    already has (`half_composed`), on each target family with no form of the function for the type."""
+    rows = (
+        (sinpi, half_composed.sine_of_turns), (cospi, half_composed.cosine_of_turns),
+        (tanpi, half_composed.tangent_of_turns), (atan2, half_composed.angle), (pow, half_composed.power),
+    )  # fmt: skip
+    for (function, body), family in itertools.product(rows, (NV, Apple, CPU)):
+        own = underlying(function)
+        if own is not None and (missing := _halves_without(own, family)):
+            specialize(own, family, operands=missing)(plain(body))
+
+
 def _register_wide() -> None:
     """Register the float64 rows of the functions above that have one, on every target with a 64-bit float."""
     rows = (
@@ -4319,6 +4333,7 @@ _register_integers()
 _register_half()
 _register_exact_halves()
 _register_directed_halves()
+_register_composed_halves()
 _register_wide()
 _register_floats()
 

@@ -1398,20 +1398,20 @@ def _narrowed(expected: Shape, actual: Shape) -> Shape:
     return Shape(type_parameters=narrowed, parameters=actual.parameters, returns=actual.returns)
 
 
-_ELEMENTWISE = re.compile(
-    r"(P\d+) \| krn\.frontend\.tile\.Tile\[\1, \*tuple\[int, \.\.\.\]\]"
-    r" \| krn\.frontend\.tensor\.Tensor\[\1, \*tuple\[int, \.\.\.\]\]"
-)
+_CONTAINERS = ("krn.frontend.tile.Tile[", "krn.frontend.tensor.Tensor[")
 
 
 def _same_shape(expected: Shape, actual: Shape) -> bool:
     """Whether a body's shape is the operation's. Where the operation spells an elementwise union of a type parameter,
-    its Tile and its Tensor, the body may spell the bare type parameter, its scalar member; every other spelling must
-    be equal, and so must the names, kinds, defaults and type parameters."""
+    its Tile and its Tensor, with or without a literal beside them, the body may spell the scalar members alone, or
+    the bare type parameter, which a literal operand has taken by then; every other spelling must be equal, and so
+    must the names, kinds, defaults and type parameters."""
 
     def admits(spelled: str, written: str) -> bool:
-        member = _ELEMENTWISE.fullmatch(spelled)
-        return written == spelled or (member is not None and written == member.group(1))
+        members = spelled.split(" | ")
+        scalars = [member for member in members if not member.startswith(_CONTAINERS)]
+        lifted = len(scalars) < len(members) and re.fullmatch(r"P\d+", scalars[0]) is not None
+        return written == spelled or (lifted and written in (" | ".join(scalars), scalars[0]))
 
     return (
         expected.type_parameters == actual.type_parameters
