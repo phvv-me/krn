@@ -66,3 +66,10 @@ def fused[F: T.fp](a: Vector[F], b: Vector[F], c: Vector[F], out: Matrix[F]) -> 
         out[1, i] = math.fma(a[i], b[i], c[i], T.rd)
         out[2, i] = math.fma(a[i], b[i], c[i], T.ru)
         out[3, i] = math.fma(a[i], b[i], c[i], T.rz)
+
+
+@kernel
+def lengths[F: T.fp](a: Vector[F], b: Vector[F], out: Vector[F]) -> None:
+    """The length sqrt(a * a + b * b) of each pair of halves."""
+    for i in items(a.shape[0]):
+        out[i] = math.hypot(a[i], b[i])

@@ -59090,83 +59090,6 @@
      "avx2": "23e571b737f79646"
     }
    },
-   "f16": {
-    "refused": {
-     "*": "hypot has no f16 form on this target, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "598762354a331496",
-     "neon": "598762354a331496",
-     "sm_89": "598762354a331496",
-     "avx2": "598762354a331496"
-    }
-   },
-   "bf16": {
-    "refused": {
-     "*": "hypot has no bf16 form on this target, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "7e1eab649d1a08a2",
-     "neon": "7e1eab649d1a08a2",
-     "sm_89": "7e1eab649d1a08a2",
-     "avx2": "7e1eab649d1a08a2"
-    }
-   },
-   "i8": {
-    "refused": {
-     "*": "hypot has no f16 form on this target, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "76202ae661ca48e3",
-     "neon": "76202ae661ca48e3",
-     "sm_89": "76202ae661ca48e3",
-     "avx2": "76202ae661ca48e3"
-    }
-   },
-   "i16": {
-    "refused": {
-     "*": "hypot has no f16 form on this target, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "c107cfdc3f64c773",
-     "neon": "c107cfdc3f64c773",
-     "sm_89": "c107cfdc3f64c773",
-     "avx2": "c107cfdc3f64c773"
-    }
-   },
-   "u8": {
-    "refused": {
-     "*": "hypot has no f16 form on this target, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "7dd84c97d91ca673",
-     "neon": "7dd84c97d91ca673",
-     "sm_89": "7dd84c97d91ca673",
-     "avx2": "7dd84c97d91ca673"
-    }
-   },
-   "u16": {
-    "refused": {
-     "*": "hypot has no f16 form on this target, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "cab942539d5b89ea",
-     "neon": "cab942539d5b89ea",
-     "sm_89": "cab942539d5b89ea",
-     "avx2": "cab942539d5b89ea"
-    }
-   },
-   "u1": {
-    "refused": {
-     "*": "hypot has no f16 form on this target, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "915f00460737935f",
-     "neon": "915f00460737935f",
-     "sm_89": "915f00460737935f",
-     "avx2": "915f00460737935f"
-    }
-   },
    "f8e4m3fn": {
     "reference": "mpmath placed on the grid",
     "finer": true,
@@ -59263,6 +59186,104 @@
      "neon": "2a99a6c5293e9b78",
      "sm_89": "ad78b05f740c4316",
      "avx2": "baea5e6556912ba8"
+    }
+   },
+   "f16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "3e141009ca371cbb",
+     "neon": "7d93c311d2989d9f",
+     "sm_89": "c6d2ac35838db060",
+     "avx2": "dd33c7391a7de06e"
+    }
+   },
+   "bf16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "bc33ff649c3b75fa",
+     "neon": "c4067ab0b3db4d12",
+     "sm_89": "d3ea6bea8aeac994",
+     "avx2": "ded6089f95bcb343"
+    }
+   },
+   "i8": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "3c6c8a839a9f13ed",
+     "neon": "e17bf1d752a62f5c",
+     "sm_89": "218ceec7df1c317f",
+     "avx2": "68d2b7fc4e180570"
+    }
+   },
+   "i16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "f66d1b3a33012645",
+     "neon": "e3d86b4fb45b47d7",
+     "sm_89": "a3108e9a749bcadc",
+     "avx2": "554deb1157796319"
+    }
+   },
+   "u8": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "a5af9f99901272aa",
+     "neon": "307c70d11787f22e",
+     "sm_89": "c724e867854e2102",
+     "avx2": "29d9ed52be056c27"
+    }
+   },
+   "u16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "6406438326ad2726",
+     "neon": "341dc19b8a5f9210",
+     "sm_89": "f67ff7591b57ca84",
+     "avx2": "2aaa4e3a60aa57c6"
+    }
+   },
+   "u1": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "97dfbb230ce840b6",
+     "neon": "fd471e7a52f5b61a",
+     "sm_89": "fd7994a47614bdc9",
+     "avx2": "a5364a81a7e46d14"
     }
    }
   },

@@ -116,6 +116,7 @@ from krn.math import (
     float_rows,
     half_directed,
     half_fused,
+    half_length,
     half_rows,
     integer_rows,
     rational_rows,
@@ -4246,7 +4247,7 @@ def _register_directed_halves() -> None:
     family with no directed instruction for it: the result rounded to nearest, stepped by the sign of its exact
     residual (`half_directed`). A difference is the directed sum of a and the negation of b, its own body. The fused
     product and its modes are one rounding of the exact value on the integers of the bits (`half_fused`), where a
-    target has no fused instruction for the type."""
+    target has no fused instruction for the type, and `hypot` is one rounding of the exact root (`half_length`)."""
     rows = (
         (rounded.add_rd, half_directed.sum_down), (rounded.add_ru, half_directed.sum_up),
         (rounded.add_rz, half_directed.sum_inward), (rounded.mul_rd, half_directed.product_down),
@@ -4255,6 +4256,7 @@ def _register_directed_halves() -> None:
         (rounded.div_rz, half_directed.quotient_inward), (rounded.sub_rd, None), (rounded.sub_ru, None),
         (rounded.sub_rz, None), (fma, half_fused.fused), (rounded.fma_rd, half_fused.fused_down),
         (rounded.fma_ru, half_fused.fused_up), (rounded.fma_rz, half_fused.fused_inward),
+        (hypot, half_length.length),
     )  # fmt: skip
     for (function, body), family in itertools.product(rows, (NV, Apple, CPU)):
         own = underlying(function)

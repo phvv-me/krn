@@ -19,7 +19,7 @@ import numpy as np
 
 from krn.runtime.host import Device
 
-from .exact_grid import Grid, nearest, toward
+from .exact_grid import Grid, nearest, step, toward
 
 GRIDS = (np.float16, ml_dtypes.bfloat16)  # f16 and bf16, as their host types
 EDGES = {
@@ -183,4 +183,34 @@ def fused(grid: Grid, side: str, operands: tuple[np.ndarray, np.ndarray, np.ndar
         negative = (crossed and under) or (side == "rd" and crossed != under)
         placed = toward(exact, grid, SIDES[side]) if side else nearest(exact, grid)
         wants.append(placed if exact else _zero(grid, negative))
+    return wants
+
+
+def _root(grid: Grid, total: Fraction) -> np.floating:
+    """The square root of a positive fraction rounded once to nearest on `grid`, found by comparing squares."""
+    with np.errstate(all="ignore"):
+        low = grid(min(float(np.sqrt(float(total))), float(ml_dtypes.finfo(grid).max)))
+    while Fraction(float(low)) ** 2 > total:
+        low = step(low, up=False)
+    while not np.isinf(above := step(low, up=True)) and Fraction(float(above)) ** 2 <= total:
+        low = above
+    high = step(low, up=True)
+    past = 2 * Fraction(float(low)) - Fraction(float(step(low, up=False)))  # where the grid would go on past its end
+    middle = (Fraction(float(low)) + (past if np.isinf(high) else Fraction(float(high)))) ** 2 / 4
+    even = int(np.array(low).view(np.uint16)) % 2 == 0
+    return low if total < middle or (total == middle and even) or Fraction(float(low)) ** 2 == total else high
+
+
+def length(grid: Grid, first: np.ndarray, second: np.ndarray) -> list[np.floating]:
+    """sqrt(x * x + y * y) of each pair of halves with one rounding: the exact sum of the squares, and its root placed
+    on the grid by comparing squares.
+
+    first, second: the dtype `grid`, shape (n,). An infinity beside anything is an infinity, and else a NaN a NaN."""
+    wants = []
+    for x, y in zip(first.astype(np.float64), second.astype(np.float64), strict=True):
+        total = Fraction(float(x)) ** 2 + Fraction(float(y)) ** 2 if np.isfinite(x) and np.isfinite(y) else None
+        if total is None:
+            wants.append(grid(np.inf) if np.isinf(x) or np.isinf(y) else grid(np.nan))
+        else:
+            wants.append(_root(grid, total) if total else grid(0.0))
     return wants

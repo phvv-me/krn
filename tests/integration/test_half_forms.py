@@ -3,9 +3,10 @@
 `f16` and `bf16` take the functions of one value from a table of every code of the type, built when the kernel is
 captured: the activations `gelu`, `sigmoid`, `silu` and `softplus`, the elementary functions, and the modes of `sqrt`
 and `recip`. The sum, the difference, the product and the quotient rounded toward a side are the result of the type
-stepped by the sign of its exact residual, and the fused product is one rounding of the exact value on the integers
-of the bits. Each is held here on every device `krn.devices()` lists against the exact value placed on the grid of
-the type by comparing fractions (tests/helpers/half_exact.py): equal bit for bit, the sign of a zero included. The
+stepped by the sign of its exact residual, and the fused product and `hypot` are one rounding of the exact value
+on the integers of the bits. Each is held here on every device `krn.devices()` lists against the exact value
+placed on the grid of the type by comparing fractions (tests/helpers/half_exact.py): equal bit for bit, the sign
+of a zero included. The
 Apple GPU has its own `f16` form of the elementary functions, which the math table bounds, so those are held to
 their tables on the other devices and in `bf16`. A target that flushes subnormals is not asked for a subnormal
 operand or result."""
@@ -88,3 +89,15 @@ def test_a_fused_product_of_halves_is_one_rounding_of_the_exact_value_on_every_d
             other = mismatches(device, out[row][keep], wanted)
             triple = [part[keep][other] for part in operands]
             assert not other, (device.target.arch, grid.__name__, side or "rn", other, triple)
+
+
+@pytest.mark.parametrize("grid", half_exact.GRIDS)
+def test_the_length_of_2_halves_is_the_exact_root_rounded_once_on_every_device(grid: Grid) -> None:
+    first, second = half_exact.pairs(grid, 13, 1500)
+    wants = half_exact.length(grid, first, second)
+    for device in krn.devices():
+        out = np.zeros_like(first)
+        callers.lengths[device](first, second, out, launch=Items(first.size))
+        keep = half_exact.asked(device, first, second)
+        other = mismatches(device, out[keep], [want for want, kept in zip(wants, keep, strict=True) if kept])
+        assert not other, (device.target.arch, grid.__name__, other, first[keep][other], second[keep][other])
