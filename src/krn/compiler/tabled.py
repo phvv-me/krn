@@ -10,19 +10,24 @@ a square of 2 such values exactly, and a quotient, a root and the functions of l
 a value across the middle of 2 neighbors of a grid this coarse; tests/integration/test_narrow_floats.py holds every
 entry to exact fractions and to mpmath.
 
+`c8`, the complex value of 2 `f4e2m1` parts in one byte with the real one in the low 4 bits, has 256 codes too: its
+operators and functions are tables of every byte, each part rounded as an `f4e2m1` is. A quotient is formed in exact
+fractions, since a float64 complex division rounds more than once.
+
 The FNUZ formats and e8m0 have no table: a conversion to them is not composed either (`krn.compiler.narrow`).
 """
 
 import math
 from bisect import bisect_right
 from collections.abc import Callable
+from fractions import Fraction
 from functools import cache
 
 import numpy as np
 
 from krn.quantization import E2M1, E2M3, E3M2, E4M3FN, E5M2, FloatFormat
 
-from .dtypes import Dtype, fp
+from .dtypes import Dtype, complex_of, fp
 from .ir import TABLE_PREFIX
 
 TABLED: dict[Dtype, FloatFormat] = {fp(4, 3): E4M3FN, fp(5, 2): E5M2, fp(2, 3): E2M3, fp(3, 2): E3M2, fp(2, 1): E2M1}
@@ -93,6 +98,61 @@ ORDERS: dict[str, Callable[[float, float], bool]] = {
 }
 
 
+# the complex types whose 2 parts share one byte, each with the format of a part
+COMPLEX: dict[Dtype, FloatFormat] = {complex_of(fp(2, 1)): E2M1}
+
+
+def _quotient(x: complex, y: complex) -> complex:
+    """x / y of 2 complex values with finite parts and a nonzero y, each part the float64 nearest the exact one."""
+    a, b, c, d = (Fraction(part) for part in (x.real, x.imag, y.real, y.imag))
+    size = c * c + d * d
+    real, imag = float((a * c + b * d) / size), float((b * c - a * d) / size)
+    # a zero part takes the sign that IEEE 754 arithmetic of the parts gives it
+    return complex(real or math.copysign(0.0, x.real * y.real), imag or math.copysign(0.0, x.imag * y.real))
+
+
+def _divided(x: complex, y: complex) -> complex:
+    return _quotient(x, y) if y != 0 else complex(np.complex128(x) / np.complex128(y))
+
+
+# the function of one complex value, of 2, and the tests of 2
+COMPLEX_UNARY: dict[str, Callable[[complex], complex]] = {
+    "sqrt": np.sqrt, "exp": np.exp, "log": np.log, "sin": np.sin, "cos": np.cos, "tan": np.tan, "sinh": np.sinh,
+    "cosh": np.cosh, "tanh": np.tanh, "square": np.square, "recip": lambda z: _divided(1.0 + 0.0j, z),
+}  # fmt: skip
+COMPLEX_BINARY: dict[str, Callable[[complex, complex], complex]] = {
+    "add": np.add,
+    "sub": np.subtract,
+    "mul": np.multiply,
+    "div": _divided,
+}
+COMPLEX_ORDERS: dict[str, Callable[[complex, complex], bool]] = {"eq": np.equal, "ne": np.not_equal}
+# the functions of the sign bits of the 2 parts alone: bit 3 is the sign of the real part and bit 7 of the other
+COMPLEX_SIGNS = {"negative": 0x88, "conj": 0x80, "conjugate": 0x80}
+
+
+@cache
+def complex_table(fmt: FloatFormat, name: str) -> bytes | None:
+    """The table of the function or the test `name` over every byte of a complex value of 2 parts of `fmt`, or every
+    pair of bytes with the first in the high bits; None where the function has no table."""
+    codes, mask = range(1 << (2 * fmt.bits)), (1 << fmt.bits) - 1
+    if (flipped := COMPLEX_SIGNS.get(name)) is not None:
+        return bytes(code ^ flipped for code in codes)
+    values = [np.complex128(complex(fmt.table[code & mask], fmt.table[code >> fmt.bits])) for code in codes]
+
+    def joined(z: complex) -> int:
+        return encode(fmt, float(np.real(z))) | encode(fmt, float(np.imag(z))) << fmt.bits
+
+    with np.errstate(all="ignore"):
+        if (unary := COMPLEX_UNARY.get(name)) is not None:
+            return bytes(joined(unary(values[a])) for a in codes)
+        if (binary := COMPLEX_BINARY.get(name)) is not None:
+            return bytes(joined(binary(values[a], values[b])) for a in codes for b in codes)
+        if (order := COMPLEX_ORDERS.get(name)) is not None:
+            return bytes(int(order(values[a], values[b])) for a in codes for b in codes)
+    return None
+
+
 def encode(fmt: FloatFormat, value: float) -> int:
     """The code of the float of `fmt` nearest `value`, a tie to the even code: the largest finite value past the range
     or for an infinity, the largest NaN code for a NaN (the largest value where the format has none), and the sign of
@@ -133,6 +193,6 @@ def table(fmt: FloatFormat, name: str) -> bytes | None:
     return None
 
 
-def intrinsic(fmt: FloatFormat, data: bytes) -> str:
-    """The name of the intrinsic that reads `data` by the codes of its operands."""
-    return f"{TABLE_PREFIX}{fmt.bits}.{data.hex()}"
+def intrinsic(bits: int, data: bytes) -> str:
+    """The name of the intrinsic that reads `data` by the codes of its operands, each of `bits` bits."""
+    return f"{TABLE_PREFIX}{bits}.{data.hex()}"
