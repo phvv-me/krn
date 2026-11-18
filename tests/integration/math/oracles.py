@@ -21,13 +21,16 @@ import mpmath.libmp
 import numpy as np
 import scipy.special
 
+from tests.helpers import narrow_grid
 from tests.helpers.exact_grid import ceil_to, floor_to, step
 
 from . import builders
 from .cells import paired
-from .constants import FLOATS, PARTS, RATIONALS
+from .constants import FLOATS, NARROW, PARTS, RATIONALS
 
 mpmath.mp.dps = 40
+# the modules whose functions a reference's digest reads the source of: this one, and those that hold references
+WRITTEN = (__name__, builders.__name__, narrow_grid.__name__)
 MP = mpmath.mp
 type Exact = mpmath.mpf | mpmath.mpc
 type Computed = Exact | np.ndarray | np.generic | float | int | tuple[Exact, ...] | tuple[np.ndarray, ...]
@@ -610,22 +613,24 @@ class Reference:
 
 def _described(function: Callable[..., Computed], seen: set[int]) -> Iterator[str]:
     """The text of a function a reference calls: its source, and that of each function it closes over or names, where
-    this module or `builders` wrote it, with the source of each class of `builders` it names; its name where a
-    library did."""
+    this module, `builders` or the grid helper wrote it, with the source of each of their classes it names or
+    holds a value of; its name where a library did."""
     if id(function) in seen:
         return
     seen.add(id(function))
     code = getattr(function, "__code__", None)
-    if code is None or getattr(function, "__module__", None) not in (__name__, builders.__name__):
+    if code is None or getattr(function, "__module__", None) not in WRITTEN:
         yield f"{getattr(function, '__module__', '')}.{getattr(function, '__name__', type(function).__name__)}"
         return
     yield inspect.getsource(function)
     closed = [cell.cell_contents for cell in getattr(function, "__closure__", None) or ()]
     named = [getattr(function, "__globals__", {}).get(name) for name in code.co_names]
     for reached in (*closed, *named):
-        if isinstance(reached, type) and reached.__module__ == builders.__name__ and id(reached) not in seen:
-            seen.add(id(reached))
-            yield inspect.getsource(reached)
+        # a class a reference names, or the class of a value it closes over, such as the grid of a narrow type
+        kind = reached if isinstance(reached, type) else type(reached)
+        if kind.__module__ in WRITTEN[1:] and id(kind) not in seen:
+            seen.add(id(kind))
+            yield inspect.getsource(kind)
         elif callable(reached) and not isinstance(reached, type):
             yield from _described(reached, seen)
 
@@ -786,6 +791,23 @@ def _directed_root(side: str, label: str) -> Callable[..., tuple[np.ndarray, ...
     return evaluated
 
 
+def _placed(name: str, label: str) -> Callable[..., tuple[np.ndarray, ...]] | None:
+    """The code the function `name` should give for operands of the narrow float `label`, or None where the grid
+    of the type has no such function.
+
+    It is mpmath's value placed on the grid as a conversion rounds it (tests/helpers/narrow_grid.py). Each operand
+    is an array of the type and shape (n,), and the result is one array of n whole numbers."""
+    grid = narrow_grid.Grid(label)
+    if not grid.takes(name):
+        return None
+
+    def evaluated(*operands: np.ndarray | int | float) -> tuple[np.ndarray, ...]:
+        codes = [operand.view(np.uint8).tolist() for operand in operands if isinstance(operand, np.ndarray)]
+        return (np.array([grid.wanted(name, *row) for row in zip(*codes, strict=True)], object),)
+
+    return evaluated
+
+
 def _float_extras(name: str, label: str) -> Callable[..., Exact] | None:
     """A function of `krn.math` whose float meaning depends on the type: its largest finite value."""
     top = mpmath.mpf(float(ml_dtypes.finfo(FLOATS[label]).max))
@@ -807,6 +829,9 @@ def reference(name: str, label: str) -> Reference | None:
     """The reference of `math.<name>` for a cell of the type `label`, or None where no library has the function."""
     name = ALIASES.get(name, name)
     spelled = NUMPY_NAMES.get(name, name)
+    if label in NARROW:
+        placed = _placed(name, label)
+        return None if placed is None else Reference("mpmath placed on the grid", placed, exact=True, typed=True)
     if label in RATIONALS:
         exact = FRACTIONS.get(name)
         return None if exact is None else Reference("fractions", _fractions(exact), exact=True, typed=True)

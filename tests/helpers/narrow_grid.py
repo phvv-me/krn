@@ -65,10 +65,27 @@ EXACT: dict[str, Callable[..., mpmath.mpf]] = {
     "fmax": max,
     "fmin": min,
     "fmod": lambda x, y: mpmath.sign(x) * mpmath.fmod(abs(x), abs(y)),
+    "exp10": lambda x: mpmath.power(10, x),
+    "sigmoid": lambda x: 1 / (1 + mpmath.exp(-x)),
+    "silu": lambda x: x / (1 + mpmath.exp(-x)),
+    "gelu": lambda x: x / 2 * (1 + mpmath.erf(x / mpmath.sqrt(2))),
+    "softplus": lambda x: mpmath.log1p(mpmath.exp(x)),
+    "relu": lambda x: max(x, 0),
+    "deg2rad": mpmath.radians,
+    "radians": mpmath.radians,
+    "rad2deg": mpmath.degrees,
+    "degrees": mpmath.degrees,
+    "nearbyint": mpmath.nint,
+    "round": mpmath.nint,
+    "float_power": mpmath.power,
+    "remainder": lambda x, y: x - y * mpmath.nint(x / y),
+    "fdim": lambda x, y: max(x - y, 0),
+    "logaddexp": lambda x, y: mpmath.log(mpmath.exp(x) + mpmath.exp(y)),
+    "logaddexp2": lambda x, y: mpmath.log(mpmath.power(2, x) + mpmath.power(2, y), 2),
 }
 # NumPy's function of each name: the special values and the sign of a zero result, which mpmath does not keep, and
 # the 6 comparisons
-IEEE: dict[str, Callable[..., np.float64]] = {
+IEEE: dict[str, Callable[..., np.float64 | float]] = {
     "add": np.add, "sub": np.subtract, "mul": np.multiply, "div": np.divide, "sqrt": np.sqrt, "cbrt": np.cbrt,
     "square": np.square, "recip": np.reciprocal, "rsqrt": lambda x: 1.0 / np.sqrt(x), "exp": np.exp, "exp2": np.exp2,
     "expm1": np.expm1, "log": np.log, "log2": np.log2, "log10": np.log10, "log1p": np.log1p, "sin": np.sin,
@@ -80,7 +97,23 @@ IEEE: dict[str, Callable[..., np.float64]] = {
     "copysign": np.copysign, "fmax": np.fmax, "fmin": np.fmin, "fmod": np.fmod, "negative": np.negative, "lt": np.less,
     "fma": lambda x, y, z: x * y + z,
     "le": np.less_equal, "gt": np.greater, "ge": np.greater_equal, "eq": np.equal, "ne": np.not_equal,
+    "exp10": lambda x: np.power(10.0, x), "sigmoid": lambda x: 1.0 / (1.0 + np.exp(-x)),
+    "silu": lambda x: x / (1.0 + np.exp(-x)), "softplus": lambda x: np.logaddexp(0.0, x),
+    "gelu": lambda x: 0.5 * x * (1.0 + host.erf(x / host.sqrt(2.0))) if np.isfinite(x) else np.maximum(x, 0.0),
+    "relu": lambda x: np.maximum(x, 0.0), "deg2rad": np.deg2rad, "radians": np.deg2rad, "rad2deg": np.rad2deg,
+    "degrees": np.rad2deg, "nearbyint": np.rint, "round": np.rint, "float_power": np.power,
+    "remainder": lambda x, y: host.remainder(x, y) if y != 0 and np.isfinite(x) and y == y else np.nan,
+    "fdim": lambda x, y: np.maximum(x - y, 0.0) if x == x and y == y else np.nan,
+    "logaddexp": np.logaddexp, "logaddexp2": np.logaddexp2,
+    "isnan": np.isnan, "isinf": np.isinf, "isfinite": np.isfinite,
 }  # fmt: skip
+# the functions that select one of their operands by the order of 2 of them: the test of the first 2 values
+SELECTED: dict[str, Callable[[float, float], bool]] = {
+    "replace_eq": lambda x, y: x == y, "replace_ne": lambda x, y: x != y, "replace_lt": lambda x, y: x < y,
+    "replace_le": lambda x, y: x <= y, "replace_gt": lambda x, y: x > y, "replace_ge": lambda x, y: x >= y,
+}  # fmt: skip
+TESTED = ("isnan", "isinf", "isfinite", "signbit")  # the tests of one value, whose result is 0 or 1
+KEPT = ("real", "conj", "conjugate")  # the functions of a complex value that leave a real one as it is
 
 
 class Grid:
@@ -107,7 +140,6 @@ class Grid:
     BINARY = ("pow", "atan2", "hypot", "copysign", "fmax", "fmin", "fmod")
 
     def __init__(self, label: str) -> None:
-        mpmath.mp.prec = 200
         self.label, self.dtype, self.bits = label, self.DTYPES[label], int(label[1])
         self.converted = label in self.CONVERTED
         decoded = np.arange(1 << self.bits, dtype=np.uint8).view(self.dtype).astype(np.float64)
@@ -185,25 +217,46 @@ class Grid:
         signed = negative and (self.converted or nearer != 0)  # an FNUZ type has no negative zero
         return nearer | (self.sign if signed else 0)
 
+    def selected(self, name: str, codes: Sequence[int]) -> int:
+        """The code a function that selects, tests or keeps its operand gives: no value is computed."""
+        values = [float(self.values[code]) for code in codes]
+        if name in SELECTED:
+            return codes[2] if SELECTED[name](values[0], values[1]) else codes[0]
+        if name == "clip":
+            return codes[1] if values[0] < values[1] else codes[2] if values[0] > values[2] else codes[0]
+        if name == "signbit":
+            return int(bool(codes[0] & self.sign)) if self.converted else int(values[0] < 0)
+        return codes[0] if name in KEPT else int(bool(IEEE[name](np.float64(values[0]))))
+
+    def takes(self, name: str) -> bool:
+        """Whether the grid says what the function `name` should give."""
+        named = (*TESTED, *KEPT, "clip", "imag", "copysign", "fabs", "absolute")
+        return name in EXACT or name in SELECTED or name in named
+
     def wanted(self, name: str, *codes: int) -> int:
         """The code of the function or the operator `name` of operands given by their codes.
 
         The sign functions act on the sign bit of a code alone, so an infinity and a NaN keep their other bits, but
-        in an FNUZ type, where they are functions of the value. Any
-        other result is mpmath's value placed on the grid, with NumPy's value for a special one, for a zero, whose
-        sign IEEE 754 gives, and for a function of a signed zero, which mpmath does not hold."""
+        in an FNUZ type, where they are functions of the value. A function that selects, tests or keeps an operand
+        computes nothing (`selected`). Any other result is mpmath's value at 200 bits placed on the grid, with
+        NumPy's value for a special one, for a zero, whose sign IEEE 754 gives, and for a function of a signed zero,
+        which mpmath does not hold."""
+        if name in SELECTED or name in (*TESTED, *KEPT, "clip"):
+            return self.selected(name, codes)
+        name = "abs" if name in ("fabs", "absolute") else name
         if name in ("abs", "copysign", "negative") and self.converted:
             cleared = codes[0] & ~self.sign
             return codes[0] ^ self.sign if name == "negative" else cleared | (codes[-1] & self.sign) * (name != "abs")
         operands = [float(self.values[code]) for code in codes]
         with np.errstate(all="ignore"):
-            ieee = float(IEEE[name](*[np.float64(operand) for operand in operands]))
+            ieee = 0.0 if name == "imag" else float(IEEE[name](*[np.float64(operand) for operand in operands]))
         if ieee != ieee:
             return self.nan
         if not np.isfinite(ieee) or ieee == 0 or not np.isfinite(operands).all() or 0.0 in operands:
             return self.placed(mpmath.mpf(min(abs(ieee), float(self.sizes[-1]))), negative=bool(np.signbit(ieee)))
-        exact = EXACT[name](*[mpmath.mpf(operand) for operand in operands])
-        return self.placed(mpmath.re(exact), negative=bool(np.signbit(ieee)))
+        with mpmath.workprec(200):
+            exact = mpmath.re(EXACT[name](*[mpmath.mpf(operand) for operand in operands]))
+            return self.placed(exact, negative=bool(np.signbit(ieee)))
 
 
 def differing(got: np.ndarray, wants: list[int] | np.ndarray) -> list[int]:

@@ -53,7 +53,7 @@ from .cells import (
     hosted,
     paired,
 )
-from .constants import FLOATS, INTEGERS, NUMPY, PARTS, RATIONALS
+from .constants import FLOATS, INTEGERS, NARROW, NUMPY, PARTS, RATIONALS
 from .domains import DOMAINS, RANGES, STEPPED, WIDE
 from .ledger import CREDIBLE, Ledger, route_of
 from .oracles import DEFINED, Reference, reference
@@ -61,6 +61,7 @@ from .oracles import DEFINED, Reference, reference
 log = logging.getLogger("krn.math.table")
 app = App(help="Measure the cells of the math table on this machine's devices.")
 EDGES = (0.0, -0.0, 1.0, -1.0, 0.5, 2.0, 3.0, np.inf, -np.inf, np.nan)
+NARROW_DTYPES = frozenset(np.dtype(held) for held in NARROW.values())
 LARGE = 1 << 16  # the elements of the timed launch
 # how many times the least normal value a complex result's larger part is before its units count: a half
 # has 10 bits after its first, so 2**13 there, as 1e8 is for the wider parts
@@ -95,6 +96,11 @@ class Sample:
                 return np.concatenate([np.roll(np.array(EDGES), position), near, wide]).astype(dtype)
             if label == "u1":
                 return rng.integers(0, 2, self.count + 4).astype(np.bool_)
+            if label in NARROW:
+                # every code of the type, then seeded ones: the first operand walks the codes and the others do not
+                top = 1 << int(label[1])
+                codes = np.arange(256) % top if position == 0 else rng.integers(0, top, 256)
+                return np.concatenate([codes, rng.integers(0, top, self.count)]).astype(np.uint8).view(dtype)
             if label not in NUMPY:  # a packed word
                 return rng.integers(0, 2**32, self.count + 4, dtype=np.uint32)
             info = np.iinfo(INTEGERS[label])
@@ -380,6 +386,8 @@ class Measurement:
             first_seconds=round(first, 4), elements_per_second=self.speed(cell, device, operands) if timed else 0.0,
         )  # fmt: skip
         given = operands
+        if label in NARROW:  # a narrow float is judged by its code, which is right or wrong with no units between
+            got = tuple(result.view(np.uint8) if result.dtype in NARROW_DTYPES else result for result in got)
         if label[0] in "iu" and got[0].dtype.kind == "f":
             # an integer operand of a float function: the function's reference in the float its operand converts to
             floating = next(name for name, dtype in FLOATS.items() if dtype == got[0].dtype.type)

@@ -33,7 +33,7 @@ from krn.compiler.ir import Kernel
 from krn.debug import capture
 from krn.errors import CaptureError, TargetError
 
-from .constants import FLOATS, NUMPY, RESULT
+from .constants import FLOATS, NARROW, NUMPY, RESULT
 
 PACKED = ("i8x4", "u8x4", "i16x2", "u16x2", "f16x2", "bf16x2")  # words a function may fix a parameter to
 GENERIC = frozenset({"Scalar", "Ordered", "Integer", "FloatingPoint", "Float", "cfp"})
@@ -199,7 +199,7 @@ class Cell:
 
         operands: one array of shape (n,) for each vector parameter, of that parameter's NumPy type. A cell of a
         float or complex type, one the device refuses and one whose first result is no float do not convert."""
-        if self.label in FLOATS or self.label[0] in "cq":
+        if self.label in FLOATS or self.label in NARROW or self.label[0] in "cq":
             return ""
         try:
             first = self._result_types(device, tuple(operands))[0]

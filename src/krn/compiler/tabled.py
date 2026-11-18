@@ -91,6 +91,7 @@ TERNARY_BITS = 6
 SELECTING = frozenset(
     {"clip", "where", "replace_eq", "replace_ne", "replace_lt", "replace_le", "replace_gt", "replace_ge"}
 )
+KEPT = frozenset({"real", "conj", "conjugate"})  # the functions of a complex value that keep a real one
 # the test of one value, and of 2
 TESTS: dict[str, Callable[[float], bool]] = {"isnan": np.isnan, "isinf": np.isinf, "isfinite": np.isfinite}
 # the functions of the sign bit of a code alone, which IEEE 754 keeps off the value: an infinity and a NaN keep
@@ -246,6 +247,10 @@ def table(fmt: FloatFormat, name: str) -> bytes | None:
     A function of 2 values is tabled over every pair of codes and one of 3 over every triple, the first operand in
     the high bits. A value is the code of the result, and a test is 0 or 1."""
     codes = range(1 << fmt.bits)
+    if name in KEPT:  # a real value is its own real part and its own conjugate, bit for bit
+        return bytes(codes)
+    if name == "imag":
+        return bytes([encode(fmt, 0.0)] * len(codes))
     if name in SIGNS and fmt.special in (Special.FNUZ, Special.FNU):
         return _signs_of_values(fmt, name)
     if (signed := SIGNS.get(name)) is not None:

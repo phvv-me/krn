@@ -21,9 +21,15 @@ HALF_COMPLEX = np.dtype([("real", np.float16), ("imag", np.float16)])
 RATIONALS: dict[str, np.dtype] = {
     f"q{2 * bits}": np.dtype([("num", f"int{bits}"), ("den", f"int{bits}")]) for bits in (8, 16, 32, 64)
 }
+# a float of 8 bits or fewer is one code a byte on the host, as ml_dtypes holds it; a cell compares codes
+NARROW: dict[str, type[np.generic]] = {
+    "f8e4m3fn": ml_dtypes.float8_e4m3fn, "f8e5m2": ml_dtypes.float8_e5m2, "f6e2m3": ml_dtypes.float6_e2m3fn,
+    "f6e3m2": ml_dtypes.float6_e3m2fn, "f4e2m1": ml_dtypes.float4_e2m1fn, "f8e4m3fnuz": ml_dtypes.float8_e4m3fnuz,
+    "f8e5m2fnuz": ml_dtypes.float8_e5m2fnuz,
+}  # fmt: skip
 NUMPY: dict[str, type[np.generic] | np.dtype] = {
     **FLOATS, **INTEGERS, "u1": np.bool_, "c32": HALF_COMPLEX, "c64": np.complex64, "c128": np.complex128,
-    **RATIONALS,
+    **RATIONALS, **NARROW,
 }  # fmt: skip
 # the float type of each part of a complex host type
 PARTS: dict[np.dtype, type[np.floating]] = {
