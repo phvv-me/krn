@@ -1,7 +1,8 @@
 """The directed float32 operations (`add_*`, `mul_*`, `div_*`, `sqrt_*` and `recip_*`, each rounded toward minus
 infinity, plus infinity, plus zero) on every device `krn.devices()` lists, against an exact rational reference. A zero
 result follows IEEE 754. A nonzero result whose value is subnormal is the open range of the composed route: it is not
-claimed exact. A float64 or half-precision operand is refused by name on every target."""
+claimed exact. A float64 operand is refused by name where the target has no float64; the half precision forms
+are held by tests/integration/test_half_forms.py."""
 
 from collections.abc import Callable
 from fractions import Fraction

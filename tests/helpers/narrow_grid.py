@@ -99,7 +99,7 @@ IEEE: dict[str, Callable[..., np.float64 | float]] = {
     "le": np.less_equal, "gt": np.greater, "ge": np.greater_equal, "eq": np.equal, "ne": np.not_equal,
     "exp10": lambda x: np.power(10.0, x), "sigmoid": lambda x: 1.0 / (1.0 + np.exp(-x)),
     "silu": lambda x: x / (1.0 + np.exp(-x)), "softplus": lambda x: np.logaddexp(0.0, x),
-    "gelu": lambda x: 0.5 * x * (1.0 + host.erf(x / host.sqrt(2.0))) if np.isfinite(x) else np.maximum(x, 0.0),
+    "gelu": lambda x: 0.5 * x * host.erfc(-x / host.sqrt(2.0)),  # minus infinity times a zero is a NaN, as in f32
     "relu": lambda x: np.maximum(x, 0.0), "deg2rad": np.deg2rad, "radians": np.deg2rad, "rad2deg": np.rad2deg,
     "degrees": np.rad2deg, "nearbyint": np.rint, "round": np.rint, "float_power": np.power,
     "remainder": lambda x, y: host.remainder(x, y) if y != 0 and np.isfinite(x) and y == y else np.nan,

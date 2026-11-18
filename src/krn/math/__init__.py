@@ -114,6 +114,8 @@ from krn.math import (
     classified,
     complex_rows,
     float_rows,
+    half_directed,
+    half_fused,
     half_rows,
     integer_rows,
     rational_rows,
@@ -4239,6 +4241,27 @@ def _register_bit_halves() -> None:
             specialize(own, family, operands=missing)(truncated)
 
 
+def _register_directed_halves() -> None:
+    """Give the modes of the sum, the difference, the product and the quotient a form in a half type, on each target
+    family with no directed instruction for it: the result rounded to nearest, stepped by the sign of its exact
+    residual (`half_directed`). A difference is the directed sum of a and the negation of b, its own body. The fused
+    product and its modes are one rounding of the exact value on the integers of the bits (`half_fused`), where a
+    target has no fused instruction for the type."""
+    rows = (
+        (rounded.add_rd, half_directed.sum_down), (rounded.add_ru, half_directed.sum_up),
+        (rounded.add_rz, half_directed.sum_inward), (rounded.mul_rd, half_directed.product_down),
+        (rounded.mul_ru, half_directed.product_up), (rounded.mul_rz, half_directed.product_inward),
+        (rounded.div_rd, half_directed.quotient_down), (rounded.div_ru, half_directed.quotient_up),
+        (rounded.div_rz, half_directed.quotient_inward), (rounded.sub_rd, None), (rounded.sub_ru, None),
+        (rounded.sub_rz, None), (fma, half_fused.fused), (rounded.fma_rd, half_fused.fused_down),
+        (rounded.fma_ru, half_fused.fused_up), (rounded.fma_rz, half_fused.fused_inward),
+    )  # fmt: skip
+    for (function, body), family in itertools.product(rows, (NV, Apple, CPU)):
+        own = underlying(function)
+        if own is not None and (missing := _halves_without(own, family)):
+            specialize(own, family, operands=missing)(own if body is None else plain(body))
+
+
 def _register_wide() -> None:
     """Register the float64 rows of the functions above that have one, on every target with a 64-bit float."""
     rows = (
@@ -4293,6 +4316,7 @@ _register_apple()
 _register_integers()
 _register_half()
 _register_exact_halves()
+_register_directed_halves()
 _register_wide()
 _register_floats()
 

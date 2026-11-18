@@ -83,7 +83,7 @@ from ..frontend.ein import REDUCTIONS, Elementwise, is_reduction, parse, solve
 from ..frontend.ein import is_elementwise as combines
 from ..types.numbers.integer import sint, uint
 from ..types.rounding import Rounding
-from . import loop_exits, tabled
+from . import half_tables, loop_exits, tabled
 from .admission import shared_array_bytes
 from .arithmetic_spec import ArithmeticSpec, Family, Format
 from .binding import BindingError, Source, assign, default_values, parameters, unsupported_call
@@ -110,6 +110,7 @@ from .dtypes import (
     SUB_BYTE_INTEGERS,
     TOKEN,
     U1,
+    U16,
     U32,
     U64,
     Arithmetic,
@@ -4084,19 +4085,44 @@ class Builder:
                 node,
                 None,
                 lower=lambda args: (
-                    self.table_call(function, args, node)
-                    or self.lower_operation(
-                        function,
-                        self.half_formed(function, self.float_arguments(function, args, node), node),
-                        node,
-                        pushed,
-                    )
+                    self.table_call(function, args, node) or self.lower_floats(function, args, node, pushed)
                 ),
             )
         finally:
             for _ in pushed:
                 self.operations.pop()
         return result
+
+    def lower_floats(
+        self,
+        function: FunctionType,
+        args: list[Binding | None],
+        node: ast.Call,
+        pushed: list[tuple[FunctionType, OperationKey]],
+    ) -> Lowered:
+        """The call of `function` with its integer operands converted to the float it takes: the table of a half
+        precision operand where its target has no form of the function, else the rows of the function."""
+        floats = self.float_arguments(function, args, node)
+        return self.half_table(function, floats, node) or self.lower_operation(
+            function, self.half_formed(function, floats, node), node, pushed
+        )
+
+    def half_table(self, function: FunctionType, args: list[Binding | None], node: ast.Call) -> Expr | None:
+        """The read of the table of `function` for one half precision operand whose target has no form of the function
+        in the type, or None: for any other call, and for a function with no table, which is then refused by name."""
+        whole = self.defaulted(function, args, node)
+        operands = [arg for arg in whole if isinstance(arg, Expr)]
+        if len(operands) != 1 or len(whole) != 1 or isinstance(operands[0].type, SliceType):
+            return None
+        held = element_dtype(operands[0].type)
+        if held not in HALF or half.wider_of(self.operation_key(function, whole), held) is None:
+            return None
+        data = half_tables.table(held, function.__name__)
+        if data is None:
+            return None
+        span, bits = self.module.span(node), retype(operands[0].type, U16)
+        read = Intrinsic(bits, tabled.intrinsic(16, data), (Bitcast(bits, operands[0], span=span),), span=span)
+        return Bitcast(operands[0].type, read, span=span)
 
     def table_call(self, function: FunctionType, args: list[Binding | None], node: ast.Call) -> Expr | None:
         """The read of the table of `function` for operands of a float of 8 bits or fewer, or None for any other

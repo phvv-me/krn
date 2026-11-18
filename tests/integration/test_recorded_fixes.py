@@ -11,13 +11,12 @@ import math
 import warnings
 
 import numpy as np
-import pytest
 
 import krn
 from krn import Const, Vector, block, empty, items, kernel, pipelined, struct, zeros
 from krn import math as kmath
 from krn import types as T
-from krn.errors import PrecisionWarning, TargetError
+from krn.errors import PrecisionWarning
 from krn.facts.targets import Dtype as Token
 
 GRID = np.linspace(-4.0, 4.0, 33)
@@ -80,7 +79,7 @@ def exact_gelu(x: np.ndarray) -> np.ndarray:
     return np.array([0.5 * v * (1.0 + math.erf(v / math.sqrt(2.0))) for v in x.astype(np.float64)])
 
 
-def test_gelu_is_the_exact_gaussian_form_in_float32_and_names_the_conversion_for_a_half() -> None:
+def test_gelu_is_the_exact_gaussian_form_in_float32_and_rounds_once_to_a_half() -> None:
     x16 = GRID.astype(np.float16)
     for device in krn.devices():
         out = np.zeros(GRID.size, np.float32)
@@ -89,10 +88,10 @@ def test_gelu_is_the_exact_gaussian_form_in_float32_and_names_the_conversion_for
             out, exact_gelu(GRID.astype(np.float32)), rtol=2**-19, atol=2**-22, err_msg=str(device.target.arch)
         )
 
-        # a half has no form of gelu: krn computes no function in float32 for its caller
-        with pytest.raises(TargetError, match="gelu has no f16 form") as refusal:
-            gelu16[device](x16, np.zeros(GRID.size, np.float16))
-        assert ".to(T.f32)" in str(refusal.value), (device.target.arch, str(refusal.value))
+        # a half reads the table of every code: the exact value rounded once to f16, with no float32 between
+        half = np.zeros(GRID.size, np.float16)
+        gelu16[device](x16, half)
+        np.testing.assert_array_equal(half, exact_gelu(x16).astype(np.float16), err_msg=str(device.target.arch))
 
 
 def test_each_operand_call_runs_once_per_element_on_every_device() -> None:

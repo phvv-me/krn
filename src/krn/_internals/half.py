@@ -2,10 +2,13 @@
 
 A float function of `krn.math` called with an `f16` or a `bf16` operand lowers where a row was written for that type on
 the target: the device's own half function, a native instruction that takes every float type, or a row of krn that
-answers on the grid of the type (`math/half_rows.py`). It has no other form. krn does not run a body written for the
-wider floats in half precision, where it loses digits or leaves the type, and it does not compute in a wider type for
-its caller (owner, 2026-11-18: "Half precision bodies in general, let it fail or error"). Such a call is a compile
-error that names the conversion to write. A complex value of 2 halves, a `c32`, follows the same rule by its rows.
+answers on the grid of the type (`math/half_rows.py`, `math/bit_rows.py`, `math/half_directed.py`,
+`math/half_fused.py`). A function of one value with no such row reads the table of every code of the type, built when
+the kernel is captured (`compiler/half_tables.py`): the elementary functions, the activations, and the modes of the
+root and of the reciprocal. A half has no other form. krn does not run a body written for the wider floats in half
+precision, where it loses digits or leaves the type, and it does not compute in a wider type for its caller (owner,
+2026-11-18: "Half precision bodies in general, let it fail or error"). Such a call is a compile error that names the
+conversion to write. A complex value of 2 halves, a `c32`, follows the same rule by its rows.
 
 `polyval` and `chebval` are written out as the arithmetic of the calling kernel, so they are arithmetic and not a call.
 `krn.fast` and the group operations are not asked.

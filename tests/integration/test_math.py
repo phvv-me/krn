@@ -11,7 +11,7 @@ import krn
 from krn import Items, Vector, items, kernel, math
 from krn import types as T
 from krn.debug import capture
-from krn.errors import CaptureError, PrecisionWarning, TargetError
+from krn.errors import CaptureError, PrecisionWarning
 from krn.facts.targets import NV, Apple, Flush
 from krn.frontend.kernel import Kernel
 from krn.runtime.api import Device
@@ -36,16 +36,16 @@ def test_a_float_literal_is_refused_by_name_in_an_integer_position_on_every_devi
         assert "write an int literal" in str(refused.value), str(refused.value)
 
 
-def test_a_half_precision_exp_takes_the_device_form_or_is_refused_by_name_on_every_device() -> None:
-    """Apple prints the half-precision exp of Metal; a target with no half form refuses the call and names the
-    conversion to write, since krn computes no function in a wider type for its caller."""
+def test_a_half_precision_exp_takes_the_device_form_or_the_table_of_the_type_on_every_device() -> None:
+    """Apple prints the half-precision exp of Metal; a target with no half form reads the table of every code of the
+    type, the exponential rounded once to f16, since krn computes no function in a wider type for its caller."""
     x = np.array([1.5], np.float16)
     want = np.exp(x.astype(np.float64)).astype(np.float16)
     for device in krn.devices():
         out = np.zeros(1, np.float16)
         if not isinstance(device.target, Apple):
-            with pytest.raises(TargetError, match=r"exp has no f16 form.*convert the operand with \.to\(T\.f32\)"):
-                callers.entry_exp_half[device](x, out, launch=Items(1))
+            callers.entry_exp_half[device](x, out, launch=Items(1))
+            assert out.view(np.uint16)[0] == want.view(np.uint16)[0], (device, out, want)
             continue
         routes = capture(callers.entry_exp_half, target=device).routes
         native = [route.text for route in routes if route.kind == "native" and route.name == "exp"]
@@ -65,14 +65,10 @@ def test_a_half_precision_copysign_takes_the_sign_bit_of_a_nan_operand_on_every_
         assert out.view(np.uint16)[0] == 0x83FE, (device, out)
 
 
-def test_a_half_precision_zero_keeps_its_sign_through_the_device_sin_tan_and_asin_on_every_device() -> None:
+def test_a_half_precision_zero_keeps_its_sign_through_sin_tan_and_asin_on_every_device() -> None:
     x = np.array([-0.0], np.float16)
     for device in krn.devices():
         out = np.zeros(3, np.float16)
-        if not isinstance(device.target, Apple):  # no half form of these on the target: refused by name
-            with pytest.raises(TargetError, match="has no f16 form"):
-                callers.entry_signed_zero_half[device](x, out, launch=Items(1))
-            continue
         callers.entry_signed_zero_half[device](x, out, launch=Items(1))
         assert np.signbit(out).all(), (device, out)
 

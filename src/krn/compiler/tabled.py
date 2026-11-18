@@ -53,8 +53,12 @@ def _erfc(x: float) -> float:
 
 
 def _gelu(x: float) -> float:
-    """x times the standard normal distribution at x, the exact Gaussian form."""
-    return 0.5 * x * (1.0 + math.erf(x / math.sqrt(2.0))) if math.isfinite(x) else np.maximum(x, 0.0)
+    """x times the standard normal distribution at x, the exact Gaussian form.
+
+    The distribution is half the complementary error function of -x / sqrt(2), which keeps its digits far below
+    zero, where 1 + erf cancels to nothing: a `bf16` holds the result there. Minus infinity times the zero of the
+    distribution is a NaN, as the float bodies of `gelu` and the libraries give."""
+    return 0.5 * x * math.erfc(-x / math.sqrt(2.0))
 
 
 def _remainder(x: float, y: float) -> float:
