@@ -46,11 +46,6 @@ from tests.helpers.exact_grid import step
 
 from .cells import (
     CALLED_FROM,
-    FLOATS,
-    INTEGERS,
-    NUMPY,
-    PARTS,
-    RATIONALS,
     Cell,
     Refused,
     Role,
@@ -58,6 +53,7 @@ from .cells import (
     hosted,
     paired,
 )
+from .constants import FLOATS, INTEGERS, NUMPY, PARTS, RATIONALS
 from .domains import DOMAINS, RANGES, STEPPED, WIDE
 from .ledger import CREDIBLE, Ledger, route_of
 from .oracles import DEFINED, Reference, reference

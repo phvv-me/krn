@@ -2122,7 +2122,8 @@ def exp2[F: fp](x: F) -> F:
 def log[F: fp](x: F) -> F:
     """Natural logarithm; zero gives minus infinity, a negative argument and NaN give NaN, and infinity gives infinity.
 
-    Measured on the CPU host (neon), sampled: 0.554 ULP worst over 8,323,071 finite results of the f32 patterns.
+    Measured on the CPU host (neon), sampled: 0.554 ULP worst over 8,323,071 finite results of the f32 patterns; the
+    x86 host of the card (avx2, glibc's logf), by the same sweep: 0.808 ULP.
 
     Supported on (generated):
         NVIDIA: sm_80+ native (bf16 refused; f16 refused)

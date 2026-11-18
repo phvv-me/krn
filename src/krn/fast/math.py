@@ -44,7 +44,7 @@ def _cpu(function: str, ulp: float, detail: str) -> Approximation:
     """
     return Approximation(
         accuracy=f"CPU: no approximate native form, so the precise strict krn.math.{function} is used, at most {ulp} "
-        f"ULP on neon; {detail}",
+        f"ULP on the hosts measured, neon and avx2 with glibc, whose own libm sets it; {detail}",
         relaxation=CPU_KEEPS,
         ulp=ulp,
         sample=CPU_SAMPLE,
@@ -344,9 +344,11 @@ def exp10[F: fp](x: F) -> F:
     ),
     cpu=_cpu(
         "log",
-        0.555,
-        "special values measured on neon: log(+-0) = -inf, log(-1) = NaN, log(inf) = inf, log(-inf) and log(NaN) are "
-        "NaN; a subnormal input is kept (log(1e-40) = -92.1)",
+        0.81,
+        "0.554 on neon and 0.808 on avx2; "
+        "special values measured on neon: "
+        "log(+-0) = -inf, log(-1) = NaN, log(inf) = inf, log(-inf) and log(NaN) are NaN; a subnormal input is kept "
+        "(log(1e-40) = -92.1)",
     ),
 )
 @numerics(Numerics.FAST)
@@ -385,7 +387,8 @@ def log[F: fp](x: F) -> F:
     ),
     cpu=_cpu(
         "log2",
-        0.501,
+        0.76,
+        "0.501 on neon and 0.751 on avx2; "
         "special values measured on neon: log2(+-0) = -inf, log2(-1) = NaN, log2(inf) = inf, log2(-inf) and log2(NaN) "
         "are NaN; a subnormal input is kept (log2(1e-40) = -132.9)",
     ),
@@ -424,7 +427,8 @@ def log2[F: fp](x: F) -> F:
     ),
     cpu=_cpu(
         "log10",
-        0.502,
+        1.84,
+        "0.502 on neon and 1.834 on avx2; "
         "special values measured on neon: log10(+-0) = -inf, log10(-1) = NaN, log10(inf) = inf, log10(-inf) and "
         "log10(NaN) are NaN; a subnormal input is kept (log10(1e-40) = -40)",
     ),
@@ -548,7 +552,8 @@ def cos[F: fp](x: F) -> F:
     ),
     cpu=_cpu(
         "tan",
-        0.738,
+        1.27,
+        "0.738 on neon and 1.269 on avx2; "
         "special values measured on neon: tan(+-inf) = NaN, tan(NaN) = NaN, tan(-0) = -0, tan(1e-40) = 1e-40",
     ),
 )
@@ -586,7 +591,8 @@ def tan[F: fp](x: F) -> F:
     ),
     cpu=_cpu(
         "tanh",
-        0.681,
+        2.14,
+        "0.681 on neon and 2.136 on avx2; "
         "special values measured on neon: tanh(+-inf) = +-1, tanh(+-1000) = +-1, tanh(-0) = -0, tanh(NaN) is NaN, "
         "tanh(1e-40) = 1e-40",
     ),

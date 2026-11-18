@@ -263,7 +263,7 @@ STATED = {
     ("pow", "apple"): "2.0",  # R4, 50M pairs
     ("erf", "apple"): "1.68",  # math/__init__.py, erf docstring, exhaustive over float32 on apple_m4
     ("exp", "cpu"): "0.514",  # math/__init__.py, exp docstring, sampled on neon
-    ("log", "cpu"): "0.554",  # math/__init__.py, log docstring, sampled on neon
+    ("log", "cpu"): "0.81",  # math/__init__.py, log docstring: the host's logf, 0.554 on neon and 0.808 on avx2
     ("sin", "cpu"): "0.8458",  # math/__init__.py, sin docstring: exhaustive on neon, the host libm's sinf
     ("rsqrt", "cpu"): "1.49",  # math/__init__.py, rsqrt docstring: the root and the quotient each round once
     ("exp", "nv"): "1.93",  # roadmap/01-language/math-coverage.md, card round C6, exhaustive

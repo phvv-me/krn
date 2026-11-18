@@ -19,9 +19,7 @@ from enum import StrEnum, auto
 from functools import cached_property
 from pathlib import Path
 from types import ModuleType
-from typing import cast
 
-import ml_dtypes
 import numpy as np
 
 import krn
@@ -35,31 +33,8 @@ from krn.compiler.ir import Kernel
 from krn.debug import capture
 from krn.errors import CaptureError, TargetError
 
-from .constants import RESULT
+from .constants import FLOATS, NUMPY, RESULT
 
-# the number types of the table, each with the NumPy type that holds its values on the host
-# ml_dtypes declares bfloat16 as a plain `np.generic`, though it is a float type that NumPy arrays hold: the cast
-# says what its stubs leave out, so the grid helpers take it as they take float16
-BFLOAT16 = cast("type[np.floating]", ml_dtypes.bfloat16)
-FLOATS: dict[str, type[np.floating]] = {"f16": np.float16, "bf16": BFLOAT16, "f32": np.float32, "f64": np.float64}
-INTEGERS: dict[str, type[np.integer]] = {
-    "i8": np.int8, "i16": np.int16, "i32": np.int32, "i64": np.int64, "u8": np.uint8, "u16": np.uint16,
-    "u32": np.uint32, "u64": np.uint64,
-}  # fmt: skip
-# NumPy has no complex type of two float16 parts: a c32 array is a record of the two, the real part first
-HALF_COMPLEX = np.dtype([("real", np.float16), ("imag", np.float16)])
-# a fraction is a record of its two integers, the numerator first: q64 is 2 int32
-RATIONALS: dict[str, np.dtype] = {
-    f"q{2 * bits}": np.dtype([("num", f"int{bits}"), ("den", f"int{bits}")]) for bits in (8, 16, 32, 64)
-}
-NUMPY: dict[str, type[np.generic] | np.dtype] = {
-    **FLOATS, **INTEGERS, "u1": np.bool_, "c32": HALF_COMPLEX, "c64": np.complex64, "c128": np.complex128,
-    **RATIONALS,
-}  # fmt: skip
-# the float type of each part of a complex host type
-PARTS: dict[np.dtype, type[np.floating]] = {
-    HALF_COMPLEX: np.float16, np.dtype(np.complex64): np.float32, np.dtype(np.complex128): np.float64,
-}  # fmt: skip
 PACKED = ("i8x4", "u8x4", "i16x2", "u16x2", "f16x2", "bf16x2")  # words a function may fix a parameter to
 GENERIC = frozenset({"Scalar", "Ordered", "Integer", "FloatingPoint", "Float", "cfp"})
 CONTAINERS = frozenset({"Tile", "Tensor", "Rank", "Vector", "Matrix", "float", "int", "bool", "None"})
@@ -76,7 +51,10 @@ RESULT_TYPES: dict[tuple[str, str, str], tuple[str, ...]] = {}  # function, type
 
 
 def hosted(values: np.ndarray, dtype: type[np.generic] | np.dtype) -> np.ndarray:
-    """Complex `values` of shape (n,) as an array of a complex host type, each part rounded to the type's part."""
+    """Complex values as an array of a complex host type.
+
+    values: complex128 of shape (n,). The result has shape (n,) and the dtype `dtype`, a NumPy complex type or a
+    record of 2 parts, each part rounded to the type of a part."""
     if np.dtype(dtype).names is None:
         return values.astype(dtype)
     records = np.zeros(values.shape, dtype)
@@ -85,7 +63,10 @@ def hosted(values: np.ndarray, dtype: type[np.generic] | np.dtype) -> np.ndarray
 
 
 def paired(values: np.ndarray) -> np.ndarray:
-    """A record array of two parts as a complex128 array of the same values, and any other array as it is."""
+    """A record array of 2 parts as a complex array of the same values.
+
+    values: shape (n,), a record of `real` and `imag`, or any other dtype. The result has shape (n,): complex128
+    for a record, and `values` itself for any other array."""
     if values.dtype.names is None:
         return values
     wide = np.zeros(values.shape, np.complex128)
