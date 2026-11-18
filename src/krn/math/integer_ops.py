@@ -40,13 +40,17 @@ def umul24(x: u32, y: u32) -> u32:
 
 @operation
 def mulhi(x: i32, y: i32) -> i32:
-    """The high 32 bits of the signed product of x and y, as CUDA's __mulhi."""
+    """The high 32 bits of the signed product of x and y, as CUDA's __mulhi.
+
+    The product is written in 64 bits because that is how a compiler is told to emit the multiply-high
+    instruction of the machine: the result is the same integer for every pair, so nothing is gained or lost in a
+    wider type, and 4 products of 16-bit halves would compute it several times slower."""
     return ((x.to(i64) * y.to(i64)) >> 32).to(i32)
 
 
 @operation
 def umulhi(x: u32, y: u32) -> u32:
-    """The high 32 bits of the unsigned product of x and y, as CUDA's __umulhi."""
+    """The high 32 bits of the unsigned product of x and y, as CUDA's __umulhi, written as `mulhi` is."""
     return ((x.to(u64) * y.to(u64)) >> 32).to(u32)
 
 

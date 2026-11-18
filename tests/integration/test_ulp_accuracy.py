@@ -265,7 +265,7 @@ STATED = {
     ("exp", "cpu"): "0.514",  # math/__init__.py, exp docstring, sampled on neon
     ("log", "cpu"): "0.81",  # math/__init__.py, log docstring: the host's logf, 0.554 on neon and 0.808 on avx2
     ("sin", "cpu"): "0.8458",  # math/__init__.py, sin docstring: exhaustive on neon, the host libm's sinf
-    ("rsqrt", "cpu"): "1.49",  # math/__init__.py, rsqrt docstring: the root and the quotient each round once
+    ("rsqrt", "cpu"): "0.5",  # math/__init__.py, rsqrt docstring: one Newton step on the exact residual
     ("exp", "nv"): "1.93",  # roadmap/01-language/math-coverage.md, card round C6, exhaustive
     ("log", "nv"): "0.86",
     ("sin", "nv"): "1.50",

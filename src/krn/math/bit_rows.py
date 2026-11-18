@@ -44,8 +44,7 @@ def toward_zero[H: fp](x: H) -> H:
 @kernel
 def split[H: fp](x: H) -> tuple[H, H]:
     """The fraction and the whole part of x, each with the sign of x, as C's modf: an infinity has a zero fraction
-    and a NaN is a NaN twice. The general body of `modf` in a half type makes LLVM's x86 back end abort on an
-    assertion (SelectionDAG.cpp:7844, llvmlite of 2026-11), so the half form is built from the rows here."""
+    and a NaN is a NaN twice. It is the row of `modf` that names the half types, built from the rows here."""
     whole = toward_zero(x)
     endless = (x == x) and (x - x != 0.0)
     return signed_as(math.where(endless, 0.0, x - whole), x), whole

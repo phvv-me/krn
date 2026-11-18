@@ -474,9 +474,10 @@ class AIR(Dialect):
     counting_barrier = False  # a count sums the simdgroups' ballots through a shared array, then a barrier
     full_warp_barrier = True  # the SIMD-group barrier waits for every lane of the simdgroup
     # Metal's compiler stops on llvm.smul.with.overflow.i64 of two runtime values (XPC_ERROR_CONNECTION_INTERRUPTED,
-    # example 710), and its llvm.umul.with.overflow.i16 sets the flag where the wrapped product is nonzero (1 * 1
-    # overflows and 256 * 256 does not, seen on the M4 in 2026-11, and the same for a product widened to 64 bits and
-    # compared with 65535), so these products read the overflow from their quotient.
+    # example 710), and a branch on the flag of llvm.umul.with.overflow.i16 is taken where the wrapped product is
+    # nonzero (1 * 1 takes it and 256 * 256 does not, while the same flag stored as a value is right, as is every
+    # other 16-bit overflow intrinsic; seen on the M4 in 2026-11, and the same for a product widened and compared
+    # with 65535), so these products read the overflow from their quotient.
     product_by_quotient = frozenset({I64, U64, U16})
     constant_space = CONSTANT_SPACE
 
