@@ -3,15 +3,20 @@ overloaded for each operand shape, so the operation states its signature once an
 The registry and capture see the function a form wraps (`compiler.source.plain`), so an operation's identity is that
 function, and no table, row or host call changes."""
 
+from collections.abc import Callable, Mapping
 from types import FunctionType
 from typing import TYPE_CHECKING, overload
 
+from ..compiler.dtypes import as_dtype
+from ..types.method import Method
 from ..types.rounding import Rounding
+from . import operation
 
 if TYPE_CHECKING:
     from krn.frontend.tensor import Tensor
     from krn.frontend.tile import Rank, Tile
 
+    from ..facts.targets import Target
     from ..types import ℂ, ℝ, i32, u1
     from ..types.classes import Class
     from ..types.numbers.floating import FloatingPoint, cfp, fp
@@ -20,6 +25,10 @@ if TYPE_CHECKING:
 NEAREST = Rounding.NEAREST
 
 type Operand = ℝ | Tile[ℝ] | Tensor[ℝ]
+# the operands a function of the reals converts, by the float it computes them in and gives back: an integer in
+# the float of its width, a fraction in the float of the width of its parts and f32 at least
+# the type a call computes in by its `via` keyword: a float, or a complex type for a complex operand
+type Via = type[FloatingPoint] | type[cfp]
 type Field = ℂ | Tile[ℂ] | Tensor[ℂ]
 
 
@@ -33,6 +42,44 @@ class Form:
         self.__name__ = function.__name__
         self.__qualname__ = function.__qualname__
         self.__wrapped__ = function
+
+    @overload
+    def specialize[S](self, body: Callable[..., S], /) -> Callable[..., S]: ...
+
+    @overload
+    def specialize[S](
+        self,
+        /,
+        *,
+        target: type[Target] | None = None,
+        arch: str | tuple[str, ...] | None = None,
+        scalar: bool = False,
+        method: Method | None = None,
+    ) -> Callable[[Callable[..., S]], Callable[..., S]]: ...
+
+    def specialize[S](
+        self,
+        body: Callable[..., S] | None = None,
+        /,
+        *,
+        target: type[Target] | None = None,
+        arch: str | tuple[str, ...] | None = None,
+        scalar: bool = False,
+        method: Method | None = None,
+    ) -> Callable[..., S] | Callable[[Callable[..., S]], Callable[..., S]]:
+        """Register a body as the form of this operation for the types its parameters are annotated with.
+
+        `@exp.specialize` over `def _(x: T.f16 | T.bf16): ...` gives `exp` that body for the 2 half types, on every
+        target that has no form of its own for them. `@exp.specialize(target=CPU)` gives it to the CPUs alone, ahead
+        of a body written for every target, and `arch="neon"`, or a tuple of names, to the CPUs of those
+        architectures alone: a route goes to the hardware it was measured the fastest on, ahead of the row every
+        CPU has. `scalar=True` gives it to scalar operands alone, where its kernel does what a tile cannot yet, and
+        a tile keeps the other rows. `method="approx"` gives it to the approximate version of an operation
+        that has versions (`Versioned`); a body with no method is of the precise one."""
+        archs = (arch,) if isinstance(arch, str) else arch or ()
+        targets = (target,) if target else ()
+        register = operation.overload(self.function, *targets, archs=archs, scalar=scalar, method=method)
+        return register if body is None else register(body)
 
 
 def underlying[T](value: T) -> FunctionType | None:
@@ -61,19 +108,68 @@ class Unary(Form):
 
 class Analytic(Form):
     """An operation of one operand that is closed over the complex numbers too: a real or a complex scalar, or a Tile
-    or a Tensor of one, gives a value of the same type. Its table holds a row over the parts for a complex operand."""
+    or a Tensor of one, gives a value of the same type. Its table holds a row over the parts for a complex operand.
+
+    A call may name its route, as constants read when the kernel is captured: `via=T.f64` computes in that float
+    type, or `via=T.c128` in that complex type for a complex operand, and converts the result back, and
+    `approx=True` takes the approximate form of the target where the function
+    has one (what `krn.fast.math` names)."""
 
     @overload
-    def __call__[X: ℂ](self, x: X) -> X: ...
+    def __call__[X: ℂ](self, x: X, *, approx: bool = False, via: Via | None = None) -> X: ...
 
     @overload
-    def __call__[X: ℂ, D: Rank](self, x: Tile[X, D]) -> Tile[X, D]: ...
+    def __call__[X: ℂ, D: Rank](self, x: Tile[X, D], *, approx: bool = False, via: Via | None = None) -> Tile[X, D]: ...
 
     @overload
-    def __call__[X: ℂ, D: Rank](self, x: Tensor[X, D]) -> Tensor[X, D]: ...
+    def __call__[X: ℂ, D: Rank](
+        self, x: Tensor[X, D], *, approx: bool = False, via: Via | None = None
+    ) -> Tensor[X, D]: ...
 
-    def __call__(self, x: Field) -> Field:
+    def __call__(self, x: Field, *, approx: bool = False, via: Via | None = None) -> Field:
         return self.function(x)
+
+
+class Versioned(Form):
+    """An operation of one operand, closed over the complex numbers, with up to 3 versions that `method=` picks.
+
+    `"approx"` is the fastest the device has for the type of the operand, and `"precise"` the most exact. A call
+    that names none, `method=None`, takes the fastest, and that is all a type with one version needs, as a
+    float of 8 bits or fewer that reads a table. A call names one version and nothing else, so no pair of
+    keywords needs a meaning. The method is a constant, read when the kernel is captured. A type or a device
+    with no path for a version it is asked for by name is not implemented (`MethodNotImplemented`), as a
+    native tanh of an integer; the precise version exists for every type the function takes. `"native"` is
+    the device's own function alone, a printed name or an instruction."""
+
+    @overload
+    def __call__[X: ℂ](self, x: X, *, method: Method | None = None) -> X: ...
+
+    @overload
+    def __call__[X: ℂ, D: Rank](self, x: Tile[X, D], *, method: Method | None = None) -> Tile[X, D]: ...
+
+    @overload
+    def __call__[X: ℂ, D: Rank](self, x: Tensor[X, D], *, method: Method | None = None) -> Tensor[X, D]: ...
+
+    def __call__(self, x: Field, *, method: Method | None = None) -> Field:
+        return self.function(x)
+
+    def __init__(self, function: FunctionType) -> None:
+        super().__init__(function)
+        operation.versions(function, "approx")
+
+    def bound(self, target: Target, dtype: type[Scalar], method: Method = "approx") -> float | None:
+        """The largest error the version `method` states on `target` for `dtype`, in units of the type."""
+        return operation.stated(self.function, target, as_dtype(dtype), method)
+
+    def within(
+        self, dtype: type[Scalar], *, approx: Mapping[type[Target], float], precise: Mapping[type[Target], float]
+    ) -> None:
+        """State the largest error of each version for `dtype`, by family of devices, in units of the type.
+
+        It is said once, beside the function, and the tests and the documentation read it from there. An
+        approximate version is within 2**-11 of the value on every device, so a bound past that is refused."""
+        operation.state(self.function, as_dtype(dtype), "approx", approx)
+        operation.state(self.function, as_dtype(dtype), "precise", precise)
 
 
 class Folded(Form):
@@ -288,15 +384,33 @@ class Rounded(Form):
     is the operation as IEEE 754 defines it."""
 
     @overload
-    def __call__[X: ℂ](self, x: X, rounding: Rounding = NEAREST) -> X: ...
+    def __call__[X: ℂ](
+        self, x: X, rounding: Rounding = NEAREST, *, approx: bool = False, via: Via | None = None
+    ) -> X: ...
 
     @overload
-    def __call__[X: ℂ, D: Rank](self, x: Tile[X, D], rounding: Rounding = NEAREST) -> Tile[X, D]: ...
+    def __call__[X: ℂ, D: Rank](
+        self,
+        x: Tile[X, D],
+        rounding: Rounding = NEAREST,
+        *,
+        approx: bool = False,
+        via: Via | None = None,
+    ) -> Tile[X, D]: ...
 
     @overload
-    def __call__[X: ℂ, D: Rank](self, x: Tensor[X, D], rounding: Rounding = NEAREST) -> Tensor[X, D]: ...
+    def __call__[X: ℂ, D: Rank](
+        self,
+        x: Tensor[X, D],
+        rounding: Rounding = NEAREST,
+        *,
+        approx: bool = False,
+        via: Via | None = None,
+    ) -> Tensor[X, D]: ...
 
-    def __call__(self, x: Field, rounding: Rounding = NEAREST) -> Field:
+    def __call__(
+        self, x: Field, rounding: Rounding = NEAREST, *, approx: bool = False, via: Via | None = None
+    ) -> Field:
         return self.function(x)
 
 
@@ -325,10 +439,26 @@ class RoundedQuotient(Form):
 
 class Fused(Form):
     """`a * b + c` with one rounding: the first operand gives the type, a scalar, a Tile or a Tensor, and each of the
-    others is of its kind, a scalar of its type or a literal. `rounding` is a constant of `krn.types`."""
+    others is of its kind, a scalar of its type or a literal. `rounding` is a constant of `krn.types`.
+
+    More operands come in pairs, a multiplier and a term, and each pair is one more fused step on the result so
+    far, in the order written: `fma(a, b, c, d, e)` is `fma(fma(a, b, c), d, e)`."""
 
     @overload
     def __call__[T: Scalar](self, a: T, b: T | float, c: T | float, rounding: Rounding = NEAREST) -> T: ...
+
+    @overload
+    def __call__[T: Scalar](
+        self,
+        a: T,
+        b: T | float,
+        c: T | float,
+        d: T | float,
+        e: T | float,
+        /,
+        *more: T | float,
+        rounding: Rounding = NEAREST,
+    ) -> T: ...
 
     @overload
     def __call__[T: Scalar, D: Rank](
@@ -345,6 +475,7 @@ class Fused(Form):
         a: Scalar | Tile | Tensor,
         b: Scalar | Tile | Tensor | float,
         c: Scalar | Tile | Tensor | float,
+        *more: Scalar | float | Rounding,  # a mode after 3 operands, or pairs of a multiplier and a term
         rounding: Rounding = NEAREST,
     ) -> Scalar | Tile | Tensor:
         return self.function(a, b, c)

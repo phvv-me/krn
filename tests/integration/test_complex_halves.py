@@ -3,11 +3,10 @@
 NumPy has no complex type of two float16 parts, so a `c32` array is a record of the two, the real part first, four
 bytes an element as the device holds it. The 4 operators are the half precision arithmetic of the parts: a sum, a
 difference and a product are checked bit for bit against the same formulas in NumPy's float16, and a quotient, which
-is Smith's division, is held to 4 units of the last place. A function of `krn.math` whose body scales by a power
-of two a half does not hold has no `c32` form and is refused by name: the kernel converts the value to `c64`, and
-the result back, which rounds each part once, so it is held to half a unit of the last place of the larger part
-against NumPy's complex128 value. A conversion to a wider complex type is exact and one to `c32` rounds each part
-once."""
+is Smith's division, is held to 4 units of the last place. A function of `krn.math` with a `c64` form and no
+`c32` one computes in `c64` and rounds each part once, as the same conversions written in the kernel do, so it
+is held to half a unit of the last place of the larger part against NumPy's complex128 value. A conversion to a
+wider complex type is exact and one to `c32` rounds each part once."""
 
 import numpy as np
 import pytest
@@ -15,7 +14,7 @@ import pytest
 import krn
 from krn import Matrix, Vector, block, items, kernel, math
 from krn import types as T
-from krn.errors import ConstantOverflowError, TargetError
+from krn.errors import ConstantOverflowError
 
 HALF_COMPLEX = np.dtype([("real", np.float16), ("imag", np.float16)])
 ROUNDED_ONCE = 0.51  # units of the last place of the larger part: a half of one, and what the c64 value is off by
@@ -55,15 +54,14 @@ def converted(z: Vector[T.c32], x: Vector[T.f16], v: Vector[T.c64], wide: Vector
 @kernel
 def tiles(a: Matrix[T.c32], b: Matrix[T.c32], out: Matrix[T.c32], size: Matrix[T.f16]) -> None:
     rows, cols = block.tile(8, 8)
-    wide = a[rows, cols].to(T.c64)
-    out[rows, cols] = math.exp(wide).to(T.c32) * b[rows, cols] + math.sqrt(wide).to(T.c32)
-    size[rows, cols] = math.abs(wide).to(T.f16)
+    out[rows, cols] = math.exp(a[rows, cols]) * b[rows, cols] + math.sqrt(a[rows, cols])
+    size[rows, cols] = math.abs(a[rows, cols].to(T.c64)).to(T.f16)
 
 
 @kernel
-def exponential(z: Vector[T.c32], out: Vector[T.c32]) -> None:
+def cosines(z: Vector[T.c32], out: Vector[T.c32]) -> None:
     for i in items(z.shape[0]):
-        out[i] = math.exp(z[i])
+        out[i] = math.cos(z[i])
 
 
 @kernel
@@ -115,10 +113,15 @@ def test_a_sum_a_difference_and_a_product_of_c32_values_are_half_arithmetic_of_t
         assert np.array_equal(out, want), (device.target.arch, np.flatnonzero(out != want)[:4])
 
 
-def test_a_function_with_no_c32_form_is_refused_by_name_on_every_device() -> None:
+def test_a_function_with_no_c32_form_computes_in_c64_and_rounds_each_part_once_on_every_device() -> None:
+    z = sample(256, 3)
+    want = np.cos(exact(z))
+    larger = np.maximum(np.abs(want.real), np.abs(want.imag))
+    kept = (larger > 0.5) & (larger < 8000.0)  # where a half holds both parts as normal values
     for device in krn.devices():
-        with pytest.raises(TargetError, match=r"exp has no c32 form.*convert the operand with \.to\(T\.c64\)"):
-            exponential[device](sample(4, 3), np.zeros(4, HALF_COMPLEX))
+        out = np.zeros(256, HALF_COMPLEX)
+        cosines[device](z, out)
+        assert units(out[kept], want[kept]).max() <= ROUNDED_ONCE, device.target.arch
 
 
 def test_a_function_of_a_c32_value_converted_to_c64_is_rounded_once_on_every_device() -> None:

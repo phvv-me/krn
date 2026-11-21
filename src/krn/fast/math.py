@@ -17,9 +17,10 @@ from typing import overload
 
 from krn._internals.forms import Unary
 from krn._internals.operation import Approximation, Fast, Numerics, numerics, operation
+from krn.facts.targets import CPU, NV, Apple
 from krn.frontend.tensor import Tensor
 from krn.frontend.tile import Rank, Tile
-from krn.types.numbers.floating import fp
+from krn.types.numbers.floating import bf16, f16, f32, fp
 
 from .. import math as strict
 
@@ -88,6 +89,14 @@ def sqrt[F: fp](x: F) -> F:
 
     """
     return strict.sqrt(x)
+
+
+@sqrt.specialize(target=CPU)
+@sqrt.specialize(target=Apple)
+@sqrt.specialize(target=NV)
+def _sqrt_of_a_half(x: f16 | bf16):
+    """The fast square root of a half: the fast f32 form, rounded once."""
+    return sqrt(x.to(f32)).to(x.dtype)
 
 
 @Unary
@@ -251,6 +260,14 @@ def exp[F: fp](x: F) -> F:
     return strict.exp(x)
 
 
+@exp.specialize(target=CPU)
+@exp.specialize(target=Apple)
+@exp.specialize(target=NV)
+def _exp_of_a_half(x: f16 | bf16):
+    """The fast exponential of a half: the fast f32 form, rounded once."""
+    return exp(x.to(f32)).to(x.dtype)
+
+
 @Unary
 @Fast(
     nv=Approximation(
@@ -365,6 +382,14 @@ def log[F: fp](x: F) -> F:
 
     """
     return strict.log(x)
+
+
+@log.specialize(target=CPU)
+@log.specialize(target=Apple)
+@log.specialize(target=NV)
+def _log_of_a_half(x: f16 | bf16):
+    """The fast natural logarithm of a half: the fast f32 form, rounded once."""
+    return log(x.to(f32)).to(x.dtype)
 
 
 @Unary
@@ -491,6 +516,14 @@ def sin[F: fp](x: F) -> F:
     return strict.sin(x)
 
 
+@sin.specialize(target=CPU)
+@sin.specialize(target=Apple)
+@sin.specialize(target=NV)
+def _sin_of_a_half(x: f16 | bf16):
+    """The fast sine of a half: the fast f32 form, rounded once."""
+    return sin(x.to(f32)).to(x.dtype)
+
+
 @Unary
 @Fast(
     nv=Approximation(
@@ -531,6 +564,14 @@ def cos[F: fp](x: F) -> F:
 
     """
     return strict.cos(x)
+
+
+@cos.specialize(target=CPU)
+@cos.specialize(target=Apple)
+@cos.specialize(target=NV)
+def _cos_of_a_half(x: f16 | bf16):
+    """The fast cosine of a half: the fast f32 form, rounded once."""
+    return cos(x.to(f32)).to(x.dtype)
 
 
 @Fast(

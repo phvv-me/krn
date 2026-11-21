@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 from krn import debug
 from krn._internals import jit
 from krn._internals.nvvm.kernel_printer import KernelPrinter
+from krn._internals.nvvm.module import GRID
 from krn._internals.passes import PASSES
 from krn.compiler import boundary
 from krn.compiler.admission import target_refusal
@@ -118,7 +119,7 @@ class Program:
         self.key = lowered.key
         self.kernel = lowered.kernel
         self.engine = engine
-        address = engine.get_function_address(lowered.kernel.name)
+        address = engine.get_function_address(lowered.kernel.name + GRID)
         self.entry = ctypes.CFUNCTYPE(None, *argtypes, *GEOMETRY)(address)
 
 
@@ -232,7 +233,7 @@ class CPUBackend(Backend):
             if (program := self._programs.get(lowered.key)) is None:
                 argtypes = _argument_types(lowered.kernel)
                 engine = jit.compile(
-                    lowered.text, lowered.kernel.name, len(argtypes) + len(GEOMETRY), _optimization(lowered)
+                    lowered.text, lowered.kernel.name + GRID, len(argtypes) + len(GEOMETRY), _optimization(lowered)
                 )
                 program = self._programs[lowered.key] = Program(lowered, engine, argtypes)
             return program

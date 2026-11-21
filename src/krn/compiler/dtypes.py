@@ -25,12 +25,12 @@ class Kind(StrEnum):
     PY_FLOAT = auto()
     PACKED = auto()
     COMPLEX = auto()
-    RATIONAL = auto()  # a fraction of two signed integers: its numerator, then its denominator
+    RATIONAL = auto()  # a fraction: its signed numerator, then its unsigned denominator of the same width
     TOKEN = auto()  # an mbarrier arrival: opaque, with no arithmetic and no comparison
 
 
 FLOAT_NAMES = {
-    (16, 10): "f16", (16, 7): "bf16", (32, 23): "f32", (64, 52): "f64",
+    (16, 10): "f16", (16, 7): "bf16", (32, 23): "f32", (64, 52): "f64", (128, 112): "f128",
     (8, 3): "f8e4m3fn", (8, 2): "f8e5m2", (6, 3): "f6e2m3", (6, 2): "f6e3m2", (4, 1): "f4e2m1", (8, 0): "e8m0",
 }  # fmt: skip
 FNUZ_NAMES = {(8, 3): "f8e4m3fnuz", (8, 2): "f8e5m2fnuz"}
@@ -40,7 +40,10 @@ STANDARD_BITS = (8, 16, 32, 64)
 @cache
 def _largest(exp_bits: int, man_bits: int, special: Special) -> float:
     """(1 + m / 2^man) * 2^(e - bias) at the top code that stays finite. An IEEE format reserves the all-ones exponent
-    for inf and nan, and e4m3fn reserves its all-ones mantissa for nan; the FNUZ bias is one higher."""
+    for inf and nan, and e4m3fn reserves its all-ones mantissa for nan; the FNUZ bias is one higher. A format wider
+    than a Python float, as binary128 is, holds every Python float, so its largest value reads as an infinity."""
+    if exp_bits > 11:
+        return math.inf
     bias = 2 ** (exp_bits - 1) - 1 + (special is Special.FNUZ)
     top, mantissa = 2**exp_bits - 1, 2**man_bits - 1
     match special:
@@ -242,7 +245,7 @@ def sint(bits: int) -> Dtype:
     return canonical(Dtype(Kind.SINT, bits))
 
 
-SUB_BYTE_INTEGERS = (*(uint(bits) for bits in range(1, 8)), *(sint(bits) for bits in range(2, 8)))  # u1..u7, i2..i7
+SUB_BYTE_INTEGERS = (*(uint(bits) for bits in range(1, 8)), *(sint(bits) for bits in range(1, 8)))  # u1..u7, i1..i7
 
 
 def fp(exponent: int, mantissa: int, *, fnuz: bool = False, signed: bool = True) -> Dtype:
@@ -261,8 +264,15 @@ def complex_of(part: Dtype) -> Dtype:
 
 
 def rational_of(part: Dtype) -> Dtype:
-    """The fraction of two integers of the signed type `part`: `rational_of(I32)` is q64."""
+    """The fraction whose numerator is of the signed type `part`: `rational_of(I32)` is q64.
+
+    Its two parts are stored as a pair of `part`, and the second holds the bits of the unsigned denominator."""
     return canonical(Dtype(Kind.RATIONAL, 2 * part.bits, part=part))
+
+
+def denominator_of(rational: Dtype) -> Dtype:
+    """The unsigned type of a fraction's denominator, as wide as its numerator: `denominator_of(Q64)` is u32."""
+    return uint(part_of(rational).bits)
 
 
 def part_of(complex_type: Dtype) -> Dtype:
@@ -274,6 +284,7 @@ def part_of(complex_type: Dtype) -> Dtype:
 
 
 F16, BF16, F32, F64 = fp(5, 10), fp(8, 7), fp(8, 23), fp(11, 52)
+F128 = fp(15, 112)  # binary128, on the devices with `Feature.FLOAT128`
 F4E2M1 = fp(2, 1)  # one code a byte: the element of a float4 host array, read and written as a narrow float
 F4E2M1X2 = canonical(Dtype(Kind.FLOAT, 4, 1, packed=True))  # two codes a byte, read-only, packed by the host copy
 PY_BOOL, PY_INT, PY_FLOAT = (
@@ -299,7 +310,7 @@ HALF = frozenset({F16, BF16})  # the half precision floats
 # integers of 8 bits and fewer, which have no float of their width that computes; a value the float does not hold
 # exactly raises in the kernel (owner, 2026-11-17)
 FLOAT_OF = {
-    U1: F16,
+    **dict.fromkeys(SUB_BYTE_INTEGERS, F16),
     U8: F16,
     sint(8): F16,
     U16: F16,
@@ -322,7 +333,7 @@ PACKED_DTYPES: dict[type, Dtype] = {
 
 def is_sketch_type[V](found: Sketch | V | None) -> TypeGuard[type[scalar.Scalar]]:
     """Whether a `krn` value is a number type krn has: `T.f16`, `T.u8`, `T.uint[T.L[3]]`, `T.u8x4`."""
-    origins = (integer.uint, integer.sint, floating.fp, floating.cfp, rational.rat)
+    origins = (integer.uint, integer.sint, floating.fp, floating.cfp, rational.frac)
     return get_origin(found) in origins or found in floating.PACKED
 
 
@@ -343,8 +354,11 @@ def from_sketch[S: scalar.Scalar](sketch: type[S]) -> Dtype:
             return fp(*widths[:2], fnuz=floating.fnuz in get_args(sketch), signed=floating.fnu not in get_args(sketch))
         case floating.cfp:  # a complex type names the float type of its two parts
             return complex_of(from_sketch(get_args(sketch)[0]))
-        case rational.rat:  # a rational type names the integer type of its two parts
-            return rational_of(from_sketch(get_args(sketch)[0]))
+        case rational.frac:  # a rational type names the signed type of its numerator, then its denominator's
+            num, den = (from_sketch(part) for part in get_args(sketch))
+            if den != uint(num.bits):
+                raise TypeError(f"a fraction takes a denominator as wide as its numerator, unsigned: {num} and {den}")
+            return rational_of(num)
     raise TypeError(f"{sketch} has no lowering in this slice")
 
 

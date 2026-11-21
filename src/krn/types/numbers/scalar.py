@@ -75,15 +75,19 @@ class Scalar:
         intercepted_by_capture("Scalar.view")
 
     @overload
-    def to[U: Scalar](self, dtype: type[U], rounding: Rounding | None = None) -> U: ...
+    def to[U: Scalar](self, dtype: type[U], rounding: Rounding | None = None, *, exact: bool = False) -> U: ...
     @overload
     def to(self, dtype: Selector, rounding: Rounding | None = None) -> FloatingPoint: ...
-    def to[U: Scalar](self, dtype: type[U] | Selector, rounding: Rounding | None = None) -> U | FloatingPoint:
+    def to[U: Scalar](
+        self, dtype: type[U] | Selector, rounding: Rounding | None = None, *, exact: bool = False
+    ) -> U | FloatingPoint:
         """Convert explicitly; a selector resolves when the kernel is captured.
 
         A narrow float (fp8, fp6, fp4) rounds to nearest even and saturates, and a target without its instruction
         composes it in software. A rounding mode, as in `x.to(T.i32, T.rd)`, names the side a conversion that rounds
-        goes to: a float to an integer truncates without one, and a value that becomes a float rounds to nearest."""
+        goes to: a float to an integer truncates without one, and a value that becomes a float rounds to nearest.
+        `exact=True` is for an integer that becomes a float: a value the float does not hold exactly raises
+        OverflowError in the kernel, where the plain conversion rounds it."""
         intercepted_by_capture("Scalar.to")
 
 

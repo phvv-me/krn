@@ -77,8 +77,7 @@ def lengths[F: T.fp](a: Vector[F], b: Vector[F], out: Vector[F]) -> None:
 
 @kernel
 def composed[F: T.fp](a: Vector[F], b: Vector[F], out: Matrix[F]) -> None:
-    """8 functions of halves with no row of their own on most devices: 5 built from the functions the type has, and
-    3 that run their own body in the type."""
+    """8 functions of halves with no row of their own on most devices, which compute through float32."""
     for i in items(a.shape[0]):
         out[0, i] = math.sinpi(a[i])
         out[1, i] = math.cospi(a[i])
@@ -92,6 +91,6 @@ def composed[F: T.fp](a: Vector[F], b: Vector[F], out: Matrix[F]) -> None:
 
 @kernel
 def unheld[F: T.fp](x: Vector[F], out: Vector[F]) -> None:
-    """A function whose own body does not hold in a half type."""
+    """A special function of 2 values, which no device has in a half type."""
     for i in items(x.shape[0]):
         out[i] = math.betaln(x[i], x[i])

@@ -173,3 +173,18 @@ def test_one_compiled_kernel_launched_with_other_shapes_from_one_thread_and_from
 
     with ThreadPoolExecutor(max_workers=8) as pool:
         assert all(pool.map(worker, range(8)))
+
+
+@kernel
+def expf(x: Vector[T.f32], out: Vector[T.f32]) -> None:
+    for i in items(x.shape[0]):
+        out[i] = math.exp(x[i])
+
+
+def test_a_kernel_named_as_the_libm_function_it_calls_runs_on_every_device() -> None:
+    """A host module declares `expf` to call it, so the launch enters the kernel by a name of its own."""
+    x = np.array([0.0, 1.0, -2.5, 10.0], np.float32)
+    for device in krn.devices():
+        out = np.zeros_like(x)
+        expf[device](x, out)
+        np.testing.assert_allclose(out, np.exp(x.astype(np.float64)), rtol=3e-7)

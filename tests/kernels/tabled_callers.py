@@ -158,7 +158,14 @@ def scales(
 @kernel
 def unlisted(x: Vector[T.f8e4m3fn], out: Vector[T.f8e4m3fn]) -> None:
     for i in items(x.shape[0]):
-        out[i] = math.sinpi(x[i])
+        out[i] = math.j0(x[i])
+
+
+@kernel
+def unlisted_of_any[F: T.fp](x: Vector[F], out: Vector[F]) -> None:
+    """A function with no table for any float of 8 bits, of each element."""
+    for i in items(x.shape[0]):
+        out[i] = math.j0(x[i])
 
 
 @kernel
@@ -194,15 +201,34 @@ def computed_in_a_byte(
 
 
 @kernel
+def five_of_a_complex[C: T.cfp](z: Vector[C], out: Matrix[C]) -> None:
+    """exp, log, sqrt, sin and tanh of each complex value of narrow parts, a row a function."""
+    for i in items(z.shape[0]):
+        out[0, i] = math.exp(z[i])
+        out[1, i] = math.log(z[i])
+        out[2, i] = math.sqrt(z[i])
+        out[3, i] = math.sin(z[i])
+        out[4, i] = math.tanh(z[i])
+
+
+@kernel
 def root_in_a_byte(z: Vector[T.c8], out: Vector[T.c8]) -> None:
     for i in items(z.shape[0]):
         out[i] = math.sqrt(z[i])
 
 
 @kernel
-def unlisted_in_a_byte(z: Vector[T.c8], out: Vector[T.c8]) -> None:
+def unlisted_in_a_byte(z: Vector[T.c8], out: Vector[T.c8], twin: Vector[T.c8]) -> None:
+    """A function with no table for the type, and the same function computed in `c64` by written conversions."""
     for i in items(z.shape[0]):
-        out[i] = math.tanh(math.atan(z[i]))
+        out[i] = math.atan(z[i])
+        twin[i] = math.atan(z[i].to(T.c64)).to(T.c8)
+
+
+@kernel
+def formless_in_a_byte(z: Vector[T.c8], out: Vector[T.c8]) -> None:
+    for i in items(z.shape[0]):
+        out[i] = math.erf(z[i])
 
 
 @kernel
@@ -234,6 +260,14 @@ def root_in_2_bytes(z: Vector[T.c16], out: Vector[T.c16]) -> None:
 
 
 @kernel
-def unlisted_in_2_bytes(z: Vector[T.c16], out: Vector[T.c16]) -> None:
+def unlisted_in_2_bytes(z: Vector[T.c16], out: Vector[T.c16], twin: Vector[T.c16]) -> None:
+    """A function with no table for the type, and the same function computed in `c64` by written conversions."""
     for i in items(z.shape[0]):
         out[i] = math.atan(z[i])
+        twin[i] = math.atan(z[i].to(T.c64)).to(T.c16)
+
+
+@kernel
+def formless_in_2_bytes(z: Vector[T.c16], out: Vector[T.c16]) -> None:
+    for i in items(z.shape[0]):
+        out[i] = math.erf(z[i])

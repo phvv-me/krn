@@ -10,7 +10,7 @@ smallest and the largest values, the ends of the subnormals, one, the infinities
 
 import math
 import operator
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from fractions import Fraction
 
 import ml_dtypes
@@ -55,6 +55,7 @@ FUNCTIONS: dict[str, tuple[Callable[[mpmath.mpf], mpmath.mpf], Callable[[np.floa
     "exp": (mpmath.exp, np.exp),
     "log": (mpmath.log, np.log),
     "sin": (mpmath.sin, np.sin),
+    "cos": (mpmath.cos, np.cos),
     "tanh": (mpmath.tanh, np.tanh),
     "atanh": (mpmath.atanh, np.arctanh),
     "cbrt": (lambda x: mpmath.sign(x) * mpmath.cbrt(abs(x)), np.cbrt),
@@ -103,6 +104,22 @@ def asked(device: Device, *values: np.ndarray) -> np.ndarray:
     tiny = float(ml_dtypes.finfo(values[0].dtype).tiny) if device.target.denormal_flushes else 0.0
     sizes = [np.abs(value.astype(np.float64)) for value in values]
     return ~np.any([(size > 0) & (size < tiny) for size in sizes], axis=0)
+
+
+def _line(values: np.ndarray) -> np.ndarray:
+    """The codes of halves as integers along the number line: the size bits, negated below zero."""
+    bits = values.view(np.uint16).astype(np.int64)
+    return np.where(bits & 0x8000, -(bits & 0x7FFF), bits & 0x7FFF)
+
+
+def places(got: np.ndarray, wants: Sequence[np.floating]) -> np.ndarray:
+    """How many codes of the half type each result lies from its wanted value.
+
+    got: a half dtype, shape (n,); wants: n values of that dtype. The answer is int64 of shape (n,), zero where both
+    are NaN and between zeros of either sign."""
+    wanted = np.array(wants, dtype=got.dtype)
+    both = np.isnan(got.astype(np.float64)) & np.isnan(wanted.astype(np.float64))
+    return np.where(both, 0, np.abs(_line(got) - _line(wanted)))
 
 
 def plain(name: str, *operands: np.ndarray) -> np.ndarray:

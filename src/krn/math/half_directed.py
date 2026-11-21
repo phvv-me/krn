@@ -13,7 +13,6 @@ zero the smallest subnormal. An exact zero sum takes the sign IEEE 754 gives it 
 
 from .. import math
 from ..frontend.kernel import kernel
-from ..types import info
 from ..types.numbers.floating import fp
 from ..types.numbers.integer import i32, u1, u16, u32
 from .half_rows import _above, _below
@@ -25,7 +24,7 @@ def _parts[H: fp](x: H) -> tuple[u32, i32]:
 
     A subnormal has no hidden bit and counts from the field of 1, so every finite value is split exactly."""
     size = math.bitcast(x, u16) & 0x7FFF
-    unit = int(1.0 / info(x.dtype).eps)  # 2**digits, the place of the exponent field: 1024 in f16, 128 in bf16
+    unit = int(1.0 / x.dtype.eps)  # 2**digits, the place of the exponent field: 1024 in f16, 128 in bf16
     field = size // unit
     fraction = size & (unit - 1)
     significand = math.where(field == 0, fraction, fraction | unit)
@@ -38,7 +37,7 @@ def _order[H: fp](x: H, y: H, z: H) -> i32:
 
     The product of the 2 significands and the third significand are brought to one power of two by a shift of at
     most 21 places, which a `u32` holds; past that distance the larger power of two decides."""
-    unit = int(1.0 / info(x.dtype).eps)
+    unit = int(1.0 / x.dtype.eps)
     first, high = _parts(x)
     second, low = _parts(y)
     third, own = _parts(z)
@@ -56,7 +55,7 @@ def _order[H: fp](x: H, y: H, z: H) -> i32:
 @kernel
 def _is_finite[H: fp](x: H) -> u1:
     """Whether x is a number that is no infinity, read from its exponent field."""
-    unit = int(1.0 / info(x.dtype).eps)
+    unit = int(1.0 / x.dtype.eps)
     return u1((math.bitcast(x, u16) & 0x7FFF) // unit != 32768 // unit - 1)
 
 
@@ -103,7 +102,7 @@ def _sum_error[H: fp](a: H, b: H) -> u16:
     The error is the smaller operand less what the sum took of it, exact in the type (Dekker's Fast2Sum). 2 operands
     below one are first scaled by 2**digits, which is exact: the error of a sum that small can be subnormal, which a
     device that flushes subnormals reads as zero, and the scaled error has the same sign and is normal."""
-    scale = 1.0 / info(a.dtype).eps
+    scale = 1.0 / a.dtype.eps
     one = math.bitcast(a * 0.0 + 1.0, u16) & 0x7FFF
     small = (math.bitcast(a, u16) & 0x7FFF) < one and (math.bitcast(b, u16) & 0x7FFF) < one
     first = math.where(small, a * scale, a)

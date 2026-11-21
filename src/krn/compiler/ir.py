@@ -93,6 +93,8 @@ LIBM_PREFIX = (
 )
 # the name of a read of a constant table by the codes of its operands (`krn.compiler.tabled`): elementwise too
 TABLE_PREFIX = "table."
+# the printed names each lane evaluates by itself: libm, a table, a vendor's fast instruction and its header function
+LANEWISE = (LIBM_PREFIX, TABLE_PREFIX, "fast.", "header.")
 
 
 class Reduction(StrEnum):
@@ -263,10 +265,11 @@ class Math(Expr):
 
 def is_elementwise(e: Expr) -> bool:
     """Whether `e` computes each element from its own lane's values: an arithmetic node, a local, a math function, or a
-    libm call (an `Intrinsic` whose printed name is a libm function, which lanes evaluate as `Math` does). A match over
-    several of these classes and `Intrinsic` takes the guard for all of them, so every class listed here must hold."""
+    named function of one value (an `Intrinsic` whose printed name is one of `LANEWISE`, which lanes evaluate as `Math`
+    does). A match over several of these classes and `Intrinsic` takes the guard for all of them, so every class listed
+    here must hold."""
     return isinstance(e, Unary | Binary | Truncate | Cast | Bitcast | Select | Local | Math) or (
-        isinstance(e, Intrinsic) and e.name.startswith((LIBM_PREFIX, TABLE_PREFIX))
+        isinstance(e, Intrinsic) and e.name.startswith(LANEWISE)
     )
 
 

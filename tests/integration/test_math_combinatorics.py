@@ -52,7 +52,7 @@ def factorialk_each(n: Vector[T.f32], k: Vector[T.f32], out: Vector[T.f32]) -> N
 @kernel
 def eval_legendre_each(n: Vector[T.i32], x: Vector[T.f32], out: Vector[T.f32]) -> None:
     for i in items(n.shape[0]):
-        out[i] = math.eval_legendre(n[i], x[i])
+        out[i] = math.legendre(n[i], x[i])
 
 
 @kernel
@@ -60,7 +60,7 @@ def eval_sh_jacobi_each(
     n: Vector[T.i32], p: Vector[T.f32], q: Vector[T.f32], x: Vector[T.f32], out: Vector[T.f32]
 ) -> None:
     for i in items(n.shape[0]):
-        out[i] = math.eval_sh_jacobi(n[i], p[i], q[i], x[i])
+        out[i] = math.sh_jacobi(n[i], p[i], q[i], x[i])
 
 
 def run(device, kernel_fn, name: str, *arrays: np.ndarray) -> np.ndarray | None:
@@ -152,9 +152,7 @@ def test_factorials_match_scipy_on_every_device() -> None:
             assert report.passed, report
 
 
-def test_eval_names_are_the_polynomials_and_compute_on_every_device() -> None:
-    assert math.eval_legendre is math.legendre
-    assert math.eval_sh_jacobi is math.sh_jacobi
+def test_legendre_and_sh_jacobi_compute_on_every_device() -> None:
     n = np.array([0, 1, 2, 3, 5, 8], np.int32)
     x = np.array([-0.9, -0.3, 0.0, 0.4, 0.8, 1.0], np.float32)
     for device in krn.devices():

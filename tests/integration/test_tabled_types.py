@@ -11,7 +11,8 @@ grid read from ml_dtypes: a tie goes to the even code and a value past the range
 gives the special values and the sign of a zero. A tile computes each element as a scalar does, and so does an
 element loaded from a vector packed 2 codes to a byte (`f4e2m1x2`). A function with no table, and a fused product,
 are refused by name with the conversion to write. The FNUZ floats `f8e4m3fnuz` and `f8e5m2fnuz` compute the same
-way and are held to mpmath alone: they have no negative zero and one NaN, and no device converts them. A fused
+way and are held to mpmath alone: they have no negative zero and one NaN. A function with no table for them, or
+for the block scale, computes through float32 by the conversion composed in software. A fused
 product of a type of 6 bits or fewer is a table of every triple, `clip` and the `replace_*` functions select by
 the tables of the comparisons, and the block scale `e8m0` multiplies, divides, adds and subtracts as the power of
 two it is.
@@ -24,9 +25,10 @@ function of one `c16` value is 2 tables of its 2 codes, the exact result with ea
 import ml_dtypes
 import numpy as np
 import pytest
+from scipy import special
 
 import krn
-from krn.errors import TargetError
+from krn.errors import PerformanceWarning, TargetError
 
 from ..helpers.narrow_complex import (
     byte_pairs,
@@ -130,13 +132,34 @@ def test_an_element_of_a_vector_packed_2_codes_to_a_byte_computes_as_an_f4e2m1_o
         assert not differing(root, roots[0].view(np.uint8)), (device.target.arch, "packed sqrt")
 
 
-def test_a_function_with_no_table_and_a_fused_product_are_refused_by_name_on_every_device() -> None:
+def test_a_function_with_no_table_computes_through_float32_and_warns_on_every_device() -> None:
     codes = np.ones(4, ml_dtypes.float8_e4m3fn)
     for device in krn.devices():
-        for probe, name in ((callers.unlisted, "sinpi"), (callers.fused, "fma")):
-            with pytest.raises(TargetError, match=f"{name} has no table for f8e4m3fn") as refusal:
-                probe[device](codes, np.zeros_like(codes))
-            assert ".to(T.f32)" in str(refusal.value), (device.target.arch, str(refusal.value))
+        # j0(1) is 0.7652, which is 0.75 on a grid that steps by 0.0625 there, and 1 * 1 + 1 is 2
+        for probe, want in ((callers.unlisted, 0.75), (callers.fused, 2.0)):
+            out = np.zeros_like(codes)
+            with pytest.warns(PerformanceWarning, match="f8e4m3fn is emulated"):
+                probe[device](codes, out)
+            assert out.astype(np.float64).tolist() == [want] * 4, (device.target.arch, want, out)
+
+
+@pytest.mark.parametrize(
+    "kind",
+    (ml_dtypes.float8_e4m3fnuz, ml_dtypes.float8_e5m2fnuz, ml_dtypes.float8_e8m0fnu),
+    ids=lambda kind: kind.__name__,
+)
+def test_a_function_with_no_table_of_an_fnuz_float_or_a_block_scale_computes_through_float32(
+    kind: type[np.generic],
+) -> None:
+    """The Bessel function j0 of every code against SciPy's value, placed in the type by ml_dtypes."""
+    codes = np.arange(256, dtype=np.uint8).view(kind)
+    with np.errstate(all="ignore"):
+        want = special.j0(codes.astype(np.float64)).astype(np.float32).astype(kind)
+    for device in krn.devices():
+        out = np.zeros_like(codes)
+        with pytest.warns(PerformanceWarning, match="is emulated"):
+            callers.unlisted_of_any[device](codes, out)
+        assert np.array_equal(out.view(np.uint8), want.view(np.uint8)), device.target.arch
 
 
 @pytest.mark.parametrize("label", ["f4e2m1", "f6e2m3", "f6e3m2"])
@@ -203,15 +226,19 @@ def test_the_sign_functions_the_size_and_the_equality_of_a_c8_follow_its_2_codes
         assert np.array_equal(same, equal), (device.target.arch, "equality")
 
 
-def test_a_function_of_a_c8_is_its_table_and_one_without_a_table_is_refused_by_name_on_every_device() -> None:
+def test_a_function_of_a_c8_is_its_table_or_computes_in_c64_or_is_refused_by_name_on_every_device() -> None:
     held = every_byte()
     roots = root_codes(Grid("f4e2m1"), (held["nibbles"] & 15).tolist(), (held["nibbles"] >> 4).tolist())
     for device in krn.devices():
         out = np.zeros_like(held)
         callers.root_in_a_byte[device](held, out)
         assert out["nibbles"].tolist() == [low | high << 4 for low, high in roots], device.target.arch
-        with pytest.raises(TargetError, match="atan has no table for c8"):
-            callers.unlisted_in_a_byte[device](held, np.zeros_like(held))
+        out, twin = np.zeros_like(held), np.zeros_like(held)
+        with pytest.warns(PerformanceWarning, match="c8 is emulated"):
+            callers.unlisted_in_a_byte[device](held, out, twin)
+        assert out["nibbles"].tolist() == twin["nibbles"].tolist(), device.target.arch
+        with pytest.raises(TargetError, match="erf has no table for c8"):
+            callers.formless_in_a_byte[device](held, np.zeros_like(held))
 
 
 @pytest.mark.parametrize("operation", Grid.OPERATORS)
@@ -240,7 +267,26 @@ def test_the_sign_functions_the_size_and_the_equality_of_a_c16_follow_its_2_code
         assert np.array_equal(same, ~np.isnan(grid.values[codes]).any(axis=1)), (device.target.arch, "equality")
 
 
-def test_a_function_of_a_c16_is_2_tables_and_one_without_a_table_is_refused_by_name_on_every_device() -> None:
+def test_a_function_of_a_conjugate_is_the_conjugate_of_the_function_for_c8_and_c16_on_every_device() -> None:
+    """exp(x - 0j) is e**x - 0j: a zero part keeps the sign C99 gives it, which NumPy's exponential and sine lose."""
+    pairs = drawn_pairs(31, 4096)[0].view(np.uint8).reshape(-1, 2)
+    pairs[:512, 0], pairs[:512, 1] = np.tile(np.arange(256, dtype=np.uint8), 2), np.repeat([0x00, 0x80], 256)
+    for values in (every_byte().view(np.uint8).reshape(-1, 1), pairs):
+        mirror = values.copy()
+        mirror[:, -1] ^= 0x80  # the sign of the imaginary part is the top bit of the last byte of either type
+        for device in krn.devices():
+            out, twin = (np.zeros((5, len(values), values.shape[1]), np.uint8) for _ in range(2))
+            dtype = every_byte().dtype if values.shape[1] == 1 else drawn_pairs(31, 1)[0].dtype
+            callers.five_of_a_complex[device](values.copy().view(dtype).ravel(), out.view(dtype)[..., 0])
+            callers.five_of_a_complex[device](mirror.view(dtype).ravel(), twin.view(dtype)[..., 0])
+            twin[..., -1] ^= 0x80
+            # an `f8e4m3fn` NaN has 2 codes, and which one a function gives is not part of the symmetry
+            settled = ~((out & 0x7F) == 0x7F).any(axis=2) if values.shape[1] == 2 else np.ones(out.shape[:2], np.bool_)
+            wrong = np.argwhere((out != twin).any(axis=2) & settled)
+            assert not len(wrong), (device.target.arch, values.shape[1], len(wrong), wrong[:4].tolist())
+
+
+def test_a_function_of_a_c16_is_2_tables_or_computes_in_c64_or_is_refused_by_name_on_every_device() -> None:
     held = drawn_pairs(29, 4096)[0]
     codes = held.view(np.uint8).reshape(-1, 2)
     roots = root_codes(Grid("f8e4m3fn"), codes[:, 0].tolist(), codes[:, 1].tolist())
@@ -248,5 +294,9 @@ def test_a_function_of_a_c16_is_2_tables_and_one_without_a_table_is_refused_by_n
         out = np.zeros_like(held)
         callers.root_in_2_bytes[device](held, out)
         assert out.view(np.uint8).reshape(-1, 2).tolist() == [list(pair) for pair in roots], device.target.arch
-        with pytest.raises(TargetError, match="atan has no table for c16"):
-            callers.unlisted_in_2_bytes[device](held, np.zeros_like(held))
+        out, twin = np.zeros_like(held), np.zeros_like(held)
+        with pytest.warns(PerformanceWarning, match="c16 is emulated"):
+            callers.unlisted_in_2_bytes[device](held, out, twin)
+        assert np.array_equal(out.view(np.uint8), twin.view(np.uint8)), device.target.arch
+        with pytest.raises(TargetError, match="erf has no table for c16"):
+            callers.formless_in_2_bytes[device](held, np.zeros_like(held))

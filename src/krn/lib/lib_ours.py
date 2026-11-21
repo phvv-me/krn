@@ -57,7 +57,7 @@ def _kernel_version() -> str:
 
 @cache
 def _nm_version() -> str:
-    return _digest("../lang/nv.py", "../linalg/sparse.py", "../_internals/nvvm/sparse_mma.py")
+    return _digest("../lang/nv/__init__.py", "../linalg/sparse.py", "../_internals/nvvm/sparse_mma.py")
 
 
 class _KernelVersion:

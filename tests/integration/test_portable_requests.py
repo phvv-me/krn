@@ -22,7 +22,7 @@ def add_one(x: Vector[T.f32], out: Vector[T.f32]) -> None:
 @kernel
 def exp_of(x: Vector[T.f32], out: Vector[T.f32]) -> None:
     for i in items(x.shape[0]):
-        out[i] = krn.math.exp(x[i])
+        out[i] = krn.math.exp(x[i], method="native")
 
 
 def test_an_f32_add_under_a_portable_request_naming_its_own_target_emits_or_is_refused_by_name() -> None:

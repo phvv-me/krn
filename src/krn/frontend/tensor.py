@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from .._devices.allocation import Allocation
     from .._internals.layout.view import ViewDescriptor
     from ..layout import Layout
+    from ..types.method import Method
 
 if TYPE_CHECKING:
     import numpy as np
@@ -346,12 +347,12 @@ class Tensor[E: Scalar, R: Rank = Rank]:
         """In place: limit every element to [low, high]."""
         return math.clip(self, low, high)
 
-    def cos[F: fp, D: Rank](self: Tensor[F, D]) -> Tensor[F, D]:
-        """Cosine."""
-        return math.cos(self)
+    def cos[F: fp, D: Rank](self: Tensor[F, D], *, method: Method | None = None) -> Tensor[F, D]:
+        """Cosine, in the version `method` names, as `math.cos`."""
+        return math.cos(self, method=method)
 
-    def cos_(self) -> Tensor[E, R]:
-        """In place: cosine."""
+    def cos_(self, *, method: Method | None = None) -> Tensor[E, R]:
+        """In place: cosine, in the version `method` names."""
         intercepted_by_capture("Tensor.cos_")
 
     @overload
@@ -385,9 +386,9 @@ class Tensor[E: Scalar, R: Rank = Rank]:
         """In place: error function."""
         intercepted_by_capture("Tensor.erf_")
 
-    def exp[F: fp, D: Rank](self: Tensor[F, D]) -> Tensor[F, D]:
-        """E^x."""
-        return math.exp(self)
+    def exp[F: fp, D: Rank](self: Tensor[F, D], *, method: Method | None = None) -> Tensor[F, D]:
+        """E^x, in the version `method` names, as `math.exp`."""
+        return math.exp(self, method=method)
 
     def exp10[F: fp, D: Rank](self: Tensor[F, D]) -> Tensor[F, D]:
         """10^x."""
@@ -397,24 +398,24 @@ class Tensor[E: Scalar, R: Rank = Rank]:
         """In place: 10^x."""
         intercepted_by_capture("Tensor.exp10_")
 
-    def exp2[F: fp, D: Rank](self: Tensor[F, D]) -> Tensor[F, D]:
-        """2^x."""
-        return math.exp2(self)
+    def exp2[F: fp, D: Rank](self: Tensor[F, D], *, method: Method | None = None) -> Tensor[F, D]:
+        """2^x, in the version `method` names, as `math.exp2`."""
+        return math.exp2(self, method=method)
 
-    def exp2_(self) -> Tensor[E, R]:
-        """In place: 2^x."""
+    def exp2_(self, *, method: Method | None = None) -> Tensor[E, R]:
+        """In place: 2^x, in the version `method` names."""
         intercepted_by_capture("Tensor.exp2_")
 
-    def exp_(self) -> Tensor[E, R]:
-        """In place: e^x."""
+    def exp_(self, *, method: Method | None = None) -> Tensor[E, R]:
+        """In place: e^x, in the version `method` names."""
         intercepted_by_capture("Tensor.exp_")
 
-    def expm1[F: fp, D: Rank](self: Tensor[F, D]) -> Tensor[F, D]:
-        """E^x - 1, accurate near zero."""
-        return math.expm1(self)
+    def expm1[F: fp, D: Rank](self: Tensor[F, D], *, method: Method | None = None) -> Tensor[F, D]:
+        """E^x - 1, accurate near zero, in the version `method` names, as `math.expm1`."""
+        return math.expm1(self, method=method)
 
-    def expm1_(self) -> Tensor[E, R]:
-        """In place: e^x - 1, accurate near zero."""
+    def expm1_(self, *, method: Method | None = None) -> Tensor[E, R]:
+        """In place: e^x - 1, accurate near zero, in the version `method` names."""
         intercepted_by_capture("Tensor.expm1_")
 
     def floor[F: fp, D: Rank](self: Tensor[F, D]) -> Tensor[F, D]:
@@ -443,36 +444,36 @@ class Tensor[E: Scalar, R: Rank = Rank]:
         """In place: x * Phi(x), the exact Gaussian form."""
         return math.gelu(self)
 
-    def log[F: fp, D: Rank](self: Tensor[F, D]) -> Tensor[F, D]:
-        """Natural logarithm."""
-        return math.log(self)
+    def log[F: fp, D: Rank](self: Tensor[F, D], *, method: Method | None = None) -> Tensor[F, D]:
+        """Natural logarithm, in the version `method` names, as `math.log`."""
+        return math.log(self, method=method)
 
-    def log10[F: fp, D: Rank](self: Tensor[F, D]) -> Tensor[F, D]:
-        """Base 10 logarithm."""
-        return math.log10(self)
+    def log10[F: fp, D: Rank](self: Tensor[F, D], *, method: Method | None = None) -> Tensor[F, D]:
+        """Base 10 logarithm, in the version `method` names, as `math.log10`."""
+        return math.log10(self, method=method)
 
-    def log10_(self) -> Tensor[E, R]:
-        """In place: base 10 logarithm."""
+    def log10_(self, *, method: Method | None = None) -> Tensor[E, R]:
+        """In place: base 10 logarithm, in the version `method` names."""
         intercepted_by_capture("Tensor.log10_")
 
-    def log1p[F: fp, D: Rank](self: Tensor[F, D]) -> Tensor[F, D]:
-        """Log(1 + x), accurate near zero."""
-        return math.log1p(self)
+    def log1p[F: fp, D: Rank](self: Tensor[F, D], *, method: Method | None = None) -> Tensor[F, D]:
+        """Log(1 + x), accurate near zero, in the version `method` names, as `math.log1p`."""
+        return math.log1p(self, method=method)
 
-    def log1p_(self) -> Tensor[E, R]:
-        """In place: log(1 + x), accurate near zero."""
+    def log1p_(self, *, method: Method | None = None) -> Tensor[E, R]:
+        """In place: log(1 + x), accurate near zero, in the version `method` names."""
         intercepted_by_capture("Tensor.log1p_")
 
-    def log2[F: fp, D: Rank](self: Tensor[F, D]) -> Tensor[F, D]:
-        """Base 2 logarithm."""
-        return math.log2(self)
+    def log2[F: fp, D: Rank](self: Tensor[F, D], *, method: Method | None = None) -> Tensor[F, D]:
+        """Base 2 logarithm, in the version `method` names, as `math.log2`."""
+        return math.log2(self, method=method)
 
-    def log2_(self) -> Tensor[E, R]:
-        """In place: base 2 logarithm."""
+    def log2_(self, *, method: Method | None = None) -> Tensor[E, R]:
+        """In place: base 2 logarithm, in the version `method` names."""
         intercepted_by_capture("Tensor.log2_")
 
-    def log_(self) -> Tensor[E, R]:
-        """In place: natural logarithm."""
+    def log_(self, *, method: Method | None = None) -> Tensor[E, R]:
+        """In place: natural logarithm, in the version `method` names."""
         intercepted_by_capture("Tensor.log_")
 
     def log_softmax(self, axis: int = -1) -> Tensor[E, R]:
@@ -635,12 +636,12 @@ class Tensor[E: Scalar, R: Rank = Rank]:
         """In place: round half away from zero."""
         return math.round_away(self)
 
-    def rsqrt[F: fp, D: Rank](self: Tensor[F, D]) -> Tensor[F, D]:
-        """Reciprocal square root."""
-        return math.rsqrt(self)
+    def rsqrt[F: fp, D: Rank](self: Tensor[F, D], *, method: Method | None = None) -> Tensor[F, D]:
+        """Reciprocal square root, in the version `method` names, as `math.rsqrt`."""
+        return math.rsqrt(self, method=method)
 
-    def rsqrt_(self) -> Tensor[E, R]:
-        """In place: reciprocal square root."""
+    def rsqrt_(self, *, method: Method | None = None) -> Tensor[E, R]:
+        """In place: reciprocal square root, in the version `method` names."""
         intercepted_by_capture("Tensor.rsqrt_")
 
     def sigmoid[F: fp, D: Rank](self: Tensor[F, D]) -> Tensor[F, D]:
@@ -659,12 +660,12 @@ class Tensor[E: Scalar, R: Rank = Rank]:
         """In place: x * sigmoid(x)."""
         return math.silu(self)
 
-    def sin[F: fp, D: Rank](self: Tensor[F, D]) -> Tensor[F, D]:
-        """Sine."""
-        return math.sin(self)
+    def sin[F: fp, D: Rank](self: Tensor[F, D], *, method: Method | None = None) -> Tensor[F, D]:
+        """Sine, in the version `method` names, as `math.sin`."""
+        return math.sin(self, method=method)
 
-    def sin_(self) -> Tensor[E, R]:
-        """In place: sine."""
+    def sin_(self, *, method: Method | None = None) -> Tensor[E, R]:
+        """In place: sine, in the version `method` names."""
         intercepted_by_capture("Tensor.sin_")
 
     def cumprod(self, axis: int = -1) -> Tensor[E]:
@@ -734,12 +735,12 @@ class Tensor[E: Scalar, R: Rank = Rank]:
         """In place: x - other."""
         intercepted_by_capture("Tensor.sub_")
 
-    def tanh[F: fp, D: Rank](self: Tensor[F, D]) -> Tensor[F, D]:
-        """Hyperbolic tangent."""
-        return math.tanh(self)
+    def tanh[F: fp, D: Rank](self: Tensor[F, D], *, method: Method | None = None) -> Tensor[F, D]:
+        """Hyperbolic tangent, in the version `method` names, as `math.tanh`."""
+        return math.tanh(self, method=method)
 
-    def tanh_(self) -> Tensor[E, R]:
-        """In place: hyperbolic tangent."""
+    def tanh_(self, *, method: Method | None = None) -> Tensor[E, R]:
+        """In place: hyperbolic tangent, in the version `method` names."""
         intercepted_by_capture("Tensor.tanh_")
 
     def numpy(self) -> np.ndarray:
@@ -889,7 +890,7 @@ class Tensor[E: Scalar, R: Rank = Rank]:
     def to[U: Scalar](
         self, dtype: type[U] | Selector, rounding: Rounding | None = None
     ) -> Tile[U, R] | Tile[FloatingPoint, R]:
-        """Convert every element of the tensor into a tile of the new type, toward the side a rounding mode names."""
+        """Convert every element of the tensor into a tile of the new type, toward the side `rounding` names."""
         intercepted_by_capture("Tensor.to")
 
 

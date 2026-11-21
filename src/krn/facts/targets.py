@@ -40,6 +40,7 @@ class Feature(StrEnum):
     WARP_VOTE = auto()
     ATOMICS_64 = auto()
     FLOAT64 = auto()
+    FLOAT128 = auto()  # binary128 with CUDA's FP128 functions: NVIDIA compute capability 10.0 and later
     TENSOR_CORE = auto()  # some native matrix unit exists: mma.sync, wgmma, tcgen05, MFMA, simdgroup_matrix, AMX
     ASYNC_COPY = auto()  # global to shared copy that does not stall the issuing thread (cp.async, direct-to-LDS)
     BULK_COPY = auto()  # descriptor driven bulk copies (TMA)
@@ -159,6 +160,13 @@ class Target:
     software_fallback_warns: ClassVar[bool] = True
     # Whether a block is a loop nest of one thread per tile, as on a CPU: no grid barrier, no thread bound.
     loop_blocks: ClassVar[bool] = False
+    # Whether a thread of an `items` loop walks consecutive indices, one run of the count a thread, in place of
+    # the grid-stride walk: a CPU runs such a loop in SIMD lanes (0.30 ms against 0.85 ms for 4.2 million f32
+    # on an M4 Pro, one thread against every core).
+    contiguous_items: ClassVar[bool] = False
+    # The most items one thread of an `items` loop takes where the setting `schedule.unroll` names none: the plan
+    # shortens the run so that each worker has blocks to take. None for the default of every target.
+    unroll: ClassVar[int | None] = None
     # Whether the host and the target share one memory, so an array is shared by default (Apple silicon and CPUs).
     unified_memory: ClassVar[bool] = False
     # Whether an inferred launch lays a two-count `items` loop on the grid, so a thread reads its pair from its
@@ -390,8 +398,8 @@ class NV(Target):
         turing = _CORE | {Feature.TENSOR_CORE, Feature.GRID_SYNC, Feature.PACKED_LANES}  # no cp.async before sm_80
         ampere = _CORE | {Feature.TENSOR_CORE, Feature.ASYNC_COPY, Feature.GRID_SYNC, Feature.PACKED_LANES}
         hopper = ampere | {Feature.BULK_COPY, Feature.ASYNC_MMA, Feature.CLUSTERS}
-        datacenter = hopper | {Feature.TENSOR_MEMORY, Feature.BLOCK_SCALED_MMA}
-        consumer = ampere | {Feature.BULK_COPY, Feature.BLOCK_SCALED_MMA}
+        datacenter = hopper | {Feature.TENSOR_MEMORY, Feature.BLOCK_SCALED_MMA, Feature.FLOAT128}
+        consumer = ampere | {Feature.BULK_COPY, Feature.BLOCK_SCALED_MMA, Feature.FLOAT128}
         mx = frozenset({"nvfp4", "mxfp4", "mxfp8"})
         # Each row: its size, features, element types, block-scaled formats and narrow floats it converts in one step.
         rows = {
@@ -585,6 +593,12 @@ class CPU(Target):
     printf: ClassVar[bool] = True
     software_fallback_warns: ClassVar[bool] = False
     loop_blocks: ClassVar[bool] = True
+    contiguous_items: ClassVar[bool] = True
+    # Measured on the M4 Pro, `x[i] = fma(x[i], 1.5, 2.0)` over 4.2 million f32: 0.54 ms with 16 items a thread,
+    # 0.41 with 64, 0.39 with 256, 0.27 with 1024, 0.16 with 4096 and 0.31 with 16384, which leaves one block.
+    # A block of 256 such threads is a million items and a block is what a worker takes, so `exp` of 4.2 million
+    # halves took 9.8 ms on a host of 32 cores where it had taken 2.9: the plan shortens the run for the workers.
+    unroll: ClassVar[int | None] = 4096
     unified_memory: ClassVar[bool] = True
     atomic_native: ClassVar[Mapping[str, frozenset[str]]] = MappingProxyType(
         {op: _ATOMIC_INTS for op in ("add", "sub", "and", "or", "xor", "exch", "cas")}

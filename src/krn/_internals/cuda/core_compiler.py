@@ -1,4 +1,5 @@
-"""The NVVM route of `cuda.core`: libNVVM compiles the IR to PTX and nvJitLink links that PTX into a cubin.
+"""The NVVM route of `cuda.core`: libNVVM compiles the IR to PTX and nvJitLink links that PTX into a cubin. A
+module that calls a vendor header's function is linked with the header first (`header_link`).
 
 `cuda.core` refuses `cubin` as the target of an NVVM program (only `ptx` and `ltoir` are supported), so the cubin is
 always linked from PTX here.
@@ -14,6 +15,7 @@ from cuda.pathfinder import find_bitcode_lib
 
 from krn.errors import CompileFailure, first_message
 
+from . import header_link
 from .native_compiler import Build, NativeCompiler
 
 
@@ -34,14 +36,23 @@ class CoreCompiler(NativeCompiler):
         kernel's numerics select, which the backend also keeps in the cache key. The cubin links that PTX, so both come
         from one build. `lineinfo` asks the PTX-to-cubin step for the line tables libNVVM writes under its flag; `debug`
         asks for the full debug information at no optimization, as the `-g -opt=0` flags ask libNVVM."""
-        ptx = self._ptx(text, flags)
+        functions = header_link.called(text)
+        if functions:  # a vendor header's functions: link-time IR, linked with the header's own definitions
+            kernel = self._compiled(header_link.marked(text), (*flags, header_link.LINK_TIME))
+            ptx = header_link.linked(self.arch, kernel, functions)
+        else:
+            ptx = self._compiled(text, flags).decode()
+        wide = header_link.pointed(text)
+        if wide:  # functions of a value of more than 64 bits: the kernel's PTX linked with their wrappers' PTX
+            return Build(ptx=ptx, cubin=header_link.joined(self.arch, ptx, wide, lineinfo=lineinfo, debug=debug))
         optimize = False if debug else None
         options = ProgramOptions(arch=self.arch, lineinfo=lineinfo, debug=debug, device_code_optimize=optimize)
         return Build(ptx=ptx, cubin=bytes(Program(ptx, "ptx", options).compile("cubin").code))
 
-    def _ptx(self, text: str, flags: Sequence[str]) -> str:
-        """The PTX libNVVM compiles `text` to. libdevice joins the program: the printer calls its `__nv_*` functions,
-        and an unlinked call reaches nvJitLink. The libNVVM program is destroyed on every path."""
+    def _compiled(self, text: str, flags: Sequence[str]) -> bytes:
+        """What libNVVM compiles `text` to under `flags`: PTX, or link-time IR where they ask for it. libdevice
+        joins the program: the printer calls its `__nv_*` functions, and an unlinked call reaches nvJitLink. The
+        libNVVM program is destroyed on every path."""
         program = nvvm.create_program()
         try:
             for name, module in (("libdevice.10.bc", _libdevice()), ("krn.ll", text.encode())):
@@ -61,7 +72,7 @@ class CoreCompiler(NativeCompiler):
                 ) from error
             result = bytearray(nvvm.get_compiled_result_size(program))
             nvvm.get_compiled_result(program, result)
-            return result.decode()
+            return bytes(result)
         finally:
             nvvm.destroy_program(program)
 

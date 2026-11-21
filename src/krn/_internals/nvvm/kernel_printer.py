@@ -8,7 +8,7 @@ from collections.abc import Iterator
 
 from krn.compiler.admission import target_refusal
 from krn.compiler.contract import ReductionOrder
-from krn.compiler.dtypes import U1, Kind
+from krn.compiler.dtypes import Kind
 from krn.compiler.exits import deferred_checks
 from krn.compiler.ir import (
     BlockBody,
@@ -279,7 +279,8 @@ class KernelPrinter:
         """An AIR argument. A tensor's pointer is a device buffer, read and written in place. Every other scalar is
         described as a constant buffer of its own size, which `argument_block.split` makes an entry of the block."""
         if slot.role == "ptr":
-            element = "i8" if slot.dtype == U1 else ScalarType.of(slot.dtype.widened, kernel.span)
+            below_a_byte = slot.dtype.is_int and slot.dtype.bits < 8  # a flag or a sub-byte integer: one byte
+            element = "i8" if below_a_byte else ScalarType.of(slot.dtype.widened, kernel.span)
             type_name = cls._metal_type(element, dialect, kernel.span)
             air = AirArgument(type_name=type_name, space=DEVICE_SPACE, access="air.read_write")
             return Parameter(

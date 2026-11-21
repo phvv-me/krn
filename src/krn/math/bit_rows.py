@@ -10,7 +10,6 @@ row reads the bits of a scalar or of an element of a tensor; a tile keeps the re
 
 from .. import math
 from ..frontend.kernel import kernel
-from ..types import info
 from ..types.numbers.floating import fp
 from ..types.numbers.integer import i32, u1, u16
 
@@ -31,7 +30,7 @@ def negative_bit[H: fp](x: H) -> u1:
 def toward_zero[H: fp](x: H) -> H:
     """x without its fraction, with the sign of x, so a value in (-1, 0) is a negative zero."""
     bits = math.bitcast(x, u16)
-    unit = int(1.0 / info(x.dtype).eps)  # 2**digits, the place of the exponent field: 1024 in f16, 128 in bf16
+    unit = int(1.0 / x.dtype.eps)  # 2**digits, the place of the exponent field: 1024 in f16, 128 in bf16
     bias = 16384 // unit - 1  # the exponent field of one
     exponent = (bits & 0x7FFF) // unit
     below = exponent < bias  # a size under one keeps its sign alone
@@ -70,7 +69,7 @@ def parted[H: fp](x: H) -> tuple[H, i32]:
     infinity and a NaN are themselves with exponent 0. A subnormal x is shifted until its first bit is the hidden one,
     by the count of its leading zeros, so every finite value is split exactly."""
     bits = math.bitcast(x, u16)
-    unit = int(1.0 / info(x.dtype).eps)
+    unit = int(1.0 / x.dtype.eps)
     bias = 16384 // unit - 1
     size = bits & 0x7FFF
     field = size // unit
@@ -90,7 +89,7 @@ def scaled[H: fp](x: H, exponent: i32) -> H:
     is normal, an overflow is an infinity of the sign of x, and a subnormal result drops its low bits with one
     rounding to nearest, ties to even, on the integer of the significand."""
     bits = math.bitcast(x, u16)
-    unit = int(1.0 / info(x.dtype).eps)
+    unit = int(1.0 / x.dtype.eps)
     top = 32768 // unit - 1
     mantissa, own = parted(x)
     low = math.bitcast(mantissa, u16)

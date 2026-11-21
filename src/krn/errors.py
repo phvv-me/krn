@@ -54,6 +54,7 @@ __all__ = [
     "KernelErrorGroup",
     "LaunchOrigin",
     "LayoutError",
+    "MethodNotImplemented",
     "OwnershipError",
     "PerformanceWarning",
     "PlacementError",
@@ -199,6 +200,10 @@ class ConstantShiftError(CaptureError, ValueError):
 
 class ConstantValueError(CaptureError, ValueError):
     """A capture-time conversion of NaN to an integer, which has no integer value."""
+
+
+class MethodNotImplemented(CaptureError, NotImplementedError):
+    """A version of a function, named with `method=`, that the type of the operand has no path for on the target."""
 
 
 class SettingError(ValueError):

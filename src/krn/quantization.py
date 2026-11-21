@@ -261,6 +261,7 @@ _FRONTEND = {
     "dequantize": "krn.frontend.block_scaling",
     "quantize_nvfp4": "krn.frontend.block_scaling",
     "dequantize_nvfp4": "krn.frontend.block_scaling",
+    "mapped": "krn.frontend.block_scaling",
 }
 
 

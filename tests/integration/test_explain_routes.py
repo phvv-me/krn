@@ -14,7 +14,7 @@ from krn.runtime.api import Device
 @kernel
 def three_calls(x: Vector[T.f32], out: Vector[T.f32]) -> None:
     for i in items(x.shape[0]):
-        out[i] = math.exp(x[i]) + math.rsqrt(x[i]) + math.sqrt(x[i])
+        out[i] = math.exp(x[i], method="native") + math.rsqrt(x[i]) + math.sqrt(x[i])
 
 
 def _routes(device: Device) -> list[tuple[str, str, str]]:

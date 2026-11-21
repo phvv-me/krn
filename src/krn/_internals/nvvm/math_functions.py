@@ -12,8 +12,10 @@ from krn.errors import Span, TargetError
 from krn.facts.catalog import HOST_LIBM, METAL_LIBM
 from krn.facts.targets import Target
 
+from . import header_calls, nv_half
 from .dialect import AIR, HOST, NVVM, Dialect, dialect_for
 from .function import Function
+from .header_calls import HEADER_PREFIX
 from .literal import Literal
 from .llvm_type import TARGET, ScalarType
 
@@ -115,6 +117,9 @@ class MathFunctions:
         composed = name in HOST_COMPOSED and dtype.bits in (32, 64) and (name != "exp10" or dtype.bits == 32)
         if self.function.dialect.name == "host" and composed:
             return self._host_composed(name, dtype, operands[0])
+        header = nv_half.recipe(name, dtype) if self.function.dialect.header_half else None
+        if header is not None:
+            return nv_half.printed(self.function, header, ScalarType.of(dtype, span), operands[0])
         if dtype.bits != 16 or self.function.dialect.native_half:
             return self._libdevice(name, dtype, operands)
         llvm_type = ScalarType.of(dtype, span)
@@ -146,6 +151,8 @@ class MathFunctions:
         its libdevice call, or `copysign` or `ldexp` as its libdevice call. A row with no name is refused by name."""
         if row.startswith(LIBM_PREFIX):
             return self.libm(row.removeprefix(LIBM_PREFIX), dtype, operands, span)
+        if row.startswith(HEADER_PREFIX):  # the vendor header's own function, linked by the backend's compiler
+            return header_calls.printed(self.function, row, ScalarType.of(dtype, span), dtype.bits, operands[0])
         if (row not in LIBDEVICE_ROWS and row not in APPROXIMATE) or dtype.kind is not Kind.FLOAT:
             raise TargetError(
                 f"the {row} function on {dtype} scalars",
@@ -293,7 +300,7 @@ def _spelled(target: Target, name: str, dtype: Dtype) -> str:
 
 register_spelling(NVVM.name, _spelled)
 register_spelling(AIR.name, _spelled)
-register_lowers(NVVM.name, lambda name: name.startswith((LIBM_PREFIX, "fast.")))
+register_lowers(NVVM.name, lambda name: name.startswith((LIBM_PREFIX, HEADER_PREFIX, "fast.")))
 register_lowers(
     AIR.name,
     lambda name: (

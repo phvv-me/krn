@@ -13,9 +13,10 @@ from krn.facts.portability import PORTABLE, Portable
 from krn.facts.targets import Feature, Target
 from krn.runtime.settings import current_settings
 
+from .._internals.composites import COMPOSITE_FILES
 from ..errors import PrecisionWarning, SettingError, Span, TargetError
 from .contract import Invariance, Reproducibility
-from .dtypes import F32, F64, U1, Dtype
+from .dtypes import F32, F64, F128, U1, Dtype
 from .invariance import INVARIANT, NONE
 from .ir import (
     LIBM_PREFIX,
@@ -209,14 +210,34 @@ def refuse_float64(kernel: Kernel, target: Target) -> None:
         raise float64_refusal(target, wide[0][1], wide[0][0])
 
 
-MATH = Path(__file__).resolve().parents[1] / "math" / "__init__.py"
+def refuse_float128(kernel: Kernel, target: Target) -> None:
+    """Refuse the first f128 parameter, local or value on a target that does not compute binary128: every one but
+    the NVIDIA devices of compute capability 10.0 and later, where CUDA has its FP128 functions."""
+    if target.has(Feature.FLOAT128):
+        return
+    sites = [(found.dtype, found.span) for found in expressions(kernel)]
+    sites += [(var.dtype, var.span) for var in (*kernel.locals, *kernel.tiles)]
+    sites += [(slot.dtype, kernel.span) for name, kind in kernel.abi for slot in slots(name, kind)]
+    wide = [span for dtype, span in sites if F128 in (dtype, dtype.part)]
+    if wide:
+        raise float128_refusal(target, wide[0])
+
+
+def float128_refusal(target: Target, span: Span | None) -> TargetError:
+    """The refusal of an f128 value on a target that does not compute binary128."""
+    reason = "binary128 is computed only by an NVIDIA device of compute capability 10.0 or later"
+    return TargetError("f128", target.arch, reason, "use f64, or run on such a device", span=span)
+
+
+CORE = Path(__file__).resolve().parents[1] / "math" / "core"
 
 
 @cache
-def _composite_lines() -> tuple[tuple[int, int], ...]:
-    """The line ranges of the private functions of `krn.math`: the composite bodies and the kernels they call, whose
-    primitives are a composite's intermediates. A composite's call warns for its own operand instead (`capture`)."""
-    tree = ast.parse(MATH.read_text())
+def _composite_lines(path: Path) -> tuple[tuple[int, int], ...]:
+    """The line ranges of the private functions of a file of `krn.math.core`: the composite bodies and the kernels they
+    call, whose primitives are a composite's intermediates. A composite's call warns for its own operand instead
+    (`capture`)."""
+    tree = ast.parse(path.read_text())
     return tuple(
         (node.lineno, node.end_lineno or node.lineno)
         for node in tree.body
@@ -226,7 +247,10 @@ def _composite_lines() -> tuple[tuple[int, int], ...]:
 
 def composite_intermediate(span: Span) -> bool:
     """Whether an operation sits in a composite's body, so its flush is covered by the composite's documented bound."""
-    return Path(span.file).resolve() == MATH and any(start <= span.line <= end for start, end in _composite_lines())
+    path = Path(span.file).resolve()
+    if path.parent != CORE or path.stem not in COMPOSITE_FILES:
+        return False
+    return any(start <= span.line <= end for start, end in _composite_lines(path))
 
 
 def check(kernel: Kernel, target: Target) -> None:
@@ -245,7 +269,7 @@ def check(kernel: Kernel, target: Target) -> None:
                 kernel.name,
                 target.arch,
                 f"denormal-flush:{operation}",
-                _denormal_message(operation, target),
+                denormal_message(operation, target),
                 PrecisionWarning,
                 span,
                 kernel.span,
@@ -429,7 +453,7 @@ def _names(dtypes: Iterable[Dtype]) -> str:
     return ", ".join(sorted(str(dtype) for dtype in dtypes))
 
 
-def _denormal_message(operation: str, target: Target) -> str:
+def denormal_message(operation: str, target: Target) -> str:
     return (
         f"{operation} flushes float32 subnormal operands and results on {target.arch}, so a device run differs from "
         "an exact run for subnormal inputs; keep values normal, "

@@ -30,6 +30,7 @@ from krn.compiler.dtypes import (
     F16X2,
     F32,
     F64,
+    F128,
     I8X4,
     I16X2,
     PY_BOOL,
@@ -52,6 +53,7 @@ from krn.compiler.dtypes import (
 from krn.compiler.heuristics import Extent
 from krn.compiler.ir import Kernel as IrKernel
 from krn.compiler.ir import StructType, TensorType
+from krn.compiler.narrow import FORMATS
 from krn.errors import TargetError, require_aligned
 from krn.frontend.memory import Tensor
 from krn.frontend.records import Const
@@ -76,15 +78,19 @@ type Value = int | float | np.ndarray | Mapping[str, Value]
 # NumPy has no complex type of two float16 parts, so a c32 array is a record of the two, the real part first:
 # four bytes an element, as the device holds it
 HALF_COMPLEX = np.dtype([("real", np.float16), ("imag", np.float16)])
-# a fraction is a record of its two integers, the numerator first, as the device holds it
+# a fraction is a record of its two integers, the signed numerator first and the unsigned denominator after it,
+# as the device holds it
 RATIONAL_NUMPY = {
-    dtype: np.dtype([("num", f"int{dtype.bits // 2}"), ("den", f"int{dtype.bits // 2}")]) for dtype in RATIONAL
+    dtype: np.dtype([("num", f"int{dtype.bits // 2}"), ("den", f"uint{dtype.bits // 2}")]) for dtype in RATIONAL
 }
+# NumPy has no binary128 (its longdouble is the x87 format on x86), so an f128 array is a record of the 2 words
+# of 64 bits of each value, the low one first, as the device holds it
+QUAD = np.dtype([("low", np.uint64), ("high", np.uint64)])
 NUMPY = {
     U1: np.dtype(np.bool_), U8: np.dtype("uint8"), uint(16): np.dtype("uint16"), U32: np.dtype("uint32"),
     U64: np.dtype("uint64"),
     sint(8): np.dtype("int8"), sint(16): np.dtype("int16"), sint(32): np.dtype("int32"), sint(64): np.dtype("int64"),
-    F16: np.dtype("float16"), F32: np.dtype("float32"), F64: np.dtype("float64"),
+    F16: np.dtype("float16"), F32: np.dtype("float32"), F64: np.dtype("float64"), F128: QUAD,
     C32: HALF_COMPLEX, C64: np.dtype("complex64"), C128: np.dtype("complex128"),
     I8X4: np.dtype("uint32"), U8X4: np.dtype("uint32"), I16X2: np.dtype("uint32"), U16X2: np.dtype("uint32"),
     F16X2: np.dtype("uint32"), BF16X2: np.dtype("uint32"),
@@ -103,6 +109,7 @@ NARROW_NUMPY = (
         fp(4, 3, fnuz=True): np.dtype(ml_dtypes.float8_e4m3fnuz),
         fp(5, 2, fnuz=True): np.dtype(ml_dtypes.float8_e5m2fnuz),
         fp(8, 0, signed=False): np.dtype(ml_dtypes.float8_e8m0fnu),
+        fp(3, 4): np.dtype(ml_dtypes.float8_e3m4),
         C16: np.dtype([("real", ml_dtypes.float8_e4m3fn), ("imag", ml_dtypes.float8_e4m3fn)]),
         # NumPy has no 4-bit field: a c8 array is a record of the one byte that holds both codes
         C8: np.dtype([("nibbles", np.uint8)]),
@@ -122,8 +129,18 @@ SUB_BYTE_NUMPY = (
     if ml_dtypes is not None
     else {}
 )
+# NumPy and ml_dtypes have no type of the other widths below a byte: an array of one is a record of the one byte
+# that holds each element, its field named after the type, as a c8 array is. An integer's byte holds its value, and
+# a float's its code. A whole byte an element is as fast to read as packed bits and has an address to write
+# (owner's question, 2026-11-20: 4-bit values packed 2 a byte run at the same speed on an RTX 5080 and 9 to 27%
+# slower on the CPUs)
+BYTE_NUMPY = {
+    **{uint(bits): np.dtype([(f"u{bits}", np.uint8)]) for bits in (3, 5, 6, 7)},
+    **{sint(bits): np.dtype([(f"i{bits}", np.int8)]) for bits in (1, 3, 5, 6, 7)},
+    **{dtype: np.dtype([(str(dtype), np.uint8)]) for dtype in FORMATS if dtype not in NARROW_NUMPY},
+}
 CARD_NUMPY = NUMPY | (
-    {BF16: np.dtype(ml_dtypes.bfloat16)} | NARROW_NUMPY | SUB_BYTE_NUMPY if ml_dtypes is not None else {}
+    {BF16: np.dtype(ml_dtypes.bfloat16)} | NARROW_NUMPY | SUB_BYTE_NUMPY | BYTE_NUMPY if ml_dtypes is not None else {}
 )
 CARD_DTYPES = {dtype: proto for proto, dtype in CARD_NUMPY.items() if proto.kind is not Kind.PACKED}
 INT64 = range(-(1 << 63), 1 << 63)  # a `Const` int is emitted as an int64 literal, so no larger value can be a constant

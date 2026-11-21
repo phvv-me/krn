@@ -55,7 +55,10 @@ def _turn(x: float) -> float:
 
 
 def _sinpi(x: float) -> float:
-    return math.sin(math.pi * _turn(x)) if math.isfinite(x) else math.nan
+    """sin(pi x): the zero of a whole x has the sign of x."""
+    if not math.isfinite(x):
+        return math.nan
+    return math.copysign(0.0, x) if x == math.floor(x) else math.sin(math.pi * _turn(x))
 
 
 def _cospi(x: float) -> float:

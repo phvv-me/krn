@@ -3,8 +3,10 @@ and the operators `+ - * / **` between a device tensor and a Python number or a 
 
 Each op is one library kernel over the flat storage of its operands, one element per thread. A kernel takes its scalar
 function as a kernel argument, so one generic kernel per arity serves every function in the tables below. A float of at
-most 32 bits computes in f32, and one cast returns the operand's type. A view whose elements are not row-major is
-copied first, with a PerformanceWarning that names the copy's bytes, so the kernel reads one dense vector.
+most 32 bits computes in f32, and one cast returns the operand's type. A function with versions (`tanh`) computes in
+the element's own type instead, whatever number type that is, as it does for one value in a kernel, and takes
+`method=`. A view whose elements are not row-major is copied first, with a PerformanceWarning that names the copy's
+bytes, so the kernel reads one dense vector.
 """
 
 import warnings
@@ -43,18 +45,55 @@ def _gelu(v: T.f32) -> T.f32:
 
 
 @kernel
-def _tanh(v: T.f32) -> T.f32:
+def map_same[E: T.ℂ](x: Vector[E], out: Vector[E], fn: Kernel[[E], E]) -> None:
+    """`fn` of every element, computed and stored in the element's own type."""
+    for i in items(out.shape[0]):
+        out[i] = fn(x[i])
+
+
+@kernel
+def _tanh[E: T.ℂ](v: E) -> E:
     return math.tanh(v)
 
 
 @kernel
-def _exp(v: T.f32) -> T.f32:
+def _tanh_precise[E: T.ℂ](v: E) -> E:
+    return math.tanh(v, method="precise")
+
+
+@kernel
+def _tanh_native[E: T.ℂ](v: E) -> E:
+    return math.tanh(v, method="native")
+
+
+@kernel
+def _exp[E: T.ℂ](v: E) -> E:
     return math.exp(v)
 
 
 @kernel
-def _log(v: T.f32) -> T.f32:
+def _exp_precise[E: T.ℂ](v: E) -> E:
+    return math.exp(v, method="precise")
+
+
+@kernel
+def _exp_native[E: T.ℂ](v: E) -> E:
+    return math.exp(v, method="native")
+
+
+@kernel
+def _log[E: T.ℂ](v: E) -> E:
     return math.log(v)
+
+
+@kernel
+def _log_precise[E: T.ℂ](v: E) -> E:
+    return math.log(v, method="precise")
+
+
+@kernel
+def _log_native[E: T.ℂ](v: E) -> E:
+    return math.log(v, method="native")
 
 
 @kernel
@@ -134,9 +173,6 @@ def _rdiv(a: T.f32, b: T.f32) -> T.f32:
 
 _UNARY: Final = {
     "gelu": _gelu,
-    "tanh": _tanh,
-    "exp": _exp,
-    "log": _log,
     "sqrt": _sqrt,
     "sigmoid": _sigmoid,
     "silu": _silu,
@@ -145,6 +181,12 @@ _UNARY: Final = {
     "abs": _abs,
     "erf": _erf,
     "neg": _neg,
+}
+# the functions with versions, each computed in the element's own type: the kernel of each `method=`
+_VERSIONS: Final = {
+    "exp": {"approx": _exp, "precise": _exp_precise, "native": _exp_native},
+    "log": {"approx": _log, "precise": _log_precise, "native": _log_native},
+    "tanh": {"approx": _tanh, "precise": _tanh_precise, "native": _tanh_native},
 }
 _BINARY: Final = {"add": _add, "sub": _sub, "mul": _mul, "div": _div, "pow": _pow}
 _SCALAR: Final = {**_BINARY, "rsub": _rsub, "rdiv": _rdiv}
@@ -210,6 +252,20 @@ def _unary(source: Tensor, name: str) -> Tensor:
     return _finish(out, element, source.shape)
 
 
+def _versioned(source: Tensor, name: str, method: str | None) -> Tensor:
+    """`name` of every element of `source` in the version `method` names, in the element's own type.
+
+    A call that names none takes the first version of the function, its fastest."""
+    method = method or next(iter(_VERSIONS[name]))
+    if method not in _VERSIONS[name]:
+        known = " and ".join(f"`{version}`" for version in _VERSIONS[name])
+        raise ValueError(f"`{name}` has the methods {known}, not `{method}`")
+    x = _flat(source)
+    out = source.device._empty(source.dtype, x.shape[0])
+    map_same(x, out, fn=_VERSIONS[name][method])
+    return _finish(out, from_sketch(source.dtype), source.shape)
+
+
 def _binary(source: Tensor, op: str, other: Tensor | float) -> Tensor:
     element = _element(source)
     out = source.device._empty(to_sketch(F32), prod(source.shape))
@@ -246,11 +302,14 @@ class HostElementwise:
     tables, so the checkers see the declarations of the frontend `Tensor` and no conflicting override."""
 
 
-def _unary_method(name: str) -> Callable[[Tensor], Tensor]:
-    def method(self: Tensor) -> Tensor:
+def _unary_method(name: str) -> Callable[..., Tensor]:
+    def plain(self: Tensor) -> Tensor:
         return _unary(self, name)
 
-    return method
+    def versioned(self: Tensor, *, method: str | None = None) -> Tensor:
+        return _versioned(self, name, method)
+
+    return versioned if name in _VERSIONS else plain
 
 
 def _binary_method(op: str) -> Callable[[Tensor, Tensor | float], Tensor]:
@@ -260,7 +319,7 @@ def _binary_method(op: str) -> Callable[[Tensor, Tensor | float], Tensor]:
     return method
 
 
-for _name in [*_UNARY, "__neg__"]:
+for _name in [*_UNARY, *_VERSIONS, "__neg__"]:
     setattr(HostElementwise, _name, _unary_method("neg" if _name == "__neg__" else _name))
 for _name, _op in _BINARY_METHODS.items():
     setattr(HostElementwise, _name, _binary_method(_op))

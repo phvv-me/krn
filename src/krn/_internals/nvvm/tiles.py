@@ -866,7 +866,7 @@ class Tiles:
                 parts = [self._operand(arg, expr, idx, expr.dtype) for arg in args]
                 result = self.scalars.math(fn, expr.dtype, tuple(part.value for part in parts), expr.span)
                 return Element(result, self._all(part.valid for part in parts))
-            case Intrinsic(name=name, args=args) if name.startswith(LIBM_PREFIX):
+            case Intrinsic(name=name, args=args) if name.startswith((LIBM_PREFIX, "header.", "fast.")):
                 parts = [self._operand(arg, expr, idx, expr.dtype) for arg in args]
                 result = self.scalars.native(name, expr.dtype, tuple(part.value for part in parts), expr.span)
                 return Element(result, self._all(part.valid for part in parts))

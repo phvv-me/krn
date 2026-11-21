@@ -33,7 +33,6 @@ from types import FunctionType, UnionType
 from typing import NoReturn, get_args, get_origin
 
 from krn import catalog
-from krn._internals import delegation, half, operation, operation_source
 from krn._internals.dataclass import node
 from krn._internals.floats import float_if_exact
 from krn._internals.operation import Aligned as AlignedLowering
@@ -64,8 +63,10 @@ from krn.frontend.tile import Tile
 from krn.runtime.settings import current_settings, retained
 from krn.types.info import info
 from krn.types.numbers.floating import Accumulator, FloatingPoint, Selector, cfp, widens_to
-from krn.types.numbers.rational import rat
 
+from .._internals import delegation, half, operation, operation_source
+from .._internals.composites import is_composite
+from .._internals.math_constant import MathConstant
 from ..errors import (
     CaptureError,
     ConstantOverflowError,
@@ -73,6 +74,7 @@ from ..errors import (
     ConstantValueError,
     ConstantZeroDivisionError,
     EinError,
+    MethodNotImplemented,
     PerformanceWarning,
     PrecisionWarning,
     Span,
@@ -82,8 +84,10 @@ from ..errors import (
 from ..frontend.ein import REDUCTIONS, Elementwise, is_reduction, parse, solve
 from ..frontend.ein import is_elementwise as combines
 from ..types.numbers.integer import sint, uint
+from ..types.numbers.rational import frac
 from ..types.rounding import Rounding
-from . import half_tables, loop_exits, tabled
+from . import branch_returns, loop_exits, tabled
+from . import narrow as narrow_floats
 from .admission import shared_array_bytes
 from .arithmetic_spec import ArithmeticSpec, Family, Format
 from .binding import BindingError, Source, assign, default_values, parameters, unsupported_call
@@ -95,10 +99,12 @@ from .contract import NumericContract, ReductionOrder, Reproducibility
 from .dtypes import (
     BF16,
     C32,
+    C64,
     COMPLEX,
     F16,
     F32,
     F64,
+    F128,
     FLOAT_OF,
     HALF,
     I32,
@@ -107,10 +113,11 @@ from .dtypes import (
     PY_COMPLEX,
     PY_FLOAT,
     PY_INT,
+    Q64,
+    STORED_COMPLEX,
     SUB_BYTE_INTEGERS,
     TOKEN,
     U1,
-    U16,
     U32,
     U64,
     Arithmetic,
@@ -119,6 +126,7 @@ from .dtypes import (
     Sketch,
     as_dtype,
     complex_of,
+    denominator_of,
     from_sketch,
     is_sketch_type,
     part_of,
@@ -218,7 +226,14 @@ from .lifetime import check_shared_lifetime
 from .matrix import FP8, pipeline_stages
 from .memory_model import Scope
 from .narrow import PRODUCT_REFUSED, is_narrow, refuse_product
-from .numerics import float64_refusal, portable_refusal, refuse_float64
+from .numerics import (
+    denormal_message,
+    float64_refusal,
+    float128_refusal,
+    portable_refusal,
+    refuse_float64,
+    refuse_float128,
+)
 from .performance import warn_once
 from .returns import (
     ALLOCATIONS,
@@ -595,6 +610,7 @@ WHOLE = {
     Rounding.AWAY: "whole_away",
 }
 NARROWED = {Rounding.DOWN: "float_down", Rounding.UP: "float_up", Rounding.ZERO: "float_inward"}
+SIDES = {"rd": Rounding.DOWN, "ru": Rounding.UP, "rz": Rounding.ZERO}  # the side a directed function's name ends in
 COUNTED = {Rounding.DOWN: "counted_down", Rounding.UP: "counted_up", Rounding.ZERO: "counted_inward"}
 
 INTRINSICS = {
@@ -672,6 +688,8 @@ COMPLEX_PARTS = {"real": Fn.REAL, "imag": Fn.IMAG}  # the attributes of a comple
 # a fraction is a pair as a complex value is: its numerator is the first part and its denominator the other
 RATIONAL_PARTS = {"num": Fn.REAL, "den": Fn.IMAG}
 RATIONAL_FILE = Path(__file__).resolve().parents[1] / "math" / "rational_rows.py"
+DYADIC_FILE = Path(__file__).resolve().parents[1] / "math" / "core" / "_dyadic.py"  # a float as a fraction
+REDUCED_FILES = frozenset({RATIONAL_FILE, DYADIC_FILE})  # their fractions are written in lowest terms
 # the rows of a complex value of 2 narrow floats of a byte each, by the operator or the function each serves
 STORED_FILE = Path(__file__).resolve().parents[1] / "math" / "stored_rows.py"
 STORED_ROWS = {Op.ADD: "total", Op.SUB: "difference", Op.MUL: "product", Op.DIV: "quotient"}
@@ -713,7 +731,7 @@ STDLIB_REPLACEMENTS = {
 ARITHMETIC = {"add": Op.ADD, "sub": Op.SUB, "mul": Op.MUL, "div": Op.DIV}
 NORMALIZING = ("softmax", "log_softmax")  # take `axis` and keep the shape
 FLOATS = (F32, F64)
-PRINTED_FLOATS = (F16, F32, F64)  # the float types a libm name takes when it prints: the ones its rows name
+PRINTED_FLOATS = (F16, BF16, F32, F64)  # the float types a libm name takes when it prints: the ones its rows name
 ELEMENTWISE_METHODS = frozenset({"where"})  # the elementwise methods that are capture's own, not a delegated operation
 STEPS = frozenset({*ARITHMETIC, *NORMALIZING, "map", "to", *ELEMENTWISE_METHODS})  # steps that have an in-place twin
 
@@ -736,11 +754,20 @@ def is_integer(value: Expr) -> bool:
     return isinstance(value.type, Dtype) and (value.type.is_int or value.type == PY_INT)
 
 
+def type_limit(dtype: Dtype, name: str) -> float | None:
+    """The fact `name` of an integer or a float type, as a kernel reads it from the type: `x.dtype.eps`, `D.bits`.
+
+    It is the field of `T.info`: `bits`, `min`, `max`, and for a float `eps`, `tiny` and `resolution`. None for any
+    other name or type."""
+    return getattr(info(dtype), name, None) if dtype.is_int or dtype.is_float else None
+
+
 def union_members(annotation: ast.expr) -> list[ast.expr]:
-    """The members of an annotation written as a union with `|`, flattened; any other annotation is its own member."""
+    """The members of an annotation written as a union with `|`, flattened, or the constraints of a type parameter
+    written `(c64, c128)`; any other annotation is its own member."""
     if isinstance(annotation, ast.BinOp) and isinstance(annotation.op, ast.BitOr):
         return [*union_members(annotation.left), *union_members(annotation.right)]
-    return [annotation]
+    return list(annotation.elts) if isinstance(annotation, ast.Tuple) else [annotation]
 
 
 def bound_classes(module: Module, members: Sequence[ast.expr]) -> list[Sketch | None]:
@@ -1034,6 +1061,7 @@ def capture(
         ),
     )
     refuse_float64(kernel, builder.target)
+    refuse_float128(kernel, builder.target)
     note_touched(kernel)
     return kernel
 
@@ -1267,8 +1295,13 @@ class Builder:
         self.single_block: SingleBlock | None = None  # the first whole-tensor reduction, which needs one block
         self.entry: tuple[str, Span] | None = None  # the entry kernel's name and span, read before any inlining
         self.operations: list[tuple[FunctionType, OperationKey]] = []  # the registered calls being expanded, outermost
+        self.asked: dict[ast.Call, str] = {}  # the version a call names with `method=`, until its key takes it
+        self.fractions: dict[ast.Call, Expr] = {}  # the fraction operand a call computes in a float for
+        self.versions: list[str] = []  # the version of each body being expanded, which its own calls inherit
+        self.answered: set[ast.Call] = set()  # the calls whose named version a row answered
         self.definitions: dict[tuple[Location, str], tuple[Module, ast.FunctionDef]] = {}  # each body is read once
         self.verified: set[tuple[Location, str]] = set()  # the bodies whose source is checked against registration
+        self.bodies: set[ast.FunctionDef] = set()  # the bodies of operations: the call's types chose each one
         self.sites: dict[FunctionType, Location] = {}  # where each registered function is defined, found once
         self.types: dict[str, Dtype] = {}
         self.fold_types: dict[str, Dtype] = {}
@@ -1817,9 +1850,9 @@ class Builder:
         return value
 
     def fresh(self, name: str) -> str:
-        """A name no variable of the kernel has: `name`, else `name_2`, `name_3` and so on. Names are never given
-        back, so the search resumes after the last suffix the name got, and a body with thousands of temporaries
-        does not try the taken ones again at each one."""
+        """A name no variable of the kernel has: `name`, else `name_2`, `name_3` and so on. Names are never
+        given back, so the search resumes after the last suffix the name got, and a body with thousands of
+        temporaries does not try the taken ones again at each one."""
         unique, count = name, self.suffixes.get(name, 1)
         while unique in self.names:
             count += 1
@@ -1847,10 +1880,10 @@ class Builder:
             self.adopted.add((".".join(e.path), dtype))  # a Python number parameter adopts this type, checked at launch
         if (literal := self.typed_literal(e, dtype, node)) is not None:
             return literal
-        # a conditional of literals is a literal of the type its arms take
+        # a conditional of literals is a literal of the type its arms take, and a tile where its test is one
         if isinstance(e, Select) and (have.is_py or have == PY_COMPLEX):
             then, orelse = self.coerce(e.then, dtype, node), self.coerce(e.orelse, dtype, node)
-            return Select(dtype, e.cond, then, orelse, span=e.span)
+            return Select(retype(e.type, dtype), e.cond, then, orelse, span=e.span)
         return self.checked(Cast(retype(e.type, dtype), e, span=e.span))
 
     def typed_literal(self, e: Expr, dtype: Dtype, node: ast.AST | Span) -> Expr | None:
@@ -1875,6 +1908,8 @@ class Builder:
         the parts."""
         if (reason := (dtype.part or dtype).literal_error(e.value)) is not None:
             raise self.error(node, reason, ConstantOverflowError)
+        if isinstance(e.value, MathConstant) and dtype.is_float:  # its digits rounded once, not its float64 again
+            return Const(dtype, e.value.rounded(dtype), span=e.span)
         return Const(dtype, float(e.value) if dtype.is_float or dtype.is_complex else int(e.value), span=e.span)
 
     def exact(self, e: Expr, type: ValueType, node: ast.AST, what: str) -> Expr:
@@ -1946,6 +1981,15 @@ class Builder:
             return FunctionVal(found[0], found[1])
         return self.package_value(node)
 
+    def number_part(self, node: ast.Attribute) -> Expr | None:
+        """A part of a complex value or of a fraction (`z.real`, `q.num`), or None for any other attribute."""
+        if node.attr in COMPLEX_PARTS and (value := self.complex_value(node.value)) is not None:
+            return self.complex_math(COMPLEX_PARTS[node.attr], value, node)
+        if node.attr in RATIONAL_PARTS and (value := self.complex_value(node.value, Kind.RATIONAL)) is not None:
+            part = self.complex_math(RATIONAL_PARTS[node.attr], value, node)
+            return self.convert(denominator_of(value.dtype), part, node) if node.attr == "den" else part
+        return None
+
     def visit_Attribute(self, node: ast.Attribute) -> Binding:
         if (
             isinstance(node.value, ast.Call)
@@ -1958,10 +2002,8 @@ class Builder:
             and base.dtype.kind is Kind.PACKED
         ):
             return self.unpacked(base, node)
-        if node.attr in COMPLEX_PARTS and (value := self.complex_value(node.value)) is not None:
-            return self.complex_math(COMPLEX_PARTS[node.attr], value, node)
-        if node.attr in RATIONAL_PARTS and (value := self.complex_value(node.value, Kind.RATIONAL)) is not None:
-            return self.complex_math(RATIONAL_PARTS[node.attr], value, node)
+        if (part := self.number_part(node)) is not None:
+            return part
         if isinstance(node.value, ast.Call) and (cell := dotted(node.value.func)) in {f"{s}.{f}" for s, f in CELLS}:
             self.arguments(node.value, ())
             if node.attr not in "xyz" or len(node.attr) != 1:
@@ -1986,6 +2028,10 @@ class Builder:
                 return TypeVal(ref.type.dtype)
             case Expr() if node.attr == "dtype":
                 return TypeVal(base.dtype)
+            case TypeVal(dtype=dtype) if node.attr == "fp" and (wide := self.held_float(dtype)) is not None:
+                return TypeVal(wide)  # the float a function of this integer or fraction type computes in
+            case TypeVal(dtype=dtype) if (limit := type_limit(dtype, node.attr)) is not None:
+                return Const(PY_FLOAT if isinstance(limit, float) else PY_INT, limit, span=self.module.span(node))
             case Expr() if node.attr == "lanes" and base.dtype.kind is Kind.PACKED:
                 return self.unpacked(base, node)
         raise self.error(node, f"`{ast.unparse(node.value)}` has no attribute `{node.attr}`")
@@ -2036,16 +2082,24 @@ class Builder:
         if isinstance(found, float) and (math.isfinite(found) or path.rpartition(".")[2] in ("inf", "nan")):
             return Const(PY_FLOAT, found, span=self.module.span(node))
         if found is None and path in self.module.variables:
-            raise self.error(
-                node,
-                f"module variable `{path}` is not visible in a kernel (kernels read their arguments, `Const` fields, "
-                "other kernels and `krn` names); pass it as an argument or a `Const` field",
-            )
+            return self.module_constant(path, node)
         if found is None:
             raise self.error(node, f"undefined name `{path}`{self.stdlib_hint(path)}")
         if self.is_complex_type(node):
             raise self.complex_refusal(node, f"the complex type `{path}` as a value, as in a conversion")
         raise self.error(node, f"`{path}` cannot be used as a value in a kernel")
+
+    def module_constant(self, path: str, node: ast.AST) -> Expr:
+        """The number a module constant writes, read from the text; another module variable is refused."""
+        written = self.module.constants.get(path)
+        if written is None or isinstance(written, ast.Tuple):
+            raise self.error(
+                node,
+                f"module variable `{path}` is not visible in a kernel (kernels read their arguments, `Const` fields, "
+                "other kernels, `krn` names and module constants written as number literals); pass it as an "
+                "argument or a `Const` field",
+            )
+        return self.expr(ast.copy_location(copy.deepcopy(written), node))
 
     @staticmethod
     def stdlib_hint(path: str) -> str:
@@ -2090,6 +2144,8 @@ class Builder:
 
     def visit_Subscript(self, node: ast.Subscript) -> Binding:
         span = self.module.span(node)
+        if isinstance(constant := self.module.sketch(node.value), MathConstant):
+            return self.math_constant(constant, node)
         if isinstance(node.value, ast.Attribute) and node.value.attr == "shape":
             if isinstance(base := self.binding(node.value.value), Expr) and isinstance(base.type, TileType):
                 axis = self.const_value(node.slice, "a shape index")
@@ -2772,6 +2828,8 @@ class Builder:
                 return self.call_row(STORED_FILE, "negative", [operand], node)
             case ast.USub() if dtype in tabled.TABLED or dtype in tabled.COMPLEX:
                 return self.table_read("negative", dtype, [operand], node)
+            case ast.USub() if self.untabled(dtype):  # times -1, which keeps the sign of a zero
+                return self.held_binary(Op.MUL, dtype, operand, Const(PY_FLOAT, -1.0, span=span), node)
             case ast.USub() if not dtype.arithmetic:
                 raise self.stored_only("-", dtype, node)
             case ast.USub() if dtype.is_rational:
@@ -2878,19 +2936,30 @@ class Builder:
         return self.branch_value(condition, then, then_body, orelse, else_body, node)
 
     def polyval_call(self, node: ast.Call) -> Expr:
-        """`polyval(x, (c0, c1, ..., cn))` is c0 + c1 x + ... + cn x**n by Horner's rule, captured as the products and
-        sums a body would write, (cn x + c(n-1)) x + ..., so each coefficient is a literal of the type of x and the
-        rules of the target for a product and a sum apply."""
+        """`polyval(x, (c0, c1, ..., cn))` is c0 + c1 x + ... + cn x**n by Horner's rule, (cn x + c(n-1)) x + ....
+
+        Each step is one fused multiply-add for an f32 or an f64, which every target has as an instruction: one
+        rounding a coefficient, and the same result on every device. Another type, such as a half on a CPU, has
+        no such instruction everywhere and takes the product and the sum. A coefficient is a literal of the type
+        of x."""
         x, coefficients = self.series_operands("polyval", node)
+        fused = element_dtype(self.expr(x).type) in (F32, F64)
         total = coefficients[-1]
         for coefficient in reversed(coefficients[:-1]):
-            total = ast.BinOp(ast.BinOp(total, ast.Mult(), x), ast.Add(), coefficient)
+            step = ast.BinOp(ast.BinOp(total, ast.Mult(), x), ast.Add(), coefficient)
+            total = self.fused_step(x, total, coefficient, node) if fused else step
         return self.expr(ast.fix_missing_locations(ast.copy_location(total, node)))
 
+    def fused_step(self, x: ast.Name, total: ast.expr, coefficient: ast.expr, node: ast.Call) -> ast.Name:
+        """One step of Horner's rule, `fma(x, total, coefficient)`, computed and read back through a name."""
+        fma = operation_source.named_function("krn.math.fma")
+        call = ast.fix_missing_locations(ast.copy_location(ast.Call(node.func, [x, total, coefficient], []), node))
+        return self.held_operand(self.require_expr(self.call_operation(fma, call), node), node)
+
     def chebval_call(self, node: ast.Call) -> Expr:
-        """`chebval(x, (c0, c1, ..., cn))` is the Chebyshev series c0 T0(x) + ... + cn Tn(x) by Clenshaw's recurrence
-        b(k) = c(k) + 2 x b(k+1) - b(k+2), from b(n+1) = b(n+2) = 0 down to c0 + x b(1) - b(2). The two zeros are
-        x * 0.0, so a NaN or an infinite x gives NaN, and each b is held once."""
+        """`chebval(x, (c0, c1, ..., cn))` is the Chebyshev series c0 T0(x) + ... + cn Tn(x) by Clenshaw's
+        recurrence b(k) = c(k) + 2 x b(k+1) - b(k+2), from b(n+1) = b(n+2) = 0 down to c0 + x b(1) - b(2). The two
+        zeros are x * 0.0, so a NaN or an infinite x gives NaN, and each b is held once."""
         x, coefficients = self.series_operands("chebval", node)
         first = second = self.series_term(ast.BinOp(x, ast.Mult(), ast.Constant(0.0)), node)
         for coefficient in reversed(coefficients[1:]):
@@ -2901,20 +2970,34 @@ class Builder:
         return self.expr(ast.fix_missing_locations(ast.copy_location(last, node)))
 
     def series_operands(self, name: str, node: ast.Call) -> tuple[ast.Name, list[ast.expr]]:
-        """The value and the coefficients of a `polyval` or `chebval` call: the value held under a name, so each term
-        reads it once, and the coefficients as the call writes them, the constant term first. They are a tuple written
-        at the call, since the terms are captured as the kernel's own arithmetic."""
+        """The value and the coefficients of a `polyval` or `chebval` call: the value held under a name, so
+        each term reads it once, and the coefficients as the call writes them, the constant term first. They are a
+        tuple written at the call, since the terms are captured as the kernel's own arithmetic."""
         args = self.arguments(node, ("x", "c"))
-        match args["c"]:
+        written = self.named_series(args["c"])
+        match written:
             case ast.Tuple(elts=[_, _, *_] as coefficients) if not any(
                 isinstance(c, ast.Starred) for c in coefficients
             ):
                 return self.series_term(args["x"], node), coefficients
         raise self.error(
             args["c"],
-            f"`{name}` takes its coefficients as a tuple of 2 or more written at the call, the constant term first: "
-            f"`{name}(x, (c0, c1, c2))`",
+            f"`{name}` takes its coefficients as a tuple of 2 or more written at the call or named by a module "
+            f"constant, the constant term first: `{name}(x, (c0, c1, c2))`",
         )
+
+    def named_series(self, written: ast.expr) -> ast.expr:
+        """The tuple a name stands for where coefficients are named, else the expression as written.
+
+        A module constant is read from the text of its module, and a tuple of `krn`, such as one of
+        `krn.math.cte`, from the package."""
+        if isinstance(written, ast.Name) and written.id in self.module.constants:
+            return copy.deepcopy(self.module.constants[written.id])
+        found = self.module.sketch(written) if isinstance(written, ast.Name | ast.Attribute) else None
+        if isinstance(found, Sequence) and found and all(isinstance(part, int | float) for part in found):
+            parts: list[ast.expr] = [ast.Constant(part) for part in found]
+            return ast.fix_missing_locations(ast.copy_location(ast.Tuple(parts, ast.Load()), written))
+        return written
 
     def series_term(self, written: ast.expr, node: ast.Call) -> ast.Name:
         """The value of an expression of a series, computed once and read back through a name."""
@@ -3147,9 +3230,9 @@ class Builder:
         )
 
     def complex_value(self, node: ast.expr, kind: Kind = Kind.COMPLEX) -> Expr | None:
-        """The complex value an expression of the kernel is, or the fraction for `Kind.RATIONAL`, else None. A name
-        that is not a local of the kernel is left to its own refusal, so that a module name such as `np` keeps its
-        message."""
+        """The complex value an expression of the kernel is, or the fraction for `Kind.RATIONAL`, else None. A
+        name that is not a local of the kernel is left to its own refusal, so that a module name such as `np` keeps
+        its message."""
         local = isinstance(node, ast.Name) and node.id in self.env
         if not (local or isinstance(node, (ast.Subscript, ast.BinOp, ast.UnaryOp))):
             return None
@@ -3204,6 +3287,8 @@ class Builder:
             raise self.error(node, f"`{op}` needs u1 operands, got {dtype}")
         if dtype in tabled.TABLED and op in TABLED_OPERATORS:
             return self.table_read(TABLED_OPERATORS[op], dtype, [lhs, rhs], node)
+        if self.untabled(dtype) and op in TABLED_OPERATORS:
+            return self.held_binary(op, dtype, lhs, rhs, node)
         if not dtype.arithmetic:
             raise self.stored_only(op, dtype, node)
         lhs, rhs = self.coerce(lhs, dtype, node), (rhs if shift else self.coerce(rhs, dtype, node))
@@ -3217,9 +3302,19 @@ class Builder:
             return Const(result, FOLDS[op](lhs.value, rhs.value), span=span)
         return Binary(TileType(result, shape) if shape is not None else result, op, lhs, rhs, span=span)
 
+    def held_binary(self, op: Op, dtype: Dtype, lhs: Expr, rhs: Expr, node: ast.AST) -> Expr:
+        """`lhs op rhs` of a narrow float with no table of its own: the operator of the float that holds the type
+        (`narrow.holder`), on its operands converted exactly, with the result rounded once back to the type. A
+        comparison is the holder's answer."""
+        wide = narrow_floats.holder(dtype)
+        first, second = (self.convert(wide, self.coerce(value, dtype, node), node) for value in (lhs, rhs))
+        result = self.binary(op, first, second, node)
+        return result if element_dtype(result.type) == U1 else self.convert(dtype, result, node)
+
     @staticmethod
     def mixed_integers(lhs: Expr, rhs: Expr) -> bool:
-        """Whether two scalar integers differ in width or signedness, neither a literal: their comparison widens."""
+        """Whether two scalar integers differ in width or signedness, neither a literal: their comparison
+        widens."""
         if not (isinstance(lhs.type, Dtype) and isinstance(rhs.type, Dtype)):
             return False
         left, right = lhs.type, rhs.type
@@ -3300,7 +3395,8 @@ class Builder:
         return Cast(retype(e.type, dtype), e, span=self.module.span(node))
 
     def call_row(self, file: Path, name: str, args: Sequence[Expr | ast.expr], node: ast.AST) -> Expr:
-        """Call the kernel `name` of a file of rows that the compiler itself calls, as a composed collective is called.
+        """Call the kernel `name` of a file of rows that the compiler itself calls, as a composed collective
+        is called.
 
         A value already captured is bound to a fresh name for the call, and an argument still in source is read where
         the call was written."""
@@ -3313,8 +3409,8 @@ class Builder:
             raise self.error(node, f"`{name}` has no kernel in `{file.stem}` to inline")
         call = ast.Call(func=ast.Name(id=name, ctx=ast.Load()), args=written, keywords=[])
         self.env.update(bound)
+        site = ast.fix_missing_locations(ast.copy_location(call, node))
         try:
-            site = ast.fix_missing_locations(ast.copy_location(call, node))
             return self.require_expr(self.inline(module, function, site, None), node)
         finally:
             for key in bound:
@@ -3323,17 +3419,21 @@ class Builder:
     def rational_from_parts(self, dtype: Dtype, node: ast.Call) -> Expr:
         """`q64(num, den)`: the fraction of two integers, in lowest terms with its sign on the numerator.
 
-        A row of `rational_rows` writes its result this way too, and there the parts are taken as written, since each
-        row keeps that form itself."""
+        The denominator is of the unsigned type of the fraction, and its bits are stored in the second part of the
+        pair. One written as a signed integer or a Python integer is stored as written, and the row `lowest` moves
+        its sign to the numerator. A row of `rational_rows` writes its result this way too, and there the parts
+        are taken as written, since each row keeps that form itself."""
         args = self.arguments(node, ("num", "den"))
         num, den = (self.expr(args[name]) for name in ("num", "den"))
-        written = self.complex_of_parts(dtype, num, den, node)
-        in_rows = self.module.path.resolve() == RATIONAL_FILE
-        return written if in_rows else self.call_row(RATIONAL_FILE, "reduced", [written], node)
+        unsigned = element_dtype(den.type) == denominator_of(dtype)
+        written = self.complex_of_parts(dtype, num, self.convert(part_of(dtype), den, node) if unsigned else den, node)
+        if self.module.path.resolve() in REDUCED_FILES:
+            return written
+        return self.call_row(RATIONAL_FILE, "reduced" if unsigned else "lowest", [written], node)
 
     def lifted_rational(self, value: Expr, dtype: Dtype, node: ast.AST) -> Expr:
-        """`value` as the rational type `dtype`: a fraction of the type is itself, and an integer of the type of its
-        parts or a Python integer is that number over one. Nothing else converts silently."""
+        """`value` as the rational type `dtype`: a fraction of the type is itself, and an integer of the type
+        of its parts or a Python integer is that number over one. Nothing else converts silently."""
         own, part = element_dtype(value.type), part_of(dtype)
         if own == dtype:
             return value
@@ -3378,10 +3478,12 @@ class Builder:
                 "another width, and an integer to a fraction",
             )
         held = self.temporary(e)
-        num, den = (self.convert(wanted, self.complex_math(fn, held, node), node) for fn in (Fn.REAL, Fn.IMAG))
-        if dtype.is_rational:
+        num = self.convert(wanted, self.complex_math(Fn.REAL, held, node), node)
+        under = self.convert(denominator_of(source), self.complex_math(Fn.IMAG, held, node), node)
+        if dtype.is_rational:  # the denominator converts as an unsigned integer, and its bits are stored
+            den = self.convert(wanted, self.convert(denominator_of(dtype), under, node), node)
             return self.complex_of_parts(dtype, num, den, node)
-        return self.binary(Op.DIV, num, den, node)
+        return self.binary(Op.DIV, num, self.convert(dtype, under, node), node)
 
     def user_convert(self, dtype: Dtype, e: Expr, node: ast.AST) -> Expr:
         """A conversion the program wrote, checked as an operation is; the compiler's own conversions use `convert`."""
@@ -3602,7 +3704,25 @@ class Builder:
                 span=self.module.span(node),
             )
 
+    def math_constant(self, constant: MathConstant, node: ast.Subscript) -> Const:
+        """`cte.ln2[x.dtype]`: a constant of `krn.math.cte` rounded once to the float type that indexes it."""
+        index = self.binding(node.slice)
+        if not isinstance(index, TypeVal) or not index.dtype.is_float:
+            raise self.error(node.slice, f"`{ast.unparse(node.value)}` is indexed by a float type, such as `x.dtype`")
+        return Const(index.dtype, constant.rounded(index.dtype), span=self.module.span(node))
+
+    def scaled_constant(self, node: ast.Call) -> Const | None:
+        """`cte.ln2.scaled(62)`: a constant of `krn.math.cte` times a power of two, as an integer of the capture."""
+        if not (isinstance(node.func, ast.Attribute) and node.func.attr == "scaled"):
+            return None
+        if not isinstance(constant := self.module.sketch(node.func.value), MathConstant):
+            return None
+        places = self.const_value(node.args[0], "the binary places of a scaled constant")
+        return Const(PY_INT, constant.scaled(int(places)), span=self.module.span(node))
+
     def visit_Call(self, node: ast.Call) -> Binding | None:
+        if (scaled := self.scaled_constant(node)) is not None:
+            return scaled
         if isinstance(node.func, ast.Name) and node.func.id in self.element_steps:
             return self.operation_call(self.element_steps[node.func.id], node)
         if (
@@ -3767,7 +3887,7 @@ class Builder:
         self.reject_host(node.func)
         if get_origin(callee) is cfp:
             return self.complex_from_parts(self.module.sketch_dtype(node.func), node)
-        if get_origin(callee) is rat:
+        if get_origin(callee) is frac:
             return self.rational_from_parts(self.module.sketch_dtype(node.func), node)
         if dtype := self.typed(callee, node.func):
             return self.user_convert(dtype.dtype, self.expr(node.args[0]), node)
@@ -3782,13 +3902,17 @@ class Builder:
             return method(node)
         if (found := self.source_function(callee)) is not None:
             return self.call_function(found, node)
+        raise self.unsupported_call(node)
+
+    def unsupported_call(self, node: ast.Call) -> CaptureError:
+        """The refusal of a call that is no krn function, no number type and no kernel of the module."""
         path = ast.unparse(node.func)
         if (reason := python_callable_refusal(operation_source.named_object(self.module, node.func), path)) is not None:
-            raise self.error(node, reason)
+            return self.error(node, reason)
         message = f"unsupported call `{path}(...)`{self.stdlib_hint(path)}"
         if isinstance(node.func, ast.Name):
-            raise UnknownName(self.module.span(node), message, node.func.id)
-        raise self.error(node, message)
+            return UnknownName(self.module.span(node), message, node.func.id)
+        return self.error(node, message)
 
     @staticmethod
     def source_function(callee: Sketch | None) -> tuple[Module, FuncOrClass] | None:
@@ -3971,16 +4095,122 @@ class Builder:
             self.joins.append(
                 Join(site=self.module.span(node), name=joined.name, group=joined.group, guards=tuple(self.guards))
             )
+        if len(node.args) > 4 and function is operation_source.named_function("krn.math.fma"):
+            return self.expr(self.fused_chain(node))  # before the mode, which is the 4th of 4 operands
+        if (routed := self.routed(function, node)) is not None:  # before the mode, which reads every keyword
+            return routed
         function, node = self.selected(function, node)
         if function is operation_source.named_function("krn.math.where"):
             return self.where_call(function, node)
-        if function is operation_source.named_function("krn.math._native_row"):
-            return self.native_row_call(node)
-        if function is operation_source.named_function("krn.math.polyval"):
-            return self.polyval_call(node)
-        if function is operation_source.named_function("krn.math.chebval"):
-            return self.chebval_call(node)
+        captured = {
+            "krn.math._native_row": self.native_row_call,
+            "krn.math.polyval": self.polyval_call,
+            "krn.math.chebval": self.chebval_call,
+        }  # the functions capture reads itself, each by the name its call is written with
+        for name, call in captured.items():
+            if function is operation_source.named_function(name):
+                return call(node)
         return self.expand_operation(function, node)
+
+    def fused_chain(self, node: ast.Call) -> ast.Call:
+        """`fma(a, b, c, d, e, ...)` as fused steps in the order written: `fma(fma(a, b, c), d, e)` and so on.
+
+        After the first 3 operands each pair is the multiplier and the term of the next step, so a polynomial
+        with mixed factors is one call with no nesting. Such a call names its rounding mode by keyword, which
+        every step takes: 4 operands are 3 and a mode."""
+        if len(node.args) % 2 == 0:
+            reason = "takes 3 operands and then pairs, a multiplier and a term; name a mode with `rounding=`"
+            raise self.error(node, f"`fma` {reason}")
+        folded = ast.Call(node.func, node.args[:3], node.keywords)
+        for multiplier, term in zip(node.args[3::2], node.args[4::2], strict=True):
+            folded = ast.Call(node.func, [ast.copy_location(folded, node), multiplier, term], node.keywords)
+        return ast.fix_missing_locations(ast.copy_location(folded, node))
+
+    def routed(self, function: FunctionType, node: ast.Call) -> Binding | None:
+        """The value of a call that says by keyword how it computes, or None for a call that says nothing.
+
+        `tanh(x, method="precise")` is that version of a function that has versions, which takes no other keyword.
+        Of a function that has none, `exp10(x, via=T.f64)` computes in that float type and converts the result back
+        to the type of x, and `exp10(x, approx=True)` is the function of that name in `krn.fast.math`. All are
+        constants of the capture, and `via` is applied outside `approx`."""
+        named = {keyword.arg: keyword for keyword in node.keywords}
+        if operation.has_versions(function) and named.keys() & {"approx", "via"}:
+            reason = 'picks its version with `method="approx"` or `method="precise"`, and takes no other keyword'
+            raise self.error(node, f"`{function.__name__}` {reason}")
+        if "via" in named:
+            return self.via_call(node, named["via"])
+        if "approx" in named:
+            return self.approx_call(function, node, named["approx"])
+        return self.method_call(function, node, named["method"]) if "method" in named else None
+
+    def approx_call(self, function: FunctionType, node: ast.Call, approx: ast.keyword) -> Binding | None:
+        """The call `node` as its approximate form where `approx` is True, and as it is where it is False."""
+        rest = [keyword for keyword in node.keywords if keyword.arg != "approx"]
+        plain = ast.copy_location(ast.Call(node.func, node.args, rest), node)
+        if self.const_value(approx.value, "`approx`") is not True:
+            return self.call_operation(function, plain)
+        try:
+            twin = operation_source.named_function(f"krn.fast.math.{function.__name__}")
+        except AttributeError:
+            raise self.error(node, f"`{function.__name__}` has no approximate form: call it without `approx`") from None
+        return self.call_operation(twin, plain)
+
+    def method_call(self, function: FunctionType, node: ast.Call, method: ast.keyword) -> Binding | None:
+        """The call `node` in the version `method` names with a string literal.
+
+        The name goes to the key of this call alone, by the identity of its node, so a call inside the body it
+        expands takes its own version."""
+        rest = [keyword for keyword in node.keywords if keyword.arg != "method"]
+        plain = ast.copy_location(ast.Call(node.func, node.args, rest), node)
+        if isinstance(method.value, ast.Constant) and method.value.value is None:  # no version is named
+            return self.call_operation(function, plain)
+        if not (isinstance(method.value, ast.Constant) and isinstance(method.value.value, str)):
+            raise self.error(method.value, '`method` names a version with a string literal, such as `method="precise"`')
+        if method.value.value not in (known := operation.methods(function)):
+            names = " and ".join(f"`{name}`" for name in known)
+            reason = f"has {names}, not `{method.value.value}`" if known else "has one version and takes no `method`"
+            raise self.error(method.value, f"`{function.__name__}` {reason}")
+        self.asked[plain] = method.value.value
+        result = self.call_operation(function, plain)
+        self.one_version(function, plain, self.asked.pop(plain))
+        return result
+
+    def one_version(self, function: FunctionType, node: ast.Call, named: str) -> None:
+        """Refuse a version named for a call that no row answered, which has the precise version alone.
+
+        A float of 8 bits or fewer reads a table of every code, so it has no native and no approximate path."""
+        if node not in self.answered and named != operation.PRECISE:
+            reason = (
+                f"`{function.__name__}` has no `{named}` version of this operand: it has `precise`, one table or path"
+            )
+            raise self.error(node, reason, MethodNotImplemented)
+        self.answered.discard(node)
+
+    def via_call(self, node: ast.Call, via: ast.keyword) -> Binding | None:
+        """The call `node` with its first operand converted to the type `via` names and its result converted back to
+        the type of that operand: `f(x, via=T.f64)` as `f(x.to(T.f64)).to(x.dtype)`, the operand read once.
+
+        A float does not convert to an integer or a fraction by `.to`, so each gets its own way back to its type:
+        an integer the value rounded to the nearest integer, checked, and a fraction the value on a power-of-two
+        denominator (`_dyadic`), which keeps more bits of an f64 value than of the f32 one the plain call places."""
+        operand = self.require_expr(self.binding(node.args[0]), node)
+        held = self.held_operand(operand, node)
+        wide = ast.Call(ast.Attribute(held, "to", ast.Load()), [via.value], [])
+        rest = [keyword for keyword in node.keywords if keyword.arg != "via"]
+        inner = ast.fix_missing_locations(ast.copy_location(ast.Call(node.func, [wide, *node.args[1:]], rest), node))
+        dtype = element_dtype(operand.type)
+        if dtype.is_rational:
+            return self.call_row(DYADIC_FILE, "_dyadic", [inner, held], node)
+        if dtype.is_int:
+            return self.whole_of(inner, dtype, node)
+        back = ast.Call(ast.Attribute(inner, "to", ast.Load()), [ast.Attribute(held, "dtype", ast.Load())], [])
+        return self.binding(ast.fix_missing_locations(ast.copy_location(back, node)))
+
+    def whole_of(self, value: ast.expr, dtype: Dtype, node: ast.Call) -> Expr:
+        """The float `value` rounded to the nearest integer of `dtype`, which raises where the type does not hold it."""
+        rint = operation_source.named_function("krn.math.rint")
+        rounded = self.call_operation(rint, ast.copy_location(ast.Call(node.func, [value], []), node))
+        return self.user_convert(dtype, self.require_expr(rounded, node), node)
 
     def selected(self, function: FunctionType, node: ast.Call) -> tuple[FunctionType, ast.Call]:
         """The operation that the mode of a call selects, and the call without its mode.
@@ -4073,6 +4303,7 @@ class Builder:
                 return self.fold(node, function.__name__)
             return self.expr(self.left_fold(node))
         pushed: list[tuple[FunctionType, OperationKey]] = []
+        narrowed: list[Dtype] = []  # the narrow float the call computes in f32 for, whose result is rounded back
         if definition.args.vararg is not None:  # a call of the binary form binds its two named operands, and no more
             definition = copy.copy(definition)
             definition.args = copy.copy(definition.args)
@@ -4084,14 +4315,63 @@ class Builder:
                 definition,
                 node,
                 None,
-                lower=lambda args: (
-                    self.table_call(function, args, node) or self.lower_floats(function, args, node, pushed)
-                ),
+                lower=lambda args: self.narrow_call(function, args, node, pushed, narrowed),
             )
         finally:
             for _ in pushed:
                 self.operations.pop()
-        return result
+                self.versions.pop()
+        back = self.back_type(narrowed, result)
+        if back is None or not isinstance(result, Expr):
+            return self.as_fraction(node, result)
+        return self.narrowed_back(function, back, result, node)
+
+    def as_fraction(self, node: ast.Call, result: Binding | None) -> Binding | None:
+        """The result of a call that computed in a float for a fraction operand, placed back as a fraction.
+
+        A function returns the type of its operand, so a float function with no body for a fraction places its
+        value on a power-of-two denominator (`_dyadic`). Any other result is returned as it is."""
+        like = self.fractions.pop(node, None)
+        if like is None or not isinstance(result, Expr) or not element_dtype(result.type).is_float:
+            return result
+        return self.call_row(DYADIC_FILE, "_dyadic", [result, like], node)
+
+    @staticmethod
+    def wider(dtype: Dtype) -> Dtype:
+        """The type a call computes in for an operand type its function has no form for: `c64` for a `c32`, and
+        f32 for a half or a float of 8 bits with tables; a `c8` and a `c16` compute in `c64` too. A narrower float
+        with no table of its own computes in the 8-bit float that holds it (`narrow.holder`)."""
+        if dtype.is_complex:
+            return C64
+        return narrow_floats.holder(dtype) if Builder.untabled(dtype) else F32
+
+    @staticmethod
+    def untabled(dtype: Dtype) -> bool:
+        """Whether `dtype` is a float below 8 bits with no table of every code: it computes in the float that holds
+        it."""
+        return dtype in narrow_floats.FORMATS and dtype not in tabled.TABLED
+
+    def back_type(self, narrowed: list[Dtype], result: Binding | None) -> Dtype | None:
+        """The type the result of a call computed in a wider type is rounded back to, or None where it is kept.
+
+        A result of the wider type takes the type of the operand, and the real result of a call on a complex
+        operand, such as a size, the type of a part of it."""
+        if not narrowed or not isinstance(result, Expr):
+            return None
+        held, got = narrowed[0], element_dtype(result.type)
+        if got == self.wider(held) or (got == F32 and self.untabled(held)):
+            return held
+        return part_of(held) if held.is_complex and got == F32 else None
+
+    def narrowed_back(self, function: FunctionType, dtype: Dtype, result: Expr, node: ast.Call) -> Expr:
+        """The f32 result of an emulated call rounded once to its type.
+
+        A directed function (`sqrt_rd`) rounds toward the side it names, so the result stays on that side of
+        the exact value; any other rounds to nearest."""
+        side = SIDES.get(function.__qualname__.rsplit("_", 1)[-1])
+        if side is None:
+            return self.user_convert(dtype, result, node)
+        return self.call_rounded(NARROWED[side], [result, TypeVal(dtype)], node)
 
     def lower_floats(
         self,
@@ -4100,33 +4380,125 @@ class Builder:
         node: ast.Call,
         pushed: list[tuple[FunctionType, OperationKey]],
     ) -> Lowered:
-        """The call of `function` with its integer operands converted to the float it takes: the table of a half
-        precision operand where its target has no form of the function, else the rows of the function."""
+        """The call of `function` on its rows, its integer operands converted to the float it takes."""
         floats = self.float_arguments(function, args, node)
-        return self.half_table(function, floats, node) or self.lower_operation(
-            function, self.half_formed(function, floats, node), node, pushed
+        return self.lower_operation(function, floats, node, pushed)
+
+    def narrow_call(
+        self,
+        function: FunctionType,
+        args: list[Binding | None],
+        node: ast.Call,
+        pushed: list[tuple[FunctionType, OperationKey]],
+        narrowed: list[Dtype],
+    ) -> Lowered:
+        """The lowering of a call, which a type the target has no form of the function for computes in a wider
+        one: f32, or `c64` for a complex type.
+
+        That is an operand of a float of 8 bits or fewer, or of a complex type of 2 of them, where the function
+        has no table of every code, or a half precision or `c32` one where the function has no row for it on
+        the target. The operands of the type, and the literals beside them, become values of the wider type
+        and the function is that type's; the type is noted in `narrowed`, and the caller rounds the result
+        once to it. Any other call lowers as it is: a narrow float with a table reads it."""
+        if not self.target.has(Feature.FLOAT128) and any(
+            isinstance(arg, Expr) and element_dtype(arg.type) == F128 for arg in args
+        ):  # the type is what the device lacks, whatever rows the function has
+            raise float128_refusal(self.target, self.module.span(node))
+        args = self.float_arguments(function, args, node)  # an integer operand takes its float type first
+        held = [
+            element_dtype(arg.type) for arg in args if isinstance(arg, Expr) and not isinstance(arg.type, SliceType)
+        ]
+        narrow = next((dtype for dtype in held if self.is_emulated(dtype)), None)
+        if narrow is not None and self.has_table(function.__name__, narrow, len(held)):
+            narrow = None  # the table of every code is the function's form in the type
+        narrow = narrow or self.half_without_row(function, args, held, node)
+        narrow = narrow or self.stored_without_table(function, held)
+        if narrow is None or function.__name__ in tabled.SELECTING:
+            return self.table_call(function, args, node) or self.lower_floats(function, args, node, pushed)
+        floats = (narrow, PY_FLOAT)
+        target = self.wider(narrow)
+        if target in tabled.TABLED and not self.has_table(function.__name__, target, len(held)):
+            target = F32  # the 8-bit float has no table of this function, which computes through f32 as its own does
+        wide = [
+            self.emulated(narrow, [arg], node, target)[0]
+            if isinstance(arg, Expr) and element_dtype(arg.type) in floats
+            else arg
+            for arg in args
+        ]
+        narrowed.append(narrow)
+        return self.table_call(function, wide, node) or self.lower_floats(function, wide, node, pushed)
+
+    @staticmethod
+    def has_table(name: str, dtype: Dtype, operands: int) -> bool:
+        """Whether the function `name` of `operands` values of the narrow float `dtype` has a table of every code."""
+        data = tabled.table(tabled.TABLED[dtype], name) if dtype in tabled.TABLED else None
+        return data is not None and len(data) == (1 << dtype.bits) ** operands
+
+    @staticmethod
+    def is_emulated(dtype: Dtype) -> bool:
+        """Whether a float of 8 bits or fewer can compute in a wider type: every one, since a device converts
+        each to f32 and back, by an instruction or by the conversion composed in software."""
+        return dtype in narrow_floats.FORMATS
+
+    def emulated(self, dtype: Dtype, operands: Sequence[Expr], node: ast.AST, wide: Dtype | None = None) -> list[Expr]:
+        """The operands of a narrow float, a half or a `c32` as values of the wider type the call computes in,
+        with the warning that the type is emulated.
+
+        A function with no table and no row for the type is the function of the wider type with one rounding
+        back to the type (owner, 2026-11-18: a type the hardware lacks is emulated, with a warning when the
+        kernel is compiled). A literal first takes the type, as it does beside any typed operand."""
+        self.warn_emulated(dtype, node)
+        wide = wide or self.wider(dtype)
+        return [self.user_convert(wide, self.coerce(operand, dtype, node), node) for operand in operands]
+
+    def half_without_row(
+        self, function: FunctionType, args: list[Binding | None], held: Sequence[Dtype], node: ast.Call
+    ) -> Dtype | None:
+        """The half precision type, or `c32`, among the operands of a call whose function has no row for it on
+        the target and one for the wider type.
+
+        Such a call computes in f32, or in `c64`, and rounds once, which is what NVIDIA's own headers do for
+        the half functions with no instruction (`htanh` is `tanhf` and one rounding)."""
+        found = next((dtype for dtype in held if dtype in HALF or dtype == C32), None)
+        if found is None:
+            return None
+        key = self.operation_key(function, self.defaulted(function, args, node), node)
+        return found if half.wider_of(key, found) == self.wider(found) else None
+
+    def stored_without_table(self, function: FunctionType, held: Sequence[Dtype]) -> Dtype | None:
+        """The `c8` or `c16` type among the operands of a call whose function has no table for it and has a
+        `c64` form: such a call computes in `c64` and rounds each part once."""
+        found = next((dtype for dtype in held if dtype in STORED_COMPLEX), None)
+        if found is None or self.stored_table(function.__name__, found, len(held)):
+            return None
+        return found if operation.names_type(function, C64, type(self.target)) else None
+
+    @staticmethod
+    def stored_table(name: str, dtype: Dtype, operands: int) -> bool:
+        """Whether the function `name` of `operands` values of a `c8` or a `c16` has a table, or a row on its
+        parts."""
+        if dtype in tabled.PAIRS:
+            tables = tabled.part_tables(tabled.PAIRS[dtype], name)
+            return operands == 1 and (name in STORED_FUNCTIONS or tables is not None)
+        data = tabled.complex_table(tabled.COMPLEX[dtype], name)
+        return data is not None and len(data) == (1 << dtype.bits) ** operands
+
+    def warn_emulated(self, dtype: Dtype, node: ast.AST) -> None:
+        """Warn a kernel once that it computes in a type its target has no arithmetic for."""
+        if self.entry is None:
+            return
+        kernel, anchor = self.entry
+        message = (
+            f"{dtype} is emulated on {self.target.arch}: a function with no form for it computes in "
+            f"{self.wider(dtype)} and "
+            f"rounds once to {dtype}"
         )
+        span = self.module.span(node)
+        warn_once(kernel, self.target.arch, f"emulated:{dtype}", message, PerformanceWarning, span, anchor)
 
-    def half_table(self, function: FunctionType, args: list[Binding | None], node: ast.Call) -> Expr | None:
-        """The read of the table of `function` for one half precision operand whose target has no form of the function
-        in the type, or None: for any other call, and for a function with no table, which is then refused by name."""
-        whole = self.defaulted(function, args, node)
-        operands = [arg for arg in whole if isinstance(arg, Expr)]
-        if len(operands) != 1 or len(whole) != 1 or isinstance(operands[0].type, SliceType):
-            return None
-        held = element_dtype(operands[0].type)
-        if held not in HALF or half.wider_of(self.operation_key(function, whole), held) is None:
-            return None
-        data = half_tables.table(held, function.__name__)
-        if data is None:
-            return None
-        span, bits = self.module.span(node), retype(operands[0].type, U16)
-        read = Intrinsic(bits, tabled.intrinsic(16, data), (Bitcast(bits, operands[0], span=span),), span=span)
-        return Bitcast(operands[0].type, read, span=span)
-
-    def table_call(self, function: FunctionType, args: list[Binding | None], node: ast.Call) -> Expr | None:
-        """The read of the table of `function` for operands of a float of 8 bits or fewer, or None for any other
-        operands, which take the rows of the function."""
+    def table_call(self, function: FunctionType, args: Sequence[Binding | None], node: ast.Call) -> Expr | None:
+        """The read of the table of `function` for operands of a float of 8 bits or fewer, or None for any
+        other operands, which take the rows of the function."""
         operands = [arg for arg in args if isinstance(arg, Expr) and not isinstance(arg.type, SliceType)]
         tables = (tabled.TABLED, tabled.COMPLEX, tabled.PAIRS)
         narrow = next(
@@ -4137,15 +4509,14 @@ class Builder:
         return self.table_read(function.__name__, narrow, operands, node)
 
     def table_read(self, name: str, dtype: Dtype, operands: Sequence[Expr], node: ast.AST) -> Expr:
-        """The result of the function or the operator `name` of operands of the narrow float `dtype`, read from the
-        table of every code that `krn.compiler.tabled` builds: the type computes in itself, and nothing is decoded
-        to a wider float. A function with no table, or one of more operands than a table holds, is refused by
+        """The result of the function or the operator `name` of operands of the narrow float `dtype`, read
+        from the table of every code that `krn.compiler.tabled` builds: the type computes in itself, and nothing is
+        decoded to a wider float. A function with no table, or one of more operands than a table holds, is refused by
         name."""
         if dtype in tabled.PAIRS:
             return self.pair_read(name, dtype, operands, node)
         paired = dtype in tabled.COMPLEX
-        fmt = tabled.COMPLEX[dtype] if paired else tabled.TABLED[dtype]
-        data = tabled.complex_table(fmt, name) if paired else tabled.table(fmt, name)
+        data = tabled.complex_table(tabled.COMPLEX[dtype], name) if paired else tabled.table(tabled.TABLED[dtype], name)
         if data is None or len(data) != (1 << dtype.bits) ** len(operands):
             raise TargetError(
                 f"{name} of a {dtype} operand",
@@ -4189,36 +4560,14 @@ class Builder:
         )
         return self.complex_of_parts(dtype, real, imag, node)
 
-    def half_formed(self, function: FunctionType, args: list[Binding | None], node: ast.Call) -> list[Binding | None]:
-        """The arguments of a call, or a refusal where a half precision operand meets a function that has no row for
-        its type on the target and whose own body does not hold in the type (`half.UNHELD`): krn computes no function
-        in a wider type for its caller. Any other function with no row runs its own body in the half type."""
-        args = self.defaulted(function, args, node)
-        floats = [
-            element_dtype(arg.type) for arg in args if isinstance(arg, Expr) and not isinstance(arg.type, SliceType)
-        ]
-        held = next((dtype for dtype in floats if dtype in HALF or dtype == C32), None)
-        if held is None or (wide := half.wider_of(self.operation_key(function, args), held)) is None:
-            return args
-        if held in HALF and not half.is_unheld(function, held):
-            return args
-        name = function.__qualname__
-        side = name.rsplit("_", 1)[-1]  # a directed function narrows its result toward the same side
-        back = f".to(T.{held}, T.{side})" if side in ("rd", "ru", "rz") else f".to(T.{held})"
-        raise TargetError(
-            f"{name} of a {held} operand",
-            self.target.arch,
-            f"{name} has no {held} form on this target, and krn computes no function in a wider type for its caller",
-            f"convert the operand with .to(T.{wide}) and the result back with {back}",
-            span=self.module.span(node),
-        )
-
     def float_arguments(
         self, function: FunctionType, args: list[Binding | None], node: ast.Call
     ) -> list[Binding | None]:
-        """The arguments of a float function whose bound refuses an integer operand, each such operand converted to the
-        float that `FLOAT_OF` gives it, the widest of them for every operand of the call. A call with a float operand of
-        another type, a row of its own for the integer, or an integer result keeps its arguments and its refusal."""
+        """The arguments of a float function whose bound refuses an integer or a fraction operand, each such operand
+        converted to the float that `float_of` gives it, the widest of them for every operand of the call. Where
+        that is f64 on a device with none the call is refused by name: no narrower float stands in for it. A call
+        with a float operand of another type, a row of its own for the operand's type, or an integer result keeps
+        its arguments and its refusal."""
         module, definition = self.definition_of_function(function)
         if integer_result(module, definition):
             return args
@@ -4231,20 +4580,20 @@ class Builder:
         integers = [
             (index, value, dtype)
             for index, value, name, dtype in found
-            if dtype.is_int
+            if (wide := self.held_float(dtype)) is not None
             and not self.admits(module, typevars[name], dtype)
-            and self.admits(module, typevars[name], FLOAT_OF[dtype])
+            and self.admits(module, typevars[name], wide)
             and not operation.has_row_for(function, dtype, family)
             and not operation.refuses_type(function, dtype, family)
         ]
         if not integers:
             return args
-        target = max((FLOAT_OF[dtype] for _, _, dtype in integers), key=lambda float_type: float_type.bits)
+        target = max(filter(None, (self.held_float(dtype) for _, _, dtype in integers)), key=lambda wide: wide.bits)
         if any(dtype.is_float and dtype != target for _, _, _, dtype in found):
             return args
         source = integers[0][2]
-        if target == F64 and not self.target.has(Feature.FLOAT64):
-            raise self.error(
+        if target == F64 and not self.target.has(Feature.FLOAT64) and not source.is_rational:  # a fraction's own
+            raise self.error(  # conversion refuses the type by name, as a body written for it would
                 node,
                 f"`{function.__name__}` of the {source} operand computes in {target}, and {self.target.arch} has no "
                 f"{target}; convert the operand with `x.to(T.f32)`",
@@ -4257,21 +4606,44 @@ class Builder:
         self.routes.append(Route(name=function.__qualname__, kind="converted", text=text, span=site))
         return converted
 
+    @staticmethod
+    def float_of(dtype: Dtype) -> Dtype | None:
+        """The float a function of the reals computes an integer or a fraction in, or None for any other type.
+
+        An integer takes the float of its width, as `FLOAT_OF` lists them. A fraction takes the narrowest float
+        that holds its parts exactly: f32 for parts of 16 bits or fewer, and f64 for wider ones. An RTX 5080
+        measured the reason (2026-11-20): the sine of a `q64` computed in f32 was up to 36,000 steps of its
+        denominator off, since the quotient was rounded to 24 bits before the function saw it, and in f64 it is
+        within one."""
+        if dtype.is_rational:
+            return F64 if part_of(dtype).bits > 16 else F32
+        return FLOAT_OF.get(dtype) if dtype.is_int else None
+
+    def held_float(self, dtype: Dtype) -> Dtype | None:
+        """`float_of` on this target: a `q64` computes in f32 on a device with no f64, which keeps 24 of the 31
+        bits of a part, and a `q128` is refused there by name."""
+        return F32 if dtype == Q64 and not self.target.has(Feature.FLOAT64) else self.float_of(dtype)
+
     def float_operand(self, value: Expr, target: Dtype, node: ast.Call) -> Expr:
-        """An integer operand converted to the float `target` of its call.
+        """An integer or a fraction operand converted to the float `target` of its call.
 
         Where the float has fewer significant bits than the integer has value bits, the conversion is checked: the
-        float converts back, and a value that does not come back as itself raises OverflowError."""
+        float converts back, and a value that does not come back as itself raises OverflowError. A fraction is
+        the quotient of its parts rounded once, as `x.to(T.f32)` gives it: few fractions are a float exactly."""
+        if value.dtype.is_rational:
+            self.fractions.setdefault(node, value)  # its result goes back to a fraction (`as_fraction`)
+            return self.user_convert(target, value, node)
         digits = value.dtype.bits - int(value.dtype.kind is Kind.SINT)
         if digits <= target.man + 1:  # the float holds every value of the integer type
             return self.convert(target, value, node)
         span = self.module.span(node)
         operand = self.temporary(value)
-        wide = self.convert(target, operand, node)
-        back = self.checked(Cast(operand.type, wide, span=span), explicit=True)
+        wide = self.temporary(self.convert(target, operand, node))
+        back = Cast(operand.type, wide, span=span)
         changed = Binary(retype(operand.type, U1), Op.NE, back, operand, span=span)
         message = f"{value.dtype} value is not held exactly by {target}"
-        self.out.append(self.failure(Check(changed, OverflowError, message), span))
+        for cond in (*(check.cond for check in Checks(back, True).conditions()), changed):  # out of range first
+            self.out.append(self.failure(Check(cond, OverflowError, message), span))
         return wide
 
     def lower_operation(
@@ -4285,7 +4657,8 @@ class Builder:
         expand with the arguments the operation's defaults fill. A body is pushed on `pushed`, and the caller pops it
         when the expansion ends."""
         args = self.defaulted(function, args, node)
-        key = self.operation_key(function, args)
+        key = self.operation_key(function, args, node)
+        version = key.route or operation.PRECISE  # the version of the row that answers, which the body's calls inherit
         self.refuse_whole_tensor(function, key, args, node)
         if (function, key) in self.operations:
             message = f"`{function.__qualname__}` calls itself with the same operands: a body cannot recurse"
@@ -4302,11 +4675,11 @@ class Builder:
         if (lowering.site, lowering.name) not in self.verified:
             operation.verify(lowering, span)
             self.verified.add((lowering.site, lowering.name))
-        if function.__module__ == "krn.math" and lowering.name.startswith("_"):
+        if is_composite(function) and lowering.name.startswith("_"):
             self.composite_flush(function, span)
-        self.operations.append((function, key))
-        pushed.append((function, key))
+        self.enter_body(function, key, version, pushed)
         module, definition = self.definition(lowering.site, lowering.name)
+        self.bodies.add(definition)
         return module, definition, self.adopted_literals(module, definition, list(args), 0, node)
 
     def refuse_whole_tensor(
@@ -4372,6 +4745,8 @@ class Builder:
                 "so a device run may differ from an exact run for subnormal inputs; measure the target, or disable "
                 "warn.warn_denormal_flush"
             )
+        elif function.__name__ in flushes:  # the table names the function: its own statement, whatever lowers it
+            message = denormal_message(function.__name__, self.target)
         else:
             message = (
                 f"{function.__name__} reads a subnormal float32 operand as zero on {self.target.arch}, so a device run "
@@ -4390,23 +4765,16 @@ class Builder:
             folded = ast.copy_location(ast.Call(node.func, [folded, operand], []), node)
         return folded
 
-    def operation_key(self, function: FunctionType, args: Sequence[Binding | None]) -> OperationKey:
-        """The signature of a call: the dtypes of its operands, where a Python number takes the type its parameter
-        declares, or else the type of the first typed operand it meets, by the kernel-literal rule (M-4), so `2.0` meets
-        an f32 row as an f32 and `pow(x, 2.0)` takes the type of `x` for its `F | float` parameter."""
+    def operation_key(
+        self, function: FunctionType, args: Sequence[Binding | None], node: ast.Call | None = None
+    ) -> OperationKey:
+        """The signature of a call, in the version its `node` names with `method=`.
+
+        It holds the dtypes of the operands, where a Python number takes the type its parameter declares, or else
+        the type of the first typed operand it meets, by the kernel-literal rule (M-4), so `2.0` meets an f32 row
+        as an f32 and `pow(x, 2.0)` takes the type of `x` for its `F | float` parameter."""
         module, definition = self.definition_of_function(function)
-        annotations = [parameter.annotation for parameter in parameters(definition)]
-        operands: list[Dtype] = []
-        plain: list[bool] = []  # a parameter annotated plain `int` keeps a Python number as it is, so it adopts no type
-        for index, arg in enumerate(args):
-            if not isinstance(arg, Expr):
-                continue
-            dtype = arg.dtype
-            annotation = annotations[index] if index < len(annotations) else None
-            if dtype.is_py and annotation is not None and (declared := self.declared_dtype(module, annotation)):
-                dtype = declared
-            operands.append(dtype)
-            plain.append(isinstance(annotation, ast.Name) and annotation.id == "int")
+        operands, plain = self.declared_operands(module, definition, args)
         # a condition is no number, and a complex literal has no type to give
         typed = next((dtype for dtype in operands if not dtype.is_py and dtype not in (U1, PY_COMPLEX)), None)
         adopted = [dtype if keep else adopted_dtype(dtype, typed) for dtype, keep in zip(operands, plain, strict=True)]
@@ -4415,16 +4783,6 @@ class Builder:
             for parameter, arg in zip(parameters(definition), args, strict=False)
             if isinstance(arg, TypeVal)
         }  # a type argument binds the type parameter its annotation names, as `to=` binds `I` in `checked_cast`
-        # an operand annotated with a bare type parameter binds it too, so a row can name the type of that one
-        # operand (`binds={"F": {F16}}`) in a function whose other operands are of other types
-        generic = {parameter.name for parameter in definition.type_params if isinstance(parameter, ast.TypeVar)}
-        inferred: dict[str, Dtype] = {}
-        typed_operands = iter(adopted)
-        for parameter, arg in zip(parameters(definition), args, strict=False):
-            if isinstance(arg, Expr):
-                dtype = next(typed_operands)
-                if isinstance(parameter.annotation, ast.Name) and parameter.annotation.id in generic:
-                    inferred.setdefault(parameter.annotation.id, dtype)
         selectors = [i for i, (dtype, keep) in enumerate(zip(adopted, plain, strict=True)) if keep and dtype == PY_INT]
         # the container of the call: a tile operand makes it a tile call, else a tensor operand a tensor call
         types = [arg.type for arg in args if isinstance(arg, Expr)]
@@ -4436,16 +4794,88 @@ class Builder:
             ),
             operation.Container.SCALAR,
         )
-        return operation.signature(
+        key = operation.signature(
             function,
             self.target,
             adopted,
             binds=bound,
-            inferred=inferred,
+            inferred=self.inferred_types(definition, args, adopted),
             reproducibility=current_settings().numerics.reproducibility,
             selectors=selectors,
             kind=kind,
         )
+        return self.on_version(function, key, node)
+
+    def on_version(self, function: FunctionType, key: OperationKey, node: ast.Call | None) -> OperationKey:
+        """`key` in the version in force.
+
+        A version the call names must have a path for its operand on the target, and is not implemented where
+        it has none. One inherited from the body around the call leaves the call precise where it has none."""
+        named = self.asked.get(node) if node else None
+        found = operation.on_route(key, self.version_in_force(function, node))
+        if found is None and node is not None and named:
+            has = " and ".join(f"`{name}`" for name in operation.available(key))
+            operand = ", ".join(str(dtype) for dtype in key.operands)
+            reason = f"`{function.__name__}` has no `{named}` version of {operand} on {self.target.arch}: it has {has}"
+            raise self.error(node, reason, MethodNotImplemented)
+        if node is not None and named:
+            self.answered.add(node)
+        return found or key
+
+    def version_in_force(self, function: FunctionType, node: ast.Call | None) -> str:
+        """The version a call takes: the one it names, else that of the body it is written in, else its own.
+
+        So a body never mixes versions by accident: the calls of a precise function are precise, and those of a
+        function called for its approximate version are approximate where they have such a version."""
+        named = self.asked.get(node) if node else None
+        return operation.version(function, named or (self.versions[-1] if self.versions else None))
+
+    def enter_body(
+        self, function: FunctionType, key: OperationKey, version: str, pushed: list[tuple[FunctionType, OperationKey]]
+    ) -> None:
+        """Note that the body of a call is being expanded, in the version that the calls it makes inherit."""
+        self.operations.append((function, key))
+        self.versions.append(version)
+        pushed.append((function, key))
+
+    def declared_operands(
+        self, module: Module, definition: ast.FunctionDef, args: Sequence[Binding | None]
+    ) -> tuple[list[Dtype], list[bool]]:
+        """The type of each operand of a call, and whether its parameter is a plain `int`.
+
+        A Python number takes the type its parameter declares. A parameter annotated plain `int` keeps a Python
+        number as it is, so it adopts no type."""
+        annotations = [parameter.annotation for parameter in parameters(definition)]
+        operands: list[Dtype] = []
+        plain: list[bool] = []
+        for index, arg in enumerate(args):
+            if not isinstance(arg, Expr):
+                continue
+            annotation = annotations[index] if index < len(annotations) else None
+            declared = self.declared_dtype(module, annotation) if arg.dtype.is_py and annotation is not None else None
+            operands.append(declared or arg.dtype)
+            plain.append(isinstance(annotation, ast.Name) and annotation.id == "int")
+        return operands, plain
+
+    @staticmethod
+    def inferred_types(
+        definition: ast.FunctionDef, args: Sequence[Binding | None], adopted: Sequence[Dtype]
+    ) -> dict[str, Dtype]:
+        """The type each bare type parameter takes from the operand that is annotated with it.
+
+        So a row can name the type of that one operand (`binds={"F": {F16}}`) in a function whose other operands
+        are of other types."""
+        generic = {parameter.name for parameter in definition.type_params if isinstance(parameter, ast.TypeVar)}
+        typed = zip(
+            (parameter for parameter, arg in zip(parameters(definition), args, strict=False) if isinstance(arg, Expr)),
+            adopted,
+            strict=False,
+        )
+        inferred: dict[str, Dtype] = {}
+        for parameter, dtype in typed:
+            if isinstance(parameter.annotation, ast.Name) and parameter.annotation.id in generic:
+                inferred.setdefault(parameter.annotation.id, dtype)
+        return inferred
 
     @staticmethod
     def declared_dtype(module: Module, annotation: ast.expr) -> Dtype | None:
@@ -4699,6 +5129,9 @@ class Builder:
         each `yield`. Parameters with defaults may be left out. `enclosing` is the scope of a local function, whose
         names the body reads where a parameter does not shadow them."""
         module.check_decorators(fn)
+        written, fn = fn, branch_returns.single(fn)
+        if written in self.bodies:  # the body of an operation stays one once its returns are rewritten
+            self.bodies.add(fn)
         if fn in self.frames:
             raise self.error(
                 site, f"`{fn.name}` calls itself: recursion is not supported, since a helper is expanded at each call"
@@ -4951,11 +5384,33 @@ class Builder:
         heads = [module.sketch(member.value) for member in members if isinstance(member, ast.Subscript)]
         return self.declared_dtype(module, annotation) if Tile in heads or Tensor in heads else None
 
+    def number_union(self, annotation: ast.expr | None) -> frozenset[Dtype]:
+        """The number types of an annotation that is a union of them, such as `f16 | bf16`; none for any other."""
+        members = union_members(annotation) if annotation is not None else []
+        sketches = [self.module.sketch(member) for member in members]
+        if len(members) < 2 or not all(is_sketch_type(sketch) for sketch in sketches):
+            return frozenset()
+        return frozenset(from_sketch(sketch) for sketch in sketches if is_sketch_type(sketch))
+
+    def admitted_argument(
+        self, fn: ast.FunctionDef, param: ast.arg, arg: Expr, admitted: frozenset[Dtype], span: Span
+    ) -> Expr:
+        """The argument of a parameter annotated with a union of number types, which brings one of them.
+
+        A body written with `@op.specialize` is typed this way: its parameter takes the type of its argument."""
+        have = element_dtype(arg.type)
+        if have not in admitted:
+            wanted = " | ".join(sorted(map(str, admitted)))
+            raise self.error(span, f"`{fn.name}` takes {param.arg}: {wanted}, and the argument is {have}")
+        return arg
+
     def union_argument(self, fn: ast.FunctionDef, param: ast.arg, arg: Binding, span: Span) -> tuple[Binding, bool]:
         """An argument checked against `u32 | Tile[u32]`, and whether the parameter is such a union.
 
         A Python number takes the union's element type, and a value of another element type is refused, since no
         conversion is implicit. Any other parameter returns its argument as it is."""
+        if (admitted := self.number_union(param.annotation)) and isinstance(arg, Expr):
+            return self.admitted_argument(fn, param, arg, admitted, span), True
         element = self.container_union(self.module, param.annotation)
         if element is None or not isinstance(arg, Expr):
             return arg, element is not None
@@ -4991,9 +5446,13 @@ class Builder:
 
     def scalar_annotated(self, fn: ast.FunctionDef, param: ast.arg) -> bool:
         """Whether a parameter is annotated with a scalar type, which a tile argument is refused for. A type parameter
-        of the function, such as `F` in `def cbrt[F: FloatingPoint](x: F)`, takes a tile as it takes a scalar."""
-        if param.annotation is None or any(
-            element_name(member) in generic_names(fn) for member in union_members(param.annotation)
+        of the function, such as `F` in `def cbrt[F: FloatingPoint](x: F)`, takes a tile as it takes a scalar, and so
+        does a body of an operation, such as `def _(x: c32)`: its annotation names the element type the call chose
+        it by."""
+        if (
+            param.annotation is None
+            or fn in self.bodies
+            or any(element_name(member) in generic_names(fn) for member in union_members(param.annotation))
         ):
             return False
         if self.container_union(self.module, param.annotation) is not None:
@@ -6149,6 +6608,8 @@ class Builder:
         """`x.to(dtype)` converts every element, and `x.to(dtype, T.rd)` names the side a rounding goes to.
 
         A kernel takes no device or copy argument."""
+        if (exact := self.exact_to(base, node)) is not None:
+            return exact
         second = node.args[1] if len(node.args) == 2 else None
         local = isinstance(second, ast.Name) and second.id in self.env  # a local name is no mode of `krn.types`
         mode = Rounding.NEAREST if second is None else None if local else self.module.sketch(second)
@@ -6158,6 +6619,21 @@ class Builder:
         if second is None and not self.rounds_twice(element_dtype(base.type), dtype):
             return self.user_convert(dtype, base, node)
         return self.rounded_convert(dtype, base, mode, node)
+
+    def exact_to(self, base: Expr, node: ast.Call) -> Expr | None:
+        """`x.to(dtype, exact=True)`: an integer converted to a float type that must hold it; None for any other call.
+
+        A value the float does not hold exactly raises OverflowError in the kernel, as the conversion of an integer
+        operand of a float function does (`float_operand`)."""
+        if [keyword.arg for keyword in node.keywords] != ["exact"] or len(node.args) != 1:
+            return None
+        asked = self.const_value(node.keywords[0].value, "`exact`")
+        dtype, source = self.dtype_arg(node.args[0]), element_dtype(base.type)
+        if asked is not True or not (source.is_int and dtype.is_float):
+            raise self.error(
+                node, f"`exact=True` is for an integer that becomes a float, and this converts {source} to {dtype}"
+            )
+        return self.float_operand(base, dtype, node)
 
     @staticmethod
     def rounds_twice(source: Dtype, dtype: Dtype) -> bool:
@@ -6223,14 +6699,14 @@ class Builder:
         lowest = max(-(2.0**top), -floating.max_finite) if signed else 0.0
         return [ast.Constant(value=lowest), ast.Constant(value=highest)]
 
-    def call_rounded(self, name: str, args: Sequence[Expr | ast.expr], node: ast.Call) -> Expr:
+    def call_rounded(self, name: str, args: Sequence[Expr | TypeVal | ast.expr], node: ast.Call) -> Expr:
         """Call the kernel `name` of `math/rounded_conversions.py`, as a composed collective is called.
 
-        A value already captured is bound to a fresh name for the call, and an argument still in source is read where
-        the conversion was written."""
-        bound = {self.fresh("rounded"): arg for arg in args if isinstance(arg, Expr)}
+        A value already captured, or a type the compiler holds, is bound to a fresh name for the call, and an
+        argument still in source is read where the conversion was written."""
+        bound = {self.fresh("rounded"): arg for arg in args if not isinstance(arg, ast.expr)}
         names = iter(bound)
-        written = [ast.Name(id=next(names), ctx=ast.Load()) if isinstance(arg, Expr) else arg for arg in args]
+        written = [arg if isinstance(arg, ast.expr) else ast.Name(id=next(names), ctx=ast.Load()) for arg in args]
         match Module.read(ROUNDED_FILE).lookup(name):
             case (module, ast.FunctionDef() as function):
                 call = ast.Call(func=ast.Name(id=name, ctx=ast.Load()), args=written, keywords=[])
@@ -6900,11 +7376,12 @@ class Builder:
 
     def software_fallback(self, key: OperationKey, expr: Expr, node: ast.AST) -> None:
         """Warn once when a GPU runs a general function as a software sequence at least as long as the setting names. A
-        printed intrinsic is one native instruction, and the CPU backend never warns."""
+        printed intrinsic is one native instruction, and the CPU backend never warns. A call inside the body of an
+        operation does not warn: the kernel's author wrote the operation, not what its body is made of."""
         settings = current_settings().warn
         size = operations(expr)
         warns = self.target.software_fallback_warns and settings.warn_software_fallback
-        if isinstance(expr, Intrinsic) or not warns:
+        if isinstance(expr, Intrinsic) or not warns or self.operations:  # inside a body: not the user's call
             return
         if size < settings.software_fallback_min_instructions:
             return
@@ -7632,8 +8109,10 @@ class Builder:
         except CaptureError:
             declared = None  # an annotation that is not a number type says nothing here
         if isinstance(node.target, ast.Name) and isinstance(declared, Dtype) and declared not in (PY_INT, PY_FLOAT):
-            value = self.exact(self.expr(node.value), declared, node, f"variable `{node.target.id}`")
-            self.assign_name(node.target.id, value, node, self.module.span(node))
+            value = self.expr(node.value)
+            lifted = isinstance(value.type, TileType) and value.type.dtype == declared  # the type of each element
+            typed = value if lifted else self.exact(value, declared, node, f"variable `{node.target.id}`")
+            self.assign_name(node.target.id, typed, node, self.module.span(node))
             return
         self.assign(node.target, node.value, node)
 
@@ -8070,11 +8549,17 @@ class Builder:
         self.out.append(Accumulate(acc, lhs, rhs, span=self.module.span(node)))
 
     def stmt_If(self, node: ast.If) -> None:
-        cond = self.condition(node.test)
-        if isinstance(cond, Const):
+        cond = self.mask(node.test)
+        if isinstance(cond.type, TileType):
+            self.select_arms(node, cond)
+        elif isinstance(cond, Const):
             for statement in node.body if cond.value else node.orelse:
                 self.stmt(statement)
-            return
+        else:
+            self.branch_arms(node, cond)
+
+    def branch_arms(self, node: ast.If, cond: Expr) -> None:
+        """An `if` on one runtime value: a branch, with the names each path leaves unbound after it."""
         known, entry = set(self.env), dict(self.maybe_unbound)
         with self.under(cond):
             body = self.block(node.body)
@@ -8087,6 +8572,71 @@ class Builder:
             arms.append((dict(self.maybe_unbound), set(self.env)))
         self.join_arms(known, arms, "branch")
         self.out.append(If(cond, body, orelse, span=self.module.span(node)))
+
+    def select_arms(self, node: ast.If, cond: Expr) -> None:
+        """An `if` on a tile: each name its arms assign takes the value of the arm its element picks.
+
+        The pick is element by element, as `where` gives it.
+
+        Both arms run for every element, the first and then the other from the values the names had before the
+        `if`, so an arm only assigns names (`arm_names`). A name with a value on one path only, as one that a
+        single arm binds, is unbound after the `if`, as after a scalar one. A function that returns in an arm is
+        this case too, since its returns are assignments to one result name by the time it is captured
+        (`branch_returns`)."""
+        first, other = self.arm_names(node.body), self.arm_names(node.orelse)
+        test = self.hold(cond, node.test, "_test")
+        before = {name: self.held_name(name, node, "_before") for name in (*first, *other) if name in self.env}
+        joined = [
+            name for name in dict.fromkeys((*first, *other)) if name in before or (name in first and name in other)
+        ]
+        for statement in node.body:
+            self.stmt(statement)
+        chosen = {name: self.held_name(name, node, "_chosen") for name in joined}
+        for statement in (*(self.named(name, held, node) for name, held in before.items()), *node.orelse):
+            self.stmt(statement)
+        for name in joined:
+            picked = ast.IfExp(test, chosen[name], ast.Name(name, ast.Load()))
+            self.stmt(self.named(name, picked, node))
+        for name in {*first, *other}.difference(joined):  # bound on one path only, so unbound after the `if`
+            self.maybe_unbound[name] = "branch"
+
+    def held_name(self, name: str, node: ast.AST, prefix: str) -> ast.Name:
+        """The value the variable `name` holds now, kept under a fresh name while it is assigned again."""
+        current = ast.copy_location(ast.Name(name, ast.Load()), node)
+        return self.hold(self.expr(current), node, prefix)
+
+    @staticmethod
+    def named(name: str, value: ast.expr, node: ast.AST) -> ast.Assign:
+        """The statement `name = value`, written at `node`."""
+        assign = ast.Assign([ast.Name(name, ast.Store())], value)
+        return ast.fix_missing_locations(ast.copy_location(assign, node))
+
+    def arm_names(self, arm: Sequence[ast.stmt]) -> list[str]:
+        """The names an arm of an `if` on a tile assigns, in the order written, an inner `if` included."""
+        found: list[str] = []
+        for statement in arm:
+            if isinstance(statement, ast.If):
+                found.extend((*self.arm_names(statement.body), *self.arm_names(statement.orelse)))
+            elif not isinstance(statement, ast.Pass):
+                found.extend(self.arm_targets(statement))
+        return found
+
+    def arm_targets(self, statement: ast.stmt) -> list[str]:
+        """The names one statement in an arm of a tile `if` assigns; any other statement is refused by name.
+
+        A store, a raise or a loop would run for the elements of the other arm too, since both arms run for every
+        element."""
+        match statement:
+            case ast.Assign(targets=[target]) | ast.AnnAssign(target=target) | ast.AugAssign(target=target):
+                parts = target.elts if isinstance(target, ast.Tuple) else [target]
+                if all(isinstance(part, ast.Name) for part in parts):
+                    return [part.id for part in parts if isinstance(part, ast.Name)]
+        raise self.error(
+            statement,
+            "an `if` on a tile selects values, so its arms only assign names: this statement would run for the "
+            "elements of the other arm too; take one scalar test, or write the effect with a masked form outside "
+            "the `if`",
+        )
 
     @contextmanager
     def under(self, *conditions: Expr) -> Generator[None]:
@@ -8774,7 +9324,10 @@ class Builder:
         bind = tuple(Assign(var, part, span=span) for var, part in bindings)
         grid = self.grid_pair(index, total, sized, bindings, call) if gridded else None
         # the gridded form ends a thread's loop at the end of its run, which is the count for any other launch
-        condition = Binary(U1, Op.LT, index, self.coerce(total, dtype, node) if grid is None else grid[2], span=span)
+        runs = grid is None and self.target.contiguous_items
+        count = self.coerce(total, dtype, node)
+        stop = self.item_stop(index, count, stride, node) if runs else count if grid is None else grid[2]
+        condition = Binary(U1, Op.LT, index, stop, span=span)
         leaving, source = self.leaving(node, None), node.body
         if leaving is not None:
             source = leaving.body(node.body, node)
@@ -8786,14 +9339,75 @@ class Builder:
         with self.under(condition), self.loop_body():
             body = self.block(source)
         self.owned = outer
-        divided = While(condition, (*bind, *body, advance), span=span, items=index)
+        cut = self.cut_run(index, stop, body, node) if runs and isinstance(stop, Var) and leaving is None else None
+        body = body if cut is None else cut[0]
+        divided = While(condition, (*bind, *body, step if runs else advance), span=span, items=index)
         if grid is None:
-            self.out.append(divided)
+            self.out.extend((divided, *(() if cut is None else cut[1])))
             return
         # two loops, not one loop that chooses its names: a compiler flattens such a choice and divides in both
         on_grid, pair, _ = grid
         read = While(condition, (*pair, *body, step), span=span, items=index)
         self.out.append(If(on_grid, (read,), (divided,), span=span))
+
+    def cut_run(
+        self, index: Var, limit: Var, body: Sequence[Stmt], node: ast.For
+    ) -> tuple[tuple[Stmt, ...], tuple[Stmt, ...]] | None:
+        """Take the bound checks of the item out of the body of its loop: None where the body has none to take.
+
+        A check of the loop's own item against the extent of a tensor, at the top of the body, fails for every item
+        from that extent on. So the run stops at the extent (`limit` is lowered before the loop, where this appends
+        the statements), no pass tests the bound, and the failure follows the loop where the run was cut: it names
+        the first item past the extent, as the check in the loop did, after the items before it have run. A check
+        under a branch stays in the loop, since its branch may never run for those items. Returns the body without
+        the checks and the statements that follow the loop."""
+        found = [check for statement in body if (check := self.item_check(statement, index)) is not None]
+        if not found:
+            return None
+        span = self.module.span(node)
+        full = self.declare(f"{index.name}.full", I64, node)
+        self.out.append(Assign(full, limit, span=span))
+        tails: list[Stmt] = []
+        for failing, beyond in found:
+            extent = self.coerce(beyond.rhs, I64, node)
+            nearer = Select(I64, Binary(U1, Op.LT, limit, extent, span=span), limit, extent, span=span)
+            self.out.append(Assign(limit, nearer, span=span))
+            missed = Binary(U1, Op.LAND, Binary(U1, Op.LT, index, full, span=span), beyond, span=span)
+            tails.append(If(missed, failing.then, (), span=failing.span))
+        taken = [failing for failing, _ in found]
+        return tuple(statement for statement in body if statement not in taken), tuple(tails)
+
+    @staticmethod
+    def item_check(statement: Stmt, index: Var) -> tuple[If, Binary] | None:
+        """A generated bound check of the item `index` against a tensor's extent, with its test `index >= extent`,
+        where `statement` is that check and the extent does not change in the loop; None for any other statement."""
+        match statement:
+            case If(
+                cond=Binary(op=Op.LOR, rhs=Binary(op=Op.GE, lhs=lhs, rhs=Dim() | Const()) as beyond),
+                then=(Raise(generated=True),),
+                orelse=(),
+            ) if lhs == index:
+                return statement, beyond
+        return None
+
+    def item_stop(self, index: Var, count: Expr, threads: Expr, node: ast.For) -> Var:
+        """Move `index` to the first item of its thread's run and return the local its loop stops at, on a target
+        whose threads walk consecutive items (`Target.contiguous_items`).
+
+        The count is cut into one run a thread, ceil(count / threads) long, the last ones short or empty: a thread
+        walks from its rank times that length to the end of its run or of the count. Any launch covers each index
+        once, as the grid-stride walk does, and the loop is one a compiler runs in SIMD lanes."""
+        span = self.module.span(node)
+        run, limit = (self.declare(f"{index.name}.{name}", I64, node) for name in ("run", "limit"))
+        spread = Binary(
+            I64, Op.WADD, count, Binary(I64, Op.WSUB, threads, Const(I64, 1, span=span), span=span), span=span
+        )
+        self.out.append(Assign(run, Binary(I64, Op.DIV, spread, threads, span=span), span=span))
+        self.out.append(Assign(index, Binary(I64, Op.WMUL, index, run, span=span), span=span))
+        end = Binary(I64, Op.WADD, index, run, span=span)
+        within = Binary(U1, Op.LT, end, count, span=span)
+        self.out.append(Assign(limit, Select(I64, within, end, count, span=span), span=span))
+        return limit
 
     @property
     def item_run(self) -> int:

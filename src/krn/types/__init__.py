@@ -20,6 +20,7 @@ from krn.frontend import memory as _memory
 
 from .classes import Class, finite, inf, nan, negative, normal, positive, quiet, signaling, subnormal, zero
 from .info import FloatInfo, IntInfo, info
+from .method import Method
 from .numbers.floating import (
     FloatingPoint,
     Selector,
@@ -33,10 +34,21 @@ from .numbers.floating import (
     c128,
     cfp,
     e8m0,
+    f3e1m1,
+    f4e1m2,
     f4e2m1,
     f4e2m1x2,
+    f5e1m3,
+    f5e2m2,
+    f5e3m1,
     f6e2m3,
     f6e3m2,
+    f6e4m1,
+    f7e2m4,
+    f7e3m3,
+    f7e4m2,
+    f7e5m1,
+    f8e3m4,
     f8e4m3fn,
     f8e4m3fnuz,
     f8e5m2,
@@ -45,6 +57,7 @@ from .numbers.floating import (
     f16x2,
     f32,
     f64,
+    f128,
     fn,
     fnu,
     fnuz,
@@ -57,9 +70,13 @@ from .numbers.integer import (
     Idx,
     Integer,
     Packed,
+    i1,
     i2,
     i3,
     i4,
+    i5,
+    i6,
+    i7,
     i8,
     i8x4,
     i16,
@@ -82,7 +99,7 @@ from .numbers.integer import (
     u64,
     uint,
 )
-from .numbers.rational import q16, q32, q64, q128, rat
+from .numbers.rational import frac, q16, q32, q64, q128
 from .numbers.scalar import L, Ordered, Scalar
 from .rounding import Rounding, ra, rd, rn, ru, rz
 
@@ -100,7 +117,7 @@ Float = FloatingPoint
 ℕ = uint
 ℤ = Integer
 ℝ = Ordered
-ℚ = rat
+ℚ = frac
 ℂ = ℝ | cfp
 𝔹 = u1
 
@@ -213,6 +230,7 @@ __all__ = [
     "IntInfo",
     "Integer",
     "L",
+    "Method",
     "N",
     "Packed",
     "Q",
@@ -231,10 +249,21 @@ __all__ = [
     "c128",
     "cfp",
     "e8m0",
+    "f3e1m1",
+    "f4e1m2",
     "f4e2m1",
     "f4e2m1x2",
+    "f5e1m3",
+    "f5e2m2",
+    "f5e3m1",
     "f6e2m3",
     "f6e3m2",
+    "f6e4m1",
+    "f7e2m4",
+    "f7e3m3",
+    "f7e4m2",
+    "f7e5m1",
+    "f8e3m4",
     "f8e4m3fn",
     "f8e4m3fnuz",
     "f8e5m2",
@@ -243,14 +272,20 @@ __all__ = [
     "f16x2",
     "f32",
     "f64",
+    "f128",
     "finite",
     "fn",
     "fnu",
     "fnuz",
     "fp",
+    "frac",
+    "i1",
     "i2",
     "i3",
     "i4",
+    "i5",
+    "i6",
+    "i7",
     "i8",
     "i8x4",
     "i16",
@@ -317,7 +352,6 @@ __all__ = [
     "q128",
     "quiet",
     "ra",
-    "rat",
     "rd",
     "rn",
     "ru",

@@ -1,21 +1,22 @@
 """
-A half precision value computes in its own type, with nothing wider inside
+A half precision value takes its device's own half function, or computes through float32 once
 
-`T.f16` and `T.bf16` have 65,536 codes, so a function of one such value that the device has no instruction for is a
-table of its result for every code, built when the kernel is captured from the exact result rounded once to the
-type: `sigmoid(x)` of an `f16` is the sigmoid rounded to `f16`, with no float32 between. An operation with a rounding
-mode is the result of the type, stepped one place where the exact result lies on the other side of it: `1 / 3` toward
-minus infinity and toward plus infinity are the 2 neighbors that hold a third between them. A fused product is one
-rounding of the exact `a * b + c`, so `fma(x, x, -(x * x))` is the error the square made, exactly. Any other
-function runs its own body in the half type; one whose body does not hold there, such as `digamma`, is refused by
-name with the conversion to write.
+A function of a `T.f16` or a `T.bf16` value is the row its device has for the type: Metal's half functions on the
+Apple GPU, the definitions of NVIDIA's CUDA headers on a card, and elsewhere the float32 function rounded once, which
+lies within one place of the exact value (`exp`, `log`, `sqrt`, `sin`, `cos`; the gate is 5 places). An operation
+with a rounding mode is the result of the type, stepped one place where the exact result lies on the other side of
+it: `1 / 3` toward minus infinity and toward plus infinity are the 2 neighbors that hold a third between them.
+A fused product is one rounding of the exact `a * b + c`, so `fma(x, x, -(x * x))` is the error the square made,
+exactly. A function with no row for the type, such as `digamma`, computes in float32 and rounds once to the half,
+and the kernel is warned when it is compiled.
 
 Milestone: 2
-Topics: half precision, constant tables, directed rounding, fused product
+Topics: half precision, emulated types, directed rounding, fused product
 Needs: 218_numerics_compute_in_floats_of_8_bits_or_fewer
 """
 
 import logging
+import warnings
 from fractions import Fraction
 
 import ml_dtypes
@@ -24,7 +25,6 @@ import numpy as np
 import krn
 from krn import Vector, items, kernel, math
 from krn import types as T
-from krn.errors import TargetError
 
 log = logging.getLogger("219_numerics_compute_a_half_in_its_own_type")
 HALVES = (np.float16, ml_dtypes.bfloat16)
@@ -52,7 +52,7 @@ def main() -> None:
     for device in krn.devices():
         for dtype in HALVES:
             _check(device, dtype)
-        _check_refusal(device)
+        _check_emulated(device)
 
 
 def _check(device: krn.host.Device, dtype: type[np.generic]) -> None:
@@ -77,14 +77,16 @@ def _check(device: krn.host.Device, dtype: type[np.generic]) -> None:
     )  # fmt: skip
 
 
-def _check_refusal(device: krn.host.Device) -> None:
-    x = np.ones(2, np.float16)
-    try:
-        unlisted[device](x, np.zeros_like(x))
-    except TargetError as error:
-        log.info("[device %s] digamma of an f16 is refused: %s", device.target.arch, error.instead)
-    else:
-        raise AssertionError("expected a TargetError for a function of a half with no form")
+def _check_emulated(device: krn.host.Device) -> None:
+    x, out = np.ones(2, np.float16), np.zeros(2, np.float16)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        unlisted[device](x, out)
+    # digamma(1) is minus the Euler constant, 0.5772156649, rounded once to f16
+    assert out.tolist() == [float(np.float16(-0.5772156649015329))] * 2, out
+    told = [str(warning.message) for warning in caught if "is emulated" in str(warning.message)]
+    assert told, [str(warning.message) for warning in caught]
+    log.info("[device %s] digamma(1) in f16 is %s, with the warning: %s", device.target.arch, float(out[0]), told[0])
 
 
 if __name__ == "__main__":

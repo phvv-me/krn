@@ -14,29 +14,32 @@ entry to exact fractions and to mpmath.
 operators and functions are tables of every byte, each part rounded as an `f4e2m1` is. A quotient is formed in exact
 fractions, since a float64 complex division rounds more than once.
 
-The FNUZ floats have tables too, though no device composes a conversion to them: a table needs none. They have no
+The FNUZ floats have tables too, and a function with no table computes through float32. They have no
 negative zero and one NaN, the code of the sign bit alone, so their sign functions are functions of the value. The
 block scale e8m0, an unsigned power of two, has tables as well, so 2 scales multiply and divide in their own type:
 a result rounds to the power of two that a conversion gives it, up from 1.5 of the one below, a positive result
 past either end is held there, and a zero, a negative result and a NaN are the all-ones code.
 """
 
+import cmath
 import math
 from bisect import bisect_right
 from collections.abc import Callable
 from fractions import Fraction
-from functools import cache
+from functools import cache, partial
 
 import numpy as np
 
 from krn.quantization import E2M1, E2M3, E3M2, E4M3FN, E4M3FNUZ, E5M2, E5M2FNUZ, E8M0, FloatFormat, Special
 
 from .dtypes import Dtype, complex_of, fp
+from .host_values import SPECIAL
 from .ir import TABLE_PREFIX
 
 TABLED: dict[Dtype, FloatFormat] = {
     fp(4, 3): E4M3FN, fp(5, 2): E5M2, fp(2, 3): E2M3, fp(3, 2): E3M2, fp(2, 1): E2M1,
     fp(4, 3, fnuz=True): E4M3FNUZ, fp(5, 2, fnuz=True): E5M2FNUZ, fp(8, 0, signed=False): E8M0,
+    fp(3, 4): FloatFormat(3, 4),
 }  # fmt: skip
 
 
@@ -66,10 +69,15 @@ def _remainder(x: float, y: float) -> float:
     return math.remainder(x, y) if y != 0 and math.isfinite(x) and y == y else math.nan
 
 
+def _sign(x: float) -> float:
+    """-1, 0 or 1 with the sign of x, a zero as it is: `krn.math.sign` keeps a signed zero, where NumPy gives +0."""
+    return x if x == 0 else float(np.sign(x))
+
+
 # the function of one value, by its name in `krn.math`, over float64
 UNARY: dict[str, Callable[[float], float]] = {
     "sqrt": np.sqrt, "cbrt": np.cbrt,
-    "square": np.square, "recip": np.reciprocal, "rsqrt": lambda x: 1.0 / np.sqrt(x), "sign": np.sign,
+    "square": np.square, "recip": np.reciprocal, "rsqrt": lambda x: 1.0 / np.sqrt(x), "sign": _sign,
     "exp": np.exp, "exp2": np.exp2, "exp10": lambda x: np.power(10.0, x), "expm1": np.expm1,
     "log": np.log, "log2": np.log2, "log10": np.log10, "log1p": np.log1p,
     "sin": np.sin, "cos": np.cos, "tan": np.tan, "asin": np.arcsin, "acos": np.arccos, "atan": np.arctan,
@@ -78,6 +86,7 @@ UNARY: dict[str, Callable[[float], float]] = {
     "erf": _erf, "erfc": _erfc, "expit": _expit, "sigmoid": _expit, "relu": lambda x: np.maximum(x, 0.0),
     "softplus": lambda x: np.logaddexp(0.0, x), "silu": lambda x: x * _expit(x), "gelu": _gelu,
     "deg2rad": np.deg2rad, "rad2deg": np.rad2deg, "radians": np.deg2rad, "degrees": np.rad2deg,
+    **SPECIAL,
 }  # fmt: skip
 # the function of 2 values
 BINARY: dict[str, Callable[[float, float], float]] = {
@@ -138,11 +147,34 @@ def _divided(x: complex, y: complex) -> complex:
     return _quotient(x, y) if y != 0 else complex(np.complex128(x) / np.complex128(y))
 
 
+def _signed(exact: Callable[[complex], complex], host: Callable[[complex], complex], z: complex) -> complex:
+    """A function of a complex value with the sign C99 gives each zero part, as `exp(x - 0j)` is `e**x - 0j`.
+
+    exact: the standard library's function, which keeps those signs and raises past the range of a float64.
+    host: NumPy's, which returns the infinity or the NaN there, and which loses the sign of a zero part of an
+        exponential or a sine: it is asked above the real axis, and a value below is the conjugate of its mirror,
+        which holds for each function tabled."""
+    try:
+        return exact(z)
+    except OverflowError, ValueError:
+        above = complex(host(np.complex128(complex(z.real, abs(z.imag)))))
+        return above.conjugate() if math.copysign(1.0, z.imag) < 0 else above
+
+
 # the function of one complex value, of 2, and the tests of 2
 COMPLEX_UNARY: dict[str, Callable[[complex], complex]] = {
-    "sqrt": np.sqrt, "exp": np.exp, "log": np.log, "sin": np.sin, "cos": np.cos, "tan": np.tan, "sinh": np.sinh,
-    "cosh": np.cosh, "tanh": np.tanh, "square": np.square, "recip": lambda z: _divided(1.0 + 0.0j, z),
-}  # fmt: skip
+    "sqrt": partial(_signed, cmath.sqrt, np.sqrt),
+    "exp": partial(_signed, cmath.exp, np.exp),
+    "log": partial(_signed, cmath.log, np.log),
+    "sin": partial(_signed, cmath.sin, np.sin),
+    "cos": partial(_signed, cmath.cos, np.cos),
+    "tan": partial(_signed, cmath.tan, np.tan),
+    "sinh": partial(_signed, cmath.sinh, np.sinh),
+    "cosh": partial(_signed, cmath.cosh, np.cosh),
+    "tanh": partial(_signed, cmath.tanh, np.tanh),
+    "square": np.square,
+    "recip": lambda z: _divided(1.0 + 0.0j, z),
+}
 COMPLEX_BINARY: dict[str, Callable[[complex, complex], complex]] = {
     "add": np.add,
     "sub": np.subtract,

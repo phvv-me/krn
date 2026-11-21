@@ -25,7 +25,11 @@ else:
         llvm = None
 
 REMEDY = "install the cpu extra, krn[cpu], which adds llvmlite"
-OPTIMIZATION = 2
+# The speed level of the IR pipeline and of the code generation where `compile.cpu.opt` names none. Measured on the
+# M4 Pro, 2026-11-19: level 3 adds nothing to the first launch (51 ms against 57 ms for a small kernel, 873 ms
+# against 867 ms for one of gamma, erfc and digamma, which capture dominates), and a branch-free `exp` of 4.2
+# million halves takes 0.61 ms where level 2 takes 1.12 ms.
+OPTIMIZATION = 3
 
 
 @value

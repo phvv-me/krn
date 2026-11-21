@@ -22,14 +22,14 @@ spelling that `int` cannot give.
 import numbers
 from abc import ABC, abstractmethod
 from enum import StrEnum, auto
-from typing import Literal, Self, get_args, get_origin, overload
+from typing import ClassVar, Literal, Self, get_args, get_origin, overload
 
 from krn._internals.dataclass import node
 from krn.errors import TargetError
 from krn.facts.targets import Dtype, Feature, Target
 
 from .integer import Integer, i8x4, i16x2, i32, i64, sint, u8x4, u16x2, u64, uint
-from .rational import rat
+from .rational import frac
 from .scalar import L, Ordered, Scalar, host_arithmetic
 
 
@@ -62,6 +62,11 @@ class FloatingPoint[E: int, M: int, S](Ordered):
 
     # No runtime value: pins the phantom format parameters invariant for the checkers.
     _format: tuple[E, M, S]
+    # No runtime values: the facts of a format, which a kernel reads from the type of a value at capture
+    # (`x.dtype.eps`) and the host reads with `T.info`.
+    bits: ClassVar[int]
+    eps: ClassVar[float]
+    tiny: ClassVar[float]
 
     @property
     def short_name(self) -> str:
@@ -230,6 +235,7 @@ numbers.Real.register(FloatingPoint)
 numbers.Complex.register(cfp)
 
 
+f128 = fp[L[15], L[112], ieee]
 f64 = fp[L[11], L[52], ieee]
 f32 = fp[L[8], L[23], ieee]
 f16 = fp[L[5], L[10], ieee]
@@ -238,9 +244,22 @@ f8e5m2 = fp[L[5], L[2], ieee]
 f8e4m3fn = fp[L[4], L[3], fn]
 f8e4m3fnuz = fp[L[4], L[3], fnuz]
 f8e5m2fnuz = fp[L[5], L[2], fnuz]
+f8e3m4 = fp[L[3], L[4], ieee]
 f6e3m2 = fp[L[3], L[2], nonan]
 f6e2m3 = fp[L[2], L[3], nonan]
 f4e2m1 = fp[L[2], L[1], nonan]
+# the other floats of 3 to 7 bits, every code a number, as the formats above are: each exponent and
+# mantissa width that fits
+f3e1m1 = fp[L[1], L[1], nonan]
+f4e1m2 = fp[L[1], L[2], nonan]
+f5e1m3 = fp[L[1], L[3], nonan]
+f5e2m2 = fp[L[2], L[2], nonan]
+f5e3m1 = fp[L[3], L[1], nonan]
+f6e4m1 = fp[L[4], L[1], nonan]
+f7e2m4 = fp[L[2], L[4], nonan]
+f7e3m3 = fp[L[3], L[3], nonan]
+f7e4m2 = fp[L[4], L[2], nonan]
+f7e5m1 = fp[L[5], L[1], nonan]
 e8m0 = fp[L[8], L[0], fnu]
 
 c8 = cfp[f4e2m1]
@@ -416,13 +435,13 @@ def name_of(dtype: type[Scalar]) -> str:
         return f"u{widths[0]}"
     if origin is sint:
         return f"i{widths[0]}"
-    if origin is rat:
+    if origin is frac:
         return f"q{2 * get_args(get_args(args[0])[0])[0]}"
     if origin is cfp:
         inner = [get_args(arg)[0] for arg in get_args(args[0]) if get_origin(arg) is Literal]
         return f"c{2 * (1 + sum(inner))}"
     exponent, mantissa = widths
-    known = {(11, 52): "f64", (8, 23): "f32", (5, 10): "f16", (8, 7): "bf16", (8, 0): "e8m0"}
+    known = {(15, 112): "f128", (11, 52): "f64", (8, 23): "f32", (5, 10): "f16", (8, 7): "bf16", (8, 0): "e8m0"}
     convention = getattr(args[2], "__name__", "ieee")
     return known.get((exponent, mantissa)) or f"f{1 + exponent + mantissa}e{exponent}m{mantissa}" + (
         "" if convention in ("ieee", "nonan") else convention

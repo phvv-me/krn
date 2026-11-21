@@ -8,6 +8,7 @@ values.
 
 from krn.compiler.ir import (
     Binary,
+    Bitcast,
     Blocked,
     Cast,
     Conv,
@@ -25,6 +26,7 @@ from krn.compiler.ir import (
     TensorRef,
     TileLoad,
     Transpose,
+    Truncate,
     Unary,
     Unfold,
     Var,
@@ -109,7 +111,9 @@ class Boxes:
                 return self._reshaped(self.box(operand), operand.shape, expr.shape)
             case Unfold(operand=operand, size=size, step=step):
                 return self._unfolded(self.box(operand), size, step)
-            case Binary() | Unary() | Cast() | Math() | Select() | Intrinsic() if is_elementwise(expr):
+            case Binary() | Unary() | Cast() | Bitcast() | Truncate() | Math() | Select() | Intrinsic() if (
+                is_elementwise(expr)
+            ):
                 return self._lanewise(expr)
             case Blocked():  # a block has no box of its own, so the operand's box stands for it
                 return self._lanewise(expr)

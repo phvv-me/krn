@@ -35,7 +35,8 @@ FLOATS: dict[str, tuple[type[np.generic], type[np.unsignedinteger], int]] = {
 INTEGERS = {"i8": np.int8, "i32": np.int32, "i64": np.int64, "u16": np.uint16, "u64": np.uint64}
 SINGLE = list(T.Class)
 NAMED = (
-    T.nan, T.inf, T.normal, T.subnormal, T.zero, T.finite, T.negative, T.positive, ~T.nan, T.inf & T.negative,
+    T.nan, T.inf, T.normal, T.subnormal, T.zero, T.finite, T.negative, T.positive, ~T.nan,
+    -T.inf, T.inf | -T.inf, -T.zero,
     T.zero | (T.subnormal & T.positive), T.nan | T.inf | T.zero, T.nan & T.inf, ~(T.nan & T.inf),
 )  # fmt: skip
 TESTS = (*SINGLE, *(a | b for a, b in itertools.combinations(SINGLE, 2)), *NAMED)
@@ -151,7 +152,7 @@ def test_an_integer_is_zero_or_normal_and_never_another_class(label: str, tmp_pa
 def complex_classes(z: krn.Vector[T.c64], out: krn.Matrix[T.u1]) -> None:
     for i in krn.items(z.shape[0]):
         out[0, i] = math.is_(z[i], T.nan)
-        out[1, i] = z[i].is_(T.inf)
+        out[1, i] = z[i].is_(T.inf | -T.inf)
         out[2, i] = math.is_(z[i], classes=T.finite)
         out[3, i] = math.is_(z[i], T.zero)
         out[4, i] = math.is_(z[i], T.subnormal)

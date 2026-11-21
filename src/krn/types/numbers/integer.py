@@ -2,15 +2,23 @@
 type `Idx`, and the packed words of 8-bit and 16-bit lanes."""
 
 import numbers
-from typing import Self, get_args, get_origin
+from typing import TYPE_CHECKING, ClassVar, Self, get_args, get_origin
 
 from ...frontend.declarations import intercepted_by_capture
 from .scalar import L, Ordered, Scalar, host_arithmetic
+
+if TYPE_CHECKING:
+    from .floating import FloatingPoint
 
 
 class Integer(Ordered):
     """Non-generic base of the integer types, which declares every operator the integer types share, so a generic body
     over `Integer` type-checks; the widths add only their own names."""
+
+    # No runtime values: the width of the type, and the float a function of it computes in (the float of its
+    # width, f16 for 16 bits and fewer), which a kernel reads at capture: `x.dtype.bits`, `x.dtype.fp`.
+    bits: ClassVar[int]
+    fp: ClassVar[type[FloatingPoint]]
 
     def __index__(self) -> int:
         return int(self.value)
@@ -143,9 +151,13 @@ u16 = uint[L[16]]
 u32 = uint[L[32]]
 u64 = uint[L[64]]
 
+i1 = sint[L[1]]
 i2 = sint[L[2]]
 i3 = sint[L[3]]
 i4 = sint[L[4]]
+i5 = sint[L[5]]
+i6 = sint[L[6]]
+i7 = sint[L[7]]
 i8 = sint[L[8]]
 i16 = sint[L[16]]
 i32 = sint[L[32]]

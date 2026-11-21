@@ -1,0 +1,864 @@
+"""NVIDIA's N:M structured sparse products, on the sparse tensor cores (`mma.sp`): `nm_matmul(a, b)` multiplies an `NM`
+matrix by a dense matrix of the same dtype. The rows are 2:4 for f16, bf16, s8, u8, e4m3 (from sm_89) and e5m2 (from
+sm_89), and 1:2 for f32 operands with `precision="tf32"`, which the unit reads at tf32. The product is f32, and i32 for
+s8 and u8 (s32 accumulators that wrap).
+
+The kernel is printed by `krn._internals.nvvm.sparse_mma`, compiled by libNVVM and launched on the stream the operands
+are on, from the cuda-python backend's compiler and kernels. A device without the instruction's sparse tensor cores (a
+target that is not NVIDIA, or below the instruction's sm) is refused by name before anything is compiled.
+
+The NVIDIA SIMD instructions on packed 32-bit words (`vaddss4`, `vsetgts2`, the video `viaddmax_*` and `vsads4`) are
+below, one function per instruction. Each is a kernel construct that capture reads by name: an NVIDIA device runs it,
+and every other target refuses the call by name. The portable packed lanes are the `krn.math` functions on packed
+words, such as `saturating_add`.
+"""
+
+import ctypes
+import threading
+from typing import Literal as L
+from typing import overload
+
+from krn._internals.cuda.native_kernel import NativeKernel
+from krn._internals.nvvm import sparse_mma
+from krn._internals.nvvm.flags import libnvvm_flags
+from krn.backends._cuda_python import CudaStream, core_stack
+from krn.compiler.dtypes import Dtype, from_sketch
+from krn.facts.targets import NV, Feature, Target
+from krn.frontend.memory import Matrix
+from krn.frontend.tensor import Tensor
+from krn.linalg.sparse import N1M2, N2M4, NM, Pattern
+from krn.runtime.api import Device
+from krn.runtime.cuda_backend import CUDADevice
+from krn.runtime.cuda_launch import LaunchTensor
+from krn.types import f32, i8, i32, u8, u32, u64
+from krn.types.numbers.floating import fp
+from krn.types.numbers.scalar import Scalar
+
+from ...errors import TargetError
+
+MIN_SM = 80  # the sparse m16n8k32 instruction runs on sm_80 and newer
+_LOCK = threading.Lock()
+_CUBINS: dict[tuple[str, str], bytes] = {}  # by architecture and kernel name: one compile per pair
+_KERNELS: dict[tuple[int, str], NativeKernel] = {}  # by device ordinal and kernel name: loaded in that device's context
+
+
+type DenseOperand[E: Scalar] = Matrix[E] | Tensor[E]  # a matrix, or a view of any rank
+
+
+@overload
+def nm_matmul[E: fp](
+    a: NM[E, N2M4], b: DenseOperand[E], *, precision: L["exact"] = "exact", out: Matrix[f32] | None = None
+) -> Matrix[f32]: ...
+@overload
+def nm_matmul[E: fp](
+    a: NM[E, N1M2], b: DenseOperand[E], *, precision: L["tf32"], out: Matrix[f32] | None = None
+) -> Matrix[f32]: ...
+@overload
+def nm_matmul(
+    a: NM[i8, N2M4], b: DenseOperand[i8], *, precision: L["exact"] = "exact", out: Matrix[i32] | None = None
+) -> Matrix[i32]: ...
+@overload
+def nm_matmul(
+    a: NM[u8, N2M4], b: DenseOperand[u8], *, precision: L["exact"] = "exact", out: Matrix[i32] | None = None
+) -> Matrix[i32]: ...
+def nm_matmul[E: Scalar](
+    a: NM[E, Pattern],
+    b: DenseOperand[E],
+    *,
+    precision: L["exact", "tf32"] = "exact",
+    out: Matrix[f32] | Matrix[i32] | None = None,
+) -> Matrix[f32] | Matrix[i32]:
+    """`a @ b` for a sparse `a` and a dense matrix `b` of its dtype, computed on the sparse tensor cores and returned in
+    the accumulator of the instruction: f32 for f16, bf16, e4m3 and e5m2 and for f32 at 1:2, i32 for s8 and u8.
+    `precision="tf32"` is required for the f32 product, whose unit truncates both operands to tf32 as the hardware does.
+    Refused by name on a target without the instruction, and when `b` does not match `a` in dtype or shape. `out`, when
+    given, receives the product and is the accumulator's matrix of a's rows by b's columns."""
+    device = a.values.device
+    instruction = _instruction(device, from_sketch(a.values.dtype), a.pattern)
+    _refuse_target(device, a.pattern, instruction)
+    _refuse_precision(device, instruction, precision)
+    rows, columns = int(a.rows), int(a.columns)
+    if b.dtype is not a.values.dtype:
+        raise ValueError(
+            f"a sparse product takes both operands in one dtype, got {a.values.dtype} and {b.dtype}: convert one "
+            "operand with `.to(...)` so both match, or multiply `a.to_dense()` by `b` as a dense product, where `Acc=` "
+            "sets the accumulator and `D=` the result"
+        )
+    if len(b.shape) != 2 or b.shape[0] != columns:
+        raise ValueError(f"a {rows} by {columns} sparse matrix does not multiply a {b.shape} operand")
+    if b.shape[1] % 8:
+        raise ValueError(f"the sparse product tiles the columns of b by 8, so {b.shape[1]} columns do not fit")
+    operand = _dense_operand(b)
+    n = b.shape[1]
+    tile = sparse_mma.tiling(instruction, rows, n, columns)
+    out = _output(device, instruction, rows, n, out)
+    arguments = (a.values, a.meta, operand, out, columns, n)
+    stream = device.launch_stream()
+    stream.admit(sparse_mma.kernel_name(instruction, tile), arguments)
+    kernel = _kernel(device, instruction, tile)
+    if not isinstance(stream, CudaStream):
+        raise TypeError(f"the sparse product launches on a CUDA stream, not {type(stream).__name__}")
+    kernel.launch(
+        core_stack().stream(stream.__cuda_stream__()[1]),
+        ((rows // tile.block_m) * (n // tile.block_n), 1, 1),
+        tile.threads,
+        sparse_mma.dynamic_bytes(instruction, tile),
+        (
+            ctypes.c_uint64(_address(a.values)),
+            ctypes.c_uint64(_address(a.meta)),
+            ctypes.c_uint64(_address(operand)),
+            ctypes.c_uint64(_address(out)),
+            ctypes.c_int64(columns),
+            ctypes.c_int64(n),
+        ),
+    )
+    stream.keep(a.values, a.meta, operand, out)
+    stream.produced([out])
+    return out
+
+
+def sparse_unit_refusal(target: Target, minimum_sm: int = MIN_SM) -> str | None:
+    """Why `target` lacks the sparse tensor cores of an instruction from `minimum_sm` up, or None: the host call and the
+    library row name it alike."""
+    if isinstance(target, NV) and target.sm >= minimum_sm and target.has(Feature.TENSOR_CORE):
+        return None
+    return f"2:4 structured sparse tensor cores need an NVIDIA sm_{minimum_sm} or newer device"
+
+
+def loaded[E: Scalar, P: Pattern](a: NM[E, P], columns: int) -> bool:
+    """Whether the kernel for `a` times a dense operand of `columns` columns is compiled and loaded on its device, so a
+    launch loads nothing and a graph capture may record it."""
+    device = a.values.device
+    if not isinstance(device, CUDADevice):
+        return False
+    instruction = _instruction(device, from_sketch(a.values.dtype), a.pattern)
+    tile = sparse_mma.tiling(instruction, int(a.rows), columns, int(a.columns))
+    return (device.ordinal, sparse_mma.kernel_name(instruction, tile)) in _KERNELS
+
+
+def _refuse_target(device: Device, pattern: type[Pattern], instruction: sparse_mma.Instruction) -> None:
+    if reason := sparse_unit_refusal(device.target, instruction.minimum_sm):
+        raise TargetError(
+            f"the {pattern.n}:{pattern.m} structured sparse product (mma.sp)",
+            device.target.arch,
+            reason,
+            "multiply a.to_dense() by b with a dense product, which every target runs",
+        )
+
+
+def _refuse_precision(device: Device, instruction: sparse_mma.Instruction, precision: str) -> None:
+    """The f32 1:2 row is the one product that reads its operands at reduced precision, so it runs when asked for."""
+    if (instruction.precision == "tf32") == (precision == "tf32"):
+        return
+    if instruction.precision == "tf32":
+        raise TargetError(
+            "the 1:2 f32 sparse product",
+            device.target.arch,
+            "the tf32 unit reads both operands with their low 13 mantissa bits truncated, which is a precision choice",
+            'pass precision="tf32" to accept it, or multiply NM.to_dense() by a dense product for exact f32',
+        )
+    raise TargetError(
+        'a sparse product with precision="tf32"',
+        device.target.arch,
+        f'{instruction.name} runs at the precision of its dtype, and precision="tf32" names the f32 1:2 product',
+        'drop precision="tf32"',
+    )
+
+
+def _output(
+    device: Device, instruction: sparse_mma.Instruction, rows: int, n: int, out: Matrix[f32] | Matrix[i32] | None
+) -> Matrix[f32] | Matrix[i32]:
+    """`out`, checked to be the accumulator's matrix of the product's shape, or a new one on `device`."""
+    if out is None:
+        return device._empty(i32, rows, n) if instruction.accumulator == "i32" else device._empty(f32, rows, n)
+    accumulator = i32 if instruction.accumulator == "i32" else f32
+    if out.dtype is not accumulator or tuple(out.shape) != (rows, n):
+        raise ValueError(
+            f"the sparse product writes a {instruction.accumulator} matrix of {rows} by {n}, not {out.dtype} "
+            f"{tuple(out.shape)}"
+        )
+    return out
+
+
+def _instruction(device: Device, dtype: Dtype, pattern: type[Pattern]) -> sparse_mma.Instruction:
+    """The sparse instruction of `dtype` operands under `pattern`, refused by name on the device when it has no row."""
+    return sparse_mma.instruction(dtype, pattern.n, pattern.m, device.target.arch)
+
+
+def _dense_operand[E: Scalar](b: DenseOperand[E]) -> DenseOperand[E]:
+    """`b` in row-major storage at offset zero, which the kernel reads; a strided view is copied once, on the device."""
+    view = b.view
+    if view.byte_offset or view.byte_strides != (b.shape[1] * view.itemsize, view.itemsize):
+        return b.copy()
+    return b
+
+
+def _address(tensor: Tensor) -> int:
+    """The device address of a CUDA tensor, which the launch passes as a pointer."""
+    if not isinstance(tensor, LaunchTensor):
+        raise TypeError(f"the sparse product reads device memory, not {type(tensor).__name__}")
+    return tensor.pointer
+
+
+def _kernel(device: Device, instruction: sparse_mma.Instruction, tile: sparse_mma.Tiling) -> NativeKernel:
+    """The kernel of `instruction` under `tile` in the context of `device`: compiled once per architecture, and loaded
+    once per device with the dynamic shared memory its stages need."""
+    if not isinstance(device, CUDADevice):
+        raise TypeError(f"the sparse product launches on a CUDA device, not {device.target.arch}")
+    name = sparse_mma.kernel_name(instruction, tile)
+    with _LOCK:
+        if (kernel := _KERNELS.get((device.ordinal, name))) is None:
+            device.activate()
+            kernel = core_stack().kernel(_cubin(device.target.arch, instruction, tile), name)
+            kernel.raise_dynamic_shared_limit(device.ordinal, sparse_mma.dynamic_bytes(instruction, tile))
+            _KERNELS[(device.ordinal, name)] = kernel
+        return kernel
+
+
+def _cubin(arch: str, instruction: sparse_mma.Instruction, tile: sparse_mma.Tiling) -> bytes:
+    name = sparse_mma.kernel_name(instruction, tile)
+    if (cubin := _CUBINS.get((arch, name))) is None:
+        flags = libnvvm_flags(arch, fma=True, ftz=False, prec_div=True, prec_sqrt=True)
+        build = (
+            core_stack().compiler(arch).build(sparse_mma.module(instruction, tile), flags, lineinfo=False, debug=False)
+        )
+        cubin = _CUBINS[(arch, name)] = build.cubin
+    return cubin
+
+
+def _kernel_only(name: str) -> NotImplementedError:
+    """The error a host call of a kernel construct raises: capture reads the call by name inside a @kernel function."""
+    return NotImplementedError(f"{name} is a kernel construct: call it inside a @kernel function on an NVIDIA device")
+
+
+def vaddss4(a: u32, b: u32) -> u32:
+    """Four signed 8-bit lanes added with saturation."""
+    raise _kernel_only("vaddss4")
+
+
+def vaddus4(a: u32, b: u32) -> u32:
+    """Four unsigned 8-bit lanes added with saturation."""
+    raise _kernel_only("vaddus4")
+
+
+def vmaxs4(a: u32, b: u32) -> u32:
+    """The larger of each pair of four signed 8-bit lanes."""
+    raise _kernel_only("vmaxs4")
+
+
+def vabsdiffs4(a: u32, b: u32) -> u32:
+    """The magnitude of the difference of each pair of four signed 8-bit lanes, in the unsigned lane bits."""
+    raise _kernel_only("vabsdiffs4")
+
+
+def vaddss2(a: u32, b: u32) -> u32:
+    """Two signed 16-bit lanes added with saturation."""
+    raise _kernel_only("vaddss2")
+
+
+def vaddus2(a: u32, b: u32) -> u32:
+    """Two unsigned 16-bit lanes added with saturation."""
+    raise _kernel_only("vaddus2")
+
+
+def vsubss2(a: u32, b: u32) -> u32:
+    """Two signed 16-bit lanes subtracted with saturation, the second from the first."""
+    raise _kernel_only("vsubss2")
+
+
+def vsubss4(a: u32, b: u32) -> u32:
+    """Four signed 8-bit lanes subtracted with saturation, the second from the first."""
+    raise _kernel_only("vsubss4")
+
+
+def vsubus2(a: u32, b: u32) -> u32:
+    """Two unsigned 16-bit lanes subtracted with saturation, the second from the first."""
+    raise _kernel_only("vsubus2")
+
+
+def vsubus4(a: u32, b: u32) -> u32:
+    """Four unsigned 8-bit lanes subtracted with saturation, the second from the first."""
+    raise _kernel_only("vsubus4")
+
+
+def vmaxs2(a: u32, b: u32) -> u32:
+    """The larger of each pair of two signed 16-bit lanes."""
+    raise _kernel_only("vmaxs2")
+
+
+def vmaxu2(a: u32, b: u32) -> u32:
+    """The larger of each pair of two unsigned 16-bit lanes."""
+    raise _kernel_only("vmaxu2")
+
+
+def vmaxu4(a: u32, b: u32) -> u32:
+    """The larger of each pair of four unsigned 8-bit lanes."""
+    raise _kernel_only("vmaxu4")
+
+
+def vmins2(a: u32, b: u32) -> u32:
+    """The smaller of each pair of two signed 16-bit lanes."""
+    raise _kernel_only("vmins2")
+
+
+def vmins4(a: u32, b: u32) -> u32:
+    """The smaller of each pair of four signed 8-bit lanes."""
+    raise _kernel_only("vmins4")
+
+
+def vminu2(a: u32, b: u32) -> u32:
+    """The smaller of each pair of two unsigned 16-bit lanes."""
+    raise _kernel_only("vminu2")
+
+
+def vminu4(a: u32, b: u32) -> u32:
+    """The smaller of each pair of four unsigned 8-bit lanes."""
+    raise _kernel_only("vminu4")
+
+
+def vabsdiffs2(a: u32, b: u32) -> u32:
+    """The magnitude of the difference of each pair of two signed 16-bit lanes, in the unsigned lane bits."""
+    raise _kernel_only("vabsdiffs2")
+
+
+def vabsdiffu2(a: u32, b: u32) -> u32:
+    """The magnitude of the difference of each pair of two unsigned 16-bit lanes."""
+    raise _kernel_only("vabsdiffu2")
+
+
+def vabsdiffu4(a: u32, b: u32) -> u32:
+    """The magnitude of the difference of each pair of four unsigned 8-bit lanes."""
+    raise _kernel_only("vabsdiffu4")
+
+
+def vavgs2(a: u32, b: u32) -> u32:
+    """The average of each pair of two signed 16-bit lanes, rounded away from zero on a tie."""
+    raise _kernel_only("vavgs2")
+
+
+def vavgs4(a: u32, b: u32) -> u32:
+    """The average of each pair of four signed 8-bit lanes, rounded away from zero on a tie."""
+    raise _kernel_only("vavgs4")
+
+
+def vavgu2(a: u32, b: u32) -> u32:
+    """The average of each pair of two unsigned 16-bit lanes, rounded up on a tie."""
+    raise _kernel_only("vavgu2")
+
+
+def vavgu4(a: u32, b: u32) -> u32:
+    """The average of each pair of four unsigned 8-bit lanes, rounded up on a tie."""
+    raise _kernel_only("vavgu4")
+
+
+def vhaddu2(a: u32, b: u32) -> u32:
+    """The unsigned average of each pair of two 16-bit lanes, truncated: `(a + b) >> 1` per lane."""
+    raise _kernel_only("vhaddu2")
+
+
+def vhaddu4(a: u32, b: u32) -> u32:
+    """The unsigned average of each pair of four 8-bit lanes, truncated: `(a + b) >> 1` per lane."""
+    raise _kernel_only("vhaddu4")
+
+
+def vneg2(a: u32) -> u32:
+    """The negation of each of two signed 16-bit lanes, wrapping at the lane width."""
+    raise _kernel_only("vneg2")
+
+
+def vneg4(a: u32) -> u32:
+    """The negation of each of four signed 8-bit lanes, wrapping at the lane width."""
+    raise _kernel_only("vneg4")
+
+
+def vnegss2(a: u32) -> u32:
+    """The negation of each of two signed 16-bit lanes, saturated to the lane range."""
+    raise _kernel_only("vnegss2")
+
+
+def vnegss4(a: u32) -> u32:
+    """The negation of each of four signed 8-bit lanes, saturated to the lane range."""
+    raise _kernel_only("vnegss4")
+
+
+def vabs2(a: u32) -> u32:
+    """The absolute value of each of two signed 16-bit lanes, wrapping at the lane width."""
+    raise _kernel_only("vabs2")
+
+
+def vabs4(a: u32) -> u32:
+    """The absolute value of each of four signed 8-bit lanes, wrapping at the lane width."""
+    raise _kernel_only("vabs4")
+
+
+def vabsss2(a: u32) -> u32:
+    """The absolute value of each of two signed 16-bit lanes, saturated to the lane range."""
+    raise _kernel_only("vabsss2")
+
+
+def vabsss4(a: u32) -> u32:
+    """The absolute value of each of four signed 8-bit lanes, saturated to the lane range."""
+    raise _kernel_only("vabsss4")
+
+
+def viaddmax_s16x2(a: u32, b: u32, c: u32) -> u32:
+    """Per halfword, signed: max(a + b, c). The sum wraps to the lane width."""
+    raise _kernel_only("viaddmax_s16x2")
+
+
+def viaddmax_s16x2_relu(a: u32, b: u32, c: u32) -> u32:
+    """Per word, signed: max(max(a + b, c), 0). The sum wraps to the lane width."""
+    raise _kernel_only("viaddmax_s16x2_relu")
+
+
+def viaddmax_u16x2(a: u32, b: u32, c: u32) -> u32:
+    """Per halfword, unsigned: max(a + b, c). The sum wraps to the lane width."""
+    raise _kernel_only("viaddmax_u16x2")
+
+
+def viaddmax_s32(a: i32, b: i32, c: i32) -> i32:
+    """Per word, signed: max(a + b, c). The sum wraps to the lane width."""
+    raise _kernel_only("viaddmax_s32")
+
+
+def viaddmax_s32_relu(a: i32, b: i32, c: i32) -> i32:
+    """Per word, signed: max(max(a + b, c), 0). The sum wraps to the lane width."""
+    raise _kernel_only("viaddmax_s32_relu")
+
+
+def viaddmax_u32(a: u32, b: u32, c: u32) -> u32:
+    """Per word, unsigned: max(a + b, c). The sum wraps to the lane width."""
+    raise _kernel_only("viaddmax_u32")
+
+
+def viaddmin_s16x2(a: u32, b: u32, c: u32) -> u32:
+    """Per halfword, signed: min(a + b, c). The sum wraps to the lane width."""
+    raise _kernel_only("viaddmin_s16x2")
+
+
+def viaddmin_s16x2_relu(a: u32, b: u32, c: u32) -> u32:
+    """Per word, signed: max(min(a + b, c), 0). The sum wraps to the lane width."""
+    raise _kernel_only("viaddmin_s16x2_relu")
+
+
+def viaddmin_u16x2(a: u32, b: u32, c: u32) -> u32:
+    """Per halfword, unsigned: min(a + b, c). The sum wraps to the lane width."""
+    raise _kernel_only("viaddmin_u16x2")
+
+
+def viaddmin_s32(a: i32, b: i32, c: i32) -> i32:
+    """Per word, signed: min(a + b, c). The sum wraps to the lane width."""
+    raise _kernel_only("viaddmin_s32")
+
+
+def viaddmin_s32_relu(a: i32, b: i32, c: i32) -> i32:
+    """Per word, signed: max(min(a + b, c), 0). The sum wraps to the lane width."""
+    raise _kernel_only("viaddmin_s32_relu")
+
+
+def viaddmin_u32(a: u32, b: u32, c: u32) -> u32:
+    """Per word, unsigned: min(a + b, c). The sum wraps to the lane width."""
+    raise _kernel_only("viaddmin_u32")
+
+
+def vimax3_s16x2(a: u32, b: u32, c: u32) -> u32:
+    """Per halfword, signed: max(a, b, c)."""
+    raise _kernel_only("vimax3_s16x2")
+
+
+def vimax3_s16x2_relu(a: u32, b: u32, c: u32) -> u32:
+    """Per word, signed: max(max(a, b, c), 0)."""
+    raise _kernel_only("vimax3_s16x2_relu")
+
+
+def vimax3_u16x2(a: u32, b: u32, c: u32) -> u32:
+    """Per halfword, unsigned: max(a, b, c)."""
+    raise _kernel_only("vimax3_u16x2")
+
+
+def vimax3_s32(a: i32, b: i32, c: i32) -> i32:
+    """Per word, signed: max(a, b, c)."""
+    raise _kernel_only("vimax3_s32")
+
+
+def vimax3_s32_relu(a: i32, b: i32, c: i32) -> i32:
+    """Per word, signed: max(max(a, b, c), 0)."""
+    raise _kernel_only("vimax3_s32_relu")
+
+
+def vimax3_u32(a: u32, b: u32, c: u32) -> u32:
+    """Per word, unsigned: max(a, b, c)."""
+    raise _kernel_only("vimax3_u32")
+
+
+def vimin3_s16x2(a: u32, b: u32, c: u32) -> u32:
+    """Per halfword, signed: min(a, b, c)."""
+    raise _kernel_only("vimin3_s16x2")
+
+
+def vimin3_s16x2_relu(a: u32, b: u32, c: u32) -> u32:
+    """Per word, signed: max(min(a, b, c), 0)."""
+    raise _kernel_only("vimin3_s16x2_relu")
+
+
+def vimin3_u16x2(a: u32, b: u32, c: u32) -> u32:
+    """Per halfword, unsigned: min(a, b, c)."""
+    raise _kernel_only("vimin3_u16x2")
+
+
+def vimin3_s32(a: i32, b: i32, c: i32) -> i32:
+    """Per word, signed: min(a, b, c)."""
+    raise _kernel_only("vimin3_s32")
+
+
+def vimin3_s32_relu(a: i32, b: i32, c: i32) -> i32:
+    """Per word, signed: max(min(a, b, c), 0)."""
+    raise _kernel_only("vimin3_s32_relu")
+
+
+def vimin3_u32(a: u32, b: u32, c: u32) -> u32:
+    """Per word, unsigned: min(a, b, c)."""
+    raise _kernel_only("vimin3_u32")
+
+
+def vimax_s16x2_relu(a: u32, b: u32) -> u32:
+    """Per word, signed: max(max(a, b), 0)."""
+    raise _kernel_only("vimax_s16x2_relu")
+
+
+def vimax_s32_relu(a: i32, b: i32) -> i32:
+    """Per word, signed: max(max(a, b), 0)."""
+    raise _kernel_only("vimax_s32_relu")
+
+
+def vimin_s16x2_relu(a: u32, b: u32) -> u32:
+    """Per word, signed: max(min(a, b), 0)."""
+    raise _kernel_only("vimin_s16x2_relu")
+
+
+def vimin_s32_relu(a: i32, b: i32) -> i32:
+    """Per word, signed: max(min(a, b), 0)."""
+    raise _kernel_only("vimin_s32_relu")
+
+
+def vibmax_s16x2(a: u32, b: u32) -> tuple[u32, bool, bool]:
+    """Per halfword max of a and b; the predicates are a >= b for each half."""
+    raise _kernel_only("vibmax_s16x2")
+
+
+def vibmax_s32(a: i32, b: i32) -> tuple[i32, bool]:
+    """The max of a and b; the predicate is a >= b."""
+    raise _kernel_only("vibmax_s32")
+
+
+def vibmax_u16x2(a: u32, b: u32) -> tuple[u32, bool, bool]:
+    """Per halfword max of a and b; the predicates are a >= b for each half."""
+    raise _kernel_only("vibmax_u16x2")
+
+
+def vibmax_u32(a: u32, b: u32) -> tuple[u32, bool]:
+    """The max of a and b; the predicate is a >= b."""
+    raise _kernel_only("vibmax_u32")
+
+
+def vibmin_s16x2(a: u32, b: u32) -> tuple[u32, bool, bool]:
+    """Per halfword min of a and b; the predicates are a <= b for each half."""
+    raise _kernel_only("vibmin_s16x2")
+
+
+def vibmin_s32(a: i32, b: i32) -> tuple[i32, bool]:
+    """The min of a and b; the predicate is a <= b."""
+    raise _kernel_only("vibmin_s32")
+
+
+def vibmin_u16x2(a: u32, b: u32) -> tuple[u32, bool, bool]:
+    """Per halfword min of a and b; the predicates are a <= b for each half."""
+    raise _kernel_only("vibmin_u16x2")
+
+
+def vibmin_u32(a: u32, b: u32) -> tuple[u32, bool]:
+    """The min of a and b; the predicate is a <= b."""
+    raise _kernel_only("vibmin_u32")
+
+
+def vsads2(a: u32, b: u32) -> u32:
+    """Sum of the absolute differences of the two signed halfwords."""
+    raise _kernel_only("vsads2")
+
+
+def vsads4(a: u32, b: u32) -> u32:
+    """Sum of the absolute differences of the four signed bytes."""
+    raise _kernel_only("vsads4")
+
+
+def vsadu2(a: u32, b: u32) -> u32:
+    """Sum of the absolute differences of the two unsigned halfwords."""
+    raise _kernel_only("vsadu2")
+
+
+def vsadu4(a: u32, b: u32) -> u32:
+    """Sum of the absolute differences of the four unsigned bytes."""
+    raise _kernel_only("vsadu4")
+
+
+def vseteq2(a: u32, b: u32) -> u32:
+    """1 in each 16-bit lane where `a` equals `b`, else 0."""
+    raise _kernel_only("vseteq2")
+
+
+def vseteq4(a: u32, b: u32) -> u32:
+    """1 in each 8-bit lane where `a` equals `b`, else 0."""
+    raise _kernel_only("vseteq4")
+
+
+def vsetne2(a: u32, b: u32) -> u32:
+    """1 in each 16-bit lane where `a` differs from `b`, else 0."""
+    raise _kernel_only("vsetne2")
+
+
+def vsetne4(a: u32, b: u32) -> u32:
+    """1 in each 8-bit lane where `a` differs from `b`, else 0."""
+    raise _kernel_only("vsetne4")
+
+
+def vsetges2(a: u32, b: u32) -> u32:
+    """1 in each 16-bit lane where `a` is at least `b`, both signed, else 0."""
+    raise _kernel_only("vsetges2")
+
+
+def vsetges4(a: u32, b: u32) -> u32:
+    """1 in each 8-bit lane where `a` is at least `b`, both signed, else 0."""
+    raise _kernel_only("vsetges4")
+
+
+def vsetgeu2(a: u32, b: u32) -> u32:
+    """1 in each 16-bit lane where `a` is at least `b`, both unsigned, else 0."""
+    raise _kernel_only("vsetgeu2")
+
+
+def vsetgeu4(a: u32, b: u32) -> u32:
+    """1 in each 8-bit lane where `a` is at least `b`, both unsigned, else 0."""
+    raise _kernel_only("vsetgeu4")
+
+
+def vsetgts2(a: u32, b: u32) -> u32:
+    """1 in each 16-bit lane where `a` is greater than `b`, both signed, else 0."""
+    raise _kernel_only("vsetgts2")
+
+
+def vsetgts4(a: u32, b: u32) -> u32:
+    """1 in each 8-bit lane where `a` is greater than `b`, both signed, else 0."""
+    raise _kernel_only("vsetgts4")
+
+
+def vsetgtu2(a: u32, b: u32) -> u32:
+    """1 in each 16-bit lane where `a` is greater than `b`, both unsigned, else 0."""
+    raise _kernel_only("vsetgtu2")
+
+
+def vsetgtu4(a: u32, b: u32) -> u32:
+    """1 in each 8-bit lane where `a` is greater than `b`, both unsigned, else 0."""
+    raise _kernel_only("vsetgtu4")
+
+
+def vsetles2(a: u32, b: u32) -> u32:
+    """1 in each 16-bit lane where `a` is at most `b`, both signed, else 0."""
+    raise _kernel_only("vsetles2")
+
+
+def vsetles4(a: u32, b: u32) -> u32:
+    """1 in each 8-bit lane where `a` is at most `b`, both signed, else 0."""
+    raise _kernel_only("vsetles4")
+
+
+def vsetleu2(a: u32, b: u32) -> u32:
+    """1 in each 16-bit lane where `a` is at most `b`, both unsigned, else 0."""
+    raise _kernel_only("vsetleu2")
+
+
+def vsetleu4(a: u32, b: u32) -> u32:
+    """1 in each 8-bit lane where `a` is at most `b`, both unsigned, else 0."""
+    raise _kernel_only("vsetleu4")
+
+
+def vsetlts2(a: u32, b: u32) -> u32:
+    """1 in each 16-bit lane where `a` is less than `b`, both signed, else 0."""
+    raise _kernel_only("vsetlts2")
+
+
+def vsetlts4(a: u32, b: u32) -> u32:
+    """1 in each 8-bit lane where `a` is less than `b`, both signed, else 0."""
+    raise _kernel_only("vsetlts4")
+
+
+def vsetltu2(a: u32, b: u32) -> u32:
+    """1 in each 16-bit lane where `a` is less than `b`, both unsigned, else 0."""
+    raise _kernel_only("vsetltu2")
+
+
+def vsetltu4(a: u32, b: u32) -> u32:
+    """1 in each 8-bit lane where `a` is less than `b`, both unsigned, else 0."""
+    raise _kernel_only("vsetltu4")
+
+
+class Token:
+    """An mbarrier arrival: opaque, with no arithmetic and no comparison. `mbarrier.wait` takes the one it waits on."""
+
+
+class _Intrinsics:
+    """A namespace of catalog intrinsics. Capture reads each call by the dotted name a kernel writes, `cache.ldca(x)`,
+    so the methods here state the call forms for the checkers and refuse a call on the host."""
+
+    def __init__(self, name: str) -> None:
+        self._name = name
+
+    def _kernel_only(self) -> NotImplementedError:
+        return NotImplementedError(f"{self._name} names kernel constructs: call them inside a @kernel function")
+
+
+class ScopedAtomics(_Intrinsics):
+    """The atomic updates of one memory scope, `atomic_block` or `atomic_system`: each returns the element as it was
+    before the update."""
+
+    def add[S: Scalar](self, target: S, value: S | float) -> S:
+        """Update `target` with `value` by the operation the call names, returning the old value."""
+        raise self._kernel_only()
+
+    sub = max = min = and_ = or_ = xor = exch = add
+
+    def cas[S: Scalar](self, target: S, expected: S | float, value: S | float) -> S:
+        """Store `value` where `target` holds `expected`, returning the old value."""
+        raise self._kernel_only()
+
+    def inc[S: Scalar](self, target: S, limit: S | float) -> S:
+        """Step `target` by one, wrapping at `limit` as the instruction does, returning the old value."""
+        raise self._kernel_only()
+
+    dec = inc
+
+
+class CacheHints(_Intrinsics):
+    """NVIDIA's cache hints on one load or store. A hint never changes the value, and a target without the hint uses a
+    plain access or refuses the call by name."""
+
+    def ldca[S: Scalar](self, x: S) -> S:
+        """Load `x` with the cache hint the call names."""
+        raise self._kernel_only()
+
+    ldcg = ldcs = ldcv = ldg = ldlu = ldca
+
+    def stcg[S: Scalar](self, x: S, value: S | float) -> None:
+        """Store `value` to `x` with the cache hint the call names."""
+        raise self._kernel_only()
+
+    stcs = stwb = stwt = stcg
+
+    def prefetch_l1[S: Scalar](self, x: S) -> None:
+        """Ask for `x` in the cache level the call names; a hint, so a target without it does nothing."""
+        raise self._kernel_only()
+
+    prefetch_l2 = prefetch_l1
+
+
+class FloatPairs(_Intrinsics):
+    """Two half precision lanes in one 32-bit word, `half2` (float16) or `bfloat162` (bfloat16), with arithmetic that
+    rounds each lane to nearest even."""
+
+    def pack(self, lo: f32, hi: f32) -> u32:
+        """The word whose low lane is `lo` and whose high lane is `hi`, each rounded to the lane's type."""
+        raise self._kernel_only()
+
+    def low(self, x: u32) -> f32:
+        """One lane of the word as an f32: the low lane, or the high lane for `high`."""
+        raise self._kernel_only()
+
+    high = low
+
+    def abs(self, a: u32) -> u32:
+        """The operation the call names, on each lane of `a`."""
+        raise self._kernel_only()
+
+    neg = abs
+
+    def add(self, a: u32, b: u32) -> u32:
+        """The operation the call names, lane by lane on `a` and `b`."""
+        raise self._kernel_only()
+
+    sub = mul = min = max = add
+
+    def fma(self, a: u32, b: u32, c: u32) -> u32:
+        """`a * b + c` on each lane, rounded once."""
+        raise self._kernel_only()
+
+
+class Barriers(_Intrinsics):
+    """NVIDIA's shared transaction barrier, in a `u64` of block-shared memory."""
+
+    def init(self, bar: u64, count: u32 | int) -> None:
+        """Initialize the barrier for `count` arrivals."""
+        raise self._kernel_only()
+
+    def arrive(self, bar: u64) -> Token:
+        """Arrive at the barrier, returning the token of the phase arrived at."""
+        raise self._kernel_only()
+
+    def arrive_expect_tx(self, bar: u64, bytes: u32 | int) -> Token:
+        """Arrive and expect `bytes` of transaction completion, returning the phase's token."""
+        raise self._kernel_only()
+
+    def wait(self, bar: u64, token: Token) -> None:
+        """Wait for the phase `token` belongs to, trapping after a bounded number of attempts."""
+        raise self._kernel_only()
+
+    def wait_parity(self, bar: u64, parity: u32 | int) -> None:
+        """Wait for the barrier phase of `parity`, trapping after a bounded number of attempts."""
+        raise self._kernel_only()
+
+
+class AsyncCopies(_Intrinsics):
+    """NVIDIA's asynchronous copies from global to block-shared memory; other targets copy at once."""
+
+    def copy[S: Scalar](self, dst: S, src: S, count: int) -> None:
+        """Copy 1, 2 or 4 elements from `src` to `dst`."""
+        raise self._kernel_only()
+
+    def commit(self) -> None:
+        """Commit the calling thread's group of copies."""
+        raise self._kernel_only()
+
+    def wait(self, pending: int) -> None:
+        """Wait until at most `pending` groups remain, 0 through 7."""
+        raise self._kernel_only()
+
+
+class BulkCopies(_Intrinsics):
+    """NVIDIA's bulk copies of a multiple of 16 bytes between global and block-shared memory."""
+
+    def copy[S: Scalar](self, dst: S, src: S, nbytes: u32 | int, bar: u64) -> None:
+        """Copy `nbytes` to shared memory, completing a transaction on the barrier `bar`."""
+        raise self._kernel_only()
+
+    def store[S: Scalar](self, dst: S, src: S, nbytes: u32 | int) -> None:
+        """Copy `nbytes` from shared to global memory, complete before the thread goes on."""
+        raise self._kernel_only()
+
+
+class ClusterMemory(_Intrinsics):
+    """The shared memory of another block of the cluster, by the block's rank."""
+
+    def load[S: Scalar](self, x: S, rank: u32 | int) -> S:
+        """Load `x` from the shared memory of block `rank`."""
+        raise self._kernel_only()
+
+    def store[S: Scalar](self, x: S, rank: u32 | int, value: S | float) -> None:
+        """Store `value` to `x` in the shared memory of block `rank`."""
+        raise self._kernel_only()
+
+
+atomic_block, atomic_system = ScopedAtomics("atomic_block"), ScopedAtomics("atomic_system")
+cache = CacheHints("cache")
+half2, bfloat162 = FloatPairs("half2"), FloatPairs("bfloat162")
+mbarrier = Barriers("mbarrier")
+async_copy = AsyncCopies("async_copy")
+bulk = BulkCopies("bulk")
+dsmem = ClusterMemory("dsmem")

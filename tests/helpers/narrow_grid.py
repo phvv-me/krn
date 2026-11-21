@@ -13,6 +13,7 @@ from typing import ClassVar
 import ml_dtypes
 import mpmath
 import numpy as np
+from scipy import special
 
 import krn
 
@@ -82,9 +83,60 @@ EXACT: dict[str, Callable[..., mpmath.mpf]] = {
     "fdim": lambda x, y: max(x - y, 0),
     "logaddexp": lambda x, y: mpmath.log(mpmath.exp(x) + mpmath.exp(y)),
     "logaddexp2": lambda x, y: mpmath.log(mpmath.power(2, x) + mpmath.power(2, y), 2),
+    "gamma": mpmath.gamma,
+    "gammaln": lambda x: mpmath.log(abs(mpmath.gamma(x))),
+    "rgamma": mpmath.rgamma,
+    "sinpi": mpmath.sinpi,
+    "cospi": mpmath.cospi,
+    "tanpi": lambda x: mpmath.sinpi(x) / mpmath.cospi(x),
+    "sindg": lambda x: mpmath.sinpi(x / 180),
+    "cosdg": lambda x: mpmath.cospi(x / 180),
+    "tandg": lambda x: mpmath.sinpi(x / 180) / mpmath.cospi(x / 180),
+    "cotdg": lambda x: mpmath.cospi(x / 180) / mpmath.sinpi(x / 180),
+    "cosm1": lambda x: mpmath.cos(x) - 1,
+    "sinc": mpmath.sincpi,
+    "exprel": lambda x: mpmath.expm1(x) / x,
+    "entr": lambda x: -x * mpmath.log(x),
+    "logit": lambda p: mpmath.log(p / (1 - p)),
+    "log_expit": lambda x: -mpmath.log1p(mpmath.exp(-x)),
+    "rcbrt": lambda x: 1 / (mpmath.sign(x) * mpmath.cbrt(abs(x))),
+    "ndtr": mpmath.ncdf,
 }
+
+
+def _turns(x: np.float64) -> np.float64:
+    """sin(pi * x) in float64 with the exact zeros of a whole x, which take the sign of x, and a NaN at an infinity."""
+    if not np.isfinite(x):
+        return np.float64(np.nan)
+    return np.copysign(0.0, x) if x == np.rint(x) else np.sin(np.pi * np.float64(host.remainder(x, 2.0)))
+
+
+def _quarter_turns(x: np.float64) -> np.float64:
+    """cos(pi * x) in float64 with the exact +0 of a half-whole x, and a NaN at an infinity."""
+    if not np.isfinite(x):
+        return np.float64(np.nan)
+    return np.float64(0.0) if x - 0.5 == np.rint(x - 0.5) else np.cos(np.pi * np.float64(host.remainder(x, 2.0)))
+
+
+def _pole_zero(x: np.float64) -> np.float64:
+    """1 / gamma(x) in float64: a zero of the sign of x at a non-positive whole x, as the body of `rgamma` gives."""
+    if np.isfinite(x) and x <= 0 and x == np.rint(x):
+        return np.copysign(0.0, x)
+    return np.float64(np.nan) if x == -np.inf else special.rgamma(x)
+
+
+def _degrees(function: Callable[[np.float64], np.float64]) -> Callable[[np.float64], np.float64]:
+    """A function of degrees that is a NaN at an infinity, where SciPy's gives a zero."""
+    return lambda x: function(x) if np.isfinite(x) or x != x else np.float64(np.nan)
+
+
 # NumPy's function of each name: the special values and the sign of a zero result, which mpmath does not keep, and
 # the 6 comparisons
+def _sign(x: np.float64) -> np.float64:
+    """-1, 0 or 1 with the sign of x, a zero as it is: `krn.math.sign` keeps a signed zero, where NumPy gives +0."""
+    return x if x == 0 else np.sign(x)
+
+
 IEEE: dict[str, Callable[..., np.float64 | float]] = {
     "add": np.add, "sub": np.subtract, "mul": np.multiply, "div": np.divide, "sqrt": np.sqrt, "cbrt": np.cbrt,
     "square": np.square, "recip": np.reciprocal, "rsqrt": lambda x: 1.0 / np.sqrt(x), "exp": np.exp, "exp2": np.exp2,
@@ -93,7 +145,7 @@ IEEE: dict[str, Callable[..., np.float64 | float]] = {
     "cosh": np.cosh, "tanh": np.tanh, "asinh": np.arcsinh, "acosh": np.arccosh, "atanh": np.arctanh,
     "erf": lambda x: np.float64(host.erf(x)), "erfc": lambda x: np.float64(host.erfc(x)),
     "expit": lambda x: 1.0 / (1.0 + np.exp(-x)), "floor": np.floor, "ceil": np.ceil, "trunc": np.trunc,
-    "rint": np.rint, "abs": np.abs, "sign": np.sign, "pow": np.power, "atan2": np.arctan2, "hypot": np.hypot,
+    "rint": np.rint, "abs": np.abs, "sign": _sign, "pow": np.power, "atan2": np.arctan2, "hypot": np.hypot,
     "copysign": np.copysign, "fmax": np.fmax, "fmin": np.fmin, "fmod": np.fmod, "negative": np.negative, "lt": np.less,
     "fma": lambda x, y, z: x * y + z,
     "le": np.less_equal, "gt": np.greater, "ge": np.greater_equal, "eq": np.equal, "ne": np.not_equal,
@@ -106,6 +158,14 @@ IEEE: dict[str, Callable[..., np.float64 | float]] = {
     "fdim": lambda x, y: np.maximum(x - y, 0.0) if x == x and y == y else np.nan,
     "logaddexp": np.logaddexp, "logaddexp2": np.logaddexp2,
     "isnan": np.isnan, "isinf": np.isinf, "isfinite": np.isfinite,
+    "gamma": special.gamma, "gammaln": lambda x: np.abs(special.gammaln(x)) if np.isinf(x) else special.gammaln(x),
+    "rgamma": _pole_zero, "sinpi": _turns, "cospi": _quarter_turns, "tanpi": lambda x: _turns(x) / _quarter_turns(x),
+    "sindg": _degrees(special.sindg), "cosdg": _degrees(special.cosdg), "tandg": _degrees(special.tandg),
+    "cotdg": lambda x: _degrees(special.cosdg)(x) / _degrees(special.sindg)(x),
+    "cosm1": lambda x: -2.0 * np.sin(x / 2.0) ** 2,
+    "sinc": lambda x: np.float64(1.0) if x == 0 else _turns(x) / (np.pi * x),
+    "exprel": special.exprel, "entr": special.entr, "logit": special.logit, "log_expit": special.log_expit,
+    "rcbrt": lambda x: 1.0 / np.cbrt(x), "ndtr": special.ndtr,
 }  # fmt: skip
 # the functions that select one of their operands by the order of 2 of them: the test of the first 2 values
 SELECTED: dict[str, Callable[[float, float], bool]] = {
@@ -128,7 +188,7 @@ class Grid:
         "f8e4m3fnuz": ml_dtypes.float8_e4m3fnuz,
         "f8e5m2fnuz": ml_dtypes.float8_e5m2fnuz,
     }
-    # the types a device converts to float32 and back; no device composes a conversion of an FNUZ float
+    # the types with a negative zero and NaN codes that carry a sign, whose operators the float32 route equals
     CONVERTED = tuple(label for label in DTYPES if not label.endswith("fnuz"))
     OPERATORS = ("add", "sub", "mul", "div")
     ORDERS = ("lt", "le", "gt", "ge", "eq", "ne")

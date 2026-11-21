@@ -230,3 +230,27 @@ def test_the_average_and_the_held_sum_of_floats_stay_inside_the_type_on_every_de
         held[device](*low, *got)
         want = ((low[0].astype(np.float64) + low[1].astype(np.float64)) / 2).astype(dtype)
         assert np.array_equal(got[0], want), (device.target.arch, got[0], want)
+
+
+@kernel
+def converted_exactly(x: Vector[T.u16], out: Vector[T.f16]) -> None:
+    for i in items(x.shape[0]):
+        out[i] = x[i].to(T.f16, exact=True)
+
+
+@kernel
+def float_exactly(x: Vector[T.f32], out: Vector[T.f16]) -> None:
+    for i in items(x.shape[0]):
+        out[i] = x[i].to(T.f16, exact=True)
+
+
+def test_an_exact_conversion_of_an_integer_raises_where_the_float_does_not_hold_it_on_every_device() -> None:
+    x = np.array([0, 7, 2048, 4096, 65504], np.uint16)
+    for device in krn.devices():
+        out = np.zeros(x.size, np.float16)
+        converted_exactly[device](x, out)
+        assert np.array_equal(out, x.astype(np.float16)), (device.target.arch, out)
+        with pytest.raises(OverflowError, match="u16 value is not held exactly by f16"):
+            converted_exactly[device](np.array([1, 2049], np.uint16), np.zeros(2, np.float16))
+        with pytest.raises(CaptureError, match="`exact=True` is for an integer that becomes a float"):
+            float_exactly[device](np.ones(2, np.float32), np.zeros(2, np.float16))

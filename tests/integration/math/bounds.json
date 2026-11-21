@@ -4882,9 +4882,9 @@
     },
     "keys": {
      "apple_m4": "8811db6e598dcadd",
-     "neon": "a26e6bb56a1585af",
+     "neon": "be99c3c1e5dd8471",
      "sm_89": "770aef3df54a3f4c",
-     "avx2": "35d01e8db2e066e8"
+     "avx2": "606b127af77791ea"
     }
    },
    "bf16": {
@@ -4895,9 +4895,9 @@
     },
     "keys": {
      "apple_m4": "58647718bc2168c1",
-     "neon": "784a6c3e2bacb182",
+     "neon": "b82e5b0e7eaabed2",
      "sm_89": "6bee49251569333d",
-     "avx2": "9c50bde9055dbfe6"
+     "avx2": "3e2de276ba3e0c7b"
     }
    },
    "i8": {
@@ -4908,9 +4908,9 @@
     },
     "keys": {
      "apple_m4": "c1e21b90326f7134",
-     "neon": "061df0e2bda03c23",
+     "neon": "eda7efc615430ac3",
      "sm_89": "87c0ea0d31a00482",
-     "avx2": "f78dd4f74caebd65"
+     "avx2": "2549d2a00e6dce70"
     }
    },
    "i16": {
@@ -4921,9 +4921,9 @@
     },
     "keys": {
      "apple_m4": "87cdb15abb469488",
-     "neon": "064095a471036ac1",
+     "neon": "af70d946ee967b86",
      "sm_89": "0e2874b9d0a551fb",
-     "avx2": "2f761cfe27ae2281"
+     "avx2": "7b22d94d01699535"
     }
    },
    "u8": {
@@ -4934,9 +4934,9 @@
     },
     "keys": {
      "apple_m4": "b14836d8da2a4894",
-     "neon": "13884568a1590a80",
+     "neon": "52c2459b90340f7e",
      "sm_89": "f709e788e2c1f472",
-     "avx2": "ac3e2b770a3f2a8d"
+     "avx2": "bd9301f99e2f53c9"
     }
    },
    "u16": {
@@ -4947,9 +4947,9 @@
     },
     "keys": {
      "apple_m4": "b52405e1f89a226e",
-     "neon": "974a408e94f2bf6c",
+     "neon": "469fa19c64545ece",
      "sm_89": "49ab1f637b926a95",
-     "avx2": "5d7173008a47cd28"
+     "avx2": "5cd0d181a65f3473"
     }
    },
    "u1": {
@@ -4960,9 +4960,9 @@
     },
     "keys": {
      "apple_m4": "838fd94b1c508cb0",
-     "neon": "2d6ac3406c1f79e1",
+     "neon": "89bfb410af9d0fda",
      "sm_89": "8b99565ffafccbeb",
-     "avx2": "e16344f64163ffc4"
+     "avx2": "641f724ab5a2b7e1"
     }
    }
   },
@@ -7129,9 +7129,9 @@
     },
     "keys": {
      "apple_m4": "7ff698fc78192f48",
-     "neon": "a494cf83a9928b71",
+     "neon": "bc58aebf27392b93",
      "sm_89": "4b9a68c092124395",
-     "avx2": "cf51c1678ddce1f3"
+     "avx2": "50c69ec203d09376"
     }
    },
    "bf16": {
@@ -7143,9 +7143,9 @@
     },
     "keys": {
      "apple_m4": "68f22821d795b87f",
-     "neon": "2a091f902a55f050",
+     "neon": "4c1b7531e9bafd4b",
      "sm_89": "50cd43e1197da89d",
-     "avx2": "d2c1c7f61dd526af"
+     "avx2": "b3ff1d083e0e8047"
     }
    },
    "i8": {
@@ -7157,9 +7157,9 @@
     },
     "keys": {
      "apple_m4": "878b2be89780dba7",
-     "neon": "77e65b969b2559d2",
+     "neon": "199fc544fce26ca8",
      "sm_89": "bc00705aac8e4875",
-     "avx2": "e59cb6c5c817ce4a"
+     "avx2": "9182ae0c239e0af2"
     }
    },
    "i16": {
@@ -7171,9 +7171,9 @@
     },
     "keys": {
      "apple_m4": "33a60f1d51d26422",
-     "neon": "5e05af493ceb227d",
+     "neon": "7da6f7b9dca0dfd5",
      "sm_89": "199970050ffd2fb6",
-     "avx2": "a6623ef967529689"
+     "avx2": "a81eb2dac6efd3a0"
     }
    },
    "u8": {
@@ -7185,9 +7185,9 @@
     },
     "keys": {
      "apple_m4": "c366a26f4b2bb0bc",
-     "neon": "bed093e97903b715",
+     "neon": "7b9591cb3c1580b0",
      "sm_89": "92d5b10004af458c",
-     "avx2": "b2f50bda2b460e15"
+     "avx2": "e745acd62934bd93"
     }
    },
    "u16": {
@@ -7199,9 +7199,9 @@
     },
     "keys": {
      "apple_m4": "5f5a04d65aafed97",
-     "neon": "8d0ac6b71139ae93",
+     "neon": "cd100aac066b43e7",
      "sm_89": "4bda34cb0753bb21",
-     "avx2": "b598adcc78f67251"
+     "avx2": "c418a1e6a0b09ab0"
     }
    },
    "u1": {
@@ -7213,9 +7213,9 @@
     },
     "keys": {
      "apple_m4": "afea835862ca75ff",
-     "neon": "f818e1bff30095f0",
+     "neon": "82e0196c0e3e9bda",
      "sm_89": "c6d95bf4d5bfcbe2",
-     "avx2": "0ab8a6d89759cb35"
+     "avx2": "34398b6f2d056098"
     }
    }
   },
@@ -9005,9 +9005,9 @@
     },
     "keys": {
      "apple_m4": "6a5853f88cc475af",
-     "neon": "38173da10ae06048",
+     "neon": "9dd844c6b3dc7216",
      "sm_89": "02a13fa6722bc02b",
-     "avx2": "76d92b404bec0cb8"
+     "avx2": "92d092c78b115b73"
     }
    }
   },
@@ -9666,9 +9666,9 @@
     },
     "keys": {
      "apple_m4": "f634fc7a204c623b",
-     "neon": "6444a6b602cbfeb7",
+     "neon": "621f2369e611e040",
      "sm_89": "99c54a5989e616f9",
-     "avx2": "072a1493a6dfa38d"
+     "avx2": "9420473f264eebe9"
     }
    },
    "bf16": {
@@ -9680,9 +9680,9 @@
     },
     "keys": {
      "apple_m4": "b06f0e35f1a42d27",
-     "neon": "44d5b4f8c44bb482",
+     "neon": "f829ebe72751fef7",
      "sm_89": "03f6eb6172ef6103",
-     "avx2": "5f421eda8d297d79"
+     "avx2": "44acae38777f4f6b"
     }
    },
    "i8": {
@@ -9694,9 +9694,9 @@
     },
     "keys": {
      "apple_m4": "8c022b33330017ab",
-     "neon": "601e19a41b5d076f",
+     "neon": "a7d451f491da8043",
      "sm_89": "10365bdc08f0f408",
-     "avx2": "20d43d82b7f01b82"
+     "avx2": "5819c83e85ea3838"
     }
    },
    "i16": {
@@ -9708,9 +9708,9 @@
     },
     "keys": {
      "apple_m4": "ea7faf6eacb7a47e",
-     "neon": "7f7e5eac6be428ed",
+     "neon": "85e391c8d6b58425",
      "sm_89": "fc2ba1f581cd05c8",
-     "avx2": "19d3f91b48d241cd"
+     "avx2": "26b9bf34b19cfac3"
     }
    },
    "u8": {
@@ -9722,9 +9722,9 @@
     },
     "keys": {
      "apple_m4": "ce1e7d0880f838f1",
-     "neon": "fd36be3788ac73f0",
+     "neon": "06d1394a051bf2ce",
      "sm_89": "260e0325d59229bf",
-     "avx2": "879556a3c0840616"
+     "avx2": "ec07c6bf81f82b66"
     }
    },
    "u16": {
@@ -9736,9 +9736,9 @@
     },
     "keys": {
      "apple_m4": "eed2f52104d7e7c6",
-     "neon": "9a21424e45bbc06d",
+     "neon": "3fa3f9b2ee339f7f",
      "sm_89": "f57a3e9ae3dc2eeb",
-     "avx2": "36497ca7467ff118"
+     "avx2": "2e54693bace74e4e"
     }
    },
    "u1": {
@@ -9750,9 +9750,9 @@
     },
     "keys": {
      "apple_m4": "a5ce83c301e9b949",
-     "neon": "77711c6a1d7e29c6",
+     "neon": "aaf3b4ddd5ae3e33",
      "sm_89": "bc1965b55e44e5ce",
-     "avx2": "b22f643af7fcb0a0"
+     "avx2": "c58e6ea5733b1be4"
     }
    }
   },
@@ -13943,9 +13943,9 @@
     },
     "keys": {
      "apple_m4": "50ae10ba6b0f6256",
-     "neon": "498c6185d56686da",
+     "neon": "394b490833171d79",
      "sm_89": "fba6342f0f744946",
-     "avx2": "625609b2539d5a38"
+     "avx2": "ae4505bef975bdef"
     }
    },
    "bf16": {
@@ -13957,9 +13957,9 @@
     },
     "keys": {
      "apple_m4": "5ce627bc5d881c95",
-     "neon": "86111074c1242623",
+     "neon": "73c493c06fc466a6",
      "sm_89": "98f8be9aa5ea7814",
-     "avx2": "ee352858d334233a"
+     "avx2": "e3f7a2f6953eddc0"
     }
    },
    "i8": {
@@ -13971,9 +13971,9 @@
     },
     "keys": {
      "apple_m4": "2edac3e955267577",
-     "neon": "73886ae1e28ce732",
+     "neon": "fbe9a61b0e7066c2",
      "sm_89": "4d8e970ba47ffadc",
-     "avx2": "222d2e0afc85e148"
+     "avx2": "89237f2db4b77033"
     }
    },
    "i16": {
@@ -13985,9 +13985,9 @@
     },
     "keys": {
      "apple_m4": "d2509b57f93b0b11",
-     "neon": "08a92055e96fee52",
+     "neon": "fc599b1b53531da8",
      "sm_89": "a8268a29cdd1f5f7",
-     "avx2": "d92cf02e0a7aa7ea"
+     "avx2": "a493d00334c6182e"
     }
    },
    "u8": {
@@ -13999,9 +13999,9 @@
     },
     "keys": {
      "apple_m4": "188ed7e107576508",
-     "neon": "4fa043231f9e5e4c",
+     "neon": "8527c8794bdf118b",
      "sm_89": "9d8eb9a9cc4716e2",
-     "avx2": "adb508154b32ae2f"
+     "avx2": "d7c66fd3bb363460"
     }
    },
    "u16": {
@@ -14013,9 +14013,9 @@
     },
     "keys": {
      "apple_m4": "b5a71bf8f322bda6",
-     "neon": "ffa2b02f78f9c4e8",
+     "neon": "48463978774d6a63",
      "sm_89": "78d271a616e4e164",
-     "avx2": "63eff547239fd8cf"
+     "avx2": "93e2051abee28615"
     }
    },
    "u1": {
@@ -14027,9 +14027,9 @@
     },
     "keys": {
      "apple_m4": "70fc53d76b64040b",
-     "neon": "47ac343bcea5b3ef",
+     "neon": "ddbce2b7a9a8174c",
      "sm_89": "365f2fd8be1704a6",
-     "avx2": "6d1c9e9f856afcf4"
+     "avx2": "200443971d5575e6"
     }
    }
   },
@@ -14630,9 +14630,9 @@
     },
     "keys": {
      "apple_m4": "541be46a6e3b0abe",
-     "neon": "c1bda1f1112eda24",
+     "neon": "30210bd2f1ee3f0d",
      "sm_89": "a21a318b4c936f2a",
-     "avx2": "2b1cdd0d24518997"
+     "avx2": "4bb1afc10ac61ab0"
     }
    },
    "i8": {
@@ -14959,9 +14959,9 @@
     },
     "keys": {
      "apple_m4": "f26481d6233d667d",
-     "neon": "c1bdde05b38097bc",
+     "neon": "e685f7cf88d73108",
      "sm_89": "080ae03dd3cc70ea",
-     "avx2": "2247344492aa3bf3"
+     "avx2": "cd8750ab4420bff8"
     }
    },
    "i8": {
@@ -16210,9 +16210,9 @@
     },
     "keys": {
      "apple_m4": "35593c61d8da8897",
-     "neon": "d6c0b1eff135a6c2",
+     "neon": "bfb4fc1dcd40735c",
      "sm_89": "7b15f0321f79d5e2",
-     "avx2": "7d9f10372e5de65a"
+     "avx2": "2426432745113618"
     }
    },
    "c32": {
@@ -16312,9 +16312,9 @@
     },
     "keys": {
      "apple_m4": "844f4f20adb56540",
-     "neon": "fbf7d97192070de3",
+     "neon": "df779528cd576b4f",
      "sm_89": "c58e7512c9b90a10",
-     "avx2": "d6a55a0374f483f9"
+     "avx2": "f0ed1c0681b55484"
     }
    },
    "f8e4m3fn": {
@@ -17085,10 +17085,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "d026d90d352d8756",
-     "neon": "dbcd77d4ea576b0c",
-     "sm_89": "6fc339eb886a3d18",
-     "avx2": "8dc12afb791532bc"
+     "apple_m4": "5628dd4238c4b88a",
+     "neon": "236126c821ae1b34",
+     "sm_89": "adc515bd41ca5488",
+     "avx2": "558bbe617fdf7a40"
     }
    }
   },
@@ -22676,28 +22676,6 @@
      "avx2": "73892bf79cb145ae"
     }
    },
-   "f8e4m3fn": {
-    "refused": {
-     "*": "gamma has no table for f8e4m3fn: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "179f17aac7e91aba",
-     "neon": "179f17aac7e91aba",
-     "sm_89": "179f17aac7e91aba",
-     "avx2": "179f17aac7e91aba"
-    }
-   },
-   "f8e5m2": {
-    "refused": {
-     "*": "gamma has no table for f8e5m2: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "8206b97db7427cd8",
-     "neon": "8206b97db7427cd8",
-     "sm_89": "8206b97db7427cd8",
-     "avx2": "8206b97db7427cd8"
-    }
-   },
    "f6e2m3": {
     "refused": {
      "*": "literal 170.0 does not fit f6e2m3"
@@ -22731,28 +22709,6 @@
      "avx2": "2a904a912458d770"
     }
    },
-   "f8e4m3fnuz": {
-    "refused": {
-     "*": "gamma has no table for f8e4m3fnuz: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "c46a12b265b2459b",
-     "neon": "c46a12b265b2459b",
-     "sm_89": "c46a12b265b2459b",
-     "avx2": "c46a12b265b2459b"
-    }
-   },
-   "f8e5m2fnuz": {
-    "refused": {
-     "*": "gamma has no table for f8e5m2fnuz: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "e5e6a03b68ef604a",
-     "neon": "e5e6a03b68ef604a",
-     "sm_89": "e5e6a03b68ef604a",
-     "avx2": "e5e6a03b68ef604a"
-    }
-   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -22762,9 +22718,9 @@
     },
     "keys": {
      "apple_m4": "fb03fc57d68b9062",
-     "neon": "caf3a0ca54f58d7b",
+     "neon": "cce4876f43c2ae79",
      "sm_89": "1781ef92d6ed6915",
-     "avx2": "1e9bff227489b7c9"
+     "avx2": "021892e284814507"
     }
    },
    "bf16": {
@@ -22776,9 +22732,9 @@
     },
     "keys": {
      "apple_m4": "e79b456bd0b39a85",
-     "neon": "af4b0fff5e022d9f",
+     "neon": "9c5ae30711439326",
      "sm_89": "a2005dad43a185ea",
-     "avx2": "c61bf5c525bdfe61"
+     "avx2": "78f16f9656e1ee00"
     }
    },
    "i8": {
@@ -22790,9 +22746,9 @@
     },
     "keys": {
      "apple_m4": "5af4b7058b0a3456",
-     "neon": "df0b36aa7ff791f3",
+     "neon": "25f3a8cc72223704",
      "sm_89": "e3a77388cdd02532",
-     "avx2": "c059db54181cbda3"
+     "avx2": "6f46274788cbbabd"
     }
    },
    "i16": {
@@ -22804,9 +22760,9 @@
     },
     "keys": {
      "apple_m4": "bd7f2195d1b1d4cd",
-     "neon": "ceb91664779afc86",
+     "neon": "639f8056a4687df7",
      "sm_89": "2a31e9f7d4773bbb",
-     "avx2": "2dc1c958449b2397"
+     "avx2": "e516c3fcac15ea10"
     }
    },
    "u8": {
@@ -22818,9 +22774,9 @@
     },
     "keys": {
      "apple_m4": "d16641e01a073558",
-     "neon": "eec8e6cc86fb1eb5",
+     "neon": "394409273501b3aa",
      "sm_89": "829796017dcb43bc",
-     "avx2": "dd73f3a53abd3301"
+     "avx2": "f385f10103b5d48b"
     }
    },
    "u16": {
@@ -22832,9 +22788,9 @@
     },
     "keys": {
      "apple_m4": "e36fe6df18eefbc7",
-     "neon": "447b394269582681",
+     "neon": "9214b5edc0ff0945",
      "sm_89": "0433cd090ddf531c",
-     "avx2": "bd0fb06bd69222af"
+     "avx2": "969f2d331158659d"
     }
    },
    "u1": {
@@ -22846,9 +22802,53 @@
     },
     "keys": {
      "apple_m4": "830636990e08f3cb",
-     "neon": "edb3a76116a77f20",
+     "neon": "672a1dc3c7928abe",
      "sm_89": "2f166d0d0d44a06d",
-     "avx2": "521a72634ae1c275"
+     "avx2": "1908babd2529eacc"
+    }
+   },
+   "f8e4m3fn": {
+    "refused": {
+     "*": "_comb_product has no table for f8e4m3fn: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
+    },
+    "keys": {
+     "apple_m4": "aae68c61050c5881",
+     "neon": "aae68c61050c5881",
+     "sm_89": "aae68c61050c5881",
+     "avx2": "aae68c61050c5881"
+    }
+   },
+   "f8e5m2": {
+    "refused": {
+     "*": "_comb_product has no table for f8e5m2: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
+    },
+    "keys": {
+     "apple_m4": "f00e1d520b5b7814",
+     "neon": "f00e1d520b5b7814",
+     "sm_89": "f00e1d520b5b7814",
+     "avx2": "f00e1d520b5b7814"
+    }
+   },
+   "f8e4m3fnuz": {
+    "refused": {
+     "*": "_comb_product has no table for f8e4m3fnuz: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
+    },
+    "keys": {
+     "apple_m4": "3b31ed946c24e800",
+     "neon": "3b31ed946c24e800",
+     "sm_89": "3b31ed946c24e800",
+     "avx2": "3b31ed946c24e800"
+    }
+   },
+   "f8e5m2fnuz": {
+    "refused": {
+     "*": "_comb_product has no table for f8e5m2fnuz: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
+    },
+    "keys": {
+     "apple_m4": "f6e79c136493027c",
+     "neon": "f6e79c136493027c",
+     "sm_89": "f6e79c136493027c",
+     "avx2": "f6e79c136493027c"
     }
    }
   },
@@ -23774,9 +23774,9 @@
     },
     "keys": {
      "apple_m4": "add3fb36b14fe421",
-     "neon": "ad573eb195ccbb67",
+     "neon": "c6533a344bf42fa1",
      "sm_89": "1705c6c308c1ea5b",
-     "avx2": "4d04c072d9848731"
+     "avx2": "a698f982bc151485"
     }
    },
    "c32": {
@@ -23864,9 +23864,9 @@
     },
     "keys": {
      "apple_m4": "ab2021fd8bf97f2b",
-     "neon": "a21464d115956616",
+     "neon": "5cc040e4466cd80e",
      "sm_89": "05ec41c59731744e",
-     "avx2": "84c3c90ed7c0cc85"
+     "avx2": "63d3c64287458d43"
     }
    },
    "f8e4m3fn": {
@@ -24516,83 +24516,6 @@
      "avx2": "050d3d9537b89a52"
     }
    },
-   "f8e4m3fn": {
-    "refused": {
-     "*": "cosdg has no table for f8e4m3fn: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "3df171010544957b",
-     "neon": "3df171010544957b",
-     "sm_89": "3df171010544957b",
-     "avx2": "3df171010544957b"
-    }
-   },
-   "f8e5m2": {
-    "refused": {
-     "*": "cosdg has no table for f8e5m2: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "ee6ad777ed8390fe",
-     "neon": "ee6ad777ed8390fe",
-     "sm_89": "ee6ad777ed8390fe",
-     "avx2": "ee6ad777ed8390fe"
-    }
-   },
-   "f6e2m3": {
-    "refused": {
-     "*": "cosdg has no table for f6e2m3: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "414aad099e535875",
-     "neon": "414aad099e535875",
-     "sm_89": "414aad099e535875",
-     "avx2": "414aad099e535875"
-    }
-   },
-   "f6e3m2": {
-    "refused": {
-     "*": "cosdg has no table for f6e3m2: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "bfc72d0e1f86ba7b",
-     "neon": "bfc72d0e1f86ba7b",
-     "sm_89": "bfc72d0e1f86ba7b",
-     "avx2": "bfc72d0e1f86ba7b"
-    }
-   },
-   "f4e2m1": {
-    "refused": {
-     "*": "cosdg has no table for f4e2m1: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "b2020d0b0b6a3db5",
-     "neon": "b2020d0b0b6a3db5",
-     "sm_89": "b2020d0b0b6a3db5",
-     "avx2": "b2020d0b0b6a3db5"
-    }
-   },
-   "f8e4m3fnuz": {
-    "refused": {
-     "*": "cosdg has no table for f8e4m3fnuz: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "0abf4ae1a037df6b",
-     "neon": "0abf4ae1a037df6b",
-     "sm_89": "0abf4ae1a037df6b",
-     "avx2": "0abf4ae1a037df6b"
-    }
-   },
-   "f8e5m2fnuz": {
-    "refused": {
-     "*": "cosdg has no table for f8e5m2fnuz: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "764fcd42d597cee1",
-     "neon": "764fcd42d597cee1",
-     "sm_89": "764fcd42d597cee1",
-     "avx2": "764fcd42d597cee1"
-    }
-   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -24689,6 +24612,104 @@
      "neon": "a9343332a93296e1",
      "sm_89": "aab3fbb9ab42df72",
      "avx2": "e8d395e2552baebe"
+    }
+   },
+   "f8e4m3fn": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "0c897d75257c6906",
+     "neon": "5d7452c3c8f01f42",
+     "sm_89": "816709895cf76d50",
+     "avx2": "d6697102cf18a210"
+    }
+   },
+   "f8e5m2": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "615fffbacc2c33ad",
+     "neon": "41e756cf5f6dc68f",
+     "sm_89": "30de59e182377fbc",
+     "avx2": "23184d74b4685189"
+    }
+   },
+   "f6e2m3": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "e5a588ce704a4925",
+     "neon": "1706a0f20e06b780",
+     "sm_89": "500e0d298e3c0ae3",
+     "avx2": "0a916248a1ab255c"
+    }
+   },
+   "f6e3m2": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "a5325134219a7d3c",
+     "neon": "bd3ff0e7392331b1",
+     "sm_89": "ce97bda54c6caca0",
+     "avx2": "4290d5df8a79297c"
+    }
+   },
+   "f4e2m1": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "f6ed06931722558e",
+     "neon": "523e4edfcc808ebc",
+     "sm_89": "3354b8c9d4156a7d",
+     "avx2": "1ff20097446ada6b"
+    }
+   },
+   "f8e4m3fnuz": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "669e6e894c757ba9",
+     "neon": "46e5d4f1bc9101fc",
+     "sm_89": "b2bdf27c62cf4b6c",
+     "avx2": "92775d1522b94cf2"
+    }
+   },
+   "f8e5m2fnuz": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "5aa9fdd39af0033a",
+     "neon": "fbcab05ba51ecc9d",
+     "sm_89": "5fdfb9ca4193db98",
+     "avx2": "496451d3a011a58f"
     }
    }
   },
@@ -25249,83 +25270,6 @@
      "avx2": "aa5415911716eda1"
     }
    },
-   "f8e4m3fn": {
-    "refused": {
-     "*": "cosm1 has no table for f8e4m3fn: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "081e426bf773554e",
-     "neon": "081e426bf773554e",
-     "sm_89": "081e426bf773554e",
-     "avx2": "081e426bf773554e"
-    }
-   },
-   "f8e5m2": {
-    "refused": {
-     "*": "cosm1 has no table for f8e5m2: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "e73ec8ba8b3f7b46",
-     "neon": "e73ec8ba8b3f7b46",
-     "sm_89": "e73ec8ba8b3f7b46",
-     "avx2": "e73ec8ba8b3f7b46"
-    }
-   },
-   "f6e2m3": {
-    "refused": {
-     "*": "cosm1 has no table for f6e2m3: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "b5c87836b5c9a987",
-     "neon": "b5c87836b5c9a987",
-     "sm_89": "b5c87836b5c9a987",
-     "avx2": "b5c87836b5c9a987"
-    }
-   },
-   "f6e3m2": {
-    "refused": {
-     "*": "cosm1 has no table for f6e3m2: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "84af5650db1cc166",
-     "neon": "84af5650db1cc166",
-     "sm_89": "84af5650db1cc166",
-     "avx2": "84af5650db1cc166"
-    }
-   },
-   "f4e2m1": {
-    "refused": {
-     "*": "cosm1 has no table for f4e2m1: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "e2b6d44c8bf79501",
-     "neon": "e2b6d44c8bf79501",
-     "sm_89": "e2b6d44c8bf79501",
-     "avx2": "e2b6d44c8bf79501"
-    }
-   },
-   "f8e4m3fnuz": {
-    "refused": {
-     "*": "cosm1 has no table for f8e4m3fnuz: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "2aa581ad1e8668ae",
-     "neon": "2aa581ad1e8668ae",
-     "sm_89": "2aa581ad1e8668ae",
-     "avx2": "2aa581ad1e8668ae"
-    }
-   },
-   "f8e5m2fnuz": {
-    "refused": {
-     "*": "cosm1 has no table for f8e5m2fnuz: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "9bef760f8b3af7d0",
-     "neon": "9bef760f8b3af7d0",
-     "sm_89": "9bef760f8b3af7d0",
-     "avx2": "9bef760f8b3af7d0"
-    }
-   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -25422,6 +25366,104 @@
      "neon": "69662bc242db5f9a",
      "sm_89": "ddcb5a376ddc59fe",
      "avx2": "0c62fd9b2ca3462c"
+    }
+   },
+   "f8e4m3fn": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "208b9149733c76f6",
+     "neon": "64a12fae78de5f8b",
+     "sm_89": "ea30b1c5c7a13bf3",
+     "avx2": "c7e56836948ecf30"
+    }
+   },
+   "f8e5m2": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "7403937547856a49",
+     "neon": "f35ec5909360211a",
+     "sm_89": "61e334749d1a6c75",
+     "avx2": "b26adb6b980bc84b"
+    }
+   },
+   "f6e2m3": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "45c3f14c1b8379ed",
+     "neon": "c725c53af7ee66f3",
+     "sm_89": "40c772f1d5fc63b7",
+     "avx2": "e0878c3bbe94eb2f"
+    }
+   },
+   "f6e3m2": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "0296d08bacb68691",
+     "neon": "eb1119018cc6be07",
+     "sm_89": "18409bbcb0574d2a",
+     "avx2": "28e2ab0ea2d82e5e"
+    }
+   },
+   "f4e2m1": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "544433a0c6ece436",
+     "neon": "919e02512c3dfda2",
+     "sm_89": "4028aa206d3f2f1a",
+     "avx2": "03f40edd724401e2"
+    }
+   },
+   "f8e4m3fnuz": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "53a05b5b790941a6",
+     "neon": "76f3498090f61510",
+     "sm_89": "ebd2238a7eb79adb",
+     "avx2": "3294fc45d2172601"
+    }
+   },
+   "f8e5m2fnuz": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "5a4138b8510df88e",
+     "neon": "54df6647a15ea126",
+     "sm_89": "ed79a59097d3fd1b",
+     "avx2": "1991ae3b27971f8c"
     }
    }
   },
@@ -25605,83 +25647,6 @@
      "avx2": "dec9a60473c66091"
     }
    },
-   "f8e4m3fn": {
-    "refused": {
-     "*": "cospi has no table for f8e4m3fn: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "8a860ecf3fbff982",
-     "neon": "8a860ecf3fbff982",
-     "sm_89": "8a860ecf3fbff982",
-     "avx2": "8a860ecf3fbff982"
-    }
-   },
-   "f8e5m2": {
-    "refused": {
-     "*": "cospi has no table for f8e5m2: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "28add36101cbc9c8",
-     "neon": "28add36101cbc9c8",
-     "sm_89": "28add36101cbc9c8",
-     "avx2": "28add36101cbc9c8"
-    }
-   },
-   "f6e2m3": {
-    "refused": {
-     "*": "cospi has no table for f6e2m3: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "a2ce54ea598a0325",
-     "neon": "a2ce54ea598a0325",
-     "sm_89": "a2ce54ea598a0325",
-     "avx2": "a2ce54ea598a0325"
-    }
-   },
-   "f6e3m2": {
-    "refused": {
-     "*": "cospi has no table for f6e3m2: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "69688b8eaf14cd13",
-     "neon": "69688b8eaf14cd13",
-     "sm_89": "69688b8eaf14cd13",
-     "avx2": "69688b8eaf14cd13"
-    }
-   },
-   "f4e2m1": {
-    "refused": {
-     "*": "cospi has no table for f4e2m1: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "93145fea50d85c55",
-     "neon": "93145fea50d85c55",
-     "sm_89": "93145fea50d85c55",
-     "avx2": "93145fea50d85c55"
-    }
-   },
-   "f8e4m3fnuz": {
-    "refused": {
-     "*": "cospi has no table for f8e4m3fnuz: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "8985dec5a8081142",
-     "neon": "8985dec5a8081142",
-     "sm_89": "8985dec5a8081142",
-     "avx2": "8985dec5a8081142"
-    }
-   },
-   "f8e5m2fnuz": {
-    "refused": {
-     "*": "cospi has no table for f8e5m2fnuz: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "9ae76ddcd1de209f",
-     "neon": "9ae76ddcd1de209f",
-     "sm_89": "9ae76ddcd1de209f",
-     "avx2": "9ae76ddcd1de209f"
-    }
-   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -25778,6 +25743,104 @@
      "neon": "bb371d074299f722",
      "sm_89": "f46f193f78a475ec",
      "avx2": "5277f692fb395352"
+    }
+   },
+   "f8e4m3fn": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "a61942a6afd02e0f",
+     "neon": "429d710481ce9d9b",
+     "sm_89": "83fa6cde0a6a10bf",
+     "avx2": "d9dabd7dd51b3e29"
+    }
+   },
+   "f8e5m2": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "98a2e12fdda444e1",
+     "neon": "e7248ebd475ea743",
+     "sm_89": "696549c3c3563d6f",
+     "avx2": "412bc61d68178f58"
+    }
+   },
+   "f6e2m3": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "6dddddf7277fdb35",
+     "neon": "a164d30ad253bd7c",
+     "sm_89": "1fef144bf87876d0",
+     "avx2": "19091558057359c8"
+    }
+   },
+   "f6e3m2": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "1c80126d1d380889",
+     "neon": "9e3f78c1e2d95bf1",
+     "sm_89": "32d2eaeb6616286b",
+     "avx2": "c874236b6c6f9ee9"
+    }
+   },
+   "f4e2m1": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "2efd25f4192db1b2",
+     "neon": "c1ae50d5160ca88c",
+     "sm_89": "5af6651074a20132",
+     "avx2": "1c6757797a8a86b6"
+    }
+   },
+   "f8e4m3fnuz": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "acecab8cf902484d",
+     "neon": "4785feec696e62c0",
+     "sm_89": "1904083316056f0f",
+     "avx2": "d26b23fba28ea3d0"
+    }
+   },
+   "f8e5m2fnuz": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "fc4d18853b15a915",
+     "neon": "cb89a9188b724422",
+     "sm_89": "10869f6a16534a55",
+     "avx2": "652a8bea85bf2795"
     }
    }
   },
@@ -25952,83 +26015,6 @@
      "avx2": "942b17b2f11eb5eb"
     }
    },
-   "f8e4m3fn": {
-    "refused": {
-     "*": "cotdg has no table for f8e4m3fn: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "746b0a9d7a037786",
-     "neon": "746b0a9d7a037786",
-     "sm_89": "746b0a9d7a037786",
-     "avx2": "746b0a9d7a037786"
-    }
-   },
-   "f8e5m2": {
-    "refused": {
-     "*": "cotdg has no table for f8e5m2: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "8d03369dc9ee8100",
-     "neon": "8d03369dc9ee8100",
-     "sm_89": "8d03369dc9ee8100",
-     "avx2": "8d03369dc9ee8100"
-    }
-   },
-   "f6e2m3": {
-    "refused": {
-     "*": "cotdg has no table for f6e2m3: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "e9cdc801fda39283",
-     "neon": "e9cdc801fda39283",
-     "sm_89": "e9cdc801fda39283",
-     "avx2": "e9cdc801fda39283"
-    }
-   },
-   "f6e3m2": {
-    "refused": {
-     "*": "cotdg has no table for f6e3m2: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "b918baa7aff5b3e2",
-     "neon": "b918baa7aff5b3e2",
-     "sm_89": "b918baa7aff5b3e2",
-     "avx2": "b918baa7aff5b3e2"
-    }
-   },
-   "f4e2m1": {
-    "refused": {
-     "*": "cotdg has no table for f4e2m1: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "0f143a19c1b79b3a",
-     "neon": "0f143a19c1b79b3a",
-     "sm_89": "0f143a19c1b79b3a",
-     "avx2": "0f143a19c1b79b3a"
-    }
-   },
-   "f8e4m3fnuz": {
-    "refused": {
-     "*": "cotdg has no table for f8e4m3fnuz: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "80b5ffb768567823",
-     "neon": "80b5ffb768567823",
-     "sm_89": "80b5ffb768567823",
-     "avx2": "80b5ffb768567823"
-    }
-   },
-   "f8e5m2fnuz": {
-    "refused": {
-     "*": "cotdg has no table for f8e5m2fnuz: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "7593797b97a5ecd3",
-     "neon": "7593797b97a5ecd3",
-     "sm_89": "7593797b97a5ecd3",
-     "avx2": "7593797b97a5ecd3"
-    }
-   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -26125,6 +26111,104 @@
      "neon": "adde6f193c81d67f",
      "sm_89": "f62e75e1e9da9759",
      "avx2": "d45e21887b615aad"
+    }
+   },
+   "f8e4m3fn": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "7b24d15069dacd04",
+     "neon": "dd3cdb30f971a858",
+     "sm_89": "426febc0fca9619b",
+     "avx2": "00d79c08aba80252"
+    }
+   },
+   "f8e5m2": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "dfc4f54868bee952",
+     "neon": "ab57d62682bdd457",
+     "sm_89": "067fa5818b842a38",
+     "avx2": "130e7dfa5a78d428"
+    }
+   },
+   "f6e2m3": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "ca762f3ee90fb08a",
+     "neon": "488a9ec30ce62555",
+     "sm_89": "b8bb34c1befe4122",
+     "avx2": "d35d1ec07c56e71c"
+    }
+   },
+   "f6e3m2": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "c96c965dd00d4450",
+     "neon": "25f44d930c5c87b1",
+     "sm_89": "75d48f5d0633c793",
+     "avx2": "83b8a8a74425bf8a"
+    }
+   },
+   "f4e2m1": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "bacc4726b156ac55",
+     "neon": "4e26a22cff0b4c88",
+     "sm_89": "b12a3e815f4878d7",
+     "avx2": "4f5c241cf7a58011"
+    }
+   },
+   "f8e4m3fnuz": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "d8f0fb8ec962aed3",
+     "neon": "605dbe48275bced6",
+     "sm_89": "96eb3773dd2caa4c",
+     "avx2": "a86c5afac856eef1"
+    }
+   },
+   "f8e5m2fnuz": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "b5ab6b69e6f2b5fd",
+     "neon": "f844e43a96281834",
+     "sm_89": "eec70c549a58073b",
+     "avx2": "714846a7a9ed13a9"
     }
    }
   },
@@ -26385,9 +26469,9 @@
     },
     "keys": {
      "apple_m4": "d0877acda02adb69",
-     "neon": "c58eeb3ec98c3232",
+     "neon": "f937ae65fb45d7e9",
      "sm_89": "58790c2aeed4827d",
-     "avx2": "8f91f3540e6af27c"
+     "avx2": "2fca64d4a4a3e052"
     }
    },
    "bf16": {
@@ -26399,9 +26483,9 @@
     },
     "keys": {
      "apple_m4": "ad3ced3835256fce",
-     "neon": "0b7698944a97e8ad",
+     "neon": "c608cfd9c7484480",
      "sm_89": "1ed2aa7a616397c8",
-     "avx2": "e4487e17165b21f8"
+     "avx2": "bf49732bbfe9e1f4"
     }
    },
    "i8": {
@@ -26413,9 +26497,9 @@
     },
     "keys": {
      "apple_m4": "99f2937f089a7081",
-     "neon": "2f42d10b8528af21",
+     "neon": "58eba1cfc077c403",
      "sm_89": "3318e5eb9c843176",
-     "avx2": "373261ea8028fbca"
+     "avx2": "6b9dd6fa840bbb40"
     }
    },
    "i16": {
@@ -26427,9 +26511,9 @@
     },
     "keys": {
      "apple_m4": "76cd7b70d934ecd7",
-     "neon": "7bd525820d6b9401",
+     "neon": "fe01d0b6dc03d8f2",
      "sm_89": "34d62ba8b182f238",
-     "avx2": "25d8036b03de930b"
+     "avx2": "a1ed2ccae1f2d169"
     }
    },
    "u8": {
@@ -26441,9 +26525,9 @@
     },
     "keys": {
      "apple_m4": "c5a8a54723d40e8b",
-     "neon": "63bcbe29261a5b96",
+     "neon": "a3c0952f29038cd4",
      "sm_89": "9c5c30944c3a0998",
-     "avx2": "cae2bc82aef76afc"
+     "avx2": "bf60bf0a3edcc960"
     }
    },
    "u16": {
@@ -26455,9 +26539,9 @@
     },
     "keys": {
      "apple_m4": "3fd92712d036e880",
-     "neon": "e7c0cd6c396940b5",
+     "neon": "dbd4705f289e2ada",
      "sm_89": "a175e2710e8a6f10",
-     "avx2": "9ee46e97891bfbaa"
+     "avx2": "c88313a38df17d46"
     }
    },
    "u1": {
@@ -26469,9 +26553,9 @@
     },
     "keys": {
      "apple_m4": "1308203de93a0121",
-     "neon": "2635ab47d09abaee",
+     "neon": "8c9a2b5211a04708",
      "sm_89": "497ab57b2fe09352",
-     "avx2": "844e282c1a499884"
+     "avx2": "3404c2a834c381f0"
     }
    }
   },
@@ -27552,10 +27636,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "e7849e0d219e125b",
-     "neon": "c22982af672d7d46",
-     "sm_89": "6bd8e443bf1e6bd7",
-     "avx2": "5baf18359c1b00ca"
+     "apple_m4": "560a665cd405e0e7",
+     "neon": "1a81aff58c29e525",
+     "sm_89": "2fa764b121820391",
+     "avx2": "2b377131428d00e6"
     }
    }
   },
@@ -31715,9 +31799,9 @@
     },
     "keys": {
      "apple_m4": "9272b1fa00f63ce0",
-     "neon": "6402bd2ed262d811",
+     "neon": "a2d1efb2cc407f03",
      "sm_89": "ed586c3e9c822616",
-     "avx2": "2937bb3828a37a14"
+     "avx2": "e9768c4e72e90b28"
     }
    },
    "bf16": {
@@ -31729,9 +31813,9 @@
     },
     "keys": {
      "apple_m4": "7b56b19bef7975ad",
-     "neon": "9446a2d9f0412ec3",
+     "neon": "c979a8b2b812fecc",
      "sm_89": "3deb60d2fbe0bcd3",
-     "avx2": "01e14a57b1958fac"
+     "avx2": "65f77b749a906142"
     }
    },
    "i8": {
@@ -31743,9 +31827,9 @@
     },
     "keys": {
      "apple_m4": "660077eafb4786a7",
-     "neon": "06b2bd1fff486502",
+     "neon": "a66654901adff4c7",
      "sm_89": "3ec36250dc584302",
-     "avx2": "fe75852e5cf31abc"
+     "avx2": "3f577af3cc22e509"
     }
    },
    "i16": {
@@ -31757,9 +31841,9 @@
     },
     "keys": {
      "apple_m4": "d449710bdf340425",
-     "neon": "5d0d9cb24979dc46",
+     "neon": "0370a860b299bc93",
      "sm_89": "5fbbc59f24dc9dc8",
-     "avx2": "ba2bb75284770e88"
+     "avx2": "10ca7f720601b489"
     }
    },
    "u8": {
@@ -31771,9 +31855,9 @@
     },
     "keys": {
      "apple_m4": "1d85178a1bb892a1",
-     "neon": "b52f62150e5d6e79",
+     "neon": "a3ae6d4dc7197a35",
      "sm_89": "a4750b59b01613b9",
-     "avx2": "2b15150582888fcf"
+     "avx2": "1c0daf8b4122300f"
     }
    },
    "u16": {
@@ -31785,9 +31869,9 @@
     },
     "keys": {
      "apple_m4": "ccacd640d129ed74",
-     "neon": "ad99062779e510fb",
+     "neon": "59b2bd2ac47a130b",
      "sm_89": "ea843c0d126c7747",
-     "avx2": "e379d99f3174dc9f"
+     "avx2": "89b5a1afbd472728"
     }
    },
    "u1": {
@@ -31799,9 +31883,9 @@
     },
     "keys": {
      "apple_m4": "3b7d96016fdff3b2",
-     "neon": "18e1e4d13b7e57b2",
+     "neon": "f0500d47d1a27e27",
      "sm_89": "0d4cbf9b57a4fb05",
-     "avx2": "2f6016be07701f62"
+     "avx2": "0fcdb7bcc94c170b"
     }
    }
   },
@@ -32737,9 +32821,9 @@
     },
     "keys": {
      "apple_m4": "4bb1f8b4d87659da",
-     "neon": "bb1b5da060dbf9f4",
+     "neon": "fc1d22f12759af14",
      "sm_89": "883e3ba35b6a1a62",
-     "avx2": "af4c52525fe17aea"
+     "avx2": "2873dc2ea83bdd45"
     }
    },
    "bf16": {
@@ -32751,9 +32835,9 @@
     },
     "keys": {
      "apple_m4": "c95195a2ab7887a2",
-     "neon": "20b2a24b43afd0aa",
+     "neon": "e4cd1cbb030a1003",
      "sm_89": "c5396d9a9441b4d7",
-     "avx2": "2fb5854bdd69d1cf"
+     "avx2": "eee9dba3bed6701b"
     }
    },
    "i8": {
@@ -32765,9 +32849,9 @@
     },
     "keys": {
      "apple_m4": "ea7e9feffaf279bb",
-     "neon": "5ee5df16f9d9baab",
+     "neon": "a821ab30040bef21",
      "sm_89": "4bf96e008d0110ef",
-     "avx2": "7523e1deb8fa5d04"
+     "avx2": "c32d9c92492df98b"
     }
    },
    "i16": {
@@ -32779,9 +32863,9 @@
     },
     "keys": {
      "apple_m4": "84736811c1ecb8fb",
-     "neon": "b8e1f9cde2787970",
+     "neon": "2cfea5982c437b67",
      "sm_89": "f282be75fb33f501",
-     "avx2": "22d24372cca59126"
+     "avx2": "bf6ec92c551de8f3"
     }
    },
    "u8": {
@@ -32793,9 +32877,9 @@
     },
     "keys": {
      "apple_m4": "aa851b4e454bcb3f",
-     "neon": "086cb2f5c6b169e6",
+     "neon": "9e471d249c9a8642",
      "sm_89": "8584ad48b4088c2a",
-     "avx2": "25ecadd729e9548e"
+     "avx2": "775b15ffcdc5aee6"
     }
    },
    "u16": {
@@ -32807,9 +32891,9 @@
     },
     "keys": {
      "apple_m4": "cfc913bc0aaba7ed",
-     "neon": "f28b7bc834f64854",
+     "neon": "adf8802ac42f23b9",
      "sm_89": "5c8f67a14d8373b4",
-     "avx2": "aa210cbbf8cf3782"
+     "avx2": "e0ad766f4aadf4b7"
     }
    },
    "u1": {
@@ -32821,9 +32905,9 @@
     },
     "keys": {
      "apple_m4": "c055479a9175491e",
-     "neon": "3ed46d945c387c3b",
+     "neon": "88efb63a7510681e",
      "sm_89": "cb44e20f347af267",
-     "avx2": "3959a897c52d841e"
+     "avx2": "75e03b1af4a64a57"
     }
    }
   },
@@ -35080,83 +35164,6 @@
      "avx2": "81f97cbd48860b07"
     }
    },
-   "f8e4m3fn": {
-    "refused": {
-     "*": "entr has no table for f8e4m3fn: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "3619315ceafae019",
-     "neon": "3619315ceafae019",
-     "sm_89": "3619315ceafae019",
-     "avx2": "3619315ceafae019"
-    }
-   },
-   "f8e5m2": {
-    "refused": {
-     "*": "entr has no table for f8e5m2: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "95e80ae1a472807c",
-     "neon": "95e80ae1a472807c",
-     "sm_89": "95e80ae1a472807c",
-     "avx2": "95e80ae1a472807c"
-    }
-   },
-   "f6e2m3": {
-    "refused": {
-     "*": "entr has no table for f6e2m3: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "5fbb88b5c15bd3da",
-     "neon": "5fbb88b5c15bd3da",
-     "sm_89": "5fbb88b5c15bd3da",
-     "avx2": "5fbb88b5c15bd3da"
-    }
-   },
-   "f6e3m2": {
-    "refused": {
-     "*": "entr has no table for f6e3m2: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "34b1fbb3b26ad329",
-     "neon": "34b1fbb3b26ad329",
-     "sm_89": "34b1fbb3b26ad329",
-     "avx2": "34b1fbb3b26ad329"
-    }
-   },
-   "f4e2m1": {
-    "refused": {
-     "*": "entr has no table for f4e2m1: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "9d1789962de884f0",
-     "neon": "9d1789962de884f0",
-     "sm_89": "9d1789962de884f0",
-     "avx2": "9d1789962de884f0"
-    }
-   },
-   "f8e4m3fnuz": {
-    "refused": {
-     "*": "entr has no table for f8e4m3fnuz: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "54f79db4452ae34f",
-     "neon": "54f79db4452ae34f",
-     "sm_89": "54f79db4452ae34f",
-     "avx2": "54f79db4452ae34f"
-    }
-   },
-   "f8e5m2fnuz": {
-    "refused": {
-     "*": "entr has no table for f8e5m2fnuz: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "427d264be31b8541",
-     "neon": "427d264be31b8541",
-     "sm_89": "427d264be31b8541",
-     "avx2": "427d264be31b8541"
-    }
-   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -35253,6 +35260,104 @@
      "neon": "e51f941d7ceca7fb",
      "sm_89": "76fef4c17e932970",
      "avx2": "12836499b6de0c93"
+    }
+   },
+   "f8e4m3fn": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "21d74ba333c858c3",
+     "neon": "edc8700ae6011f10",
+     "sm_89": "139ada327db5df04",
+     "avx2": "728d3a68ae60a05a"
+    }
+   },
+   "f8e5m2": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "56fcceb2852dae43",
+     "neon": "10bc339a734d8554",
+     "sm_89": "144dad6acb63705e",
+     "avx2": "8b29b96631e4ef82"
+    }
+   },
+   "f6e2m3": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "0c80435ecaa7ee99",
+     "neon": "2ff89c32f100e1b9",
+     "sm_89": "d3a04e31a5fae2b2",
+     "avx2": "c241bc3426d1d8b2"
+    }
+   },
+   "f6e3m2": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "f1fd7746e3488a93",
+     "neon": "6e776263f709620a",
+     "sm_89": "2e01c5712a7ce4d1",
+     "avx2": "589f28773595ad4f"
+    }
+   },
+   "f4e2m1": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "11a744944114675f",
+     "neon": "fd945c406b3dc489",
+     "sm_89": "017d545887d9060c",
+     "avx2": "0246baed7515d52f"
+    }
+   },
+   "f8e4m3fnuz": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "d3dda4a69e1b4d73",
+     "neon": "199a7f2949422f9a",
+     "sm_89": "a9bcb62e79d13ae6",
+     "avx2": "2eb918538d8f9620"
+    }
+   },
+   "f8e5m2fnuz": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "2aea76500e3e208a",
+     "neon": "62af00a0f30802b3",
+     "sm_89": "aad386234272ed8f",
+     "avx2": "8eeb81d547f82a1c"
     }
    }
   },
@@ -37009,9 +37114,9 @@
     },
     "keys": {
      "apple_m4": "90e47a8381c300d5",
-     "neon": "53c3101106b88645",
+     "neon": "0467d306475a3053",
      "sm_89": "338c1d79278d0796",
-     "avx2": "41c5a08702b25a7a"
+     "avx2": "0a099d3682d1e68e"
     }
    }
   },
@@ -45135,9 +45240,9 @@
     },
     "keys": {
      "apple_m4": "fb5a6e75fc207596",
-     "neon": "bfca24541d62a18b",
+     "neon": "e7918bfcbf1c0787",
      "sm_89": "08734a18e24a142a",
-     "avx2": "38774198aed8b0d0"
+     "avx2": "050015ca7dc31263"
     }
    },
    "bf16": {
@@ -45149,9 +45254,9 @@
     },
     "keys": {
      "apple_m4": "1adbb6833d621fd9",
-     "neon": "99fd8328158ef723",
+     "neon": "775e7d00b0876a2b",
      "sm_89": "c13ff4b0395f05e5",
-     "avx2": "7b18f23a7d4d7dc3"
+     "avx2": "177da8840e455990"
     }
    },
    "i8": {
@@ -45163,9 +45268,9 @@
     },
     "keys": {
      "apple_m4": "52089564da19a477",
-     "neon": "044941a1050ab7a3",
+     "neon": "6279ab223459f92c",
      "sm_89": "f0591cb089e6938f",
-     "avx2": "62ab37d6a9bbd722"
+     "avx2": "588cca411e7a282a"
     }
    },
    "i16": {
@@ -45177,9 +45282,9 @@
     },
     "keys": {
      "apple_m4": "8cd3096bdd86b4b7",
-     "neon": "a8f281f29b38431b",
+     "neon": "ffc5089251fed293",
      "sm_89": "b308f8c33db4675a",
-     "avx2": "a164b1ccddf5b805"
+     "avx2": "2613d226709157c8"
     }
    },
    "u8": {
@@ -45191,9 +45296,9 @@
     },
     "keys": {
      "apple_m4": "645192efc1921cd4",
-     "neon": "a80853f5ab34adba",
+     "neon": "80cc9a645569a466",
      "sm_89": "0223213622edb8db",
-     "avx2": "9c23ecb40d200dfd"
+     "avx2": "83b2b843a45d518d"
     }
    },
    "u16": {
@@ -45205,9 +45310,9 @@
     },
     "keys": {
      "apple_m4": "b932cc3adcea75f9",
-     "neon": "20e59353cf683eae",
+     "neon": "4c66ac9578a5ac36",
      "sm_89": "1f0849506c88de58",
-     "avx2": "18292b160dbfb791"
+     "avx2": "fd838ff9248cc535"
     }
    },
    "u1": {
@@ -45219,9 +45324,9 @@
     },
     "keys": {
      "apple_m4": "e373a191d3e14e82",
-     "neon": "26e1e97ed58ba334",
+     "neon": "6796dfef7843a7f0",
      "sm_89": "4ca1a4fe4f19fff9",
-     "avx2": "5ac180ad5ea772e6"
+     "avx2": "7d61648641a4e248"
     }
    }
   },
@@ -45396,83 +45501,6 @@
      "avx2": "02bff5a4c9ea8334"
     }
    },
-   "f8e4m3fn": {
-    "refused": {
-     "*": "exprel has no table for f8e4m3fn: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "6aad79ccf79112af",
-     "neon": "6aad79ccf79112af",
-     "sm_89": "6aad79ccf79112af",
-     "avx2": "6aad79ccf79112af"
-    }
-   },
-   "f8e5m2": {
-    "refused": {
-     "*": "exprel has no table for f8e5m2: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "76c839ae677a8e51",
-     "neon": "76c839ae677a8e51",
-     "sm_89": "76c839ae677a8e51",
-     "avx2": "76c839ae677a8e51"
-    }
-   },
-   "f6e2m3": {
-    "refused": {
-     "*": "exprel has no table for f6e2m3: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "7afa71cb5263fc71",
-     "neon": "7afa71cb5263fc71",
-     "sm_89": "7afa71cb5263fc71",
-     "avx2": "7afa71cb5263fc71"
-    }
-   },
-   "f6e3m2": {
-    "refused": {
-     "*": "exprel has no table for f6e3m2: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "0eaa26409b35ca17",
-     "neon": "0eaa26409b35ca17",
-     "sm_89": "0eaa26409b35ca17",
-     "avx2": "0eaa26409b35ca17"
-    }
-   },
-   "f4e2m1": {
-    "refused": {
-     "*": "exprel has no table for f4e2m1: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "271fe89f70c6f75d",
-     "neon": "271fe89f70c6f75d",
-     "sm_89": "271fe89f70c6f75d",
-     "avx2": "271fe89f70c6f75d"
-    }
-   },
-   "f8e4m3fnuz": {
-    "refused": {
-     "*": "exprel has no table for f8e4m3fnuz: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "ace019fb643cd872",
-     "neon": "ace019fb643cd872",
-     "sm_89": "ace019fb643cd872",
-     "avx2": "ace019fb643cd872"
-    }
-   },
-   "f8e5m2fnuz": {
-    "refused": {
-     "*": "exprel has no table for f8e5m2fnuz: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "daa132d32a7ade2a",
-     "neon": "daa132d32a7ade2a",
-     "sm_89": "daa132d32a7ade2a",
-     "avx2": "daa132d32a7ade2a"
-    }
-   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -45569,6 +45597,104 @@
      "neon": "705e4edb8d9e6206",
      "sm_89": "0a244c7d5863e8c6",
      "avx2": "7836783e35ed5402"
+    }
+   },
+   "f8e4m3fn": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "ec9296e89137fb5c",
+     "neon": "c397e773bebe582e",
+     "sm_89": "7173d8cbd95046fa",
+     "avx2": "fc4d6231c6af2432"
+    }
+   },
+   "f8e5m2": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "735135ae5573ffeb",
+     "neon": "8c6860b13ed9f7ea",
+     "sm_89": "e7de897168528be4",
+     "avx2": "1180c6e3ed80727c"
+    }
+   },
+   "f6e2m3": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "c496f1410f5bd94c",
+     "neon": "532490e6894b56a7",
+     "sm_89": "b08762151393ba78",
+     "avx2": "206510e9f2f634d4"
+    }
+   },
+   "f6e3m2": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "a9d46a52ba9d6043",
+     "neon": "3410d435b16c5bb7",
+     "sm_89": "d555342eb9fb058e",
+     "avx2": "23b4d169bdb91779"
+    }
+   },
+   "f4e2m1": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "87aebcba64ffb7bb",
+     "neon": "884c71389fb722a9",
+     "sm_89": "8130195a1d66b79e",
+     "avx2": "bbf21f88fb1d4907"
+    }
+   },
+   "f8e4m3fnuz": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "7da6bf13e7704812",
+     "neon": "39fb30074aa82cff",
+     "sm_89": "0a0fb14367786eda",
+     "avx2": "b30a7b9f5fbcd31c"
+    }
+   },
+   "f8e5m2fnuz": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "5820a73fa7036a19",
+     "neon": "e1aca08cc989cddb",
+     "sm_89": "625312136cf25e18",
+     "avx2": "6a8e7c600d4e2e97"
     }
    }
   },
@@ -46212,9 +46338,9 @@
     },
     "keys": {
      "apple_m4": "952596e60926e230",
-     "neon": "a477f2904ac38a08",
+     "neon": "79aa79eb50bcc05a",
      "sm_89": "77193d309e410acd",
-     "avx2": "63b504b9573a3ef1"
+     "avx2": "d1715c06275684cf"
     }
    },
    "bf16": {
@@ -46226,9 +46352,9 @@
     },
     "keys": {
      "apple_m4": "3523e82b5f998adf",
-     "neon": "c5ed8997fc9cc5a5",
+     "neon": "cbd3784880831550",
      "sm_89": "eab0858679a78275",
-     "avx2": "60c1048bc27c79c1"
+     "avx2": "4ede0d1ae1890f02"
     }
    },
    "i8": {
@@ -46240,9 +46366,9 @@
     },
     "keys": {
      "apple_m4": "271841aacc130fc3",
-     "neon": "cce4f167e46c7f83",
+     "neon": "9671f922d2578d26",
      "sm_89": "c99a07df970c6e3c",
-     "avx2": "94677abca4b414a8"
+     "avx2": "d594ddf43fa31ceb"
     }
    },
    "i16": {
@@ -46254,9 +46380,9 @@
     },
     "keys": {
      "apple_m4": "760a5b010962effb",
-     "neon": "e693b492acc3f360",
+     "neon": "4ed244847691cda8",
      "sm_89": "a9d2783b85f4dded",
-     "avx2": "5c66e15a43afd34c"
+     "avx2": "4c281918d1253f9b"
     }
    },
    "u8": {
@@ -46268,9 +46394,9 @@
     },
     "keys": {
      "apple_m4": "2523da1e8822011c",
-     "neon": "e005f7acad3d0f15",
+     "neon": "df3f97cc2c7c2a9a",
      "sm_89": "ef04f875669e4720",
-     "avx2": "4351024e68731bae"
+     "avx2": "028da0abd8f19516"
     }
    },
    "u16": {
@@ -46282,9 +46408,9 @@
     },
     "keys": {
      "apple_m4": "5ddf6a2be514faf8",
-     "neon": "cdc2e8579aa404a0",
+     "neon": "f47de602d6bbfb67",
      "sm_89": "94e500185418172f",
-     "avx2": "b3b2bdd324c10216"
+     "avx2": "ff67d9360f7238db"
     }
    },
    "u1": {
@@ -46296,9 +46422,9 @@
     },
     "keys": {
      "apple_m4": "8a250d209095b6a4",
-     "neon": "e51720c9a003d79c",
+     "neon": "3e629c556988b75f",
      "sm_89": "102c8f4337667109",
-     "avx2": "eef3f14875100e3c"
+     "avx2": "26bdab7316ac0833"
     }
    }
   },
@@ -46559,9 +46685,9 @@
     },
     "keys": {
      "apple_m4": "676af65ef0e9a871",
-     "neon": "d4187839a2de052f",
+     "neon": "27861a6348cd2e51",
      "sm_89": "b5e8a9aff81b1e6f",
-     "avx2": "9d985b6f9438fadb"
+     "avx2": "d7d005dc1be2dffe"
     }
    },
    "bf16": {
@@ -46573,9 +46699,9 @@
     },
     "keys": {
      "apple_m4": "27d1261ad9dfaa77",
-     "neon": "1feedf91dfaa892d",
+     "neon": "04eb7f9d0f682cf4",
      "sm_89": "01a081e003b1e2f0",
-     "avx2": "6213801ca43ef2a4"
+     "avx2": "d3c0648fdc709063"
     }
    },
    "i8": {
@@ -46587,9 +46713,9 @@
     },
     "keys": {
      "apple_m4": "b7c519e996c76dfa",
-     "neon": "5d26be1f9616bb48",
+     "neon": "8568190f634edbbc",
      "sm_89": "4be2f6e623d20d4d",
-     "avx2": "ffb9294ba2abf31f"
+     "avx2": "aec2116878665ce1"
     }
    },
    "i16": {
@@ -46601,9 +46727,9 @@
     },
     "keys": {
      "apple_m4": "fa2376bc2c19b605",
-     "neon": "f216117c439cc463",
+     "neon": "803042e392052b8a",
      "sm_89": "9a9aa068240786d6",
-     "avx2": "252c597269392fb2"
+     "avx2": "6effbbce81788619"
     }
    },
    "u8": {
@@ -46615,9 +46741,9 @@
     },
     "keys": {
      "apple_m4": "930526fbd3b48d2c",
-     "neon": "5c39e9918d79a4f3",
+     "neon": "82864be5868ab612",
      "sm_89": "0abd46e995af42b3",
-     "avx2": "63e51a31d3ed1ba3"
+     "avx2": "efaf9caa8d253d05"
     }
    },
    "u16": {
@@ -46629,9 +46755,9 @@
     },
     "keys": {
      "apple_m4": "4bd12d0c9fe034df",
-     "neon": "c0b477208c31724a",
+     "neon": "e7e3500e84672097",
      "sm_89": "ff822080b916fba8",
-     "avx2": "5ecfac9300104ed3"
+     "avx2": "0a128701e55691d2"
     }
    },
    "u1": {
@@ -46643,9 +46769,9 @@
     },
     "keys": {
      "apple_m4": "bbe08983975d90eb",
-     "neon": "4c698f0b31c13d12",
+     "neon": "0a034b28d8c476e9",
      "sm_89": "b3323966bfe03a03",
-     "avx2": "e5564f3ce60e991a"
+     "avx2": "d26629b476addca3"
     }
    }
   },
@@ -46906,9 +47032,9 @@
     },
     "keys": {
      "apple_m4": "f317bfb0b4360ec8",
-     "neon": "313e1d7ce9b360fe",
+     "neon": "75a77c21f17f3709",
      "sm_89": "bf9144dfd3bb4629",
-     "avx2": "178ff3d972aa5b4e"
+     "avx2": "cb24f76b2e865cb8"
     }
    },
    "bf16": {
@@ -46920,9 +47046,9 @@
     },
     "keys": {
      "apple_m4": "3b90438f7fb36106",
-     "neon": "955a87fce58d2d76",
+     "neon": "c7899be8e8fe6886",
      "sm_89": "850b6c6854f54fa8",
-     "avx2": "41b915c73569c950"
+     "avx2": "24abd313dd02da81"
     }
    },
    "i8": {
@@ -46934,9 +47060,9 @@
     },
     "keys": {
      "apple_m4": "735781fd06c3d27b",
-     "neon": "7eac80112f000976",
+     "neon": "48b2d8a11605075d",
      "sm_89": "8e43e3349fe14ee1",
-     "avx2": "b8db1d7295ebdc40"
+     "avx2": "792dceddc792b2e3"
     }
    },
    "i16": {
@@ -46948,9 +47074,9 @@
     },
     "keys": {
      "apple_m4": "45dd61394df1b2d5",
-     "neon": "6690e335ffd5fd2c",
+     "neon": "347c22cbbe9042b3",
      "sm_89": "ad48d7cac92bc0cb",
-     "avx2": "e115beeae934b795"
+     "avx2": "47e9b54936c4b332"
     }
    },
    "u8": {
@@ -46962,9 +47088,9 @@
     },
     "keys": {
      "apple_m4": "0f642c9ee06f1925",
-     "neon": "25918d2ba92aa2e8",
+     "neon": "ca6dbc57c70fc789",
      "sm_89": "ac2cd241004e926e",
-     "avx2": "47e36e08fd69bc8e"
+     "avx2": "f55f447df926e2a3"
     }
    },
    "u16": {
@@ -46976,9 +47102,9 @@
     },
     "keys": {
      "apple_m4": "1aff17771ba7a40a",
-     "neon": "9980cb60ab4eeaaa",
+     "neon": "fc3fd8b6cf6a51c1",
      "sm_89": "d654287adf0f7dca",
-     "avx2": "ed93347bf73b8929"
+     "avx2": "8f291f5b8aa22517"
     }
    },
    "u1": {
@@ -46990,9 +47116,9 @@
     },
     "keys": {
      "apple_m4": "b8bf1b88dc000c7b",
-     "neon": "44798b6ad85c5fe6",
+     "neon": "d673f60da5a01112",
      "sm_89": "32e162d9303eb3a7",
-     "avx2": "6a4f05f95df84b43"
+     "avx2": "ea2bdcfbcdc7f84b"
     }
    }
   },
@@ -48625,9 +48751,9 @@
     },
     "keys": {
      "apple_m4": "22405bef0ad54435",
-     "neon": "dbc4ea3543fe579c",
+     "neon": "bb420b3506260a72",
      "sm_89": "5d2a54eb60b2f17c",
-     "avx2": "cc984a42f0cda993"
+     "avx2": "c36f3b0f8590cd08"
     }
    },
    "bf16": {
@@ -48639,9 +48765,9 @@
     },
     "keys": {
      "apple_m4": "2a4b8d8c6da99ac4",
-     "neon": "573ccbac7a4a0425",
+     "neon": "c8494a88b0ced545",
      "sm_89": "3fd7a8bfb8e5d167",
-     "avx2": "6166009465d5a075"
+     "avx2": "841e253a5e96098c"
     }
    },
    "i8": {
@@ -48653,9 +48779,9 @@
     },
     "keys": {
      "apple_m4": "1cee2ff7f209108b",
-     "neon": "6fffdd48056932fa",
+     "neon": "9e03e6683ec226cd",
      "sm_89": "f7b5a821f9633510",
-     "avx2": "3a9abc4804445a05"
+     "avx2": "1651840c7d65e0c2"
     }
    },
    "i16": {
@@ -48667,9 +48793,9 @@
     },
     "keys": {
      "apple_m4": "63c4331f97b943e5",
-     "neon": "b3096e9ec08f1ba9",
+     "neon": "3bbc0c2cc90e69a1",
      "sm_89": "0014d2506d07944e",
-     "avx2": "bd08c46e288e9946"
+     "avx2": "ce86065c05c156fc"
     }
    },
    "u8": {
@@ -48681,9 +48807,9 @@
     },
     "keys": {
      "apple_m4": "4dd9d54b5cf3b958",
-     "neon": "0221b35d19801c29",
+     "neon": "1fba8245b19932e9",
      "sm_89": "390fa9e8d23c5a88",
-     "avx2": "2c596151185dfdb2"
+     "avx2": "50281755aaa3c3ce"
     }
    },
    "u16": {
@@ -48695,9 +48821,9 @@
     },
     "keys": {
      "apple_m4": "f8ce1e25de4f4a01",
-     "neon": "ec1cc26a69be6167",
+     "neon": "46423e6da46b8dfa",
      "sm_89": "1cb474c5c451a92e",
-     "avx2": "dcb270d737b488a2"
+     "avx2": "37eea5f4a08e93f5"
     }
    },
    "u1": {
@@ -48709,9 +48835,9 @@
     },
     "keys": {
      "apple_m4": "bab30518723727e9",
-     "neon": "0c27656ad0276b68",
+     "neon": "ec083e7f8df59def",
      "sm_89": "4c75c0c681833ec6",
-     "avx2": "ec688215afc32403"
+     "avx2": "f135a68db4e11367"
     }
    }
   },
@@ -48879,9 +49005,9 @@
     },
     "keys": {
      "apple_m4": "645e776f6e358d06",
-     "neon": "51ec0d3793ebb868",
+     "neon": "25aca2f204006074",
      "sm_89": "b25ff091764f1e2e",
-     "avx2": "68055018125e2cbf"
+     "avx2": "d762158594af5a4e"
     }
    },
    "c32": {
@@ -48981,9 +49107,9 @@
     },
     "keys": {
      "apple_m4": "749f86aa5794c5e9",
-     "neon": "9bea334323e109c4",
+     "neon": "748082e1740bef6e",
      "sm_89": "887f266ef8d5103c",
-     "avx2": "4ea3d7be6b8aec61"
+     "avx2": "4bb144d24838423e"
     }
    },
    "f8e4m3fn": {
@@ -51358,9 +51484,9 @@
     },
     "keys": {
      "apple_m4": "604e740d510894df",
-     "neon": "c3e5cfea603c5d74",
+     "neon": "353f4078d1dfdbbe",
      "sm_89": "05b33a558bb1e51b",
-     "avx2": "6104a8338a9c4b40"
+     "avx2": "868f047ca44a8411"
     }
    },
    "bf16": {
@@ -51372,9 +51498,9 @@
     },
     "keys": {
      "apple_m4": "866f1d9e32c38a49",
-     "neon": "7ddf1aea98ad3bd9",
+     "neon": "58d4ae6b77caaec1",
      "sm_89": "1d742a8cd7283cbc",
-     "avx2": "6e3971acc4e8b911"
+     "avx2": "5305c81afad8d15e"
     }
    },
    "i8": {
@@ -51859,9 +51985,9 @@
     },
     "keys": {
      "apple_m4": "94e7a61d6224d771",
-     "neon": "b133e41f1b5ba802",
+     "neon": "f65e2524eed8f4ae",
      "sm_89": "09a5e6a6c0ab8c8a",
-     "avx2": "2cee9e18e1d2c880"
+     "avx2": "4795f1567b2af41c"
     }
    },
    "f16": {
@@ -52145,9 +52271,9 @@
     },
     "keys": {
      "apple_m4": "4227f93dc24eca45",
-     "neon": "7ed66f6da41c4676",
+     "neon": "6ecd8b8bf736427e",
      "sm_89": "37b8c8fb146bf246",
-     "avx2": "8da516164b9b86f6"
+     "avx2": "d3a4444d68c85970"
     }
    },
    "bf16": {
@@ -52158,9 +52284,9 @@
     },
     "keys": {
      "apple_m4": "806cdcf5441e3fb5",
-     "neon": "3f5ac9a938717f13",
+     "neon": "bc231570ecbe1547",
      "sm_89": "ce27d4406e50cffe",
-     "avx2": "fa5c754a20cd4068"
+     "avx2": "a9c759d7a9935512"
     }
    },
    "f8e4m3fn": {
@@ -52412,83 +52538,6 @@
      "avx2": "8756cccd56cc1db6"
     }
    },
-   "f8e4m3fn": {
-    "refused": {
-     "*": "gamma has no table for f8e4m3fn: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "ed107d6a1b8f4a85",
-     "neon": "ed107d6a1b8f4a85",
-     "sm_89": "ed107d6a1b8f4a85",
-     "avx2": "ed107d6a1b8f4a85"
-    }
-   },
-   "f8e5m2": {
-    "refused": {
-     "*": "gamma has no table for f8e5m2: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "558e68f4900347b2",
-     "neon": "558e68f4900347b2",
-     "sm_89": "558e68f4900347b2",
-     "avx2": "558e68f4900347b2"
-    }
-   },
-   "f6e2m3": {
-    "refused": {
-     "*": "gamma has no table for f6e2m3: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "61f4a0a6744e4ef0",
-     "neon": "61f4a0a6744e4ef0",
-     "sm_89": "61f4a0a6744e4ef0",
-     "avx2": "61f4a0a6744e4ef0"
-    }
-   },
-   "f6e3m2": {
-    "refused": {
-     "*": "gamma has no table for f6e3m2: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "ceaab1f97bdb5d77",
-     "neon": "ceaab1f97bdb5d77",
-     "sm_89": "ceaab1f97bdb5d77",
-     "avx2": "ceaab1f97bdb5d77"
-    }
-   },
-   "f4e2m1": {
-    "refused": {
-     "*": "gamma has no table for f4e2m1: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "f4685acc2722d7ee",
-     "neon": "f4685acc2722d7ee",
-     "sm_89": "f4685acc2722d7ee",
-     "avx2": "f4685acc2722d7ee"
-    }
-   },
-   "f8e4m3fnuz": {
-    "refused": {
-     "*": "gamma has no table for f8e4m3fnuz: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "2116f56cf8558136",
-     "neon": "2116f56cf8558136",
-     "sm_89": "2116f56cf8558136",
-     "avx2": "2116f56cf8558136"
-    }
-   },
-   "f8e5m2fnuz": {
-    "refused": {
-     "*": "gamma has no table for f8e5m2fnuz: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "2e06ea070da01e29",
-     "neon": "2e06ea070da01e29",
-     "sm_89": "2e06ea070da01e29",
-     "avx2": "2e06ea070da01e29"
-    }
-   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -52585,6 +52634,104 @@
      "neon": "dedd1a0161093438",
      "sm_89": "04932ed2708eea48",
      "avx2": "5090291bf389668d"
+    }
+   },
+   "f8e4m3fn": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "b88da2a6a2330e47",
+     "neon": "7fbce8a4f2f839fe",
+     "sm_89": "cc3a74d140424ff8",
+     "avx2": "cdd9dca5a440a7e9"
+    }
+   },
+   "f8e5m2": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "86a208b10ca01a63",
+     "neon": "19228c6607be9466",
+     "sm_89": "70f74558a7655f26",
+     "avx2": "bf121f4a306591d3"
+    }
+   },
+   "f6e2m3": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "b1e145ea56e0f025",
+     "neon": "cd72cf87dbe955b6",
+     "sm_89": "4ecd20a2ce89f082",
+     "avx2": "7ecc5fab4c5eae4d"
+    }
+   },
+   "f6e3m2": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "e0cddf8f3ee01fe3",
+     "neon": "351b06d3813db84a",
+     "sm_89": "d5359520dbe638f8",
+     "avx2": "0d74a6137031c884"
+    }
+   },
+   "f4e2m1": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "ab4e9d09e8d46ea7",
+     "neon": "384bbafe6ac1cc28",
+     "sm_89": "78ae639f78c54c11",
+     "avx2": "3c01d47f488c6ce7"
+    }
+   },
+   "f8e4m3fnuz": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "66d422d5433ee0d2",
+     "neon": "f9fdfd6ca94da3e0",
+     "sm_89": "688275fec63cda8e",
+     "avx2": "5dcd0f68a193ffce"
+    }
+   },
+   "f8e5m2fnuz": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "908baa7cec2ed3cc",
+     "neon": "2793abf6190c3a9a",
+     "sm_89": "d88fd963ec8e0dbc",
+     "avx2": "6f96a0d5e930fc8d"
     }
    }
   },
@@ -53257,10 +53404,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "a1bbdb2fcd39fa7f",
-     "neon": "98322481f6cffbbf",
-     "sm_89": "4c84175ed4b38a20",
-     "avx2": "f1bca7b4d5a81e35"
+     "apple_m4": "c9f14165bd624d33",
+     "neon": "f66d9df3573dfe2e",
+     "sm_89": "09e0a8ce464fdb9e",
+     "avx2": "385b1d4dc7e8d8e5"
     }
    }
   },
@@ -53586,10 +53733,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "71a150ffa789cf2c",
-     "neon": "c6c9dc53d6e849ab",
-     "sm_89": "0164a3076b178424",
-     "avx2": "ebaeedf3c2298e06"
+     "apple_m4": "e247617c71949507",
+     "neon": "2819ccda72e7a1ed",
+     "sm_89": "31aea0561fb2c7bf",
+     "avx2": "2ac72c7f234917ff"
     }
    }
   },
@@ -53915,10 +54062,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "59105f5fb22c0131",
-     "neon": "144983f9ab984d8e",
-     "sm_89": "b05c1e41335c26cc",
-     "avx2": "8c6c91d4009a17dd"
+     "apple_m4": "ebb53bb2811a3acf",
+     "neon": "f7ee971dbf6e95f2",
+     "sm_89": "f99fcdf629b75173",
+     "avx2": "8a9e2e474fbf069a"
     }
    }
   },
@@ -54093,83 +54240,6 @@
      "avx2": "1f134cf3e9df9d89"
     }
    },
-   "f8e4m3fn": {
-    "refused": {
-     "*": "gammaln has no table for f8e4m3fn: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "4e973039de161ac6",
-     "neon": "4e973039de161ac6",
-     "sm_89": "4e973039de161ac6",
-     "avx2": "4e973039de161ac6"
-    }
-   },
-   "f8e5m2": {
-    "refused": {
-     "*": "gammaln has no table for f8e5m2: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "b92cd07a8506d7da",
-     "neon": "b92cd07a8506d7da",
-     "sm_89": "b92cd07a8506d7da",
-     "avx2": "b92cd07a8506d7da"
-    }
-   },
-   "f6e2m3": {
-    "refused": {
-     "*": "gammaln has no table for f6e2m3: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "21b56f05615c531d",
-     "neon": "21b56f05615c531d",
-     "sm_89": "21b56f05615c531d",
-     "avx2": "21b56f05615c531d"
-    }
-   },
-   "f6e3m2": {
-    "refused": {
-     "*": "gammaln has no table for f6e3m2: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "a1bc3713206b06bf",
-     "neon": "a1bc3713206b06bf",
-     "sm_89": "a1bc3713206b06bf",
-     "avx2": "a1bc3713206b06bf"
-    }
-   },
-   "f4e2m1": {
-    "refused": {
-     "*": "gammaln has no table for f4e2m1: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "e672739179a0d3e7",
-     "neon": "e672739179a0d3e7",
-     "sm_89": "e672739179a0d3e7",
-     "avx2": "e672739179a0d3e7"
-    }
-   },
-   "f8e4m3fnuz": {
-    "refused": {
-     "*": "gammaln has no table for f8e4m3fnuz: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "a7db4cff74af7d32",
-     "neon": "a7db4cff74af7d32",
-     "sm_89": "a7db4cff74af7d32",
-     "avx2": "a7db4cff74af7d32"
-    }
-   },
-   "f8e5m2fnuz": {
-    "refused": {
-     "*": "gammaln has no table for f8e5m2fnuz: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "64b69e1a9f6e464e",
-     "neon": "64b69e1a9f6e464e",
-     "sm_89": "64b69e1a9f6e464e",
-     "avx2": "64b69e1a9f6e464e"
-    }
-   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -54266,6 +54336,104 @@
      "neon": "4de006bb8fd9b45f",
      "sm_89": "033569852be709fb",
      "avx2": "848c9788b7f1a364"
+    }
+   },
+   "f8e4m3fn": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "b3d8d7d6ffdd5a1b",
+     "neon": "fb49ce0df215da00",
+     "sm_89": "1ef09b92de5e607f",
+     "avx2": "f23773f207d9665f"
+    }
+   },
+   "f8e5m2": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "c943377bebc1927a",
+     "neon": "78179df07539712c",
+     "sm_89": "48df022610d55983",
+     "avx2": "36cf5bc25985cd6e"
+    }
+   },
+   "f6e2m3": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "63061c0f6b376f38",
+     "neon": "e82e62c1883bbab2",
+     "sm_89": "6eea8ab075a87995",
+     "avx2": "6acd93dee9041ae5"
+    }
+   },
+   "f6e3m2": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "d44488cd4a529ad8",
+     "neon": "587d2ad0999ead0e",
+     "sm_89": "fbcd0def03ff1a8d",
+     "avx2": "4189a5b4764e3aa8"
+    }
+   },
+   "f4e2m1": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "171e6cf162f3c078",
+     "neon": "35553196d3d1b4f1",
+     "sm_89": "62e31cd31348e82e",
+     "avx2": "df756d43a5815c46"
+    }
+   },
+   "f8e4m3fnuz": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "3cc48364f4e3bbae",
+     "neon": "7016043a0ac2ebc7",
+     "sm_89": "386998cd5b12dc84",
+     "avx2": "8c7456dae61b2290"
+    }
+   },
+   "f8e5m2fnuz": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "82ed9b7f3eab7260",
+     "neon": "63cdd4b638799ad2",
+     "sm_89": "c29af67f1e565390",
+     "avx2": "758641dbe58d54a0"
     }
    }
   },
@@ -54519,9 +54687,9 @@
     },
     "keys": {
      "apple_m4": "8df193b8cbed72d3",
-     "neon": "e8e39953baa8537a",
+     "neon": "f0bfc9b8d43d85ee",
      "sm_89": "483afdea2be0ddc1",
-     "avx2": "9f0dd60f80e3e9a8"
+     "avx2": "1ea18506bc6ead92"
     }
    },
    "bf16": {
@@ -54532,9 +54700,9 @@
     },
     "keys": {
      "apple_m4": "7f62a1516b44601d",
-     "neon": "2a42f70ab231a17d",
+     "neon": "52549a0003300638",
      "sm_89": "11f18a71c2c7ec07",
-     "avx2": "e74a30100c45f252"
+     "avx2": "4f31f59a5b9a38c7"
     }
    },
    "i8": {
@@ -54545,9 +54713,9 @@
     },
     "keys": {
      "apple_m4": "52d76bf540cc363e",
-     "neon": "0afb519fcc7280c7",
+     "neon": "33dc607b1940e02f",
      "sm_89": "b3192faa911e03e2",
-     "avx2": "d8689d136cb6f425"
+     "avx2": "e097856c74e5a04e"
     }
    },
    "i16": {
@@ -54558,9 +54726,9 @@
     },
     "keys": {
      "apple_m4": "357b0a8bd695aed0",
-     "neon": "f94350efaa5d911f",
+     "neon": "140b02462d1216c6",
      "sm_89": "371ba00634a64718",
-     "avx2": "dc0bfa64fed5d270"
+     "avx2": "ea0861c9c5362707"
     }
    },
    "u8": {
@@ -54571,9 +54739,9 @@
     },
     "keys": {
      "apple_m4": "21a6bfdeb9619583",
-     "neon": "cebe5449fc03db5a",
+     "neon": "8bfa916c8250838e",
      "sm_89": "a8614726cae3bde1",
-     "avx2": "161bb80cd012b89e"
+     "avx2": "38e2f20622830a6b"
     }
    },
    "u16": {
@@ -54584,9 +54752,9 @@
     },
     "keys": {
      "apple_m4": "76236334f73342c6",
-     "neon": "2261562c52783f20",
+     "neon": "7411a7ceaf331304",
      "sm_89": "e2fec6b951338c35",
-     "avx2": "b874eb428ea6ba65"
+     "avx2": "c695332f8f7c9661"
     }
    },
    "u1": {
@@ -54597,9 +54765,9 @@
     },
     "keys": {
      "apple_m4": "279611c261c70e39",
-     "neon": "42749f2b3cd9f960",
+     "neon": "3f8d7ae4aeb11e05",
      "sm_89": "1fb304cf592acb41",
-     "avx2": "cace3d39e69cc294"
+     "avx2": "498aef392cb2c7ee"
     }
    }
   },
@@ -61796,9 +61964,9 @@
     },
     "keys": {
      "apple_m4": "c0b44cb0d11238b2",
-     "neon": "2b1e7770696bb8c5",
+     "neon": "3e67d47611957dae",
      "sm_89": "54ec8c2f7ff54841",
-     "avx2": "429ef36719e53378"
+     "avx2": "e35af9eb7b0ce68f"
     }
    },
    "bf16": {
@@ -61810,9 +61978,9 @@
     },
     "keys": {
      "apple_m4": "8f2eda19da998f5b",
-     "neon": "8210604397ecb585",
+     "neon": "d5466071c3417985",
      "sm_89": "b6e3563468f4775e",
-     "avx2": "3940da3eb89f7028"
+     "avx2": "be4bb075dc3c75ae"
     }
    },
    "i8": {
@@ -67248,9 +67416,9 @@
     },
     "keys": {
      "apple_m4": "bc0b3e11ad0f6493",
-     "neon": "c3e371e0eda73b34",
+     "neon": "dee3a91c93ca2960",
      "sm_89": "35180f87bd4693e0",
-     "avx2": "d4fdd2b909426c03"
+     "avx2": "684731eaaa5ea738"
     }
    },
    "i8": {
@@ -70240,9 +70408,9 @@
     },
     "keys": {
      "apple_m4": "035b4d196c365495",
-     "neon": "e600f6a8758566b9",
+     "neon": "f6433d6d9494267d",
      "sm_89": "a01c6ec3e5815511",
-     "avx2": "a70732c2c1af69b9"
+     "avx2": "e2b97e9ea4317ae6"
     }
    },
    "i8": {
@@ -70569,9 +70737,9 @@
     },
     "keys": {
      "apple_m4": "ba6eb2bea3bed451",
-     "neon": "be03e7f17e7b5241",
+     "neon": "50c9f6106fe8a16e",
      "sm_89": "91342be56e98a974",
-     "avx2": "8bb9a656525de913"
+     "avx2": "fe628d4b122aa550"
     }
    },
    "i8": {
@@ -72468,9 +72636,9 @@
     },
     "keys": {
      "apple_m4": "d7c67b7a274b09e5",
-     "neon": "7d64110dc3789bce",
+     "neon": "530dcf6b769c3fa1",
      "sm_89": "753b40367d1c133c",
-     "avx2": "c57385fddfcb0900"
+     "avx2": "a6ab6f866a690c78"
     }
    },
    "bf16": {
@@ -72481,54 +72649,54 @@
     },
     "keys": {
      "apple_m4": "ffb8a727d7b07a27",
-     "neon": "9fc3e942cffe0cdb",
+     "neon": "66cb90fe5a43318e",
      "sm_89": "bf87772fe7d8d019",
-     "avx2": "b237565ae98278d8"
+     "avx2": "ee0b1e6a63214cf0"
     }
    },
    "i8": {
     "unmeasured": "reference: TypeError: ufunc 'ldexp' not supported for the input types, and the inputs could not be safely coerced to any supported types according to the casting rule ''safe''",
     "keys": {
      "apple_m4": "ffef74d91855a585",
-     "neon": "0a2a0777ce2f9add",
+     "neon": "2803d80ee794a00d",
      "sm_89": "4a255560b5324f4d",
-     "avx2": "5ed81a8e3eb21c7c"
+     "avx2": "f5946f33ef7f77e9"
     }
    },
    "i16": {
     "unmeasured": "reference: TypeError: ufunc 'ldexp' not supported for the input types, and the inputs could not be safely coerced to any supported types according to the casting rule ''safe''",
     "keys": {
      "apple_m4": "c7c9c95215d92bba",
-     "neon": "16b8bcba68ad12f4",
+     "neon": "61b1d4d6967a9ab3",
      "sm_89": "22dee8214f78b5d3",
-     "avx2": "c5d7faea56ba225f"
+     "avx2": "6dfd15711532f2b3"
     }
    },
    "u8": {
     "unmeasured": "reference: TypeError: ufunc 'ldexp' not supported for the input types, and the inputs could not be safely coerced to any supported types according to the casting rule ''safe''",
     "keys": {
      "apple_m4": "1e94d4c4352aba7c",
-     "neon": "f5cf3863f61567bb",
+     "neon": "08bd3cbf518ff120",
      "sm_89": "904d1d4a37aeae90",
-     "avx2": "4097424fd5a24fb6"
+     "avx2": "ab79848f957a9c16"
     }
    },
    "u16": {
     "unmeasured": "reference: TypeError: ufunc 'ldexp' not supported for the input types, and the inputs could not be safely coerced to any supported types according to the casting rule ''safe''",
     "keys": {
      "apple_m4": "4406b9e50ac331ff",
-     "neon": "6665c3f9ad7cf211",
+     "neon": "b0f6ad9b8db4835f",
      "sm_89": "b1511f0ac4ae754f",
-     "avx2": "9ff8f9c93a7cf0a4"
+     "avx2": "65fc59fcf17480a7"
     }
    },
    "u1": {
     "unmeasured": "reference: TypeError: ufunc 'ldexp' not supported for the input types, and the inputs could not be safely coerced to any supported types according to the casting rule ''safe''",
     "keys": {
      "apple_m4": "739ecd4b30428376",
-     "neon": "dcf69204eb4d1c81",
+     "neon": "f709a90be4f1d00e",
      "sm_89": "9507f951cc88a828",
-     "avx2": "df781cc8ff6f435d"
+     "avx2": "22ebc83021306b3f"
     }
    },
    "f8e4m3fn": {
@@ -73733,9 +73901,9 @@
     },
     "keys": {
      "apple_m4": "96ea138820180bb8",
-     "neon": "5f32fe424167318d",
+     "neon": "d55b3c187ee3aabe",
      "sm_89": "0caecd9e9bebbd2d",
-     "avx2": "a5492dbc62985bf8"
+     "avx2": "b9af4f0920382cce"
     }
    },
    "c32": {
@@ -73824,9 +73992,9 @@
     },
     "keys": {
      "apple_m4": "778d5d920cbf782b",
-     "neon": "61e9962385892b30",
+     "neon": "a2601e6b9839b32d",
      "sm_89": "c6a27c44708466d3",
-     "avx2": "5c9bb4ac49717dcf"
+     "avx2": "4bbd13bb4ea19e20"
     }
    },
    "f8e4m3fn": {
@@ -73917,9 +74085,9 @@
     },
     "keys": {
      "apple_m4": "b682d801a5effb8e",
-     "neon": "1e95d90fc00b59d9",
+     "neon": "36194d5b451d4f7e",
      "sm_89": "373732928f9fa161",
-     "avx2": "5ab3cac037542a0e"
+     "avx2": "a8f3e600d6d9819c"
     }
    },
    "f32": {
@@ -74138,9 +74306,9 @@
     },
     "keys": {
      "apple_m4": "02162568655df959",
-     "neon": "eb49571b4fbe7150",
+     "neon": "12afd6b31e58cbb0",
      "sm_89": "3009921f25b2c58a",
-     "avx2": "b2b6afb4297a92d1"
+     "avx2": "9399c22afd8db14a"
     }
    },
    "f8e4m3fn": {
@@ -75900,83 +76068,6 @@
      "avx2": "83253ea498949bee"
     }
    },
-   "f8e4m3fn": {
-    "refused": {
-     "*": "log_expit has no table for f8e4m3fn: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "0016e8489c66e069",
-     "neon": "0016e8489c66e069",
-     "sm_89": "0016e8489c66e069",
-     "avx2": "0016e8489c66e069"
-    }
-   },
-   "f8e5m2": {
-    "refused": {
-     "*": "log_expit has no table for f8e5m2: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "d981343e7feac681",
-     "neon": "d981343e7feac681",
-     "sm_89": "d981343e7feac681",
-     "avx2": "d981343e7feac681"
-    }
-   },
-   "f6e2m3": {
-    "refused": {
-     "*": "log_expit has no table for f6e2m3: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "e5abe45c38f28540",
-     "neon": "e5abe45c38f28540",
-     "sm_89": "e5abe45c38f28540",
-     "avx2": "e5abe45c38f28540"
-    }
-   },
-   "f6e3m2": {
-    "refused": {
-     "*": "log_expit has no table for f6e3m2: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "5593cd070271a310",
-     "neon": "5593cd070271a310",
-     "sm_89": "5593cd070271a310",
-     "avx2": "5593cd070271a310"
-    }
-   },
-   "f4e2m1": {
-    "refused": {
-     "*": "log_expit has no table for f4e2m1: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "0f5da9ba5ed4849a",
-     "neon": "0f5da9ba5ed4849a",
-     "sm_89": "0f5da9ba5ed4849a",
-     "avx2": "0f5da9ba5ed4849a"
-    }
-   },
-   "f8e4m3fnuz": {
-    "refused": {
-     "*": "log_expit has no table for f8e4m3fnuz: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "b00188d231fe144f",
-     "neon": "b00188d231fe144f",
-     "sm_89": "b00188d231fe144f",
-     "avx2": "b00188d231fe144f"
-    }
-   },
-   "f8e5m2fnuz": {
-    "refused": {
-     "*": "log_expit has no table for f8e5m2fnuz: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "84b23645be57c992",
-     "neon": "84b23645be57c992",
-     "sm_89": "84b23645be57c992",
-     "avx2": "84b23645be57c992"
-    }
-   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -76073,6 +76164,104 @@
      "neon": "12a840652496d404",
      "sm_89": "3722359ddbf5f09a",
      "avx2": "1b15b84267f761b4"
+    }
+   },
+   "f8e4m3fn": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "ac176722886a1d75",
+     "neon": "436160dd23b7641c",
+     "sm_89": "7e9dfcbab335a8f9",
+     "avx2": "963bb1dc43cd5e07"
+    }
+   },
+   "f8e5m2": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "3f8d63896b86f25b",
+     "neon": "38d3c5239c63f59a",
+     "sm_89": "2a432494d7a95b22",
+     "avx2": "42bfe76e359699c6"
+    }
+   },
+   "f6e2m3": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "71d1a5af9c6b63dc",
+     "neon": "efdcef830d5a10fe",
+     "sm_89": "855bb36ed89c98eb",
+     "avx2": "dc8f1e8045e4da6f"
+    }
+   },
+   "f6e3m2": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "31f0e61b8de15185",
+     "neon": "e73359c3cd6506fb",
+     "sm_89": "5b9073c2c79c7324",
+     "avx2": "1aa2796aae9bda96"
+    }
+   },
+   "f4e2m1": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "625892016feb44ea",
+     "neon": "ec19c6e2b1cef8bb",
+     "sm_89": "2a4ce045c7205693",
+     "avx2": "7e2252cabeb392a2"
+    }
+   },
+   "f8e4m3fnuz": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "f3a892932f7f295b",
+     "neon": "f760c7718a28855f",
+     "sm_89": "173ebf45e608f453",
+     "avx2": "840777b74b1c3bd4"
+    }
+   },
+   "f8e5m2fnuz": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "cf0227bc30ecbbcc",
+     "neon": "11ff71d4ad307526",
+     "sm_89": "538c02c89eb11a76",
+     "avx2": "1fa595ea04d66540"
     }
    }
   },
@@ -77340,9 +77529,9 @@
     },
     "keys": {
      "apple_m4": "25e295f161444bb3",
-     "neon": "f1d28fc5bb7c07ba",
+     "neon": "fe598a7940e9bc04",
      "sm_89": "4fb127975560dbdf",
-     "avx2": "e78c2c705edf5442"
+     "avx2": "ff9dd8cff5105c48"
     }
    },
    "bf16": {
@@ -77354,9 +77543,9 @@
     },
     "keys": {
      "apple_m4": "eb285057575383c4",
-     "neon": "d37f3648432bfc2f",
+     "neon": "3197d7361efdda3f",
      "sm_89": "968ff587a72ce0b1",
-     "avx2": "f4d7ee315b7e1e61"
+     "avx2": "3c3c95e83d1e833e"
     }
    },
    "i8": {
@@ -77368,9 +77557,9 @@
     },
     "keys": {
      "apple_m4": "0a61b98dc0dd4837",
-     "neon": "9d753357ca3bf1dd",
+     "neon": "d6151ca359d3ae6a",
      "sm_89": "4bb50e457e0fc983",
-     "avx2": "a46038ecc2074fa8"
+     "avx2": "a5129aa50283226f"
     }
    },
    "i16": {
@@ -77382,9 +77571,9 @@
     },
     "keys": {
      "apple_m4": "0ac4bd3b76a32108",
-     "neon": "1670f2122477fc78",
+     "neon": "a62b2cdd00095bd0",
      "sm_89": "0335eaddc67fc193",
-     "avx2": "2faa0dda6f9ff567"
+     "avx2": "4b3708b9cd5e9275"
     }
    },
    "u8": {
@@ -77396,9 +77585,9 @@
     },
     "keys": {
      "apple_m4": "5d2ee24d645f876d",
-     "neon": "fd8c6bfa27c40542",
+     "neon": "70d854e432164e51",
      "sm_89": "4dd5329c3d503fed",
-     "avx2": "6957700728ef1310"
+     "avx2": "8cb83249bf32f5ed"
     }
    },
    "u16": {
@@ -77410,9 +77599,9 @@
     },
     "keys": {
      "apple_m4": "f6a34cb3eaf8cc1f",
-     "neon": "99acb718e2ad81d4",
+     "neon": "77ff4f7120c696d9",
      "sm_89": "11f16b6ca4eb21ae",
-     "avx2": "5e83281e65860488"
+     "avx2": "0b07824acb3a51cb"
     }
    },
    "u1": {
@@ -77424,9 +77613,9 @@
     },
     "keys": {
      "apple_m4": "483d64f7c8604bf6",
-     "neon": "8b2ff9221d2e7905",
+     "neon": "0588a1b1c89b06fe",
      "sm_89": "804cb63b4ccf8b2e",
-     "avx2": "f8166edf9db48642"
+     "avx2": "5c3d94290b254a2e"
     }
    },
    "f8e4m3fn": {
@@ -77678,83 +77867,6 @@
      "avx2": "1f134cf3e9df9d89"
     }
    },
-   "f8e4m3fn": {
-    "refused": {
-     "*": "gammaln has no table for f8e4m3fn: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "4e973039de161ac6",
-     "neon": "4e973039de161ac6",
-     "sm_89": "4e973039de161ac6",
-     "avx2": "4e973039de161ac6"
-    }
-   },
-   "f8e5m2": {
-    "refused": {
-     "*": "gammaln has no table for f8e5m2: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "b92cd07a8506d7da",
-     "neon": "b92cd07a8506d7da",
-     "sm_89": "b92cd07a8506d7da",
-     "avx2": "b92cd07a8506d7da"
-    }
-   },
-   "f6e2m3": {
-    "refused": {
-     "*": "gammaln has no table for f6e2m3: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "21b56f05615c531d",
-     "neon": "21b56f05615c531d",
-     "sm_89": "21b56f05615c531d",
-     "avx2": "21b56f05615c531d"
-    }
-   },
-   "f6e3m2": {
-    "refused": {
-     "*": "gammaln has no table for f6e3m2: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "a1bc3713206b06bf",
-     "neon": "a1bc3713206b06bf",
-     "sm_89": "a1bc3713206b06bf",
-     "avx2": "a1bc3713206b06bf"
-    }
-   },
-   "f4e2m1": {
-    "refused": {
-     "*": "gammaln has no table for f4e2m1: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "e672739179a0d3e7",
-     "neon": "e672739179a0d3e7",
-     "sm_89": "e672739179a0d3e7",
-     "avx2": "e672739179a0d3e7"
-    }
-   },
-   "f8e4m3fnuz": {
-    "refused": {
-     "*": "gammaln has no table for f8e4m3fnuz: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "a7db4cff74af7d32",
-     "neon": "a7db4cff74af7d32",
-     "sm_89": "a7db4cff74af7d32",
-     "avx2": "a7db4cff74af7d32"
-    }
-   },
-   "f8e5m2fnuz": {
-    "refused": {
-     "*": "gammaln has no table for f8e5m2fnuz: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "64b69e1a9f6e464e",
-     "neon": "64b69e1a9f6e464e",
-     "sm_89": "64b69e1a9f6e464e",
-     "avx2": "64b69e1a9f6e464e"
-    }
-   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -77851,6 +77963,104 @@
      "neon": "a1f705b02eee3a8e",
      "sm_89": "bb69df9086d692b2",
      "avx2": "cc3992fb14f56597"
+    }
+   },
+   "f8e4m3fn": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "a01a3ab5ed0a5ae3",
+     "neon": "304989abb1053525",
+     "sm_89": "385279e2b7ae90eb",
+     "avx2": "bfb6a03ff361dbc5"
+    }
+   },
+   "f8e5m2": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "3e9f0d69b21ba734",
+     "neon": "01e7e0c1726d9a6b",
+     "sm_89": "76b05a14ec4b65e8",
+     "avx2": "ae2786800f72af4e"
+    }
+   },
+   "f6e2m3": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "c6430b0c75ba9425",
+     "neon": "fc9976c825103e12",
+     "sm_89": "3c0f3e379190bd0b",
+     "avx2": "80f2c690f729ac18"
+    }
+   },
+   "f6e3m2": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "a755e4752eb38862",
+     "neon": "b49948dd641d2e57",
+     "sm_89": "be876e3b784f2437",
+     "avx2": "3c795e093f4f98b6"
+    }
+   },
+   "f4e2m1": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "ae93c4dae7ac050f",
+     "neon": "aa21aee4c0f18b06",
+     "sm_89": "06293c22bfd40036",
+     "avx2": "20c3b225f6275be8"
+    }
+   },
+   "f8e4m3fnuz": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "65b5fa3e09abaa49",
+     "neon": "e472ef9ca9a39aa6",
+     "sm_89": "958d3d82c40d366a",
+     "avx2": "f719398d539e01cf"
+    }
+   },
+   "f8e5m2fnuz": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "dc2f63863363156b",
+     "neon": "f51c8eb681f9ce98",
+     "sm_89": "a5a45f201be4a981",
+     "avx2": "f826c7059d347e35"
     }
    }
   },
@@ -78025,83 +78235,6 @@
      "avx2": "0a7540ac160598aa"
     }
    },
-   "f8e4m3fn": {
-    "refused": {
-     "*": "logit has no table for f8e4m3fn: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "18fd5009ab83bd47",
-     "neon": "18fd5009ab83bd47",
-     "sm_89": "18fd5009ab83bd47",
-     "avx2": "18fd5009ab83bd47"
-    }
-   },
-   "f8e5m2": {
-    "refused": {
-     "*": "logit has no table for f8e5m2: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "72d22cc3440b0cb3",
-     "neon": "72d22cc3440b0cb3",
-     "sm_89": "72d22cc3440b0cb3",
-     "avx2": "72d22cc3440b0cb3"
-    }
-   },
-   "f6e2m3": {
-    "refused": {
-     "*": "logit has no table for f6e2m3: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "d16f9a0d42fca312",
-     "neon": "d16f9a0d42fca312",
-     "sm_89": "d16f9a0d42fca312",
-     "avx2": "d16f9a0d42fca312"
-    }
-   },
-   "f6e3m2": {
-    "refused": {
-     "*": "logit has no table for f6e3m2: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "dd4ac1d51eb6bcd0",
-     "neon": "dd4ac1d51eb6bcd0",
-     "sm_89": "dd4ac1d51eb6bcd0",
-     "avx2": "dd4ac1d51eb6bcd0"
-    }
-   },
-   "f4e2m1": {
-    "refused": {
-     "*": "logit has no table for f4e2m1: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "1ce06d20a7a0c698",
-     "neon": "1ce06d20a7a0c698",
-     "sm_89": "1ce06d20a7a0c698",
-     "avx2": "1ce06d20a7a0c698"
-    }
-   },
-   "f8e4m3fnuz": {
-    "refused": {
-     "*": "logit has no table for f8e4m3fnuz: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "94fab49010256bd2",
-     "neon": "94fab49010256bd2",
-     "sm_89": "94fab49010256bd2",
-     "avx2": "94fab49010256bd2"
-    }
-   },
-   "f8e5m2fnuz": {
-    "refused": {
-     "*": "logit has no table for f8e5m2fnuz: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "65a019ea449f5805",
-     "neon": "65a019ea449f5805",
-     "sm_89": "65a019ea449f5805",
-     "avx2": "65a019ea449f5805"
-    }
-   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -78198,6 +78331,104 @@
      "neon": "2ff3b71c9e1b72fd",
      "sm_89": "2bbac2862971c0c8",
      "avx2": "4e88db4b7cd0c3b3"
+    }
+   },
+   "f8e4m3fn": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "cf711197d80d53f8",
+     "neon": "9a2cdf15c19f4553",
+     "sm_89": "cc4c7d7600bb09a3",
+     "avx2": "b1ef0c1f70d3bb4c"
+    }
+   },
+   "f8e5m2": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "3fd3ae714127fc29",
+     "neon": "baf1c254a3612a66",
+     "sm_89": "ad2cfc4546d70ec8",
+     "avx2": "1b46a34ddf93ce8a"
+    }
+   },
+   "f6e2m3": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "492575d3c439bd7b",
+     "neon": "62ffc3ca36e1a4c9",
+     "sm_89": "d8fce483e47e62d0",
+     "avx2": "e6a0b29c52fc07aa"
+    }
+   },
+   "f6e3m2": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "d7bc0a023c4ca176",
+     "neon": "311a14a6131ab557",
+     "sm_89": "1cdadd5f6fcdac14",
+     "avx2": "ee0923d142c82a0e"
+    }
+   },
+   "f4e2m1": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "c3b6d14764194ebf",
+     "neon": "dc9e6f518fef6fa2",
+     "sm_89": "d7f61f83f3a00a2c",
+     "avx2": "bd88312e85a50963"
+    }
+   },
+   "f8e4m3fnuz": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "9a2ceb2e7229b36c",
+     "neon": "cb2e0c8491c78e73",
+     "sm_89": "1c8a8db14e69f6a1",
+     "avx2": "d30ca28d53b63784"
+    }
+   },
+   "f8e5m2fnuz": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "a89e453390eec9ee",
+     "neon": "ad8d83357e8b20e5",
+     "sm_89": "a0caaa2f96e7c68b",
+     "avx2": "adf38cfb13e77653"
     }
    }
   },
@@ -78640,9 +78871,9 @@
     },
     "keys": {
      "apple_m4": "d60949320986df2e",
-     "neon": "5d5b811cd5a8d464",
+     "neon": "51db7ad9422e6629",
      "sm_89": "303de7d6997fa7e2",
-     "avx2": "47f63d60d2821b34"
+     "avx2": "0768980822c920f1"
     }
    },
    "c32": {
@@ -78731,9 +78962,9 @@
     },
     "keys": {
      "apple_m4": "135147a44cf35b62",
-     "neon": "aee205ff5fe695a0",
+     "neon": "4c34cafa988a9801",
      "sm_89": "cbb6c40ad011afce",
-     "avx2": "7c7826d90d2cad4b"
+     "avx2": "5cf219ee741faf55"
     }
    },
    "f8e4m3fn": {
@@ -78824,9 +79055,9 @@
     },
     "keys": {
      "apple_m4": "c0760c733f75a579",
-     "neon": "f67f8b68d85d2ee5",
+     "neon": "d9758805d11395ed",
      "sm_89": "0494c23786beacf9",
-     "avx2": "febd04043dabdef9"
+     "avx2": "912d81366743fc96"
     }
    },
    "f32": {
@@ -79045,9 +79276,9 @@
     },
     "keys": {
      "apple_m4": "ce207620edc43c32",
-     "neon": "fe8abc55843c9f8d",
+     "neon": "ee319639ad1f304a",
      "sm_89": "45cc49c94a58208c",
-     "avx2": "faa31f5a0b575a6a"
+     "avx2": "c976843d577c3a0b"
     }
    },
    "f8e4m3fn": {
@@ -81195,9 +81426,9 @@
     },
     "keys": {
      "apple_m4": "c9ad7c8019b448c7",
-     "neon": "ad485cef5b9283b8",
+     "neon": "4539ac3e01c7162b",
      "sm_89": "5b93375c9ef2a8c3",
-     "avx2": "a0810775f2ea0fbc"
+     "avx2": "98e0ef2718768a77"
     }
    },
    "bf16": {
@@ -81208,9 +81439,9 @@
     },
     "keys": {
      "apple_m4": "3350356fd07b999a",
-     "neon": "bf7c7090970a648f",
+     "neon": "a19d67ff1efac8c2",
      "sm_89": "fcc8fbaef24ca208",
-     "avx2": "c6a2ed3da334ec67"
+     "avx2": "95642d7a0d18146c"
     }
    },
    "i8": {
@@ -81221,9 +81452,9 @@
     },
     "keys": {
      "apple_m4": "7bcc5a65f1f2bba4",
-     "neon": "71093c0192ba58be",
+     "neon": "115d304c855d31e1",
      "sm_89": "5da4463c968964a2",
-     "avx2": "dfb2ddd1c06eff35"
+     "avx2": "4a3fe59b01c57816"
     }
    },
    "i16": {
@@ -81234,9 +81465,9 @@
     },
     "keys": {
      "apple_m4": "20d1e93a6cb05094",
-     "neon": "ef2e531bae0b5c1c",
+     "neon": "c9b8261fa3129ebb",
      "sm_89": "979279611b1773c5",
-     "avx2": "83ea5a700464f55d"
+     "avx2": "cd7ab0c790bb5711"
     }
    },
    "u8": {
@@ -81247,9 +81478,9 @@
     },
     "keys": {
      "apple_m4": "88f7574f1ce02882",
-     "neon": "b484e671a7c6c06f",
+     "neon": "3a44e4897c84313a",
      "sm_89": "8a03df2e44995e5f",
-     "avx2": "560fff7d1d16662f"
+     "avx2": "739fe0ca444d2ccf"
     }
    },
    "u16": {
@@ -81260,9 +81491,9 @@
     },
     "keys": {
      "apple_m4": "943959f5993b32fb",
-     "neon": "7e8bb91a80360e77",
+     "neon": "3932f20122c3c7ac",
      "sm_89": "729b2a4f249a1b31",
-     "avx2": "a2339384a790d1aa"
+     "avx2": "a9eef536891077af"
     }
    },
    "u1": {
@@ -81273,9 +81504,9 @@
     },
     "keys": {
      "apple_m4": "3180a6ec36f8a7fb",
-     "neon": "e0c69bb9d3c18b90",
+     "neon": "d72f74600281bfb6",
      "sm_89": "ffa9607cc019ecf1",
-     "avx2": "267f14ae3de6dd4f"
+     "avx2": "e75b2b7fefbb0844"
     }
    },
    "f8e4m3fn": {
@@ -83254,17 +83485,6 @@
      "avx2": "dfd2099873144625"
     }
    },
-   "bf16": {
-    "refused": {
-     "*": "multigammaln has no bf16 form on this target, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "19ea14fd93e010ba",
-     "neon": "19ea14fd93e010ba",
-     "sm_89": "19ea14fd93e010ba",
-     "avx2": "19ea14fd93e010ba"
-    }
-   },
    "f8e4m3fn": {
     "refused": {
      "*": "multigammaln has no table for f8e4m3fn: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
@@ -83351,9 +83571,9 @@
     },
     "keys": {
      "apple_m4": "594c5d5a98ffd32d",
-     "neon": "a47673a7136bd025",
+     "neon": "3de36805dfeb17e0",
      "sm_89": "5815ae834c206371",
-     "avx2": "9ab60940b5ab5a28"
+     "avx2": "4d8af0aa30cce3e3"
     }
    },
    "i8": {
@@ -83365,9 +83585,9 @@
     },
     "keys": {
      "apple_m4": "cc8996c8d8e0c4d8",
-     "neon": "bb8f20d714573d38",
+     "neon": "5b852fc8d2e711fe",
      "sm_89": "4cbd54a6cb9497ae",
-     "avx2": "d312b1a18e46e3c1"
+     "avx2": "a93eb99279b22f11"
     }
    },
    "i16": {
@@ -83379,9 +83599,9 @@
     },
     "keys": {
      "apple_m4": "d1b617be6eac0c28",
-     "neon": "44a890f8b0c4c3e7",
+     "neon": "f4fb8e7ac6dfd822",
      "sm_89": "6f47400e040b2851",
-     "avx2": "be9abc5dba37f8a4"
+     "avx2": "55a09b18822ede26"
     }
    },
    "u8": {
@@ -83393,9 +83613,9 @@
     },
     "keys": {
      "apple_m4": "9a8860f0af5cfefd",
-     "neon": "76b9728b1ed124d1",
+     "neon": "9c133b68dd26c41d",
      "sm_89": "8a2cff955091a66a",
-     "avx2": "08cc88b539004703"
+     "avx2": "5652f33f66ab01e6"
     }
    },
    "u16": {
@@ -83407,9 +83627,9 @@
     },
     "keys": {
      "apple_m4": "c40a3c8cff11d288",
-     "neon": "bd07f4609a8b79b5",
+     "neon": "3faba7905b6353b2",
      "sm_89": "6e19aaf45bf6ac45",
-     "avx2": "f739fb1d7b0758de"
+     "avx2": "7831c1c5cf93bdec"
     }
    },
    "u1": {
@@ -83421,9 +83641,23 @@
     },
     "keys": {
      "apple_m4": "7d20c8d0404acc6c",
-     "neon": "7fb65deee6c71517",
+     "neon": "8d8be1418ecfa823",
      "sm_89": "cfbe9b15d5bfbb10",
-     "avx2": "02b2c4c17b036224"
+     "avx2": "9e0a7e9f559de96e"
+    }
+   },
+   "bf16": {
+    "reference": "mpmath",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "c40021783bff07e2",
+     "neon": "602c506892437d5d",
+     "sm_89": "5c8a57f4ea1b2c12",
+     "avx2": "4cdca88e89d47b30"
     }
    }
   },
@@ -84250,83 +84484,6 @@
      "avx2": "64e9c56761af13b3"
     }
    },
-   "f8e4m3fn": {
-    "refused": {
-     "*": "ndtr has no table for f8e4m3fn: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "0c86966e2205dbaa",
-     "neon": "0c86966e2205dbaa",
-     "sm_89": "0c86966e2205dbaa",
-     "avx2": "0c86966e2205dbaa"
-    }
-   },
-   "f8e5m2": {
-    "refused": {
-     "*": "ndtr has no table for f8e5m2: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "e55a0debf63b465f",
-     "neon": "e55a0debf63b465f",
-     "sm_89": "e55a0debf63b465f",
-     "avx2": "e55a0debf63b465f"
-    }
-   },
-   "f6e2m3": {
-    "refused": {
-     "*": "ndtr has no table for f6e2m3: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "79ae943ce2c1b92e",
-     "neon": "79ae943ce2c1b92e",
-     "sm_89": "79ae943ce2c1b92e",
-     "avx2": "79ae943ce2c1b92e"
-    }
-   },
-   "f6e3m2": {
-    "refused": {
-     "*": "ndtr has no table for f6e3m2: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "813a15a45073e4f1",
-     "neon": "813a15a45073e4f1",
-     "sm_89": "813a15a45073e4f1",
-     "avx2": "813a15a45073e4f1"
-    }
-   },
-   "f4e2m1": {
-    "refused": {
-     "*": "ndtr has no table for f4e2m1: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "f254c24ef31bd2a2",
-     "neon": "f254c24ef31bd2a2",
-     "sm_89": "f254c24ef31bd2a2",
-     "avx2": "f254c24ef31bd2a2"
-    }
-   },
-   "f8e4m3fnuz": {
-    "refused": {
-     "*": "ndtr has no table for f8e4m3fnuz: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "54f8d2ee985ae7f7",
-     "neon": "54f8d2ee985ae7f7",
-     "sm_89": "54f8d2ee985ae7f7",
-     "avx2": "54f8d2ee985ae7f7"
-    }
-   },
-   "f8e5m2fnuz": {
-    "refused": {
-     "*": "ndtr has no table for f8e5m2fnuz: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "f41a6aba02c22a92",
-     "neon": "f41a6aba02c22a92",
-     "sm_89": "f41a6aba02c22a92",
-     "avx2": "f41a6aba02c22a92"
-    }
-   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -84423,6 +84580,104 @@
      "neon": "dd1d7f6957c5b798",
      "sm_89": "66b067c434baa98d",
      "avx2": "e84658ae22af1b2f"
+    }
+   },
+   "f8e4m3fn": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "b60cce575d7136b5",
+     "neon": "e63bf356d3c5bdc0",
+     "sm_89": "574664d468f73cb6",
+     "avx2": "ec80945915b82eea"
+    }
+   },
+   "f8e5m2": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "028779bd23ad04ff",
+     "neon": "a62479fb43dbc6b4",
+     "sm_89": "bb7a74466d0ea62a",
+     "avx2": "c2f3e7116658dccd"
+    }
+   },
+   "f6e2m3": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "00f923d1dcfb96fe",
+     "neon": "6ea4dcfce70964b7",
+     "sm_89": "f6f4163fae4aca39",
+     "avx2": "37f1b477376d01a4"
+    }
+   },
+   "f6e3m2": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "80012efe7d321f8e",
+     "neon": "27ac41dc0736eb15",
+     "sm_89": "ce59c9cdb877cb99",
+     "avx2": "5bfbe18a2d16f3b2"
+    }
+   },
+   "f4e2m1": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "f9108fba6c3036ee",
+     "neon": "4c8ef20dd583613a",
+     "sm_89": "d3443ae7247ec0d9",
+     "avx2": "2934b7f0d16acd22"
+    }
+   },
+   "f8e4m3fnuz": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "0f4eef5aac8816ed",
+     "neon": "6b7e03dcc4346734",
+     "sm_89": "35d5fafae93223d6",
+     "avx2": "5540725a6d62e4c7"
+    }
+   },
+   "f8e5m2fnuz": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "4955ac995f02ddc0",
+     "neon": "41499b2082759150",
+     "sm_89": "ccb4fac556b6ca9a",
+     "avx2": "4a31754101c9ba54"
     }
    }
   },
@@ -85613,9 +85868,9 @@
     "unmeasured": "no library has this function under its name",
     "keys": {
      "apple_m4": "bab7efa4dc4290cf",
-     "neon": "93d11a8e96cb8c04",
+     "neon": "767ed7696c32a94a",
      "sm_89": "84c5ec6444ccff55",
-     "avx2": "e035d8db77543cc8"
+     "avx2": "c54c2ab3eb389e26"
     }
    },
    "c32": {
@@ -85711,9 +85966,9 @@
     "unmeasured": "no library has this function under its name",
     "keys": {
      "apple_m4": "36fa090a127a41cd",
-     "neon": "d62f874547c92e57",
+     "neon": "03a543a378427244",
      "sm_89": "f3b29727915bad43",
-     "avx2": "67f9f722bf3e2d1a"
+     "avx2": "533b0f32142d9127"
     }
    },
    "f8e4m3fn": {
@@ -85887,9 +86142,9 @@
     "unmeasured": "no library has this function under its name",
     "keys": {
      "apple_m4": "faa165efbd768437",
-     "neon": "69970f716ab53ca3",
+     "neon": "aa4a32a84cd1af77",
      "sm_89": "1bc00140142e39c9",
-     "avx2": "bce1d3f194daf49a"
+     "avx2": "50e79bbea2022411"
     }
    },
    "c32": {
@@ -85985,9 +86240,9 @@
     "unmeasured": "no library has this function under its name",
     "keys": {
      "apple_m4": "a6b3ab0e04c20f1f",
-     "neon": "40c627af8bdf944f",
+     "neon": "28b5eb3d39352eab",
      "sm_89": "98150e6d4465516d",
-     "avx2": "7342a0fe7bc82b3f"
+     "avx2": "3835920d6d127239"
     }
    },
    "f8e4m3fn": {
@@ -86161,9 +86416,9 @@
     "unmeasured": "no library has this function under its name",
     "keys": {
      "apple_m4": "f1b86cce99e395ad",
-     "neon": "6619e00d323c41f2",
+     "neon": "aa7699ab441a50df",
      "sm_89": "872ba6c0d235e0e4",
-     "avx2": "7ab98b6fd595e101"
+     "avx2": "28ce438d1304e84a"
     }
    },
    "c32": {
@@ -86259,9 +86514,9 @@
     "unmeasured": "no library has this function under its name",
     "keys": {
      "apple_m4": "060137b52a8b6704",
-     "neon": "1c24228d8c9184ff",
+     "neon": "f3eea6bceead1063",
      "sm_89": "0bd9ce87751db3ee",
-     "avx2": "80431aa614b18b81"
+     "avx2": "878445bd3661dd32"
     }
    },
    "f8e4m3fn": {
@@ -90117,10 +90372,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "c61a1e1a04ca9cbb",
-     "neon": "4988c4064f66fd55",
-     "sm_89": "927526a24eb8892c",
-     "avx2": "79b54b9ebf0e54c9"
+     "apple_m4": "40a70b21998353a2",
+     "neon": "172854043d348094",
+     "sm_89": "b9b5095694efca2d",
+     "avx2": "cb781dcf45b0270b"
     }
    }
   },
@@ -90381,9 +90636,9 @@
     },
     "keys": {
      "apple_m4": "41f2227696ef8fc0",
-     "neon": "424fa94552fd62ec",
+     "neon": "e2f9676dcbf3335a",
      "sm_89": "e72bed34b58390ef",
-     "avx2": "928931ab7968134d"
+     "avx2": "f30dad56c2578782"
     }
    },
    "bf16": {
@@ -90395,9 +90650,9 @@
     },
     "keys": {
      "apple_m4": "4164832d5a7f5c18",
-     "neon": "940813fde619e997",
+     "neon": "88b1596c690b71a3",
      "sm_89": "d4923d0f4237b410",
-     "avx2": "67066cc893741b80"
+     "avx2": "3b26e246867e09d0"
     }
    },
    "i8": {
@@ -90409,9 +90664,9 @@
     },
     "keys": {
      "apple_m4": "1f97b88fe7e1ceee",
-     "neon": "72feda6871e8a96c",
+     "neon": "01562ec9322ff1e7",
      "sm_89": "6ab6539d73e682db",
-     "avx2": "77c0a9e6f3cb6c65"
+     "avx2": "f5f6f8f41e3fca24"
     }
    },
    "i16": {
@@ -90423,9 +90678,9 @@
     },
     "keys": {
      "apple_m4": "7f33c3617a89e27f",
-     "neon": "febdcaa5c287ca06",
+     "neon": "e38fac18ffe9a8b0",
      "sm_89": "fa4e8c678d45b401",
-     "avx2": "da8965a15fd768c2"
+     "avx2": "29d08fb7a20e1a2c"
     }
    },
    "u8": {
@@ -90437,9 +90692,9 @@
     },
     "keys": {
      "apple_m4": "122de57b405a39bc",
-     "neon": "431ce2a18858e9b9",
+     "neon": "de14e23de81d8aa8",
      "sm_89": "4bc9f9a35d133cf1",
-     "avx2": "ad33804b42d58590"
+     "avx2": "4ac09558a27e74c4"
     }
    },
    "u16": {
@@ -90451,9 +90706,9 @@
     },
     "keys": {
      "apple_m4": "acd08b59dcca8434",
-     "neon": "848779ca896439dd",
+     "neon": "18ae90b17f56ef2e",
      "sm_89": "209672d52e585de9",
-     "avx2": "4bcf186ecd32098d"
+     "avx2": "8c222fc0ab16fd0a"
     }
    },
    "u1": {
@@ -90465,9 +90720,9 @@
     },
     "keys": {
      "apple_m4": "c47b23878c70732f",
-     "neon": "8d9f24d9c4edee89",
+     "neon": "f651cf6121419663",
      "sm_89": "67b60956d4d240dc",
-     "avx2": "dcbcc8c24da8ad2a"
+     "avx2": "a726c2873e9addd9"
     }
    }
   },
@@ -90728,9 +90983,9 @@
     },
     "keys": {
      "apple_m4": "37e92185ecef08ae",
-     "neon": "4272cb21802f1c1b",
+     "neon": "1addd32240786af7",
      "sm_89": "6992f9de7579190c",
-     "avx2": "3f8cd2334476ebf0"
+     "avx2": "5ce5506dbe4cef1f"
     }
    },
    "bf16": {
@@ -90742,9 +90997,9 @@
     },
     "keys": {
      "apple_m4": "a017fbc3dcbbc78a",
-     "neon": "de234384a25228e9",
+     "neon": "f5d416b621f3b442",
      "sm_89": "65d73c73af78fde0",
-     "avx2": "1def67ed1ffb93f5"
+     "avx2": "1a076f4195a24885"
     }
    },
    "i8": {
@@ -90756,9 +91011,9 @@
     },
     "keys": {
      "apple_m4": "7d2e199f8cce991f",
-     "neon": "b1a9b9e011758a8a",
+     "neon": "17af9fb1bf59b160",
      "sm_89": "453cc8ce48a37c6c",
-     "avx2": "87cd6d1715d532a7"
+     "avx2": "58c054b9e2342736"
     }
    },
    "i16": {
@@ -90770,9 +91025,9 @@
     },
     "keys": {
      "apple_m4": "45a5abcbbabbd1d9",
-     "neon": "3f63971f91cdbab9",
+     "neon": "6cf1cb8e4df6b2e7",
      "sm_89": "af95c832cee3892a",
-     "avx2": "f84beb127237c9c2"
+     "avx2": "9086f247cdedd80e"
     }
    },
    "u8": {
@@ -90784,9 +91039,9 @@
     },
     "keys": {
      "apple_m4": "3dcc35350b48b990",
-     "neon": "73c6292685a46624",
+     "neon": "5aeb0b9ea6700116",
      "sm_89": "4ead0f7e9c4d7346",
-     "avx2": "70ee5f12e8760f4e"
+     "avx2": "506ba94172892c99"
     }
    },
    "u16": {
@@ -90798,9 +91053,9 @@
     },
     "keys": {
      "apple_m4": "19899c997be24417",
-     "neon": "dabcc08b5c428126",
+     "neon": "2af9a6cf8706ee79",
      "sm_89": "a39338948aac4ee9",
-     "avx2": "a61aa0d0b22f464e"
+     "avx2": "76f7dc36dab200ae"
     }
    },
    "u1": {
@@ -90812,9 +91067,9 @@
     },
     "keys": {
      "apple_m4": "df3367841579b24c",
-     "neon": "031a5c1a05a58528",
+     "neon": "c1d711580ce4b164",
      "sm_89": "af34ac7aa80b6641",
-     "avx2": "d9717d2eca6e490b"
+     "avx2": "3a14877a431433a2"
     }
    }
   },
@@ -91075,9 +91330,9 @@
     },
     "keys": {
      "apple_m4": "ac66c73cbf6a0cd9",
-     "neon": "a1c42b0fd86e1d70",
+     "neon": "9775a74b6b28cdb3",
      "sm_89": "97584fd16c5d89f9",
-     "avx2": "158923f9fd3bfdff"
+     "avx2": "c6d23460983f6f29"
     }
    },
    "bf16": {
@@ -91089,9 +91344,9 @@
     },
     "keys": {
      "apple_m4": "040e017b94216141",
-     "neon": "961c5a6c82319e49",
+     "neon": "94f50365cc254357",
      "sm_89": "d4b77964f2782821",
-     "avx2": "3323b8e06c46abd6"
+     "avx2": "607d0d273e56e3a3"
     }
    },
    "i8": {
@@ -91103,9 +91358,9 @@
     },
     "keys": {
      "apple_m4": "883407e192dfa74c",
-     "neon": "f78cc9f02dcb3a68",
+     "neon": "617b94d8c115ca10",
      "sm_89": "d961340a274a1acf",
-     "avx2": "5fa00de2809555d7"
+     "avx2": "5d6a3c9b817e823f"
     }
    },
    "i16": {
@@ -91117,9 +91372,9 @@
     },
     "keys": {
      "apple_m4": "3755526bd0de334e",
-     "neon": "84fb35b91e1dd1eb",
+     "neon": "50d5bb434340f030",
      "sm_89": "14e526567eba6642",
-     "avx2": "8a6a439007f485e4"
+     "avx2": "8e915e506960ac1a"
     }
    },
    "u8": {
@@ -91131,9 +91386,9 @@
     },
     "keys": {
      "apple_m4": "81a6fbf0dda7e156",
-     "neon": "7cf44e28e9f33e8e",
+     "neon": "934541d4d44dd662",
      "sm_89": "4b4c7950598a4561",
-     "avx2": "641f27af2ab44f78"
+     "avx2": "9ea23444eda27f9e"
     }
    },
    "u16": {
@@ -91145,9 +91400,9 @@
     },
     "keys": {
      "apple_m4": "b045460fceda2b22",
-     "neon": "b47d1e38165d1061",
+     "neon": "e8a5adb2bd897a98",
      "sm_89": "bc65242d51937298",
-     "avx2": "c79ae2a91a9776b0"
+     "avx2": "3dc50d6d9e91f60c"
     }
    },
    "u1": {
@@ -91159,9 +91414,9 @@
     },
     "keys": {
      "apple_m4": "dd3ce5a27570d20e",
-     "neon": "8462f4188eab50c7",
+     "neon": "ea69dd3ca5c7ec7b",
      "sm_89": "732433529c2586e5",
-     "avx2": "33f4d0a5520bb3cb"
+     "avx2": "bc606f0d76fff349"
     }
    }
   },
@@ -91487,10 +91742,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "1853cd88bb5377e2",
-     "neon": "63fe62c52c25d089",
-     "sm_89": "ef42c7625cec561a",
-     "avx2": "238a45da9664ec7f"
+     "apple_m4": "fc133129bcebf3b2",
+     "neon": "ec06c5ff33bdad09",
+     "sm_89": "03ba3203f4e35b4e",
+     "avx2": "685cac1231871896"
     }
    }
   },
@@ -91833,9 +92088,9 @@
     },
     "keys": {
      "apple_m4": "1d11e92e74454c86",
-     "neon": "5c1cea1a70d2b72a",
+     "neon": "c09652638053dd49",
      "sm_89": "d9932ff4da4ab962",
-     "avx2": "e747171fb6ed91dc"
+     "avx2": "70712ce9172245a8"
     }
    },
    "f32": {
@@ -91878,9 +92133,9 @@
     },
     "keys": {
      "apple_m4": "fdd659d444a7421a",
-     "neon": "f51a384208d8d708",
+     "neon": "d9b16cb0dd68d2e9",
      "sm_89": "6510f2db273fd1f7",
-     "avx2": "f3561c1630eadd05"
+     "avx2": "85c843f7c8bcd1cc"
     }
    },
    "i16": {
@@ -91892,9 +92147,9 @@
     },
     "keys": {
      "apple_m4": "4c5ab636439c25c7",
-     "neon": "dafd30951d528425",
+     "neon": "544b1a15b3fe1639",
      "sm_89": "b202307702a379b1",
-     "avx2": "1e3165d2e1ed5862"
+     "avx2": "047137d48bcc1bb4"
     }
    },
    "i32": {
@@ -91937,9 +92192,9 @@
     },
     "keys": {
      "apple_m4": "b5c92cc462663cf2",
-     "neon": "0a957cfa02918fd9",
+     "neon": "1f835160a1a93956",
      "sm_89": "e06ce6ac09f7a57b",
-     "avx2": "1ecba5cdee6a6f98"
+     "avx2": "118b57b977c10071"
     }
    },
    "u16": {
@@ -91951,9 +92206,9 @@
     },
     "keys": {
      "apple_m4": "8fe3e403e7e73308",
-     "neon": "b4058abd769ac0b9",
+     "neon": "f120f2d5dbe4911e",
      "sm_89": "23a45b6d2f8be8cb",
-     "avx2": "2f1c1566ad3de0aa"
+     "avx2": "15484fee4d777917"
     }
    },
    "u32": {
@@ -91996,9 +92251,9 @@
     },
     "keys": {
      "apple_m4": "96f011cfbe5c5582",
-     "neon": "b9b23c8572cca92e",
+     "neon": "add726ef789b2a4e",
      "sm_89": "b50b58331f1fbae2",
-     "avx2": "4b72ef2e29dabded"
+     "avx2": "deaf7b3866f60f3c"
     }
    },
    "c64": {
@@ -92196,9 +92451,9 @@
     },
     "keys": {
      "apple_m4": "f3cbe26520cadeed",
-     "neon": "469fbea3b637ae8e",
+     "neon": "d555c1f42e7fde4f",
      "sm_89": "60242c6ca39ff99d",
-     "avx2": "1eaccffa244322c0"
+     "avx2": "b14e765f71321699"
     }
    }
   },
@@ -94116,10 +94371,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "081efbcdcae28885",
-     "neon": "6b2cc789902e5700",
-     "sm_89": "de87ef73d4284fbf",
-     "avx2": "1f8599c2fc5678e7"
+     "apple_m4": "e1ec50727ed9b857",
+     "neon": "923386ad395a3bd7",
+     "sm_89": "3db7ded7c9fa987d",
+     "avx2": "0c00fbec1d487960"
     }
    }
   },
@@ -95395,83 +95650,6 @@
      "avx2": "8c75dfd6ab82f49d"
     }
    },
-   "f8e4m3fn": {
-    "refused": {
-     "*": "rcbrt has no table for f8e4m3fn: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "903340456daf2a01",
-     "neon": "903340456daf2a01",
-     "sm_89": "903340456daf2a01",
-     "avx2": "903340456daf2a01"
-    }
-   },
-   "f8e5m2": {
-    "refused": {
-     "*": "rcbrt has no table for f8e5m2: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "bfcb696c4438240a",
-     "neon": "bfcb696c4438240a",
-     "sm_89": "bfcb696c4438240a",
-     "avx2": "bfcb696c4438240a"
-    }
-   },
-   "f6e2m3": {
-    "refused": {
-     "*": "rcbrt has no table for f6e2m3: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "75082ca5dbf190b7",
-     "neon": "75082ca5dbf190b7",
-     "sm_89": "75082ca5dbf190b7",
-     "avx2": "75082ca5dbf190b7"
-    }
-   },
-   "f6e3m2": {
-    "refused": {
-     "*": "rcbrt has no table for f6e3m2: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "977d83705a376a0a",
-     "neon": "977d83705a376a0a",
-     "sm_89": "977d83705a376a0a",
-     "avx2": "977d83705a376a0a"
-    }
-   },
-   "f4e2m1": {
-    "refused": {
-     "*": "rcbrt has no table for f4e2m1: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "93454315316d7a35",
-     "neon": "93454315316d7a35",
-     "sm_89": "93454315316d7a35",
-     "avx2": "93454315316d7a35"
-    }
-   },
-   "f8e4m3fnuz": {
-    "refused": {
-     "*": "rcbrt has no table for f8e4m3fnuz: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "dec3544c5bab46a2",
-     "neon": "dec3544c5bab46a2",
-     "sm_89": "dec3544c5bab46a2",
-     "avx2": "dec3544c5bab46a2"
-    }
-   },
-   "f8e5m2fnuz": {
-    "refused": {
-     "*": "rcbrt has no table for f8e5m2fnuz: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "ff8961dea557580e",
-     "neon": "ff8961dea557580e",
-     "sm_89": "ff8961dea557580e",
-     "avx2": "ff8961dea557580e"
-    }
-   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -95568,6 +95746,104 @@
      "neon": "82d1b17f255afe8e",
      "sm_89": "64f1226977696163",
      "avx2": "754be06ebb23f90e"
+    }
+   },
+   "f8e4m3fn": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "90dd81078ee6ed70",
+     "neon": "82607dd6f228716c",
+     "sm_89": "f3be192170c575ae",
+     "avx2": "4ffcca2fe7aa382a"
+    }
+   },
+   "f8e5m2": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "7ab45bbc48f024a4",
+     "neon": "92679608b71c03a6",
+     "sm_89": "b23541acdc6d86dd",
+     "avx2": "dd173c21c45f1f4c"
+    }
+   },
+   "f6e2m3": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "788ab89751460866",
+     "neon": "d1f9534f3a19514b",
+     "sm_89": "6f916d80e80c2844",
+     "avx2": "5155998c6bf895d2"
+    }
+   },
+   "f6e3m2": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "41d6c06a47408293",
+     "neon": "7706cc6d50e90b9c",
+     "sm_89": "2c2a2227698825f1",
+     "avx2": "cd0539b82012b481"
+    }
+   },
+   "f4e2m1": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "df2cdf8f70fda001",
+     "neon": "1602bcf4ac73ec03",
+     "sm_89": "2b2fc2be300a9913",
+     "avx2": "b3d48bf721338d3c"
+    }
+   },
+   "f8e4m3fnuz": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "e68d1af1b27de699",
+     "neon": "26eac5419707ecf3",
+     "sm_89": "2f6b142c17dec995",
+     "avx2": "dc20b7e3c8de801d"
+    }
+   },
+   "f8e5m2fnuz": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "4ff71c4cc4bd3744",
+     "neon": "60587c9f0fff8bcb",
+     "sm_89": "abe19b88ffe31f18",
+     "avx2": "b8d7f5c3da8e4e13"
     }
    }
   },
@@ -98236,9 +98512,9 @@
     },
     "keys": {
      "apple_m4": "73bc48f63aff2983",
-     "neon": "6a179bb33df49c41",
+     "neon": "2cdec2a4c9eea157",
      "sm_89": "d4170f21f30b8083",
-     "avx2": "3f85f0f44d1059cd"
+     "avx2": "bfd9fc7a4d369a25"
     }
    },
    "bf16": {
@@ -98250,9 +98526,9 @@
     },
     "keys": {
      "apple_m4": "5a2594413cbff9df",
-     "neon": "26570af22cc88c11",
+     "neon": "55987bdddb6e0a44",
      "sm_89": "7baffd8e446a67aa",
-     "avx2": "fed7a8bcd248258e"
+     "avx2": "795139e805f02817"
     }
    },
    "i8": {
@@ -98264,9 +98540,9 @@
     },
     "keys": {
      "apple_m4": "85cf04d1abfec885",
-     "neon": "93d743fa560b9790",
+     "neon": "c118e84dad4eaf8d",
      "sm_89": "9e624e934cc8bf39",
-     "avx2": "bcbf94abf630601c"
+     "avx2": "02da6346602e71bc"
     }
    },
    "i16": {
@@ -98278,9 +98554,9 @@
     },
     "keys": {
      "apple_m4": "33dc92d497f83280",
-     "neon": "c428c8d1060dc9c6",
+     "neon": "47e5191f31e6ab55",
      "sm_89": "c7c5f36280b4e34e",
-     "avx2": "afa90801e64c8eb3"
+     "avx2": "39f3c63b409ae3c4"
     }
    },
    "u8": {
@@ -98292,9 +98568,9 @@
     },
     "keys": {
      "apple_m4": "6ccad1eeb62e6b15",
-     "neon": "3c15ac555318032d",
+     "neon": "0dc47e81fc588f20",
      "sm_89": "eaefe1e95386e17c",
-     "avx2": "01f570e9032d9ea7"
+     "avx2": "fe5e2bcbd9ece2ce"
     }
    },
    "u16": {
@@ -98306,9 +98582,9 @@
     },
     "keys": {
      "apple_m4": "a3032892a50c3b8c",
-     "neon": "4652f6f52e2f9e6b",
+     "neon": "a8a8a4cbd43a1444",
      "sm_89": "0f7ba5ffcf588c69",
-     "avx2": "6a4e557c68772f98"
+     "avx2": "2ebb117cb98d462c"
     }
    },
    "u1": {
@@ -98320,9 +98596,9 @@
     },
     "keys": {
      "apple_m4": "537a2447f74788c9",
-     "neon": "0e4b0786db1322ba",
+     "neon": "dbce6961862e730d",
      "sm_89": "d20cb867ae9fbb73",
-     "avx2": "2b08cfec22a10b6a"
+     "avx2": "6aae032e3305f571"
     }
    },
    "f8e4m3fn": {
@@ -98641,9 +98917,9 @@
     },
     "keys": {
      "apple_m4": "9c34d1958e23a8cd",
-     "neon": "6feb1c7705291441",
+     "neon": "794b725a2b2c8c96",
      "sm_89": "b67012657579842a",
-     "avx2": "a7f8472afa2c02af"
+     "avx2": "962aa967ef3df317"
     }
    },
    "bf16": {
@@ -98655,9 +98931,9 @@
     },
     "keys": {
      "apple_m4": "1a138023f3371fa9",
-     "neon": "83d44221df53b859",
+     "neon": "cdec2210289b5006",
      "sm_89": "69f2f9064b6c989c",
-     "avx2": "16dad75fe3c52f15"
+     "avx2": "6707a06e95c17be3"
     }
    },
    "f8e4m3fn": {
@@ -101505,83 +101781,6 @@
      "avx2": "c24d35e12fad54ee"
     }
    },
-   "f8e4m3fn": {
-    "refused": {
-     "*": "rgamma has no table for f8e4m3fn: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "2da0210381582b52",
-     "neon": "2da0210381582b52",
-     "sm_89": "2da0210381582b52",
-     "avx2": "2da0210381582b52"
-    }
-   },
-   "f8e5m2": {
-    "refused": {
-     "*": "rgamma has no table for f8e5m2: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "436a00cda96ff4cf",
-     "neon": "436a00cda96ff4cf",
-     "sm_89": "436a00cda96ff4cf",
-     "avx2": "436a00cda96ff4cf"
-    }
-   },
-   "f6e2m3": {
-    "refused": {
-     "*": "rgamma has no table for f6e2m3: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "f16001d6942ee57b",
-     "neon": "f16001d6942ee57b",
-     "sm_89": "f16001d6942ee57b",
-     "avx2": "f16001d6942ee57b"
-    }
-   },
-   "f6e3m2": {
-    "refused": {
-     "*": "rgamma has no table for f6e3m2: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "69e54ba6fc310cfb",
-     "neon": "69e54ba6fc310cfb",
-     "sm_89": "69e54ba6fc310cfb",
-     "avx2": "69e54ba6fc310cfb"
-    }
-   },
-   "f4e2m1": {
-    "refused": {
-     "*": "rgamma has no table for f4e2m1: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "c1a9fd6d2fe27893",
-     "neon": "c1a9fd6d2fe27893",
-     "sm_89": "c1a9fd6d2fe27893",
-     "avx2": "c1a9fd6d2fe27893"
-    }
-   },
-   "f8e4m3fnuz": {
-    "refused": {
-     "*": "rgamma has no table for f8e4m3fnuz: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "68d91bfb0546ab73",
-     "neon": "68d91bfb0546ab73",
-     "sm_89": "68d91bfb0546ab73",
-     "avx2": "68d91bfb0546ab73"
-    }
-   },
-   "f8e5m2fnuz": {
-    "refused": {
-     "*": "rgamma has no table for f8e5m2fnuz: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "a7bd506dacdcfa29",
-     "neon": "a7bd506dacdcfa29",
-     "sm_89": "a7bd506dacdcfa29",
-     "avx2": "a7bd506dacdcfa29"
-    }
-   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -101678,6 +101877,104 @@
      "neon": "c2bcdadfb39529e7",
      "sm_89": "dfe40268322193a9",
      "avx2": "5443d6891df27cb2"
+    }
+   },
+   "f8e4m3fn": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "c55df2d2f8f1ce2d",
+     "neon": "039faf0b028653ec",
+     "sm_89": "d4b77b29a9d840eb",
+     "avx2": "4dde29e511a70353"
+    }
+   },
+   "f8e5m2": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "85d3dad2d2103c2d",
+     "neon": "377818f6cb0eee6c",
+     "sm_89": "9efe8bfa495730bc",
+     "avx2": "e5e86543323e5d9a"
+    }
+   },
+   "f6e2m3": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "3d40cccdf5cb440f",
+     "neon": "afaefb6103d09e4f",
+     "sm_89": "e7c9124cb0dd888e",
+     "avx2": "9bd3fae225e9be3c"
+    }
+   },
+   "f6e3m2": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "f036ef35043cae86",
+     "neon": "ad48c1b56590b299",
+     "sm_89": "decf2096c5f6a6f5",
+     "avx2": "e61fae92a95ea6ba"
+    }
+   },
+   "f4e2m1": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "1767d3668869081f",
+     "neon": "f7e9c1a74d50dffd",
+     "sm_89": "5d397fcd10f95099",
+     "avx2": "89b5c6afb960355e"
+    }
+   },
+   "f8e4m3fnuz": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "795a43e8400438e7",
+     "neon": "181caa0390fe1f24",
+     "sm_89": "a11d99be93341433",
+     "avx2": "7de6d8eb80e6efd7"
+    }
+   },
+   "f8e5m2fnuz": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "2ee1afadc35782a8",
+     "neon": "25dc188cda3640a1",
+     "sm_89": "9af59a438aec0070",
+     "avx2": "439b6c93f57dae37"
     }
    }
   },
@@ -102514,9 +102811,9 @@
     "unmeasured": "no library has this function under its name",
     "keys": {
      "apple_m4": "f588752aa360d5b5",
-     "neon": "2b818b5cbddc92cc",
+     "neon": "e21c5ccdb09ec735",
      "sm_89": "af90eab30ec99133",
-     "avx2": "427564fd2fec1b07"
+     "avx2": "5c9df728c9d28b53"
     }
    },
    "c32": {
@@ -102612,9 +102909,9 @@
     "unmeasured": "no library has this function under its name",
     "keys": {
      "apple_m4": "ad2fc97160cc006f",
-     "neon": "c2bad7bc42f380cd",
+     "neon": "ee5bb5845cdbc32b",
      "sm_89": "89e986a1436f8fa9",
-     "avx2": "055885602f39af4a"
+     "avx2": "39bac8c244e35e64"
     }
    },
    "f8e4m3fn": {
@@ -102788,9 +103085,9 @@
     "unmeasured": "no library has this function under its name",
     "keys": {
      "apple_m4": "62c0e63520433e58",
-     "neon": "ccf12f215cdb4b8a",
+     "neon": "d71203e90011c63b",
      "sm_89": "f49bfce3a54742cb",
-     "avx2": "7803216302446bc8"
+     "avx2": "0c983ab426239154"
     }
    },
    "c32": {
@@ -102886,9 +103183,9 @@
     "unmeasured": "no library has this function under its name",
     "keys": {
      "apple_m4": "75a8f3b98e04da6f",
-     "neon": "7a22d287029289d5",
+     "neon": "fec26c2355e9e996",
      "sm_89": "69d7ad538c1016cf",
-     "avx2": "1aa17b0bff55825d"
+     "avx2": "c4763e197b1cb958"
     }
    },
    "f8e4m3fn": {
@@ -103062,9 +103359,9 @@
     "unmeasured": "no library has this function under its name",
     "keys": {
      "apple_m4": "d7e5b6bc901ff98a",
-     "neon": "75b20edf4aca37c6",
+     "neon": "16ed425099c529eb",
      "sm_89": "be234a2ce0b62d73",
-     "avx2": "6d709e2d8a87d1e9"
+     "avx2": "3f15ad60eb062918"
     }
    },
    "c32": {
@@ -103160,9 +103457,9 @@
     "unmeasured": "no library has this function under its name",
     "keys": {
      "apple_m4": "c8c16592f8284628",
-     "neon": "703990e90bf62244",
+     "neon": "f90ecc33908ba96d",
      "sm_89": "a5f32bf9ed946916",
-     "avx2": "f906befb7c7ab32a"
+     "avx2": "6bc42ed3d49743eb"
     }
    },
    "f8e4m3fn": {
@@ -104416,9 +104713,9 @@
     "unmeasured": "no library has this function under its name",
     "keys": {
      "apple_m4": "a3faed66b582fd04",
-     "neon": "3b69987098f6faa2",
+     "neon": "f4b1808476d3beda",
      "sm_89": "24dc8f88dc9ea039",
-     "avx2": "8b0d3386912ef92c"
+     "avx2": "52c6444aaed54677"
     }
    },
    "c32": {
@@ -104514,9 +104811,9 @@
     "unmeasured": "no library has this function under its name",
     "keys": {
      "apple_m4": "e43dc52671e9d8aa",
-     "neon": "da21b7a650cb6d0d",
+     "neon": "ab9bff8515a80038",
      "sm_89": "375473d24c8f4e06",
-     "avx2": "17bdc579dd5bbb73"
+     "avx2": "3e5967cef6a86874"
     }
    },
    "f8e4m3fn": {
@@ -104690,9 +104987,9 @@
     "unmeasured": "no library has this function under its name",
     "keys": {
      "apple_m4": "96966eb056d87af1",
-     "neon": "c1b0beafc9c5f090",
+     "neon": "75f3b84b884ecc09",
      "sm_89": "be0c0818470602bd",
-     "avx2": "4e13af447ccb32c2"
+     "avx2": "b9c816098a673ac3"
     }
    },
    "c32": {
@@ -104788,9 +105085,9 @@
     "unmeasured": "no library has this function under its name",
     "keys": {
      "apple_m4": "c2739a33d52f171a",
-     "neon": "8115a3d87c1632ee",
+     "neon": "404cfcd5cb339833",
      "sm_89": "aac0421b965a828d",
-     "avx2": "564a898791591e44"
+     "avx2": "33c95413a0518b37"
     }
    },
    "f8e4m3fn": {
@@ -104964,9 +105261,9 @@
     "unmeasured": "no library has this function under its name",
     "keys": {
      "apple_m4": "6241471e848b0ee0",
-     "neon": "eb919856edf0ac39",
+     "neon": "a1337c25433e6b09",
      "sm_89": "2925202ed9747add",
-     "avx2": "fe3c852db1add40f"
+     "avx2": "799fb04a859b562a"
     }
    },
    "c32": {
@@ -105062,9 +105359,9 @@
     "unmeasured": "no library has this function under its name",
     "keys": {
      "apple_m4": "58c8040434bdccd6",
-     "neon": "f9770e77077f3a7a",
+     "neon": "4b629660a1544bf7",
      "sm_89": "3bb48d4245597d8e",
-     "avx2": "349c72fe37650ef6"
+     "avx2": "60379959c8bf7809"
     }
    },
    "f8e4m3fn": {
@@ -106412,9 +106709,9 @@
     },
     "keys": {
      "apple_m4": "c2d4a3e5b3a93b0f",
-     "neon": "895ea14a07da145e",
+     "neon": "e9773649c6318b7b",
      "sm_89": "f63834afe07e521c",
-     "avx2": "4cb22baf0eeaca03"
+     "avx2": "f70be63c695096e8"
     }
    },
    "bf16": {
@@ -106426,9 +106723,9 @@
     },
     "keys": {
      "apple_m4": "fdce7786374ca832",
-     "neon": "34b77ab7f7eb8e3d",
+     "neon": "2c0d6566b4a78e5d",
      "sm_89": "50ed3d10615218e8",
-     "avx2": "df6cf011820f15cc"
+     "avx2": "b71ef8134795a87f"
     }
    },
    "i8": {
@@ -106440,9 +106737,9 @@
     },
     "keys": {
      "apple_m4": "d713a9577f56cecf",
-     "neon": "48f8fb58a732abf0",
+     "neon": "aa7634eb698346de",
      "sm_89": "01467aab1c60ab90",
-     "avx2": "35f630b71f3283ee"
+     "avx2": "7843a286e0d09589"
     }
    },
    "i16": {
@@ -106454,9 +106751,9 @@
     },
     "keys": {
      "apple_m4": "c991c43356e98a68",
-     "neon": "83fc9247e68c3b80",
+     "neon": "f0d89fdd5fbeb04a",
      "sm_89": "4f57a9c64d7cfc63",
-     "avx2": "04df0882614794a1"
+     "avx2": "7a92284d5b3621fe"
     }
    },
    "u8": {
@@ -106468,9 +106765,9 @@
     },
     "keys": {
      "apple_m4": "753c2cf9bdc778cf",
-     "neon": "b55857bca286a9f9",
+     "neon": "c4d2903869314b2d",
      "sm_89": "4181d22667cb90b4",
-     "avx2": "1310dec76934fb32"
+     "avx2": "e58c7a51659b6a46"
     }
    },
    "u16": {
@@ -106482,9 +106779,9 @@
     },
     "keys": {
      "apple_m4": "8356d27adc5c564c",
-     "neon": "7e4d115e5cae412c",
+     "neon": "05c23c6bd534dcf4",
      "sm_89": "6533b329ea5208c6",
-     "avx2": "790fa7ba4cf5422a"
+     "avx2": "d118cc6ecb4b6908"
     }
    },
    "u1": {
@@ -106496,9 +106793,9 @@
     },
     "keys": {
      "apple_m4": "c07f55b53ed57c85",
-     "neon": "580d30f96df5f7a7",
+     "neon": "7b86fedd0263bb21",
      "sm_89": "8a49f7d8479983ed",
-     "avx2": "e4a7bdb4de59001d"
+     "avx2": "763f35f5bf4a7d5d"
     }
    },
    "f8e4m3fn": {
@@ -106759,9 +107056,9 @@
     },
     "keys": {
      "apple_m4": "ee5d12753b5485c3",
-     "neon": "a6c047cee849841e",
+     "neon": "ac17b679773db9d9",
      "sm_89": "c4c118618c4990fb",
-     "avx2": "bf7bae5f56be9f90"
+     "avx2": "e16855a873d18695"
     }
    },
    "bf16": {
@@ -106773,9 +107070,9 @@
     },
     "keys": {
      "apple_m4": "4a512275cca767ef",
-     "neon": "a043e68097bfed34",
+     "neon": "be0bf1f4542a7707",
      "sm_89": "d2a4bbc922f925fa",
-     "avx2": "d942a8c4a95833b9"
+     "avx2": "3f8fdc9d4029c602"
     }
    },
    "i8": {
@@ -106787,9 +107084,9 @@
     },
     "keys": {
      "apple_m4": "6e635cda75ed76c9",
-     "neon": "ba4e38a523f73b6d",
+     "neon": "eed4fd0b24c980bc",
      "sm_89": "3df0d68338212cc2",
-     "avx2": "e7bd3d69ec648295"
+     "avx2": "df82176f96dd37b2"
     }
    },
    "i16": {
@@ -106801,9 +107098,9 @@
     },
     "keys": {
      "apple_m4": "308d526fbdc952bb",
-     "neon": "3121797ab202a31b",
+     "neon": "88cecaeae68c6f05",
      "sm_89": "351024fe3f9f212f",
-     "avx2": "275f0927ea0ab151"
+     "avx2": "3b38a2dfda77748f"
     }
    },
    "u8": {
@@ -106815,9 +107112,9 @@
     },
     "keys": {
      "apple_m4": "b718c281d6fe0281",
-     "neon": "37029d9c91f99ddd",
+     "neon": "a17355090ac8862f",
      "sm_89": "9d0d8eec8e729f1e",
-     "avx2": "7b830f5998210010"
+     "avx2": "7bab253c122eb8f4"
     }
    },
    "u16": {
@@ -106829,9 +107126,9 @@
     },
     "keys": {
      "apple_m4": "152e010822c0e7e1",
-     "neon": "68423b4ed8ac023b",
+     "neon": "038200fece205e46",
      "sm_89": "2ee753e75a80c9b5",
-     "avx2": "a2e559a059506e1e"
+     "avx2": "b1102077f6fb4178"
     }
    },
    "u1": {
@@ -106843,9 +107140,9 @@
     },
     "keys": {
      "apple_m4": "17f9009653ff3a5d",
-     "neon": "f32de519b4ca58dd",
+     "neon": "10b7e689aa2ed301",
      "sm_89": "7435a5a7c493bb00",
-     "avx2": "2454e705f5b55b82"
+     "avx2": "2988d8dbce5c64cd"
     }
    },
    "f8e4m3fn": {
@@ -112252,83 +112549,6 @@
      "avx2": "4231ea4bc9c5b5cf"
     }
    },
-   "f8e4m3fn": {
-    "refused": {
-     "*": "sinc has no table for f8e4m3fn: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "18eb56daa69a3730",
-     "neon": "18eb56daa69a3730",
-     "sm_89": "18eb56daa69a3730",
-     "avx2": "18eb56daa69a3730"
-    }
-   },
-   "f8e5m2": {
-    "refused": {
-     "*": "sinc has no table for f8e5m2: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "977c514614732f4c",
-     "neon": "977c514614732f4c",
-     "sm_89": "977c514614732f4c",
-     "avx2": "977c514614732f4c"
-    }
-   },
-   "f6e2m3": {
-    "refused": {
-     "*": "sinc has no table for f6e2m3: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "aa7d8e4f89d034cd",
-     "neon": "aa7d8e4f89d034cd",
-     "sm_89": "aa7d8e4f89d034cd",
-     "avx2": "aa7d8e4f89d034cd"
-    }
-   },
-   "f6e3m2": {
-    "refused": {
-     "*": "sinc has no table for f6e3m2: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "65396de143917b21",
-     "neon": "65396de143917b21",
-     "sm_89": "65396de143917b21",
-     "avx2": "65396de143917b21"
-    }
-   },
-   "f4e2m1": {
-    "refused": {
-     "*": "sinc has no table for f4e2m1: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "290e32151c5ebe58",
-     "neon": "290e32151c5ebe58",
-     "sm_89": "290e32151c5ebe58",
-     "avx2": "290e32151c5ebe58"
-    }
-   },
-   "f8e4m3fnuz": {
-    "refused": {
-     "*": "sinc has no table for f8e4m3fnuz: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "01b9c32780413133",
-     "neon": "01b9c32780413133",
-     "sm_89": "01b9c32780413133",
-     "avx2": "01b9c32780413133"
-    }
-   },
-   "f8e5m2fnuz": {
-    "refused": {
-     "*": "sinc has no table for f8e5m2fnuz: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "b405628333f5f62b",
-     "neon": "b405628333f5f62b",
-     "sm_89": "b405628333f5f62b",
-     "avx2": "b405628333f5f62b"
-    }
-   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -112337,10 +112557,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "61bf6e50f08e4ba4",
-     "neon": "e65e93373f077bbd",
-     "sm_89": "1184915afc92b5ca",
-     "avx2": "e1ab6be7fbe40c73"
+     "apple_m4": "d3fa94211a4491db",
+     "neon": "a4ba90b83a31864f",
+     "sm_89": "fe3ecc156db92bfc",
+     "avx2": "3c93af2cf48da982"
     }
    },
    "bf16": {
@@ -112351,10 +112571,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "062e77d9fba40cd1",
-     "neon": "f2e63f10e6fbce83",
-     "sm_89": "a9e3fdba1b7288de",
-     "avx2": "e32f2277e5e99dda"
+     "apple_m4": "b430cfb7f9a8ad66",
+     "neon": "05bfcd14fa7d1c9b",
+     "sm_89": "da6bc091fd2ba526",
+     "avx2": "311c55576d9632f8"
     }
    },
    "i8": {
@@ -112365,10 +112585,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "d01a980c7e600317",
-     "neon": "a81ea52d37d4ecfe",
-     "sm_89": "7c111af9b1a68c04",
-     "avx2": "507587a051fdd68c"
+     "apple_m4": "9f95ba0ec937b78a",
+     "neon": "894c8c28363e94bd",
+     "sm_89": "fd6a7115a94d5140",
+     "avx2": "1026f5026f05c410"
     }
    },
    "i16": {
@@ -112379,10 +112599,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "00a309812d60a988",
-     "neon": "65bbea981f013944",
-     "sm_89": "5c6c56d0c0c0ba40",
-     "avx2": "e52eb88089ee660d"
+     "apple_m4": "a1a24844d9808d54",
+     "neon": "d4076cd95388174d",
+     "sm_89": "5f7350520c0becd3",
+     "avx2": "07c29c64919a0f75"
     }
    },
    "u8": {
@@ -112393,10 +112613,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "ffaf5957653fdaec",
-     "neon": "b6cd488105bf05b0",
-     "sm_89": "fc5995a0e7f73c77",
-     "avx2": "a83c1cb9355a40da"
+     "apple_m4": "d5fc571ac0091ec3",
+     "neon": "8eac94c3bd584a0f",
+     "sm_89": "230d402dea857181",
+     "avx2": "dd150f0e1a01389b"
     }
    },
    "u16": {
@@ -112407,10 +112627,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "766b9ada26db2d25",
-     "neon": "5cf0ed9bab49b9ea",
-     "sm_89": "2d499d32076a459e",
-     "avx2": "373e849980bb6393"
+     "apple_m4": "9c18502954c66a79",
+     "neon": "45a3abca6187d0ab",
+     "sm_89": "49c1d04d48b597c2",
+     "avx2": "5c2fd0d22abd83a1"
     }
    },
    "u1": {
@@ -112421,10 +112641,108 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "15c19d0cd7f6faa1",
-     "neon": "b44bb9dd186a1b37",
-     "sm_89": "d2c6f268529323c4",
-     "avx2": "b0de651140f0f75e"
+     "apple_m4": "d116385ee338ce83",
+     "neon": "f55afe5ab56a9ac6",
+     "sm_89": "ec6afd010483fcfd",
+     "avx2": "746117fb56ac2fde"
+    }
+   },
+   "f8e4m3fn": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "566241fb36d3837d",
+     "neon": "57cdc87870c21e77",
+     "sm_89": "da7dd0eaf9bd06bb",
+     "avx2": "18294835e4fdf2c9"
+    }
+   },
+   "f8e5m2": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "caa317ae6c560880",
+     "neon": "f8d1d46d7dc280b3",
+     "sm_89": "80fb4ffd3f4f4cb7",
+     "avx2": "4205e282adbebbf3"
+    }
+   },
+   "f6e2m3": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "581e399fdf233e82",
+     "neon": "36e255797627442b",
+     "sm_89": "ab631a3673dafda2",
+     "avx2": "6cca06530f14487f"
+    }
+   },
+   "f6e3m2": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "3bdca35c53b980d0",
+     "neon": "66ddcfe342d7eac3",
+     "sm_89": "961d6b3dc992e3ac",
+     "avx2": "e5e6efe5084d414a"
+    }
+   },
+   "f4e2m1": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "5c4afee99797abc0",
+     "neon": "3cd07209c8e12544",
+     "sm_89": "6dea4825b2ab22e8",
+     "avx2": "dfd110d2d0270597"
+    }
+   },
+   "f8e4m3fnuz": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "5bdcd63173f323b2",
+     "neon": "6263ae5a76bf5ff3",
+     "sm_89": "56648f6fdf296606",
+     "avx2": "375142fb792721f3"
+    }
+   },
+   "f8e5m2fnuz": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "ca8a68ccb279ff19",
+     "neon": "f4c2c7cd96566c1c",
+     "sm_89": "ed05fe906fedf5b5",
+     "avx2": "4b4a961b3a6c626d"
     }
    }
   },
@@ -113049,10 +113367,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "61c9d3d99ed457c8",
-     "neon": "19743510724b99f0",
-     "sm_89": "0a2ba5c6cbfb6b57",
-     "avx2": "46a6b2bfca0e347e"
+     "apple_m4": "ad176a495b038b5b",
+     "neon": "c96b5ea5f6140c0b",
+     "sm_89": "19c74b49efa2064e",
+     "avx2": "6588cbb637d80f1f"
     }
    },
    "bf16": {
@@ -113063,10 +113381,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "2016c77ecc9007d7",
-     "neon": "20cbedc82479e1dd",
-     "sm_89": "8d100128e34d0ba9",
-     "avx2": "c683988eb3cf2aad"
+     "apple_m4": "b25784ae032b0203",
+     "neon": "8295bda3d490e1db",
+     "sm_89": "b87b89738cf5b4d6",
+     "avx2": "5000fe3943299401"
     }
    },
    "i8": {
@@ -113077,10 +113395,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "befbd48bb08bc633",
-     "neon": "d132b6f8a0c2d5cf",
-     "sm_89": "1ad5fc51ed09c32f",
-     "avx2": "885c12a685566b5d"
+     "apple_m4": "6141201b7b7fd1b8",
+     "neon": "f706e45906ed4452",
+     "sm_89": "9e2dabdbc5a63b52",
+     "avx2": "4c6e0447d0c4eff0"
     }
    },
    "i16": {
@@ -113091,10 +113409,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "6b4f4bad19be5073",
-     "neon": "1a293ad1f6ca4bb0",
-     "sm_89": "cf34758985a2adb1",
-     "avx2": "850e4668928e426c"
+     "apple_m4": "52cb7d1d0b84751f",
+     "neon": "7c563261b61f8229",
+     "sm_89": "c516d6046c57560e",
+     "avx2": "06ba63229a544dd2"
     }
    },
    "u8": {
@@ -113105,10 +113423,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "054b1e96b3c40c8f",
-     "neon": "3b4f1d80a4621fc6",
-     "sm_89": "5ac5a8ad0a8c40c1",
-     "avx2": "1a73019200d952af"
+     "apple_m4": "9d5115d3667dc3af",
+     "neon": "4f92fc2282cbe485",
+     "sm_89": "46535121396c631a",
+     "avx2": "2d128e8a8392b2f8"
     }
    },
    "u16": {
@@ -113119,10 +113437,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "5771448ff8311618",
-     "neon": "0ce8be8a379e7033",
-     "sm_89": "0d2f0df256c12f0a",
-     "avx2": "9f61f32322f0a08e"
+     "apple_m4": "03387ab105083c4c",
+     "neon": "26f3324061bf1a56",
+     "sm_89": "0107902cde9295dc",
+     "avx2": "75c7666b425c2a9c"
     }
    },
    "u1": {
@@ -113133,10 +113451,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "48d9264116cf56df",
-     "neon": "0b2fdbe4bf016183",
-     "sm_89": "f86dc8f95ea2312c",
-     "avx2": "7d8d711912047f85"
+     "apple_m4": "8184ede9a6584b64",
+     "neon": "81ca5254dda55deb",
+     "sm_89": "eeef71e52ed07f60",
+     "avx2": "facd092617476b04"
     }
    }
   },
@@ -113311,83 +113629,6 @@
      "avx2": "515bed288f11490e"
     }
    },
-   "f8e4m3fn": {
-    "refused": {
-     "*": "sindg has no table for f8e4m3fn: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "ed880001d94e9940",
-     "neon": "ed880001d94e9940",
-     "sm_89": "ed880001d94e9940",
-     "avx2": "ed880001d94e9940"
-    }
-   },
-   "f8e5m2": {
-    "refused": {
-     "*": "sindg has no table for f8e5m2: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "d1fc220dfa2f091d",
-     "neon": "d1fc220dfa2f091d",
-     "sm_89": "d1fc220dfa2f091d",
-     "avx2": "d1fc220dfa2f091d"
-    }
-   },
-   "f6e2m3": {
-    "refused": {
-     "*": "sindg has no table for f6e2m3: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "867541307c1ea9d9",
-     "neon": "867541307c1ea9d9",
-     "sm_89": "867541307c1ea9d9",
-     "avx2": "867541307c1ea9d9"
-    }
-   },
-   "f6e3m2": {
-    "refused": {
-     "*": "sindg has no table for f6e3m2: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "ec6a36631e2b9e06",
-     "neon": "ec6a36631e2b9e06",
-     "sm_89": "ec6a36631e2b9e06",
-     "avx2": "ec6a36631e2b9e06"
-    }
-   },
-   "f4e2m1": {
-    "refused": {
-     "*": "sindg has no table for f4e2m1: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "727eff98d71da256",
-     "neon": "727eff98d71da256",
-     "sm_89": "727eff98d71da256",
-     "avx2": "727eff98d71da256"
-    }
-   },
-   "f8e4m3fnuz": {
-    "refused": {
-     "*": "sindg has no table for f8e4m3fnuz: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "706b57cd4f1d0a2d",
-     "neon": "706b57cd4f1d0a2d",
-     "sm_89": "706b57cd4f1d0a2d",
-     "avx2": "706b57cd4f1d0a2d"
-    }
-   },
-   "f8e5m2fnuz": {
-    "refused": {
-     "*": "sindg has no table for f8e5m2fnuz: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "d5cb0ad7cd483d80",
-     "neon": "d5cb0ad7cd483d80",
-     "sm_89": "d5cb0ad7cd483d80",
-     "avx2": "d5cb0ad7cd483d80"
-    }
-   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -113484,6 +113725,104 @@
      "neon": "11f9c402de1b42ed",
      "sm_89": "12e56d23ef214124",
      "avx2": "bc965c9950a1093f"
+    }
+   },
+   "f8e4m3fn": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "ca1b82985eefaf6a",
+     "neon": "87ea563612d5a37e",
+     "sm_89": "a7de78062baff0a4",
+     "avx2": "bdd1c2cf0d4eb6c6"
+    }
+   },
+   "f8e5m2": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "9336aeed619b9c75",
+     "neon": "8bad9b8e0b357d43",
+     "sm_89": "80c16f99dbcc6571",
+     "avx2": "f2fd7f43294fe9c7"
+    }
+   },
+   "f6e2m3": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "8d6f4da98de9941c",
+     "neon": "3ee2c416bb164473",
+     "sm_89": "a91dcfceea13c1d1",
+     "avx2": "17e473f4c1f7300d"
+    }
+   },
+   "f6e3m2": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "fee8b63e3374330e",
+     "neon": "78ceceabd3249685",
+     "sm_89": "63fed3e17337935e",
+     "avx2": "e921ed177a381793"
+    }
+   },
+   "f4e2m1": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "ab92441a81cd9d8e",
+     "neon": "ff4099c3d68fcfcd",
+     "sm_89": "7df45e3eb4f74d5e",
+     "avx2": "b0d6ec7ffd8f8217"
+    }
+   },
+   "f8e4m3fnuz": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "fc496c46520462d8",
+     "neon": "3534cd0f93534c8c",
+     "sm_89": "58f7a6cffba7e291",
+     "avx2": "a4bd30d05d8ef894"
+    }
+   },
+   "f8e5m2fnuz": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "c3b1c72ff8d971f2",
+     "neon": "ea879f3bfdea64dd",
+     "sm_89": "5082e374b796b132",
+     "avx2": "2fa47d5c9ccaab3a"
     }
    }
   },
@@ -114044,83 +114383,6 @@
      "avx2": "3b8c6f44fa9ec4b0"
     }
    },
-   "f8e4m3fn": {
-    "refused": {
-     "*": "sinpi has no table for f8e4m3fn: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "3fd89daff751ae4c",
-     "neon": "3fd89daff751ae4c",
-     "sm_89": "3fd89daff751ae4c",
-     "avx2": "3fd89daff751ae4c"
-    }
-   },
-   "f8e5m2": {
-    "refused": {
-     "*": "sinpi has no table for f8e5m2: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "728a3e365d4606f9",
-     "neon": "728a3e365d4606f9",
-     "sm_89": "728a3e365d4606f9",
-     "avx2": "728a3e365d4606f9"
-    }
-   },
-   "f6e2m3": {
-    "refused": {
-     "*": "sinpi has no table for f6e2m3: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "9a9ec075304e0671",
-     "neon": "9a9ec075304e0671",
-     "sm_89": "9a9ec075304e0671",
-     "avx2": "9a9ec075304e0671"
-    }
-   },
-   "f6e3m2": {
-    "refused": {
-     "*": "sinpi has no table for f6e3m2: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "131b5b9ac2a71915",
-     "neon": "131b5b9ac2a71915",
-     "sm_89": "131b5b9ac2a71915",
-     "avx2": "131b5b9ac2a71915"
-    }
-   },
-   "f4e2m1": {
-    "refused": {
-     "*": "sinpi has no table for f4e2m1: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "a361fe922aeb2ce9",
-     "neon": "a361fe922aeb2ce9",
-     "sm_89": "a361fe922aeb2ce9",
-     "avx2": "a361fe922aeb2ce9"
-    }
-   },
-   "f8e4m3fnuz": {
-    "refused": {
-     "*": "sinpi has no table for f8e4m3fnuz: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "2b4661f49bf6d5ad",
-     "neon": "2b4661f49bf6d5ad",
-     "sm_89": "2b4661f49bf6d5ad",
-     "avx2": "2b4661f49bf6d5ad"
-    }
-   },
-   "f8e5m2fnuz": {
-    "refused": {
-     "*": "sinpi has no table for f8e5m2fnuz: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "1ffecf8ae41573a3",
-     "neon": "1ffecf8ae41573a3",
-     "sm_89": "1ffecf8ae41573a3",
-     "avx2": "1ffecf8ae41573a3"
-    }
-   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -114129,10 +114391,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "22210af320c020dd",
-     "neon": "75eaac763b108217",
-     "sm_89": "4c32bf54b94f7c96",
-     "avx2": "b96ec253a8045804"
+     "apple_m4": "f7014ba79e664d3b",
+     "neon": "57d335de4d4cbf04",
+     "sm_89": "eb0c74ee7c10f7a0",
+     "avx2": "75a5b5415122340e"
     }
    },
    "bf16": {
@@ -114143,10 +114405,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "514eee5c62161a82",
-     "neon": "50ad604f92ea2da0",
-     "sm_89": "26c63e589788692d",
-     "avx2": "bd13ecf68b299f89"
+     "apple_m4": "ea88436c4955ea45",
+     "neon": "fe8561d956cd8a56",
+     "sm_89": "020de7d0e7f99185",
+     "avx2": "6aa4ba6f310b5248"
     }
    },
    "i8": {
@@ -114157,10 +114419,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "3103fa87a28877d7",
-     "neon": "551ddb87620dfff1",
-     "sm_89": "991c994d3cb2f93f",
-     "avx2": "ce86f86053a11258"
+     "apple_m4": "4fa3b2df34eb269e",
+     "neon": "397d411da56af0b4",
+     "sm_89": "29ce41becb230561",
+     "avx2": "58b7424db3195582"
     }
    },
    "i16": {
@@ -114171,10 +114433,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "0fdcb2db86f1b1b6",
-     "neon": "efac2f51d4df591e",
-     "sm_89": "6b3ec96b7d55b4c1",
-     "avx2": "5a915f4a650fc65a"
+     "apple_m4": "0c3e25ac2b52793f",
+     "neon": "3fd56e0902f33540",
+     "sm_89": "cbdd15fc892493c6",
+     "avx2": "08e438be96fa40dc"
     }
    },
    "u8": {
@@ -114185,10 +114447,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "d06b3a344f900c59",
-     "neon": "532ebbb07c39d280",
-     "sm_89": "017151a75941f672",
-     "avx2": "5588ead9586c05ac"
+     "apple_m4": "a542d6eeb9024058",
+     "neon": "9132facd37b44065",
+     "sm_89": "308ad9997d452360",
+     "avx2": "15f93f2c0e2edf75"
     }
    },
    "u16": {
@@ -114199,10 +114461,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "903fddc6ea264549",
-     "neon": "b1ebfea6a6c107e6",
-     "sm_89": "d95314b11a316341",
-     "avx2": "0854ec8803765bf5"
+     "apple_m4": "d343c585d8365c2a",
+     "neon": "89ecf3440346a957",
+     "sm_89": "fab534f96d9de0bd",
+     "avx2": "abfa88a1e07e7dea"
     }
    },
    "u1": {
@@ -114213,10 +114475,108 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "943fc02f6313e062",
-     "neon": "ae11e5959c421a9b",
-     "sm_89": "e1fc78f2463c9ff7",
-     "avx2": "983fe429e0c29bca"
+     "apple_m4": "7967d277e8728db5",
+     "neon": "eada38d0da5541bd",
+     "sm_89": "346909c8a4e41965",
+     "avx2": "364cdff3fd0d7ea7"
+    }
+   },
+   "f8e4m3fn": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "19c706c2b9f62d93",
+     "neon": "10f4ae3792de686d",
+     "sm_89": "c94b9a74cd50e2c6",
+     "avx2": "00ebb2b4f885b7cc"
+    }
+   },
+   "f8e5m2": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "58221fc196e3cbec",
+     "neon": "7e106911b3f27089",
+     "sm_89": "979725deb60f2f3f",
+     "avx2": "b9b661cb22cb6a14"
+    }
+   },
+   "f6e2m3": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "5aeb7a07290797b4",
+     "neon": "50fde38650905f27",
+     "sm_89": "c61bd3156427d477",
+     "avx2": "e23a6fea078bae23"
+    }
+   },
+   "f6e3m2": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "a3341a08c25f9b0e",
+     "neon": "590160ef5b8bf595",
+     "sm_89": "bf04c34cfa7f41c4",
+     "avx2": "16a5f355dd784a4a"
+    }
+   },
+   "f4e2m1": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "9dd065afa7f04d72",
+     "neon": "1f6078f2e5089df1",
+     "sm_89": "0064c779d2ba6fb6",
+     "avx2": "bb7b98c843b0ddb0"
+    }
+   },
+   "f8e4m3fnuz": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "4dff81201012ca1c",
+     "neon": "0459fca67e2403c9",
+     "sm_89": "60a784668cf29e2a",
+     "avx2": "ad7321d552bed8c2"
+    }
+   },
+   "f8e5m2fnuz": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "2da2175f05cc8ff4",
+     "neon": "e5f04e1c8da38a53",
+     "sm_89": "711626fa4976b0a6",
+     "avx2": "d70b88211cb798b1"
     }
    }
   },
@@ -115607,9 +115967,9 @@
     },
     "keys": {
      "apple_m4": "bcd93a64550ff674",
-     "neon": "2371a2f130918aa0",
+     "neon": "4a7b0fe2e0934580",
      "sm_89": "68a8a0b175bb0700",
-     "avx2": "5b176a9b7943acea"
+     "avx2": "1189eef30108d070"
     }
    }
   },
@@ -120343,83 +120703,6 @@
      "avx2": "837fd20dd0573ddf"
     }
    },
-   "f8e4m3fn": {
-    "refused": {
-     "*": "tandg has no table for f8e4m3fn: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "75f92872ad2b904f",
-     "neon": "75f92872ad2b904f",
-     "sm_89": "75f92872ad2b904f",
-     "avx2": "75f92872ad2b904f"
-    }
-   },
-   "f8e5m2": {
-    "refused": {
-     "*": "tandg has no table for f8e5m2: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "de96e26c22e1454a",
-     "neon": "de96e26c22e1454a",
-     "sm_89": "de96e26c22e1454a",
-     "avx2": "de96e26c22e1454a"
-    }
-   },
-   "f6e2m3": {
-    "refused": {
-     "*": "tandg has no table for f6e2m3: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "41968ddbdfb0bc0e",
-     "neon": "41968ddbdfb0bc0e",
-     "sm_89": "41968ddbdfb0bc0e",
-     "avx2": "41968ddbdfb0bc0e"
-    }
-   },
-   "f6e3m2": {
-    "refused": {
-     "*": "tandg has no table for f6e3m2: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "58a8f67c9105e864",
-     "neon": "58a8f67c9105e864",
-     "sm_89": "58a8f67c9105e864",
-     "avx2": "58a8f67c9105e864"
-    }
-   },
-   "f4e2m1": {
-    "refused": {
-     "*": "tandg has no table for f4e2m1: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "1116d3e24cea097a",
-     "neon": "1116d3e24cea097a",
-     "sm_89": "1116d3e24cea097a",
-     "avx2": "1116d3e24cea097a"
-    }
-   },
-   "f8e4m3fnuz": {
-    "refused": {
-     "*": "tandg has no table for f8e4m3fnuz: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "9c52e8ac9286b502",
-     "neon": "9c52e8ac9286b502",
-     "sm_89": "9c52e8ac9286b502",
-     "avx2": "9c52e8ac9286b502"
-    }
-   },
-   "f8e5m2fnuz": {
-    "refused": {
-     "*": "tandg has no table for f8e5m2fnuz: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "10bc3cd19dad13a2",
-     "neon": "10bc3cd19dad13a2",
-     "sm_89": "10bc3cd19dad13a2",
-     "avx2": "10bc3cd19dad13a2"
-    }
-   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -120516,6 +120799,104 @@
      "neon": "3190c97c5306f63e",
      "sm_89": "030e6712ff2435e1",
      "avx2": "acf3f91a3f6133d3"
+    }
+   },
+   "f8e4m3fn": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "d1330d586fddb419",
+     "neon": "2138f7fa80f99204",
+     "sm_89": "7db151d5bed3c922",
+     "avx2": "8b4a2707204c1cbe"
+    }
+   },
+   "f8e5m2": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "4d4b63328b2b3e3b",
+     "neon": "7cdab2d5bca296c6",
+     "sm_89": "37a1805718247a3b",
+     "avx2": "6ff053c1662291c5"
+    }
+   },
+   "f6e2m3": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "09d2571e9988a9dc",
+     "neon": "47e83cde848baf03",
+     "sm_89": "a2e05a5c35710b0c",
+     "avx2": "4ac26bec8a217754"
+    }
+   },
+   "f6e3m2": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "4b39a9a082e42a7d",
+     "neon": "03148ff92195949a",
+     "sm_89": "de3d4d4f4a155533",
+     "avx2": "33851782cb647c4a"
+    }
+   },
+   "f4e2m1": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "adc3b1e3c083d4d4",
+     "neon": "be6821327acd7399",
+     "sm_89": "f1c0d61cec3aab7f",
+     "avx2": "2d4250586fbf802e"
+    }
+   },
+   "f8e4m3fnuz": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "3f9da78c2fc58bd2",
+     "neon": "473f7b3701cebfa9",
+     "sm_89": "48cd1680a8da8a07",
+     "avx2": "7b396ecc87a173f4"
+    }
+   },
+   "f8e5m2fnuz": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "8f8345bf03189f08",
+     "neon": "cef8888058eca0fb",
+     "sm_89": "58cc3127d98f2f52",
+     "avx2": "d4c0a0a1fe04f0a4"
     }
    }
   },
@@ -121076,83 +121457,6 @@
      "avx2": "04dda0e7aaeff0a5"
     }
    },
-   "f8e4m3fn": {
-    "refused": {
-     "*": "tanpi has no table for f8e4m3fn: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "cf21f982906e1e5d",
-     "neon": "cf21f982906e1e5d",
-     "sm_89": "cf21f982906e1e5d",
-     "avx2": "cf21f982906e1e5d"
-    }
-   },
-   "f8e5m2": {
-    "refused": {
-     "*": "tanpi has no table for f8e5m2: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "1fdb45173164403e",
-     "neon": "1fdb45173164403e",
-     "sm_89": "1fdb45173164403e",
-     "avx2": "1fdb45173164403e"
-    }
-   },
-   "f6e2m3": {
-    "refused": {
-     "*": "tanpi has no table for f6e2m3: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "8068d36259c5513b",
-     "neon": "8068d36259c5513b",
-     "sm_89": "8068d36259c5513b",
-     "avx2": "8068d36259c5513b"
-    }
-   },
-   "f6e3m2": {
-    "refused": {
-     "*": "tanpi has no table for f6e3m2: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "8d597cb459122273",
-     "neon": "8d597cb459122273",
-     "sm_89": "8d597cb459122273",
-     "avx2": "8d597cb459122273"
-    }
-   },
-   "f4e2m1": {
-    "refused": {
-     "*": "tanpi has no table for f4e2m1: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "687eaa03387a3588",
-     "neon": "687eaa03387a3588",
-     "sm_89": "687eaa03387a3588",
-     "avx2": "687eaa03387a3588"
-    }
-   },
-   "f8e4m3fnuz": {
-    "refused": {
-     "*": "tanpi has no table for f8e4m3fnuz: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "48e9e283169849c0",
-     "neon": "48e9e283169849c0",
-     "sm_89": "48e9e283169849c0",
-     "avx2": "48e9e283169849c0"
-    }
-   },
-   "f8e5m2fnuz": {
-    "refused": {
-     "*": "tanpi has no table for f8e5m2fnuz: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "e31431aa9bf7d636",
-     "neon": "e31431aa9bf7d636",
-     "sm_89": "e31431aa9bf7d636",
-     "avx2": "e31431aa9bf7d636"
-    }
-   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -121161,10 +121465,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "810ca5fd07e9cf7a",
-     "neon": "43cda96a50fb92fd",
-     "sm_89": "5a7ca0f479ff40d3",
-     "avx2": "f64e74c84a491671"
+     "apple_m4": "bf52f75a0b432298",
+     "neon": "acbff48ee585ad27",
+     "sm_89": "bca1cb49ecd0c5a3",
+     "avx2": "00c317067f10822c"
     }
    },
    "bf16": {
@@ -121175,10 +121479,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "739819171351efd1",
-     "neon": "652a29b3849abdcf",
-     "sm_89": "de1830758605e3ae",
-     "avx2": "eb0d7da81ff28bf8"
+     "apple_m4": "ddf1ece4de46156a",
+     "neon": "5cb9040055f73ef8",
+     "sm_89": "fe1aed640bf8dd78",
+     "avx2": "ee61aad1fc52487e"
     }
    },
    "i8": {
@@ -121189,10 +121493,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "91477f96b10f6ea7",
-     "neon": "0d4aa5cf1f1d300f",
-     "sm_89": "c7c065dbecc8db98",
-     "avx2": "290ea5cf759dd988"
+     "apple_m4": "c12756f2b9b6efd6",
+     "neon": "8935363ec27a7d1f",
+     "sm_89": "86d305f4545f0942",
+     "avx2": "8c1eb543e939ffe8"
     }
    },
    "i16": {
@@ -121203,10 +121507,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "645c9e0de585c963",
-     "neon": "884d7fb78bd592c5",
-     "sm_89": "5ba8e22470040503",
-     "avx2": "68d2082700fb49ab"
+     "apple_m4": "ca04698ac5a53464",
+     "neon": "6ca1715b02f75633",
+     "sm_89": "26b725cb83644610",
+     "avx2": "d8e6aed9693deb50"
     }
    },
    "u8": {
@@ -121217,10 +121521,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "e0c49b9ed52d5a90",
-     "neon": "52b213c41d372174",
-     "sm_89": "1423909ecacaba12",
-     "avx2": "23040f64a11370fe"
+     "apple_m4": "99d22e706321a33b",
+     "neon": "a9d8883afd5f645d",
+     "sm_89": "cc268e07de27281f",
+     "avx2": "8dd04138861bcc2d"
     }
    },
    "u16": {
@@ -121231,10 +121535,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "431b38bdf32643a1",
-     "neon": "83ca7cc26be85a11",
-     "sm_89": "7b74fbd879138da6",
-     "avx2": "2294f339d1296070"
+     "apple_m4": "f2584fcb11f56811",
+     "neon": "d069b609ac25e3ec",
+     "sm_89": "60198358643610b6",
+     "avx2": "4c6e983fd133493d"
     }
    },
    "u1": {
@@ -121245,10 +121549,108 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "e4623e56b2e34ef2",
-     "neon": "925b259facbfdfae",
-     "sm_89": "cd5e9d7d80bdd85d",
-     "avx2": "a88f9650f5ea0059"
+     "apple_m4": "1f8ada3faa51459c",
+     "neon": "409815a8abdd2167",
+     "sm_89": "9ef253ea5b9f8d39",
+     "avx2": "fe7df7125173fa90"
+    }
+   },
+   "f8e4m3fn": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "f52ebe2716d4b364",
+     "neon": "e33a7d42435ff956",
+     "sm_89": "9353a533fe428b43",
+     "avx2": "97f8bf659fcef601"
+    }
+   },
+   "f8e5m2": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "35f4ad30f3316bf4",
+     "neon": "3d3f3b226d7528fe",
+     "sm_89": "fe186a4e1ed680ad",
+     "avx2": "f2b9d4ce25434e38"
+    }
+   },
+   "f6e2m3": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "1c10c641f65691df",
+     "neon": "e769bba859e8c563",
+     "sm_89": "10d95e3676d0e8c0",
+     "avx2": "b3ec6440627f4c17"
+    }
+   },
+   "f6e3m2": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "0ab0195d95956992",
+     "neon": "c42d8f473117823d",
+     "sm_89": "449c481462b2042b",
+     "avx2": "7a5f0c641a737666"
+    }
+   },
+   "f4e2m1": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "87a03e7491b3b4f0",
+     "neon": "503fcde1213342f6",
+     "sm_89": "fecb4b2b3a5ccf43",
+     "avx2": "f2ea6c914a370e90"
+    }
+   },
+   "f8e4m3fnuz": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "fc7f64c8bad42a50",
+     "neon": "0f67b669600c11ca",
+     "sm_89": "b2cb3dbe650c9ad1",
+     "avx2": "7ce158e81471eb3e"
+    }
+   },
+   "f8e5m2fnuz": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "99645e24db04a83a",
+     "neon": "0b869dc35574daa1",
+     "sm_89": "4427693f7199d1b7",
+     "avx2": "f19a5b8e06a9a2a6"
     }
    }
   },
@@ -121416,9 +121818,9 @@
     },
     "keys": {
      "apple_m4": "5d8eb317820e9653",
-     "neon": "2fc57e3eb1487eba",
+     "neon": "fba299e95f33b03f",
      "sm_89": "a45c07fb84c59d11",
-     "avx2": "6268e82623e5d3fa"
+     "avx2": "c551133b6c79937d"
     }
    },
    "c32": {
@@ -121518,9 +121920,9 @@
     },
     "keys": {
      "apple_m4": "ee1d027a0f6fcae9",
-     "neon": "ff37dbdf974c8b8f",
+     "neon": "a3a2bf390680fce2",
      "sm_89": "b494ccafefe762dc",
-     "avx2": "1649e8e2cbe85f1d"
+     "avx2": "86e9160dc0be2bfc"
     }
    },
    "f8e4m3fn": {
@@ -125637,10 +126039,10 @@
      "*": ""
     },
     "keys": {
-     "apple_m4": "e194a66cad810bf1",
-     "neon": "fb05472e524cbc6f",
-     "sm_89": "7e0b7221f44aa57e",
-     "avx2": "8ef1920207af0934"
+     "apple_m4": "e63d54b7b142adc0",
+     "neon": "709caf20c9e5c344",
+     "sm_89": "14f1958576b279e7",
+     "avx2": "dfb7e4c093772e67"
     }
    }
   },
@@ -125815,83 +126217,6 @@
      "avx2": "8756cccd56cc1db6"
     }
    },
-   "f8e4m3fn": {
-    "refused": {
-     "*": "gamma has no table for f8e4m3fn: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "ed107d6a1b8f4a85",
-     "neon": "ed107d6a1b8f4a85",
-     "sm_89": "ed107d6a1b8f4a85",
-     "avx2": "ed107d6a1b8f4a85"
-    }
-   },
-   "f8e5m2": {
-    "refused": {
-     "*": "gamma has no table for f8e5m2: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "558e68f4900347b2",
-     "neon": "558e68f4900347b2",
-     "sm_89": "558e68f4900347b2",
-     "avx2": "558e68f4900347b2"
-    }
-   },
-   "f6e2m3": {
-    "refused": {
-     "*": "gamma has no table for f6e2m3: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "61f4a0a6744e4ef0",
-     "neon": "61f4a0a6744e4ef0",
-     "sm_89": "61f4a0a6744e4ef0",
-     "avx2": "61f4a0a6744e4ef0"
-    }
-   },
-   "f6e3m2": {
-    "refused": {
-     "*": "gamma has no table for f6e3m2: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "ceaab1f97bdb5d77",
-     "neon": "ceaab1f97bdb5d77",
-     "sm_89": "ceaab1f97bdb5d77",
-     "avx2": "ceaab1f97bdb5d77"
-    }
-   },
-   "f4e2m1": {
-    "refused": {
-     "*": "gamma has no table for f4e2m1: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "f4685acc2722d7ee",
-     "neon": "f4685acc2722d7ee",
-     "sm_89": "f4685acc2722d7ee",
-     "avx2": "f4685acc2722d7ee"
-    }
-   },
-   "f8e4m3fnuz": {
-    "refused": {
-     "*": "gamma has no table for f8e4m3fnuz: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "2116f56cf8558136",
-     "neon": "2116f56cf8558136",
-     "sm_89": "2116f56cf8558136",
-     "avx2": "2116f56cf8558136"
-    }
-   },
-   "f8e5m2fnuz": {
-    "refused": {
-     "*": "gamma has no table for f8e5m2fnuz: a float of 8 bits or fewer computes by the tables of the basic functions of one or 2 operands, and of 3 where the type has 6 bits or fewer, and krn computes no function in a wider type for its caller"
-    },
-    "keys": {
-     "apple_m4": "2e06ea070da01e29",
-     "neon": "2e06ea070da01e29",
-     "sm_89": "2e06ea070da01e29",
-     "avx2": "2e06ea070da01e29"
-    }
-   },
    "f16": {
     "reference": "mpmath",
     "finer": true,
@@ -125988,6 +126313,104 @@
      "neon": "ea984bd694869959",
      "sm_89": "d847bc71957e2787",
      "avx2": "50f9e46b03f85d2b"
+    }
+   },
+   "f8e4m3fn": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "3c8306e240962886",
+     "neon": "ed9bb5956bffecb2",
+     "sm_89": "81b80260fce9afb7",
+     "avx2": "cbee61bb9ff0a147"
+    }
+   },
+   "f8e5m2": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "912a6df9e201bfa6",
+     "neon": "2c58e37b724407c4",
+     "sm_89": "dc2996907a67cec5",
+     "avx2": "360fe8dbc8970c36"
+    }
+   },
+   "f6e2m3": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "a10269248778b2b5",
+     "neon": "10ace47764b9733a",
+     "sm_89": "146ea324e5fda868",
+     "avx2": "739e017fe4d99a16"
+    }
+   },
+   "f6e3m2": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "6219f92580ef45d5",
+     "neon": "369e87b7a1ee92ef",
+     "sm_89": "ebb26ca3b624336a",
+     "avx2": "12a6eef4c313c4a5"
+    }
+   },
+   "f4e2m1": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "f01d62457f728c64",
+     "neon": "80156d85a5a37652",
+     "sm_89": "cc4fd04ca2510116",
+     "avx2": "5e555716ef4ed939"
+    }
+   },
+   "f8e4m3fnuz": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "83559138d2eb69df",
+     "neon": "36f930f0dcb73c2b",
+     "sm_89": "c3950508a277119c",
+     "avx2": "42a63f9fbf3a2ebc"
+    }
+   },
+   "f8e5m2fnuz": {
+    "reference": "mpmath placed on the grid",
+    "finer": true,
+    "bound": 2.0,
+    "routes": {
+     "*": ""
+    },
+    "keys": {
+     "apple_m4": "bd0199c44b446252",
+     "neon": "6b49d73c73753f58",
+     "sm_89": "c9cde30c31b5d45f",
+     "avx2": "b53b7cf4be9647d0"
     }
    }
   }

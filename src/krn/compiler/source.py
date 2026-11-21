@@ -11,7 +11,7 @@ import linecache
 import sys
 import sysconfig
 import threading
-from collections import ChainMap
+from collections import ChainMap, Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import is_dataclass
 from enum import Enum, StrEnum, auto
@@ -124,7 +124,7 @@ _LOCK = threading.Lock()  # the scan and the lookup run as one step, so a lookup
 
 @cache
 def _private_sources() -> tuple[str, ...]:
-    """The roots of the sources a user's program does not own: the krn package, the standard library and packages."""
+    """The roots of the sources a user's program does not own: krn, the standard library and packages."""
     paths = sysconfig.get_paths()
     return tuple(str(Path(p).resolve()) for p in (PACKAGE, paths["stdlib"], paths["purelib"]))
 
@@ -402,6 +402,7 @@ class Module:
         self.bound_files: tuple[str, ...] = ()  # the user files those values come from, for a capture's key
         # Module state a kernel cannot read: it is captured from source, so a value here is not part of its cache key
         self.variables = frozenset(name for n in self.tree.body for name in _assigned(n))
+        self.constants = self._constants()  # the exception: names bound once to number literals
         self._resolved: dict[str, Sketch] | None = None
         # What only a type checker imports: annotations may name it, so it is imported when one first does
         self._type_only: dict[str, ast.ImportFrom] = {
@@ -429,6 +430,33 @@ class Module:
         if self._resolved is None:
             self._resolved = self._package_names(self.tree.body)
         return self._resolved
+
+    @staticmethod
+    def _is_number(written: ast.expr) -> bool:
+        """Whether an expression is a number literal, with or without a sign."""
+        match written:
+            case ast.Constant(value=int() | float() as value):
+                return not isinstance(value, bool)
+            case ast.UnaryOp(op=ast.USub() | ast.UAdd(), operand=ast.Constant(value=int() | float() as value)):
+                return not isinstance(value, bool)
+        return False
+
+    def _constants(self) -> dict[str, ast.expr]:
+        """The module constants a kernel may read, each with the expression that writes it.
+
+        One is a name bound once at module level to a number literal or to a tuple of number literals. A kernel
+        reads the literal from the text, never the value the name holds when the kernel runs, so the constant is in
+        the digest a capture is keyed by, as the kernel's own literals are."""
+        bound = Counter(name for statement in self.tree.body for name in _assigned(statement))
+        found: dict[str, ast.expr] = {}
+        for statement in self.tree.body:
+            if not isinstance(statement, ast.Assign | ast.AnnAssign) or statement.value is None:
+                continue
+            value, names = statement.value, _assigned(statement)
+            parts = value.elts if isinstance(value, ast.Tuple) else [value]
+            if len(names) == 1 and bound[names[0]] == 1 and parts and all(self._is_number(part) for part in parts):
+                found[names[0]] = value
+        return found
 
     def _sibling(self, node: ast.ImportFrom) -> Path:
         base = self.path.parent.joinpath(*[".."] * (node.level - 1))

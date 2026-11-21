@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, NoReturn, overload
 from typing import Literal as L
 
 from ..types.classes import Class
+from ..types.method import Method
 from ..types.numbers.floating import FloatingPoint, Selector, bf16, cfp, f8e4m3fn, f8e5m2, f16, f32, f64, fp
 from ..types.numbers.integer import Integer, i32, u1
 from ..types.numbers.scalar import Ordered, Scalar
@@ -267,12 +268,12 @@ class Tile[E: Scalar, R: Rank = Rank]:
         """In place: limit every element to [low, high]."""
         return math.clip(self, low, high)
 
-    def cos[F: fp, D: Rank](self: Tile[F, D]) -> Tile[F, D]:
-        """Cosine."""
-        return math.cos(self)
+    def cos[F: fp, D: Rank](self: Tile[F, D], *, method: Method | None = None) -> Tile[F, D]:
+        """Cosine, in the version `method` names, as `math.cos`."""
+        return math.cos(self, method=method)
 
-    def cos_(self) -> Tile[E, R]:
-        """In place: cosine."""
+    def cos_(self, *, method: Method | None = None) -> Tile[E, R]:
+        """In place: cosine, in the version `method` names."""
         intercepted_by_capture("Tile.cos_")
 
     @overload
@@ -316,9 +317,9 @@ class Tile[E: Scalar, R: Rank = Rank]:
         """In place: error function."""
         intercepted_by_capture("Tile.erf_")
 
-    def exp[F: fp, D: Rank](self: Tile[F, D]) -> Tile[F, D]:
-        """E^x."""
-        return math.exp(self)
+    def exp[F: fp, D: Rank](self: Tile[F, D], *, method: Method | None = None) -> Tile[F, D]:
+        """E^x, in the version `method` names, as `math.exp`."""
+        return math.exp(self, method=method)
 
     def exp10[F: fp, D: Rank](self: Tile[F, D]) -> Tile[F, D]:
         """10^x."""
@@ -328,24 +329,24 @@ class Tile[E: Scalar, R: Rank = Rank]:
         """In place: 10^x."""
         intercepted_by_capture("Tile.exp10_")
 
-    def exp2[F: fp, D: Rank](self: Tile[F, D]) -> Tile[F, D]:
-        """2^x."""
-        return math.exp2(self)
+    def exp2[F: fp, D: Rank](self: Tile[F, D], *, method: Method | None = None) -> Tile[F, D]:
+        """2^x, in the version `method` names, as `math.exp2`."""
+        return math.exp2(self, method=method)
 
-    def exp2_(self) -> Tile[E, R]:
-        """In place: 2^x."""
+    def exp2_(self, *, method: Method | None = None) -> Tile[E, R]:
+        """In place: 2^x, in the version `method` names."""
         intercepted_by_capture("Tile.exp2_")
 
-    def exp_(self) -> Tile[E, R]:
-        """In place: e^x."""
+    def exp_(self, *, method: Method | None = None) -> Tile[E, R]:
+        """In place: e^x, in the version `method` names."""
         intercepted_by_capture("Tile.exp_")
 
-    def expm1[F: fp, D: Rank](self: Tile[F, D]) -> Tile[F, D]:
-        """E^x - 1, accurate near zero."""
-        return math.expm1(self)
+    def expm1[F: fp, D: Rank](self: Tile[F, D], *, method: Method | None = None) -> Tile[F, D]:
+        """E^x - 1, accurate near zero, in the version `method` names, as `math.expm1`."""
+        return math.expm1(self, method=method)
 
-    def expm1_(self) -> Tile[E, R]:
-        """In place: e^x - 1, accurate near zero."""
+    def expm1_(self, *, method: Method | None = None) -> Tile[E, R]:
+        """In place: e^x - 1, accurate near zero, in the version `method` names."""
         intercepted_by_capture("Tile.expm1_")
 
     def floor[F: fp, D: Rank](self: Tile[F, D]) -> Tile[F, D]:
@@ -372,36 +373,36 @@ class Tile[E: Scalar, R: Rank = Rank]:
         """In place: x * Phi(x), the exact Gaussian form."""
         return math.gelu(self)
 
-    def log[F: fp, D: Rank](self: Tile[F, D]) -> Tile[F, D]:
-        """Natural logarithm."""
-        return math.log(self)
+    def log[F: fp, D: Rank](self: Tile[F, D], *, method: Method | None = None) -> Tile[F, D]:
+        """Natural logarithm, in the version `method` names, as `math.log`."""
+        return math.log(self, method=method)
 
-    def log10[F: fp, D: Rank](self: Tile[F, D]) -> Tile[F, D]:
-        """Base 10 logarithm."""
-        return math.log10(self)
+    def log10[F: fp, D: Rank](self: Tile[F, D], *, method: Method | None = None) -> Tile[F, D]:
+        """Base 10 logarithm, in the version `method` names, as `math.log10`."""
+        return math.log10(self, method=method)
 
-    def log10_(self) -> Tile[E, R]:
-        """In place: base 10 logarithm."""
+    def log10_(self, *, method: Method | None = None) -> Tile[E, R]:
+        """In place: base 10 logarithm, in the version `method` names."""
         intercepted_by_capture("Tile.log10_")
 
-    def log1p[F: fp, D: Rank](self: Tile[F, D]) -> Tile[F, D]:
-        """Log(1 + x), accurate near zero."""
-        return math.log1p(self)
+    def log1p[F: fp, D: Rank](self: Tile[F, D], *, method: Method | None = None) -> Tile[F, D]:
+        """Log(1 + x), accurate near zero, in the version `method` names, as `math.log1p`."""
+        return math.log1p(self, method=method)
 
-    def log1p_(self) -> Tile[E, R]:
-        """In place: log(1 + x), accurate near zero."""
+    def log1p_(self, *, method: Method | None = None) -> Tile[E, R]:
+        """In place: log(1 + x), accurate near zero, in the version `method` names."""
         intercepted_by_capture("Tile.log1p_")
 
-    def log2[F: fp, D: Rank](self: Tile[F, D]) -> Tile[F, D]:
-        """Base 2 logarithm."""
-        return math.log2(self)
+    def log2[F: fp, D: Rank](self: Tile[F, D], *, method: Method | None = None) -> Tile[F, D]:
+        """Base 2 logarithm, in the version `method` names, as `math.log2`."""
+        return math.log2(self, method=method)
 
-    def log2_(self) -> Tile[E, R]:
-        """In place: base 2 logarithm."""
+    def log2_(self, *, method: Method | None = None) -> Tile[E, R]:
+        """In place: base 2 logarithm, in the version `method` names."""
         intercepted_by_capture("Tile.log2_")
 
-    def log_(self) -> Tile[E, R]:
-        """In place: natural logarithm."""
+    def log_(self, *, method: Method | None = None) -> Tile[E, R]:
+        """In place: natural logarithm, in the version `method` names."""
         intercepted_by_capture("Tile.log_")
 
     @property
@@ -664,12 +665,12 @@ class Tile[E: Scalar, R: Rank = Rank]:
         """In place: round half away from zero."""
         return math.round_away(self)
 
-    def rsqrt[F: fp, D: Rank](self: Tile[F, D]) -> Tile[F, D]:
-        """Reciprocal square root."""
-        return math.rsqrt(self)
+    def rsqrt[F: fp, D: Rank](self: Tile[F, D], *, method: Method | None = None) -> Tile[F, D]:
+        """Reciprocal square root, in the version `method` names, as `math.rsqrt`."""
+        return math.rsqrt(self, method=method)
 
-    def rsqrt_(self) -> Tile[E, R]:
-        """In place: reciprocal square root."""
+    def rsqrt_(self, *, method: Method | None = None) -> Tile[E, R]:
+        """In place: reciprocal square root, in the version `method` names."""
         intercepted_by_capture("Tile.rsqrt_")
 
     def sigmoid[F: fp, D: Rank](self: Tile[F, D]) -> Tile[F, D]:
@@ -688,12 +689,12 @@ class Tile[E: Scalar, R: Rank = Rank]:
         """In place: x * sigmoid(x)."""
         return math.silu(self)
 
-    def sin[F: fp, D: Rank](self: Tile[F, D]) -> Tile[F, D]:
-        """Sine."""
-        return math.sin(self)
+    def sin[F: fp, D: Rank](self: Tile[F, D], *, method: Method | None = None) -> Tile[F, D]:
+        """Sine, in the version `method` names, as `math.sin`."""
+        return math.sin(self, method=method)
 
-    def sin_(self) -> Tile[E, R]:
-        """In place: sine."""
+    def sin_(self, *, method: Method | None = None) -> Tile[E, R]:
+        """In place: sine, in the version `method` names."""
         intercepted_by_capture("Tile.sin_")
 
     @property
@@ -759,12 +760,12 @@ class Tile[E: Scalar, R: Rank = Rank]:
         2**24 + 1 sums to 16777216."""
         return ArithmeticReduction(self)
 
-    def tanh[F: fp, D: Rank](self: Tile[F, D]) -> Tile[F, D]:
-        """Hyperbolic tangent."""
-        return math.tanh(self)
+    def tanh[F: fp, D: Rank](self: Tile[F, D], *, method: Method | None = None) -> Tile[F, D]:
+        """Hyperbolic tangent, in the version `method` names, as `math.tanh`."""
+        return math.tanh(self, method=method)
 
-    def tanh_(self) -> Tile[E, R]:
-        """In place: hyperbolic tangent."""
+    def tanh_(self, *, method: Method | None = None) -> Tile[E, R]:
+        """In place: hyperbolic tangent, in the version `method` names."""
         intercepted_by_capture("Tile.tanh_")
 
     @overload

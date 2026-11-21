@@ -10,13 +10,13 @@ from krn import types as T
 @kernel
 def scalar_tanh(x: Vector[T.f32], out: Vector[T.f32]) -> None:
     for i in items(x.shape[0]):
-        out[i] = math.tanh(x[i])
+        out[i] = math.tanh(x[i], method="precise")
 
 
 @kernel
 def tile_tanh(x: Matrix[T.f32], out: Matrix[T.f32]) -> None:
     rows, cols = block.tile(4), slice(0, 250)
-    out[rows, cols] = math.tanh(x[rows, cols])
+    out[rows, cols] = math.tanh(x[rows, cols], method="precise")
 
 
 @kernel

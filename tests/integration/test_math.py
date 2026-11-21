@@ -191,7 +191,7 @@ def exp10_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
 @kernel
 def log_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
     for i in items(x.shape[0]):
-        out[i] = math.log(x[i])
+        out[i] = math.log(x[i], method="precise")
 
 
 @kernel
@@ -227,7 +227,7 @@ def tan_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
 @kernel
 def tanh_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
     for i in items(x.shape[0]):
-        out[i] = math.tanh(x[i])
+        out[i] = math.tanh(x[i], method="precise")
 
 
 @kernel

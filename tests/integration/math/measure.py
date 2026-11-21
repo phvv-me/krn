@@ -3,7 +3,9 @@
 A record says what the compiler answered (a result, or a refusal with its reason), which library the reference came
 from, and the error of the device's result in units of the last place of the result's type: the largest, the 99th
 percentile and the median over a seeded sample with the edges of the type. It also holds the seconds of the first
-launch (compilation included) and the elements a second of a later one, by the host's clock.
+launch (compilation included) and, where it is timed, the speed of a launch over a million elements held on the
+device (`readers`): what the function takes beyond a launch that copies the same elements, the 2 medians that
+difference is of, each known to half a per cent, and what the profiler saw of the kernel.
 
 A record also holds a key, which the ledger keeps: the key of the cell's program on the device (`Cell.key`)
 joined with its references and its operands. A cell whose key is the ledger's computes what was measured,
@@ -39,9 +41,11 @@ import ml_dtypes
 import mpmath
 import numpy as np
 from cyclopts import App
+from kbench.protocol import Protocol
 
 import krn
 from krn.errors import CaptureError
+from tests.helpers import byte_types
 from tests.helpers.exact_grid import step
 
 from .cells import (
@@ -53,16 +57,16 @@ from .cells import (
     hosted,
     paired,
 )
-from .constants import FLOATS, INTEGERS, NARROW, NUMPY, PARTS, RATIONALS
+from .constants import BASIC, BYTES, ELEMENTS, FLOATS, INTEGERS, NARROW, NUMPY, PARTS, RATIONALS, STEADY, VERSION
 from .domains import DOMAINS, RANGES, STEPPED, WIDE
 from .ledger import CREDIBLE, Ledger, route_of
 from .oracles import DEFINED, Reference, reference
+from .readers import Speed, measured
 
 log = logging.getLogger("krn.math.table")
 app = App(help="Measure the cells of the math table on this machine's devices.")
 EDGES = (0.0, -0.0, 1.0, -1.0, 0.5, 2.0, 3.0, np.inf, -np.inf, np.nan)
 NARROW_DTYPES = frozenset(np.dtype(held) for held in NARROW.values())
-LARGE = 1 << 16  # the elements of the timed launch
 # how many times the least normal value a complex result's larger part is before its units count: a half
 # has 10 bits after its first, so 2**13 there, as 1e8 is for the wider parts
 SMALL: dict[type[np.floating], float] = {np.float16: 2.0**13}
@@ -299,15 +303,17 @@ class Record:
     route: str = ""  # those notes in a few words: empty for a route the compiler does not remark on
     steps: int = 0  # the IR operations of a composed route, where the compiler counts them
     first_seconds: float = 0.0
-    elements_per_second: float = 0.0
+    # a launch over a million elements held on the device, where the cell is timed
+    speed: Speed = field(default_factory=Speed)
     key: str = ""  # the cell's key on the device (`Cell.key`): a cell whose key has not changed was measured as it is
 
 
 class Measurement:
     """Runs cells on devices and turns each run into a record."""
 
-    def __init__(self, sample: Sample) -> None:
+    def __init__(self, sample: Sample, protocol: Protocol = STEADY) -> None:
         self.sample = sample
+        self.protocol = protocol
 
     def operands(self, cell: Cell) -> tuple[np.ndarray, ...]:
         """The operands of a cell: the kind `domains` names for each, else the wide sample of its type.
@@ -328,7 +334,7 @@ class Measurement:
                 operands.append(self.sample.of(label, position + int(divides)))
             else:
                 operands.append(self.sample.small(label, position, size))
-        defined = DEFINED.get(cell.signature.name) if cell.label[0] in "iu" else None
+        defined = DEFINED.get(VERSION.sub("", cell.signature.name)) if cell.label[0] in "iu" else None
         return tuple(operands) if defined is None else self._defined(tuple(operands), defined)
 
     @staticmethod
@@ -383,7 +389,7 @@ class Measurement:
         lowered = Record(
             name, label, arch, "unmeasured", notes=notes, route=route_of(notes), key=key,
             steps=max((int(found[1]) for found in map(STEPS.search, [notes]) if found), default=0),
-            first_seconds=round(first, 4), elements_per_second=self.speed(cell, device, operands) if timed else 0.0,
+            first_seconds=round(first, 4), speed=self.speed(cell, device) if timed else Speed(),
         )  # fmt: skip
         given = operands
         if label in NARROW:  # a narrow float is judged by its code, which is right or wrong with no units between
@@ -457,18 +463,22 @@ class Measurement:
                 change = abs(beside - exact) / 2
                 held[index] = max(held[index], change) if mpmath.isfinite(change) else held[index]
 
-    @staticmethod
-    def speed(cell: Cell, device: krn.host.Device, operands: tuple[np.ndarray, ...]) -> float:
-        """The elements a second of the best of 3 launches over `LARGE` elements, by the host's clock."""
-        large = tuple(np.resize(operand, LARGE) for operand in operands)
-        best = np.inf
+    def speed(self, cell: Cell, device: krn.host.Device) -> Speed:
+        """The speed of a cell over a million seeded operands held on the device, or none where it is refused.
+
+        The operands are a sample of the cell's own kind, drawn as its error's are and as many as `ELEMENTS`,
+        so every element is its own value. An integer cell that converts takes only values its float holds."""
+        operands = Measurement(replace(self.sample, count=ELEMENTS)).operands(cell)
+        if floating := cell.converted(device, operands):
+            digits = ml_dtypes.finfo(FLOATS[floating]).nmant + 1
+            operands = tuple(self._exact(operand, digits) for operand in operands)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            for _ in range(3):
-                started = time.perf_counter()
-                cell.run(device, large)
-                best = min(best, time.perf_counter() - started)
-        return round(LARGE / best, 1)
+            try:
+                call = cell.launch(device, operands)
+            except (Refused, *FAILURES):
+                return Speed()
+            return measured(call, cell.floor(device, operands), device, self.protocol)
 
 
 class Expired(Exception):
@@ -499,6 +509,133 @@ def ledger(records: list[Path], out: Path | None = None) -> None:
 @cache
 def _table() -> Table:
     return Table()
+
+
+def _devices(targets: Sequence[str]) -> list[krn.host.Device]:
+    """The devices of this machine that `targets` names by architecture, and every one when it names none."""
+    return [device for device in krn.devices() if not targets or device.target.arch in targets]
+
+
+def _byte_operands(function: str, label: str) -> tuple[np.ndarray, np.ndarray]:
+    """Every code of a type below a byte whose result the type holds, and the exact result of each.
+
+    The codes are a record of one byte, shape (n,), as the kernel takes them, and the results float64 of shape (n,):
+    the nearest integer for an integer type, and mpmath's value for a float, which its grid then rounds."""
+    if label in byte_types.WHOLE:
+        held = byte_types.held_integers(label)
+        wanted = [byte_types.nearest(function, int(value), label) for value in held.view(held.dtype[0])]
+        kept = np.array([want is not None for want in wanted])
+        return held[kept], np.array([want for want in wanted if want is not None], np.float64)
+    exact = byte_types.results(function, byte_types.grid(label))
+    return byte_types.codes(label)[np.isfinite(exact)], exact[np.isfinite(exact)]
+
+
+def _byte_record(cell: Cell, function: str, device: krn.host.Device) -> Record:
+    """The record of a cell of a type below a byte on a device: its largest error over every code, and its speed.
+
+    An integer's error is in whole numbers and a float's in steps of its grid. The speed is the reader's over the
+    codes repeated to a million elements."""
+    label, name, arch = cell.label, cell.signature.name, device.target.arch
+    held, exact = _byte_operands(function, label)
+    if not held.shape[0]:
+        return Record(name, label, arch, "unmeasured", reason="no operand has a result in the type")
+    many = np.resize(held, ELEMENTS)
+    try:
+        got = cell.run(device, (held,))[0]
+        speed = measured(cell.launch(device, (many,)), cell.floor(device, (many,)), device)
+    except Refused as refusal:
+        return Record(name, label, arch, "refused", reason=refusal.reason)
+    except FAILURES as error:
+        return Record(name, label, arch, "failed", reason=f"{type(error).__name__}: {error}"[:400])
+    if label in byte_types.WHOLE:
+        worst = float(np.abs(got.view(got.dtype[0]).astype(np.float64) - exact).max())
+    else:
+        values = byte_types.grid(label)
+        worst = byte_types.steps(values[got.view(np.uint8)], exact, values)
+    return Record(
+        name, label, arch, "measured", reference="mpmath", finer=True, count=held.shape[0], worst=worst, speed=speed
+    )
+
+
+@app.command(name="below-a-byte")
+def below_a_byte(out: Path, names: tuple[str, ...] = byte_types.NAMES, targets: tuple[str, ...] = ()) -> None:
+    """Write a record for each version of some functions and each number type below a byte, on every device.
+
+    out: the file to append to.
+    names: the functions; the 5 that have a body for these types when empty.
+    targets: the devices to measure, by the name of their architecture; every device of the machine when empty.
+    """
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    versions = {signature.name: signature for signature in _table().signatures if not signature.skipped}
+    with out.open("a") as lines, TemporaryDirectory(prefix="krn_math_") as kernels, warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for name, signature in versions.items():
+            function = VERSION.sub("", name)
+            for label in BYTES if function in names else ():
+                for device in _devices(targets):
+                    record = _byte_record(Cell(signature, label, Path(kernels)), function, device)
+                    lines.write(json.dumps(asdict(record)) + "\n")
+                    lines.flush()
+                    log.info(
+                        "%s %s %s: %s %.3g", record.function, record.type, record.target, record.status, record.worst
+                    )
+
+
+VERSIONS = ("native", "precise", "approx")
+# the devices of the site's table, in the order of its columns, each with the name a reader knows it by
+SITE_DEVICES = {
+    "apple_m4": "Apple M4 Pro GPU", "sm_120a": "RTX 5080", "sm_89": "RTX 4090", "sm_86": "RTX 3090",
+    "neon": "Apple M4 Pro CPU", "avx2": "Intel i9-13900K",
+}  # fmt: skip
+type Shown = dict[str, str | float | bool]
+
+
+def _records(path: Path) -> list[Record]:
+    """The records of one file that `measure` or `below-a-byte` wrote."""
+    rows = [json.loads(line) for line in path.read_text().splitlines()]
+    return [Record(**(row | {"speed": Speed(**row["speed"])})) for row in rows]
+
+
+def _site_cell(record: Record) -> Shown:
+    """What the site shows of one record: its cost beyond a copy and its largest error, or why it has none."""
+    reason = record.reason.split("error: ")[-1].splitlines()[0][:160] if record.reason else ""
+    if record.status == "refused":
+        return {"status": "not implemented" if "has no `" in reason else "refused", "reason": reason}
+    if not record.speed.samples:
+        return {"status": record.status, "reason": reason}
+    cost = {"ps": round(1000 * record.speed.alone, 4), "within": round(1000 * record.speed.alone_within, 4)}
+    known = {"units": round(record.worst, 3)} if record.status == "measured" else {"reason": reason}
+    return {"status": record.status, "settled": record.speed.settled} | cost | known
+
+
+@app.command(name="site")
+def site(out: Path, records: list[Path]) -> None:
+    """Write the table of the documentation site: every function, number type, device and version of the records.
+
+    out: the JSON file the site's page reads.
+    records: the files `measure` and `below-a-byte` wrote, from every machine.
+    """
+    cells: dict[str, dict[str, dict[str, dict[str, Shown]]]] = {}
+    for record in (found for path in records for found in _records(path) if found.type):
+        version = next((name for name in VERSIONS if record.function.endswith(f"_{name}")), "default")
+        function = record.function.removesuffix(f"_{version}")
+        cells.setdefault(function, {}).setdefault(record.type, {}).setdefault(record.target, {})[version] = _site_cell(
+            record
+        )
+    seen = {target for types in cells.values() for devices in types.values() for target in devices}
+    table = {
+        "elements": ELEMENTS,
+        "versions": VERSIONS,
+        "devices": [{"target": target, "name": name} for target, name in SITE_DEVICES.items() if target in seen],
+        "functions": [
+            {"name": function, "types": [{"type": label, "cells": found} for label, found in types.items()]}
+            for function, types in sorted(cells.items(), key=lambda found: (BASIC.index(found[0]), found[0]))
+            if function in BASIC
+        ],
+    }
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(table, indent=1) + "\n")
 
 
 def _function_keys(function: str) -> list[tuple[str, str, str]]:
@@ -558,6 +695,7 @@ def measure(
     timed: bool = False,
     changed: bool = False,
     jobs: int = 8,
+    targets: tuple[str, ...] = (),
 ) -> None:
     """Write a record for each cell and device to `out`, one JSON object a line; cells already there are kept.
 
@@ -571,6 +709,7 @@ def measure(
         again and every other record is kept.
     jobs: the processes that compute the keys of `changed` and that measure, each a share of the functions; a
         timed measurement runs in one.
+    targets: the devices to measure, by the name of their architecture; every device of the machine when empty.
     """
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -594,12 +733,12 @@ def measure(
                         lines.write(json.dumps(asdict(skipped)) + "\n")
     functions = [s.name for s in table.signatures if not s.skipped and (not names or s.name in names)]
     if timed or jobs < 2:  # a timed launch wants the machine to itself
-        _measure_shard(out, functions, types, count, limit, timed, done)
+        _measure_shard(out, functions, types, count, limit, timed, done, targets)
         return
     parts = [out.with_name(f"{out.stem}.part{index}{out.suffix}") for index in range(jobs)]
     shards = [functions[index::jobs] for index in range(jobs)]
     with ProcessPoolExecutor(jobs) as pool:
-        fixed = (repeat(types), repeat(count), repeat(limit), repeat(timed), repeat(done))
+        fixed = (repeat(types), repeat(count), repeat(limit), repeat(timed), repeat(done), repeat(targets))
         list(pool.map(_measure_shard, parts, shards, *fixed))
     with out.open("a") as lines:
         for part in parts:
@@ -615,12 +754,13 @@ def _measure_shard(
     limit: int,
     timed: bool,
     done: frozenset[tuple[str, str, str]],
+    targets: Sequence[str] = (),
 ) -> None:
     """Append to `out` the record of each cell of `functions` that `done` lacks: the work of one process."""
     signal.signal(signal.SIGALRM, _expire)
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     measurement = Measurement(Sample(count))
-    devices = list(krn.devices())  # the cells are walked once a device
+    devices = _devices(targets)  # the cells are walked once a device
     # the generated kernels live as long as the shard: a key does not hold their folder, and nothing reads them later
     with out.open("a") as lines, TemporaryDirectory(prefix="krn_math_") as kernels:
         for cell in _table().cells(Path(kernels)):

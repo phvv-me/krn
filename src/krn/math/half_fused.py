@@ -14,7 +14,6 @@ directed ones on every target.
 
 from .. import math
 from ..frontend.kernel import kernel
-from ..types import info
 from ..types.numbers.floating import fp
 from ..types.numbers.integer import i32, u1, u16, u64
 from .half_directed import _is_finite, _parts
@@ -43,7 +42,7 @@ def _terms[H: fp](a: H, b: H, c: H) -> tuple[u64, u64, i32, u1]:
     of that unit, and whether the product is the first.
 
     The first is exact; the second holds a sticky bit where it was moved down past its last bit."""
-    unit = int(1.0 / info(a.dtype).eps)
+    unit = int(1.0 / a.dtype.eps)
     span = 16384 // unit - 1 + (10 if unit == 1024 else 7)  # the bias and the digits: the exponent of a unit
     first, high = _parts(a)
     second, low = _parts(b)
@@ -89,7 +88,7 @@ def _placed[H: fp](like: H, size: u64, exponent: i32, outward: u1, nearest: u1) 
     `nearest` rounds to nearest with ties to even; otherwise `outward` rounds away from zero and its absence toward
     it. The exponent field counts down to 1 and a smaller result drops the bits a subnormal has no place for; a
     carry out of the significand moves into the field by the addition itself."""
-    unit = int(1.0 / info(like.dtype).eps)
+    unit = int(1.0 / like.dtype.eps)
     first = 63 - math.clz(size).to(i32)  # the place of the first bit
     field = exponent + first + (16384 // unit - 1)  # the exponent field the first bit asks for
     kept, state = _cut(size, first - (10 if unit == 1024 else 7) + math.max(1 - field, field * 0))

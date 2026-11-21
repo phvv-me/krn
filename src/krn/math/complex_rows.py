@@ -220,46 +220,6 @@ def unit[C: cfp](x: C) -> C:
     return x if size == 0.0 else endless if math.isinf(size) else x.dtype(real / size, imag / size)
 
 
-def square_root[C: cfp](x: C) -> C:
-    """The principal square root, cut along the negative real axis.
-
-    The sign of a zero imaginary part selects the side of the cut. Half the sum of |x| and |real| is formed from
-    halves, and the parts are scaled by 2**48 below 2**-100 and by 2**-48 above 2**100, so no intermediate overflows
-    or underflows where the root is finite and nonzero. The smaller part of the root is the imaginary part of x over
-    twice the larger one, divided as given, so it keeps a value below the smallest normal float."""
-    largest = math.max(math.abs(x.real), math.abs(x.imag))
-    tiny, huge = largest < 7.888609052210118e-31, largest > 1.2676506002282294e30
-    up, down = x.real.dtype(281474976710656.0), x.real.dtype(3.552713678800501e-15)
-    scale = up if tiny else down if huge else x.real.dtype(1.0)
-    unscale = x.real.dtype(5.960464477539063e-08) if tiny else x.real.dtype(16777216.0) if huge else x.real.dtype(1.0)
-    real, imag = x.real * scale, x.imag * scale
-    size = math.hypot(real, imag)
-    root = math.sqrt(math.abs(real) * 0.5 + size * 0.5) * unscale
-    other = x.imag / (root + root)
-    right = x.dtype(root, other)  # real >= 0
-    left = x.dtype(math.abs(other), math.copysign(root, imag))  # real < 0
-    regular = right if real >= 0.0 else left
-    zero = x.dtype(0.0, x.imag)  # the root of a zero of either sign is +0, and keeps the imaginary zero
-    lifted = x.dtype(math.inf, x.imag)  # an infinite imaginary part gives inf +- inf i, whatever the real part
-    flat = x.dtype(x.real, math.copysign(0.0, imag)) if real > 0.0 else x.dtype(0.0, math.copysign(math.inf, imag))
-    special = lifted if math.isinf(x.imag) else flat if math.isinf(x.real) and imag == imag else regular
-    return zero if largest == 0.0 else special
-
-
-def exponential[C: cfp](x: C) -> C:
-    """e**x: e**real turned by imag radians.
-
-    A real x keeps its zero imaginary part and its sign. e**-inf is zero in any direction, and e**+inf in no direction
-    is an infinity with a NaN imaginary part."""
-    real, imag = x.real, x.imag
-    size = math.exp(real)
-    turned_real, turned_imag = _scaled(size, math.exp(real * 0.25), math.cos(imag), math.sin(imag))
-    undirected = imag - imag != 0.0  # an infinite or NaN angle
-    edge = x.dtype(0.0, 0.0) if real < 0.0 else x.dtype(size, imag - imag)
-    turned = x.dtype(turned_real, turned_imag)
-    return x.dtype(size, imag) if imag == 0.0 else edge if undirected and math.isinf(real) else turned
-
-
 def exponential_minus_one[C: cfp](x: C) -> C:
     """e**x - 1 without the cancellation near zero.
 
@@ -285,25 +245,6 @@ def two_to_the[C: cfp](x: C) -> C:
     edge = x.dtype(0.0, 0.0) if real < 0.0 else x.dtype(size, imag - imag)
     turned = x.dtype(turned_real, turned_imag)
     return x.dtype(size, imag) if imag == 0.0 else edge if undirected and math.isinf(real) else turned
-
-
-def logarithm[C: cfp](x: C) -> C:
-    """The principal logarithm: ln|x| and the angle of x in (-pi, pi], cut along the negative real axis.
-
-    Near the unit circle ln|x| is half of log1p(|x|**2 - 1), formed from the larger part without cancellation in it.
-    Above 2**100 the parts are scaled by 2**-48 before their length is taken, and 48 ln 2 is added back, so the length
-    of 2 parts near the largest float does not overflow. Below 2**-100 they are scaled by 2**48, so the length of 2
-    parts below the smallest normal float is not rounded to their coarse spacing."""
-    real, imag = x.real, x.imag
-    size = math.hypot(real, imag)
-    larger = math.max(math.abs(real), math.abs(imag))
-    smaller = math.min(math.abs(real), math.abs(imag))
-    near_one = 0.5 * math.log1p((larger - 1.0) * (larger + 1.0) + smaller * smaller)
-    scaled = math.log(math.hypot(real * 3.552713678800501e-15, imag * 3.552713678800501e-15)) + 33.27106466687737
-    lifted = math.log(math.hypot(real * 281474976710656.0, imag * 281474976710656.0)) - 33.27106466687737
-    lone = lifted if larger < 7.888609052210118e-31 else math.log(size)
-    far = scaled if larger > 1.2676506002282294e30 and size - size != 0.0 else lone
-    return x.dtype(near_one if size > 0.5 and size < 2.0 else far, math.atan2(imag, real))
 
 
 def logarithm_base_two[C: cfp](x: C) -> C:
@@ -364,29 +305,6 @@ def hyperbolic_cosine[C: cfp](x: C) -> C:
     flat = imag * math.copysign(1.0, real)
     zeroed = math.copysign(0.0, real) if undirected and real == 0.0 else plain_imag
     return x.dtype(size if undirected and math.isinf(real) else plain_real, flat if imag == 0.0 else zeroed)
-
-
-def hyperbolic_tangent[C: cfp](x: C) -> C:
-    """(tanh a + i tan b) / (1 + i tanh a tan b) for x = a + bi.
-
-    1 - tanh(a)**2 is formed as 1 / cosh(a)**2, so the imaginary part keeps its digits where tanh(a) rounds to 1 and
-    falls to a signed zero where cosh(a)**2 overflows. An infinite real part gives +-1 and a zero with the sign of
-    sin(2b), whatever b is (C99 G.6.2.6)."""
-    real, imag = x.real, x.imag
-    along, across = math.tanh(real), math.tan(imag)
-    spread = math.cosh(real)
-    mixed = along * across
-    scale = 1.0 + mixed * mixed
-    turned = x.dtype(along * (1.0 + across * across) / scale, across / scale / (spread * spread))
-    side = across if across == across else imag
-    settled = x.dtype(along, math.copysign(0.0, side))
-    return x.dtype(along, imag) if imag == 0.0 else settled if math.isinf(real) else turned
-
-
-def sine[C: cfp](x: C) -> C:
-    """sin x is -i sinh(ix)."""
-    turned = math.sinh(x.dtype(-x.imag, x.real))
-    return x.dtype(turned.imag, -turned.real)
 
 
 def cosine[C: cfp](x: C) -> C:

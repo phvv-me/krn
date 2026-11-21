@@ -36,21 +36,23 @@ Imports: the core may import the compiler's value types (dtypes, IR, errors, sou
 must not import a backend printer: a printer registers its spelling with `register_spelling`, and `explain` reads it.
 """
 
+import ast
 import inspect
 import re
+import textwrap
 import threading
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Generator, Hashable, Iterable, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import replace
 from enum import Enum, StrEnum, auto
 from functools import cache
 from types import FunctionType, GenericAlias, UnionType
 from typing import cast, get_args, get_origin
 
-from krn._internals import annotations
+from krn._internals import annotations, forms
 from krn._internals.dataclass import value
-from krn._internals.forms import Form
 from krn._internals.operation_source import closure_digest
 from krn.backends import choose, routes
 from krn.compiler.contract import Reproducibility
@@ -61,7 +63,8 @@ from krn.facts.catalog import BY_NAME, HOST_LIBM, LIBDEVICE_LACKS, METAL_LIBM
 from krn.facts.catalog import Entry as CatalogEntry
 from krn.facts.targets import AMD, NV, Apple, Feature, Target, all_targets
 
-from ..compiler.dtypes import F32, F64, HALF, Dtype, from_sketch, is_sketch_type, to_sketch
+from ..compiler.dtypes import BF16, F16, F32, F64, F128, HALF, SKETCH, Dtype, from_sketch, is_sketch_type, to_sketch
+from ..facts.catalog import METAL_HALF, NV_HALF, NV_QUAD
 
 type Entry = type[Target] | Target | Minimum
 type Concrete = int | float | bool
@@ -79,6 +82,9 @@ DIALECT_REFUSED: Mapping[tuple[str, Dtype], tuple[str, str]] = {
 }  # the dialect and the dtype it refuses for every operation: (reason, instead); atomic.py refuses 64-bit atomics
 FLOAT32_64 = frozenset({F32, F64})
 CONVERT_HALF = "convert the operand to f32 with .to(T.f32), then call the function"
+PRECISE = "precise"  # the version of the rows with no version name, which every operation has
+NATIVE = "native"  # the version of the device's own function alone: the rows that print a name or build an instruction
+APPROX_BITS = 11  # an approximate version is within 2**-11 of the value on every device, as NVIDIA states its own
 NO_SHUFFLE = "it is a tree of warp shuffles, and this target has no WARP_SHUFFLE: no lane reads another lane's value"
 NO_SHUFFLE_INSTEAD = "run it on an NVIDIA, AMD or Apple GPU, or reduce the values in one thread with a loop"
 
@@ -151,9 +157,11 @@ class Container(StrEnum):
 class Rule:
     """Where a row applies. Empty fields do not restrict. `binds` names type parameters and their allowed dtypes,
     `reproducibility` the modes a call is captured under for the row to apply (None: every mode), and `kinds` the
-    containers of the operands (None: every kind)."""
+    containers of the operands (None: every kind). `route` is the version the row belongs to, `method="approx"`: a
+    row with none is of the precise version, which every type on every target has."""
 
     targets: tuple[type[Target], ...] = ()
+    archs: frozenset[str] = frozenset()  # the architectures of those targets it applies to, such as `neon`
     minimum: Minimum | None = None
     requires: frozenset[Feature] = frozenset()
     operands: frozenset[Dtype] | None = None
@@ -161,6 +169,7 @@ class Rule:
     result: frozenset[Dtype] | None = None
     reproducibility: frozenset[Reproducibility] | None = None
     kinds: frozenset[Container] | None = None
+    route: str | None = None
 
 
 @value
@@ -270,7 +279,8 @@ class Key:
     mode the call is captured under, so a row restricted to other modes never answers for it. `selectors` names the
     operand positions that are a plain `int` parameter given a Python integer: a selector is not a dtype, so no row's
     operand set has to name PY_INT for it. `kind` is the container of the operands (a tile call and a tensor call of one
-    dtype are different calls)."""
+    dtype are different calls). `route` is the version the call takes by `method=`, and None for the precise
+    one, the rows with no version name."""
 
     table: Table
     target: Target
@@ -281,6 +291,7 @@ class Key:
     generation: int
     selectors: tuple[int, ...] = ()
     kind: Container = Container.SCALAR
+    route: str | None = None
 
     @property
     def function(self) -> FunctionType:
@@ -314,10 +325,17 @@ class Table:
         self.fills: dict[str, Callable[[Target], Concrete]] = {}
         self.selection: Selection | None = None
         self.explicit: set[str] = set()
+        self.method: str | None = None  # the version a call that names none takes, where there are versions
+        self.bounds: dict[tuple[str, type[Target], Dtype], float] = {}  # the units each version states
 
     def _changed(self) -> None:
         self.version += 1
         _bump()
+
+    def set_method(self, default: str) -> None:
+        """Declare that a call picks a version with `method=`, and the version a call that names none takes."""
+        self.method = default
+        self._changed()
 
     def set_fills(self, fills: Mapping[str, Callable[[Target], Concrete]]) -> None:
         if "fills" in self.explicit:
@@ -500,7 +518,7 @@ def _function[**P, R](fn: Callable[P, R]) -> FunctionType:
     """The function object behind an operation, which a Unary or Binary form wraps. A Callable type does not carry
     `__qualname__`, `__code__` or `__type_params__`, which the registry reads, so this cast states that every other
     operation is a function object."""
-    return fn.function if isinstance(fn, Form) else cast(FunctionType, fn)
+    return fn.function if isinstance(fn, forms.Form) else cast(FunctionType, fn)
 
 
 def _bump() -> None:
@@ -751,16 +769,24 @@ def _check_binds(function: FunctionType, bound: Mapping[str, frozenset[Dtype]] |
         raise ShapeError(f"{function.__qualname__} has no type parameter {', '.join(unknown)} to bind")
 
 
-def _rank(spec: Specialization) -> tuple[int, int, int, int, int]:
-    """The order of rows: the MRO depth of the most derived class, then the required features, then the arch minimum by
-    value, then the bound type parameters, then a mode restriction. A printed name counts as one level and the generic
+def _rank(spec: Specialization) -> tuple[int, int, int, int, int, int, int, int]:
+    """The order of rows that answer one call, the last one first.
+
+    First the MRO depth of the most derived class, then a row written for named architectures of it, then
+    the required features, then the arch minimum by value, then the bound type parameters, then a mode
+    restriction, then a restriction to kinds of operand. A printed name counts as one level and the generic
     body as zero (M5, MJ1). Requirements rank above a minimum, so a row that needs a feature beats one that only needs
-    an arch (M-3). The mode restriction ranks last, so a restricted row beats an unrestricted row only where every
-    element before it ties, and no row without a restriction changes its order."""
+    an arch (M-3). The mode and the kinds rank last, so a restricted row beats an unrestricted row only where every
+    element before it ties, and no row without a restriction changes its order: a body with a branch, which takes
+    one value, is chosen over the body for any operand, which a tile keeps. Last of all, a body is chosen over a
+    printed name: a function's file that writes a body for a family of devices replaces the vendor's function
+    there, with no architecture named."""
     rule = spec.rule
     depth = max((len(cls.__mro__) - 1 for cls in rule.targets), default=int(isinstance(spec.lowering, Printed)))
     minimum = rule.minimum.sm if rule.minimum is not None else 0
-    return (depth, len(rule.requires), minimum, len(rule.binds), int(rule.reproducibility is not None))
+    named, moded = int(bool(rule.archs)), int(rule.reproducibility is not None)
+    written = int(not isinstance(spec.lowering, Printed))
+    return (depth, named, len(rule.requires), minimum, len(rule.binds), moded, int(rule.kinds is not None), written)
 
 
 def _printed_keys(spec: Specialization) -> frozenset[tuple[str, tuple[Dtype, ...]]] | None:
@@ -801,7 +827,9 @@ def _overlaps(a: Specialization, b: Specialization) -> bool:
     results = a.rule.result is None or b.rule.result is None or bool(a.rule.result & b.rule.result)  # MJ1, R3
     modes = _modes_overlap(a.rule.reproducibility, b.rule.reproducibility)
     kinds = a.rule.kinds is None or b.rule.kinds is None or bool(a.rule.kinds & b.rule.kinds)
-    return classes and bound and results and modes and kinds and _operands_overlap(a, b)
+    archs = not a.rule.archs or not b.rule.archs or bool(a.rule.archs & b.rule.archs)
+    routes = a.rule.route == b.rule.route  # no call takes rows of 2 versions
+    return classes and archs and routes and bound and results and modes and kinds and _operands_overlap(a, b)
 
 
 def _add(table: Table, spec: Specialization) -> None:
@@ -884,6 +912,10 @@ class Directive:
             self._apply(_table(function))
         return fn
 
+    def declare(self, table: Table) -> None:
+        """Apply the declaration to a table that is already locked, as a family does for each of its members."""
+        self._apply(table)
+
 
 class Family(Directive):
     """A set of operations sharing one printing rule. Above a declaration it writes its defaults where the table has
@@ -910,65 +942,33 @@ class Family(Directive):
     def _declare(self, table: Table) -> None:
         if not _function(table.function).__type_params__:
             raise ShapeError(f"{table.name} is a family member with no type parameter (K5): make it generic")
-        if self.member_work is not None:
-            if "work" in table.explicit and table.work is not self.member_work:
-                raise ShapeError(
-                    f"{table.name}: family {self.name} takes work {self.member_work}, but it declares {table.work}"
-                )
-            if "work" not in table.explicit:
-                table.set_work(self.member_work)
+        self._take_work(table)
         table.defaults(Numerics.STRICT, Work.ALU, self.instead_for(table))
         if self.printed is not None:
             _add(table, Specialization(rule=Rule(targets=self.targets), lowering=self.printed))
+
+    def _take_work(self, table: Table) -> None:
+        """Give a member the work model of the family, refusing one that it declares otherwise (MJ7)."""
+        if self.member_work is None:
+            return
+        if "work" in table.explicit and table.work is not self.member_work:
+            raise ShapeError(
+                f"{table.name}: family {self.name} takes work {self.member_work}, but it declares {table.work}"
+            )
+        if "work" not in table.explicit:
+            table.set_work(self.member_work)
 
     def instead_for(self, table: Table) -> str:
         """The way out a table's refusal names when no row takes its operands."""
         return self.instead
 
 
-def _lowers_unconditionally(table: Table, cls: type[Target], dtype: Dtype) -> bool:
-    """Whether a row of `table` lowers `dtype` on the target class `cls` with no condition but the target: a row that
-    names the type on `cls` alone, with no arch minimum, feature, mode, kind or bound. A row with a condition outranks
-    the refusal only where its condition holds, so the refusal stays in place for the rest."""
-    for spec in table.specs:
-        rule = spec.rule
-        if isinstance(spec.lowering, Refused) or not _unconditional(rule, cls):
-            continue
-        if isinstance(spec.lowering, Printed):
-            if any(dialect == cls.dialect and dtype in operands for dialect, operands in spec.lowering.names):
-                return True
-        elif rule.operands is not None and dtype in rule.operands:
-            return True
-    return False
-
-
-def _unconditional(rule: Rule, cls: type[Target]) -> bool:
-    return (
-        rule.targets == (cls,)
-        and rule.minimum is None
-        and not rule.requires
-        and not rule.binds
-        and rule.result is None
-        and rule.reproducibility is None
-        and rule.kinds is None
-    )
-
-
 class FloatFamily(Family):
-    """A family of float functions, which take f32 or f64. A half-precision operand has no row, so each target the
-    family names refuses it by name with the way out (rule 14); a half operand in any position names the conversion.
-    A half type that a row lowers on the target with no condition is the function's own form there, so it is not
-    refused."""
+    """A family of float functions, whose rows take f32 or f64.
 
-    def _declare(self, table: Table) -> None:
-        super()._declare(table)
-        for cls in self.targets:
-            refused = HALF - frozenset(dtype for dtype in HALF if _lowers_unconditionally(table, cls, dtype))
-            if not refused:
-                continue
-            reason = f"{table.name} takes f32 or f64 operands, not a half-precision float"
-            lowering = Refused(reason=reason, instead=CONVERT_HALF)
-            _add(table, Specialization(rule=Rule(targets=(cls,), operands=refused), lowering=lowering))
+    A half-precision operand takes the row a function declares for its type on the target: the device's own half
+    function, the vendor header's definition, or a form on the bits. With no such row the call computes in f32 and
+    rounds once, with a warning when the kernel is compiled (`Builder.narrow_call`), so the family refuses nothing."""
 
     def instead_for(self, table: Table) -> str:
         return f"{table.name} takes f32 or f64 operands: {CONVERT_HALF}, and integers take the integer form"
@@ -977,11 +977,29 @@ class FloatFamily(Family):
 class Libm(FloatFamily):
     """The libm functions: each member prints `libm.<its name>` on every target, and the dialect spells it (libdevice on
     NVIDIA; the precise Metal function on Apple). A member Metal has no precise form of, as `METAL_LIBM` lists them,
-    prints nothing on Apple, so the family's way out names the target instead."""
+    prints nothing on Apple, so the family's way out names the target instead. A vendor's own function of another
+    type comes from that vendor's catalog, so no member names it: Metal's function of a half, and NVIDIA's header
+    function of each half and of a binary128."""
+
+    @staticmethod
+    def _vendor_rows(name: str) -> list[Directive]:
+        """The rows the vendors' catalogs give the libm function `name` for a half and for a binary128."""
+        rows: list[Directive] = []
+        if name in METAL_HALF:
+            rows.append(native(Apple, air={F16: f"{LIBM_PREFIX}{name}"}))
+        if name in NV_HALF:
+            fp16, bf16 = f"header.cuda_fp16.__half.h{name}", f"header.cuda_bf16.__nv_bfloat16.h{name}"
+            rows.append(native(NV, nvvm={F16: fp16, BF16: bf16}))
+        if name in NV_QUAD:
+            quad = f"header.builtin.__float128.__nv_fp128_{name}"
+            rows.append(native(NV, requires=[Feature.FLOAT128], nvvm={F128: quad}))
+        return rows
 
     def _declare(self, table: Table) -> None:
         super()._declare(table)
         name = table.function.__name__
+        for row in self._vendor_rows(name):
+            row.declare(table)
         arity = len(annotations.signature(table.function).parameters)
         for cls in self.targets:
             dialect = cls.dialect
@@ -1292,6 +1310,87 @@ def specialize[R, S](
     return register
 
 
+def overload[R, S](
+    op: Callable[..., R],
+    *targets: type[Target],
+    archs: Iterable[str] = (),
+    scalar: bool = False,
+    method: str | None = None,
+) -> Callable[[Callable[..., S]], Callable[..., S]]:
+    """Register a body for the types its parameters are annotated with: what `@exp.specialize` does.
+
+    `def _(x: T.f16 | T.bf16)` is the form of the operation for those 2 types, on `targets` or on every target, and
+    on the architectures `archs` names of them where the route is the fastest on some only. A row
+    that a target has of its own for a type outranks it, as it outranks any body written for every target. The body
+    has the parameter names of its operation; its annotations are its own, and they are the row. A body whose
+    `if` does more than pick a value (`_branches`), or one registered as `scalar`, is a row for scalar operands
+    alone. A body registered for a `method` is of that version of the operation, `tanh(x, method="approx")`,
+    and one registered for none is of the precise version."""
+    operation_function = _function(op)
+
+    def register(impl: Callable[..., S]) -> Callable[..., S]:
+        implementation = _function(impl)
+        operands = annotated_operands(operation_function, implementation)
+        kinds = frozenset({Container.SCALAR}) if scalar or _branches(implementation) else None
+        general = _rule(targets or (Target,), None, frozenset(), operands, None, None, None, kinds)
+        rule = replace(general, archs=frozenset(archs), route=method)
+        with _LOCK:  # a refusal of the same types on the same target gives way to the body, as in `specialize`
+            table = _table(operation_function)
+            table.specs[:] = [s for s in table.specs if not (isinstance(s.lowering, Refused) and s.rule == rule)]
+            _add(table, Specialization(rule=rule, lowering=_body(implementation)))
+        return impl
+
+    return register
+
+
+def _branches(implementation: FunctionType) -> bool:
+    """Whether a body holds an `if` that does more than pick a value: an arm with a raise, a store or a loop.
+
+    Such an `if` takes one path for one value, so the body serves a scalar operand, and a tile, whose elements may
+    take different paths, keeps the other rows of its operation. An `if` whose arms only assign names or return
+    serves a tile too: capture computes both arms and selects, element by element (`Builder.select_arms`)."""
+    tree = ast.parse(textwrap.dedent(inspect.getsource(implementation)))
+    picking = (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.Return, ast.If, ast.Pass)
+    arms = (item for node in ast.walk(tree) if isinstance(node, ast.If) for item in (*node.body, *node.orelse))
+    return any(not isinstance(item, picking) for item in arms)
+
+
+def _named_types[A](annotation: A) -> tuple[A, ...]:
+    """The types one annotation of a body of `@op.specialize` names: the members of a union, the constraints of a
+    type parameter, or the annotation itself."""
+    if isinstance(annotation, UnionType):
+        return get_args(annotation)
+    return getattr(annotation, "__constraints__", ()) or (annotation,)
+
+
+def _bounded[A](annotation: A) -> frozenset[Dtype]:
+    """Every number type the bound of a type parameter admits, as `def _[I: Integer](x: I)` names every integer
+    type; none where the annotation is no bounded type parameter."""
+    if not isinstance(bound := getattr(annotation, "__bound__", None), type):
+        return frozenset()
+    return frozenset(dtype for dtype, sketch in SKETCH.items() if issubclass(get_origin(sketch) or sketch, bound))
+
+
+def annotated_operands(op: FunctionType, impl: FunctionType) -> frozenset[Dtype]:
+    """The number types the parameters of a body of `@op.specialize` are annotated with.
+
+    Each annotation is a number type of `krn.types`, a union of them, a type parameter constrained to them
+    (`def _[C: (c64, c128)](x: C)`, which keeps the operand's type for a checker where a union mixes its members),
+    or one bounded by a class of them (`def _[I: Integer](x: I)`, every integer type).
+    The parameters are named and ordered as the operation's are."""
+    declared = [parameter[:2] for parameter in _shape(op).parameters]
+    if declared != [parameter[:2] for parameter in _shape(impl).parameters]:
+        raise ShapeError(
+            f"a body of {op.__qualname__}.specialize takes the parameters of {op.__qualname__}: {declared}"
+        )
+    named = [parameter.annotation for parameter in annotations.signature(impl).parameters.values()]
+    admitted = frozenset().union(*(_bounded(annotation) for annotation in named))
+    members = [member for annotation in named if not _bounded(annotation) for member in _named_types(annotation)]
+    if not (members or admitted) or not all(is_sketch_type(member) for member in members):
+        raise ShapeError(f"a body of {op.__qualname__}.specialize annotates each parameter with number types: {named}")
+    return admitted | frozenset(from_sketch(member) for member in members if is_sketch_type(member))
+
+
 def refuse[R](
     op: Callable[..., R],
     *targets: type[Target],
@@ -1518,9 +1617,82 @@ def _entry_names(entries: tuple[Entry, ...]) -> str:
     )
 
 
+def versions[R](op: Callable[..., R], default: str) -> None:
+    """Declare that a call of `op` picks a version with `method=`; one that names none takes `default`."""
+    with _LOCK:
+        _table(_function(op)).set_method(default)
+
+
+def state(function: FunctionType, dtype: Dtype, method: str, bounds: Mapping[type[Target], float]) -> None:
+    """Record the largest error one version of `function` states for `dtype` on each family of devices.
+
+    The bounds are in units of the type at the value. An approximate version means the same on every device, at
+    most 2**-11 of the value, so a bound past that is refused when it is stated."""
+    ceiling = 2.0 ** (dtype.man + 1 - APPROX_BITS)
+    if method != PRECISE and any(units > ceiling for units in bounds.values()):
+        reason = f"an approximate version is within 2**-{APPROX_BITS} of the value, {ceiling:g} units of {dtype}"
+        raise ShapeError(f"{function.__qualname__}: {reason}")
+    with _LOCK:
+        _table(function).bounds.update({(method, family, dtype): units for family, units in bounds.items()})
+
+
+def stated(function: FunctionType, target: Target, dtype: Dtype, method: str) -> float | None:
+    """The error a version of `function` states on `target` for `dtype`, or None where it states none."""
+    bounds = _table(function).bounds.items()
+    here = ((version, kind) == (method, dtype) and isinstance(target, family) for (version, family, kind), _ in bounds)
+    return next((units for (_, units), found in zip(bounds, here, strict=True) if found), None)
+
+
+def has_versions(function: FunctionType) -> bool:
+    """Whether a call of `function` picks its version with `method=`."""
+    return _table(function).method is not None
+
+
+def methods(function: FunctionType) -> list[str]:
+    """The names `method=` takes for `function`, the default first; none for a function with one version."""
+    table = _table(function)
+    if table.method is None:
+        return []
+    named = {spec.rule.route for spec in table.specs if spec.rule.route is not None}
+    return [table.method, *sorted(({PRECISE, NATIVE} | named) - {table.method})]
+
+
+def version(function: FunctionType, named: str | None) -> str:
+    """The version a call of `function` takes: the one in force where it is written, else its own.
+
+    `named` is the version the call names or the body around it runs in. With neither, a function with versions
+    takes its default, and a function with one version is precise, as are the calls its body makes."""
+    return named or _table(function).method or PRECISE
+
+
+def on_route(key: Key, name: str) -> Key | None:
+    """`key` in the version `name`, or None where no row of that version answers it.
+
+    The precise version is the rows with no version name: a body of krn's where one is kept, else the device's
+    own function. The native version is the device's own function alone (`_of_version`)."""
+    if name == PRECISE:
+        return key
+    asked = replace(key, route=name)
+    return asked if any(_matches(spec, asked) for spec in key.table.specs) else None
+
+
+def available(key: Key) -> list[str]:
+    """The versions that have a row for `key`, of those its function names."""
+    return [name for name in methods(key.function) if on_route(replace(key, route=None), name) is not None]
+
+
+def _of_version(spec: Specialization, route: str | None) -> bool:
+    """Whether a row is of the version `route`; a native row has no version name and no body of krn's."""
+    if route == NATIVE:
+        return spec.rule.route is None and isinstance(spec.lowering, Printed | Built)
+    return spec.rule.route == route
+
+
 def _matches(spec: Specialization, key: Key, *, with_result: bool = True) -> bool:
     rule = spec.rule
-    if rule.targets and not isinstance(key.target, rule.targets):
+    if not _of_version(spec, key.route) or (rule.targets and not isinstance(key.target, rule.targets)):
+        return False
+    if rule.archs and key.target.arch not in rule.archs:
         return False
     if rule.minimum is not None and not rule.minimum.matches(key.target):
         return False

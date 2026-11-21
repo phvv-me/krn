@@ -12,7 +12,6 @@ fused product uses (`half_fused`). No square overflows or underflows, and no flo
 
 from .. import math
 from ..frontend.kernel import kernel
-from ..types import info
 from ..types.numbers.floating import fp
 from ..types.numbers.integer import i32, u1, u16, u64
 from .half_directed import _is_finite, _parts
@@ -74,7 +73,7 @@ def length[H: fp](x: H, y: H) -> H:
     """sqrt(x * x + y * y) rounded once to nearest, ties to even.
 
     An infinity beside anything is an infinity, and else a NaN beside anything is a NaN."""
-    unit = int(1.0 / info(x.dtype).eps)
+    unit = int(1.0 / x.dtype.eps)
     total, field = _squares(x, y)
     size, places = _rooted(math.where(total == 0, total * 0 + 1, total))
     exponent = field - (16384 // unit - 1) - (10 if unit == 1024 else 7) - places - 1

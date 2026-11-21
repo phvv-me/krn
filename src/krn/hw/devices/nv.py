@@ -238,7 +238,8 @@ def _device(index: int, management: ManagementDevice, cuda: tuple[int, CoreDevic
         coherence_facts=coherent,
         integrated=None if integrated is None else bool(integrated),
         memory_facts=DeviceMemory(
-            total=management.memory_info.total,
+            # a card with no memory of its own, as the GB10, reports none: its budget is the host's
+            total=_optional(lambda device=management: device.memory_info.total),
             managed=managed,
             concurrent_managed=concurrent_managed,
             system_access=system_access,

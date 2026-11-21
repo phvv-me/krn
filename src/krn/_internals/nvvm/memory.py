@@ -54,6 +54,13 @@ def _alignment(dtype: Dtype) -> int:
     return dtype.part.storage_bytes if dtype.part is not None else dtype.storage_bytes
 
 
+def _fills_a_byte(dtype: Dtype) -> bool:
+    """Whether an element is an integer below 8 bits that takes a whole byte, which holds its value.
+
+    That is every such width but the packed ones (2 and 4 bits) and the flag u1, whose byte is 0 or 1."""
+    return dtype.is_int and dtype.bits < 8 and not dtype.sub_byte and dtype != U1
+
+
 class Memory:
     """Prints element accesses into one function. Index expressions are printed by `scalars`, so an index that computes
     is printed the same way as any other scalar."""
@@ -101,6 +108,9 @@ class Memory:
         if dtype == U1:
             byte = self.function.compute(f"load i8, {pointer}, align 1")
             return self.function.compute(f"icmp ne i8 {byte}, 0")
+        if _fills_a_byte(dtype):  # the low bits of the byte are the value, whatever the host left above them
+            byte = self.function.compute(f"load i8, {pointer}, align 1")
+            return self.function.compute(f"trunc i8 {byte} to {ScalarType.of(dtype, span)}")
         return self.function.compute(f"load {ScalarType.of(dtype, span)}, {pointer}, align {_alignment(dtype)}")
 
     def _read_sub_byte(self, ref: TensorRef, cells: tuple[str, ...], dtype: Dtype, span: Span | None) -> str:
@@ -193,6 +203,11 @@ class Memory:
             byte = self.function.compute(f"zext i1 {value} to i8")
             self.function.emit(f"store i8 {byte}, {pointer}, align 1")
             return
+        if _fills_a_byte(dtype):  # the byte holds the value as an int8 or a uint8 does, so a host reads it as one
+            opcode = "sext" if dtype.kind is Kind.SINT else "zext"
+            byte = self.function.compute(f"{opcode} {ScalarType.of(dtype, span)} {value} to i8")
+            self.function.emit(f"store i8 {byte}, {pointer}, align 1")
+            return
         self.function.emit(f"store {ScalarType.of(dtype, span)} {value}, {pointer}, align {_alignment(dtype)}")
 
     def dim(self, expr: Dim) -> str:
@@ -222,7 +237,8 @@ class Memory:
             base, linear = self.shared.operand(self.symbol(ref)), cells[0]
         else:
             base, linear = f"%{llvm_name(qualified(ref.path))}", self._linear(ref, cells)
-        stored = "i8" if dtype == U1 else ScalarType.of(dtype, span)  # a u1 is one byte in memory
+        whole_byte = dtype == U1 or _fills_a_byte(dtype)  # a u1 and a sub-byte integer are one byte in memory
+        stored = "i8" if whole_byte else ScalarType.of(dtype, span)
         return self.function.dialect.element_pointer(
             self.function, SPACES[ref.space], stored, dtype.storage_bytes, base, linear
         )

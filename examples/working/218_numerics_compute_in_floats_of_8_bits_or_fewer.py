@@ -1,20 +1,20 @@
 """
-A float of 8 bits or fewer computes in its own type, by a table of every code
+A float of 8 bits or fewer computes by a table of every code, or through float32 once
 
-`T.f8e4m3fn` has 256 codes and `T.f4e2m1` has 16, so a function of such a value is a table of its result for every
-code, and an operator of 2 values a table of every pair. krn builds each table when the kernel is captured, from the
-exact result rounded once to the type, and the kernel reads one byte: nothing is decoded to float32 and rounded back.
-The rounding is the one a conversion to the type makes: to nearest with a tie to the even code, and the largest
-finite value past the range. So 7 / 3 in `f8e4m3fn` is 2.25, the neighbor of 2.333 on a grid whose step there is
-0.25, and 3 - 0.5 in `f4e2m1`, which lies midway between 2 and 3, is 2. The basic functions take the type under their
-own names; one with no table, such as `sinpi`, is refused by name with the conversion to write.
+`T.f8e4m3fn` has 256 codes and `T.f4e2m1` has 16, so an operator and a basic function of such a value is a table of
+its result for every code, built when the kernel is captured from the exact result rounded once to the type. The
+rounding is the one a conversion to the type makes: to nearest with a tie to the even code, and the largest finite
+value past the range. So 7 / 3 in `f8e4m3fn` is 2.25, the neighbor of 2.333 on a grid whose step there is 0.25, and
+3 - 0.5 in `f4e2m1`, which lies midway between 2 and 3, is 2. A function with no table, such as `j0`, computes in
+float32 and rounds once to the type, and the kernel is warned when it is compiled that the type is emulated.
 
 Milestone: 2
-Topics: narrow floats, constant tables, rounding
+Topics: narrow floats, constant tables, emulated types, rounding
 Needs: 207_numerics_number_protocols_on_the_host_and_in_kernels
 """
 
 import logging
+import warnings
 
 import ml_dtypes
 import numpy as np
@@ -22,7 +22,6 @@ import numpy as np
 import krn
 from krn import Vector, items, kernel, math
 from krn import types as T
-from krn.errors import TargetError
 
 log = logging.getLogger("218_numerics_compute_in_floats_of_8_bits_or_fewer")
 F8, F4 = ml_dtypes.float8_e4m3fn, ml_dtypes.float4_e2m1fn
@@ -44,9 +43,9 @@ def four(a: Vector[T.f4e2m1], b: Vector[T.f4e2m1], difference: Vector[T.f4e2m1],
 
 
 @kernel
-def unlisted(a: Vector[T.f8e4m3fn], out: Vector[T.f8e4m3fn]) -> None:
+def bessel(a: Vector[T.f8e4m3fn], out: Vector[T.f8e4m3fn]) -> None:
     for i in items(a.shape[0]):
-        out[i] = math.sinpi(a[i])
+        out[i] = math.j0(a[i])
 
 
 def main() -> None:
@@ -54,7 +53,7 @@ def main() -> None:
         level = f"[device {device.target.arch}]"
         _check_eight(device, level)
         _check_four(device, level)
-        _check_refusal(device, level)
+        _check_emulated(device, level)
 
 
 def _check_eight(device: krn.host.Device, level: str) -> None:
@@ -78,14 +77,16 @@ def _check_four(device: krn.host.Device, level: str) -> None:
     log.info("%s 3 - 0.5 in f4e2m1 is %s, and 6 + 6 is held at %s", level, float(difference[0]), float(difference[1]))
 
 
-def _check_refusal(device: krn.host.Device, level: str) -> None:
-    a = np.ones(2, F8)
-    try:
-        unlisted[device](a, np.zeros_like(a))
-    except TargetError as error:
-        log.info("%s sinpi of an f8e4m3fn is refused: %s", level, error.instead)
-    else:
-        raise AssertionError("expected a TargetError for a function with no table")
+def _check_emulated(device: krn.host.Device, level: str) -> None:
+    a, out = np.ones(2, F8), np.zeros(2, F8)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        bessel[device](a, out)
+    # j0(1) is 0.7652, and the grid of f8e4m3fn steps by 0.0625 there
+    assert out.astype(np.float64).tolist() == [0.75, 0.75], out
+    told = [str(warning.message) for warning in caught if "is emulated" in str(warning.message)]
+    assert told, [str(warning.message) for warning in caught]
+    log.info("%s j0(1) in f8e4m3fn is %s, with the warning: %s", level, float(out[0]), told[0])
 
 
 if __name__ == "__main__":

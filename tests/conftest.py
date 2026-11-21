@@ -57,6 +57,11 @@ CUDA_MODULES = (
 )
 
 
+# the one file that holds C++: a line a function that only calls a vendor header's function (owner, 2026-11-19:
+# "it is fine to write C++ if it is just calling a function like __nv_exp2")
+HEADER_WRAPPERS = ROOT / "src" / "krn" / "_internals" / "cuda" / "header_link.py"
+
+
 def pytest_sessionstart(session: pytest.Session) -> None:
     """Refuse the session when a test sits outside the three suites, a suite holds a fake, or C-family source is in the
     tree (owner rules of 2026-11-06 and 2026-11-07: no unit tests, no fakes, no C)."""
@@ -77,7 +82,7 @@ def pytest_sessionstart(session: pytest.Session) -> None:
     strings = [
         f"{p.relative_to(ROOT)}: {node.value[:40]!r}"
         for p in sorted((ROOT / "src").rglob("*.py"))
-        if not _hidden(p)
+        if not _hidden(p) and p != HEADER_WRAPPERS
         for node in ast.walk(ast.parse(p.read_text()))
         if isinstance(node, ast.Constant) and isinstance(node.value, str) and C_SOURCE.search(node.value)
     ]

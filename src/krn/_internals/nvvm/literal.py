@@ -64,9 +64,26 @@ class Literal:
             return f"0xR{cls._bfloat_bits(value):04X}"
         if dtype.bits == 16:
             return f"0xH{struct.unpack('>H', struct.pack('>e', value))[0]:04X}"
+        if dtype.bits == 128:
+            return f"0xL{0:016X}{cls._quad_high(value):016X}"
         if dtype.bits == 32:
             value = struct.unpack(">f", struct.pack(">f", value))[0]
         return f"0x{struct.unpack('>Q', struct.pack('>d', value))[0]:016X}"
+
+    @staticmethod
+    def _quad_high(value: float) -> int:
+        """The high 64 bits of the binary128 that holds the double `value` exactly; its low 64 bits are zero, since a
+        double has 52 bits after its leading one and the high word of a binary128 has 48, with 4 more in the next."""
+        bits = struct.unpack(">Q", struct.pack(">d", value))[0]
+        sign, exponent, fraction = bits >> 63, (bits >> 52) & 0x7FF, bits & ((1 << 52) - 1)
+        if exponent == 0x7FF:  # an infinity or a NaN, its payload kept at the top
+            return sign << 63 | 0x7FFF << 48 | fraction >> 4
+        if exponent == 0 and fraction == 0:
+            return sign << 63
+        if exponent == 0:  # a subnormal double is a normal binary128: its leading one becomes the hidden bit
+            shift = 53 - fraction.bit_length()
+            exponent, fraction = 1 - shift, (fraction << shift) & ((1 << 52) - 1)
+        return sign << 63 | (exponent - 1023 + 16383) << 48 | fraction >> 4
 
     @staticmethod
     def _bfloat_bits(value: float) -> int:

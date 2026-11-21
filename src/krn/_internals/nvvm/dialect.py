@@ -131,6 +131,8 @@ class Dialect(ABC):
     zero_sign_kept: ClassVar[frozenset[str]]  # libm names whose printed form returns +0 for a -0 operand
     zero_sign_kept_half: ClassVar[frozenset[str]] = frozenset()  # the same for the half-precision form of a libm name
     native_half: ClassVar[bool] = False  # whether a half-precision libm name prints the target's own half form
+    # whether a half-precision libm name prints the instructions of the vendor's header (`nv_half`)
+    header_half: ClassVar[bool] = False
     prefetch_is_noop: ClassVar[bool]  # whether a cache prefetch is a no-op on the target, since a prefetch is a hint
     matrix_fragments: ClassVar[bool]  # whether a matrix product keeps its accumulator in the lanes' fragment registers
     wide_tile_load: ClassVar[int] = 1  # the most elements of a tile row that one load and one store move to a stage
@@ -141,6 +143,9 @@ class Dialect(ABC):
     # stops on LLVM's overflow intrinsic for them or gives a wrong flag
     product_by_quotient: ClassVar[frozenset[Dtype]]
     constant_space: ClassVar[int] = 0  # the address space of a constant array of the module, which a table is
+    # whether the sign bit of a 16-bit word is printed as the word less its size bits, since the target's LLVM stops
+    # on the plain mask of the bits of a bfloat (`Scalars._wrapping`)
+    sign_bit_by_difference: ClassVar[bool] = False
     block_shared: ClassVar[bool] = True  # whether a block's threads share one array in memory the printer can declare
     # whether the arrays reach a thread as pointer arguments, not module globals
     shared_arguments: ClassVar[bool] = False
@@ -169,6 +174,12 @@ class Dialect(ABC):
     def typed_pointer(self, function: Function, space: int, element: str, pointer: str) -> str:
         """The operand text of `pointer`, a bare value of `pointer(space)` type, as a pointer to `element`s. A typed
         dialect converts it with an instruction of `function`."""
+
+    @property
+    def bfloat_by_bits(self) -> bool:
+        """Whether an f32 rounds to a bfloat by its bits: where the target's LLVM has no instruction for it and would
+        call a library function a value, which keeps a loop out of SIMD lanes."""
+        return False
 
     def matrix_dtypes(self) -> frozenset[Dtype]:
         """The operand dtypes whose product the printer takes on the matrix unit, each with a float32 accumulator; empty
@@ -343,6 +354,7 @@ class NVVM(Dialect):
     approximate_sqrt = "llvm.nvvm.sqrt.approx.f"
     approximate_reciprocal = "llvm.nvvm.rcp.approx.ftz.f"
     approximate_division = "__nv_fast_fdividef"
+    header_half = True  # cuda_fp16.hpp and cuda_bf16.hpp define the half functions; libdevice has none
     approximate_tanh = "llvm.nvvm.tanh.approx.f"
     approximate_exp2 = "llvm.nvvm.ex2.approx.f"  # the non-ftz form: a subnormal result keeps its bits
     approximate_rsqrt = "llvm.nvvm.rsqrt.approx.f"
@@ -762,10 +774,18 @@ class HOST(Dialect):
     simdgroup_matrix = False
     counting_barrier = False
     product_by_quotient = frozenset()
+    sign_bit_by_difference = True  # llvmlite 0.50.0 carries LLVM 22.1.0, whose x86 back end has the fault
     approximate_sqrt = "llvm.sqrt.f32"
     approximate_reciprocal = "fdiv float 1.0"
     approximate_division = "fdiv float"
     approximate_tanh = "tanhf"
+
+    @property
+    def bfloat_by_bits(self) -> bool:
+        """An x86 CPU before AVX512-BF16 has no f32 to bfloat instruction: LLVM calls `__truncsfbf2` a value there.
+        Over 67 million values on a host of 32 cores with AVX2 that call took 0.30 ns a value, where the same
+        conversion to an f16, an instruction, took 0.14."""
+        return self.target.arch in ("avx2", "avx512")
 
     @property
     def triple(self) -> str:

@@ -65,8 +65,3 @@ def test_associated_laguerre_matches_scipy_on_every_device() -> None:
         assoc_laguerre_each[device](grid_x, grid_n, grid_k, out, launch=Items(grid_x.size))
         report = error_report(out, want, rtol=1e-5, atol=1e-6, name="assoc_laguerre")
         assert report.passed, report
-
-
-def test_legendre_p_and_absolute_are_the_existing_functions() -> None:
-    assert math.legendre_p is math.legendre
-    assert math.absolute is math.abs

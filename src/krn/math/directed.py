@@ -13,7 +13,7 @@ lane there is claimed exact.
 
 from krn import math
 from krn.frontend.kernel import kernel
-from krn.math.composed import _sign_carrier
+from krn.math.core.sqrt_composed import _sign_carrier
 from krn.types.numbers.floating import fp
 
 

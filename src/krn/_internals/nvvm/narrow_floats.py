@@ -14,7 +14,7 @@ import math
 import struct
 from typing import Final
 
-from krn.errors import Span, TargetError
+from krn.errors import Span
 from krn.quantization import E2M1, E2M3, E3M2, E4M3FN, E5M2, FloatFormat, Special
 
 from .function import Function
@@ -77,7 +77,6 @@ class NarrowFloats:
 
     def decode(self, fmt: FloatFormat, code: str, span: Span | None) -> str:
         """The float32 of a narrow code, an i8 name: the code's fields are read as integers into float32 bits."""
-        _refuse_fnuz(fmt, span)
         f = self.function
         word = f.compute(f"zext i8 {code} to i32")
         top = (1 << fmt.exp_bits) - 1
@@ -100,11 +99,13 @@ class NarrowFloats:
             sign_bit = f.compute(f"and i32 {sign_field}, 1")
             sign = f.compute(f"shl i32 {sign_bit}, 31")
             bits = f.compute(f"or i32 {bits}, {sign}")
+        if fmt.special is Special.FNUZ:  # the code of the sign bit alone is the one NaN, where another format has -0
+            lone = f.compute(f"icmp eq i32 {word}, {1 << (fmt.exp_bits + fmt.man_bits)}")
+            bits = f.compute(f"select i1 {lone}, i32 {FLOAT_NAN}, i32 {bits}")
         return f.compute(f"bitcast i32 {bits} to float")
 
     def encode(self, fmt: FloatFormat, value: str, span: Span | None) -> str:
         """The narrow code, an i8 name, of a float32 value: rounded to nearest even, saturated, and NaN for a NaN."""
-        _refuse_fnuz(fmt, span)
         if fmt.special is Special.FNU:
             return self._encode_e8m0(value)
         f = self.function
@@ -112,7 +113,7 @@ class NarrowFloats:
         magnitudes = range(1 << (fmt.bits - int(fmt.signed)))
         largest = max(code for code in magnitudes if math.isfinite(table[code]))
         nans = [code for code in magnitudes if math.isnan(table[code])]
-        nan_code = max(nans) if nans else largest
+        nan_code = max(nans) if nans else largest  # an FNUZ format: its NaN is the sign bit, put in below
         emin = 1 - fmt.exp_bias
         bits = f.compute(f"bitcast float {value} to i32")
         absolute = f.compute(f"and i32 {bits}, {ABSOLUTE}")
@@ -134,11 +135,24 @@ class NarrowFloats:
         magnitude = f.compute(f"select i1 {over}, i32 {largest}, i32 {magnitude}")
         magnitude = f.compute(f"select i1 {is_nan}, i32 {nan_code}, i32 {magnitude}")
         if fmt.signed:
-            sign_bit = f.compute(f"lshr i32 {bits}, 31")
-            sign = f.compute(f"shl i32 {sign_bit}, {fmt.exp_bits + fmt.man_bits}")
-            sign = f.compute(f"select i1 {is_nan}, i32 0, i32 {sign}")
-            magnitude = f.compute(f"or i32 {magnitude}, {sign}")
+            magnitude = self._signed_code(fmt, bits, is_nan, magnitude)
         return f.compute(f"trunc i32 {magnitude} to i8")
+
+    def _signed_code(self, fmt: FloatFormat, bits: str, is_nan: str, magnitude: str) -> str:
+        """The code of a magnitude with the sign of the float32 `bits`, a NaN with none.
+
+        An FNUZ format has no negative zero and one NaN, the code of the sign bit alone: a zero magnitude takes
+        no sign, and a NaN, whose magnitude was set to the largest, is replaced by that code."""
+        f, top = self.function, 1 << (fmt.exp_bits + fmt.man_bits)
+        sign_bit = f.compute(f"lshr i32 {bits}, 31")
+        sign = f.compute(f"shl i32 {sign_bit}, {fmt.exp_bits + fmt.man_bits}")
+        sign = f.compute(f"select i1 {is_nan}, i32 0, i32 {sign}")
+        if fmt.special is not Special.FNUZ:
+            return f.compute(f"or i32 {magnitude}, {sign}")
+        is_zero = f.compute(f"icmp eq i32 {magnitude}, 0")
+        sign = f.compute(f"select i1 {is_zero}, i32 0, i32 {sign}")
+        signed = f.compute(f"or i32 {magnitude}, {sign}")
+        return f.compute(f"select i1 {is_nan}, i32 {top}, i32 {signed}")
 
     def _decode_subnormal(self, fmt: FloatFormat, man: str, expf_zero: str, normal: str) -> str:
         """A subnormal code is man * 2^(1 - bias - M). Its leading bit gives the float32 exponent and the bits below it
@@ -159,7 +173,7 @@ class NarrowFloats:
     def _decode_specials(self, fmt: FloatFormat, expf: str, man: str, top: int, man_top: int, finite: str) -> str:
         """The NaN and infinity codes of a format replace the finite value; a format with no special codes keeps it."""
         f = self.function
-        if fmt.special is Special.NONE:
+        if fmt.special in (Special.NONE, Special.FNUZ):  # the one NaN of an FNUZ format is set by `decode`
             return finite
         is_top = f.compute(f"icmp eq i32 {expf}, {top}")
         if fmt.special is Special.IEEE:
@@ -214,14 +228,3 @@ class NarrowFloats:
         up = f.compute(f"or i1 {passed}, {breaks}")
         bump = f.compute(f"zext i1 {up} to i32")
         return f.compute(f"add i32 {kept}, {bump}")
-
-
-def _refuse_fnuz(fmt: FloatFormat, span: Span | None) -> None:
-    if fmt.special is Special.FNUZ:
-        raise TargetError(
-            "the software conversion of an FNUZ fp8",
-            "every target",
-            "krn does not compose the FNUZ convention yet: no negative zero and one NaN code",
-            "convert with the OCP f8e4m3fn or f8e5m2 format",
-            span=span,
-        )

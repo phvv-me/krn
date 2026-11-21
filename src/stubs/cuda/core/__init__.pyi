@@ -95,6 +95,8 @@ class ObjectCode:
     def code(self) -> bytes | bytearray: ...
     @classmethod
     def from_cubin(cls, module: bytes, *, name: str = "") -> ObjectCode: ...
+    @classmethod
+    def from_ptx(cls, module: bytes, *, name: str = "") -> ObjectCode: ...
     def get_kernel(self, name: str) -> Kernel: ...
 
 class ProgramOptions:
@@ -104,7 +106,19 @@ class ProgramOptions:
         lineinfo: bool | None = None,
         debug: bool | None = None,
         device_code_optimize: bool | None = None,
+        include_path: list[str] | None = None,
+        std: str | None = None,
+        link_time_optimization: bool | None = None,
+        device_float128: bool | None = None,
+        relocatable_device_code: bool | None = None,
     ) -> None: ...
+
+class LinkerOptions:
+    def __init__(self, arch: str | None = None, lineinfo: bool | None = None, debug: bool | None = None) -> None: ...
+
+class Linker:
+    def __init__(self, *object_codes: ObjectCode, options: LinkerOptions | None = None) -> None: ...
+    def link(self, target_type: str) -> ObjectCode: ...
 
 class Program:
     def __init__(

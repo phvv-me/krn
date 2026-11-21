@@ -2,7 +2,7 @@
 
 krn is a research-friendly typed Python kernel language: make hardware experiments quick to write, compile, inspect and revise while pursuing low-level performance. Pythonic APIs, fast first results and fast edit-to-result cycles are core goals, measured alongside correctness and runtime speed. Build reusable scientific and neural kernels that extend Torch, JAX and other engines; do not replace their model frameworks. The research questions below are hypotheses, never promised outcomes. Dependencies live in pyproject.toml and the parent Mainboard environment; its lake retains raw research and agent records, while krn.dev publishes reviewed guides and aggregates. Use owned hardware first.
 
-The dated sections this page held until 2026-11-18 are in [history.md](history.md), unchanged. This page holds what is true now: the goals, the state, what the last week says, the order from here, and what waits on the owner.
+The dated sections this page held until 2026-11-18, and the log of `krn.math` it held until 2026-11-21, are in [history.md](history.md), unchanged. This page holds what is true now: the goals, the state, what the last week says, the order from here, and what waits on the owner.
 
 ## Goals
 
@@ -11,42 +11,105 @@ The dated sections this page held until 2026-11-18 are in [history.md](history.m
 3. **The standing priorities** (owner, 2026-11-12, in order): every example works on every owned device and is double-checked; the leaderboard and its tables; the test-runner system; the type-system migration; Python 3.15 in January 2027. The 6 foundation kernels of M20 are the workload that drives the performance work.
 4. **Release last** (M21). No changelog before 0.1, and no commit, push or release without the owner's word.
 
-## State, 2026-11-18: read this first
+## State, 2026-11-21: read this first
 
-- **Devices.** `apple_m4` and `neon` on the Mac run every day. `sm_89` and `avx2` on pedro-cvlab (RTX 4090) run by rsync and plain ssh from an ad hoc tree, and every math gate since 2026-11-17 ran on those 4 devices. The RTX 5080, the RTX 3090, the GB10 and the A5000 have had no round since 2026-11-14. The lake drive (`/Volumes/PORTABLE`) has not answered since 2026-11-13: no `mb host` or `mb job` verb runs, records stay in `tmp/bench`, and `docs/benchmarks` cannot be regenerated.
-- **`krn.math`.** The math table holds 368 functions in 27 number types (the integers, `f16`, `bf16`, `f32`, `f64`, the complex and rational types, and the 7 floats of 8 bits or fewer) on the 4 devices: 20,010 records a machine, 0 disputed, and a gate that measures only the cells a change reached (`measure --changed`). mpmath judges 262 functions over stated domains. Of the number tower, T3 and T4 are accepted, T1, T2, T5 and T6 are built, T7 (host numbers on NumPy) is open. Of the surface, S1, S2, S4, S11, S12, S13 and S14 are built in part, S3 (`overflow` as an argument), S5 (one name a function), S6, S7, S9 and S10 are open, and S8 (`f128`) is set aside by the owner.
-- **Half precision, built today, in the type.** In order, a call with an `f16` or `bf16` operand takes: a row for the type (the device's instruction; the exact rows on the bits: the roundings, the directed `add`, `sub`, `mul`, `div`, the fused product, `hypot`; and `atan2` and `pow` built from the type's own functions); for a function of one value, a table of every code (62 names and 6 modes: the elementary functions, the activations, the modes of `sqrt` and `recip`, `gamma`, `gammaln`, `rgamma`, the sines of turns and of degrees, and a few closed forms, each entry mpmath's value rounded once); and else the function's own body, run in the half type with nothing wider inside (the owner's rule of the evening). A half has a measured cell for 227 functions in `f16` and 259 in `bf16` on each of the 4 devices, where it had 69 to 90, with 0 disputed cells. Refused by name: the 50 functions of `f16` and the 47 of `bf16` whose body gave a result of another kind or an error past 64 units (`_internals/half.py`), what calls them, and the bodies with a literal `f16` cannot hold.
-- **Compiler lane.** C1 (the plan record) is built in its first 2 parts. L0 to L6, C2, C3, F1 to F4 and O1 to O5 are open. `compiler/capture.py` is 9,362 lines and the printer (`_internals/nvvm`) 11,726; they were 8,445 and 11,432 on 2026-11-16, so the math work grew both, against the rule that every compiler step shrinks them.
-- **Speed.** Last measured on 2026-11-15: 9 of the 15 study rows within 1.3 times the best route on the RTX 4090, and 7 of 15 on the M4 Pro. Nothing since has been timed against other languages. The leaderboard in `docs/benchmarks` is of 2026-11-12 and stale.
-- **Examples.** 215 scripts in `examples/working`. The last sweep of all of them was 2026-11-15 (212 of 212 on both Mac devices, 206 of 212 on the RTX 4090); the math work since then has not been swept.
-- **Tests and lint.** The integration suite (285 files) passes on the Mac in one session but for one case: the first torch MPS operation after the suite's krn launches raises `AcceleratorError` once and the next one works. It fails the same way on the commit before the math work. Ruled out on 2026-11-18: memory (41 MB held, and torch's limit lifted changes nothing), the count of live command queues (2,048 do not cause it), an interrupted Metal compiler service, and either half of the suite alone. With one small MPS operation after every test module the whole suite passes (286 modules, exit 0), so the trigger is MPS left unused across a long stretch of krn launches; torch alone with MPS idle for 35 minutes does not raise. `krn-fast` and `krn-rules` pass, and the Stop hook holds a turn on either.
-- **Acceptance.** In M0 to M4, 240 items are accepted and 398 are built and not accepted; the table under Milestones has each row. Acceptance is 2 or 3 passing examples and an independent reader.
+- **Devices.** 6 devices were measured on 2026-11-20 and 2026-11-21: `apple_m4` and `neon` on the Mac, `sm_120a` on silo (RTX 5080), `sm_89` and `avx2` on pedro-cvlab (RTX 4090, i9-13900K), `sm_86` on crimson (RTX 3090, GPU 1). The CPUs of silo and crimson cannot be timed: a launch there takes 2 to 6 ms and moves. The GB10 was not run (another user held its GPU) and the A5000 was not tried. Every host runs by rsync and plain ssh from an ad hoc tree: the lake drive (`/Volumes/PORTABLE`) has not answered since 2026-11-13, so no `mb host` or `mb job` verb runs and records stay in `tmp/bench`.
+- **`krn.math`.** 375 names. A function has up to 3 versions for a number type on a device, picked by `method=` (`"native"`, `"precise"`, `"approx"`); a version a type lacks raises `MethodNotImplemented` when the kernel is compiled; a call that names none takes the fastest. 17 functions take the keyword: exp, log, sin, tanh, and cos, tan, asin, acos, atan, sinh, cosh, exp2, expm1, log2, log10, log1p, rsqrt. The rule for a body is the device's own function unless a body of krn's measures faster: 8 bodies or rows written for a GPU or a CPU lost and were removed, and every CPU body of exp, log and sin stayed (1.5 to 5 times faster than libm). The table tool measures the largest error and the speed of each cell (what a function adds to a launch that copies a million elements) on 46 number types, the 19 below a byte for 5 functions only; `f128` is in no table. The site's table holds 30 functions (`krn.dev/data/math/functions.json`, page `results/math.mdx`; the site's build fails before it renders the page, on the compatibility matrix). The ledger gate (`measure --changed`, `bounds.json`) has not run since the versions, so its keys are stale. The plan, the patterns and the list of 30 are in [01-language/math-versions.md](01-language/math-versions.md).
+- **Half precision.** As on 2026-11-18 ([history.md](history.md)), and on NVIDIA the approximate version of a half is now the approximate `f32` function rounded once, for exp and tanh (a tanh of an `f16` 6 times cheaper at the same error).
+- **Compiler lane.** Where it was on 2026-11-18: C1 built in its first 2 parts, nothing else started. `compiler/capture.py` is 9,979 lines and the printer (`_internals/nvvm`) 11,990; they were 9,362 and 11,726 on 2026-11-18, so the math work grew both again.
+- **Speed.** Every cell of the math table is timed since 2026-11-20. Nothing has been timed against other languages since 2026-11-15, and the leaderboard in `docs/benchmarks` is of 2026-11-12.
+- **Examples.** 215 scripts in `examples/working` and 171 folders in `examples/kernelbench`. No sweep since 2026-11-15. The defaults of exp and log on a GPU are approximate since 2026-11-20: the examples test is running on the RTX 3090, with 8 failures in its first third that have no names yet.
+- **Tests and lint.** 299 integration files. The suite has not run in full since 2026-11-18. On 2026-11-21 the 18 files that call exp, log or sin ran on the Mac (253 of 257) and on the RTX 4090's host (252 of 257); the 5 failures were tests of the device's own exp and of a 3-unit bound on log, fixed by naming the version, and the 5 files pass on the Mac since. The rules gate reports docstring openings past their length in `exp.py`, `log.py` and `sin.py`.
+- **Uncommitted.** 172 files differ from `a3c65fa` (2026-11-18), the one-function-a-file layout of `krn/math/core` among them. No commit without the owner's word.
+- **Acceptance.** Where it was: in M0 to M4, 240 items accepted and about 400 built and not accepted. In M0, M1 and M2 together 184 of 491 live items are accepted (34, 104 and 46), 259 are built and not accepted, 35 are open. Nothing of the math work of 2026-11-16 to 2026-11-21 has had its independent review, so none of it is accepted.
 - **Vendor findings** are tracked in [upstream-bugs.md](upstream-bugs.md): 2 reports wait on the owner's Apple ID (A1, A6).
 
-## What the last week says
+## What the last days say
 
-1. **The front moved sideways.** The aim was set on 2026-11-16 with a compiler lane of 9 steps. Since then C1 got its first 2 parts and nothing else in that lane started; the 3 days went to `krn.math`. That work was asked for and it paid: a table that gates every change, exact references, and wrong answers found and fixed on the way (the Apple GPU's `u16` overflow flag, the far tail of `voigt_profile`, `rsqrt` on the CPU, a float32 inside half and narrow functions). But no number of the aim moved, and the 2 compiler modules grew by 1,211 lines.
-2. **`krn.math` has no natural end.** "Every function in every type" grows with each type and each function: 9,936 cells a device today. The work needs a stated end, or it keeps the second slot forever. The end proposed below is the table gate green, the 2 steps that rename the public surface (S3 and S5), the half functions built in the type (the owner's clarification of the same evening), and one independent review.
-3. **Built is far ahead of accepted.** 398 built items in M0 to M4 carry no acceptance, 158 of them in M1, and none of the math work of 2026-11-16 to 2026-11-18 has had its independent review. One reader overstates by about half, so part of what this page calls built is not.
-4. **The plan is much wider than the front.** M5 to M19 hold about 1,000 open items and 36 built ones. They are a backlog of ideas with contracts, not work in progress, and the page should say so: the table below sets each milestone in a tier.
-5. **Evidence is thin where the aim is measured.** 5 days without the lake mean no fleet round, no leaderboard and one card. The aim needs timings against other languages on a quiet card, and none has been taken since 2026-11-15.
-6. **The item files carry old text.** The stale-text pass counted on 2026-11-13 (317 lines naming test folders that no longer exist, about 200 naming the emulator) was never run.
+1. **The front is still sideways.** The compiler lane has not moved since 2026-11-16. 5 days went to `krn.math`, by the owner's direction.
+2. **`krn.math` has an end now.** The owner, 2026-11-21: about 30 basic functions working, then the functions that are not one value to one value, and the problems of kernelbench. 17 of the 30 take `method=`, and 7 need no keyword.
+3. **The measurement changed what is believed.** Bodies written on the timings of 2026-11-19 were 3 to 5 times slower than the vendor's function once a cell was timed beside a copy, with no cache flush and with the device held at its working clock. A speed claim written before 2026-11-20 holds only if the table repeats it.
+4. **Built is further ahead of accepted.** No review of any math work, and 172 files uncommitted for 3 days: the largest risk on the page.
+5. **Evidence is thin where the aim is measured.** No timing against another language since 2026-11-15, and the lake has been away for 8 days.
+6. **The item files carry old text.** The stale-text pass counted on 2026-11-13 was never run.
 
 ## The order from here
 
-Proposed by the manager on 2026-11-18; it keeps the approved compiler order of 2026-11-16 and reorders the second slot. It stands when the owner agrees.
+Proposed by the manager on 2026-11-18 and revised on 2026-11-21 for what the owner decided since. Slot 1 is unchanged.
 
 **Slot 1, the compiler lane, unchanged:** C1 (finish) → L2 (operation bodies as functions) → C2 (declared reductions and scans) → F1 → O1 → L3 and C3 → the method's instruments and L4 → O2 to O4, F2 to F4, L5 → a third dialect. Each step states the line counts of the modules it touches, before and after.
 
 **Slot 2, the side lanes, in this order:**
-1. **Close `krn.math` 1.** An independent review of T1, T2, T5, S11, S12 and S14 against the table and the tests; then S3 and S5 with the short names (owner, 2026-11-18), the 2 steps that change public names, before more examples are written on the old ones; then the functions of a half that are still refused (`_internals/half.py` lists them: mostly the gamma, beta and orthogonal polynomial families), each given a body that holds in the type. After that the second slot leaves `krn.math`: S6, S9, S10 and T7 wait behind the compiler lane.
-2. **Sweep and measure.** All 215 examples on the 4 devices, the kernelbench rows, and the 15 study rows against the other languages on a quiet card: the 1.3 figure of today, not of 2026-11-15.
-3. **B, the runtime floor** (the launch, the sync, the allocation of a result): the cause behind most small rows that miss 1.3.
-4. **Known defects:** the first MPS operation after krn launches; out-of-range reads that are silent on `apple_m4`; `T.mf32` row indexing; the tile max that races its partials; a failed output that reads as zeros (#launch-result-readiness).
-5. **D (`erf`), E (the products), then F (the table, the model, the second cache level)** after C2, as approved.
-6. **Roadmap upkeep:** the stale-text pass, then acceptance by examples, feature by feature, starting with M1.
+1. **Close the 30 basic functions** (owner, 2026-11-21), by the order of [01-language/math-versions.md](01-language/math-versions.md): the approximate bodies the table justifies (sqrt and rsqrt on NVIDIA, the sine on the Apple GPU), a kernel for cos on a CPU, where it costs 4 times sin, `method=` on sqrt and pow when each has a second version, the integer domains the table lacks, and a bound for each version from an exhaustive run. Then an independent review of the versions and of the rule, the ledger gate measured again, and a commit when the owner says.
+2. **Sweep and measure.** All 215 examples on the devices, since the defaults of exp and log changed: the RTX 3090 run to its end, then the Mac and the RTX 5080; the kernelbench rows; the 15 study rows against the other languages on a quiet card.
+3. **Functions that are not one value to one value** (owner, 2026-11-21): a reduction, a prefix, a normalization over an axis, a function of a whole vector. First an inventory of `examples/kernelbench` and of the reductions of `krn.lib`, read with the table's reader. It meets C2 of slot 1.
+4. **B, the runtime floor.** Now measured: a launch costs 0.19 ms on the Apple GPU, 0.37 ms on the M4 Pro's CPU and 0.8 ms on the i9-13900K, whatever it runs.
+5. **Known defects:** the first MPS operation after krn launches; out-of-range reads that are silent on `apple_m4`; `T.mf32` row indexing; the tile max that races its partials; a failed output that reads as zeros (#launch-result-readiness); and 2 found on 2026-11-20, a second CUPTI client that silences krn's profiler, and a parse cache of 128 modules that a closure of `krn.math` outgrows (`packages/mainboard/ISSUES.md`).
+6. **D (`erf`), E (the products), then F (the table, the model, the second cache level)** after C2, as approved.
+7. **Roadmap upkeep:** the stale-text pass, then acceptance by examples, feature by feature, starting with M1; and the debugger, not exercised yet (`breakpoint()` in a kernel, an attach to a running process).
 
 **Not in the order:** M5 to M19 beyond the items the steps above name, the test-runner system (it needs the lake and the hosts), and M21.
+
+## The owner, 2026-11-18 (late): krn.math is rebuilt on these rules
+
+After reading how `cos` worked ("This is all very wrong"). These come before every item of the order above that
+touches `krn.math`, and they replace the half tables and the table rule of the narrow floats described under State.
+
+1. **One function a file.** "We need one function defined per file. Init is only for importing and exporting stuff."
+   Each math function is `krn/math/core/<name>.py`; `krn/math/__init__.py` imports and lists.
+2. **A native definition for each type on each hardware.** "It has to be native definitions. Stop using tables."
+   NVIDIA's half functions are those of the CUDA Math API (`hcos`, `hexp`, ...). They are inline C++ of
+   `cuda_fp16.hpp`, not libdevice functions: the half is converted to `f32`, the `f32` approx instruction runs, the
+   result is converted back and a few listed inputs are patched. krn prints that same sequence. Metal has real half
+   functions (`air.cos.f16`).
+3. **No native function: build it from first principles in the type**, from operations that exist, for the halves
+   and for the floats of 4, 6 and 8 bits, and compare the speed with a table. A type emulated on some hardware warns
+   at compile time. No compile error for a half or a narrow operand: `exp` and `log` in every precision come first.
+4. **`mulhi` runs in the precision of its operands or raises**; it widens today.
+5. **One oracle for all precisions** in the tests (mpmath, with python-flint as a second), the conversion applied to
+   its value; then each failing operation is studied and its error reduced.
+6. **Names**: NVIDIA's first, then NumPy, SciPy's short ones, each unique (the 33 aliases leave). `rat` becomes
+   `frac`, with unsigned parts for the `uq` types and an unsigned denominator. Short names for the narrow floats
+   (proposed `f4`, `f6p`, `f6r`, `f8p`, `f8r`, not confirmed).
+7. **Wanted**: `zip(x, sigma, gamma).map(voigt)` and `x.map(voigt, zip=[sigma, gamma])` in place of the loop.
+8. **Working rules**: no commit without a fresh yes; no whole-suite or whole-gate run unless asked; questions are
+   answered before work continues; one Haiku agent at xhigh effort rechecks each Apple report before it is filed.
+
+*State of rule 1, the same night (uncommitted).* 496 files in `krn/math/core`: the 101 functions of the old
+`__init__.py` and the functions of 35 family modules (Bessel, gamma, polynomials, roots, zeros and the rest), each
+moved with its text unchanged by a scratch splitter that computes the imports. Checked without the suite: every
+operation table is the same before and after, 14 kernel runs on the Apple GPU and the CPU are bit-identical with
+the same warnings, `krn-fast` passes, and `tests/public_api.json` is regenerated. `_internals/composites.py` lists
+the files whose private kernels are composite bodies, so the flush warnings read as before. *Not moved:* the 16
+row modules (`complex_rows`, `half_*`, `rounded`, `integer_rows` and the like) and `classified`, whose rows are
+registered from `core/_registration.py`; moving each row into its function's file is rule 2's work, by hand. The
+tool that writes the "Supported on" docstring blocks still reads the old `__init__.py`.
+
+*State of rules 2 to 4, the same night (uncommitted).* Each row below is declared in its function's own file.
+
+- **NVIDIA, both half types, 11 functions:** `exp`, `exp2`, `exp10`, `log`, `log2`, `log10`, `sqrt`, `rsqrt`, `sin`,
+  `cos`, `tanh` print NVIDIA's own definitions, read from `cuda_fp16.hpp` and `cuda_bf16.hpp` of CUDA 13
+  (`_internals/nvvm/nv_half.py` for the ones that are one approximate `f32` instruction with patched operands; `sin`
+  and `cos` of an `f16` are the header's reduction and polynomial as kernels, `core/_nv_trig_reduced.py` and
+  `core/_nv_sin_cos.py`). On the RTX 4090 every one of the 65,536 codes of `f16` and of `bf16` gives the exact value
+  rounded once, for all 11 (mpmath as the oracle), and the compiled PTX holds the vendor instructions and no table.
+- **No native half function (both CPUs; `bf16` on the Apple GPU): `log`, `log2`, `log10` from first principles
+  too.** The value is a power of two times a significand centred on one, the logarithm of the significand is one
+  division and a series of 9 terms on integers (`core/_fixed_log2.py`), and the edge cases are read from the
+  bits. Right for every code of both half types on neon, avx2 and, for `bf16`, on the Apple GPU, subnormal
+  operands included.
+- **No native half function (both CPUs; `bf16` on the Apple GPU): `exp`, `exp2`, `exp10` from first principles.**
+  The exponent is split on the bits into a whole part and a fraction, 2 to the fraction is an integer series
+  (`core/_fixed_exp2.py`, products of 32-bit counts), and the integer is placed in the type with one rounding. No
+  float of any width is computed. Right for every code of both half types on neon and avx2. On the Apple GPU 9 to
+  11 `bf16` codes differ, all with a subnormal result, which that GPU reads as zero.
+- **Against the table** (the owner asked for the comparison), `exp` of 4.2 million values on the M4 Pro, best of 7:
+  the table read 1.7 ms, the integer form 8.2 ms for `f16` and 8.9 ms for `bf16` on the CPU; 2.1 ms and 11.9 ms for
+  `bf16` on the GPU. The 12 divisions of the series are most of it and can become products.
+
+*The log of each round from 2026-11-19 to 2026-11-21 that followed these rules is in [history.md](history.md),
+moved there unchanged on 2026-11-21. What `krn.math` is now is under State, and in
+[01-language/math-versions.md](01-language/math-versions.md).*
 
 ## Answered by the owner, 2026-11-18 (evening)
 
@@ -56,6 +119,9 @@ Proposed by the manager on 2026-11-18; it keeps the approved compiler order of 2
 
 ## Waiting on the owner
 
+*2026-11-21:* a commit of the math work (172 files since 2026-11-18); an independent review of the versions and
+of the native rule; the suite in full, once, now that a default changed.
+
 1. **The order above**, with the 2 answers folded in: S3 and S5 with the short names, and the half functions built in the type, as the first steps of the second slot.
 2. **The lake drive**, which only the owner can reseat or replace.
 3. **2 Apple reports to file** with the owner's Apple ID: A6 (the branch on the `u16` overflow flag), whose text is ready in `tmp/upstream-reports/apple-umul-overflow-i16-branch/FEEDBACK.md`, and A1 (`interleave`), whose files are kept and whose text is to be written again from the forum post.
@@ -64,7 +130,7 @@ Proposed by the manager on 2026-11-18; it keeps the approved compiler order of 2
 
 ## Milestones
 
-Counted from the item headings on 2026-11-18. Built is `[~]`, accepted `[x]`. The tier says where a milestone stands in the order above: **front** is worked now, **next** is named by a step of the order, **later** waits for the aim, **end** is last.
+Counted from the item headings on 2026-11-18; a recount on 2026-11-21 gives the same accepted column in every row, since no item was accepted in between. Built is `[~]`, accepted `[x]`. The tier says where a milestone stands in the order above: **front** is worked now, **next** is named by a step of the order, **later** waits for the aim, **end** is last.
 
 | # | Milestone | Tier | Open | Blocked | Built | Accepted |
 |---|---|---|---|---|---|---|

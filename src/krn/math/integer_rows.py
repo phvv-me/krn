@@ -68,11 +68,6 @@ def negative[I: Integer](x: I) -> u1:
     return u1(x < 0)
 
 
-def unsigned_sign[I: Integer](x: I) -> I:
-    """0 for zero and 1 for any other unsigned integer, which has no negative."""
-    return u1(x != 0).to(x.dtype)
-
-
 def truncated_remainder[I: Integer](x: I, y: I) -> I:
     """x - trunc(x / y) y, with the sign of x, as C's `%` and NumPy's fmod give it.
 

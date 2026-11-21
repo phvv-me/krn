@@ -37,7 +37,7 @@ from ..compiler import space
 from ..compiler.allocation import OutputPlan
 from ..compiler.artifacts import keep_launch, refuse_unadmitted
 from ..compiler.depth import passes
-from ..compiler.dtypes import F4E2M1X2, Dtype, Kind, to_sketch
+from ..compiler.dtypes import F4E2M1X2, Dtype, Kind, denominator_of, part_of, to_sketch
 from ..compiler.heuristics import contract_row, region_rows, relayout_rows, route_rows, space_text, step_rows
 from ..compiler.heuristics import threads as default_threads
 from ..compiler.ir import ParamType, StructType, TensorType
@@ -640,8 +640,9 @@ def _adopted(kernel: str, name: str, declared: ParamType | None, value: HostArgu
     if isinstance(declared, Dtype) and isinstance(value, bool | int | float) and not isinstance(value, np.generic):
         return declared.literal(value, f"`{name}` of {kernel}()")
     if isinstance(declared, Dtype) and declared.is_rational and isinstance(value, Fraction):
-        for part in value.as_integer_ratio():  # each part must fit the integer type of the parts
-            declared.literal(part, f"`{name}` of {kernel}()")
+        num, den = value.as_integer_ratio()  # each part must fit its integer type
+        part_of(declared).literal(num, f"`{name}` of {kernel}()")
+        denominator_of(declared).literal(den, f"`{name}` of {kernel}()")
     return value
 
 

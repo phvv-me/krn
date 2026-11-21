@@ -510,6 +510,15 @@ HOST_LIBM: frozenset[str] = frozenset(
 # `sinpi`, `cospi` and `tanpi` are not among them: no host libm exports them, and the sine of x times a rounded pi is
 # not their value at a whole x or a large one, so `krn.math` gives the CPU rows that reduce x first
 
+# The libm functions Metal has for a half too, under the same name
+METAL_HALF: frozenset[str] = frozenset(
+    {"acos", "asin", "cos", "cosh", "exp", "exp10", "exp2", "log", "log10", "log2", "sin", "sinh", "tanh"}
+)
+# The libm functions krn takes from NVIDIA's own headers for a half, `h<name>` of `cuda_fp16.h` and `cuda_bf16.h`,
+# and from its compiler for a binary128, `__nv_fp128_<name>`: the ones linked and measured so far
+NV_HALF: frozenset[str] = frozenset({"exp", "log", "sin", "tanh"})
+NV_QUAD: frozenset[str] = frozenset({"exp", "log", "sin", "tanh"})
+
 # The libm names libdevice has no function of, so NVIDIA prints none for them and the operation composes the result
 LIBDEVICE_LACKS: frozenset[str] = frozenset({"tanpi"})
 

@@ -18,8 +18,8 @@ import ml_dtypes
 import numpy as np
 
 import krn
-from krn import Items
-from krn.frontend.block_scaling import dequantize, dequantize_nvfp4, quantize, quantize_nvfp4
+from krn import Items, items, kernel, math
+from krn.frontend.block_scaling import dequantize, dequantize_nvfp4, mapped, quantize, quantize_nvfp4
 
 E2M1 = ml_dtypes.float4_e2m1fn
 E4M3 = ml_dtypes.float8_e4m3fn
@@ -196,3 +196,45 @@ def test_nvfp4_scales_round_to_the_nearest_e4m3_on_every_tie_and_neighbour_on_ev
         stored = np.repeat(np.array([float(E4M3_MAGNITUDES[c]) for c in want_scales.tolist()]), 16)
         want = np.array([e2m1_value(c) for c in want_codes.tolist()]) * stored * float(tensor_scale)
         assert np.array_equal(out.astype(np.float64), want), what
+
+
+@kernel
+def curved(x):
+    return math.tanh(x)
+
+
+@kernel
+def curved_each(x, out) -> None:
+    for i in items(x.shape[0]):
+        out[i] = curved(x[i])
+
+
+@kernel
+def curved_blocks(codes, scales, out, out_scales) -> None:
+    mapped(curved, codes, scales, out, out_scales)
+
+
+def stepped(device: krn.host.Device, codes: np.ndarray, scales: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """MX codes and scales of tanh of an MX vector by 3 launches, of the dtype and shape of the operands."""
+    held = np.zeros(codes.size, np.float32)
+    dequantize[device](codes, scales, held, launch=Items(codes.size))
+    results = np.zeros_like(held)
+    curved_each[device](held, results)
+    want, want_scales = np.zeros_like(codes), np.zeros_like(scales)
+    quantize[device](results, want, want_scales, launch=Items(scales.size))
+    return want, want_scales
+
+
+def test_a_function_of_an_mx_vector_is_its_3_steps_fused_and_keeps_the_format_on_every_device() -> None:
+    # tanh is below 1 whatever the scale of its operands, so every block takes a new scale, none above 1
+    rng = np.random.default_rng(5)
+    values = (rng.standard_normal((48, 32)) * np.exp2(rng.uniform(-8, 4, (48, 1)))).astype(np.float32).reshape(-1)
+    for elem in (E4M3, ml_dtypes.float8_e5m2, ml_dtypes.float6_e2m3fn, ml_dtypes.float6_e3m2fn, E2M1):
+        for device in krn.devices():
+            codes, scales = np.zeros(values.size, elem), np.zeros(48, E8M0)
+            quantize[device](values, codes, scales, launch=Items(48))
+            want, want_scales = stepped(device, codes, scales)
+            out, out_scales = np.zeros_like(codes), np.zeros_like(scales)
+            curved_blocks[device](codes, scales, out, out_scales, launch=Items(48))
+            same = (out.tobytes(), out_scales.tobytes()) == (want.tobytes(), want_scales.tobytes())
+            assert same and (out_scales.astype(np.float32) <= 1.0).all(), (elem.__name__, device.target.arch)

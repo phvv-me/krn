@@ -1,7 +1,7 @@
 """
 A fraction of two integers is exact where a float rounds, and a tensor of them is a record of the two parts
 
-`T.q64` is a numerator and a denominator of 32 bits each, kept in lowest terms with the sign on the numerator, so two
+`T.q64` is a signed numerator and an unsigned denominator of 32 bits each, kept in lowest terms, so two
 equal fractions hold the same bits. NumPy has no such type, so its array is a record of the two integers. A fraction
 takes `+ - * /` and the comparisons with another fraction, with an integer of the type of its parts or with a Python
 integer, `T.q64(num, den)` builds one, `.num` and `.den` read it, and `.to(T.f32)` rounds it once. The functions of
@@ -24,7 +24,7 @@ from krn import Vector, items, kernel, math
 from krn import types as T
 
 log = logging.getLogger("213_numerics_compute_with_exact_fractions")
-FRACTIONS = np.dtype([("num", np.int32), ("den", np.int32)])  # the host array of a `T.q64` tensor
+FRACTIONS = np.dtype([("num", np.int32), ("den", np.uint32)])  # the host array of a `T.q64` tensor
 
 
 @kernel

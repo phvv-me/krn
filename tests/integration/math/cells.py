@@ -13,7 +13,7 @@ import inspect
 import re
 import sys
 from annotationlib import Format
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum, auto
 from functools import cached_property
@@ -26,14 +26,14 @@ import krn
 from krn import math
 from krn import types as T
 from krn._internals.forms import underlying
-from krn._internals.operation import registered, selection_of
+from krn._internals.operation import methods, registered, selection_of
 from krn.backends import Lowered
 from krn.compiler.artifacts import lowered
 from krn.compiler.ir import Kernel
 from krn.debug import capture
-from krn.errors import CaptureError, TargetError
+from krn.errors import CaptureError, MethodNotImplemented, TargetError
 
-from .constants import FLOATS, NARROW, NUMPY, RESULT
+from .constants import BYTES, FLOATS, NARROW, NUMPY, RESULT
 
 PACKED = ("i8x4", "u8x4", "i16x2", "u16x2", "f16x2", "bf16x2")  # words a function may fix a parameter to
 GENERIC = frozenset({"Scalar", "Ordered", "Integer", "FloatingPoint", "Float", "cfp"})
@@ -100,12 +100,20 @@ class Refused(Exception):
         self.reason = reason.split(CALLED_FROM)[0]  # without the path of the generated kernel
 
 
+@krn.kernel
+def copied[E: T.ℂ](x: krn.Vector[E], out: krn.Vector[E]) -> None:
+    for i in krn.items(x.shape[0]):
+        out[i] = x[i]
+
+
 @dataclass(frozen=True)
 class Signature:
     """How a public name of `krn.math` is called in a cell, or why it has no cell.
 
     A function with a mode has a cell for each value the table measures: `add_rd` is `math.add(x, y, T.rd)`, and
-    `is_nan` is `math.is_(x, T.nan)`. `function` is then the public name and `mode` the constant."""
+    `is_nan` is `math.is_(x, T.nan)`. `function` is then the public name and `mode` the constant. A function with
+    versions has a cell that names none under its own name and one for each version:
+    `tanh_precise` is `math.tanh(x, method="precise")`."""
 
     name: str
     slots: tuple[Slot, ...] = ()
@@ -149,8 +157,10 @@ class Signature:
         if function is None or plain.skipped or not registered(function):
             return [plain]
         selection = selection_of(function)
-        if selection is None:
-            return [plain]
+        if selection is None:  # a function with versions has a cell for each beyond its default one
+            versions = methods(function)
+            named = [(f"{name}_{version}", f'method="{version}"') for version in versions]
+            return [plain, *(replace(plain, name=cell, function=name, mode=mode) for cell, mode in named)]
         joined = name if name.endswith("_") else f"{name}_"
         moded = [
             replace(plain, name=joined + value, function=name, mode=f"T.{value}") for value in MODES[selection.kind]
@@ -247,7 +257,53 @@ class Cell:
             kernel[device](*self.arguments(operands), *outs)
         except TargetError as error:
             raise Refused(error.reason) from error
+        except MethodNotImplemented as error:
+            raise Refused(str(error)) from error
         return outs
+
+    def floor(self, device: krn.host.Device, operands: Sequence[np.ndarray]) -> Callable[[], None]:
+        """A call that copies the first of `operands`, held on `device`, to a tensor of its type.
+
+        operands: one array of shape (n,) for each entry of `operand_types`, of that type's NumPy dtype.
+        It is the launch of the cell with no function in it: the same elements read and written by the same
+        loop, so a timing of the cell beside it leaves the function."""
+        name = self.operand_types()[0]
+        held = self._held(device, name, operands[0])
+        out = krn.empty(operands[0].shape[0], dtype=getattr(T, name), device=device)
+        bound = copied[device]
+        return lambda: bound(held, out)
+
+    def launch(self, device: krn.host.Device, operands: tuple[np.ndarray, ...]) -> Callable[[], None]:
+        """A call that runs the cell once over `operands` held on `device`, with its results left there.
+
+        operands: one array of shape (n,) for each entry of `operand_types`, of that type's NumPy dtype.
+        Each is copied to the device once, here, so a timing of the call holds no copy to or from the host. The
+        kernel is compiled and run once before the call is returned, which raises `Refused` where the compiler
+        refuses the cell."""
+        types = self._result_types(device, operands)
+        bound = vars(self._module(types))["cell"][device]
+        named = zip(self.operand_types(), operands, strict=True)
+        held = iter([self._held(device, name, operand) for name, operand in named])
+        given = [next(held) if isinstance(value, np.ndarray) else value for value in self.arguments(operands)]
+        outs = [krn.empty(operands[0].shape[0], dtype=getattr(T, name), device=device) for name in types]
+
+        def call() -> None:
+            bound(*given, *outs)
+
+        try:
+            call()
+        except TargetError as error:
+            raise Refused(error.reason) from error
+        except MethodNotImplemented as error:
+            raise Refused(str(error)) from error
+        return call
+
+    @staticmethod
+    def _held(device: krn.host.Device, name: str, operand: np.ndarray) -> krn.Tensor:
+        """`operand`, of shape (n,), as a tensor of the type `name` on `device`."""
+        there = krn.empty(operand.shape[0], dtype=getattr(T, name), device=device)
+        copied[device](operand, there)
+        return there
 
     def arguments(self, operands: Sequence[np.ndarray]) -> list[np.ndarray | int | float]:
         """The arguments of a launch in parameter order: a vector, the selector or the number for each slot.
@@ -281,6 +337,8 @@ class Cell:
             return kernel, lowered(kernel, device.target)
         except TargetError as error:
             raise Refused(error.reason) from error
+        except MethodNotImplemented as error:
+            raise Refused(str(error)) from error
 
     def _capture(
         self, results: tuple[str, ...] | None, device: krn.host.Device, arguments: Sequence[np.ndarray | int | float]
@@ -290,12 +348,14 @@ class Cell:
             return capture(vars(self._module(results))["cell"], *arguments, target=device)
         except TargetError as error:
             raise Refused(error.reason) from error
+        except MethodNotImplemented as error:
+            raise Refused(str(error)) from error
         except CaptureError as error:
             raise Refused(error.message.split("error: ")[-1]) from error
 
     @staticmethod
     def _numpy(name: str) -> type[np.generic] | np.dtype:
-        return NUMPY.get(name, np.uint32)  # a packed word is 32 bits on the host
+        return NUMPY.get(name) or BYTES.get(name, np.uint32)  # a packed word is 32 bits on the host
 
     def _module(self, results: tuple[str, ...] | None) -> ModuleType:
         """The module that holds the kernel `cell`.

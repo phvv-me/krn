@@ -52,6 +52,7 @@ def _air_argument(index: int, parameter: Parameter) -> str:
 
 
 THREAD = ".thread"  # the suffix of the per-thread function a grid loop calls, which the kernel's own name entered by
+GRID = ".grid"  # the suffix of the grid loop a host launch enters: a kernel named `exp` is no symbol of libm
 EXTENTS = ("krn.nctaid.x", "krn.nctaid.y", "krn.nctaid.z", "krn.ntid.x", "krn.ntid.y", "krn.ntid.z")
 
 
@@ -74,7 +75,7 @@ def _grid_entry(thread: Function, chunks: tuple[tuple[int, int], ...]) -> str:
     """The kernel as the launch calls it on a host dialect: a loop over the blocks of the grid, and inside it a loop
     over the threads of each block, which calls the per-thread function with the thread's coordinates and the extents.
     Blocks and threads run one after another, so the loops keep the order of a launch that has no barrier."""
-    name = thread.name.removesuffix(THREAD)
+    name = thread.name.removesuffix(THREAD) + GRID
     parameters = [f"{p.type} %{llvm_name(p.name)}" for p in thread.parameters]
     parameters += [f"i32 %{extent}" for extent in EXTENTS] + ["i64 %krn.lo", "i64 %krn.hi"]
     passed = [f"{p.type} %{llvm_name(p.name)}" for p in thread.parameters]
@@ -139,7 +140,7 @@ def _resumable_grid_entry(thread: Function, chunks: tuple[tuple[int, int], ...])
     block run in rounds: a round calls each thread, and a call runs its thread to the next barrier or to its end, so the
     threads of a block reach each barrier together. Rounds repeat while a thread is still running. Each thread's locals
     live in its own frame, in one stack buffer per launch that the block zeroes before it runs."""
-    name = thread.name.removesuffix(THREAD)
+    name = thread.name.removesuffix(THREAD) + GRID
     frame = thread.frame_bytes
     parameters = [f"{p.type} %{llvm_name(p.name)}" for p in thread.parameters]
     parameters += [f"i32 %{extent}" for extent in EXTENTS] + ["i64 %krn.lo", "i64 %krn.hi"]

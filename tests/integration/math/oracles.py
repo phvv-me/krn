@@ -26,7 +26,7 @@ from tests.helpers.exact_grid import ceil_to, floor_to, step
 
 from . import builders
 from .cells import paired
-from .constants import FLOATS, NARROW, PARTS, RATIONALS
+from .constants import FLOATS, NARROW, PARTS, RATIONALS, VERSION
 
 mpmath.mp.dps = 40
 # the modules whose functions a reference's digest reads the source of: this one, and those that hold references
@@ -420,10 +420,8 @@ SWAPPED = {
     "laguerre_polynomial_l": "eval_laguerre", "legendre_polynomial_p": "eval_legendre",
     "shifted_chebyshev_polynomial_t": "eval_sh_chebyt", "shifted_chebyshev_polynomial_u": "eval_sh_chebyu",
 }  # fmt: skip
-ALIASES = {
-    "arccos": "acos", "arcsin": "asin", "arctan": "atan", "arccosh": "acosh", "arcsinh": "asinh",
-    "arctanh": "atanh", "arctan2": "atan2", "loggamma": "gammaln", "Γ": "gamma",
-}  # fmt: skip
+# a name of the table that another name's reference answers: a synonym, or a version of a function
+ALIASES = {"loggamma": "gammaln", "Γ": "gamma"}
 # krn's name, then NumPy's, where they differ
 NUMPY_NAMES = {
     "acos": "arccos", "asin": "arcsin", "atan": "arctan", "acosh": "arccosh", "asinh": "arcsinh",
@@ -518,6 +516,11 @@ DEFINED: dict[str, Callable[..., bool]] = {
     "checked_shl": lambda x, count, low, high: 0 <= count < high.bit_length() + (low < 0) and low <= x << count <= high,
     "cdiv": lambda x, y, low, high: y != 0 and low <= -(-x // y) <= high,
     "fmod": lambda x, y, low, high: y != 0,
+    # a float function of an integer rounds to the integer's own type, so the rounded value must be in it
+    "exp": lambda x, low, high: x <= math.log(high),
+    "log": lambda x, low, high: x >= 1,
+    "sin": lambda x, low, high: low <= round(math.sin(x)),
+    "sqrt": lambda x, low, high: x >= 0,
 }
 
 
@@ -827,6 +830,7 @@ def _float_extras(name: str, label: str) -> Callable[..., Exact] | None:
 @cache
 def reference(name: str, label: str) -> Reference | None:
     """The reference of `math.<name>` for a cell of the type `label`, or None where no library has the function."""
+    name = VERSION.sub("", name)  # a version of a function has the function's reference
     name = ALIASES.get(name, name)
     spelled = NUMPY_NAMES.get(name, name)
     if label in NARROW:

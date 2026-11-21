@@ -1,5 +1,6 @@
 """The schedule of one launch, decided in one place and read by the launcher, the backends and `explain`."""
 
+import os
 from dataclasses import replace
 
 from krn._internals.arithmetic import ceildiv
@@ -42,6 +43,8 @@ def plan(kernel: Kernel, launch: Geometry, target: Target, *, tile_threads: int 
         per_thread, per_thread_why = 1, "the kernel has no items loop"
     match launch:
         case Items(count=count):
+            if target.unroll and not settings.schedule.unroll and per_thread > 1:
+                per_thread, per_thread_why = _run(count, threads, target.unroll), "a run that leaves each worker blocks"
             grid = ceildiv(count, threads * per_thread), 1, 1
             grid_why = "ceil(count / (threads * items per thread))"
         case Blocks(x=x, y=y, z=z, threads=explicit):
@@ -57,6 +60,15 @@ def plan(kernel: Kernel, launch: Geometry, target: Target, *, tile_threads: int 
         ("grid", " x ".join(map(str, grid)), grid_why),
     )
     return Plan(launch=launch, grid=grid, threads=threads, rows=rows)
+
+
+def _run(count: int, threads: int, longest: int) -> int:
+    """The items one thread of an `items` loop walks on a target whose threads walk runs, for a launch of `count`.
+
+    A block is what a worker takes, so the run is as long as leaves 4 blocks for each worker of this host, between
+    16 items, below which a run is too short for SIMD lanes, and `longest`, the target's measured best."""
+    blocks = 4 * (os.cpu_count() or 1)
+    return max(16, min(longest, count // (threads * blocks)))
 
 
 def _threads_why(kernel: Kernel, target: Target, tile_threads: int | None, settings: Settings) -> str:

@@ -20,9 +20,10 @@ from .. import math
 from ..frontend.kernel import kernel
 from ..types.numbers.floating import fp
 from . import rounded
-from .composed import _sign_carrier
+from .core._erfc_corrected import _erfc_corrected
+from .core.log_ndtr import _log_ndtr
+from .core.sqrt_composed import _sign_carrier
 from .directed import _sum_error
-from .normal import _erfc_corrected, _log_ndtr
 
 
 @kernel

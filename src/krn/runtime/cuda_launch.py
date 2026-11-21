@@ -97,7 +97,8 @@ def flatten(name: str, kind: ParamType, value: Value) -> Iterator[Number]:
         case Dtype(is_complex=True), int() | float() | complex():
             yield from (complex(value).real, complex(value).imag)
         case Dtype(is_rational=True), int() | Fraction():
-            yield from Fraction(value).as_integer_ratio()
+            num, den = Fraction(value).as_integer_ratio()
+            yield from (num, den - (den >> (kind.bits // 2 - 1) << kind.bits // 2))  # the unsigned bits, as stored
         case Dtype(), int() | float():
             yield value
         case TensorType(), LaunchTensor():

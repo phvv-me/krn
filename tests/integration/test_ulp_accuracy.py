@@ -161,7 +161,7 @@ def strict_div(x: Vector[T.f32], y: Vector[T.f32], out: Vector[T.f32]) -> None:
 @kernel
 def strict_exp(x: Vector[T.f32], out: Vector[T.f32]) -> None:
     for i in items(x.shape[0]):
-        out[i] = kmath.exp(x[i])
+        out[i] = kmath.exp(x[i], method="precise")
 
 
 @kernel
@@ -179,7 +179,7 @@ def strict_exp10(x: Vector[T.f32], out: Vector[T.f32]) -> None:
 @kernel
 def strict_log(x: Vector[T.f32], out: Vector[T.f32]) -> None:
     for i in items(x.shape[0]):
-        out[i] = kmath.log(x[i])
+        out[i] = kmath.log(x[i], method="precise")
 
 
 @kernel
@@ -197,7 +197,7 @@ def strict_log10(x: Vector[T.f32], out: Vector[T.f32]) -> None:
 @kernel
 def strict_sin(x: Vector[T.f32], out: Vector[T.f32]) -> None:
     for i in items(x.shape[0]):
-        out[i] = kmath.sin(x[i])
+        out[i] = kmath.sin(x[i], method="precise")
 
 
 @kernel
@@ -215,7 +215,7 @@ def strict_tan(x: Vector[T.f32], out: Vector[T.f32]) -> None:
 @kernel
 def strict_tanh(x: Vector[T.f32], out: Vector[T.f32]) -> None:
     for i in items(x.shape[0]):
-        out[i] = kmath.tanh(x[i])
+        out[i] = kmath.tanh(x[i], method="precise")
 
 
 @kernel
@@ -259,7 +259,6 @@ STATED = {
     ("exp", "apple"): "2.0",  # roadmap/01-language/math-coverage.md, R4 exhaustive on M4 Pro
     ("log", "apple"): "3.0",
     ("sin", "apple"): "3.45",  # math/__init__.py, sin docstring: exhaustive on apple_m4
-    ("tanh", "apple"): "3.0",
     ("pow", "apple"): "2.0",  # R4, 50M pairs
     ("erf", "apple"): "1.68",  # math/__init__.py, erf docstring, exhaustive over float32 on apple_m4
     ("exp", "cpu"): "0.514",  # math/__init__.py, exp docstring, sampled on neon
@@ -270,7 +269,6 @@ STATED = {
     ("log", "nv"): "0.86",
     ("sin", "nv"): "1.50",
     ("cos", "nv"): "1.51",
-    ("tanh", "nv"): "1.81",
     ("rsqrt", "nv"): "1.49",
 }
 
@@ -432,7 +430,8 @@ def test_libm_ulp_histograms_and_stated_bounds_on_every_device() -> None:
                 exact = REFERENCE[name](*(a.astype(np.float64) for a in args))
                 valid = normal_result(exact) & np.logical_and.reduce([normal_or_zero(a) for a in args])
             error = ulp_error(got[valid], exact[valid])
-            stated = STATED.get((name, vendor))
+            versioned = kmath.tanh.bound(device.target, T.f32, "precise") if name == "tanh" else None
+            stated = STATED.get((name, vendor), None if versioned is None else str(versioned))
             log.info(
                 "%s on %s: n=%d max=%.5f ulp, stated %s, histogram %s",
                 name, device.target.arch, error.size, error.max(),

@@ -4,8 +4,8 @@ from krn.compiler.dtypes import U1, Dtype, Kind
 from krn.errors import Span, TargetError
 
 TARGET = "cuda-python (NVVM IR)"
-FLOAT_TYPES = {(16, 10): "half", (16, 7): "bfloat", (32, 23): "float", (64, 52): "double"}
-INTEGER_BITS = (8, 16, 32, 64)
+FLOAT_TYPES = {(16, 10): "half", (16, 7): "bfloat", (32, 23): "float", (64, 52): "double", (128, 112): "fp128"}
+INTEGER_BITS = (*range(1, 9), 16, 32, 64)
 
 
 class ScalarType:
@@ -45,7 +45,7 @@ class ScalarType:
         raise TargetError(
             f"the scalar {dtype}",
             TARGET,
-            "the NVVM printer has no LLVM type for it (i1, i8 to i64, half, float, double)",
+            "the NVVM printer has no LLVM type for it (i1 through i8, i16, i32, i64, half, float, double)",
             "use an f16, f32 or f64 scalar, or an 8, 16, 32 or 64-bit integer",
             span=span,
         )

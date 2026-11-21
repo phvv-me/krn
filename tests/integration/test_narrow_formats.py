@@ -31,6 +31,8 @@ FORMATS = (
     ml_dtypes.float6_e3m2fn,
     ml_dtypes.float4_e2m1fn,
     ml_dtypes.float8_e8m0fnu,
+    ml_dtypes.float8_e4m3fnuz,
+    ml_dtypes.float8_e5m2fnuz,
 )
 MX_ELEMENTS = FORMATS[:5]
 NAMES = {
@@ -40,14 +42,16 @@ NAMES = {
     ml_dtypes.float6_e3m2fn: "f6e3m2",
     ml_dtypes.float4_e2m1fn: "f4e2m1",
     ml_dtypes.float8_e8m0fnu: "e8m0",
+    ml_dtypes.float8_e4m3fnuz: "f8e4m3fnuz",
+    ml_dtypes.float8_e5m2fnuz: "f8e5m2fnuz",
 }
 NAN_FREE = (ml_dtypes.float6_e2m3fn, ml_dtypes.float6_e3m2fn, ml_dtypes.float4_e2m1fn)
 
 
 def converts_natively(target: Target, name: str) -> bool:
     """Whether PTX ISA 9.5 has a cvt for this format on the target, as fp8 from sm_89 and fp6 and fp4 on sm_100a,
-    sm_101a and sm_120a, while krn lists no e8m0 conversion."""
-    if not isinstance(target, NV) or name == "e8m0":
+    sm_101a and sm_120a, while krn lists no e8m0 conversion and no instruction takes the FNUZ convention."""
+    if not isinstance(target, NV) or name == "e8m0" or name.endswith("fnuz"):
         return False
     return target.sm >= 89 if name.startswith("f8") else target.arch in {"sm_100a", "sm_101a", "sm_120a"}
 
@@ -59,6 +63,8 @@ CODE_COUNTS: dict[type[np.generic], int] = {
     ml_dtypes.float6_e3m2fn: 64,
     ml_dtypes.float4_e2m1fn: 16,
     ml_dtypes.float8_e8m0fnu: 256,
+    ml_dtypes.float8_e4m3fnuz: 256,
+    ml_dtypes.float8_e5m2fnuz: 256,
 }
 
 

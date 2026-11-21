@@ -80,6 +80,7 @@ WRAPPING = {
     Op.XOR: "xor",
 }
 LOGICAL = {Op.LAND: "and", Op.LOR: "or"}
+SIGN_ALONE = frozenset({"32768", "-32768"})  # the printed mask of the sign bit of a 16-bit word, unsigned and signed
 DIVISION = frozenset({Op.DIV, Op.MOD})
 SHIFTS = frozenset({Op.SHL, Op.SHR})
 LEFT_SHIFTS = frozenset({Op.SHL})
@@ -175,7 +176,7 @@ class Scalars:
                 return self.memory.distributed(expr)
             case Intrinsic(args=()) if isinstance(expr.type, Dtype):
                 return self.coordinates.value(expr.name, expr.span)
-            case Intrinsic(name=name, args=args) if name.startswith(("fast.", "libm.")):
+            case Intrinsic(name=name, args=args) if name.startswith(("fast.", "libm.", "header.")):
                 return MathFunctions(self.function).named(name, expr.dtype, tuple(map(self.value, args)), expr.span)
             case Intrinsic(name=name, args=args) if name.startswith("rounded."):
                 return MathFunctions(self.function).rounded(name, tuple(map(self.value, args)))
@@ -316,13 +317,25 @@ class Scalars:
             if op in compare:
                 return self._emit(f"icmp {compare[op]} {operand} {lhs}, {rhs}")
             if op in WRAPPING or op in LOGICAL:
-                opcode = WRAPPING[op] if op in WRAPPING else LOGICAL[op]
-                return self._emit(f"{opcode} {operand} {lhs}, {rhs}")
+                return self._wrapping(op, dtype, operand, lhs, rhs)
             if op in DIVISION:
                 return self._division(op, dtype, lhs, rhs, span)
             if op in SHIFTS:
                 return self._shift(op, dtype, count or dtype, lhs, rhs, span)
         raise self._unlowered(op, dtype.kind, span)
+
+    def _wrapping(self, op: Op, dtype: Dtype, operand: str, lhs: str, rhs: str) -> str:
+        """`lhs op rhs` of a wrapping or a logical operator on integers.
+
+        Where the dialect asks, the sign bit of a 16-bit word is what its size bits leave of it, which reads every bit
+        of the word: LLVM 22.1.0 stops the x86 back end on a mask that reads the sign bit alone from the bits of a
+        `bfloat` loaded from memory (SimplifyDemandedBits makes an i32 FGETSIGN and shifts it as an i16). LLVM 23.1.0
+        has the fix, so this form goes when llvmlite carries it."""
+        word = rhs if lhs in SIGN_ALONE else lhs
+        sign_alone = op is Op.AND and dtype.bits == 16 and not {lhs, rhs}.isdisjoint(SIGN_ALONE)
+        if sign_alone and self.function.dialect.sign_bit_by_difference:
+            return self._emit(f"xor {operand} {self._emit(f'and {operand} {word}, 32767')}, {word}")
+        return self._emit(f"{WRAPPING[op] if op in WRAPPING else LOGICAL[op]} {operand} {lhs}, {rhs}")
 
     def _product_overflows(self, dtype: Dtype, lhs: str, rhs: str, span: Span | None) -> str:
         """Whether `lhs * rhs` leaves `dtype`: the overflow flag of LLVM's multiply, which a 64-bit check reads in place
@@ -467,6 +480,8 @@ class Scalars:
             BF16 in (source, target) and F32 not in (source, target) and source != F64
         ):  # through float32, exact widening
             return self.convert(F32, target, self.convert(source, F32, inner, span), span)
+        if (source, target) == (F32, BF16) and self.function.dialect.bfloat_by_bits:
+            return self._bfloat_of_bits(inner)
         from_type, to_type = ScalarType.of(source, span), ScalarType.of(target, span)
         match source.kind, target.kind:
             case Kind.UINT, Kind.FLOAT if source == U1:
@@ -490,6 +505,19 @@ class Scalars:
                 opcode = "sitofp" if source.kind is Kind.SINT else "uitofp"
                 return self._emit(f"{opcode} {from_type} {inner} to {to_type}")
         return self.truncate(source, target, inner, span)
+
+    def _bfloat_of_bits(self, value: str) -> str:
+        """The bfloat nearest an f32, ties to even, from the f32's bits, with no call: half of the last kept place less
+        one bit is added, with the last kept bit, and the high 16 bits are the result. A carry runs into the exponent,
+        which is the next power of two or the infinity. A NaN keeps its high bits and is made quiet."""
+        bits = self._emit(f"bitcast float {value} to i32")
+        high = self._emit(f"lshr i32 {bits}, 16")
+        nudged = self._emit(f"add i32 {bits}, 32767")
+        rounded = self._emit(f"add i32 {nudged}, {self._emit(f'and i32 {high}, 1')}")
+        quiet = self._emit(f"or i32 {high}, 64")
+        unordered = self._emit(f"fcmp uno float {value}, {value}")
+        chosen = self._emit(f"select i1 {unordered}, i32 {quiet}, i32 {self._emit(f'lshr i32 {rounded}, 16')}")
+        return self._emit(f"bitcast i16 {self._emit(f'trunc i32 {chosen} to i16')} to bfloat")
 
     def _narrow_cast(self, source: Dtype, target: Dtype, inner: str, span: Span | None) -> str:
         """A conversion with a narrow float: each narrow side is the target's instruction where `native` has one, and

@@ -1,71 +1,77 @@
-"""A half precision value computes in its own type where its device has no instruction for a function.
+"""A half precision value takes the row its function has for the type, or computes through float32 once.
 
-`f16` and `bf16` take the functions of one value from a table of every code of the type, built when the kernel is
-captured: the activations `gelu`, `sigmoid`, `silu` and `softplus`, the elementary functions, and the modes of `sqrt`
-and `recip`. The sum, the difference, the product and the quotient rounded toward a side are the result of the type
-stepped by the sign of its exact residual, and the fused product and `hypot` are one rounding of the exact value
-on the integers of the bits. Each is held here on every device `krn.devices()` lists against the exact value
-placed on the grid of the type by comparing fractions (tests/helpers/half_exact.py): equal bit for bit, the sign
-of a zero included. The
-Apple GPU has its own `f16` form of the elementary functions, which the math table bounds, so those are held to
-their tables on the other devices and in `bf16`. A target that flushes subnormals is not asked for a subnormal
-operand or result.
+The sum, the difference, the product and the quotient rounded toward a side are the result of the type stepped by
+the sign of its exact residual, and the fused product and `hypot` are one rounding of the exact value on the
+integers of the bits. The modes of `sqrt` and `recip` are the float32 ones rounded back toward their side. Each is
+held here on every device `krn.devices()` lists against the exact value placed on the grid of the type by comparing
+fractions (tests/helpers/half_exact.py): equal bit for bit, the sign of a zero included.
 
-A function with none of these forms runs its own body in the half type, or a body built from the functions the type
-has (`sinpi`, `atan2`, `pow`): its kernel holds no wider float, and the math table bounds its error. One whose body
-does not hold in a half, such as `betaln`, is refused by name with the conversion to write."""
+A function with no row for the type on its device computes in float32 and rounds once (owner, 2026-11-18): the
+activations, most elementary functions on a CPU, and the special functions. One rounding after another can land one
+place from the exact value rounded once, so those are held within one place, and the kernel is warned that the type
+is emulated. A target that flushes subnormals is not asked for a subnormal operand or result, and a result below
+the range of a normal float32 is not asked of the float32 route."""
 
 import numpy as np
 import pytest
+from scipy import special
 
 import krn
 from krn import Items
-from krn.debug import capture
-from krn.errors import TargetError
-from krn.facts.targets import Apple
-from krn.runtime.host import Device
+from krn.errors import PerformanceWarning
 
 from ..helpers import half_exact
 from ..helpers.exact_grid import Grid, mismatches
 from ..kernels import half_callers as callers
 
 TABLED = ("gelu", "sigmoid", "silu", "softplus", "sqrt_rd", "sqrt_ru", "sqrt_rz", "recip_rd", "recip_ru", "recip_rz")
+ROUNDED = 4  # the rows of `TABLED` from which the names are directed, which are exact
+SINGLE_TINY = 1.1754943508222875e-38  # the smallest normal float32: the float32 route holds no result below it
 ELEMENTARY = ("exp", "log", "sin", "tanh", "atanh", "cbrt", "erf", "rsqrt")
 DIRECTED = tuple(f"{operation}_{side}" for operation in ("add", "sub", "mul", "div") for side in ("rd", "ru", "rz"))
 FUSED = ("", "rd", "ru", "rz")
-
-
-def has_its_own(device: Device, grid: Grid) -> bool:
-    """Whether a device has its own form of the elementary functions in the half type of `grid`."""
-    return grid is np.float16 and isinstance(device.target, Apple)
+GATE = 5  # the places of its type a result of krn.math may lie from the exact value rounded once
 
 
 @pytest.mark.parametrize("grid", half_exact.GRIDS)
-def test_a_function_of_a_half_with_no_instruction_is_its_exact_value_rounded_once_on_every_device(grid: Grid) -> None:
+def test_a_directed_root_or_reciprocal_of_a_half_is_exact_toward_its_side_on_every_device(grid: Grid) -> None:
     x = half_exact.codes(grid, 5, 2048)
-    wants = {name: half_exact.function(grid, name, x) for name in TABLED}
+    wants = {name: half_exact.function(grid, name, x) for name in TABLED[ROUNDED:]}
     for device in krn.devices():
         out = np.zeros((len(TABLED), x.size), x.dtype)
         callers.tabled[device](x, out, launch=Items(x.size))
         keep = half_exact.asked(device, x)
-        for row, name in enumerate(TABLED):
+        for row, name in enumerate(TABLED[ROUNDED:], start=ROUNDED):
             wanted = [want for want, kept in zip(wants[name], keep, strict=True) if kept]
             other = mismatches(device, out[row][keep], wanted)
             assert not other, (device.target.arch, grid.__name__, name, other, x[keep][other], out[row][keep][other])
 
 
 @pytest.mark.parametrize("grid", half_exact.GRIDS)
-def test_an_elementary_function_of_a_half_reads_its_table_where_the_device_has_no_form(grid: Grid) -> None:
+def test_an_activation_of_a_half_is_within_one_place_of_its_exact_value_on_every_device(grid: Grid) -> None:
+    x = half_exact.codes(grid, 5, 2048)
+    wants = {name: np.array(half_exact.function(grid, name, x), grid) for name in TABLED[:ROUNDED]}
+    for device in krn.devices():
+        out = np.zeros((len(TABLED), x.size), x.dtype)
+        callers.tabled[device](x, out, launch=Items(x.size))
+        for row, name in enumerate(TABLED[:ROUNDED]):
+            held = np.abs(wants[name].astype(np.float64)) >= SINGLE_TINY
+            keep = half_exact.asked(device, x, wants[name].astype(np.float64)) & (held | (wants[name] == 0))
+            apart = half_exact.places(out[row][keep], list(wants[name][keep]))
+            assert apart.max(initial=0) <= 1, (device.target.arch, grid.__name__, name, x[keep][apart > 1][:3])
+
+
+@pytest.mark.parametrize("grid", half_exact.GRIDS)
+def test_an_elementary_function_of_a_half_is_within_the_gate_of_its_exact_value_on_every_device(grid: Grid) -> None:
     x = half_exact.codes(grid, 6, 2048)
-    wants = {name: half_exact.function(grid, name, x) for name in ELEMENTARY}
-    for device in (device for device in krn.devices() if not has_its_own(device, grid)):
+    wants = {name: np.array(half_exact.function(grid, name, x), grid) for name in ELEMENTARY}
+    for device in krn.devices():
         out = np.zeros((len(ELEMENTARY), x.size), x.dtype)
         callers.elementary[device](x, out, launch=Items(x.size))
-        keep = half_exact.asked(device, x)
         for row, name in enumerate(ELEMENTARY):
-            wanted = [want for want, kept in zip(wants[name], keep, strict=True) if kept]
-            other = mismatches(device, out[row][keep], wanted)
-            assert not other, (device.target.arch, grid.__name__, name, other, x[keep][other], out[row][keep][other])
+            keep = half_exact.asked(device, x, wants[name].astype(np.float64))
+            apart = half_exact.places(out[row][keep], list(wants[name][keep]))
+            assert apart.max(initial=0) <= GATE, (device.target.arch, grid.__name__, name, x[keep][apart > GATE][:3])
 
 
 @pytest.mark.parametrize("grid", half_exact.GRIDS)
@@ -110,20 +116,22 @@ def test_the_length_of_2_halves_is_the_exact_root_rounded_once_on_every_device(g
 
 
 @pytest.mark.parametrize("grid", half_exact.GRIDS)
-def test_a_function_with_no_row_is_computed_in_the_half_type_itself_on_every_device(grid: Grid) -> None:
+def test_a_function_with_no_row_for_a_half_computes_through_float32_and_warns_on_every_device(grid: Grid) -> None:
     first, second = np.linspace(0.25, 3.0, 64).astype(grid), np.linspace(3.0, 0.5, 64).astype(grid)
     for device in krn.devices():
         out = np.zeros((8, first.size), grid)
-        held = {str(var.type) for var in capture(callers.composed, first, second, out, target=device).locals}
-        assert not held & {"f32", "f64"}, (device.target.arch, grid.__name__, sorted(held))
-        callers.composed[device](first, second, out, launch=Items(first.size))
+        with pytest.warns(PerformanceWarning, match="is emulated"):
+            callers.composed[device](first, second, out, launch=Items(first.size))
         assert np.isfinite(out.astype(np.float64)).all(), (device.target.arch, grid.__name__, out)
 
 
 @pytest.mark.parametrize("grid", half_exact.GRIDS)
-def test_a_function_whose_body_does_not_hold_in_a_half_names_the_conversion_on_every_device(grid: Grid) -> None:
-    x = np.ones(4, grid)
+def test_a_special_function_of_a_half_is_within_one_place_of_its_value_on_every_device(grid: Grid) -> None:
+    x = np.linspace(0.5, 4.0, 32).astype(grid)
+    wide = x.astype(np.float64)
+    wants = special.betaln(wide, wide).astype(grid)
     for device in krn.devices():
-        with pytest.raises(TargetError, match=r"betaln has no \w+ form") as refusal:
-            callers.unheld[device](x, np.zeros_like(x))
-        assert ".to(T.f32)" in str(refusal.value), (device.target.arch, str(refusal.value))
+        out = np.zeros_like(x)
+        callers.unheld[device](x, out)
+        apart = half_exact.places(out, list(wants))
+        assert apart.max() <= 1, (device.target.arch, grid.__name__, x[apart > 1], out[apart > 1], wants[apart > 1])
