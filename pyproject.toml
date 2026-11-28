@@ -388,13 +388,6 @@ matches = "examples/planned/530_tiles_user_block_templates.py"
 [tool.pyrefly.sub-config.errors]
 missing-attribute = false
 
-# block templates registered at run time are read as Tile attributes
-[[tool.pyrefly.sub-config]]
-matches = "examples/planned/535_tiles_normalization_helpers.py"
-
-[tool.pyrefly.sub-config.errors]
-missing-attribute = false
-
 # the file shows code that krn refuses, written wrong on purpose
 [[tool.pyrefly.sub-config]]
 matches = "examples/working/628_dense_build_identity_tiles_with_eye.py"
@@ -766,12 +759,6 @@ include = ["examples/planned/530_tiles_user_block_templates.py"]
 [tool.ty.overrides.rules]
 missing-attribute = "ignore"
 
-# block templates registered at run time are read as Tile attributes
-[[tool.ty.overrides]]
-include = ["examples/planned/535_tiles_normalization_helpers.py"]
-
-[tool.ty.overrides.rules]
-missing-attribute = "ignore"
 
 # the file shows code that krn refuses, written wrong on purpose
 [[tool.ty.overrides]]

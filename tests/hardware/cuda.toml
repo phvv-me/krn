@@ -1,7 +1,7 @@
 # The owned CUDA hosts' device-test round for krn: one job per host, each with its own JUnit file and measured
 # record under krn/krn.py/tmp/cuda, fetched back when the job settles. Run from the workspace root:
-#   mb job submit --batch krn/krn.py/src/krn/_internals/round/batches/cuda.toml --estimate        (prices the plan, dispatches nothing)
-#   mb job submit --batch krn/krn.py/src/krn/_internals/round/batches/cuda.toml --yes --wait      (the manager's round, on a quiet tree)
+#   mb job submit --batch krn/krn.py/tests/hardware/cuda.toml --estimate        (prices the plan, dispatches nothing)
+#   mb job submit --batch krn/krn.py/tests/hardware/cuda.toml --yes --wait      (the manager's round, on a quiet tree)
 # Narrow to a feature with --set select="cuda and sparse", and to some hosts with --only crimson,gold.
 # Hosts left out until `mb host setup <host> --env krn` succeeds, each with the reason it is out today:
 # silo owes 28 runs an outcome (multi-gpu-batch-survey-v1, 2026-11-02; its pueue daemon is down, so they cannot be running) and gold owes 5 (2026-10-31, paused in its pueue),

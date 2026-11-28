@@ -3,7 +3,7 @@ from ... import types as T
 from .constants import AT_HIGHEST
 from .kinds import Scale
 from .log_softmax import LogSoftmax
-from .partials import Plan, allocate, chunk_peaks, chunk_sums, middle
+from .partials import PARTS, Plan, allocate, chunk_peaks, chunk_sums, middle
 from .softmax import Softmax
 
 LANES = 512
@@ -17,14 +17,15 @@ LOG = 2
 @kernel
 def write_chunk(x, parts, y, scale, plan):
     """Finish the line's center and divisor from its partials and write this block's chunk."""
-    chunks = -(-x.shape[1] // plan.chunk)
-    row = block.index().x if chunks == 1 else x.shape[0] - 1 - block.index().x
+    chunks = parts.shape[1] // PARTS
+    line = block.index().x if chunks == 1 else parts.shape[0] - 1 - block.index().x
     part = chunks - 1 - block.index().y
-    found = middle(parts, row, plan)
-    divisor = scale.chunks(parts, row, found, plan)
+    row, piece = line + part // plan.pieces * parts.shape[0], part % plan.pieces
+    found = middle(parts, line, plan)
+    divisor = scale.chunks(parts, line, found, plan)
     if plan.write == LOG:
         found, divisor = found + math.log(divisor), 1.0
-    for start in range(part * plan.chunk, (part + 1) * plan.chunk, STEP):
+    for start in range(piece * plan.chunk, (piece + 1) * plan.chunk, STEP):
         if plan.write == EXP:
             y[row, start : start + STEP] = math.exp(x[row, start : start + STEP].to(T.f32) - found) / divisor
         else:
@@ -46,9 +47,10 @@ def line_block[E: T.fp](x: Matrix[E], parts: Matrix[T.f32], y: Matrix[E], scale,
     write_chunk(x, parts, y, scale, plan)
 
 
-def affine(lines: Tensor, out: Tensor, center: int, scale: Scale) -> None:
-    """`(x - center) / scale` on each long line, the center a code of `constants`."""
-    _run(lines, out, center, scale, AFFINE)
+def affine(rows: Tensor, out: Tensor, center: int, scale: Scale, across: int = 1) -> None:
+    """`(x - center) / scale` on each long line, the center a code of `constants`. A line is one matrix row, or with
+    `across` the rows a stride of lines apart: row `o * lines + k` for each `o` below `across`."""
+    _run(rows, out, center, scale, AFFINE, across)
 
 
 def softmax(lines: Tensor, out: Tensor) -> None:
@@ -61,21 +63,24 @@ def log_softmax(lines: Tensor, out: Tensor) -> None:
     _run(lines, out, AT_HIGHEST, LogSoftmax(), LOG)
 
 
-def _run(lines: Tensor, out: Tensor, center: int, scale: Scale, write: int) -> None:
+def _run(rows: Tensor, out: Tensor, center: int, scale: Scale, write: int, across: int = 1) -> None:
     """One launch when each line is one chunk, else two: the chunks' partials, then each chunk's write."""
-    outer, length = lines.shape
-    plan, chunks = _plan(outer, length, write, center)
-    parts = allocate(lines, chunks)
-    launch = Blocks(outer, chunks, threads=LANES)
+    count, span = rows.shape
+    plan = _plan(count, span, across, write, center)
+    chunks = across * plan.pieces
+    parts = allocate(rows, count // across, chunks)
+    launch = Blocks(count // across, chunks, threads=LANES)
     if chunks == 1:
-        line_block(lines, parts, out, scale, plan, launch=launch)
+        line_block(rows, parts, out, scale, plan, launch=launch)
         return
-    (chunk_sums if write == AFFINE else chunk_peaks)(lines, parts, plan, launch=launch)
-    chunk_write(lines, parts, out, scale, plan, launch=launch)
+    (chunk_sums if write == AFFINE else chunk_peaks)(rows, parts, plan, launch=launch)
+    chunk_write(rows, parts, out, scale, plan, launch=launch)
 
 
-def _plan(outer: int, length: int, write: int, center: int) -> tuple[Plan, int]:
-    """The plan of lines of `length` values, `outer` of them, and the count of chunks each is cut into."""
-    chunks = max(1, min(BLOCKS // outer, length // LANES))
-    chunk = -(-length // (chunks * STEP)) * STEP
-    return Plan(chunk=chunk, lanes=LANES, length=T.f32(length), write=write, center=center), -(-length // chunk)
+def _plan(count: int, span: int, across: int, write: int, center: int) -> Plan:
+    """The plan of `count` matrix rows of `span` values, `across` of them a line."""
+    pieces = max(1, min(BLOCKS // count, span // LANES))
+    chunk = -(-span // (pieces * STEP)) * STEP
+    return Plan(
+        chunk=chunk, pieces=-(-span // chunk), lanes=LANES, length=T.f32(across * span), write=write, center=center
+    )

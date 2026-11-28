@@ -14,10 +14,12 @@ PARTS = 6
 
 @struct
 class Plan:
-    """The chunks of long lines: the values of a chunk, the lanes of a block, the line length, the write (`AFFINE`,
-    `EXP` or `LOG`) and the center (a code of `constants`)."""
+    """The chunks of long lines: the values of a chunk, the chunks a matrix row is cut into (a line is one row, or
+    one row of every stride of lines), the lanes of a block, the line length, the write (`AFFINE`, `EXP` or `LOG`)
+    and the center (a code of `constants`)."""
 
     chunk: Const[int]
+    pieces: Const[int]
     lanes: Const[int]
     length: T.f32
     write: Const[int]
@@ -27,11 +29,12 @@ class Plan:
 @kernel
 def chunk_sums[E: T.fp](x: Matrix[E], parts: Matrix[T.f32], plan: Plan) -> None:
     group = cg.this_thread_block()
-    row, part, lane = block.index().x, block.index().y, block.thread_rank()
-    shift = x[row, 0].to(T.f32)
+    line, part, lane = block.index().x, block.index().y, block.thread_rank()
+    row, piece = line + part // plan.pieces * parts.shape[0], part % plan.pieces
+    shift = x[line, 0].to(T.f32)
     total, squares, magnitudes = 0.0, 0.0, 0.0
     top, low = -math.inf, math.inf
-    for column in range(part * plan.chunk + lane, min((part + 1) * plan.chunk, x.shape[1]), plan.lanes):
+    for column in range(piece * plan.chunk + lane, min((piece + 1) * plan.chunk, x.shape[1]), plan.lanes):
         value = x[row, column].to(T.f32)
         total += value - shift
         squares += (value - shift) * (value - shift)
@@ -44,20 +47,21 @@ def chunk_sums[E: T.fp](x: Matrix[E], parts: Matrix[T.f32], plan: Plan) -> None:
     )
     top, low = group.reduce(top, cg.greater), group.reduce(low, cg.less)
     if lane == 0:
-        parts[row, PARTS * part + SUM] = total
-        parts[row, PARTS * part + SQUARES] = squares
-        parts[row, PARTS * part + HIGHEST] = top
-        parts[row, PARTS * part + LOWEST] = low
-        parts[row, PARTS * part + MAGNITUDES] = magnitudes
-        parts[row, PARTS * part + SHIFT] = shift
+        parts[line, PARTS * part + SUM] = total
+        parts[line, PARTS * part + SQUARES] = squares
+        parts[line, PARTS * part + HIGHEST] = top
+        parts[line, PARTS * part + LOWEST] = low
+        parts[line, PARTS * part + MAGNITUDES] = magnitudes
+        parts[line, PARTS * part + SHIFT] = shift
 
 
 @kernel
 def chunk_peaks[E: T.fp](x: Matrix[E], parts: Matrix[T.f32], plan: Plan) -> None:
     group = cg.this_thread_block()
-    row, part, lane = block.index().x, block.index().y, block.thread_rank()
+    line, part, lane = block.index().x, block.index().y, block.thread_rank()
+    row, piece = line + part // plan.pieces * parts.shape[0], part % plan.pieces
     top, total = -math.inf, 0.0
-    for column in range(part * plan.chunk + lane, min((part + 1) * plan.chunk, x.shape[1]), plan.lanes):
+    for column in range(piece * plan.chunk + lane, min((piece + 1) * plan.chunk, x.shape[1]), plan.lanes):
         value = x[row, column].to(T.f32)
         new = max(top, value)
         total = total * math.exp(top - new) + math.exp(value - new)
@@ -65,8 +69,8 @@ def chunk_peaks[E: T.fp](x: Matrix[E], parts: Matrix[T.f32], plan: Plan) -> None
     peak = group.reduce(top, cg.greater)
     total = group.reduce(total * math.exp(top - peak), cg.plus)
     if lane == 0:
-        parts[row, PARTS * part + SUM] = total
-        parts[row, PARTS * part + HIGHEST] = peak
+        parts[line, PARTS * part + SUM] = total
+        parts[line, PARTS * part + HIGHEST] = peak
 
 
 @kernel
@@ -141,6 +145,6 @@ def exponentials_about(parts, row, middle, plan):
     return cg.this_thread_block().reduce(total, cg.plus)
 
 
-def allocate(lines: Tensor, chunks: int) -> Tensor:
+def allocate(rows: Tensor, lines: int, chunks: int) -> Tensor:
     """The partials of each line's chunks, `chunks` a line."""
-    return empty((lines.shape[0], PARTS * chunks), dtype=T.f32, device=lines.device)
+    return empty((lines, PARTS * chunks), dtype=T.f32, device=rows.device)

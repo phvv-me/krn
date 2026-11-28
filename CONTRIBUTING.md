@@ -129,7 +129,7 @@ The benchmark exists to show that krn is the shortest, simplest and most natural
 2. A kernel language's version is a kernel written in that language's kernel model (Julia's `@metal` or `@cuda` function, Triton's `@triton.jit`, Mojo's GPU function). An array-programming version, such as broadcasts and library reductions on GPU arrays, is a reference version and sits in the reference group beside NumPy, Torch, JAX and CuPy (owner's question, 2026-11-08: Julia's softmax had been an array version).
 3. A version a language cannot express is listed in `common.toml` with the reason (for example, no device printf), and the table shows it as n/a. A version that fails because its language or toolchain lacks an operation on that hardware (a missing op, a backend codegen gap) shows as unsupported, with the error. No cell is silently missing (owner, 2026-11-09).
 4. The best version, in this order:
-   - the language's own upstream example or tutorial for the same algorithm, adapted only to the common case, with its URL, revision and license recorded through `krn-round provenance`;
+   - the language's own upstream example or tutorial for the same algorithm, adapted only to the common case, with its URL, revision and license recorded in the folder's `common.toml`;
    - otherwise, written from the language's current documentation as the shortest correct idiomatic version;
    - then an independent expert pass per language that tries to make each version shorter, faster and more idiomatic, and its improvements are kept.
    No version is written to lose: no deliberate slowness, and no boilerplate the language does not need.
@@ -236,13 +236,13 @@ Use queue states `waiting`, `ready`, `running`, `review`, `accepted`, `blocked`,
 
 Persist submission intent before calling Mainboard and put the attempt token in the job label. If submission succeeds but its response is lost, mark the attempt uncertain and reconcile registry, host and process evidence before retrying. A missing handle does not prove that no job started.
 
-The verified forms, run as `mb run --env krn krn-round VERB` from the workspace root: `snapshot --out DIR` pins the tree; `ready` lists the tasks offered; `assign TASK --worker NAME --tree DIR` records an attempt against that pin; `brief ATTEMPT --tree DIR` writes its brief; `submit ATTEMPT -- ARGUMENTS` submits it, and a lost reply leaves it uncertain until `reconcile`; `status` lists the live attempts; `resolve ATTEMPT --started HANDLE` or `--not-started --evidence TEXT` is the manager's decision on an uncertain attempt; `block ATTEMPT --class CLASS --next TEXT` ends it once no job of it is live; `accept ATTEMPT --junit FILE` ends it on its named cases, and refuses, leaving it live, when an input of its brief has changed since, so accept before `apply` writes the work back into the tree. `ready` stops offering a task once one of its attempts is accepted; the manager then marks the roadmap item `[x]`, because a dependent task waits on that mark, not on the ledger. No test covers these forms since the unit suite was retired (owner, 2026-11-07); they are checked by running a round. Each ledger verb takes `--ledger` for a scratch copy.
+One session does the work since 2026-11-28, and the `krn-round` tool of worker rounds is deleted (owner, 2026-11-29: "you can delete the unused things"). A round of parallel workers, if one returns, follows the five steps above by hand, with its attempts kept in the lake.
 
 ## Keep reusable context
 
 When a task uses an upstream tutorial, blog or kernel, attach its krn translation before implementation: public source URL and revision, operation contract, proposed code, tiny input/output, failure cases, target constraints and the corresponding roadmap leaf. Start with the [translated references](examples/TRANSLATIONS.md). Reuse one mathematical body across targets; record changes to schedules separately from changes to semantics. Preserve licenses when copying source. If an example cannot yet be translated, record the missing contract and reason in its lake task packet rather than silently omitting it. Syntax checks and reference arithmetic never count as successful krn compilation or device execution.
 
-Upstream source enters a brief only through `krn-round provenance URL`, which reads the license header at the pinned revision and the row of `src/krn/_internals/round/sources.toml` for its repository. Apache-2.0 files with LLVM Exceptions are readable as source. MAX-licensed components are used through their documented integration APIs only, never as input for generating a MAX replacement or reimplementation. Every manifest records the checker's verdict under `licenses`.
+Upstream source is recorded where it is used, with its URL, revision and license (a leaderboard version in the `[provenance.<language>]` table of its folder's `common.toml`). Apache-2.0 files with LLVM Exceptions are readable as source. MAX-licensed components are used through their documented integration APIs only, never as input for generating a MAX replacement or reimplementation.
 
 Use `(repository, stable_id)` for every cross-repository edit, reservation, cache key and receipt; `krn.py/example-4-1-build` and `krn.dev/example-4-1-build` are different tasks. Preserve short IDs only within their own HTML document. Legacy unqualified records require repository reconciliation before reuse.
 
@@ -282,11 +282,11 @@ Compiler artifacts, test receipts and research notes are different caches. Never
 
 ## Run a hardware round
 
-The owned CUDA hosts take one batch, `krn/krn.py/src/krn/_internals/round/batches/cuda.toml`, from the projects workspace: one job per host, each writing `tmp/cuda/<host>.xml` and its measured record under `tmp/cuda`, which the batch fetches back. Before a round, check each host the batch names with `mb host list <host> --facts`, and drop a host with a blocking finding from the batch, saying why in its comment. A host that still owes runs an outcome is not set up again, since setup would replace the environment those runs wait on. A shared card is included only when `mb host list <host> --gpus` shows it idle. Price the round before any dispatch:
+The owned CUDA hosts take one batch, `krn/krn.py/tests/hardware/cuda.toml`, from the projects workspace: one job per host, each writing `tmp/cuda/<host>.xml` and its measured record under `tmp/cuda`, which the batch fetches back. Before a round, check each host the batch names with `mb host list <host> --facts`, and drop a host with a blocking finding from the batch, saying why in its comment. A host that still owes runs an outcome is not set up again, since setup would replace the environment those runs wait on. A shared card is included only when `mb host list <host> --gpus` shows it idle. Price the round before any dispatch:
 
 ```sh
-mb job submit --batch krn/krn.py/src/krn/_internals/round/batches/cuda.toml --estimate
-mb job submit --batch krn/krn.py/src/krn/_internals/round/batches/cuda.toml --yes
+mb job submit --batch krn/krn.py/tests/hardware/cuda.toml --estimate
+mb job submit --batch krn/krn.py/tests/hardware/cuda.toml --yes
 mb proc timeout 3600 mb job show <batch id> --wait --timeout 3500
 mb data lake ingest krn/krn.py/tmp/cuda
 mb data lake evict krn/krn.py/tmp/cuda
@@ -300,7 +300,7 @@ Each line names one gate, its command and where it runs. A change runs the gates
 
 ```text
 Pull request: mb run --env krn krn-ci locally; ci.yml on GitHub; no hardware
-Integration: krn-test, then krn-hardware -k metal on the Mac, then mb job submit --batch krn/krn.py/src/krn/_internals/round/batches/cuda.toml --set select="<feature marker>" on the hosts whose architecture the change affects; a change to a semantic of a target needs every advertised target that has hardware in the batch
+Integration: krn-test, then krn-hardware -k metal on the Mac, then mb job submit --batch krn/krn.py/tests/hardware/cuda.toml --set select="<feature marker>" on the hosts whose architecture the change affects; a change to a semantic of a target needs every advertised target that has hardware in the batch
 Scheduled: none exists; a campaign is dispatched by hand through the batch file with the exact revision recorded in its manifest
 Release: mb run --env krn python -m krn._internals.release SCRIPT --out DIR (with --install krn==VERSION for a published version) writes each lane's receipt on the Mac and silo lanes of the release candidate, then mb run --env krn env KRN_RELEASE=1 python -m pytest krn/krn.py/tests/examples/test_clean_install.py judges its rows; krn-ci, krn-hardware on the declared lanes; docs-only changes run krn-test and the site build only
 ```

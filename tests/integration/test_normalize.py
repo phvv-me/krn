@@ -94,3 +94,40 @@ def test_a_long_line_refuses_a_reduction_with_no_chunk_form_and_the_magnitudes_a
         normalize(long, center=middle)
     with pytest.raises(ValueError, match="magnitudes about the mean need the mean"):
         normalize(long, center=math.mean, scale=math.mean_abs)
+
+
+AXES = {
+    "batch normalization": ((3, 4, 5, 7), (0, 2, 3)),
+    "batch normalization of long planes": ((2, 3, 20000), (0, 2)),
+    "the features between the batch and the positions": ((3, 6, 4, 5), (1,)),
+    "columns": ((40, 9), (0,)),
+    "the whole tensor": ((3, 4, 5), (0, 1, 2)),
+    "trailing axes by name": ((3, 4, 5, 7), (-2, -1)),
+}
+
+
+@pytest.mark.parametrize("case", AXES)
+def test_lines_along_any_run_of_axes_equal_numpy_on_every_device(case: str) -> None:
+    shape, axes = AXES[case]
+    x = np.random.default_rng(3).uniform(-1.0, 1.0, shape).astype(np.float32)
+    wide = x.astype(np.float64)
+    moved = wide - wide.mean(axes, keepdims=True)
+    want = moved / np.sqrt((moved * moved).mean(axes, keepdims=True) + EPS)
+    for device in krn.devices():
+        got = normalize(krn.tensor(x, device=device), axes, center=math.mean, scale=partial(math.rms, eps=EPS)).numpy()
+        np.testing.assert_allclose(got, want, rtol=1e-4, atol=1e-6, err_msg=f"{shape} on {device}")
+
+
+def test_a_users_reduction_runs_on_lines_along_a_middle_axis_on_every_device() -> None:
+    x = np.random.default_rng(4).uniform(0.1, 2.0, (3, 6, 5)).astype(np.float32)
+    wide = x.astype(np.float64)
+    want = wide - (wide.max(1, keepdims=True) + wide.min(1, keepdims=True)) / 2
+    for device in krn.devices():
+        got = normalize(krn.tensor(x, device=device), (1,), center=middle).numpy()
+        np.testing.assert_allclose(got, want, rtol=1e-5, atol=1e-6, err_msg=f"{device}")
+
+
+def test_lines_along_axes_that_are_not_adjacent_runs_are_refused_by_name() -> None:
+    held = krn.tensor(np.ones((2, 3, 4, 5), np.float32), device=next(krn.devices()))
+    with pytest.raises(ValueError, match="axes of a line adjacent"):
+        normalize(held, (0, 2))

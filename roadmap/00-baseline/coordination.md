@@ -1,6 +1,6 @@
 ## [~] Development system {#coordination}
 Gate: The manager can run a round of parallel implementers with commands that survive a lost response and a restart: no duplicate submission, no conflicting write, no accepted result without its evidence.
-Files: `src/krn/_internals/round/` (new package: `__init__.py`, `__main__.py`, `snapshot.py`, `ledger.py`, `brief.py`, `submit.py`, `accept.py`, `review.py`), `src/krn/_internals/round/provenance.py` (new), `src/krn/_internals/round/sources.toml` (new), `tests/spec/test_round_*.py` (new), `tests/spec/test_provenance.py` (new), `CONTRIBUTING.md` ("Coordinate work", "Keep reusable context"), `.github/workflows/ci.yml` (a `concurrency` block only), root `mb.toml` (the `krn-round` task)
+Deleted on 2026-11-29 (owner: "you can delete the unused things"): the `krn-round` tool, 24k tokens in `src/krn/_internals/round`, unused since one session does the work. Its code is in git before that day; the CUDA hosts' batch it held is `tests/hardware/cuda.toml`.
 
 ### [x] Integration authority {#workflow-authority .decision}
 Refs: 43, 9, 42

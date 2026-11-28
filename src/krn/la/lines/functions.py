@@ -1,25 +1,63 @@
-from ... import Tensor, math
+from collections.abc import Sequence
+from itertools import groupby
+from math import prod
+
+from ... import Tensor, items, kernel, math
 from ... import types as T
+from ...runtime.factories import empty
 from . import chunks
 from .defaults import origin, unit
 from .forms import Statistic, chunk_forms
 from .tile import per_line, tile_lines, tile_softmax, tile_weights
 
 
+@kernel
+def middle_lines[E: T.fp](x: Tensor[E, T.L[3]], y: Tensor[E, T.L[3]], center, scale) -> None:
+    """Each line along the middle axis of `x` in `y`, moved by its `center` and divided by its `scale`."""
+    for o, i in items(x.shape[0], x.shape[2]):
+        moved = x[o, :, i].to(T.f32)
+        moved = moved - center(moved, axis=0, keepdims=False)
+        y[o, :, i] = moved / scale(moved, axis=0, keepdims=False)
+
+
 def normalize[E: T.Scalar](
-    source: Tensor[E], axes: int = 1, *, center: Statistic = origin, scale: Statistic = unit
+    source: Tensor[E], axes: int | Sequence[int] = 1, *, center: Statistic = origin, scale: Statistic = unit
 ) -> Tensor[E]:
     """`(x - center) / scale` on each line of a device float tensor, in a new tensor.
 
-    axes: the trailing axes that make a line.
-    center: a reduction of the line, `origin` (none) by default; a line longer than `TILE_LIMIT` takes one of `CENTERS`.
-    scale: a reduction of the moved line, `unit` (none) by default; a long line takes one of `SCALES`."""
-    return per_line(
-        source,
-        axes,
-        lambda lines, out, shape, launch: tile_lines(lines, out, center, scale, shape, launch=launch),
-        lambda lines, out: chunks.affine(lines, out, *chunk_forms(center, scale)),
-    )
+    axes: the axes that make a line, or how many trailing axes do. Axes that are not the trailing ones are one run
+        (features between the batch and the positions) or the two runs around one kept run (batch normalization).
+    center: a reduction of the line, `origin` (none) by default; a line longer than `TILE_LIMIT`, or one of two runs
+        of axes, takes one of `CENTERS`.
+    scale: a reduction of the moved line, `unit` (none) by default; such a line takes one of `SCALES`."""
+    rank = len(source.shape)
+    chosen = {axis % rank for axis in ([*range(rank - axes, rank)] if isinstance(axes, int) else axes)}
+    runs = [
+        (inside, prod(source.shape[axis] for axis in run)) for inside, run in groupby(range(rank), chosen.__contains__)
+    ]
+    match [inside for inside, _ in runs]:
+        case [True] | [False, True]:
+            return per_line(
+                source,
+                len(chosen),
+                lambda lines, out, shape, launch: tile_lines(lines, out, center, scale, shape, launch=launch),
+                lambda lines, out: chunks.affine(lines, out, *chunk_forms(center, scale)),
+            )
+        case [True, False] | [False, True, False]:
+            view = source.reshape(*([1] * (3 - len(runs))), *(extent for _, extent in runs))
+            out = empty(view.shape, dtype=view.dtype, device=view.device)
+            middle_lines(view, out, center, scale)
+        case [True, False, True]:
+            (_, across), _, (_, span) = runs
+            view = source.reshape(-1, span)
+            out = empty(view.shape, dtype=view.dtype, device=view.device)
+            chunks.affine(view, out, *chunk_forms(center, scale), across=across)
+        case _:
+            raise ValueError(
+                f"`normalize` takes lines along one run of axes, or along the two runs around one kept run, not along "
+                f"axes {sorted(chosen)} of {rank}: make the tensor with the axes of a line adjacent"
+            )
+    return out.reshape(*source.shape)
 
 
 def softmax[E: T.Scalar](source: Tensor[E], axes: int = 1) -> Tensor[E]:
