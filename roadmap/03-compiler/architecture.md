@@ -4,6 +4,9 @@ Gate: Review the existing compiler before adding new execution models; retain th
 ### [~] Stable semantic IR {#arch-contract}
 Refs: 4, 61
 
+### [x] Compiler reuse review {#hw-reuse}
+Refs: 50, 51, 52, 53, 54, 61
+
 ### [-] Bounded comparison {#arch-probe}
 Refs: 7, 8, 409, 410, 411, 412
 

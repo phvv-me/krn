@@ -47,6 +47,9 @@ Refs: 240, 238, 239
 Depends: #ann-cases #decision-index-lifecycle
 Refs: 238, 239
 
+### [x] Index lifecycle {#decision-index-lifecycle .decision}
+Refs: 238, 239
+
 ### [ ] Distance ties and metric names {#lesson-10-13}
 Depends: #ann-exact
 Refs: 260

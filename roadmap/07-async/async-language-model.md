@@ -1,6 +1,9 @@
 ## [ ] Device async model {#async-language-model}
 Gate: Host coroutines schedule tasks; device waits establish typed dependencies and resource lifetimes, with no GPU asyncio event loop.
 
+### [x] Async direction {#async-direction-decision .decision}
+Refs: 529, 530, 520, 75, 525, 527
+
 ### [ ] Execution model {#async-programming-model .research}
 Refs: 529, 530, 520, 531
 

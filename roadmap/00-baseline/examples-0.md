@@ -10,6 +10,14 @@ Refs: 43, 9, 42, 253
 Depends: #dev-baseline
 Refs: 43, 9, 42, 253
 
+### [x] Target discovery {#example-0-3}
+Depends: #release-cpu #tooling-example-folders #example-case-contract #tooling-hosts
+Refs: 43, 9, 42, 253
+
+### [x] Useful failure {#example-0-4}
+Depends: #release-cpu #tooling-example-folders #example-case-contract
+Refs: 43, 9, 42, 253
+
 ### [!] Evidence handoff {#example-0-5}
 Depends: #example-0-1 #quality-export-publish #example-label-harness
 Refs: 43, 9, 42, 253

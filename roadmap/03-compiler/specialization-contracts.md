@@ -1,6 +1,10 @@
 ## [~] Hardware specialization {#specialization-contracts}
 Gate: One body by default; target data and typed configuration choose legal plans.
 
+### [x] Shared body {#specialization-config}
+Depends: #num-config-snapshot #ir-grammar
+Refs: 373, 65, 355, 382
+
 ### [~] Operation admission {#specialization-admission}
 Depends: #num-config-override #layout-ir-abi #layout-cpu #layout-cuda #layout-metal #specialization-config
 Refs: 382, 359, 360, 364, 32, 366
@@ -15,6 +19,14 @@ Refs: 382, 373, 355
 
 ### [~] Specializations {#specialization-budget}
 Refs: 103, 105, 108, 111, 113, 118, 33, 121, 356, 358
+
+### [x] Named calls {#specialization-named}
+Depends: #callable-typecheck-probe #callable-binding #specialization-config
+Refs: 387, 389, 384
+
+### [x] Bracket shorthand {#specialization-brackets}
+Depends: #launch-shorthand-contract #specialization-named
+Refs: 387
 
 ### [~] Combined choices {#specialization-combine}
 Depends: #specialization-named
@@ -43,3 +55,14 @@ specialization like others do". Four studies the same day, kept in the session's
 - `specialization-survey.md`: 12 systems, read from installed sources.
 - `krn-specialization-today.md`: krn's mechanisms, with every claim cited by file and line.
 - `patterns-dense.md` and `patterns-light.md`: what the fastest KernelBench versions do that krn's do not.
+
+### [x] Named specialization {#decision-specialization-named .contract}
+Refs: 387, 389
+
+### [x] Optional binding {#specialization-explicit-binding .research}
+Depends: #callable-typecheck-probe #specialization-cache-budget
+Refs: 387, 389, 384
+
+### [x] Dot precision controls {#dot-output-contract .contract}
+Depends: #acc-family-contract
+Refs: 1, 173, 197, 204, 265, 268

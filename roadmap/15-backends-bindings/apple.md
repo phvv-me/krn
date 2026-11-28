@@ -2,6 +2,9 @@
 
 Owner decisions of 2026-11-08 (CONTRIBUTING rules 20 to 24): every Apple device a route reaches, with each backend's differences in results and speed documented.
 
+### [x] Apple GPU through AIR {#backend-adapter-metal}
+The LLVM IR printer's AIR dialect, Xcode's metal-as and metallib, PyObjC Metal. Lanes A1 to A3, D1, E2. Evidence: 49 working examples exit 0 on the M4 Pro; `krn-hardware` 124 passed. Precise `air.*` math, 2 to 4 ULP.
+
 ### [~] Metal argument buffers {#metal-argument-buffers}
 Lane E3, 2026-11-09:
 - Past 31 parameters, the first 30 stay arguments, and slot 30 holds a u64 table: buffer `gpuAddress` values and zero-extended scalars, loaded in the entry block.
@@ -30,6 +33,9 @@ Lane E3, 2026-11-09:
 - Open: GPU counters and the CUPTI side.
 Owner, 2026-11-08. **Do.** Get as close as possible to compute-sanitizer and CUPTI, starting with Apple's shader validation layer (out-of-bounds and null access), then GPU counters and timestamps, plus what krn can compile in itself (bounds checks, race instrumentation). Research lane R2 writes the gap matrix and the staged plan. **Check.** Example 920 runs on Apple and reports an injected out-of-bounds write with its kernel and line.
 
+### [x] Decided: no f64 on the Apple GPU {#apple-f64 .decision}
+Owner, 2026-11-08: f64 on the Apple GPU is refused with krn's explained error, not emulated. Apple GPUs have no 64-bit float hardware. Accelerate's double-precision vectors run on the CPU, where f64 is native, so they serve #apple-cpu. Examples 140 and 210 keep their refusal on Apple.
+
 ### [~] Apple CPU backend {#apple-cpu}
 **Do.** An llvmlite in-process JIT of the same LLVM IR with a host triple, Accelerate for libraries. Reduction reordering only through a `krn.configure` mode. **Check.** The working examples run on the M4 Pro CPU against NumPy.
 
@@ -51,6 +57,8 @@ Depends: #apple-npu-route
 ### [ ] Xcode-free route {#apple-no-xcode}
 Deferred (rule 23): an LLVM bitcode downgrader plus our own metallib writer, only if the Xcode toolchain causes problems.
 
+### [x] Fences on the Apple GPU {#apple-fences}
+`thread.fence_*` failed at pipeline creation on the M4 Pro (`XPC_ERROR_CONNECTION_INTERRUPTED`): the shared printer emitted LLVM `fence`, which the GPU compiler rejects for every order and scope. The dialect now has a `fence` method; Apple prints `air.atomic.fence(i32 flags, i32 order, i32 scope)` with flags 3 (device and threadgroup memory), order 4 (acq_rel) or 5 (seq_cst), scope 1 (threadgroup) or 2 (device; Metal has no system scope). Order values from the `__METAL_MEMORY_ORDER_*` macros: relaxed 0, acquire 2, release 3, acq_rel 4, seq_cst 5 (1 acts as relaxed). Litmus tests (2 to 4 million trials per cell) show no difference between orders; they only separate plain accesses from atomic or fenced ones, so krn claims no ordering beyond 'accepted and passed through'. Done 2026-11-11 with real-device tests.
 ### [ ] Block barrier scope {#apple-barrier-scope}
 `block.sync()` prints the two-argument `air.wg.barrier(3, 2)`, which times as device scope (AIR_BARRIER_SCOPE = 2 is device in the `thread_scope` enum; the old comment said threadgroup). Metal's own `threadgroup_barrier` is the three-argument `air.wg.barrier(flags, order, scope)` with default (flags, 5, 1). Measured on the M4 Pro (1024x256 threads, 4000 barriers per thread, median of 25): (3, 2) 3.698 ms; (3, 4, 1) and (3, 5, 1) 2.98 ms, 0.805x; (3, 5, 2) 3.698 ms. All forms were correct on a neighbor exchange; order 0 or 1 was wrong in 256 of 256 repeats. **Do.** Print `(3, 5, 1)`; it matches `__syncthreads` (a block-level barrier over shared and global memory). **Check.** krn-hardware, examples 410 to 445 and 925 stay green; the AIR text of kernels with a barrier changes and nothing else; a barrier-heavy example gets faster.
 

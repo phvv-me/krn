@@ -1,6 +1,10 @@
 ## [~] Translated references {#translations-2}
 Gate: Code is a proposed contract; independent fixture checks do not establish compilation or hardware execution.
 
+### [x] Row softmax {#translation-softmax}
+Depends: #num-config-portable #return-allocation #reduce-native
+Refs: 369
+
 ### [~] Layer normalization {#translation-normalization}
 Depends: #num-zero #return-allocation #error-handlers #reduce-native
 Refs: 263

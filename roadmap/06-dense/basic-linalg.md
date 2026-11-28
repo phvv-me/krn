@@ -58,6 +58,9 @@ Refs: 110, 114, 115, 122, 123, 217, 216
 Depends: #bench-pairs #la-reuse
 Refs: 110, 114, 115, 122, 123, 125
 
+### [x] Initial libraries {#done-libraries}
+Refs: 110, 114, 115, 122, 123
+
 ### [ ] Seeded probes {#random-stream}
 Refs: 110, 114, 115, 122, 123
 

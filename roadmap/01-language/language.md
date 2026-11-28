@@ -8,6 +8,14 @@ Refs: 7, 8
 #### [~] krn.types {#module-types}
 Refs: 7, 8
 
+##### [x] numbers.integer {#module-integer}
+Depends: #api-export-list #num-divzero-capture
+Refs: 7, 8
+
+##### [x] numbers.floating {#module-floating}
+Depends: #module-integer
+Refs: 7, 8
+
 ##### [~] string {#module-string}
 Depends: #module-integer
 Refs: 7, 8
@@ -24,8 +32,20 @@ Refs: 7, 8
 Depends: #module-math
 Refs: 7, 8
 
+#### [x] krn.runtime {#module-runtime}
+Depends: #module-execution
+Refs: 7, 8
+
 #### [~] krn.la krn.quantization krn.unicode {#module-libraries}
 Depends: #module-runtime #num-native-partials
+Refs: 7, 8
+
+##### [x] Linear algebra home {#lang-linalg-home}
+Depends: #module-runtime #num-native-partials
+Refs: 7, 8
+
+##### [x] Block formats home {#lang-quantization-home}
+Depends: #lang-linalg-home
 Refs: 7, 8
 
 ##### [!] Reserved modules {#lang-reserved-modules}
@@ -49,6 +69,10 @@ Depends: #api-dlpack-honesty #config-flat
 Refs: 7, 8
 
 ### [~] Set module boundaries {#api-modules}
+Refs: 7, 8
+
+#### [x] Public debug module {#lang-debug-module}
+Depends: #module-extensions
 Refs: 7, 8
 
 #### [~] Summaries and examples {#lang-module-summaries}
@@ -88,7 +112,46 @@ Refs: 7, 8
 Depends: #tooling-hosts
 Refs: 7, 8
 
+##### [x] Loop exits {#control-break}
+Depends: #control-condition
+Refs: 7, 8
+
+##### [x] Loop else {#control-loop-else}
+Depends: #control-break
+Refs: 7, 8
+
+##### [x] Short circuits {#control-shortcircuit}
+Depends: #control-loop-else
+Refs: 7, 8
+
+##### [x] Pattern matching {#control-match}
+Depends: #control-shortcircuit
+Refs: 7, 8
+
+##### [x] Runtime match {#lang-match-runtime}
+Depends: #control-match
+Refs: 7, 8
+
+#### [x] Values and helpers {#api-values}
+Refs: 7, 8
+
+##### [~] Result syntax {#lang-return-capture}
+Depends: #control-condition
+Refs: 7, 8
+
+##### [x] Local functions {#lang-closures}
+Depends: #lang-return-capture
+Refs: 7, 8
+
+##### [~] Views and allocation refusals {#lang-values-refusals}
+Depends: #lang-closures
+Refs: 7, 8
+
 #### [~] Constants and mutation {#api-constants}
+Refs: 7, 8
+
+##### [x] Infinity and NaN constants {#lang-const-inf}
+Depends: #num-divzero-wrapping #tooling-hosts #lang-values-refusals
 Refs: 7, 8
 
 ##### [~] Struct configuration {#lang-const-struct}
@@ -106,9 +169,20 @@ Refs: 7, 8
 #### [~] Framework contract audit {#api-framework-audit .research}
 Refs: 7, 8
 
+##### [x] Literal conversion {#api-literal-decision .decision}
+Refs: 7, 8, 173, 175, 9, 449
+
 ##### [~] Scalar promotion {#api-promotion-cases .contract}
 Depends: #api-literal-decision #num-divzero-capture
 Refs: 7, 8, 173, 175, 9, 449
+
+##### [x] Broadcast boundaries {#api-broadcast-cases .contract}
+Depends: #api-promotion-cases
+Refs: 7, 8, 176, 9
+
+##### [x] Capture effects {#api-capture-effects .contract}
+Depends: #lang-const-inf
+Refs: 7, 8, 174
 
 ##### [~] Index failures {#api-index-failures .contract}
 Depends: #api-capture-effects
@@ -121,6 +195,16 @@ Refs: 7, 8
 ### [~] Project scope {#language-constraints}
 Depends: #module-extensions
 Refs: 101
+
+### [x] Deferred annotations {#api-annotations}
+Refs: 147
+
+#### [~] Host launch path {#lang-annotations-host}
+Depends: #num-layout-scope #api-exports
+Refs: 147
+
+#### [~] Capture-side names {#lang-annotations-capture}
+Refs: 147
 
 ### [ ] Kernels across notebook cells {#lang-notebook-names}
 Depends: #lang-annotations-capture
@@ -150,3 +234,11 @@ Refs: 7, 8
 #### [~] DLPack placeholder {#api-dlpack-honesty}
 Depends: #api-stub-honesty
 Refs: 40
+
+### [x] Decided: Root namespace {#lang-decision-root-namespace .decision}
+
+The root `krn` namespace keeps only the kernel core (kernel, struct, Const, AUTO, items, sum, Kernel, geometry types, Vector, Matrix, Tensor, T); everything else moves to its module (`from krn.groups import warp`, `from krn.atomics import atomic`, `from krn.memory import zeros`) with no aliases. Taken by the manager on 2026-11-05 under the owner's rule to decide details while building; the owner may reverse it at the milestone review.
+
+### [x] Decided: Overlap {#lang-decision-overlap .decision}
+
+A launch in which a written argument overlaps another argument is rejected with a TypeError naming both; a read-only buffer is rejected for a written argument. Taken by the manager on 2026-11-05 under the owner's rule to decide details while building; the owner may reverse it at the milestone review.

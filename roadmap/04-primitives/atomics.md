@@ -46,3 +46,6 @@ Refs: 34, 28
 #### [~] Publication litmus {#atomic-publication}
 Depends: #atomic-cpu
 Refs: 28, 29, 104, 105, 106, 26, 112, 27, 32, 33, 90, 34
+
+#### [x] Deterministic path {#atomic-deterministic}
+Refs: 28, 29, 104, 105, 106, 26, 112, 27, 32, 33, 90, 34

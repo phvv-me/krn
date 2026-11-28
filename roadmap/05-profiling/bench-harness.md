@@ -2,6 +2,9 @@
 
 Owner decisions of 2026-11-09 (Benchmark rule 7): no CLI, the simplest design. Benchmarks are pytest tests with pytest-benchmark and Mainboard trials; krn adds only the GPU pieces. Clock locking is not required (interleaving, drift rejection, recorded clocks).
 
+### [x] `krn.profile.bench` core {#bench-core}
+Protocol (TOML-loadable), measure and interleaved measure, in-process and pipe callees, CUDA, Metal and CPU timers, thermal guard, capture window. Lane P1. The statistics engine is retired in favor of pytest-benchmark.
+
 ### [~] pytest-benchmark integration {#bench-pytest}
 Built by lane H1 (2026-11-09).
 - research/backend-study runs as a pytest suite: one parametrized test per example and version; correctness on Hypothesis cases, then pytest-benchmark timing.

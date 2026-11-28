@@ -2,6 +2,21 @@
 
 Owner decisions of 2026-11-08 and 2026-11-09 (CONTRIBUTING rule 7). Kernels return their outputs, types are optional and inferred per call, templating is explicit when wanted, and names follow Python and the vendors' short spellings. Every feature gets one short example, which also joins the benchmark (#benchmark-examples). Refined just in time by its lead.
 
+### [x] Returned outputs {#lang-returns}
+`empty`, `empty_like` and `full` allocate what a kernel returns, at any rank, and `return y, z` returns tuples. Built by lanes T1 and T2; verified on NVIDIA (N1) and Apple. Evidence: `tests/integration/test_returns.py`, examples 000, 100, 220, 520, 600.
+
+### [x] Optional, inferred types {#lang-inferred-types}
+Unannotated parameters bind element type and rank per call; Python numbers adopt the type they meet and are range-checked at launch. Explicit annotations still check. Lanes T1, T2. Evidence: `tests/integration/test_inferred_types.py`.
+
+### [x] Optional device {#lang-optional-device}
+A call with NumPy arguments alone runs on `krn.device()`. Lane T1. Mixed devices are refused by name.
+
+### [x] Aliases and `T.info` {#lang-aliases-info}
+`T.vf32`, `T.mi8` and the rest of the 39 short names, plus `T.vfp`, `T.mfp`, `T.vint`, `T.mint`; `T.info(dtype)` merges finfo and iinfo. Lane E1; Mac-verified and card-verified (N4).
+
+### [x] `u1` and the math names {#lang-u1-math-names}
+`u1` replaces bool; `math.max`/`min` are the builtins; renames `recip`, `popc`, `clz`, `ffs`, `brev`, `saturating_add`, `math.cdiv`; `round`, `len`, `math.inf`. Lane E2; card-verified (N4). Examples 165, 203, 204.
+
 ### [~] Shape-first constructors {#lang-constructors}
 **Do.** `empty`, `zeros`, `ones`, `full`, `eye`, `arange`, `linspace`, `tril`, `triu` and the `*_like` forms, shape first, on the host and in kernels. **Check.** One example per constructor on NVIDIA and Apple against NumPy.
 

@@ -41,6 +41,10 @@ Refs: 445, 446
 
 ### [~] Training boundary {#nn-training}
 
+#### [x] Training scope {#nn-training-scope .contract}
+Depends: #nn-source-contract
+Refs: 444, 446, 436
+
 #### [ ] Gradient checks {#nn-vjp-checks}
 Depends: #return-structure #async-drain-ownership #nn-training-scope
 Refs: 446, 445, 454, 455

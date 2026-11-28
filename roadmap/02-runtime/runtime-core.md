@@ -4,6 +4,9 @@
 
 Reproduce CPU tile-barrier staleness, struct/import duplication, cooperative launch admission and cache/graph eviction issues. Fix or explain refusal; do not mark a report resolved without a case.
 
+#### [x] Barrier metadata {#runtime-barrier}
+Refs: 7, 8
+
 #### [~] Struct capture {#runtime-struct-import}
 Refs: 7, 8
 
@@ -16,6 +19,12 @@ Refs: 7, 8
 ### [~] Retain launch arguments {#async-lifetime}
 Refs: 11
 
+#### [x] Callback cases {#async-callbacks}
+Refs: 11
+
+#### [x] Cancellation cases {#async-cancel}
+Refs: 11
+
 #### [~] Thread and stream cases {#async-threads}
 Refs: 11
 
@@ -25,6 +34,12 @@ Refs: 7, 8
 ### [~] Free threading {#runtime-threads}
 Depends: #num-config-snapshot
 Refs: 101, 102
+
+### [x] Python support {#runtime-minors}
+Refs: 7, 8
+
+### [x] Lazy imports {#runtime-lazy}
+Refs: 7, 8
 
 ### [~] Import evidence {#mod-import-evidence .verify}
 Depends: #runtime-lazy

@@ -1,6 +1,12 @@
 ## [~] krn.unicode and krn.data — Text and collections {#text}
 Gate: Memory/atomic primitives; device exceptions for requested errors.
 
+### [x] Initial text {#done-text}
+Refs: 165, 166, 167
+
+### [x] Code unit contract {#text-units .decision}
+Refs: 165
+
 ### [ ] UTF-8/16/32 {#text-utf}
 
 Implement validation and transcoding with explicit code-unit/scalar/grapheme distinctions, endianness, surrogates and invalid-input rules.

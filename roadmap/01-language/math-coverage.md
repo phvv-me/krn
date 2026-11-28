@@ -5,6 +5,9 @@ Owner, 2026-11-09 (CONTRIBUTING rule 7): krn supports at least every libdevice f
 ### [~] Expose the catalog-only libm functions {#math-catalog-wrappers}
 asin, acos, atan, atan2, fmod, frexp, nextafter, sincos (f32 and f64); erfinv, erfcinv, erfcx. They already lower; each needs a public operation and docstring.
 
+### [x] Wire Metal's precise functions {#math-metal-wiring}
+sinh, cosh, asinh, acosh, atanh, sinpi, cospi, tanpi, sincos on Apple. R4 confirmed every `air.<name>.f32` on the M4 Pro, at 2 to 4 ULP on 1M samples. sincos works only in its (float, float*) pointer form. A bogus name links fine and fails only at pipeline creation, so wiring must be tested by a real run.
+
 ### [~] Missing families {#math-missing-families}
 - hyperbolic and pi-scaled trig;
 - Bessel (j0, j1, jn, y0, y1, yn, i0, i1), lgamma, tgamma;

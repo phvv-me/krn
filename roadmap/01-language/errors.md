@@ -5,6 +5,13 @@ Files: src/krn/exceptions/group.py (new), src/krn/exceptions/counts.py (new), sr
 ### [~] Rich-compatible exceptions {#error-rich}
 Refs: 66, 198
 
+#### [x] Show real failures {#error-rich-examples}
+Refs: 66, 9
+
+#### [x] Retain launch origin {#error-rich-async}
+Depends: #error-records
+Refs: 66
+
 #### [~] Separate built from planned {#error-rich-status}
 Depends: #error-cases #error-group-device-cases #error-debug
 Refs: 66
@@ -16,6 +23,14 @@ Refs: 66
 ### [~] Bounded transport {#error-records}
 Depends: #error-transport-design
 Refs: 352, 354, 198
+
+#### [x] Record layout {#error-records-layout}
+Depends: #error-transport-design
+Refs: 352, 354
+
+#### [x] Failure statement in the IR {#error-records-ir}
+Depends: #error-records-layout
+Refs: 352, 198
 
 #### [~] Device writer {#error-records-emit}
 Depends: #error-records-ir
@@ -39,6 +54,22 @@ Refs: 352, 354
 Depends: #error-records-emit #tooling-hosts
 Refs: 352, 354
 
+### [x] Failure reporting {#error-delivery-decision .decision}
+Refs: 352, 351, 353
+
+### [x] Failed outputs {#error-output-decision .decision}
+Refs: 7, 8
+
+### [x] Initial exceptions {#error-admission-decision .decision}
+Refs: 7, 8, 198
+
+### [x] Handler participants {#error-lane-decision .decision}
+Refs: 7, 8
+
+### [x] Failure contract {#error-policy .contract}
+Depends: #error-delivery-decision #error-output-decision #error-admission-decision #error-lane-decision #error-group-shape #error-group-capacity #error-group-progress
+Refs: 198
+
 ### [~] Transport design {#error-transport-design .contract}
 Depends: #error-policy
 Refs: 7, 8
@@ -46,12 +77,24 @@ Refs: 7, 8
 ### [~] Capture exceptions {#error-capture}
 Refs: 198
 
+#### [x] Checked assertions {#error-assert}
+Depends: #error-records #error-policy #error-barriers #error-raise
+Refs: 7, 8, 198
+
 #### [~] Checked raises {#error-raise}
 Depends: #error-records #error-policy #error-barriers
 Refs: 7, 8, 198
 
 #### [~] Exception regions {#error-regions}
 Depends: #error-records #error-policy
+Refs: 7, 8, 198
+
+#### [x] Exception handlers {#error-handlers}
+Depends: #error-records #error-handler-match #error-handler-rethrow #error-handler-else #error-handler-finally
+Refs: 7, 8, 198
+
+#### [x] Handler matching {#error-handler-match}
+Depends: #error-records #error-raise #error-regions #error-barriers
 Refs: 7, 8, 198
 
 #### [~] Rethrow {#error-handler-rethrow}
@@ -74,6 +117,10 @@ Refs: 352, 351
 Depends: #error-records #error-regions
 Refs: 7, 8, 198
 
+#### [x] Required cases {#error-cases}
+Depends: #num-zero #num-zero-dynamic #num-divzero #error-records #error-assert #error-raise #error-handlers #error-classes #error-barriers #error-group-device-cases
+Refs: 352, 351, 198
+
 ### [~] Grouped failures {#error-group-contracts}
 Refs: 352, 351
 
@@ -84,6 +131,10 @@ Refs: 352, 351
 #### [~] Distinct payloads {#error-group-payloads}
 Depends: #error-records #error-group-shape
 Refs: 352
+
+#### [x] Diagnostic capacity {#error-group-capacity .contract}
+Depends: #error-delivery-decision
+Refs: 352, 198
 
 #### [~] Safe completion {#error-group-progress .contract}
 Depends: #error-output-decision #error-lane-decision
@@ -97,6 +148,21 @@ Refs: 352, 351, 198
 Depends: #error-records-layout #error-classes #error-rich-async
 Refs: 7, 8, 198
 
+### [x] Single failure {#decision-error-singleton .contract}
+Refs: 352
+
+### [x] Counted groups {#error-group-metadata}
+Depends: #error-group-shape #error-group-capacity
+Refs: 352
+
 ### [!] Capacity default {#error-capacity-default}
 Depends: #error-records
 Refs: 352, 198
+
+### [x] Decided: Barrier refusal {#error-decision-barrier-refusal .decision}
+
+In M1 a kernel whose checked operation can fail on only some lanes before a later barrier or collective is refused at capture, naming the operation and the barrier and pointing at `wrapping_*` or a block-uniform value; coordinated exits come later with #group-progress. Taken by the manager on 2026-11-05 under the owner's rule to decide details while building; the owner may reverse it at the milestone review.
+
+### [x] Decided: Structured exits {#error-decision-structured-exits .decision}
+
+A raise leaves its region with `break`, never with a label and `goto`, wherever krn generates Python or Mojo code, because neither language has `goto`; every loop or `try` region whose body can fail is followed by an `if failed: break` test on the lane's failed flag. LLVM IR needs no such rule, so the NVVM printer and the llvmlite CPU backend write the same exit as a branch to the region's dispatch block or the kernel's return block. Taken by the manager on 2026-11-06, restated the same day for the Python, Mojo and LLVM IR backends; the owner may reverse it at the milestone review.

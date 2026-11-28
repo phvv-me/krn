@@ -1,6 +1,9 @@
 ## [ ] Forward parity {#linalg-parity}
 Refs: 124
 
+### [x] Forward first {#la-forward .decision}
+Refs: 124
+
 ### [ ] Operation inventory {#la-ledger}
 Refs: 124, 219, 228, 216, 217
 

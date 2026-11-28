@@ -1,6 +1,9 @@
 ## [~] Attention kernels {#attention}
 Gate: Forward prefill and decode are inference requirements; backward remains separate training work.
 
+### [x] Initial attention {#done-attention}
+Refs: 56, 57
+
 ### [ ] Dense prefill {#perf-attention}
 Depends: #num-softmax-nonfinite #reduce-native #serve-version-seal #serve-attention-semantics #serve-numerical-receipts
 Refs: 280, 283
@@ -12,6 +15,15 @@ Refs: 283, 280
 ### [ ] Attention backward {#serve-attention-backward}
 Depends: #perf-attention
 Refs: 280, 311
+
+### [x] Empty rows {#decision-attention-empty .contract}
+Refs: 384, 352
+
+### [x] Causal shorthand {#decision-attention-causal .contract}
+Refs: 384
+
+### [x] Natural logs {#decision-attention-log .contract}
+Refs: 384
 
 ### [ ] Callback effects {#attention-callback-effects}
 Depends: #callable-effects #attention-modifier-contract

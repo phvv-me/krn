@@ -4,6 +4,10 @@
 
 Carry validated byte strides and base offsets through capture, launch descriptors and backend addressing without implicit densification.
 
+#### [x] IR descriptor {#layout-ir-abi .contract}
+Depends: #layout-descriptor #layout-packed-contract #layout-packed-writes #layout-packed-admission #layout-packed-cases #layout-bounds #layout-aliasing #layout-copy-policy #ir-grammar
+Refs: 61, 32, 26
+
 #### [~] CPU addressing {#layout-cpu .contract}
 Depends: #layout-descriptor #layout-packed-contract #layout-packed-writes #layout-packed-admission #layout-packed-cases #layout-bounds #layout-aliasing #layout-copy-policy #layout-ir-abi
 Refs: 61, 32, 26

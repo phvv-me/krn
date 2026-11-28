@@ -2,6 +2,18 @@
 
 Owner, 2026-11-08: "I try to look at the code and all says todo()". Today a library operation such as `krn.fast.sqrt` is a typed stub whose body is `todo()`. Its real definition is spread over about five places: the capture name table, the `Fn` enum, the numerics table, one printer method per dialect (`src/krn/_internals/nvvm/dialect.py`), and the catalog facts. Adding an operation means editing all of them, and reading one tells you nothing about how it works. There are 872 `todo()` stubs.
 
+### [x] Design study {#op-definitions-design}
+**Do.** Owner's direction (2026-11-08): everything about an operation lives in the operation's own function, not in central compiler tables. Use `@native` for target lowerings, and dispatch per vendor in the style of `functools.singledispatch` and `patos.value_dispatch`: a generic body (plain krn code, which a krn function already is, so no separate `@composite`), then vendor specializations (`nv`, `apple`), then architecture ones, from simple to complex, resolved once per target at compile time. Inventory every `todo()` and `planned()` site first. Use typing (PEP 695, overloads) so checkers see the real signatures. The owner approved this direction and widened it (2026-11-08): the same self-defined directives and lowerings extend to numerics (each operation's strict, fast and repeatable forms), to types (each dtype's per-target lowering, layout, conversions and refusals) and to every kind of function, including operators and builtins.
+
+### [x] Critic panel {#op-definitions-review}
+Done on 2026-11-09:
+- C1, C2 and C3 reviewed the options;
+- X1 synthesized the design into SPEC-v1;
+- a red team reviewed v1 (3 blockers, 15 majors);
+- X1 revised it into SPEC-v2, with a real-compiler capture proof;
+- the red team rechecked v2.
+The design: functions keyed by identity, a plain `@operation`, a ParamSpec-typed `specialize(op, Target, minimum=, requires=, binds=)`, the directives `@native`, `@only`, `@numerics` and `@work`, family directive classes, explicit refuse rows with a required instead, and one table feeding resolve, explain, the catalog and the docs. Files: /tmp/krn/X1/SPEC-v2.md, /tmp/krn/RT/RECHECK.md (the gates per batch). AIZK: "krn design X1 v2".
+
 ### [~] Migrate the stubs {#op-definitions-migrate}
 Progress (lane MG, 2026-11-09):
 - P1, B0 and P3 are done and under review (RV1):
@@ -32,6 +44,10 @@ Owner, 2026-11-11: krn will support many vendors and architectures, and a functi
 ### [~] Native rows for warp reductions {#op-native-rows}
 Depends: #op-collective-operations
 Done 2026-11-11 (Apple, M4 Pro; krn-hardware 535 passed): `warp.sum` for u32, i32, u16, i16, u8, i8 (`air.simd_sum.{s,u}.*`) and, only under `reproducibility=native`, f32 and f16; `warp.exclusive_sum` for the six integer types (`air.simd_prefix_exclusive_sum.*`); the butterfly still serves `repeatable` and `portable`; a bitwise test shows the hardware float sum equals the pairwise XOR tree with offsets 1 to 16 over 200 random simdgroups, all 32 lanes. Cost of a row: float sum 9 lines, scan 6, integer sum 6 plus an 8-line shared map, all in warp.py. NVIDIA `redux.sync` for 32-bit integers from sm_80 is written (active-lane mask, about 28 lines) and checked on NVVM text only; it waits for a card round and a re-key to a typed mask (in flight). Open: a native row's result is still the first operand's dtype, so rows whose result differs (`air.interleave`, bit counts to u32) need a result mechanism; an unannotated type parameter makes literals adopt the sibling's dtype in `operation_key` before `printed` sees them. Under `portable` the Apple launch of f32 is refused by name for float32 subnormals (a plain f32 add is refused the same way, so this predates the rows).
+### [x] Row scope: reproducibility {#op-row-scope}
+Depends: #op-native-rows
+Done 2026-11-11: `Rule.reproducibility` (a frozenset of `Reproducibility`, or None for every mode; a set of all three normalizes to None) is set with a `reproducibility=` keyword on `specialize`, `native`, `compose`, `compose_aligned` and `refuse`; it is the fifth element of `_rank` and only breaks ties; `Key.reproducibility` replaces the never-used `Key.scope`, taken by `operation_key` from the same settings that build the kernel contract; the launch caches already keyed on the mode. Admission passes the kernel's own mode (`printed_refusal` and `states_target` take it as a required argument). Import and capture times unchanged. The original statement follows.
+Hardware float `simd_sum` on the M4 is the pairwise XOR tree with offsets 1, 2, 4, 8, 16 (bit-identical in 1000 of 1000 random simdgroups), while krn's butterfly uses 16, 8, 4, 2, 1, so float results differ in the last bits. Under `krn.configure(reproducibility=...)` (CONTRIBUTING rule 13) a native float row is legitimate only in `native`; `repeatable` and `portable` keep the butterfly. Today `capture` never passes the scope and `_matches` never reads it (`Key.scope` exists), so no row can be restricted. **Do.** Let a row name its scope, pass the launch's mode into the key, and keep the cache exact. **Check.** Float `warp.sum` takes the native row in `native` and the butterfly in `repeatable`, on the M4; the exclusive scan's lane 0 is `-0.0` for a float sum, which the repeatable contract must account for.
 ### [ ] Vendor files for rows {#op-vendor-files}
 Depends: #op-native-rows
 Rows of vendor-specific lowering live under `krn.lang.<vendor>` (CONTRIBUTING rule 14), registered when the vendor module is imported. This retires `krn.intrinsics` (105 `todo()` stubs), `capture.raw_intrinsic` (a hard-coded `vendor != "nv"` check) and the per-family printer classes keyed by name prefix. **Check.** `krn.intrinsics` is gone and its NVIDIA SIMD instructions are vendor rows.

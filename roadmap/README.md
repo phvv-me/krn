@@ -2,10 +2,10 @@
 
 krn is a research-friendly typed Python kernel language: make hardware experiments quick to write, compile, inspect and revise while pursuing low-level performance. Pythonic APIs, fast first results and fast edit-to-result cycles are core goals, measured alongside correctness and runtime speed. Build reusable scientific and neural kernels that extend Torch, JAX and other engines; do not replace their model frameworks. The research questions below are hypotheses, never promised outcomes. Dependencies live in pyproject.toml and the parent Mainboard environment; its lake retains raw research and agent records, while krn.dev publishes reviewed guides and aggregates. Use owned hardware first.
 
-**Tightened on 2026-11-28** (owner: "cleanup and tighten roadmap to be less than 200k tokens"): 737k tokens to
-155k. Every page keeps its headings, its marks and the first paragraph of each section; what was marked done, the
-dated history (`history.md`) and the evidence log of milestone 0 are out. The full text of every page is in git at
-commit `25b0d25` (`git show 25b0d25:roadmap/<page>`).
+**Tightened on 2026-11-28** (owner: "cleanup and tighten roadmap to be less than 200k tokens"; "we should keep the
+finished items for reference but we can cleanup descriptions"): 737k tokens to 175k. Every page keeps its headings and
+marks, finished items included, the first paragraph of each section and the first line of each marked bullet; the long
+descriptions are out. The full text of every page is in git at commit `25b0d25` (`git show 25b0d25:roadmap/<page>`).
 
 The dated sections this page held until 2026-11-18, the log of `krn.math` it held until 2026-11-21, the state and order of 2026-11-21, and the states of 2026-11-22 to 2026-11-26 with the owner questions of those days, are in [history.md](history.md), unchanged. This page holds what is true now: the goals, the state, what the last week says, the order from here, and what waits on the owner.
 

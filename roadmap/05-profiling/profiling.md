@@ -2,6 +2,9 @@
 Gate: Stable launch identities and runtime ownership.
 Refs: 106, 107, 109, 119, 120, 39
 
+### [x] Common event model {#profile-events}
+Refs: 106, 107, 109, 119, 120, 39, 36
+
 ### [~] CUPTI provider {#profile-cuda}
 Depends: #profile-events #cuda-python-backend
 Refs: 106, 107, 109, 119, 120, 39, 36

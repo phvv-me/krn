@@ -28,6 +28,12 @@ Each step ends with the records of #tower-table for the cells it adds, on the Ma
 #### [~] T2. Half precision through `f32` {#tower-half}
 **Do.** One family rule gives the 203 float functions their `f16` and `bf16` rows by route 3. **Check.** The largest error in units of the last place against mpmath, over every one of the 65,536 operands of a function of one operand and a seeded grid for 2 operands.
 
+#### [x] T3. Complex by parts {#tower-complex}
+**Do.** (a) The pass that splits a complex value, so `c64` runs on Metal, the CPU and NVVM, and `c128` where the device has `f64`. (b) Arithmetic by NumPy's rules (owner: fine): `+ - *` by the formulas, `/` by Smith's method [574], `abs` by `hypot`. (c) NumPy's complex function set, about 35 names: `exp`, `expm1`, `log`, `log1p`, `log2`, `log10`, `sqrt`, `pow`, the 6 circular and 6 hyperbolic functions and inverses (Kahan's branch cuts [575]), `angle`, `real`, `imag`, `conj`, `sign`, `reciprocal`, `square`, the 3 predicates. **Check.** Each against NumPy and mpmath over a grid that holds both sides of every branch cut, signed zeros, infinities and NaN.
+
+#### [x] T4. The CUDA Math API, closed {#tower-cuda-close}
+**Do.** The 11 missing functions, the 7 missing integer names, `sub` and the `f64` rows of the directed rounding family, and one conversion with a rounding mode in place of the 62 cast intrinsics, spelled `x.to(T.i32, T.rd)` with `T.rn`, `T.rd`, `T.ru`, `T.rz` (owner: fine). Each is a portable name in `krn.math` with the NVIDIA row native and a body elsewhere; a name with no general meaning goes to `krn.lang.nv`. **Check.** A table generated from the manual's 14 groups in which every entry names its krn spelling or the reason it has none.
+
 #### [~] T5. The math table and its tests {#tower-table}
 The owner's table, generated, never written by hand. One record for each cell of function, type and target:
 - *route* and, for a refusal, its reason;
