@@ -1,9 +1,14 @@
+import sys
+from pathlib import Path
+
 import pytest
 from kbench.plugin import DEVICES, Cell, cell_of, mark
 
 import krn
 from krn.facts.targets import CPU
 from krn.runtime.host import Device
+
+sys.path.insert(0, str(Path(__file__).parent / "common" / "py"))  # the modules the Python versions share
 
 
 def pytest_configure(config: pytest.Config) -> None:

@@ -26,24 +26,10 @@ import triton
 import triton.language as tl
 from kbench import setup
 from kbench.tensors import best_device, hold, to_numpy
+from triton_taps import _taps
 
 STRIDE, PADDING, OUTPUT_PADDING, DILATION, GROUPS = (2,), (1,), (0,), (2,), 1
 BLOCK_M, BLOCK_N, BLOCK_K = 128, 64, 8
-
-
-@triton.jit
-def _taps(
-    r, KERNEL: tl.constexpr, STRIDE: tl.constexpr, PADDING: tl.constexpr, DILATION: tl.constexpr, STEP: tl.constexpr
-):
-    """The first kernel tap that reaches output phase `r` along one axis, and how many do: taps u with
-    (r + padding - u * dilation) divisible by the stride recur every STEP = stride / gcd(stride, dilation)."""
-    first = 0
-    found = 0
-    for j in tl.static_range(STEP):
-        hit = ((r + PADDING - j * DILATION) % STRIDE == 0).to(tl.int32)
-        first += j * hit
-        found += hit
-    return first, found * tl.maximum(KERNEL - first + STEP - 1, 0) // STEP
 
 
 @triton.jit

@@ -201,6 +201,8 @@ project-excludes = [
   # the leaderboard's harness is a package of its own with its own checker settings (tests/bench/harness/pyproject.toml)
   "tests/bench/harness/**",
   # competitor versions import toolchains this environment lacks; they run in their own environments
+  # the modules those versions share, which import the same frameworks
+  "tests/bench/common/py/**",
   "tests/bench/*/_triton.py",
   "tests/bench/*/_cuda.py",
   "tests/bench/*/_cute.py",
@@ -937,6 +939,8 @@ exclude = [
   "src/krn/lib/lib_kernels.py",
   "tests/typing/*_bad.py",
   "tests/bench/harness",
+  # the modules those versions share, which import the same frameworks
+  "tests/bench/common/py/**",
   "tests/bench/*/_triton.py",
   "tests/bench/*/_cuda.py",
   "tests/bench/*/_cute.py",

@@ -395,9 +395,10 @@ DIALECTS: dict[str, Dialect] = {
 def reduce(path: Path) -> Reduced:
     """The implementation and kernel of a version file as minimized text, by its suffix: see the module docstring."""
     source = path.read_text()
+    source += "".join(_shared(path, source))
     if path.suffix == ".py":
         return _python(source)
-    return _foreign(source + "".join(_shared(path, source)), DIALECTS[path.suffix])
+    return _foreign(source, DIALECTS[path.suffix])
 
 
 def _shared(path: Path, source: str) -> list[str]:
