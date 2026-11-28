@@ -40,6 +40,8 @@ PRODUCERS = (
     ops.Flip,
     ops.Repeat,
     ops.Broadcast,
+    ops.Pad,
+    ops.Reshape,
     ops.TileReduce,
     ops.TileScan,
     ops.TileOnline,
@@ -58,7 +60,7 @@ FOLD = {
     Arith.DIV: lambda a, b: a // b if b else None,
     Arith.MOD: lambda a, b: a % b if b else None,
 }
-REFUSED = (ops.Reshape, ops.Pad, ops.Unfold, ops.Dot, ops.LocalGet, ops.LocalSet)
+REFUSED = (ops.Unfold, ops.Dot, ops.LocalGet, ops.LocalSet)
 
 
 def halving[T](leaves: list[T], join: Callable[[T, T], T]) -> T:
@@ -432,11 +434,13 @@ class Plan:
                 return Access.FOLD
             case ops.TileOnline() | ops.TileFold():
                 return Access.FOLD
-            case ops.Transpose() | ops.Flip():
+            case ops.Transpose() | ops.Flip() | ops.Reshape():
                 return Access.GATHER
             case ops.Repeat() | ops.Broadcast():
                 return Access.MANY
-            case _ if isinstance(op, ELEMENTWISE):
+            case ops.Pad(before=before, after=after) if any(before) or any(after):
+                return Access.GATHER
+            case _ if isinstance(op, (*ELEMENTWISE, ops.Pad)):
                 result, held = _tile(op.results[0]), _tile(operand)
                 if held.shape != result.shape:
                     return Access.MANY
@@ -641,7 +645,7 @@ class Plan:
                 return not (isinstance(pointer, PtrType) and pointer.space is Space.SHARED)
             case ops.TileReduce():
                 return self.invalid.get(op.x.id, False)
-            case ops.Fill() | ops.Arange() | ops.TileOnline():
+            case ops.Fill() | ops.Arange() | ops.TileOnline() | ops.Pad():
                 return False
         return any(self.invalid.get(v.id, False) for v in op.operands() if _is_tile(v))
 
@@ -1322,11 +1326,45 @@ class Lowering(Rewriter):
                     return self.element(x, (*coords[:axis], flipped, *coords[axis + 1 :]))
                 case ops.Broadcast(x=x):
                     return self.element(x, self.aligned(_tile(x).shape, _tile(op.results[0]).shape, coords))
+                case ops.Reshape(x=x):
+                    return self.element(x, self.reshaped(coords, _tile(op.results[0]).shape, _tile(x).shape))
+                case ops.Pad():
+                    return self.padded(op, coords)
                 case ops.TileReduce():
                     raise AssertionError("a reduction is kept in a table, which is read, not computed")
             if isinstance(op, ELEMENTWISE):
                 return self.elementwise(op, coords)
         raise Refusal(op.head, "the tiles pass cannot compute an element of it", op.span)
+
+    def padded(self, op: ops.Pad, coords: tuple[Value, ...]) -> Element:
+        """The element of a padded tile: the operand's where it holds one, else the fill, so no lane is invalid."""
+        filler = self.typed(self.lookup(op.fill), element(op.results[0].type))
+
+        def held(inner: tuple[Value, ...]) -> Value:
+            found = self.element(op.x, inner)
+            return found.value if found.valid is None else self.builder.select(found.valid, found.value, filler)
+
+        if not any(op.before) and not any(op.after):
+            return Element(held(coords))
+        grown = list(zip(coords, op.before, op.after, _tile(op.x).shape, strict=True))
+        inner = tuple(self.arith(Arith.SUB, c, self.const(before, INDEX)) for c, before, _, _ in grown)
+        within = self.conjoin(
+            *(self.arith(Arith.GE, c, self.const(before, INDEX)) for c, before, _, _ in grown if before),
+            *(
+                self.arith(Arith.LT, c, self.const(before + extent, INDEX))
+                for c, before, after, extent in grown
+                if after
+            ),
+        )
+        return Element(held(inner) if within is None else self.guarded(within, lambda: held(inner), filler))
+
+    def reshaped(self, coords: tuple[Value, ...], shape: tuple[int, ...], source: tuple[int, ...]) -> tuple[Value, ...]:
+        """The coordinates, in a tile of shape `source`, of the element at `coords` of its reshape to `shape`: the same
+        row-major position, which shapes that differ only in axes of extent 1 share coordinate by coordinate."""
+        if [extent for extent in shape if extent != 1] == [extent for extent in source if extent != 1]:
+            kept = (c for c, extent in zip(coords, shape, strict=True) if extent != 1)
+            return tuple(self.const(0, INDEX) if extent == 1 else next(kept) for extent in source)
+        return self.unravel(self.ravel(coords, shape), source)
 
     def elementwise(self, op: Op, coords: tuple[Value, ...]) -> Element:
         """The operation over the elements of its tile operands at `coords`: a scalar operand stays as it is, an
