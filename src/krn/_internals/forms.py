@@ -2,7 +2,6 @@ from collections.abc import Callable, Mapping
 from types import FunctionType, UnionType
 from typing import TYPE_CHECKING, overload
 
-from ..compiler.contract import Reproducibility
 from ..compiler.dtypes import as_dtype
 from ..facts.targets import Condition, Level, Vendor
 from ..types.method import Method
@@ -48,7 +47,6 @@ class Form:
         scalar: bool = False,
         tile: bool | None = None,
         method: Method | None = None,
-        reproducibility: Reproducibility | None = None,
     ) -> Callable[[Callable[..., S]], Callable[..., S]]: ...
 
     def on[S](
@@ -59,7 +57,6 @@ class Form:
         scalar: bool = False,
         tile: bool | None = None,
         method: Method | None = None,
-        reproducibility: Reproducibility | None = None,
     ) -> Callable[..., S] | Callable[[Callable[..., S]], Callable[..., S]]:
         """Register a body as the form of this operation for the types its parameters are annotated with.
 
@@ -67,7 +64,6 @@ class Form:
         scalar: for scalar operands alone.
         tile: True for tile operands alone, False for scalars and whole tensors, None for every operand.
         method: the version it is, of an operation that has versions.
-        reproducibility: the one reproducibility mode it is for, every mode when None.
         """
         if not (condition is None or isinstance(condition, Level | Condition | UnionType | Vendor)):
             return self.on()(condition)
@@ -82,7 +78,6 @@ class Form:
                     scalar=scalar,
                     tile=tile,
                     method=method,
-                    reproducibility=reproducibility,
                 )(body)
             return body
 

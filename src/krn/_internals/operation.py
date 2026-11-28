@@ -1425,10 +1425,8 @@ def overload[R, S](
     scalar: bool = False,
     tile: bool | None = None,
     method: str | None = None,
-    reproducibility: Reproducibility | None = None,
 ) -> Callable[[Callable[..., S]], Callable[..., S]]:
     """Register a body for the types its parameters are annotated with: what `@exp.on` does."""
-    modes = None if reproducibility is None else frozenset({reproducibility})
     operation_function = _function(op)
 
     def register(impl: Callable[..., S]) -> Callable[..., S]:
@@ -1438,7 +1436,7 @@ def overload[R, S](
             kinds = frozenset({Container.TILE}) if tile else frozenset({Container.SCALAR, Container.TENSOR})
         else:
             kinds = frozenset({Container.SCALAR}) if scalar or _branches(implementation) else None
-        general = _rule(targets or (Target,), minimum, frozenset(), operands, None, None, modes, kinds)
+        general = _rule(targets or (Target,), minimum, frozenset(), operands, None, None, None, kinds)
         rule = replace(general, archs=frozenset(archs), route=method)
         with _LOCK:
             table = _table(operation_function)

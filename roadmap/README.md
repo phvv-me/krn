@@ -37,7 +37,12 @@ The dated sections this page held until 2026-11-18, the log of `krn.math` it hel
     before the change (Metal flushes the subnormals the reference keeps). The Triton and Helion versions that
     share modules had static checks only: they run on the NVIDIA cards.
 - **Tokens** (2026-11-28, [token-levers.md](token-levers.md)): `src` 1,381k to 1,264k, `tests/integration` 403k to
-  355k, `tests/bench` 1,188k to about 1,000k.
+  355k, the leaderboard's code 1,188k to 427k in 101 folders (owner, 2026-11-28: "the leaderboard code has to be
+  reduced to 500k tokens or less for now"), and 3.6M tokens of generated IR dumps out of git into the lake.
+- **No device-free suite** (owner, 2026-11-28: "why do we have device free tests?"). What ran without a device is the
+  lint of the example files and 2 generated tables, 6k tokens: it is a step of the static gate now (`krn-test` inside
+  `krn-fast`, 27 s). 6 of its tests are unit tests of the tuning replay's private class, against rule: they move
+  into an example on a device when tuning is next touched.
 - **Forms that wait for the IL** raise `krn.errors.FormNotImplemented`; their 26 examples sit in `examples/planned`
   and 7 leaderboard versions are removed until their form lands (item 4 below names each).
 - **The board** ([#board-runs](05-profiling/board-campaigns.md#board-runs)): crimson and pedro-cvlab still run their
@@ -109,10 +114,13 @@ The dated sections this page held until 2026-11-18, the log of `krn.math` it hel
      `j0` and `j1` are the model of a cleaned function: named constants with their origin in the docstring that
      uses them, one kernel a form, and each form computed only where it applies (2.4 times faster on the M4 Pro's
      CPU, 286 to 118 ms for 2**22 values; the same on its GPU).
-  7c. `[x]` One way to write a version (owner, 2026-11-28, decision accepted): `.on` takes `tile=` and
-     `reproducibility=`, and the 14 bodies that used `add_row` as a decorator are `.on` bodies annotated with their
-     number types (`b6c5558`; the registered rules are the same, read from both trees). `add_row` stays as a function
-     for the tables of `krn.math`, which register one body for a set of number types that no annotation names.
+  7c. `[~]` One way to write a version (owner, 2026-11-28, decision accepted): the 14 bodies that used `add_row` as
+     a decorator are `.on` bodies annotated with their number types (`b6c5558`; the registered rules are the same,
+     read from both trees). `.on` takes no reproducibility mode: its one user, the cosine of the Apple GPU,
+     registers once for every mode with the same bits. Open: `add_row` stays as a function for the tables of
+     `krn.math`, which register one body for a set of number types that no annotation names; and `.on` has two
+     container keywords, `scalar=True` (scalars alone) and `tile=` (tiles alone, or scalars and whole tensors),
+     used by 3 functions, which become one once it is read how a whole-tensor launch lowers a body that branches.
   8. `[~]` Fewer tokens by structure, measured and ordered in [token-levers.md](token-levers.md) (the leaderboard's
      versions 1,188k, the roadmap 736k, the special functions 160k, `capture.py` 150k). First notes: imports (80k, 31k of them in `krn.math`), `compiler/capture.py` (one file of
      about 9,700 lines), third-party libraries in place of our code (Hypothesis and pytest plugins in the tests
@@ -121,10 +129,23 @@ The dated sections this page held until 2026-11-18, the log of `krn.math` it hel
      harness from 121k tokens to 54k; items selected by marks and built by `pytest_generate_tests` with a `cell`
      fixture; what versions repeat verbatim is shared under `tests/bench/common` (Mojo 373k to 204k tokens in 11
      modules, Triton and Helion 19k in 6, Julia 164k to 82k in 33 files a version includes in place with
-     `share("<name>")`), and a version's size still counts what it shares. Open: the Mojo and Julia definitions
-     that need parameters to be shared (the `Job` struct, a kernel a file); scipy in the julia environment (14
-     folders' references import it, so their Julia versions error there); the environments installed from
-     `tests/bench/harness` and
+     `share("<name>")`), and a version's size still counts what it shares. Then (`1f66df7`, owner 2026-11-28: "we
+     don't need to have all alternatives for all examples", "keep only the versions that are directly
+     implementable", "generalize things further"): **families** and **one rule for versions**, 918k tokens to 427k.
+     A folder can hold a family: `[problems.<name>]` tables override the folder's facts and carry `params`, which
+     versions read as `data.params` and the reference takes as keywords; a problem keeps the name it had as a
+     folder, so its rows keep their history. 4 families replace 68 folders: the activations (11), the functions E1
+     and E2 (29), the convolutions that differ by padding and dilation (21), and the normalizations (7), where
+     every kind is (x - center) / (reduce(|x - center| ** p) + eps) ** (1 / p) over a set of axes. A version stays
+     when it is a library call or an adaptation of the language's own published code for that operation: the 320
+     Mojo and Julia versions we designed are gone (both stay on the 8 folders where every language states a
+     source), and so are the Triton and Helion designs of this suite for functions, transposed and depthwise
+     convolutions and normalizations, the NumPy convolutions, and MLX's hand-written special functions (MLX's own
+     `expm1` fails the tolerance at small, which is its row now). Open: the next families (matrix products 16
+     folders, reductions and pooling 12, losses 7, scans 5); `common.toml` (95k tokens, 939 a folder: provenance
+     text and comments); the 8 strided convolution folders with a written krn kernel, which join the family once
+     `Conv` takes a stride (a strided tile read, a waiting form; groups already work); the 5 depthwise folders, which have no krn version until `tile.pad`
+     lands; scipy in the julia environment; the environments installed from `tests/bench/harness` and
      `packages/kbench` removed; the folders under topics; the 6 narrow types; first-call and warm-up times kept
      beside the run time, each measured several times; a Bayesian comparison with plots (PyMC or a small library,
      outside the harness); easy to point at a new host or a new type through mainboard.
@@ -149,6 +170,33 @@ The dated sections this page held until 2026-11-18, the log of `krn.math` it hel
       the distributions by family).
   17. `[ ]` A study of the code base in depth for what else simplifies, aimed at backends: CUDA-Python and the other
       compilers should plug in with little code (the IL's legal stage as the one input of a backend).
+  18. `[~]` Reproducibility as record and replay ([#reproducibility](05-profiling/reproducibility.md); owner,
+      2026-11-28: "what truly matters in reproducibility is keeping track of accumulation trees only for later
+      replay"). The design is written: 3 names (`krn.record`, `krn.replay`, `explain()` naming each reduction's
+      tree), a receipt with the setting and the trees and no values, and the mode system (native, repeatable,
+      portable, in 55 files, 12 examples and 19 test files) deleted at its step 5. Not started in code but for
+      `.on`, which takes no mode.
+  19. `[ ]` One normalization (owner, 2026-11-28: "we can merge all kinds of normalization including layer norm and
+      rms norm and other kinds of norm"). `krn.la.normalize(x, axes, center=, scale=)` is already the general
+      function, and layer, instance, group, Frobenius, L1 and L2 normalization are that one call. Open: lines along
+      any axes, not only trailing ones, which RMS over the features and batch normalization need (the leaderboard's
+      family refuses those 2 by name for the library call and keeps written kernels for them); then
+      `krn.lib.norms`, an older copy as block templates that only a planned example imports, goes.
+  20. `[ ]` What the larger open tasks are worth (owner, 2026-11-28: "preparing what is needed for the more complex
+      tasks and if they are really needed"):
+      - Needed next: the forms that wait on the IL (item 4; 26 examples and 7 leaderboard versions stop on them);
+        record and replay (item 18); `normalize` over any axes (item 19); the printer protocol of the backend kit,
+        since the IL printer inherits from the old printers and that alone keeps 146k tokens of `_internals/nvvm`.
+      - Needed, small: the leaderboard's next families and `common.toml` (item 9); the environments installed from
+        `tests/bench/harness`.
+      - Not needed now: a second NVIDIA backend on CUDA-Python source (item 14), the leaderboard's history files and
+        site page before the board's BEST report (item 10), special-function families beyond Chebyshev (item 16,
+        about 7k tokens of near copies), and one suite out of bench, integration and examples (item 15): the family
+        mechanism is its first half, and merging the integration tests in adds risk for little until then.
+      - For the owner's word, since rules of CONTRIBUTING name them: `krn._internals.round` (the `krn-round` tool of
+        worker rounds, 24k tokens inside the package, unused since work is done by one session) and whether
+        `krn._internals.compat` (17k, the receipts of test evidence) stays once record and replay has its own
+        receipt.
 - **Open, in order**, after the tasks above:
   1. The forms that wait, on the IL: `tile.reshape`, `tile.pad` and block templates first (item 4).
   2. The board's BEST report, once the parts land.

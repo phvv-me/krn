@@ -6,7 +6,7 @@
 
 1. [krn.debug](debugging.md)
 2. [krn.profile — Common measurement](profiling.md)
-3. [Accumulation-forest diagnostics](reproducibility.md)
+3. [Record and replay](reproducibility.md)
 4. [Benchmark protocol](benchmarks.md)
 5. [Autotuning](autotuning.md)
 6. [Measurement admission](profile-admission.md)

@@ -1,4 +1,3 @@
-from ...compiler.contract import Reproducibility
 from ...compiler.dtypes import BF16
 from ._base import (
     NV,
@@ -45,9 +44,7 @@ def cos[F: fp](x: F) -> F:
     intercepted_by_capture("math.cos")
 
 
-@cos.on(Apple, tile=False, reproducibility=Reproducibility.NATIVE)
-@cos.on(Apple, tile=False, reproducibility=Reproducibility.REPEATABLE)
-@cos.on(Apple, tile=False, reproducibility=Reproducibility.PORTABLE)
+@cos.on(Apple, tile=False)
 def _cos_apple(x: f32):
     return _cos_composed(x) if (abs(x) > 8192.0) & (abs(x) <= 3.4028234663852886e38) else _native_row(x)
 
