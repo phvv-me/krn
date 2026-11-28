@@ -308,8 +308,6 @@ class Scan(Expr):
     axis: int
     op: ScanOp
     exclusive: bool
-    fallback: Fallback | None = field(default=None, compare=False)
-    refusal: str | None = field(default=None, compare=False)
 
 
 @node
@@ -848,17 +846,6 @@ class SingleBlock:
     span: Span
     canonical: bool = False
     staged: int = 0
-
-
-@node
-class Fallback:
-    """The old-path lowering of a `Scan`, built at capture from today's warp form: `statements` hold its temporaries in
-    order, `result` is the value of the scan, and `locals` and `tiles` are the variables those statements declare."""
-
-    statements: tuple[Stmt, ...]
-    result: Expr
-    locals: tuple[Var, ...]
-    tiles: tuple[Var, ...]
 
 
 @node

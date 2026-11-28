@@ -1,22 +1,18 @@
-from collections.abc import Sequence
-from dataclasses import fields, replace
-from typing import cast
+from dataclasses import fields
 
 from ..errors import CaptureError, TargetError
 from .exits import check_tile_collectives
-from .ir import Expr, Kernel, Node, Reduce, Reverse, Scan, Stmt, TileType, Var
+from .ir import Kernel, Node, Reduce, Reverse, Scan, TileType
 
 type Child = Node | str | tuple[Child, ...]
 
 
 def for_lowering(kernel: Kernel) -> Kernel:
-    """`kernel` as today's lowering reads it: each scan is its fallback, whose variables the kernel declares."""
-    locals_: list[Var] = []
-    tiles: list[Var] = []
-    body = _block(kernel.body, locals_, tiles)
-    lowered = replace(kernel, body=body, locals=(*kernel.locals, *locals_), tiles=(*kernel.tiles, *tiles))
-    check_tile_collectives(lowered)
-    return lowered
+    """`kernel` for a backend that prints its own source, which refuses by name the forms only the IL path builds: a
+    scan, a reversal, and a reduction of a rank-1 tile to a scalar."""
+    _refuse(kernel.body)
+    check_tile_collectives(kernel)
+    return kernel
 
 
 def after_refusal(error: CaptureError, refused: str | None) -> CaptureError:
@@ -30,38 +26,10 @@ def after_refusal(error: CaptureError, refused: str | None) -> CaptureError:
     return CaptureError(error.span, f"{refused}; today's path then refused too: {error.message}")
 
 
-def _block(statements: Sequence[Stmt], locals_: list[Var], tiles: list[Var]) -> tuple[Stmt, ...]:
-    """The statements with their scans replaced, each one preceded by the statements its scans need."""
-    out: list[Stmt] = []
-    for statement in statements:
-        before: list[Stmt] = []
-        rewritten = _node(statement, before, locals_, tiles)
-        out += [*before, rewritten]
-    return tuple(out)
-
-
-def _node[N: Node](node: N, before: list[Stmt], locals_: list[Var], tiles: list[Var]) -> N:
-    """`node` with each child rewritten; the statements a scan needs go to `before`, the one that holds it."""
-    changes: dict[str, Child] = {}
-    for item in fields(node):
-        value = getattr(node, item.name)
-        rewritten = _child(value, before, locals_, tiles)
-        if rewritten is not value:
-            changes[item.name] = rewritten
-    return replace(node, **changes) if changes else node
-
-
-def _child(value: Child, before: list[Stmt], locals_: list[Var], tiles: list[Var]) -> Child:
+def _refuse(value: Child) -> None:
     match value:
-        case Scan(fallback=None, refusal=refusal) if refusal is not None:
-            raise CaptureError(value.span, refusal)
-        case Scan(fallback=fallback) if fallback is not None:
-            before += _block(fallback.statements, locals_, tiles)
-            locals_ += fallback.locals
-            tiles += fallback.tiles
-            return _child(fallback.result, before, locals_, tiles)
         case Scan():
-            raise CaptureError(value.span, "a scan with neither its fallback nor its refusal")
+            raise CaptureError(value.span, "a scan along an axis of a tile is built on the IL path only")
         case Reverse(refusal=refusal) if refusal is not None:
             raise CaptureError(value.span, refusal)
         case Reduce() if not isinstance(value.type, TileType):
@@ -71,11 +39,8 @@ def _child(value: Child, before: list[Stmt], locals_: list[Var], tiles: list[Var
                 "Instead: pass keepdims=True, which keeps a tile of one element",
             )
         case Node():
-            return _node(value, before, locals_, tiles)
+            for item in fields(value):
+                _refuse(getattr(value, item.name))
         case tuple():
-            if any(isinstance(item, Node) and not isinstance(item, Expr) for item in value):
-                return _block(cast(Sequence[Stmt], value), locals_, tiles)
-            items = tuple(_child(item, before, locals_, tiles) for item in value)
-            return value if all(new is old for new, old in zip(items, value, strict=True)) else items
-        case _:
-            return value
+            for item in value:
+                _refuse(item)

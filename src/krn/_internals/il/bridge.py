@@ -95,7 +95,6 @@ REFUSED_KINDS: dict[type[ir.Node], str] = {
     ir.RingRead: "a read from an asynchronous ring waits for the planned stage's copies",
     ir.Breakpoint: "a debug statement is not an IL operation yet",
     ir.Print: "a debug statement is not an IL operation yet",
-    ir.Conv: "a convolution is not a portable tile operation yet",
     ir.Relayout: "a relayout is a planned-stage decision, not a portable tile operation",
     ir.FragmentRead: "a fragment read is a planned-stage decision, not a portable tile operation",
     ir.FromFragment: "a fragment write is a planned-stage decision, not a portable tile operation",
@@ -501,6 +500,8 @@ class Bridge:
                 return self._reduce(e)
             case ir.Blocked():
                 return self._blocked(e)
+            case ir.Conv():
+                return self._conv(e)
             case ir.Scan(operand=operand, axis=axis, op=op, exclusive=exclusive):
                 combine = CombineOp(op.value)
                 return self._define(ops.TileScan(combine, self._value(operand), axis, exclusive), e.type, e.span)
@@ -656,6 +657,20 @@ class Bridge:
         if name == "softmax":
             return binary(ir.Op.DIV, weights, over_block(total), whole)
         return binary(ir.Op.SUB, shifted, over_block(math(ir.Fn.LOG, total, ir.TileType(dtype, counts))), whole)
+
+    def _conv(self, e: ir.Conv) -> Value:
+        """`conv[...](w)`: each window of the operand (`tile.windows`, one element apart) times the weight, summed
+        over the window in the result's type."""
+        dtype, rank, taps = e.operand.dtype, len(e.block), prod(e.block)
+        ones = (1,) * rank
+        blocks = ir.TileType(dtype, (*e.shape, taps))
+        windows = self._define(ops.Windows(self._value(e.operand), e.block, ones, ones), blocks, e.span)
+        flat = self._define(ops.Reshape(self._value(e.weight)), ir.TileType(dtype, (*ones, taps)), e.span)
+        products = self._define(
+            ops.Binary(ir.Op.MUL, windows, self._define(ops.Broadcast(flat), blocks, e.span)), blocks, e.span
+        )
+        attrs = () if e.dtype == dtype else (("acc", str(e.dtype)),)
+        return self._define(ops.TileReduce(CombineOp.ADD, products, rank, attrs=attrs), e.type, e.span)
 
     def _lazy_select(self, e: ir.Select) -> Value:
         """`then if cond else orelse` where an arm loads or synchronizes: only the chosen arm runs."""

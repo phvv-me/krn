@@ -147,7 +147,6 @@ from .ir import (
     Dim,
     Effect,
     Expr,
-    Fallback,
     Fill,
     Fn,
     For,
@@ -5907,14 +5906,10 @@ class Builder:
         return FromFragment(TileType(base.dtype, base.shape, layout.kind), items, layout, span=self.module.span(node))
 
     def method_cumprod(self, base: Expr, node: ast.Call) -> Expr:
-        """`x.cumprod(axis=1, exclusive=False)`: the running product along one axis of a rank-2 tile, as a `Scan(mul)`.
-        Today's lowering has no product scan, so the node carries the refusal that names it."""
+        """`x.cumprod(axis=1, exclusive=False)`: the running product along one axis of a rank-2 tile, a `Scan(mul)`."""
         axis, exclusive = self.scan_arguments(base, node, "cumprod")
-        refusal = self.unlowered(
-            "`cumprod()`", "multiply along the axis in a loop over the tile, or scan on host", node
-        )
         span = self.module.span(node)
-        return Scan(base.type, operand=base, axis=axis, op=ScanOp.MUL, exclusive=exclusive, span=span, refusal=refusal)
+        return Scan(base.type, operand=base, axis=axis, op=ScanOp.MUL, exclusive=exclusive, span=span)
 
     def scan_arguments(self, base: Expr, node: ast.Call, name: str) -> tuple[int, bool]:
         """The axis, 0 or 1, and `exclusive` of `x.<name>(axis=1, exclusive=False)`: a warp collective of a rank-2 tile,
@@ -5951,9 +5946,7 @@ class Builder:
         return Reverse(base.type, operand=base, axis=axis, span=self.module.span(node), refusal=refusal)
 
     def method_cumsum(self, base: Expr, node: ast.Call) -> Expr:
-        """`x.cumsum(axis=1, exclusive=False)`: the running sum along one axis of a rank-2 tile, as a `Scan(add)`.
-        Today's warp form (`warp_scan`) is the node's fallback, and where that form refuses, the node carries the
-        refusal."""
+        """`x.cumsum(axis=1, exclusive=False)`: the running sum along one axis of a rank-2 tile, as a `Scan(add)`."""
         axis, exclusive = self.scan_arguments(base, node, "cumsum")
         span = self.module.span(node)
         element = element_dtype(base.type)
@@ -5964,129 +5957,7 @@ class Builder:
                 f"`cumsum()` of {element} is refused under reproducibility=portable on {self.target.arch}: "
                 f"{reason}. Instead: request reproducibility=native or repeatable, or reduce the tile on the host",
             )
-        fallback, refusal = self.apart(lambda: self.warp_scan(base, axis, exclusive, acc, node))
-        return Scan(
-            base.type,
-            operand=base,
-            axis=axis,
-            op=ScanOp.ADD,
-            exclusive=exclusive,
-            span=span,
-            fallback=fallback,
-            refusal=refusal,
-        )
-
-    def warp_scan(self, base: Expr, axis: int, exclusive: bool, acc: Dtype, node: ast.Call) -> Expr:
-        """Today's lowering of a `cumsum()`, built at its site."""
-        span = self.module.span(node)
-        element = element_dtype(base.type)
-        if self.target.warp_size != REDUCTION_WARP:
-            raise self.error(
-                node,
-                f"`cumsum()` is not available on a one-lane warp target: {self.target.arch} has "
-                f"{self.target.warp_size}-lane warps, and its registers hold no {REDUCTION_WARP}-lane row to scan. "
-                "Instead: reduce the tile on the host, or launch on a target with 32-lane warps",
-            )
-        scanned = base if axis % 2 == 1 else Transpose(TileType(base.dtype, base.shape[::-1]), base, span=span)
-        width = scanned.shape[1]
-        if not (width % REDUCTION_WARP == 0 or (REDUCTION_WARP % width == 0 and width & (width - 1) == 0)):
-            raise self.error(
-                node,
-                f"a row of {width} elements is not aligned to the warp layout of {REDUCTION_WARP} lanes per register: "
-                f"pad the row to a multiple of {REDUCTION_WARP}, or scan a vector with the block scan",
-            )
-        tile = self.convert(acc, scanned, node)
-        layout = self.layout_of(tile, node)
-        values = [
-            self.hold_value(FragmentRead(acc, tile, register, layout, span=span), node)
-            for register in range(layout.registers)
-        ]
-        if width <= REDUCTION_WARP:
-            name = f"warp_row_exclusive_{width}" if exclusive else f"warp_row_scan_{width}"
-            results = [self.hold_value(self.call_warp(name, [self.name_of(v)], node), node) for v in values]
-        else:
-            results = self.carried_rows(values, width // REDUCTION_WARP, exclusive, acc, node)
-        items = tuple(self.convert(element, result, node) for result in results)
-        out = FromFragment(TileType(element, tile.shape, layout.kind), items, layout, span=span)
-        if axis % 2 == 0:
-            return Transpose(TileType(element, base.shape), out, span=span)
-        return out
-
-    def apart(self, form: Callable[[], Expr]) -> tuple[Fallback | None, str | None]:
-        """Today's lowering of a scan, built apart from the body. Its statements and the variables they declare belong
-        to the fallback, not the kernel, and a refusal it raises is the scan's refusal instead of an error."""
-        out, locals_, tiles = self.out, dict(self.locals), dict(self.tiles)
-        self.out = []
-        try:
-            result = form()
-            fallback = Fallback(
-                tuple(self.out),
-                result,
-                tuple(var for name, var in self.locals.items() if name not in locals_),
-                tuple(var for name, var in self.tiles.items() if name not in tiles),
-            )
-            return fallback, None
-        except CaptureError as error:
-            return None, error.message
-        finally:
-            self.out = out
-            self.locals.clear()
-            self.locals.update(locals_)
-            self.tiles.clear()
-            self.tiles.update(tiles)
-
-    def carried_rows(
-        self, values: list[Var], registers: int, exclusive: bool, acc: Dtype, node: ast.Call
-    ) -> list[Expr]:
-        """The cumulative sums of rows that span `registers` registers each, one per register in order."""
-        span = self.module.span(node)
-        zero = self.hold_value(Const(acc, 0, span=span), node)
-        results: list[Expr] = []
-        carry: Var | None = None
-        for register, value in enumerate(values):
-            first = register % registers == 0
-            source = value
-            if exclusive:
-                boundary = zero if first else self.hold_value(self.warp_total(values[register - 1], node), node)
-                shift_args = [self.name_of(value), self.name_of(boundary)]
-                source = self.hold_value(self.call_warp("warp_shift_in", shift_args, node), node)
-            scan = self.hold_value(self.call_warp("warp_row_scan_32", [self.name_of(source)], node), node)
-            total = self.hold_value(self.warp_total(scan, node), node)
-            if first:
-                results.append(scan)
-                carry = total
-            else:
-                assert carry is not None
-                results.append(self.hold_value(self.binary(Op.ADD, carry, scan, node), node))
-                carry = self.hold_value(self.binary(Op.ADD, carry, total, node), node)
-        return results
-
-    def warp_total(self, value: Var, node: ast.Call) -> Expr:
-        return self.call_warp("warp_total", [self.name_of(value)], node)
-
-    def call_warp(self, name: str, args: Sequence[ast.expr], node: ast.Call) -> Expr:
-        """Call the `cg` kernel `name` on values this capture has bound, as a composed collective is called."""
-        match Module.read(COLLECTIVE_FILE).lookup(name):
-            case (module, ast.FunctionDef() as function):
-                call = ast.Call(func=ast.Name(id=name, ctx=ast.Load()), args=list(args), keywords=[])
-                site = ast.fix_missing_locations(ast.copy_location(call, node))
-                return self.require_expr(self.inline(module, function, site, None), node)
-        raise self.error(node, f"`{name}` has no kernel in `cg` to inline")
-
-    def hold_value(self, value: Expr, node: ast.AST) -> Var:
-        """Hold `value` in a fresh variable, so a collective in it runs once."""
-        var = self.declare(self.fresh("held"), value.dtype, node)
-        self.out.append(Assign(var, value, span=self.module.span(node)))
-        return var
-
-    def name_of(self, var: Var) -> ast.Name:
-        """The environment name `var` is declared under: the AST of a call reads that name, not `var.name`."""
-        key = next(key for key, bound in self.env.items() if bound is var)
-        return ast.Name(id=key, ctx=ast.Load())
-
-    @staticmethod
-    def literal(value: int) -> ast.Constant:
-        return ast.Constant(value=value)
+        return Scan(base.type, operand=base, axis=axis, op=ScanOp.ADD, exclusive=exclusive, span=span)
 
     def method_relayout(self, base: Expr, node: ast.Call) -> Expr:
         """`x.relayout("blocked")` or `x.relayout("cyclic")`: the same tile under another lane layout. An element that

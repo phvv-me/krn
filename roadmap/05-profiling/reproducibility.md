@@ -1,4 +1,4 @@
-## [ ] Record and replay {#reproducibility}
+## [~] Record and replay {#reproducibility}
 Owner, 2026-11-28: "if you check our CVPR paper, you will notice what truly matters in reproducibility is keeping track
 of accumulation trees only for later replay. We need to rethink the reproducibility implementation and interface."
 This item replaces the mode system krn has (native, repeatable, portable) and the diagnostics item that stood here.
@@ -38,46 +38,66 @@ decided its bits, and replay a record.
   function as bound to its device and a replay elsewhere is refused by name.
 
 ### The interface {#repro-interface}
-Three names, no modes.
+Three names, no modes (built 2026-11-29: `krn.record`, `krn.replay`, `krn.Receipt`, `krn.ReplayMismatch`, and the trees
+of `krn.trees`).
 
 ```python
-with krn.record() as receipt:        # each launch adds its setting, its trees and 2 digests
+with krn.record() as receipt:        # each launch adds its setting, its trees and its digests
     y = model(x)
 receipt.save("answer.receipt")
 
-with krn.replay(receipt):            # on this device or any other
-    again = model(x)                 # the bits of y; ReplayMismatch names the first launch whose digest differs
+with krn.replay(receipt) as replayed:   # on this device or any other, the whole receipt or a part of it
+    again = model(x)                    # the bits of y; ReplayMismatch names the first launch that differs, and how
+replayed.missing                        # the recorded launches the block did not make
 
-print(kernel[device].explain(x))     # names the tree of every reduction, with the routes it names today
+kernel[device].explain(x).trees      # (the reduction, where it is written, its tree) for every reduction
 ```
 
-- A receipt holds, for each launch: the kernel's source digest, the specialization key (arch, driver and library
-  versions, dtypes, shapes and layout, size class, launch configuration), the tree of each reduction in closed form,
-  the route of each function that is not IEEE, the input's hash and the output's digest. It holds no values, so its
-  size does not grow with the data.
-- A tree is written as a small algebra, not as nodes: `chain(n)`, `pairwise(n)`, `groups(k, inner)` and the lane
-  exchange of a collective, with the accumulator type and how many products one rounded step adds. A sum of 4,096
-  values is one line, such as `groups(4, groups(8, pairwise(32) then chain) then chain)`.
-- On the recorded arch a replay reruns the recorded specialization. Elsewhere it compiles the same kernel with each
-  reduction pinned to its recorded tree: one more legal form of the IL's reduce (a loop nest that walks the grouping
-  in the recorded type), which every backend lowers and which is slow on purpose.
+- A receipt holds, for each launch: the kernel's name and source digest, its target, the digest of its
+  specialization key, its launch geometry, the tree of each reduction the compiler built, the digest of each
+  argument the kernel reads (before the launch) and of each array it writes (after it). It holds no values, so its
+  size does not grow with the data, and it is one JSON file.
+- A tree is a small algebra, not nodes: `chain(n)` (index order), `halving(n)` (the lane tree of a group, leaf i with
+  leaf i + n/2 first), `blocks(size, inner, outer)` (consecutive blocks) and `strides(lanes, inner, outer)` (leaf i
+  to lane i % lanes). A leaf a tree has no value for is the operation's identity, which changes no bit (a float sum
+  starts from -0.0). A row sum of 4,096 values is `strides(128, halving(32), blocks(32, halving(32), chain(4)))` on
+  the M4 Pro's GPU and `blocks(64, halving(64), chain(64))` on its CPU, and `Tree.fold` of a row on the host in that
+  order gives the device's bits.
+- Flexible by the owner's word (2026-11-29: "make things flexible for users"): a `record` block is whatever the user
+  puts in it, one launch or a whole request, and a `replay` block may cover the whole receipt or any part (one
+  layer): each launch takes the first recorded launch of its kernel it has not replayed yet that read the same bits.
+- On the recorded target a replay reruns the recorded specialization and compares. On another target it builds the
+  kernel with each reduction pinned to its recorded tree (`krn.trees.pinning`, part of the specialization key), folded
+  by one thread: slow on purpose.
 
 ### Order {#repro-order}
-1. `[ ]` `explain()` names the tree of each reduction the IL builds (the algebra and its text; nothing else changes).
-   Evidence: an example prints the trees of a sum, a matrix product and a layer norm at 2 sizes on 2 devices.
-2. `[ ]` `krn.record()`: the receipt, written and read. Evidence: an example saves one and reads it back.
-3. `[ ]` `krn.replay()` on the recorded arch, with the digest check. Evidence: a second process reproduces the bits.
-4. `[ ]` Replay across devices for the reductions krn builds: the pinned-tree form of the IL. Evidence: a sum, a
-   matrix product and a layer norm recorded on the RTX 5080 replay bit for bit on the M4 Pro's GPU and CPU, and back.
-5. `[ ]` The mode system deleted (`Reproducibility`, `Invariance`, `ReductionOrder`, `NumericContract`, envelopes,
-   portable sets, per-operation requirements, the candidate filters, the row field), its 12 examples and 19 test
-   files rewritten as record and replay. `.on` already takes no mode (2026-11-28).
+1. `[x]` `explain()` names the tree of each reduction the tiles and collectives passes build (2026-11-29, `7efee81`).
+   Evidence: example 298 and `tests/integration/test_record_replay.py`: the host fold of the named tree gives the
+   device's bits on the M4 Pro's GPU and CPU.
+2. `[x]` `krn.record()`: the receipt, written and read (`7efee81`; the same example and test).
+3. `[x]` `krn.replay()` on the recorded target, with the digests, in another process: `tests/integration/receipts`
+   holds one receipt a case and device, and every test session replays all of them on its own devices (`0f3e151`).
+4. `[~]` Replay across devices for the reductions krn builds (`883e8ca`). Done: reductions of the tiles pass (a row
+   sum, a row maximum, and a layer normalization written as a kernel: mean, variance, square root, division) recorded
+   on the M4 Pro's GPU or CPU replay to the recorded bits on the other, where the device's own order differs in 694
+   of 2,048 values. Open: the RTX 5080 against the M4 Pro (job `krn-receipts-silo`, queued behind the board); a
+   matrix product, whose accumulation inside a matrix instruction is the hardware's; a block reduce a user writes
+   with cooperative groups (its tree is named, not pinned); a kernel of krn's library whose launch configuration
+   the library picks by vendor (`krn.la.normalize` picks its tile by vendor, so its recorded tile is not the other
+   device's): the receipt must carry the configuration for the replay to launch with.
+5. `[ ]` The mode system deleted. Measured 2026-11-29: `Reproducibility` is named in 20 source files (82 lines: the
+   settings group, the contract, the operation rows and their resolution, the legal tables, the library candidates,
+   capture, the IL text), 17 test files and 12 examples; with `Invariance`, `ReductionOrder`, `NumericContract`,
+   envelopes and portable sets it is one change across the operation dispatch, to make with both machines free for
+   the hardware suite. `.on` already takes no mode (2026-11-28).
 6. `[ ]` Vendor library calls: forests from the study's probes for the routes `@` picks (cuBLAS, MPS), behind the
    same receipt. The study's instruments stay in research/reproducibility and are no dependency of krn.
 
-### Open questions for the owner {#repro-open}
-- Whether a receipt is one file a request (the paper's audit) or also one a kernel launch a user asks for by hand.
-- Whether a replay may be asked for a part of a model (one layer) or only for what a `record` block covered.
+### Open {#repro-open}
+- A function that lowers to a vendor's own routine is not marked in the receipt yet (the route of each function
+  that is not IEEE): a replay elsewhere would report its output as other bits, which is correct but does not name
+  the function.
+- A launch through a vendor library (cuBLASLt, cuSPARSE) does not pass krn's launcher, so a receipt does not list it.
 
 ### [ ] Sensitivity measurements {#repro-sensitivity}
 The study's measurements, kept as diagnostics other items depend on; they read receipts once those exist.
