@@ -18,7 +18,7 @@ The dated sections this page held until 2026-11-18, the log of `krn.math` it hel
 
 ## State, 2026-11-28 (evening): read this first
 
-- **One tree, on `main`, 92 commits ahead of `origin/main`, nothing pushed.** `pyproject.toml` says 0.0.2 and a push
+- **One tree, on `main`, 95 commits ahead of `origin/main`, nothing pushed.** `pyproject.toml` says 0.0.2 and a push
   of `main` with a new version publishes, so the push waits for the version back at 0.0.1 and for the owner to name
   the next release's deliverable. No working copy lives outside the workspace (owner, 2026-11-28: "we need to stop
   putting important stuff in tmp or in other folders and use mainboard lake from now on"): the unpushed commits are
@@ -30,8 +30,12 @@ The dated sections this page held until 2026-11-18, the log of `krn.math` it hel
     comment strip removed from `tests/kernels/apple_debug.py`), which pass after the fix; all 192 working examples
     run.
   - RTX 5080 (silo): 2,622 passed, 70 expected failures, 2 failed (the same marker and the portability
-    expectation); the rerun of the fixed files and the examples loop are jobs `krn-final-fixes-silo` and
-    `krn-final-examples-silo`.
+    expectation), which pass in the rerun of the fixed files (`krn-final-fixes-silo`); all 192 working examples
+    run (`krn-final-examples-silo`).
+  - The leaderboard was not run whole. The versions the day's sharing rewrote were run at small on the M4 Pro: the
+    43 Mojo versions of the second pass and all 168 Julia versions pass, but Julia's F4_subnormals_flush, which fails the same way
+    before the change (Metal flushes the subnormals the reference keeps). The Triton and Helion versions that
+    share modules had static checks only: they run on the NVIDIA cards.
 - **Tokens** (2026-11-28, [token-levers.md](token-levers.md)): `src` 1,381k to 1,264k, `tests/integration` 403k to
   355k, `tests/bench` 1,188k to about 1,000k.
 - **Forms that wait for the IL** raise `krn.errors.FormNotImplemented`; their 26 examples sit in `examples/planned`
@@ -79,10 +83,9 @@ The dated sections this page held until 2026-11-18, the log of `krn.math` it hel
      (12, matvec and vecmat), cache hints (8), an element packed below a byte (6), a collective under a run-time
      lane mask (5), a block-scope atomic (4), a constant in a tile (4), `print` in a kernel (3), `async_copy` (2), a
      complex lane exchange (2).
-  5. `[~]` The hardware tests that failed (5 on the M4 Pro, 9 on silo's RTX 5080, 4 shared). All 10 are edited; the
+  5. `[x]` The hardware tests that failed (5 on the M4 Pro, 9 on silo's RTX 5080, 4 shared). All 10 are edited; the
      evening's full run passes them on both machines but one, the portability expectation, which assumed that only
-     a CPU is covered and now reads the device's measured denormal data (`b6c5558`; its rerun on the card is job
-     `krn-final-fixes-silo`). Causes: `ml_dtypes` 0.7 rounds
+     a CPU is covered and now reads the device's measured denormal data (`b6c5558`, passing on the card). Causes: `ml_dtypes` 0.7 rounds
      a float32 subnormal to the nearest E8M0 scale and krn kept the old rule (encoder fixed); the approximate `j0`
      and `j1` of the Apple GPU added the phase to x and lost it from 2**24 up, wrong signs included (phase expanded,
      `rsqrt` for the amplitude; `j0` costs 6.0 to 7.3 ms for 2**26 values); 4 tests asserted a contract that changed
@@ -119,7 +122,8 @@ The dated sections this page held until 2026-11-18, the log of `krn.math` it hel
      fixture; what versions repeat verbatim is shared under `tests/bench/common` (Mojo 373k to 204k tokens in 11
      modules, Triton and Helion 19k in 6, Julia 164k to 82k in 33 files a version includes in place with
      `share("<name>")`), and a version's size still counts what it shares. Open: the Mojo and Julia definitions
-     that need parameters to be shared (the `Job` struct, a kernel a file); the environments installed from
+     that need parameters to be shared (the `Job` struct, a kernel a file); scipy in the julia environment (14
+     folders' references import it, so their Julia versions error there); the environments installed from
      `tests/bench/harness` and
      `packages/kbench` removed; the folders under topics; the 6 narrow types; first-call and warm-up times kept
      beside the run time, each measured several times; a Bayesian comparison with plots (PyMC or a small library,
