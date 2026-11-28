@@ -2,11 +2,7 @@
 # form the target provides, one thread an element. Metal's fast_rsqrt is the air approximation (the Mojo version's form), and CUDA's is
 # rsqrt.approx, which @fastmath 1 / sqrt lowers to. The result stays within the folder's bound of 4 float32 units of the last place.
 
-@static if Sys.isapple()
-    using Metal
-else
-    using CUDA
-end
+share("backend")
 
 @static if Sys.isapple()
     const Dev = MtlArray
@@ -47,4 +43,4 @@ function launch!(job::Job)
     return job
 end
 
-write_outputs(job::Job, work) = write(joinpath(work, "out", "y.bin"), Array(job.y))
+share("write_y")

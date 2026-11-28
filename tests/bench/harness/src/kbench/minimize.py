@@ -402,10 +402,12 @@ def reduce(path: Path) -> Reduced:
 
 
 def _shared(path: Path, source: str) -> list[str]:
-    """The text of each shared module a version imports, from `common/<language>` beside the example folders: a version
-    is its file and what it shares with the others of its language, so its size counts both."""
+    """The text of each shared module a version imports (`from <module> import`, or Julia's `share("<module>")`), from
+    `common/<language>` beside the example folders: a version is its file and what it shares with the others of its
+    language, so its size counts both."""
     modules = sorted((path.parent.parent / "common" / path.suffix[1:]).glob(f"*{path.suffix}"))
-    return ["\n" + module.read_text() for module in modules if re.search(rf"^from {module.stem} import ", source, re.M)]
+    imported = r'^from {0} import |^share\(.*"{0}"'
+    return ["\n" + module.read_text() for module in modules if re.search(imported.format(module.stem), source, re.M)]
 
 
 def _python(source: str) -> Reduced:

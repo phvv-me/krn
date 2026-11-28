@@ -3,29 +3,7 @@
 # the scores transposed, so each query's scores are a contiguous column. One threadgroup per query reduces its softmax, and the same tiled
 # product then forms W V. NumPy's C-order (batch, heads, seq, emb) is Julia's (emb, seq, heads, batch) in one flat array per tensor.
 
-@static if Sys.isapple()
-    using Metal
-else
-    using CUDA
-end
-
-@static if Sys.isapple()
-    const Dev = MtlArray
-    lid() = thread_position_in_threadgroup()
-    wid() = threadgroup_position_in_grid()
-    shared(T, dims) = MtlThreadGroupArray(T, dims)
-    sync() = threadgroup_barrier(Metal.MemoryFlagThreadGroup)
-    shfl_down(v, d) = simd_shuffle_down(v, d)
-    launch(kernel, threads, groups, args...) = @metal threads = threads groups = groups kernel(args...)
-else
-    const Dev = CuArray
-    lid() = threadIdx()
-    wid() = blockIdx()
-    shared(T, dims) = CuStaticSharedArray(T, dims)
-    sync() = sync_threads()
-    shfl_down(v, d) = shfl_down_sync(0xffffffff, v, d)
-    launch(kernel, threads, groups, args...) = @cuda threads = threads blocks = groups kernel(args...)
-end
+share("backend", "device_shuffle_down")
 
 const TILE = 16
 const THREADS = 256

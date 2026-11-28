@@ -3,23 +3,7 @@
 # For |x| < 20 the body is exp(-|x|) times the power series of i0, whose positive terms have no cancellation. From 20 on it is the
 # asymptotic series of Abramowitz and Stegun 9.7.1, whose 12 terms keep large arguments at their relative accuracy, unrolled with constant reciprocals.
 
-@static if Sys.isapple()
-    using Metal
-else
-    using CUDA
-end
-
-@static if Sys.isapple()
-    const Dev = MtlArray
-    lid() = thread_position_in_threadgroup()
-    wid() = threadgroup_position_in_grid()
-    launch(kernel, threads, groups, args...) = @metal threads = threads groups = groups kernel(args...)
-else
-    const Dev = CuArray
-    lid() = threadIdx()
-    wid() = blockIdx()
-    launch(kernel, threads, groups, args...) = @cuda threads = threads blocks = groups kernel(args...)
-end
+share("backend", "device")
 
 const THREADS = 256
 const TAU = Float32(2π)
@@ -64,15 +48,11 @@ struct Job{X,Y}
     y::Y
 end
 
-Job(work, constants::AbstractDict) = begin
-    n = parse(Int, constants["n"])
-    x = Dev(collect(reinterpret(Float32, read(joinpath(work, "in", "x.bin")))))
-    Job(x, similar(x, n))
-end
+share("job_n")
 
 function launch!(job::Job)
     launch(i0e_elementwise!, THREADS, cld(length(job.x), THREADS), job.y, job.x)
     return job
 end
 
-write_outputs(job::Job, work) = write(joinpath(work, "out", "y.bin"), Array(job.y))
+share("write_y")

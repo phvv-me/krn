@@ -2,11 +2,7 @@
 # Triton vector-add tutorial (python/tutorials/01-vector-add.py, revision v3.9.0). On CUDA erf is libdevice's erff. Metal has
 # no device erf, so there it is Abramowitz and Stegun 7.1.26 (|error| <= 1.5e-7), as in the gelu template.
 
-@static if Sys.isapple()
-    using Metal
-else
-    using CUDA
-end
+share("backend")
 
 @static if Sys.isapple()
     const Dev = MtlArray
@@ -41,15 +37,11 @@ struct Job{X,Y}
     y::Y
 end
 
-Job(work, constants::AbstractDict) = begin
-    n = parse(Int, constants["n"])
-    x = Dev(collect(reinterpret(Float32, read(joinpath(work, "in", "x.bin")))))
-    Job(x, similar(x, n))
-end
+share("job_n")
 
 function launch!(job::Job)
     launch(erf_elementwise!, THREADS, cld(length(job.x), THREADS), job.y, job.x)
     return job
 end
 
-write_outputs(job::Job, work) = write(joinpath(work, "out", "y.bin"), Array(job.y))
+share("write_y")

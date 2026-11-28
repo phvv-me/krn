@@ -2,11 +2,7 @@
 # libdevice's erff, called as CUDA.jl's SpecialFunctions extension does (ext/SpecialFunctionsExt.jl). Metal has no device erf
 # and Base has none, so on Metal erf is Abramowitz and Stegun 7.1.26 (|error| <= 1.5e-7).
 
-@static if Sys.isapple()
-    using Metal
-else
-    using CUDA
-end
+share("backend")
 
 @static if Sys.isapple()
     const Dev = MtlArray
@@ -43,15 +39,11 @@ struct Job{X,Y}
     y::Y
 end
 
-Job(work, constants::AbstractDict) = begin
-    n = parse(Int, constants["batch"]) * parse(Int, constants["dim"])
-    x = Dev(collect(reinterpret(Float32, read(joinpath(work, "in", "x.bin")))))
-    Job(x, similar(x, n))
-end
+share("job_batch_dim")
 
 function launch!(job::Job)
     launch(gelu!, THREADS, cld(length(job.x), THREADS), job.y, job.x)
     return job
 end
 
-write_outputs(job::Job, work) = write(joinpath(work, "out", "y.bin"), Array(job.y))
+share("write_y")

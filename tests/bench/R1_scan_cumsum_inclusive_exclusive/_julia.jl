@@ -3,11 +3,7 @@
 # (cub/block/specializations/block_scan_warp_scans.cuh). Int32 addition wraps as the reference's int32 scan does. Each element's pair is
 # one row of the reference's (length, 2) array, held as Julia's (2, length). Codes arrive as float32 values k, the int32 words of k times 2654435761.
 
-@static if Sys.isapple()
-    using Metal
-else
-    using CUDA
-end
+share("backend")
 
 @static if Sys.isapple()
     const Dev = MtlArray

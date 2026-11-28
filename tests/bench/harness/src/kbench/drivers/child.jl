@@ -8,9 +8,13 @@
 # `batch` with `calls` times that many back-to-back launches between two synchronizes and replies the same shape.
 # `outputs` writes the outputs and replies `{"outputs": {"ran_on": "gpu", "device": "<name>"}}`. `quit` exits. A failed
 # command replies `{"error": "<message>"}`, which the host raises.
+#
+# A version writes `share("<name>", ...)` where it uses what versions repeat verbatim: each name is a file of
+# `common/jl` beside the example folders, included at that line as if the version had written it.
 
 module Kernel
     include(joinpath(@__DIR__, "driver.jl"))
+    share(names...) = foreach(name -> include(joinpath(dirname(dirname(ARGS[1])), "common", "jl", name * ".jl")), names)
     include(ARGS[1])
 end
 

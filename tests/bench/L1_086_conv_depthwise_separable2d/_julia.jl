@@ -3,27 +3,7 @@
 # memory, and holds the taps in registers. The pointwise stage is an implicit GEMM of pixels by output channels over input channels that reads the
 # depthwise output directly, four simdgroups per 64 by 64 block. Channels-first C-order input is Julia's (W, H, 1, C, N).
 
-@static if Sys.isapple()
-    using Metal
-else
-    using CUDA
-end
-
-@static if Sys.isapple()
-    const Dev = MtlArray
-    lid() = thread_position_in_threadgroup()
-    wid() = threadgroup_position_in_grid()
-    shared(T, dims) = MtlThreadGroupArray(T, dims)
-    sync() = threadgroup_barrier(Metal.MemoryFlagThreadGroup)
-    launch(kernel, threads, groups, args...) = @metal threads = threads groups = groups kernel(args...)
-else
-    const Dev = CuArray
-    lid() = threadIdx()
-    wid() = blockIdx()
-    shared(T, dims) = CuStaticSharedArray(T, dims)
-    sync() = sync_threads()
-    launch(kernel, threads, groups, args...) = @cuda threads = threads blocks = groups kernel(args...)
-end
+share("backend", "device_shared")
 
 const TILE = 16
 const BLOCK = 4 * TILE
@@ -34,7 +14,7 @@ const DEPTHWISE_PADDING = (1, 1)
 const SPAN = (OUT + KERNEL[1] - 1, OUT + KERNEL[2] - 1)
 const STRIDE, PADDING, DILATION = (1, 1, 1), (0, 0, 0), (1, 1, 1)
 
-@inline outer_muladd(acc, a, b) = ntuple(i -> ntuple(j -> muladd(a[i], b[j], acc[i][j]), 4), 4)
+share("outer_muladd")
 
 struct Job{X,D,W,T,M,Y}
     x::X
@@ -76,16 +56,7 @@ function depthwise!(y, x, w, mult)
     return nothing
 end
 
-# Without padding every window lies inside the volume, so the gather is one table load and one add; padded geometry tests the bounds.
-@inline function gather(x, tab, kg, base, iz0, iy0, ix0, width, height, depth_in)
-    if PADDING[1] == 0 && PADDING[2] == 0 && PADDING[3] == 0
-        return @inbounds(x[base + tab[1, kg + 1] + 1])
-    end
-    iz = iz0 + tab[2, kg + 1]
-    iy = iy0 + tab[3, kg + 1]
-    ix = ix0 + tab[4, kg + 1]
-    return 0 <= iz < depth_in && 0 <= iy < height && 0 <= ix < width ? @inbounds(x[base + tab[1, kg + 1] + 1]) : 0f0
-end
+share("gather_volume")
 
 @static if Sys.isapple()
     @inline mma(acc, a, b) = ntuple(idx -> simdgroup_multiply_accumulate(a[(idx - 1) % 4 + 1], b[(idx - 1) ÷ 4 + 1], acc[idx]), Val(16))
@@ -210,29 +181,7 @@ else
     end
 end
 
-# Per reduction index (channel, kernel depth, kernel row, kernel column), in the weights' order: the offset of its input element from the
-# first element of its voxel's window, and its depth, row and column offsets (for the bounds test).
-function reduction_table(c, kd, kh, kw, width, height, depth_in)
-    tab = Matrix{Int32}(undef, 4, c * kd * kh * kw)
-    for kg in 0:c * kd * kh * kw - 1
-        ch, rest = divrem(kg, kd * kh * kw)
-        uz, rest2 = divrem(rest, kh * kw)
-        uy, ux = divrem(rest2, kw)
-        dz, dy, dx = uz * DILATION[1], uy * DILATION[2], ux * DILATION[3]
-        tab[1, kg + 1] = ch * width * height * depth_in + dz * width * height + dy * width + dx
-        tab[2, kg + 1] = dz
-        tab[3, kg + 1] = dy
-        tab[4, kg + 1] = dx
-    end
-    tab
-end
-
-# The weights as a (reduction, output channel) matrix, zero-padded to 16 reduction rows and 64 output channels.
-padded_weights(path, depth, cout) = begin
-    host = zeros(Float32, cld(depth, STEP) * STEP, cld(cout, BLOCK) * BLOCK)
-    host[1:depth, 1:cout] = reshape(collect(reinterpret(Float32, read(path))), depth, cout)
-    host
-end
+share("reduction_table", "padded_weights")
 
 Job(work, constants::AbstractDict) = begin
     n, c, o, m, h, w = (parse(Int, constants[key]) for key in ("batch", "channels", "out_channels", "multiplier", "height", "width"))
@@ -250,4 +199,4 @@ function launch!(job::Job)
     return job
 end
 
-write_outputs(job::Job, work) = write(joinpath(work, "out", "y.bin"), Array(job.y))
+share("write_y")

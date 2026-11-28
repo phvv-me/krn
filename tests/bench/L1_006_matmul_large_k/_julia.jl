@@ -3,39 +3,12 @@
 # blocks of 8 by 8 simdgroup matrices, and Job zero-pads to the block sizes. NumPy's C-order is Julia's reinterpreted, so the product is
 # computed as Cᵀ = Bᵀ Aᵀ and stored in the same bytes.
 
-@static if Sys.isapple()
-    using Metal
-else
-    using CUDA
-end
-
-@static if Sys.isapple()
-    const Dev = MtlArray
-    lid() = thread_position_in_threadgroup()
-    wid() = threadgroup_position_in_grid()
-    shared(T, dims) = MtlThreadGroupArray(T, dims)
-    sync() = threadgroup_barrier(Metal.MemoryFlagThreadGroup)
-    launch(kernel, threads, groups, args...) = @metal threads = threads groups = groups kernel(args...)
-    const PAD_N, PAD_M, PAD_K = 64, 64, 8
-else
-    const Dev = CuArray
-    lid() = threadIdx()
-    wid() = blockIdx()
-    shared(T, dims) = CuStaticSharedArray(T, dims)
-    sync() = sync_threads()
-    launch(kernel, threads, groups, args...) = @cuda threads = threads blocks = groups kernel(args...)
-    const PAD_N, PAD_M, PAD_K = 1, 1, 1
-end
+share("backend", "device_shared_matmul")
 
 const THREADS = 256
 const SPLIT = 8192
 
-# The input file read as a column-major matrix of `dims`, zero-padded to `padded` with a unit third axis.
-padded(path, dims, padded_dims) = begin
-    host = zeros(Float32, padded_dims..., 1)
-    host[1:dims[1], 1:dims[2], 1] = reshape(collect(reinterpret(Float32, read(path))), dims)
-    host
-end
+share("padded")
 
 struct Job{A,B,C,P}
     at::A

@@ -3,49 +3,13 @@
 # the square of the mean, without cancellation. Reductions are SIMD-group shuffle trees (NVIDIA's "Faster Parallel Reductions on Kepler").
 # The second reads each plane again and writes it normalized. NumPy's C-order (batch, channel, dim1, dim2) is Julia's (dim1 * dim2, channel, batch).
 
-@static if Sys.isapple()
-    using Metal
-else
-    using CUDA
-end
-
-@static if Sys.isapple()
-    const Dev = MtlArray
-    lid() = thread_position_in_threadgroup()
-    wid() = threadgroup_position_in_grid()
-    shared(T, dims) = MtlThreadGroupArray(T, dims)
-    sync() = threadgroup_barrier(Metal.MemoryFlagThreadGroup)
-    shfl_down(v, d) = simd_shuffle_down(v, d)
-    launch(kernel, threads, groups, args...) = @metal threads = threads groups = groups kernel(args...)
-else
-    const Dev = CuArray
-    lid() = threadIdx()
-    wid() = blockIdx()
-    shared(T, dims) = CuStaticSharedArray(T, dims)
-    sync() = sync_threads()
-    shfl_down(v, d) = shfl_down_sync(0xffffffff, v, d)
-    launch(kernel, threads, groups, args...) = @cuda threads = threads blocks = groups kernel(args...)
-end
+share("backend", "device_shuffle_down")
 
 const THREADS = 256
 const WARPS = THREADS ÷ 32
 const EPS = 1f-5
 
-function block_total(part, tid, v)
-    for d in (16, 8, 4, 2, 1)
-        v += shfl_down(v, d)
-    end
-    sync()
-    if (tid - 1) % 32 == 0
-        part[(tid - 1) ÷ 32 + 1] = v
-    end
-    sync()
-    total = 0f0
-    for k in 1:WARPS
-        total += @inbounds part[k]
-    end
-    return total
-end
+share("block_total")
 
 # The plane of threadgroup g: channel c and sample b, the channel counting fastest.
 plane_of(g, channels) = (g % channels + 1, g ÷ channels + 1)
@@ -102,4 +66,4 @@ function launch!(job::Job)
     return job
 end
 
-write_outputs(job::Job, work) = write(joinpath(work, "out", "y.bin"), Array(job.y))
+share("write_y")

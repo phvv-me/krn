@@ -3,27 +3,7 @@
 # tile's leading axis is padded to 33 so the transposed reads hit distinct banks. NumPy's C-order (m, n) is Julia's (n, m), and the
 # output (n, m) in C-order is Julia's (m, n), so the copy transposes the matrix in Julia's own indices.
 
-@static if Sys.isapple()
-    using Metal
-else
-    using CUDA
-end
-
-@static if Sys.isapple()
-    const Dev = MtlArray
-    lid() = thread_position_in_threadgroup()
-    wid() = threadgroup_position_in_grid()
-    shared(T, dims) = MtlThreadGroupArray(T, dims)
-    sync() = threadgroup_barrier(Metal.MemoryFlagThreadGroup)
-    launch(kernel, threads, groups, args...) = @metal threads = threads groups = groups kernel(args...)
-else
-    const Dev = CuArray
-    lid() = threadIdx()
-    wid() = blockIdx()
-    shared(T, dims) = CuStaticSharedArray(T, dims)
-    sync() = sync_threads()
-    launch(kernel, threads, groups, args...) = @cuda threads = threads blocks = groups kernel(args...)
-end
+share("backend", "device_shared")
 
 const TILE = 32
 const ROWS = 8
@@ -64,4 +44,4 @@ function launch!(job::Job)
     return job
 end
 
-write_outputs(job::Job, work) = write(joinpath(work, "out", "y.bin"), Array(job.y))
+share("write_y")

@@ -3,23 +3,7 @@
 # (width, height, 1, batch * channels), so a window never checks its bounds, and the unused axis has a window of one. NumPy's C-order
 # (batch, channel, height, width) is Julia's (width, height, channel, batch), so the input is viewed as (width, height, 1, channel * batch).
 
-@static if Sys.isapple()
-    using Metal
-else
-    using CUDA
-end
-
-@static if Sys.isapple()
-    const Dev = MtlArray
-    lid() = thread_position_in_threadgroup()
-    wid() = threadgroup_position_in_grid()
-    launch(kernel, threads, groups, args...) = @metal threads = threads groups = groups kernel(args...)
-else
-    const Dev = CuArray
-    lid() = threadIdx()
-    wid() = blockIdx()
-    launch(kernel, threads, groups, args...) = @cuda threads = threads blocks = groups kernel(args...)
-end
+share("backend", "device")
 
 const THREADS = 256
 const WINDOW, STRIDE, PADDING, DILATION = (4, 4, 1), (1, 1, 1), (1, 1, 0), (1, 1, 1)
@@ -64,4 +48,4 @@ function launch!(job::Job)
     return job
 end
 
-write_outputs(job::Job, work) = write(joinpath(work, "out", "y.bin"), Array(job.y))
+share("write_y")

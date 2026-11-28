@@ -3,23 +3,7 @@
 # padding. The input is staged padded with zeros as (width, height, depth, batch * channels), so a window never checks its bounds.
 # NumPy's C-order (batch, channel, depth, height, width) is Julia's (width, height, depth, channel, batch).
 
-@static if Sys.isapple()
-    using Metal
-else
-    using CUDA
-end
-
-@static if Sys.isapple()
-    const Dev = MtlArray
-    lid() = thread_position_in_threadgroup()
-    wid() = threadgroup_position_in_grid()
-    launch(kernel, threads, groups, args...) = @metal threads = threads groups = groups kernel(args...)
-else
-    const Dev = CuArray
-    lid() = threadIdx()
-    wid() = blockIdx()
-    launch(kernel, threads, groups, args...) = @cuda threads = threads blocks = groups kernel(args...)
-end
+share("backend", "device")
 
 # A line of 128 outputs fills one threadgroup of 128 threads, the lanes that have an output.
 const THREADS = 128
@@ -67,4 +51,4 @@ function launch!(job::Job)
     return job
 end
 
-write_outputs(job::Job, work) = write(joinpath(work, "out", "y.bin"), Array(job.y))
+share("write_y")

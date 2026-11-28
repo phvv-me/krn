@@ -80,6 +80,9 @@ count and only check and verify sporadically after features are built."
   that read them; a small constant is copied into a module, since a module of constants alone made 133 files
   longer); Triton and Helion kernels 19k into 6 modules under `tests/bench/common/py`. A written version registers
   with `.on` alone; `add_row` stays for the tables.
+- **Julia** repeated 80k of 164k tokens verbatim. A repeated top-level block that Julia's parser takes on its own is
+  a file of `tests/bench/common/jl`, and the version writes `share("<name>")` where the block stood, so its top level
+  is evaluated in the same order (the child defines `share` as an `include`). 33 files, 168 versions, 82k left.
 
 ## One suite out of the leaderboard, the integration tests and the examples {#one-suite}
 Owner, 2026-11-28: "merge bench and integration and examples together to be a single thing, keeping coverage more or

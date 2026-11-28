@@ -3,29 +3,7 @@
 # threads per row adds the row's terms, a zero target adding nothing, and a SIMD-group shuffle tree reduces them. The second kernel divides
 # the sum of the row terms by the batch size once. NumPy's C-order (batch, dim) is Julia's (dim, batch), so a row is a column.
 
-@static if Sys.isapple()
-    using Metal
-else
-    using CUDA
-end
-
-@static if Sys.isapple()
-    const Dev = MtlArray
-    lid() = thread_position_in_threadgroup()
-    wid() = threadgroup_position_in_grid()
-    shared(T, dims) = MtlThreadGroupArray(T, dims)
-    sync() = threadgroup_barrier(Metal.MemoryFlagThreadGroup)
-    shfl_down(v, d) = simd_shuffle_down(v, d)
-    launch(kernel, threads, groups, args...) = @metal threads = threads groups = groups kernel(args...)
-else
-    const Dev = CuArray
-    lid() = threadIdx()
-    wid() = blockIdx()
-    shared(T, dims) = CuStaticSharedArray(T, dims)
-    sync() = sync_threads()
-    shfl_down(v, d) = shfl_down_sync(0xffffffff, v, d)
-    launch(kernel, threads, groups, args...) = @cuda threads = threads blocks = groups kernel(args...)
-end
+share("backend", "device_shuffle_down")
 
 const THREADS = 256
 const WARPS = THREADS ÷ 32
@@ -99,4 +77,4 @@ function launch!(job::Job)
     return job
 end
 
-write_outputs(job::Job, work) = write(joinpath(work, "out", "y.bin"), Array(job.y))
+share("write_y")

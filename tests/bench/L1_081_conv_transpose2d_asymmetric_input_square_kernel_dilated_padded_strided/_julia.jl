@@ -3,34 +3,14 @@
 # Each phase is a forward GEMM over a zero-padded input, with no bounds or divisibility test, of phase positions by output channels over (input channel, reaching tap).
 # Four simdgroups compute a 64 by 64 block with weights from device memory; channels-first C-order input is Julia's (W, H, 1, C, N), constants torch's (D, H, W).
 
-@static if Sys.isapple()
-    using Metal
-else
-    using CUDA
-end
-
-@static if Sys.isapple()
-    const Dev = MtlArray
-    lid() = thread_position_in_threadgroup()
-    wid() = threadgroup_position_in_grid()
-    shared(T, dims) = MtlThreadGroupArray(T, dims)
-    sync() = threadgroup_barrier(Metal.MemoryFlagThreadGroup)
-    launch(kernel, threads, groups, args...) = @metal threads = threads groups = groups kernel(args...)
-else
-    const Dev = CuArray
-    lid() = threadIdx()
-    wid() = blockIdx()
-    shared(T, dims) = CuStaticSharedArray(T, dims)
-    sync() = sync_threads()
-    launch(kernel, threads, groups, args...) = @cuda threads = threads blocks = groups kernel(args...)
-end
+share("backend", "device_shared")
 
 const TILE = 16
 const BLOCK = 4 * TILE
 const STEP = 16
 const STRIDE, PADDING, OUT_PADDING, DILATION, GROUPS = (1, 5, 5), (0, 1, 1), (0, 0, 0), (1, 2, 2), 1
 
-@inline outer_muladd(acc, a, b) = ntuple(i -> ntuple(j -> muladd(a[i], b[j], acc[i][j]), 4), 4)
+share("outer_muladd")
 
 # One transposed-convolution axis in Julia's order (W, H, D): input extent n, kernel taps k, stride st, padding pd, dilation dil, output padding op.
 struct Axis
@@ -91,28 +71,7 @@ function zero_fill!(y, zmask)
     return nothing
 end
 
-# Sub-grid position (img, jx, jy, jz) of pixel p, batch major over the sub-grid plane of one image.
-@inline function locate(p, plane, sub::Sub)
-    img, q = divrem(p, plane)
-    jz, qq = divrem(q, Int(sub.dims[1]) * Int(sub.dims[2]))
-    jy, jx = divrem(qq, Int(sub.dims[1]))
-    return img, jx, jy, jz
-end
-
-# Linear index of the padded input at a sub-grid position, channel zero; the reduction table adds the channel and tap offsets.
-@inline function input_base(x, sub::Sub, img, jx, jy, jz)
-    w, h, d = size(x, 1), size(x, 2), size(x, 3)
-    xx, xy, xz = Int(sub.origin[1]) + jx, Int(sub.origin[2]) + jy, Int(sub.origin[3]) + jz
-    return xx + w * (xy + h * (xz + d * size(x, 4) * img))
-end
-
-# Linear index of the output at a sub-grid position and output channel co.
-@inline function output_index(y, sub::Sub, img, jx, jy, jz, co)
-    ox = Int(sub.off[1]) + Int(sub.step[1]) * jx
-    oy = Int(sub.off[2]) + Int(sub.step[2]) * jy
-    oz = Int(sub.off[3]) + Int(sub.step[3]) * jz
-    return ox + size(y, 1) * (oy + size(y, 2) * (oz + size(y, 3) * (co + size(y, 4) * img))) + 1
-end
+share("part_index")
 
 @static if Sys.isapple()
     @inline mma(acc, a, b) = ntuple(idx -> simdgroup_multiply_accumulate(a[(idx - 1) % 4 + 1], b[(idx - 1) ÷ 4 + 1], acc[idx]), Val(16))
@@ -277,4 +236,4 @@ Job(work, constants::AbstractDict) = begin
     Job(x, similar(x, Float32, out_extent.(axes)..., o, n), Dev(reduce(vcat, (p.tab for p in parts))), Dev(reduce(vcat, (p.w for p in parts))), Dev(subs), blocks, cld(opg, BLOCK), Dev(zmask))
 end
 
-write_outputs(job::Job, work) = write(joinpath(work, "out", "y.bin"), Array(job.y))
+share("write_y")

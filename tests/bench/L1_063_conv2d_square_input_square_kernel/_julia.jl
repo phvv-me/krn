@@ -3,34 +3,14 @@
 # input tile into threadgroup memory through a table built in Job, and multiplying 8 by 8 fragments with weights from device memory.
 # Channels-first C-order input is Julia's (W, H, 1, C, N). Stride 1, padding 0, dilation 1, from the folder's _torch.py.
 
-@static if Sys.isapple()
-    using Metal
-else
-    using CUDA
-end
-
-@static if Sys.isapple()
-    const Dev = MtlArray
-    lid() = thread_position_in_threadgroup()
-    wid() = threadgroup_position_in_grid()
-    shared(T, dims) = MtlThreadGroupArray(T, dims)
-    sync() = threadgroup_barrier(Metal.MemoryFlagThreadGroup)
-    launch(kernel, threads, groups, args...) = @metal threads = threads groups = groups kernel(args...)
-else
-    const Dev = CuArray
-    lid() = threadIdx()
-    wid() = blockIdx()
-    shared(T, dims) = CuStaticSharedArray(T, dims)
-    sync() = sync_threads()
-    launch(kernel, threads, groups, args...) = @cuda threads = threads blocks = groups kernel(args...)
-end
+share("backend", "device_shared")
 
 const TILE = 16
 const BLOCK = 4 * TILE
 const STEP = 16
 const STRIDE, PADDING, DILATION = (1, 1, 1), (0, 0, 0), (1, 1, 1)
 
-@inline outer_muladd(acc, a, b) = ntuple(i -> ntuple(j -> muladd(a[i], b[j], acc[i][j]), 4), 4)
+share("outer_muladd")
 
 struct Job{X,W,T,Y}
     x::X
@@ -194,12 +174,7 @@ function reduction_table(c, k, width, height)
     tab
 end
 
-# The weights as a (reduction, output channel) matrix, zero-padded to 16 reduction rows and 64 output channels.
-padded_weights(path, depth, cout) = begin
-    host = zeros(Float32, cld(depth, STEP) * STEP, cld(cout, BLOCK) * BLOCK)
-    host[1:depth, 1:cout] = reshape(collect(reinterpret(Float32, read(path))), depth, cout)
-    host
-end
+share("padded_weights")
 
 Job(work, constants::AbstractDict) = begin
     n, c, o, k, h, w = (parse(Int, constants[key]) for key in ("batch", "in_channels", "out_channels", "kernel", "height", "width"))
@@ -209,4 +184,4 @@ Job(work, constants::AbstractDict) = begin
     Job(x, wt, Dev(reduction_table(c, k, w, h)), similar(x, Float32, ow, oh, 1, o, n))
 end
 
-write_outputs(job::Job, work) = write(joinpath(work, "out", "y.bin"), Array(job.y))
+share("write_y")

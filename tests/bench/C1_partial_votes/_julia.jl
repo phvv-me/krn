@@ -3,11 +3,7 @@
 # participation and the ballot the vote of member and predicate, so no vote runs under a partial mask (the Mojo version's form).
 # All is ballot equal to the mask, any is ballot nonzero, and every lane writes the three values.
 
-@static if Sys.isapple()
-    using Metal
-else
-    using CUDA
-end
+share("backend")
 
 @static if Sys.isapple()
     const Dev = MtlArray

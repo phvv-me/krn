@@ -117,8 +117,10 @@ The dated sections this page held until 2026-11-18, the log of `krn.math` it hel
   9. `[~]` The leaderboard ([#leaderboard-pytest](05-profiling/leaderboard-pytest.md)). Done: pytest alone, the
      harness from 121k tokens to 54k; items selected by marks and built by `pytest_generate_tests` with a `cell`
      fixture; what versions repeat verbatim is shared under `tests/bench/common` (Mojo 373k to 204k tokens in 11
-     modules, Triton and Helion 19k in 6), and a version's size still counts the modules it imports. Open: the
-     Mojo and Julia definitions that need parameters to be shared (the `Job` struct, a kernel a file); the environments installed from `tests/bench/harness` and
+     modules, Triton and Helion 19k in 6, Julia 164k to 82k in 33 files a version includes in place with
+     `share("<name>")`), and a version's size still counts what it shares. Open: the Mojo and Julia definitions
+     that need parameters to be shared (the `Job` struct, a kernel a file); the environments installed from
+     `tests/bench/harness` and
      `packages/kbench` removed; the folders under topics; the 6 narrow types; first-call and warm-up times kept
      beside the run time, each measured several times; a Bayesian comparison with plots (PyMC or a small library,
      outside the harness); easy to point at a new host or a new type through mainboard.

@@ -3,29 +3,7 @@
 # as torch's setup does: each A element is kept when it is one of the two largest magnitudes of its group of four along K (ties to the earlier
 # entry). Products of two float16 values are exact in float32, and the blocked GEMM of L1_001 sums them in float32.
 
-@static if Sys.isapple()
-    using Metal
-else
-    using CUDA
-end
-
-@static if Sys.isapple()
-    const Dev = MtlArray
-    lid() = thread_position_in_threadgroup()
-    wid() = threadgroup_position_in_grid()
-    shared(T, dims) = MtlThreadGroupArray(T, dims)
-    sync() = threadgroup_barrier(Metal.MemoryFlagThreadGroup)
-    launch(kernel, threads, groups, args...) = @metal threads = threads groups = groups kernel(args...)
-    const PAD_N, PAD_M, PAD_K = 64, 64, 8
-else
-    const Dev = CuArray
-    lid() = threadIdx()
-    wid() = blockIdx()
-    shared(T, dims) = CuStaticSharedArray(T, dims)
-    sync() = sync_threads()
-    launch(kernel, threads, groups, args...) = @cuda threads = threads blocks = groups kernel(args...)
-    const PAD_N, PAD_M, PAD_K = 1, 1, 1
-end
+share("backend", "device_shared_matmul")
 
 const TILE = 16
 const BLOCK = 4 * TILE
@@ -34,12 +12,7 @@ const THREADS = 256
 const GROUP = 4
 const KEEP = 2
 
-# The input file read as a column-major matrix of `dims`, zero-padded to `padded` with a unit third axis.
-padded(path, dims, padded_dims) = begin
-    host = zeros(Float32, padded_dims..., 1)
-    host[1:dims[1], 1:dims[2], 1] = reshape(collect(reinterpret(Float32, read(path))), dims)
-    host
-end
+share("padded")
 
 @inline rounded16(x::Float32) = Float32(Float16(x))
 

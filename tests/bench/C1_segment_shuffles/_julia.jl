@@ -3,11 +3,7 @@
 # keeps the value they return only when its source lane is inside its segment, else its own value (the Mojo version's form).
 # The source lane of a shuffle is 1-based on both backends, so the wrappers below add one to a 0-based lane.
 
-@static if Sys.isapple()
-    using Metal
-else
-    using CUDA
-end
+share("backend")
 
 @static if Sys.isapple()
     const Dev = MtlArray
@@ -72,4 +68,4 @@ function launch!(job::Job)
     return job
 end
 
-write_outputs(job::Job, work) = write(joinpath(work, "out", "y.bin"), Array(job.y))
+share("write_y")

@@ -3,11 +3,7 @@
 # Integer atomics make the counts exact in any order, and the global counts are zeroed before each launch. The codes arrive as float32
 # values in [0, 256) and are truncated to their byte, as the reference does. The counts are converted to float32 when written.
 
-@static if Sys.isapple()
-    using Metal
-else
-    using CUDA
-end
+share("backend")
 
 @static if Sys.isapple()
     const Dev = MtlArray

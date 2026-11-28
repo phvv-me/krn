@@ -3,11 +3,7 @@
 # scatter-add of the Mojo version). The counts are integers, exact in any order, and are written as float32 in three equal
 # columns, one per bin type (u32, float16 and bfloat16).
 
-@static if Sys.isapple()
-    using Metal
-else
-    using CUDA
-end
+share("backend")
 
 @static if Sys.isapple()
     const Dev = MtlArray
