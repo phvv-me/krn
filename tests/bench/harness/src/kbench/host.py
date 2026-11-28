@@ -41,7 +41,7 @@ except ImportError:  # no PyObjC Metal here: the generic host finds no Metal GPU
     Metal = None
 
 HOSTS = "kbench.hosts"
-MACHINES = Path(__file__).with_name("report") / "machines.toml"
+MACHINES = Path(__file__).with_name("machines.toml")
 NV = "nv"
 # The run of a version file in another language, by its suffix: the host of each language registers its run here.
 FOREIGN: dict[str, type[Run]] = {".jl": JuliaRun, ".mojo": MojoRun}
@@ -50,7 +50,7 @@ GPU_NAMES = {NV: "NVIDIA GPU", "apple": "Apple GPU", "amd": "AMD GPU", "intel": 
 
 @cache
 def machine_aliases() -> dict[str, str]:
-    """The short name of each device, from the alias map the report keeps beside its pages."""
+    """The short name of each device, from the alias map beside this module."""
     return tomllib.loads(MACHINES.read_text())["machines"]
 
 
