@@ -35,6 +35,6 @@ def dawsn[F: fp](x: F) -> F:
         d2 = d2 - 2.0
         e1 = e1 * e2
         index = index + 1.0
-    sign = math.where(x < 0.0, x * 0.0 - 1.0, x * 0.0 + 1.0)
+    sign = x * 0.0 - 1.0 if x < 0.0 else x * 0.0 + 1.0
     rybicki = sign * 0.5641895835477563 * math.exp(-offset * offset) * total
-    return math.where(magnitude < 0.5, series, rybicki)
+    return series if magnitude < 0.5 else rybicki

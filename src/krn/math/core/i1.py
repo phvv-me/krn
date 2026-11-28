@@ -21,8 +21,8 @@ def i1[F: fp](x: F) -> F:
     series = _i1_series(ax)
     head = math.where(ax <= 88.0, ax, 88.0)
     above = math.exp(head) * (math.exp(ax - head) * _i1e_above_8(ax))
-    value = math.where(ax == math.inf, math.nan, math.where(ax <= 8.0, series, above))
-    return math.where(x < 0.0, -value, value)
+    value = math.where(ax == math.inf, math.nan, series if ax <= 8.0 else above)
+    return -value if x < 0.0 else value
 
 
 @i1.on(Apple, method="approx")
@@ -32,9 +32,9 @@ def _(x: f32):
     Past BESSEL_I_EDGE it is e**|x| times I1_FAR_TERMS(16 / |x| - 1) / sqrt(|x|), the exponential taken as two
     halves, h (h s), so it does not overflow before I1 does, near 91; odd in x."""
     size = math.abs(x)
-    near = size * math.polyval(size * size, I1_NEAR_TERMS)
+    near = size * math.poly(size * size, I1_NEAR_TERMS)
     held = math.fmax(size, BESSEL_I_EDGE)
     half = math.exp(0.5 * size, method="precise")
-    far = half * (half * (math.chebval(16.0 / held - 1.0, I1_FAR_TERMS) / math.sqrt(held)))
+    far = half * (half * (math.cheb(16.0 / held - 1.0, I1_FAR_TERMS) / math.sqrt(held)))
     value = near if size <= BESSEL_I_EDGE else (far if size == size else size)
     return -value if x < 0.0 else value

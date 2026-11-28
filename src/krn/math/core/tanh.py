@@ -58,7 +58,7 @@ def _(x: f32):
     size = abs(x)
     held = math.fmin(size, EDGE)
     square = held * held
-    value = held * math.polyval(square, TOP) / math.polyval(square, BOTTOM)
+    value = held * math.poly(square, TOP) / math.poly(square, BOTTOM)
     signed = math.copysign(value, x)
     return signed if size >= TINY else x
 

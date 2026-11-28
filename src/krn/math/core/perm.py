@@ -10,7 +10,7 @@ def _perm_product[F: fp](n: F, k: F) -> F:
     index = n * 0.0
     for _ in range(170):
         take = index < k
-        value = math.where(take, value * (n - index), value)
+        value = value * (n - index) if take else value
         index = index + 1.0
     return value
 
@@ -25,5 +25,5 @@ def perm[F: fp](n: F, k: F) -> F:
     product = _perm_product(n, k)
     ratio = math.gamma(n + 1.0) / math.gamma(n - k + 1.0)
     logarithmic = math.exp(math.gammaln(n + 1.0) - math.gammaln(n - k + 1.0))
-    value = math.where(integer, product, math.where(n <= 34.0, ratio, logarithmic))
-    return math.where((n < 0.0) or (k < 0.0) or (k > n), n * 0.0, value)
+    value = product if integer else ratio if n <= 34.0 else logarithmic
+    return n * 0.0 if (n < 0.0) or (k < 0.0) or (k > n) else value

@@ -1,4 +1,3 @@
-from ... import math
 from ..._internals.operation import operation
 from ...types.numbers.integer import i64, u64
 from .umul64hi import umul64hi
@@ -11,5 +10,5 @@ def mul64hi[S: i64](x: S, y: S) -> S:
     unsigned_x = x.to(u64)
     unsigned_y = y.to(u64)
     high = umul64hi(unsigned_x, unsigned_y)
-    high = high - math.where(x < 0, unsigned_y, unsigned_y * 0) - math.where(y < 0, unsigned_x, unsigned_x * 0)
+    high = high - (unsigned_y if x < 0 else unsigned_y * 0) - (unsigned_x if y < 0 else unsigned_x * 0)
     return high.to(x.dtype)

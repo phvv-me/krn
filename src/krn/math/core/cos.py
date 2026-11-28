@@ -16,17 +16,16 @@ from ._reduce import _reduce
 from ._sin_dd import _sin_dd
 from .abs import abs
 from .bitcast import bitcast
-from .where import where
 
 
 @kernel
 def _cos_composed[F: fp](x: F) -> F:
     """cos(x) for |x| > 2**13 (the guard's composed body)."""
-    ax = where(x < 0.0, -x, x)
+    ax = -x if x < 0.0 else x
     n, rh, rl = _reduce(ax)
     sh, _ = _sin_dd(rh, rl)
     ch, _ = _cos_dd(rh, rl)
-    return where(n == 0, ch, where(n == 1, -sh, where(n == 2, -ch, sh)))
+    return ch if n == 0 else -sh if n == 1 else -ch if n == 2 else sh
 
 
 @Versioned
@@ -75,7 +74,7 @@ def cos[F: fp](x: F) -> F:
     kinds=frozenset({Container.SCALAR, Container.TENSOR}),
 )
 def _cos_apple[F: fp](x: F) -> F:
-    return where((abs(x) > 8192.0) & (abs(x) <= 3.4028234663852886e38), _cos_composed(x), _native_row(x))
+    return _cos_composed(x) if (abs(x) > 8192.0) & (abs(x) <= 3.4028234663852886e38) else _native_row(x)
 
 
 @cos.on(NV)
@@ -86,7 +85,7 @@ def _(x: f16):
     way, so the result is the rounding of the exact cosine."""
     quadrant, rest = _nv_trig_reduced(x.to(f32))
     rounded = _nv_sin_cos(rest, (quadrant & 3) + 1).to(x.dtype)
-    return where(bitcast(abs(x), u16) == 0x2B7C, rounded + 0.00048828125, rounded)
+    return rounded + 0.00048828125 if bitcast(abs(x), u16) == 0x2B7C else rounded
 
 
 @cos.on

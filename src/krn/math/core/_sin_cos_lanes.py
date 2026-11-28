@@ -26,7 +26,7 @@ def _sin_cos_lanes[F: f32](x: F) -> tuple[f32, f32]:
     even = math.fma(s, 2.443315711809948e-05, -1.388731625493765e-03, s, 4.166664568298827e-02)
     cosine = math.fma(s, math.fma(even, s, -0.5), 1.0)
     whole = (math.bitcast(n + 12582912.0, i32) & 0x7FFFFF) - 4194304
-    along = math.where((whole & 1) != 0, cosine, sine)
-    across = math.where((whole & 1) != 0, sine, cosine)
-    turned = math.where((whole & 2) != 0, -along, along)
-    return math.where(x == 0.0, x, turned), math.where(((whole + 1) & 2) != 0, -across, across)
+    along = cosine if (whole & 1) != 0 else sine
+    across = sine if (whole & 1) != 0 else cosine
+    turned = -along if (whole & 2) != 0 else along
+    return x if x == 0.0 else turned, -across if ((whole + 1) & 2) != 0 else across

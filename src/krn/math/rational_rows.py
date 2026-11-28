@@ -10,9 +10,9 @@ def _placed[Q: frac, S: sint, U: uint](like: Q, sign: S, size: U, den: U) -> Q:
 
     A size past the numerator's type raises OverflowError. The type holds one more value below zero than above, so a
     negative size is converted one short and stepped back."""
-    step = math.where((sign < 0) and (size != 0), like.den.dtype(1), like.den.dtype(0))
+    step = like.den.dtype(1) if (sign < 0) and (size != 0) else like.den.dtype(0)
     held = math.checked_cast(size - step, like.num.dtype)
-    return like.dtype(math.where(sign < 0, -held - step.to(like.num.dtype), held), den)
+    return like.dtype(-held - step.to(like.num.dtype) if sign < 0 else held, den)
 
 
 @kernel
@@ -47,10 +47,10 @@ def total[Q: frac](x: Q, y: Q) -> Q:
     mine = math.checked_mul(math.abs(x.num).to(x.den.dtype), y.den // common)
     other = math.checked_mul(math.abs(y.num).to(x.den.dtype), left)
     apart = (x.num < 0) != (y.num < 0)
-    added = math.checked_add(math.where(apart, mine - mine, mine), other)
-    size = math.where(apart, math.where(mine > other, mine - other, other - mine), added)
+    added = math.checked_add(mine - mine if apart else mine, other)
+    size = (mine - other if mine > other else other - mine) if apart else added
     again = math.gcd(size, common)
-    sign = math.where(apart and (other > mine), y.num, x.num)
+    sign = y.num if apart and (other > mine) else x.num
     return _placed(x, sign, size // again, math.checked_mul(left, y.den // again))
 
 
@@ -108,7 +108,7 @@ def squared[Q: frac](x: Q) -> Q:
 def below[Q: frac](x: Q) -> Q:
     """The largest whole number that is not above x, over one."""
     size = math.abs(x.num).to(x.den.dtype)
-    more = math.where((x.num < 0) and (size % x.den != 0), x.den.dtype(1), x.den.dtype(0))
+    more = x.den.dtype(1) if (x.num < 0) and (size % x.den != 0) else x.den.dtype(0)
     return _placed(x, x.num, size // x.den + more, x.den.dtype(1))
 
 
@@ -116,7 +116,7 @@ def below[Q: frac](x: Q) -> Q:
 def above[Q: frac](x: Q) -> Q:
     """The smallest whole number that is not below x, over one."""
     size = math.abs(x.num).to(x.den.dtype)
-    more = math.where((x.num > 0) and (size % x.den != 0), x.den.dtype(1), x.den.dtype(0))
+    more = x.den.dtype(1) if (x.num > 0) and (size % x.den != 0) else x.den.dtype(0)
     return _placed(x, x.num, size // x.den + more, x.den.dtype(1))
 
 
@@ -134,7 +134,7 @@ def nearest[Q: frac](x: Q) -> Q:
     size = math.abs(x.num).to(x.den.dtype)
     whole, rest = size // x.den, size % x.den
     raised = (rest > x.den - rest) or ((rest == x.den - rest) and (whole % 2 != 0))
-    return _placed(x, x.num, whole + math.where(raised, x.den.dtype(1), x.den.dtype(0)), x.den.dtype(1))
+    return _placed(x, x.num, whole + (x.den.dtype(1) if raised else x.den.dtype(0)), x.den.dtype(1))
 
 
 @kernel

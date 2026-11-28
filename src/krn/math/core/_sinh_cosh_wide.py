@@ -18,4 +18,4 @@ def _sinh_cosh_wide[F: f32](x: F) -> tuple[f64, f64]:
     low = math.fma(s, 2.7557319223985893e-06, 0.0001984126984126984, s, 0.008333333333333333)
     near = math.fma(d * s, math.fma(low, s, 0.16666666666666666), d)
     far = math.copysign(0.5 * (up - down), d)
-    return math.where(math.abs(d) < 0.3, near, far), 0.5 * (up + down)
+    return near if math.abs(d) < 0.3 else far, 0.5 * (up + down)

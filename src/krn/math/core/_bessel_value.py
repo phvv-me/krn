@@ -1,4 +1,3 @@
-from ... import math
 from ..._internals.operation import operation
 from ...types.numbers.floating import fp
 from .jv import jv
@@ -13,8 +12,12 @@ def _bessel_value[F: fp](x: F, order: F, family: F) -> F:
     jn_next = jv(order + 1.0, x)
     yn = yv(order, x)
     yn_next = yv(order + 1.0, x)
-    return math.where(
-        family < 0.5,
-        yn,
-        math.where(family < 1.5, (order / x) * jn - jn_next, math.where(family < 2.5, (order / x) * yn - yn_next, jn)),
+    return (
+        yn
+        if family < 0.5
+        else (order / x) * jn - jn_next
+        if family < 1.5
+        else (order / x) * yn - yn_next
+        if family < 2.5
+        else jn
     )

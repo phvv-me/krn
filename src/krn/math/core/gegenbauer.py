@@ -1,4 +1,3 @@
-from ... import math
 from ..._internals.operation import operation
 from ...types import i32
 from ...types.numbers.floating import fp
@@ -19,7 +18,7 @@ def _gegenbauer[F: fp](n: i32 | int, alpha: F, x: F) -> F:
         previous = current
         current = following
         index = index + 1.0
-    return math.where(n < 0, zero, math.where(n == 0, one, current))
+    return zero if n < 0 else one if n == 0 else current
 
 
 @operation

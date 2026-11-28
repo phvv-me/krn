@@ -17,4 +17,4 @@ def _sinh_cosh_f64_lanes[D: f64](x: D) -> tuple[f64, f64]:
     b = math.fma(a, s, 2.505210838544172e-08, s, 2.7557319223985893e-06, s, 0.0001984126984126984)
     near = math.fma(x * s, math.fma(b, s, 0.008333333333333333, s, 0.16666666666666666), x)
     far = math.copysign(0.5 * (up - down), x)
-    return math.where(math.abs(x) < 1.0, near, far), 0.5 * (up + down)
+    return near if math.abs(x) < 1.0 else far, 0.5 * (up + down)

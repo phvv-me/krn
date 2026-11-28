@@ -520,9 +520,13 @@ def test_apple_fast_sin_and_cos_outside_their_stated_domain_are_documented_not_b
             assert np.isfinite(_apple_run(kernel_fn, device, far)).all(), (kernel_fn.name, device.target.arch)
 
 
-def test_a_half_or_double_operand_is_refused_by_name_on_every_device() -> None:
+def test_a_half_operand_computes_through_f32_and_a_double_is_refused_by_name_on_every_device() -> None:
+    x = np.linspace(-8.0, 8.0, 4001, dtype=np.float16)
+    exact = np.exp(x.astype(np.float64))
     for device in krn.devices():
-        for narrow in (half_exp, double_exp):
-            with pytest.raises(CaptureError, match=r"fast\.math\.exp is not available on ") as refused:
-                capture(narrow, target=device)
-            assert "Instead:" in str(refused.value), str(refused.value)
+        out = np.zeros_like(x)
+        half_exp[device](x, out)
+        assert np.all(np.abs(out.astype(np.float64) - exact) <= np.spacing(exact.astype(np.float16))), device
+        with pytest.raises(CaptureError, match=r"fast\.math\.exp is not available on ") as refused:
+            capture(double_exp, target=device)
+        assert "Instead:" in str(refused.value), str(refused.value)

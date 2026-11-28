@@ -11,8 +11,8 @@ def factorialk[F: fp](n: F, k: F) -> F:
     value = n * 0.0 + 1.0
     term = n * 1.0
     for _ in range(171):
-        value = math.where(term >= 1.0, value * term, value)
+        value = value * term if term >= 1.0 else value
         term = term - k
-    value = math.where(n < 0.0, n * 0.0, value)
+    value = n * 0.0 if n < 0.0 else value
     valid = (_is_integer(n) > 0.0) and (_is_integer(k) > 0.0) and (k >= 1.0)
     return math.where(valid, value, math.nan)

@@ -82,7 +82,7 @@ def _harm2_nodes[F: fp](
         integral = half * total / math.sqrt(kk)
         outside = x * 0.0 / (x * 0.0)
         bad = (invalid > 0.5) or (h <= 0.0) or (h >= kk) or (x * x <= kk)
-        value_out[i] = math.where(bad, outside, two_n * at_s * integral)
+        value_out[i] = outside if bad else two_n * at_s * integral
     return value_out
 
 

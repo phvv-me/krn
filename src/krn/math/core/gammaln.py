@@ -22,11 +22,11 @@ def _lgamma_from_one[F: fp](z: F) -> F:
     product = z * 0.0 + 1.0
     for _ in range(8):
         big = t >= 2.0
-        product = math.where(big, product * (t - 1.0), product)
-        t = math.where(big, t - 1.0, t)
+        product = product * (t - 1.0) if big else product
+        t = t - 1.0 if big else t
     shifted = _loggamma_one_to_two(t) + math.log(product)
     stirling = (z - 0.5) * math.log(z) - z + 0.9189385332046727 + _stirling_series(z)
-    return math.where(z < 10.0, shifted, stirling)
+    return shifted if z < 10.0 else stirling
 
 
 @RealVersioned
@@ -39,13 +39,13 @@ def gammaln[F: fp](x: F) -> F:
     (0, 35). Near the zeros at 1 and 2 the absolute error stays below 5e-17 in float64 and 3e-8 in float32, since the
     factors carry the zeros; the worst units lie at the negative zero of log|gamma| near -2.4, where the absolute error
     is 3e-16 in float64 and 1e-7 in float32."""
-    arg = math.where(x < 0.0, 1.0 - x, math.where(x < 1.0, x + 1.0, x))
+    arg = 1.0 - x if x < 0.0 else x + 1.0 if x < 1.0 else x
     direct = _lgamma_from_one(arg)
     sine = math.sinpi(x - math.rint(x))
     reflected = 1.1447298858494002 - math.log(math.abs(sine)) - direct
-    value = math.where(x < 0.0, reflected, math.where(x < 1.0, direct - math.log(x), direct))
-    value = math.where(x == -math.inf, x + x, value)
-    return math.where(x == math.inf, x, value)
+    value = reflected if x < 0.0 else direct - math.log(x) if x < 1.0 else direct
+    value = x + x if x == -math.inf else value
+    return x if x == math.inf else value
 
 
 @gammaln.on(Apple, method="approx")
@@ -62,7 +62,7 @@ def _(x: f32):
         product = product * y if low else product
         y = y + 1.0 if low else y
     inverse = 1.0 / y
-    series = inverse * math.polyval(inverse * inverse, STIRLING)
+    series = inverse * math.poly(inverse * inverse, STIRLING)
     direct = (y - 0.5) * math.log(y) - y + HALF_LOG_TWO_PI + series - math.log(product)
     reflected = LOG_PI - math.log(math.abs(math.sinpi(x - math.rint(x)))) - direct
     value = direct if x >= 0.5 else reflected

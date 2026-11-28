@@ -123,11 +123,11 @@ def _[I: Integer](x: I):
         raise ValueError("the square root of an integer below zero is no number")
     wide = x.to(u64)
     near = math.rint(sqrt(wide.to(f32))).to(u64)
-    stepped = math.where(wide > 4294967295, (near + wide // math.max(near, u64(1))) >> 1, near)
+    stepped = (near + wide // math.max(near, u64(1))) >> 1 if wide > 4294967295 else near
     off = (wide - stepped * stepped).to(i64)
     reach = stepped.to(i64)
-    above = math.where(off > reach, u64(1), u64(0))
-    below = math.where((off <= -reach) & (reach > 0), u64(1), u64(0))
+    above = u64(1) if off > reach else u64(0)
+    below = u64(1) if (off <= -reach) & (reach > 0) else u64(0)
     return (stepped + above - below).to(x.dtype)
 
 

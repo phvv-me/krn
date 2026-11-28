@@ -15,9 +15,9 @@ def gammainc[F: fp](a: F, x: F) -> F:
     neon. The worst inputs have P near 1e-8 at a near 7, where the exponent a log(x / a) is about 17 and its rounding
     sets the error."""
     near = x < a + 1.0
-    lower = _gamma_series(a, math.where(near, x, a + 1.0))
-    upper = 1.0 - _gamma_fraction(a, math.where(near, a + 2.0, x))
-    value = math.where(near, lower, upper)
+    lower = _gamma_series(a, x if near else a + 1.0)
+    upper = 1.0 - _gamma_fraction(a, a + 2.0 if near else x)
+    value = lower if near else upper
     value = math.where(x == 0.0, 0.0, value)
     value = math.where(x == math.inf, 1.0, value)
-    return math.where(a > 0.0, value, math.where(a == 0.0, math.where(x > 0.0, a * 0.0 + 1.0, math.nan), math.nan))
+    return value if a > 0.0 else math.where(a == 0.0, math.where(x > 0.0, a * 0.0 + 1.0, math.nan), math.nan)

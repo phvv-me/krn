@@ -135,8 +135,8 @@ def moved_to_scale[I: T.sint](code: I, places: T.i32) -> I:
     rest = code - (whole << shift)
     half = (one << shift) >> one
     raised = (rest > half) or ((rest == half) and (whole % 2 != 0))
-    moved = whole + math.where(raised and (places > 0), one, one * 0)
-    return math.where(places > most, one * 0, moved)
+    moved = whole + (one if raised and (places > 0) else one * 0)
+    return one * 0 if places > most else moved
 
 
 @kernel

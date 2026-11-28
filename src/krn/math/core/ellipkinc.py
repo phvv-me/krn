@@ -22,5 +22,5 @@ def ellipkinc[F: fp](phi: F, m: F) -> F:
     zero even at m = 1, where K is infinite; a NaN gives NaN."""
     periods = math.floor(phi / 3.141592653589793 + 0.5)
     reduced = phi - periods * 3.141592653589793
-    value = _incomplete_reduced(reduced, m) + math.where(periods == 0.0, phi * 0.0, 2.0 * periods * ellipk(m))
+    value = _incomplete_reduced(reduced, m) + (phi * 0.0 if periods == 0.0 else 2.0 * periods * ellipk(m))
     return math.where(m <= 1.0, value, math.nan)

@@ -9,4 +9,4 @@ def _erfc_step[F: fp](x: F, c: F) -> F:
     step on erfc does not; a step that is not finite keeps x."""
     erfc = math.erfc(x)
     stepped = x + (math.log(erfc) - math.log(c)) * erfc / (1.1283791670955126 * math.exp(-x * x))
-    return math.where(math.isfinite(stepped), stepped, x)
+    return stepped if math.isfinite(stepped) else x

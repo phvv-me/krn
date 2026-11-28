@@ -53,7 +53,7 @@ from .core.cdiv import cdiv
 from .core.ceil import ceil
 from .core.chdtr import chdtr
 from .core.chdtrc import chdtrc
-from .core.chebval import chebval
+from .core.cheb import cheb
 from .core.chebyc import chebyc
 from .core.chebys import chebys
 from .core.chebyshev_polynomial_t import chebyshev_polynomial_t
@@ -268,8 +268,8 @@ from .core.pdtr import pdtr
 from .core.pdtrc import pdtrc
 from .core.perm import perm
 from .core.poch import poch
+from .core.poly import poly
 from .core.polygamma import polygamma
-from .core.polyval import polyval
 from .core.pow import pow
 from .core.powm1 import powm1
 from .core.pro_ang1 import pro_ang1
@@ -434,7 +434,7 @@ __all__ = [
     "ceil",
     "chdtr",
     "chdtrc",
-    "chebval",
+    "cheb",
     "chebyc",
     "chebys",
     "chebyshev_polynomial_t",
@@ -651,8 +651,8 @@ __all__ = [
     "perm",
     "pi",
     "poch",
+    "poly",
     "polygamma",
-    "polyval",
     "popc",
     "pow",
     "powm1",

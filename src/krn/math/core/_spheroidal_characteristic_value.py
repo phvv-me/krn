@@ -39,7 +39,7 @@ def _radius[F: fp](c2: F, k0: F, m: F, s: F) -> F:
         kf = c2 * 0.0 + k0 + 2.0 * (c2 * 0.0 + i)
         diagonal, upper, lower = _class_row(kf, m, c2, s)
         reach = math.abs(diagonal) + math.abs(upper) + math.abs(lower)
-        bound = math.where(reach > bound, reach, bound)
+        bound = reach if reach > bound else bound
     return bound
 
 
@@ -54,9 +54,9 @@ def _sturm_below[F: fp](lam: F, c2: F, k0: F, m: F, s: F) -> F:
         kf = lam * 0.0 + k0 + 2.0 * (lam * 0.0 + i)
         diagonal, upper, lower = _class_row(kf, m, c2, s)
         link = upper_prev * lower
-        guard = math.where(pivot == 0.0, lam * 0.0 + 1e-30, pivot)
+        guard = lam * 0.0 + 1e-30 if pivot == 0.0 else pivot
         pivot = (diagonal - lam) - link / guard
-        count = count + math.where(pivot < 0.0, lam * 0.0 + 1.0, lam * 0.0)
+        count = count + (lam * 0.0 + 1.0 if pivot < 0.0 else lam * 0.0)
         upper_prev = upper
     return count
 
@@ -71,6 +71,6 @@ def _characteristic_value[F: fp](c2: F, k0: F, index: F, m: F, s: F) -> F:
         mid = 0.5 * (lo + hi)
         below = _sturm_below(mid, c2, k0, m, s)
         go_down = below > index + 0.5
-        hi = math.where(go_down, mid, hi)
-        lo = math.where(go_down, lo, mid)
+        hi = mid if go_down else hi
+        lo = lo if go_down else mid
     return 0.5 * (lo + hi)

@@ -36,7 +36,7 @@ def _product_with[F: fp](value: F, head: float, tail: float) -> tuple[F, F]:
     low = value * tail + math.fma(value, head, -high)
     total = high + low
     held = total - total == 0.0
-    return math.copysign(math.where(held, total, high), value), math.where(held, low - (total - high), 0.0)
+    return math.copysign(total if held else high, value), math.where(held, low - (total - high), 0.0)
 
 
 @kernel
@@ -106,7 +106,7 @@ def _grown_sum[F: fp](spread: F, lost: F, along: F, across: F) -> F:
     near_along = (math.cosh(spread) + lost * math.sinh(spread)) * along
     near_across = (math.sinh(spread) + lost * math.cosh(spread)) * across
     overflowed = math.isinf(math.cosh(spread))
-    return math.where(overflowed, math.where(joined == 0.0, joined, far), near_along + near_across)
+    return (joined if joined == 0.0 else far) if overflowed else near_along + near_across
 
 
 def modulus[C: cfp](x: C):

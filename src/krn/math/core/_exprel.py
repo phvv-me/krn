@@ -13,6 +13,6 @@ def _exprel[F: fp](a: F) -> F:
         math.where(
             a == math.inf,
             math.inf,
-            math.where(a > 88.0, math.exp(a - 88.0) * (1.6516362549940e38 / a), math.expm1(a) / a),
+            math.exp(a - 88.0) * (1.6516362549940e38 / a) if a > 88.0 else math.expm1(a) / a,
         ),
     )

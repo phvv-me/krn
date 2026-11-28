@@ -16,7 +16,7 @@ def _mathieu_nodes[F: fp](index: Vector[F], base: F, special: F, shift_sign: F, 
         q = index[i]
         value = _characteristic_value(q, base, special, shift_sign, n)
         outside = q * 0.0 / (q * 0.0)
-        value_out[i] = math.where(math.abs(q) > q_max, outside, value)
+        value_out[i] = outside if math.abs(q) > q_max else value
     return value_out
 
 

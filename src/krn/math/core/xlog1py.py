@@ -11,4 +11,4 @@ def xlog1py[F: fp](x: F, y: F) -> F:
 
     Precise, measured on apple_m4 over a dense grid of float32 pairs: 4 ulp.
     """
-    return math.where(x == 0.0, math.where(math.isnan(y), math.nan, 0.0), x * math.log1p(y))
+    return math.where(math.isnan(y), math.nan, 0.0) if x == 0.0 else x * math.log1p(y)

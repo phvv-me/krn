@@ -11,7 +11,7 @@ def _temme_gammas[F: fp](mu: F) -> tuple[F, F, F, F]:
     are Abramowitz and Stegun 6.1.34 (c(k + 1)), derived with mpmath and checked against the table's first digits; 21
     terms bound the error below float64 rounding for |mu| at most 1/2."""
     m2 = mu * mu
-    gam2 = math.polyval(
+    gam2 = math.poly(
         m2,
         (
             1.0,
@@ -27,7 +27,7 @@ def _temme_gammas[F: fp](mu: F) -> tuple[F, F, F, F]:
             -3.6968056186422057082e-12,
         ),
     )
-    gam1 = math.polyval(
+    gam1 = math.poly(
         m2,
         (
             -0.57721566490153286061,
@@ -42,7 +42,7 @@ def _temme_gammas[F: fp](mu: F) -> tuple[F, F, F, F]:
             -7.782263439905071254e-12,
         ),
     )
-    gampl = math.polyval(
+    gampl = math.poly(
         mu,
         (
             1.0,
@@ -68,7 +68,7 @@ def _temme_gammas[F: fp](mu: F) -> tuple[F, F, F, F]:
             -3.6968056186422057082e-12,
         ),
     )
-    gammi = math.polyval(
+    gammi = math.poly(
         mu,
         (
             1.0,

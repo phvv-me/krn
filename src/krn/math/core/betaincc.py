@@ -15,8 +15,8 @@ def betaincc[F: fp](a: F, b: F, x: F) -> F:
     near = x < a / (a + b)
     lower = 1.0 - _beta_lower(a, b, math.where(near, x, 0.25))
     upper = _beta_lower(b, a, math.where(near, 0.25, 1.0 - x))
-    value = math.where(near, lower, upper)
-    value = math.where((a == 0.0) or (b == 0.0), 1.0 - _beta_edge(a, x), value)
+    value = lower if near else upper
+    value = 1.0 - _beta_edge(a, x) if (a == 0.0) or (b == 0.0) else value
     return math.where(
         (a >= 0.0) and (b >= 0.0) and ((a > 0.0) or (b > 0.0)) and (x >= 0.0) and (x <= 1.0), value, math.nan
     )

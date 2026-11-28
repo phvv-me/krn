@@ -17,7 +17,7 @@ def _jacobi_values[F: fp](n: i32 | int, alpha: F, beta: F, x: F) -> F:
         previous = current
         current = following
         m = m + 1.0
-    return math.where(n == 0, x * 0.0 + 1.0, current)
+    return x * 0.0 + 1.0 if n == 0 else current
 
 
 @operation

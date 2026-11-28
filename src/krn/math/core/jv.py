@@ -22,6 +22,6 @@ def jv[F: fp](v: F, x: F) -> F:
     """
     one = math.abs(math.copysign(1.0, x))
     j, _ = _jy_guarded(one * v, one * x)
-    lowest = math.where(v == 0.0, math.j0(x), v * math.j1(x))
+    lowest = math.j0(x) if v == 0.0 else v * math.j1(x)
     taken = (x - x == 0.0) and (math.abs(v) <= 1.0) and (v == math.rint(v))
-    return math.where(taken, lowest, j)
+    return lowest if taken else j

@@ -10,5 +10,5 @@ def llround[F: fp](x: F) -> i64:
     below 2**63; beyond that range C leaves the result unspecified."""
     whole = math.trunc(x)
     frac = x - whole
-    sign = math.where(x < 0.0, x * 0.0 - 1.0, x * 0.0 + 1.0)
-    return (whole + math.where(math.abs(frac) >= 0.5, sign, x * 0.0)).to(i64)
+    sign = x * 0.0 - 1.0 if x < 0.0 else x * 0.0 + 1.0
+    return (whole + (sign if math.abs(frac) >= 0.5 else x * 0.0)).to(i64)

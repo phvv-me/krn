@@ -10,5 +10,5 @@ def modf[F: fp](x: F) -> tuple[F, F]:
     """The fractional and whole parts of x, as (fraction, whole), both with x's sign. An infinite x has a zero fraction
     and a NaN gives NaN in both parts."""
     whole = math.trunc(x)
-    fraction = math.where(x - x == 0.0, x - whole, math.copysign(0.0, x))
-    return math.where(x != x, x, fraction), math.where(x != x, x, whole)
+    fraction = x - whole if x - x == 0.0 else math.copysign(0.0, x)
+    return x if x != x else fraction, x if x != x else whole

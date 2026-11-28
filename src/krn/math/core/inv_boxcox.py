@@ -14,4 +14,4 @@ def inv_boxcox[F: fp](y: F, lmbda: F) -> F:
     Approximate, measured on apple_m4 over a dense grid of float32 pairs: 250 ulp, the worst where the float32 log of
     the base, divided by lmbda, is large; its error is that of the log, scaled by 1 / lmbda.
     """
-    return math.where(lmbda == 0.0, math.exp(y), math.exp(_log1p_over(lmbda, y)))
+    return math.exp(y) if lmbda == 0.0 else math.exp(_log1p_over(lmbda, y))

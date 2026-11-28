@@ -43,10 +43,10 @@ def hyp2f1[F: fp](a: F, b: F, c: F, z: F) -> F:
     relative error 8.4e-4; the test bound is relative 2e-3 with an absolute floor of 1e-6. Against mpmath over the
     study's sample for z in (0.9, 0.95]: relative error 2.4e-6 in float32 and 2.8e-15 in float64; at z = 0.99 it is
     1.3e-5 in float32 and 5e-7 in float64 (the latter near c - a - b of 8)."""
-    direct = _series_2f1(a, b, c, math.where(z < -0.5, z * 0.0, z))
-    pfaff_z = math.where(z < -0.5, z / (z - 1.0), z * 0.0)
+    direct = _series_2f1(a, b, c, z * 0.0 if z < -0.5 else z)
+    pfaff_z = z / (z - 1.0) if z < -0.5 else z * 0.0
     pfaff = math.exp(-a * math.log(1.0 - z)) * _series_2f1(a, c - b, c, pfaff_z)
-    value = math.where(z < -0.5, pfaff, direct)
+    value = pfaff if z < -0.5 else direct
     gap = c - a - b
     w = 1.0 - z
     power = math.exp(gap * math.log(w))
@@ -54,5 +54,5 @@ def hyp2f1[F: fp](a: F, b: F, c: F, z: F) -> F:
     second = power * math.gamma(c) * math.gamma(-gap) / (math.gamma(a) * math.gamma(b))
     connected = first * _series_2f1(a, b, 1.0 - gap, w) + second * _series_2f1(c - a, c - b, gap + 1.0, w)
     euler = power * _series_2f1_long(c - a, c - b, c, z)
-    near_one = math.where(math.abs(gap - math.round(gap)) < 0.1, euler, connected)
-    return math.where(z == 0.0, 1.0, math.where(z <= 0.9, value, math.where(z < 1.0, near_one, math.nan)))
+    near_one = euler if math.abs(gap - math.round(gap)) < 0.1 else connected
+    return math.where(z == 0.0, 1.0, value if z <= 0.9 else math.where(z < 1.0, near_one, math.nan))

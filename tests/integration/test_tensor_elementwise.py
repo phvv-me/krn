@@ -96,5 +96,6 @@ def test_refusals_name_the_problem_on_every_device() -> None:
             x * krn.tensor(np.ones((3, 2), np.float32), device=device)
         with pytest.raises(OverflowError, match="does not fit"):
             krn.tensor(f32.astype(np.float16), device=device) * 70000.0
-        with pytest.raises(TypeError, match="at most 32 bits"):
-            krn.tensor(np.ones(3, np.int32), device=device).exp()
+        whole = krn.tensor(np.array([0, 1, 2], np.int32), device=device).exp()
+        assert whole.numpy().dtype == np.int32, device
+        assert whole.numpy().tolist() == [1, 3, 7], device

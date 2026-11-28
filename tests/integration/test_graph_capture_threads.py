@@ -32,13 +32,17 @@ def square(y: Vector[T.f32], z: Vector[T.f32]) -> None:
         z[i] = y[i] * y[i]
 
 
-def chain(x, y, z) -> None:
-    affine(x, y)
-    square(y, z)
+def _capture(device: Device, x, z) -> tuple[Graph, list[krn.Tensor]]:
+    """The graph of a chain whose middle tensor is allocated while the graph records, and that tensor."""
+    held: list[krn.Tensor] = []
 
+    def chain(x, z) -> None:
+        y = krn.empty(N, dtype=T.f32, device=device)
+        held.append(y)
+        affine(x, y)
+        square(y, z)
 
-def _capture(device: Device, x, y, z) -> Graph:
-    return device.graph(chain, x, y, z)
+    return device.graph(chain, x, z), held
 
 
 def _launch_on_own_stream(device: Device, launch, source, destination) -> None:
@@ -52,25 +56,21 @@ def test_graph_capture_on_one_thread_and_a_launch_on_another_each_match_numpy_on
     rng = np.random.default_rng(7)
     host_x, host_other = (rng.standard_normal(N).astype(np.float32) for _ in range(2))
     for device in krn.devices():
-        x, y, z = (
-            krn.tensor(host_x, device=device),
-            krn.empty(N, dtype=T.f32, device=device),
-            krn.empty(N, dtype=T.f32, device=device),
-        )
+        x, z = krn.tensor(host_x, device=device), krn.empty(N, dtype=T.f32, device=device)
         if isinstance(device.target, CPU):
             with pytest.raises(TargetError, match="records no graph yet"):
-                device.graph(chain, x, y, z)
+                _capture(device, x, z)
             continue
         other_in, other_out = krn.tensor(host_other, device=device), krn.empty(N, dtype=T.f32, device=device)
         launch = device.launcher(affine, Items(N))
         with ThreadPoolExecutor(max_workers=2) as pool:
-            capturing = pool.submit(_capture, device, x, y, z)
+            capturing = pool.submit(_capture, device, x, z)
             launching = pool.submit(_launch_on_own_stream, device, launch, other_in, other_out)
-            graph = capturing.result(timeout=120)  # a failure in either thread is raised here, never lost
+            graph, held = capturing.result(timeout=120)  # a failure in either thread is raised here, never lost
             launching.result(timeout=120)
         np.testing.assert_allclose(other_out.numpy(), 2.0 * host_other + 1.0, rtol=1e-5, err_msg=str(device))
         assert other_out.allocation.provider is not Provider.GRAPH, device
-        graph(x, y, z)
+        graph(x, z)
         np.testing.assert_allclose(z.numpy(), (2.0 * host_x + 1.0) ** 2, rtol=1e-5, err_msg=str(device))
         if str(device.target.arch).startswith("sm_"):  # CUDA: the captured buffers come from the graph's resource
-            assert y.allocation.provider is Provider.GRAPH, device
+            assert held[0].allocation.provider is Provider.GRAPH, device

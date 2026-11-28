@@ -10,5 +10,5 @@ def fdtrc[F: fp](dfn: F, dfd: F, x: F) -> F:
     computed u."""
     w = 1.0 / (1.0 + dfd / (dfn * x))
     u = dfd / (dfd + dfn * x)
-    value = math.where(w <= 0.5, math.betaincc(dfn * 0.5, dfd * 0.5, w), math.betainc(dfd * 0.5, dfn * 0.5, u))
+    value = math.betaincc(dfn * 0.5, dfd * 0.5, w) if w <= 0.5 else math.betainc(dfd * 0.5, dfn * 0.5, u)
     return math.where((x < 0.0) or (dfn <= 0.0) or (dfd <= 0.0), math.nan, value)

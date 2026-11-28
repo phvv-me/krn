@@ -4,7 +4,7 @@ from ..compiler.dtypes import C32, C64, F32, HALF, Dtype
 from ..types.numbers.floating import FloatingPoint
 from . import operation, operation_source
 
-ARITHMETIC = ("krn.math.polyval", "krn.math.chebval")
+ARITHMETIC = ("krn.math.poly", "krn.math.cheb")
 
 
 def wider_of(key: operation.Key, dtype: Dtype) -> Dtype | None:

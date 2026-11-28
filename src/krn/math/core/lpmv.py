@@ -37,7 +37,7 @@ def _lpmv_nodes[F: fp](index: Vector[F], m: i32 | int, order: F, v: F, x_min: F,
         x = index[i]
         value = _lpmv_value(m, order, v, x)
         outside = x * 0.0 / (x * 0.0)
-        value_out[i] = math.where(x < x_min, outside, math.where(v > v_max, outside, value))
+        value_out[i] = outside if x < x_min else outside if v > v_max else value
     return value_out
 
 

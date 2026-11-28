@@ -30,13 +30,13 @@ def kl_div[F: fp](x: F, y: F) -> F:
     t = (x - y) / y
     near = y * t * t * _divergence_series(t)
     ratio = x / y
-    far = x * math.where(ratio > 1e-30 and ratio < 1e30, math.log(ratio), math.log(x) - math.log(y)) - x + y
+    far = x * (math.log(ratio) if ratio > 1e-30 and ratio < 1e30 else math.log(x) - math.log(y)) - x + y
     return math.where(
         math.isnan(x) or math.isnan(y),
         math.nan,
         math.where(
             x < 0.0 or y < 0.0,
             math.inf,
-            math.where(x == 0.0, y, math.where(y == 0.0, math.inf, math.where(math.abs(x - y) < 0.75 * y, near, far))),
+            y if x == 0.0 else math.where(y == 0.0, math.inf, near if math.abs(x - y) < 0.75 * y else far),
         ),
     )

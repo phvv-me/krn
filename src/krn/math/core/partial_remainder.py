@@ -10,15 +10,15 @@ def partial_remainder[F: fp](ax: F, ay: F) -> tuple[F, i32]:
     and q the quotient n modulo 8. A |x| below |y| gives m = |x| and q = 0."""
     _, ex = math.frexp(ax)
     _, ey = math.frexp(ay)
-    span = math.where(ex > ey, ex - ey, ex * 0)
+    span = ex - ey if ex > ey else ex * 0
     t = math.ldexp(ay, span)
-    t = math.where(t > ax, t * 0.5, t)
+    t = t * 0.5 if t > ax else t
     low = span * 0
     for _ in range(span + 2):
         subtract = (ax >= t) and (t >= ay)
-        level = math.where(t == ay * 4.0, low * 0 + 4, math.where(t == ay * 2.0, low * 0 + 2, low * 0))
-        level = math.where(t == ay, low * 0 + 1, level)
-        low = low + math.where(subtract, level, low * 0)
-        ax = math.where(subtract, ax - t, ax)
+        level = low * 0 + 4 if t == ay * 4.0 else low * 0 + 2 if t == ay * 2.0 else low * 0
+        level = low * 0 + 1 if t == ay else level
+        low = low + (level if subtract else low * 0)
+        ax = ax - t if subtract else ax
         t = t * 0.5
     return ax, low & 7

@@ -15,4 +15,4 @@ def _half_log_edges[H: fp](x: H, finite: H) -> H:
     word = math.bitcast(x, u16)
     nothing = (word & 0x7FFF) == 0
     outside = math.where(nothing, -math.inf, math.where(word < 0x8000, x, math.nan))
-    return math.where(word < 0x8000 and not nothing and _is_finite(x), finite, outside)
+    return finite if word < 0x8000 and not nothing and _is_finite(x) else outside

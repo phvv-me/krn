@@ -1,6 +1,5 @@
 import numpy as np
 
-from ... import math
 from ...frontend.iteration import items
 from ...frontend.kernel import kernel
 from ...frontend.memory import Vector, empty_like
@@ -17,7 +16,7 @@ def _lqn_nodes[F: fp](index: Vector[F], x: F):
     for i in items(index.shape[0]):
         k = index[i]
         q, q_prev = _q_degree_pair(k, x, index.shape[0])
-        qd = math.where(k < 0.5, 1.0 / (1.0 - x * x), k * (x * q - q_prev) / (x * x - 1.0))
+        qd = 1.0 / (1.0 - x * x) if k < 0.5 else k * (x * q - q_prev) / (x * x - 1.0)
         q_out[i] = q
         qd_out[i] = qd
     return q_out, qd_out

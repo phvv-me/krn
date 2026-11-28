@@ -1,4 +1,3 @@
-from ... import math
 from ..._internals.operation import operation
 from ...types import i32
 from ...types.numbers.floating import fp
@@ -33,6 +32,6 @@ def _jacobi_root[F: fp](n: i32 | int, alpha: F, beta: F, nf: F, position: F) -> 
     for _ in range(80):
         middle = (low + high) * 0.5
         below = _jacobi_zeros_above(n, alpha, beta, middle) >= nf - position
-        low = math.where(below, middle, low)
-        high = math.where(below, high, middle)
+        low = middle if below else low
+        high = high if below else middle
     return (low + high) * 0.5

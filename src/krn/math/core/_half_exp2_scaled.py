@@ -18,4 +18,4 @@ def _half_exp2_scaled[H: fp](x: H, factor: u64, places: i32) -> H:
     whole, rest = _half_scaled_split(x, factor, places)
     bits = _placed(x, _fixed_exp2(rest), whole - 31, u1(0), u1(1))
     finite = math.bitcast(bits, x.dtype)
-    return math.where(_is_finite(x), finite, math.where(x > 0.0, x, math.where(x < 0.0, 0.0, x)))
+    return finite if _is_finite(x) else x if x > 0.0 else math.where(x < 0.0, 0.0, x)

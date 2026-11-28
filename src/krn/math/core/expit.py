@@ -11,4 +11,4 @@ def expit[F: fp](x: F) -> F:
     apple_m4 in float32 against scipy float64: max relative error 1.6e-7 (the test bound is 5e-7)."""
     positive = 1.0 / (1.0 + math.exp(-x))
     negative = math.exp(x) / (1.0 + math.exp(x))
-    return math.where(x < 0.0, negative, positive)
+    return negative if x < 0.0 else positive

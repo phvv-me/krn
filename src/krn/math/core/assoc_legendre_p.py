@@ -19,7 +19,7 @@ def assoc_legendre_p[F: fp](n: i32 | int, m: i32 | int, x: F) -> F:
     for _ in range(-m):
         order = order + 1.0
     odd = math.floor(order * 0.5) * 2.0 != order
-    sign = math.where(odd, x * 0.0 - 1.0, x * 0.0 + 1.0)
+    sign = x * 0.0 - 1.0 if odd else x * 0.0 + 1.0
     product = x * 0.0 + 1.0
     factor = count - order + 1.0
     for _ in range(-2 * m):
@@ -28,5 +28,5 @@ def assoc_legendre_p[F: fp](n: i32 | int, m: i32 | int, x: F) -> F:
     ratio = 1.0 / product
     root = math.sqrt(1.0 - x * x)
     mirrored = sign * ratio * _assoc_legendre_nonnegative(n, -m, x, root)
-    value = math.where(m < 0, mirrored, _assoc_legendre_nonnegative(n, m, x, root))
-    return math.where(order > count, x * 0.0, value)
+    value = mirrored if m < 0 else _assoc_legendre_nonnegative(n, m, x, root)
+    return x * 0.0 if order > count else value

@@ -23,7 +23,7 @@ def _sin_cos_wide[F: f32](x: F) -> tuple[f64, f64]:
     even = math.fma(z, -2.755731922398589e-07, 2.48015873015873e-05, z, -0.001388888888888889)
     cosine = math.fma(z, math.fma(even, z, 0.041666666666666664, z, -0.5), 1.0)
     whole = (math.bitcast(n + 6755399441055744.0, i64) & 0xFFFFFFFFFFFFF) - 2251799813685248
-    along = math.where((whole & 1) != 0, cosine, sine)
-    across = math.where((whole & 1) != 0, sine, cosine)
-    turned = math.where((whole & 2) != 0, -along, along)
-    return math.where(d == 0.0, d, turned), math.where(((whole + 1) & 2) != 0, -across, across)
+    along = cosine if (whole & 1) != 0 else sine
+    across = sine if (whole & 1) != 0 else cosine
+    turned = -along if (whole & 2) != 0 else along
+    return d if d == 0.0 else turned, -across if ((whole + 1) & 2) != 0 else across

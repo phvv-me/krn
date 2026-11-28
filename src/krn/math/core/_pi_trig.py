@@ -11,12 +11,12 @@ def _pi_trig[F: fp](r: F) -> tuple[F, F, F, F]:
     value)."""
     a = math.abs(r)
     near = a > 45.0
-    v = math.where(near, (90.0 - a) / 180.0, a / 180.0)
+    v = (90.0 - a) / 180.0 if near else a / 180.0
     sine_v = math.sinpi(v)
     cosine_v = math.cospi(v)
-    sign = math.where(r < 0.0, r * 0.0 - 1.0, r * 0.0 + 1.0)
-    sine = sign * math.where(near, cosine_v, sine_v)
-    cosine = math.where(near, sine_v, cosine_v)
-    tangent = sign * math.where(near, cosine_v / sine_v, sine_v / cosine_v)
-    cotangent = sign * math.where(near, sine_v / cosine_v, cosine_v / sine_v)
+    sign = r * 0.0 - 1.0 if r < 0.0 else r * 0.0 + 1.0
+    sine = sign * (cosine_v if near else sine_v)
+    cosine = sine_v if near else cosine_v
+    tangent = sign * (cosine_v / sine_v if near else sine_v / cosine_v)
+    cotangent = sign * (sine_v / cosine_v if near else cosine_v / sine_v)
     return sine, cosine, tangent, cotangent

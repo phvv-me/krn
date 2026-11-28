@@ -21,4 +21,4 @@ def erfcx[F: fp](x: F) -> F:
     times erfc(x) below, so a large negative x overflows to infinity. A NaN gives NaN. Measured on apple_m4 in float32
     against scipy float64: max relative error 6e-7 on x in [-3, 60] (the test bound is 2e-6)."""
     large = math.where(x == math.inf, 0.0, _erfcx_fraction(x))
-    return math.where(x >= 2.0, large, math.exp(x * x) * math.erfc(x))
+    return large if x >= 2.0 else math.exp(x * x) * math.erfc(x)

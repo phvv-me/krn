@@ -9,7 +9,7 @@ def wrightomega[F: fp](x: F) -> F:
     minus infinity, infinite at plus infinity, and omega(0) is the omega constant 0.5671432904097838. Newton's iteration
     from x - log(x) above 1.5 and exp(x) below, eight fixed steps. Measured against scipy: relative 1.3e-6 in float32 on
     apple_m4 (5.4e-7 on neon) over [-30, 30], and 1.6e-15 in float64 on neon."""
-    w = math.where(x > 1.5, x - math.log(x), math.exp(x))
+    w = x - math.log(x) if x > 1.5 else math.exp(x)
     for _ in range(8):
         w = w - w * (w + math.log(w) - x) / (w + 1.0)
-    return math.where(x == math.inf, x, math.where(x == -math.inf, x * 0.0, w))
+    return x if x == math.inf else x * 0.0 if x == -math.inf else w

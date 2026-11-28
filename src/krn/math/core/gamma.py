@@ -11,7 +11,7 @@ def _gamma_on_one_to_two[F: fp](t: F) -> F:
     """gamma(t) for t in [1, 2]: a Chebyshev series in s = 2t - 3 by Clenshaw's recurrence, with the coefficients
     written out. The truncation after degree 24 is below 1e-18; the rounding of the 24 steps is what remains."""
     s = 2.0 * t - 3.0
-    return math.chebval(
+    return math.cheb(
         s,
         (
             0.9417855977954946,
@@ -48,13 +48,13 @@ def _gamma_below_ten[F: fp](z: F) -> F:
     """gamma(z) for 0 < z < 10: an argument below 1 moves up by one and the result divides by z; eight fixed steps then
     bring the argument into [1, 2) by the recurrence, multiplying in each factor passed, so no product exceeds 9!."""
     below = z < 1.0
-    t = math.where(below, z + 1.0, z)
-    scale = math.where(below, 1.0 / z, z * 0.0 + 1.0)
+    t = z + 1.0 if below else z
+    scale = 1.0 / z if below else z * 0.0 + 1.0
     product = z * 0.0 + 1.0
     for _ in range(8):
         big = t >= 2.0
-        product = math.where(big, product * (t - 1.0), product)
-        t = math.where(big, t - 1.0, t)
+        product = product * (t - 1.0) if big else product
+        t = t - 1.0 if big else t
     return scale * product * _gamma_on_one_to_two(t)
 
 
@@ -68,7 +68,7 @@ def gamma[F: fp](x: F) -> F:
     reflection gamma(x) = pi / (sin(pi x) (-x) gamma(-x)): -x is exact where 1 - x would round, and the nearest integer
     is removed from the sine exactly. Measured against mpmath at 40 digits, in ulp of the result, on random samples:
     float64 on neon (0, 171) 5 ulp, (-171, 0) 7 ulp; float32 on apple_m4 and neon (0, 35) 7 ulp, (-35, 0) 7 ulp."""
-    arg = math.where(x > 0.0, x, -x)
+    arg = x if x > 0.0 else -x
     small = _gamma_below_ten(arg)
     capped = math.where(arg < 172.0, arg, 172.0)
     root = math.pow(capped, 0.5 * capped - 0.25) * math.exp(-0.5 * capped)
@@ -76,14 +76,14 @@ def gamma[F: fp](x: F) -> F:
     large = series * root * root
     nearest = math.rint(x)
     half = math.floor(nearest * 0.5)
-    sign = math.where(nearest - 2.0 * half != 0.0, x * 0.0 - 1.0, x * 0.0 + 1.0)
+    sign = x * 0.0 - 1.0 if nearest - 2.0 * half != 0.0 else x * 0.0 + 1.0
     numerator = 3.141592653589793 / (sign * math.sinpi(x - nearest))
-    reflected_large = math.where(arg < 172.0, numerator / arg / root / (series * root), numerator * 0.0)
-    reflected = math.where(arg < 10.0, numerator / (arg * small), reflected_large)
-    result = math.where(x > 0.0, math.where(arg < 10.0, small, large), reflected)
+    reflected_large = numerator / arg / root / (series * root) if arg < 172.0 else numerator * 0.0
+    reflected = numerator / (arg * small) if arg < 10.0 else reflected_large
+    result = (small if arg < 10.0 else large) if x > 0.0 else reflected
     result = math.where((x <= 0.0) and (x == math.floor(x)), math.nan, result)
-    result = math.where(x == 0.0, math.copysign(x * 0.0 + math.inf, x), result)
-    return math.where(x == math.inf, x, result)
+    result = math.copysign(x * 0.0 + math.inf, x) if x == 0.0 else result
+    return x if x == math.inf else result
 
 
 @gamma.on(Apple, method="approx")

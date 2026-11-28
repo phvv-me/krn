@@ -1,4 +1,4 @@
-"""`math.polyval` and `math.chebval` on every device, in every float type the device has.
+"""`math.poly` and `math.cheb` on every device, in every float type the device has.
 
 The reference is independent of krn: mpmath evaluates the same sum at 40 digits, the polynomial from its powers and the
 Chebyshev series from cos(k acos(x)), so neither Horner's rule nor Clenshaw's recurrence is its method. A result is
@@ -28,13 +28,13 @@ FLOATS = {"f16": np.float16, "bf16": ml_dtypes.bfloat16, "f32": np.float32, "f64
 @kernel
 def powers[F: T.fp](x: Vector[F], out: Vector[F]) -> None:
     for i in items(x.shape[0]):
-        out[i] = math.polyval(x[i], (0.5, -1.25, 0.75, 2.0, -0.125, 0.0625, 3.5))
+        out[i] = math.poly(x[i], (0.5, -1.25, 0.75, 2.0, -0.125, 0.0625, 3.5))
 
 
 @kernel
 def series[F: T.fp](x: Vector[F], out: Vector[F]) -> None:
     for i in items(x.shape[0]):
-        out[i] = math.chebval(
+        out[i] = math.cheb(
             x[i],
             (
                 0.9417855977954946,
@@ -49,20 +49,20 @@ def series[F: T.fp](x: Vector[F], out: Vector[F]) -> None:
 @kernel
 def series_of_an_expression[F: T.fp](x: Vector[F], out: Vector[F]) -> None:
     for i in items(x.shape[0]):
-        out[i] = math.chebval(2.0 * x[i] - 1.0, (0.25, -0.5, 0.125))
+        out[i] = math.cheb(2.0 * x[i] - 1.0, (0.25, -0.5, 0.125))
 
 
 @kernel
 def one_coefficient[F: T.fp](x: Vector[F], out: Vector[F]) -> None:
     for i in items(x.shape[0]):
-        out[i] = math.polyval(x[i], (1.0,))
+        out[i] = math.poly(x[i], (1.0,))
 
 
 @kernel
 def named_coefficients[F: T.fp](x: Vector[F], out: Vector[F]) -> None:
     coefficients = (1.0, 0.5, 0.25)
     for i in items(x.shape[0]):
-        out[i] = math.polyval(x[i], coefficients)
+        out[i] = math.poly(x[i], coefficients)
 
 
 def _sample(dtype: type[np.generic]) -> np.ndarray:
@@ -106,10 +106,10 @@ def test_a_polynomial_and_a_chebyshev_series_match_their_sums_on_every_device(la
             continue
         out = np.zeros(x.size, FLOATS[label])
         powers[device](x, out, launch=Items(x.size))
-        _held(out, x, _exact_powers, 2 * len(POWERS), f"polyval {label} on {device.target.arch}")
+        _held(out, x, _exact_powers, 2 * len(POWERS), f"poly {label} on {device.target.arch}")
         series[device](x, out, launch=Items(x.size))
         exact = partial(_exact_series, coefficients=CHEBYSHEV)
-        _held(out, x, exact, 4 * len(CHEBYSHEV), f"chebval {label} on {device.target.arch}")
+        _held(out, x, exact, 4 * len(CHEBYSHEV), f"cheb {label} on {device.target.arch}")
 
 
 def test_a_series_of_an_expression_reads_the_expression_once_and_matches_its_sum() -> None:

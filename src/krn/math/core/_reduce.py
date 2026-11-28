@@ -13,15 +13,19 @@ def _word(k, r0, r1, r2, r3, r4, r5, r6):
     return where(
         k < 0,
         0,
-        where(
-            k == 0,
-            r0,
-            where(
-                k == 1,
-                r1,
-                where(k == 2, r2, where(k == 3, r3, where(k == 4, r4, where(k == 5, r5, where(k == 6, r6, 0))))),
-            ),
-        ),
+        r0
+        if k == 0
+        else r1
+        if k == 1
+        else r2
+        if k == 2
+        else r3
+        if k == 3
+        else r4
+        if k == 4
+        else r5
+        if k == 5
+        else where(k == 6, r6, 0),
     )
 
 
@@ -38,15 +42,15 @@ def _window(p, r0, r1, r2, r3, r4, r5, r6):
 @kernel
 def _clz32(x):
     """The number of leading zero bits of a 32-bit word, by halving the shift (the reduction never reads zero)."""
-    y = where(x >> 16 == 0, x << 16, x)
-    n = where(x >> 16 == 0, u32(16), u32(0))
-    n = n + where(y >> 24 == 0, u32(8), u32(0))
-    y = where(y >> 24 == 0, y << 8, y)
-    n = n + where(y >> 28 == 0, u32(4), u32(0))
-    y = where(y >> 28 == 0, y << 4, y)
-    n = n + where(y >> 30 == 0, u32(2), u32(0))
-    y = where(y >> 30 == 0, y << 2, y)
-    return n + where(y >> 31 == 0, u32(1), u32(0))
+    y = x << 16 if x >> 16 == 0 else x
+    n = u32(16) if x >> 16 == 0 else u32(0)
+    n = n + (u32(8) if y >> 24 == 0 else u32(0))
+    y = y << 8 if y >> 24 == 0 else y
+    n = n + (u32(4) if y >> 28 == 0 else u32(0))
+    y = y << 4 if y >> 28 == 0 else y
+    n = n + (u32(2) if y >> 30 == 0 else u32(0))
+    y = y << 2 if y >> 30 == 0 else y
+    return n + (u32(1) if y >> 31 == 0 else u32(0))
 
 
 @kernel
@@ -54,26 +58,26 @@ def _reduce[F: fp](ax: F) -> tuple[u32, F, F]:
     """The quadrant n mod 4 and the remainder r = rhi + rlo of ax >= 2**13, with ax = n*pi/2 + r and |r| <= pi/4."""
     y = ax
     big = y >= f32(1.8446744073709552e19)
-    big_e = where(big, i32(64), i32(0))
-    y = where(big, y * 5.421010862427522e-20, y)
+    big_e = i32(64) if big else i32(0)
+    y = y * 5.421010862427522e-20 if big else y
     big = y >= f32(4294967296.0)
-    big_e = big_e + where(big, i32(32), i32(0))
-    y = where(big, y * 2.3283064365386963e-10, y)
+    big_e = big_e + (i32(32) if big else i32(0))
+    y = y * 2.3283064365386963e-10 if big else y
     big = y >= f32(65536.0)
-    big_e = big_e + where(big, i32(16), i32(0))
-    y = where(big, y * 1.52587890625e-05, y)
+    big_e = big_e + (i32(16) if big else i32(0))
+    y = y * 1.52587890625e-05 if big else y
     big = y >= f32(256.0)
-    big_e = big_e + where(big, i32(8), i32(0))
-    y = where(big, y * 0.00390625, y)
+    big_e = big_e + (i32(8) if big else i32(0))
+    y = y * 0.00390625 if big else y
     big = y >= f32(16.0)
-    big_e = big_e + where(big, i32(4), i32(0))
-    y = where(big, y * 0.0625, y)
+    big_e = big_e + (i32(4) if big else i32(0))
+    y = y * 0.0625 if big else y
     big = y >= f32(4.0)
-    big_e = big_e + where(big, i32(2), i32(0))
-    y = where(big, y * 0.25, y)
+    big_e = big_e + (i32(2) if big else i32(0))
+    y = y * 0.25 if big else y
     big = y >= f32(2.0)
-    big_e = big_e + where(big, i32(1), i32(0))
-    y = where(big, y * 0.5, y)
+    big_e = big_e + (i32(1) if big else i32(0))
+    y = y * 0.5 if big else y
     m = (y * 8388608.0).to(u32)
     mq = m.to(u64)
     p5 = mq * 0x3C439041
@@ -97,19 +101,19 @@ def _reduce[F: fp](ax: F) -> tuple[u32, F, F]:
     s = 215 - big_e
     n_int = _window(s, r0, r1, r2, r3, r4, r5, r6) & 3
     rnd = _window(s - 1, r0, r1, r2, r3, r4, r5, r6) & 1
-    inv = where(rnd == 1, u32(0xFFFFFFFF), u32(0))
+    inv = u32(0xFFFFFFFF) if rnd == 1 else u32(0)
     w0 = _window(s - 32, r0, r1, r2, r3, r4, r5, r6) ^ inv
     w1 = _window(s - 64, r0, r1, r2, r3, r4, r5, r6) ^ inv
     w2 = _window(s - 96, r0, r1, r2, r3, r4, r5, r6) ^ inv
     w3 = _window(s - 128, r0, r1, r2, r3, r4, r5, r6) ^ inv
     first = w0 != 0
-    lsh = where(first, _clz32(w0), _clz32(w1))
-    lz = where(first, lsh, 32 + lsh)
-    a = where(first, w0, w1)
-    b = where(first, w1, w2)
-    c = where(first, w2, w3)
-    upper = where(lsh == 0, a, (a << lsh) | (b >> (32 - lsh)))
-    nxt = where(lsh == 0, b, (b << lsh) | (c >> (32 - lsh)))
+    lsh = _clz32(w0) if first else _clz32(w1)
+    lz = lsh if first else 32 + lsh
+    a = w0 if first else w1
+    b = w1 if first else w2
+    c = w2 if first else w3
+    upper = a if lsh == 0 else (a << lsh) | (b >> (32 - lsh))
+    nxt = b if lsh == 0 else (b << lsh) | (c >> (32 - lsh))
     hi24 = (upper >> 8).to(f32)
     lo24 = (((upper & 255) << 16) | (nxt >> 16)).to(f32)
     bpart = lo24 * 5.960464477539063e-08
@@ -121,4 +125,4 @@ def _reduce[F: fp](ax: F) -> tuple[u32, F, F]:
     value_hi = total * factor
     value_lo = err * factor
     flip = rnd == 1
-    return (n_int + rnd) & 3, where(flip, -value_hi, value_hi), where(flip, -value_lo, value_lo)
+    return (n_int + rnd) & 3, -value_hi if flip else value_hi, -value_lo if flip else value_lo

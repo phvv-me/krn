@@ -11,4 +11,4 @@ def logit[F: fp](p: F) -> F:
     of one half is a log1p of a ratio, so the value keeps its digits near zero. Measured on apple_m4 in float32 against
     scipy float64: max relative error 2.1e-7 on [0, 1] (the test asserts 5e-7 relative, with an absolute floor of
     1e-6)."""
-    return math.where(p < 0.5, -math.log1p((1.0 - 2.0 * p) / p), math.log1p((2.0 * p - 1.0) / (1.0 - p)))
+    return -math.log1p((1.0 - 2.0 * p) / p) if p < 0.5 else math.log1p((2.0 * p - 1.0) / (1.0 - p))

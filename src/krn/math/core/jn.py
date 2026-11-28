@@ -17,7 +17,7 @@ def _j_series_order[F: fp](x: F, order: F) -> F:
     half = x * 0.5
     lead = one
     for k in range(1, 256):
-        lead = math.where(order >= k, lead * half / k, lead)
+        lead = lead * half / k if order >= k else lead
     quarter = -(x * x * 0.25)
     term = lead
     total = lead
@@ -42,7 +42,7 @@ def _miller_j_order[F: fp](x: F, order: F) -> F:
         k = 400 - j
         below = (2 * k) / x * f - f_above
         total = total + (1.0 + sign) * below
-        value = math.where(order == k - 1, below, value)
+        value = below if order == k - 1 else value
         sign = sign * -1.0
         f_above = f
         f = below
@@ -53,7 +53,7 @@ def _miller_j_order[F: fp](x: F, order: F) -> F:
         value = value * scale
     f0 = 2.0 / x * f - f_above
     total = total + f0
-    value = math.where(order == 0.0, f0, value)
+    value = f0 if order == 0.0 else value
     return value / total
 
 
@@ -73,15 +73,17 @@ def jn[F: fp](n: F, x: F) -> F:
     order = math.abs(n)
     ax = math.abs(x)
     large_j, _ = _jy_large_nonneg(order, ax)
-    value = math.where(
-        ax <= 4.0,
-        _j_series_order(ax, order),
-        math.where(ax <= 300.0, _miller_j_order(ax, order), math.where(order <= 255.5, large_j, math.nan)),
+    value = (
+        _j_series_order(ax, order)
+        if ax <= 4.0
+        else _miller_j_order(ax, order)
+        if ax <= 300.0
+        else math.where(order <= 255.5, large_j, math.nan)
     )
     j0_value = j0(ax)
     j1_value = j1(ax)
-    value = math.where(order == 0.0, j0_value, math.where(order == 1.0, j1_value, value))
+    value = j0_value if order == 0.0 else j1_value if order == 1.0 else value
     odd = order - 2.0 * math.floor(order * 0.5) == 1.0
-    value = math.where(n < 0.0, math.where(odd, -value, value), value)
-    value = math.where(x < 0.0, math.where(odd, -value, value), value)
+    value = (-value if odd else value) if n < 0.0 else value
+    value = (-value if odd else value) if x < 0.0 else value
     return math.where((order > 255.0) or (order != math.floor(order)), math.nan, value)

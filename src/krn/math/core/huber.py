@@ -15,5 +15,5 @@ def huber[F: fp](delta: F, r: F) -> F:
     return math.where(
         delta < 0.0,
         math.inf,
-        math.where(math.abs(r) <= delta, 0.5 * r * r, delta * (math.abs(r) - 0.5 * delta)),
+        0.5 * r * r if math.abs(r) <= delta else delta * (math.abs(r) - 0.5 * delta),
     )

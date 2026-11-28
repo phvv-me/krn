@@ -9,7 +9,7 @@ def _giles[F: fp](w: F, z: F) -> F:
     central polynomial in w - 2.5 below w = 5, and the tail polynomial in sqrt(w) - 3 above it."""
     shifted = w - 2.5
     root = math.sqrt(w) - 3.0
-    central = math.polyval(
+    central = math.poly(
         shifted,
         (
             1.50140941,
@@ -23,7 +23,7 @@ def _giles[F: fp](w: F, z: F) -> F:
             2.81022636e-08,
         ),
     )
-    tail = math.polyval(
+    tail = math.poly(
         root,
         (
             2.83297682,
@@ -37,4 +37,4 @@ def _giles[F: fp](w: F, z: F) -> F:
             -0.000200214257,
         ),
     )
-    return math.where(w < 5.0, central, tail) * z
+    return (central if w < 5.0 else tail) * z

@@ -19,7 +19,7 @@ def held_sum[F: fp](a: F, b: F) -> F:
     total = a + b
     top = math.nextafter(a.dtype(math.inf), a.dtype(0.0))
     finite = a - a == 0.0 and b - b == 0.0
-    return math.where(finite and total > top, top, math.where(finite and total < -top, -top, total))
+    return top if finite and total > top else -top if finite and total < -top else total
 
 
 def held_difference[F: fp](a: F, b: F) -> F:

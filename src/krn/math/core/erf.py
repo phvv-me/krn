@@ -51,9 +51,9 @@ def _(x: f32):
     It is x ERF_NEAR_TERMS(x²) below ERF_NEAR, and 1 - exp(t FAR_TERMS(t)) from there with t held at EDGE (past it
     erf rounds to 1), the sign of x copied on. A NaN fails the comparison and is its own x ERF_NEAR_TERMS(x²)."""
     size = abs(x)
-    near = x * math.polyval(x * x, ERF_NEAR_TERMS)
+    near = x * math.poly(x * x, ERF_NEAR_TERMS)
     held = math.fmin(size, EDGE)
-    far = math.copysign(1.0 - math.exp(held * math.polyval(held, FAR_TERMS)), x)
+    far = math.copysign(1.0 - math.exp(held * math.poly(held, FAR_TERMS)), x)
     return far if size >= ERF_NEAR else near
 
 

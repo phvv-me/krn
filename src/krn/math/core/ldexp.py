@@ -43,29 +43,29 @@ def ldexp[F: fp](x: F, exponent: i32) -> F:
     for _ in range(35):
         up = rest >= 64
         down = rest <= -64
-        scaled = where(up, scaled * 1.8446744073709552e19, where(down, scaled * 5.421010862427522e-20, scaled))
-        rest = where(up, rest - 64, where(down, rest + 64, rest))
+        scaled = scaled * 1.8446744073709552e19 if up else scaled * 5.421010862427522e-20 if down else scaled
+        rest = rest - 64 if up else rest + 64 if down else rest
     up = rest >= 32
     down = rest <= -32
-    scaled = where(up, scaled * 4294967296.0, where(down, scaled * 2.3283064365386963e-10, scaled))
-    rest = where(up, rest - 32, where(down, rest + 32, rest))
+    scaled = scaled * 4294967296.0 if up else scaled * 2.3283064365386963e-10 if down else scaled
+    rest = rest - 32 if up else rest + 32 if down else rest
     up = rest >= 16
     down = rest <= -16
-    scaled = where(up, scaled * 65536.0, where(down, scaled * 1.52587890625e-05, scaled))
-    rest = where(up, rest - 16, where(down, rest + 16, rest))
+    scaled = scaled * 65536.0 if up else scaled * 1.52587890625e-05 if down else scaled
+    rest = rest - 16 if up else rest + 16 if down else rest
     up = rest >= 8
     down = rest <= -8
-    scaled = where(up, scaled * 256.0, where(down, scaled * 0.00390625, scaled))
-    rest = where(up, rest - 8, where(down, rest + 8, rest))
+    scaled = scaled * 256.0 if up else scaled * 0.00390625 if down else scaled
+    rest = rest - 8 if up else rest + 8 if down else rest
     up = rest >= 4
     down = rest <= -4
-    scaled = where(up, scaled * 16.0, where(down, scaled * 0.0625, scaled))
-    rest = where(up, rest - 4, where(down, rest + 4, rest))
+    scaled = scaled * 16.0 if up else scaled * 0.0625 if down else scaled
+    rest = rest - 4 if up else rest + 4 if down else rest
     up = rest >= 2
     down = rest <= -2
-    scaled = where(up, scaled * 4.0, where(down, scaled * 0.25, scaled))
-    rest = where(up, rest - 2, where(down, rest + 2, rest))
+    scaled = scaled * 4.0 if up else scaled * 0.25 if down else scaled
+    rest = rest - 2 if up else rest + 2 if down else rest
     up = rest >= 1
     down = rest <= -1
-    scaled = where(up, scaled * 2.0, where(down, scaled * 0.5, scaled))
+    scaled = scaled * 2.0 if up else scaled * 0.5 if down else scaled
     return scaled

@@ -42,10 +42,10 @@ def _by_quarter[D: f64](x: D, n: D, sine: D, cosine: D) -> tuple[f64, f64]:
     """The sine and the cosine of x from those of its remainder after n quarter turns: n, read from the bits of
     n + 1.5 * 2**52, picks which is which, and their signs. The sine of a zero is that zero."""
     whole = (math.bitcast(n + 6755399441055744.0, i64) & 0xFFFFFFFFFFFFF) - 2251799813685248
-    along = math.where((whole & 1) != 0, cosine, sine)
-    across = math.where((whole & 1) != 0, sine, cosine)
-    turned = math.where((whole & 2) != 0, -along, along)
-    return math.where(x == 0.0, x, turned), math.where(((whole + 1) & 2) != 0, -across, across)
+    along = cosine if (whole & 1) != 0 else sine
+    across = sine if (whole & 1) != 0 else cosine
+    turned = -along if (whole & 2) != 0 else along
+    return x if x == 0.0 else turned, -across if ((whole + 1) & 2) != 0 else across
 
 
 @kernel
@@ -58,7 +58,7 @@ def _of_remainder[D: f64](r: D, lost: D) -> tuple[f64, f64]:
     top = math.fma(z, -1.13596475577881948265e-11, 2.08757232129817482790e-09, z, -2.75573143513906633035e-07)
     even = math.fma(top, z, 2.48015872894767294178e-05, z, -1.38888888888741095749e-03)
     even = math.fma(even, z, 4.16666666666666019037e-02)
-    quarter = math.where(z < 0.09, f64(0.0), f64(0.25))
+    quarter = f64(0.0) if z < 0.09 else f64(0.25)
     sine = r + math.fma(r * z, cube, lost * math.fma(f64(-0.5), z, 1.0))
     cosine = (1.0 - quarter) - math.fma(lost, r, math.fma(f64(0.5), z, -quarter) - z * (z * even))
     return sine, cosine

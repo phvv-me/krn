@@ -12,9 +12,9 @@ def _q_degree_pair[F: fp](k: F, x: F, count: int) -> tuple[F, F]:
     current = 0.5 * math.log((1.0 + x) / (1.0 - x))
     for j in range(count):
         step = x * 0.0 + j
-        following = (2.0 * step + 1.0) * x * current - step * previous - math.where(step < 0.5, x * 0.0 + 1.0, x * 0.0)
+        following = (2.0 * step + 1.0) * x * current - step * previous - (x * 0.0 + 1.0 if step < 0.5 else x * 0.0)
         following = following / (step + 1.0)
         advance = step < k
-        previous = math.where(advance, current, previous)
-        current = math.where(advance, following, current)
+        previous = current if advance else previous
+        current = following if advance else current
     return current, previous

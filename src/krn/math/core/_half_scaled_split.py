@@ -18,8 +18,8 @@ def _half_scaled_split[H: fp](x: H, factor: u64, places: i32) -> tuple[i32, u64]
     wide = size.to(u64) * factor
     place = field - span - places + 64
     far = wide != 0 and (place - 1 - math.clz(wide).to(i32)) >= 12
-    rest = math.where(far or place > 63, wide * 0, _shifted(wide, place))
-    whole = math.where(far, wide * 0 + 4096, _shifted(wide, place - 64)).to(i32)
+    rest = wide * 0 if far or place > 63 else _shifted(wide, place)
+    whole = (wide * 0 + 4096 if far else _shifted(wide, place - 64)).to(i32)
     down = math.bitcast(x, u16) >= 0x8000
-    below = -whole - math.where(rest != 0, whole * 0 + 1, whole * 0)
-    return math.where(down, below, whole), math.where(down, rest * 0 - rest, rest)
+    below = -whole - (whole * 0 + 1 if rest != 0 else whole * 0)
+    return below if down else whole, rest * 0 - rest if down else rest

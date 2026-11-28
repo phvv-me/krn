@@ -12,7 +12,6 @@ from .bitcast import bitcast
 from .constants import nan
 from .fma import fma
 from .sqrt import sqrt
-from .where import where
 
 
 def _rsqrt(_: Services, operands: tuple[Expr, ...], shape: Shape, span: Span) -> Expr:
@@ -46,7 +45,7 @@ def rsqrt[F: fp](x: F) -> F:
     low = fma(x, estimate, -high)
     residual = fma(-high, estimate, 1.0) - low * estimate
     refined = fma(0.5 * estimate, residual, estimate)
-    return where((estimate - estimate == 0.0) and (estimate != 0.0), refined, estimate)
+    return refined if (estimate - estimate == 0.0) and (estimate != 0.0) else estimate
 
 
 @rsqrt.on(Apple)
@@ -59,5 +58,5 @@ def _(x: bf16):
     result = rsqrt(x.to(f32)).to(x.dtype)
     if (word & 0x7F80) == 0 and (word & 0x007F) != 0:
         above = (rsqrt((word & 0x007F).to(f32) * 0.5) * 7.378697629483821e19).to(x.dtype)
-        result = where(word > 0x8000, nan, above)
+        result = nan if word > 0x8000 else above
     return result

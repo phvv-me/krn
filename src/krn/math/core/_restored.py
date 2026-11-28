@@ -10,4 +10,4 @@ def _restored[F: fp](value: F, scaled: F) -> F:
     The product is taken in 2 steps, so a value that is back inside the type is exact and one past it is the
     infinity of its sign. A zero stays zero."""
     half = math.exp2(scaled * 0.5)
-    return math.where(value == 0.0, value, value * half * half)
+    return value if value == 0.0 else value * half * half

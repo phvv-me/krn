@@ -16,5 +16,5 @@ def agm[F: fp](a: F, b: F) -> F:
         root = math.sqrt(first * second)
         first = mean
         second = root
-    value = math.where((a == 0.0) or (b == 0.0), a * b * 0.0, first)
+    value = a * b * 0.0 if (a == 0.0) or (b == 0.0) else first
     return math.where((a >= 0.0) and (b >= 0.0), value, math.nan)

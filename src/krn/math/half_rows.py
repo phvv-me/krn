@@ -13,7 +13,7 @@ def _above[H: fp](x: H) -> H:
     bits = math.bitcast(x, u16)
     size = bits & 0x7FFF
     positive = math.where(size == 0, 0x0001, bits + 1)
-    return math.bitcast(math.where(bits == size, positive, math.where(size == 0, 0x0001, bits - 1)), x.dtype)
+    return math.bitcast(positive if bits == size else math.where(size == 0, 0x0001, bits - 1), x.dtype)
 
 
 @kernel
@@ -24,7 +24,7 @@ def _below[H: fp](x: H) -> H:
     bits = math.bitcast(x, u16)
     size = bits & 0x7FFF
     negative = math.where(size == 0, 0x8001, bits + 1)
-    return math.bitcast(math.where(bits == size, math.where(size == 0, 0x8001, bits - 1), negative), x.dtype)
+    return math.bitcast(math.where(size == 0, 0x8001, bits - 1) if bits == size else negative, x.dtype)
 
 
 def following[H: fp](x: H, y: H) -> H:

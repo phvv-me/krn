@@ -16,7 +16,7 @@ from ._two_prod import _two_prod
 from ._two_to import _two_to
 from .constants import ERF_NEAR, ERF_NEAR_TERMS
 from .copysign import copysign
-from .polyval import polyval
+from .poly import poly
 from .where import where
 
 
@@ -57,7 +57,7 @@ def _exp_dd_raw(xh, xl):
     clipped below at -100: the exponent k = round(x / ln 2), the remainder in double-float, and its degree-8 Taylor
     polynomial in double-float. The scale 2**k is left to the caller, so no intermediate is subnormal on Apple."""
     xh = where(xh < -100.0, -100.0, xh)
-    k = where(xh < 0.0, xh * 1.4426950408889634 - 0.5, xh * 1.4426950408889634 + 0.5).to(i32)
+    k = (xh * 1.4426950408889634 - 0.5 if xh < 0.0 else xh * 1.4426950408889634 + 0.5).to(i32)
     kf = k.to(f32)
     rh, e1 = _two_sum(xh, -(kf * 6.93145751953125e-01))
     r_h, r_l = _two_sum(rh, (e1 + xl) - kf * 1.4286068203094172e-06)
@@ -80,7 +80,7 @@ def _erfc_tail_dd(ax):
     -z * z - 9/16 + (z - t) * (z + t) + R / S, then divided by t: the only rounding left is the final one."""
     t = where(ax < 1.25, 1.25, where(ax < 28.0, ax, 28.0))
     s = 1.0 / (t * t)
-    numerator = polyval(
+    numerator = poly(
         s,
         (
             -9.86494403484714822705e-03,
@@ -93,7 +93,7 @@ def _erfc_tail_dd(ax):
             -9.81432934416914548592e00,
         ),
     )
-    denominator = polyval(
+    denominator = poly(
         s,
         (
             1.0,
@@ -107,7 +107,7 @@ def _erfc_tail_dd(ax):
             -6.04244152148580987438e-02,
         ),
     )
-    numerator_far = polyval(
+    numerator_far = poly(
         s,
         (
             -9.86494292470009928597e-03,
@@ -119,7 +119,7 @@ def _erfc_tail_dd(ax):
             -4.83519191608651397019e02,
         ),
     )
-    denominator_far = polyval(
+    denominator_far = poly(
         s,
         (
             1.0,
@@ -132,8 +132,8 @@ def _erfc_tail_dd(ax):
             -2.24409524465858183362e01,
         ),
     )
-    num = where(t < 2.857142857142857, numerator, numerator_far)
-    den = where(t < 2.857142857142857, denominator, denominator_far)
+    num = numerator if t < 2.857142857142857 else numerator_far
+    den = denominator if t < 2.857142857142857 else denominator_far
     qh = num / den
     ph, pe = _two_prod(qh, den)
     qlo = ((num - ph) - pe) / den
@@ -199,7 +199,7 @@ def _(x: f32):
     1 - x ERF_NEAR_TERMS(x**2) below ERF_NEAR; past it `_erfc_far` of the exact square of |x|, and 2 minus that for a
     negative x. Within 6.4e-7 relative on [-3, 10] in a float32 simulation."""
     size = math.abs(x)
-    near = 1.0 - x * math.polyval(x * x, ERF_NEAR_TERMS)
+    near = 1.0 - x * math.poly(x * x, ERF_NEAR_TERMS)
     held = math.fmax(size, ERF_NEAR)
     z = held * held
     tail = _erfc_far(z, math.fma(held, held, -z), 1.0 / held)

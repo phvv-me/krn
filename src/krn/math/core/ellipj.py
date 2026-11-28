@@ -35,8 +35,8 @@ def ellipj[F: fp](u: F, m: F) -> tuple[F, F, F, F]:
     phi1 = 0.5 * (phi2 + math.asin(c2 / a2 * math.sin(phi2)))
     phi0 = 0.5 * (phi1 + math.asin(c1 / a1 * math.sin(phi1)))
     at_one = m == 1.0
-    sine = math.where(at_one, math.tanh(u), math.sin(phi0))
-    cosine = math.where(at_one, 1.0 / math.cosh(u), math.cos(phi0))
-    delta = math.where(at_one, 1.0 / math.cosh(u), math.sqrt(1.0 - m * sine * sine))
-    amplitude = math.where(at_one, math.atan(math.sinh(u)), phi0)
+    sine = math.tanh(u) if at_one else math.sin(phi0)
+    cosine = 1.0 / math.cosh(u) if at_one else math.cos(phi0)
+    delta = 1.0 / math.cosh(u) if at_one else math.sqrt(1.0 - m * sine * sine)
+    amplitude = math.atan(math.sinh(u)) if at_one else phi0
     return sine, cosine, delta, amplitude

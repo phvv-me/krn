@@ -15,7 +15,7 @@ from .launch_rule import launch_rule
 def _q_first_order[F: fp](k: F, q_k: F, q_km1: F, x: F) -> F:
     """Q_k^1(x) = k (x Q_k - Q_(k-1)) / sqrt(1 - x^2), with Q_0^1 = -1 / sqrt(1 - x^2) (Ferrers, scipy's sign)."""
     root = math.sqrt(1.0 - x * x)
-    return math.where(k < 0.5, -1.0 / root, k * (x * q_k - q_km1) / root)
+    return -1.0 / root if k < 0.5 else k * (x * q_k - q_km1) / root
 
 
 @operation
@@ -29,9 +29,9 @@ def _q_order_chain[F: fp](mu: F, k: F, q_k: F, q_k1: F, x: F, count: int) -> F:
         step = x * 0.0 + t
         following = -2.0 * (step + 1.0) * x * above / root - (k - step) * (k + step + 1.0) * below
         advance = step < mu - 1.0
-        below = math.where(advance, above, below)
-        above = math.where(advance, following, above)
-    return math.where(mu < 0.5, q_k, above)
+        below = above if advance else below
+        above = following if advance else above
+    return q_k if mu < 0.5 else above
 
 
 @operation

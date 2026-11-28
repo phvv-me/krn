@@ -16,13 +16,13 @@ def _digamma_positive[F: fp](z: F) -> F:
     1 / z**14. The limit is 12 in double precision, where the omitted term is below 1e-17, and 6 in single precision,
     where the omitted term is below 1e-12 and every step costs a rounding."""
     one = z * 0.0 + 1.0
-    limit = math.where(math.nextafter(one, math.inf) - one < 1e-10, z * 0.0 + 12.0, z * 0.0 + 6.0)
+    limit = z * 0.0 + 12.0 if math.nextafter(one, math.inf) - one < 1e-10 else z * 0.0 + 6.0
     shift = z * 0.0
     y = z
     for _ in range(12):
         below = y < limit
-        shift = shift - math.where(below, 1.0 / y, z * 0.0)
-        y = math.where(below, y + 1.0, y)
+        shift = shift - (1.0 / y if below else z * 0.0)
+        y = y + 1.0 if below else y
     inverse = 1.0 / y
     squared = inverse * inverse
     tail = 0.021092796092796094 - squared * 0.08333333333333333
@@ -43,10 +43,10 @@ def digamma[F: fp](x: F) -> F:
     digits near a negative integer, and above it the recurrence with the asymptotic series. Zero gives minus infinity,
     a negative integer gives NaN as scipy's psi does, an infinite x gives infinity, and a NaN gives NaN."""
     reflected = x < 0.5
-    base = _digamma_positive(math.where(reflected, 1.0 - x, x))
-    value = math.where(reflected, base - 3.141592653589793 / math.tanpi(x - math.rint(x)), base)
+    base = _digamma_positive(1.0 - x if reflected else x)
+    value = base - 3.141592653589793 / math.tanpi(x - math.rint(x)) if reflected else base
     negative_pole = (x < 0.0) and (x == math.floor(x))
-    return math.where(negative_pole, math.nan, math.where(x == math.inf, x, value))
+    return math.where(negative_pole, math.nan, x if x == math.inf else value)
 
 
 @digamma.on(Apple, method="approx")
@@ -62,7 +62,7 @@ def _(x: f32):
         shift = shift - 1.0 / y if low else shift
         y = y + 1.0 if low else y
     squared = 1.0 / (y * y)
-    direct = shift + math.log(y) - 0.5 / y - squared * math.polyval(squared, SERIES)
+    direct = shift + math.log(y) - 0.5 / y - squared * math.poly(squared, SERIES)
     reflected = direct - PI / math.tanpi(x - math.rint(x))
     pole = x < 0.0 and x == math.floor(x)
     return math.nan if pole else (x if x == math.inf else (direct if x >= 0.5 else reflected))

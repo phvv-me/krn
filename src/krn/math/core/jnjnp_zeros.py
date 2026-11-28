@@ -22,8 +22,8 @@ def _jnjnp_zero[F: fp](c: F, width: F, tol: F) -> F:
     derivative = pair - 2.0 * order
     k = c - pair * width + 1.0
     order_zero = order < 0.5
-    eff_order = order + derivative * math.where(order_zero, order * 0.0 + 1.0, order * 0.0)
-    family = math.where(derivative < 0.5, k * 0.0 + 3.0, math.where(order_zero, k * 0.0 + 3.0, k * 0.0 + 1.0))
+    eff_order = order + derivative * (order * 0.0 + 1.0 if order_zero else order * 0.0)
+    family = k * 0.0 + 3.0 if derivative < 0.5 else k * 0.0 + 3.0 if order_zero else k * 0.0 + 1.0
     return _bessel_zero(k, eff_order, family, tol)
 
 

@@ -23,7 +23,6 @@ from ._sinh_cosh_f64_lanes import _sinh_cosh_f64_lanes
 from ._sinh_cosh_wide import _sinh_cosh_wide
 from ._whole import _turn
 from .abs import abs
-from .where import where
 
 
 @kernel
@@ -212,11 +211,11 @@ def _[I: Integer](x: I):
     6 units of its 64th bit: no integer of 32 bits or fewer is that close to a boundary, and about 50 of the 2**64
     of a 64-bit type may be, which are not listed."""
     wide = x.to(u64)
-    part = _turn(where(x < 0, 0 - wide, wide))
+    part = _turn(0 - wide if x < 0 else wide)
     up = (part - 1537228672809129301) < 6148914691236517205
     down = ((part + (u64(1) << 63)) - 1537228672809129301) < 6148914691236517205
-    size = where(up, i64(1), i64(0)) - where(down, i64(1), i64(0))
-    signed = where(x < 0, -size, size)
+    size = (i64(1) if up else i64(0)) - (i64(1) if down else i64(0))
+    signed = -size if x < 0 else size
     if signed.to(x.dtype).to(i64) != signed:
         raise OverflowError("the sine of x rounds to -1, which the unsigned integer type of x does not hold")
     return signed.to(x.dtype)

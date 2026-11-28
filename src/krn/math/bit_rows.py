@@ -24,10 +24,10 @@ def toward_zero[H: fp](x: H) -> H:
     bias = 16384 // unit - 1
     exponent = (bits & 0x7FFF) // unit
     below = exponent < bias
-    places = math.min(math.where(below, exponent * 0, exponent - bias), exponent * 0 + 15)
+    places = math.min(exponent * 0 if below else exponent - bias, exponent * 0 + 15)
     step = (exponent * 0 + unit) >> places
-    kept = math.where(step == 0, bits, bits & ~(step - 1))
-    return math.bitcast(math.where(below, bits & 0x8000, kept), x.dtype)
+    kept = bits if step == 0 else bits & ~(step - 1)
+    return math.bitcast(bits & 0x8000 if below else kept, x.dtype)
 
 
 @kernel
@@ -43,14 +43,14 @@ def split[H: fp](x: H) -> tuple[H, H]:
 def downward[H: fp](x: H) -> H:
     """The largest whole number that is not above x."""
     whole = toward_zero(x)
-    return math.where(whole > x, whole - 1.0, whole)
+    return whole - 1.0 if whole > x else whole
 
 
 @kernel
 def upward[H: fp](x: H) -> H:
     """The smallest whole number that is not below x."""
     whole = toward_zero(x)
-    return math.where(whole < x, whole + 1.0, whole)
+    return whole + 1.0 if whole < x else whole
 
 
 @kernel
@@ -64,13 +64,13 @@ def parted[H: fp](x: H) -> tuple[H, i32]:
     size = bits & 0x7FFF
     field = size // unit
     fraction = size & (unit - 1)
-    shift = math.clz(math.where(fraction == 0, size * 0 + 1, fraction)) - math.clz(size * 0 + unit)
-    moved = (fraction << math.where(field == 0, shift, shift * 0)) & (unit - 1)
-    lost = math.where(field == 0, shift.to(i32) - 1, shift.to(i32) * 0)
+    shift = math.clz(size * 0 + 1 if fraction == 0 else fraction) - math.clz(size * 0 + unit)
+    moved = (fraction << (shift if field == 0 else shift * 0)) & (unit - 1)
+    lost = shift.to(i32) - 1 if field == 0 else shift.to(i32) * 0
     held = size == 0 or field == 32768 // unit - 1
     mantissa = (bits & 0x8000) | ((bias - 1) * unit) | moved
     exponent = field.to(i32) - bias + 1 - lost
-    return math.bitcast(math.where(held, bits, mantissa), x.dtype), math.where(held, exponent * 0, exponent)
+    return math.bitcast(bits if held else mantissa, x.dtype), exponent * 0 if held else exponent
 
 
 @kernel
@@ -89,8 +89,8 @@ def scaled[H: fp](x: H, exponent: i32) -> H:
     kept = significand >> places
     rest = significand & ((places * 0 + 1 << places) - 1)
     half = places * 0 + 1 << (places - 1)
-    rounded = kept + math.where(rest > half or (rest == half and (kept & 1) == 1), kept * 0 + 1, kept * 0)
+    rounded = kept + (kept * 0 + 1 if rest > half or (rest == half and (kept & 1) == 1) else kept * 0)
     normal = (field.to(u16) * unit) | (low & (unit - 1))
-    sized = math.where(field >= top, low * 0 + top * unit, math.where(field < 1, rounded, normal))
+    sized = low * 0 + top * unit if field >= top else rounded if field < 1 else normal
     held = (bits & 0x7FFF) == 0 or (bits & 0x7FFF) // unit == top
-    return math.bitcast(math.where(held, bits, (bits & 0x8000) | sized), x.dtype)
+    return math.bitcast(bits if held else (bits & 0x8000) | sized, x.dtype)

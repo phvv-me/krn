@@ -14,7 +14,7 @@ def _parts[H: fp](x: H) -> tuple[u32, i32]:
     unit = int(1.0 / x.dtype.eps)
     field = size // unit
     fraction = size & (unit - 1)
-    significand = math.where(field == 0, fraction, fraction | unit)
+    significand = fraction if field == 0 else fraction | unit
     return significand.to(u32), math.max(field, field * 0 + 1).to(i32)
 
 
@@ -33,10 +33,10 @@ def _order[H: fp](x: H, y: H, z: H) -> i32:
     lifted = third << math.min(math.max(places, places * 0), places * 0 + 21).to(u32)
     raised = product << math.min(math.max(-places, places * 0), places * 0 + 10).to(u32)
     one = places * 0 + 1
-    near = math.where(raised > lifted, one, math.where(raised < lifted, -one, one * 0))
-    above = math.where(third > 0, -one, math.where(product > 0, one, one * 0))
-    below = math.where(product > 0, one, math.where(third > 0, -one, one * 0))
-    return math.where(places > 21, above, math.where(places < -10, below, near))
+    near = one if raised > lifted else -one if raised < lifted else one * 0
+    above = -one if third > 0 else one if product > 0 else one * 0
+    below = one if product > 0 else -one if third > 0 else one * 0
+    return above if places > 21 else below if places < -10 else near
 
 
 @kernel
@@ -49,14 +49,14 @@ def _is_finite[H: fp](x: H) -> u1:
 @kernel
 def _signed[H: fp](nearest: H, size: i32) -> i32:
     """The sign of the exact result minus `nearest`, from `size`, the sign of the difference of their sizes."""
-    return math.where(math.bitcast(nearest, u16) >= 0x8000, -size, size)
+    return -size if math.bitcast(nearest, u16) >= 0x8000 else size
 
 
 @kernel
 def _overflowed[H: fp](nearest: H) -> i32:
     """The sign of an exact finite result minus the infinity it rounded to: -1 under plus infinity, 1 over minus."""
     one = (math.bitcast(nearest, u16) & 0x7FFF).to(i32) * 0 + 1
-    return math.where(math.bitcast(nearest, u16) >= 0x8000, one, -one)
+    return one if math.bitcast(nearest, u16) >= 0x8000 else -one
 
 
 @kernel
@@ -65,8 +65,8 @@ def _product_excess[H: fp](a: H, b: H) -> tuple[H, i32]:
     nearest = a * b
     size = _order(a, b, nearest)
     exact = not (_is_finite(a) and _is_finite(b))
-    excess = math.where(_is_finite(nearest), _signed(nearest, size), _overflowed(nearest))
-    return nearest, math.where(exact, excess * 0, excess)
+    excess = _signed(nearest, size) if _is_finite(nearest) else _overflowed(nearest)
+    return nearest, excess * 0 if exact else excess
 
 
 @kernel
@@ -78,8 +78,8 @@ def _quotient_excess[H: fp](a: H, b: H) -> tuple[H, i32]:
     nearest = a / b
     size = -_order(nearest, b, a)
     exact = not (_is_finite(a) and _is_finite(b)) or b == 0.0
-    excess = math.where(_is_finite(nearest), _signed(nearest, size), _overflowed(nearest))
-    return nearest, math.where(exact, excess * 0, excess)
+    excess = _signed(nearest, size) if _is_finite(nearest) else _overflowed(nearest)
+    return nearest, excess * 0 if exact else excess
 
 
 @kernel
@@ -92,11 +92,11 @@ def _sum_error[H: fp](a: H, b: H) -> u16:
     scale = 1.0 / a.dtype.eps
     one = math.bitcast(a * 0.0 + 1.0, u16) & 0x7FFF
     small = (math.bitcast(a, u16) & 0x7FFF) < one and (math.bitcast(b, u16) & 0x7FFF) < one
-    first = math.where(small, a * scale, a)
-    second = math.where(small, b * scale, b)
+    first = a * scale if small else a
+    second = b * scale if small else b
     larger = (math.bitcast(a, u16) & 0x7FFF) >= (math.bitcast(b, u16) & 0x7FFF)
     total = first + second
-    return math.bitcast(math.where(larger, second, first) - (total - math.where(larger, first, second)), u16)
+    return math.bitcast((second if larger else first) - (total - (first if larger else second)), u16)
 
 
 @kernel
@@ -105,27 +105,27 @@ def _sum_excess[H: fp](a: H, b: H) -> tuple[H, i32]:
     nearest = a + b
     error = _sum_error(a, b)
     one = (error & 0x7FFF).to(i32) * 0 + 1
-    residual = math.where((error & 0x7FFF) == 0, one * 0, math.where(error >= 0x8000, -one, one))
-    excess = math.where(_is_finite(nearest), residual, _overflowed(nearest))
-    return nearest, math.where(_is_finite(a) and _is_finite(b), excess, excess * 0)
+    residual = one * 0 if (error & 0x7FFF) == 0 else -one if error >= 0x8000 else one
+    excess = residual if _is_finite(nearest) else _overflowed(nearest)
+    return nearest, excess if _is_finite(a) and _is_finite(b) else excess * 0
 
 
 @kernel
 def _down[H: fp](nearest: H, excess: i32) -> H:
     """`nearest`, or the value next below it where the exact result is below it."""
-    return math.where(excess < 0, _below(nearest), nearest)
+    return _below(nearest) if excess < 0 else nearest
 
 
 @kernel
 def _up[H: fp](nearest: H, excess: i32) -> H:
     """`nearest`, or the value next above it where the exact result is above it."""
-    return math.where(excess > 0, _above(nearest), nearest)
+    return _above(nearest) if excess > 0 else nearest
 
 
 @kernel
 def _inward[H: fp](nearest: H, excess: i32) -> H:
     """`nearest`, or the value next toward zero where the exact result is nearer zero."""
-    return math.where(math.bitcast(nearest, u16) >= 0x8000, _up(nearest, excess), _down(nearest, excess))
+    return _up(nearest, excess) if math.bitcast(nearest, u16) >= 0x8000 else _down(nearest, excess)
 
 
 @kernel
@@ -134,7 +134,7 @@ def sum_down[H: fp](a: H, b: H) -> H:
     nearest, excess = _sum_excess(a, b)
     plus = (math.bitcast(a, u16) | math.bitcast(b, u16)) == 0
     zero = nearest == 0.0 and excess == 0 and not plus
-    return math.where(zero, math.bitcast(math.bitcast(nearest, u16) | 0x8000, a.dtype), _down(nearest, excess))
+    return math.bitcast(math.bitcast(nearest, u16) | 0x8000, a.dtype) if zero else _down(nearest, excess)
 
 
 @kernel

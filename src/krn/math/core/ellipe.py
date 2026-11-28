@@ -22,4 +22,4 @@ def ellipe[F: fp](m: F) -> F:
         b = math.sqrt(a * b)
         a = next_a
     k = 1.5707963267948966 / a
-    return math.where(m < 1.0, k * (1.0 - total), math.where(m == 1.0, m * 0.0 + 1.0, math.nan))
+    return k * (1.0 - total) if m < 1.0 else math.where(m == 1.0, m * 0.0 + 1.0, math.nan)

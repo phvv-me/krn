@@ -45,12 +45,12 @@ def gammaincc[F: fp](a: F, x: F) -> F:
     float32 on apple_m4 and 8 on neon, and 20 in float64 on neon, where scipy is itself 1.5e-15 from mpmath at the worst
     input (a = 1.82, x = 2.58) and krn is 9e-16 from it."""
     near = x < a + 1.0
-    below = math.where(near, x, a + 1.0)
-    small = _gamma_small_complement(math.where(a < 1.0, a, a * 0.0 + 0.5), below)
+    below = x if near else a + 1.0
+    small = _gamma_small_complement(a if a < 1.0 else a * 0.0 + 0.5, below)
     large = 1.0 - _gamma_series(a, below)
-    lower = math.where(a < 1.0, small, large)
-    upper = _gamma_fraction(a, math.where(near, a + 2.0, x))
-    value = math.where(near, lower, upper)
+    lower = small if a < 1.0 else large
+    upper = _gamma_fraction(a, a + 2.0 if near else x)
+    value = lower if near else upper
     value = math.where(x == 0.0, 1.0, value)
     value = math.where(x == math.inf, 0.0, value)
-    return math.where(a > 0.0, value, math.where(a == 0.0, math.where(x > 0.0, a * 0.0, math.nan), math.nan))
+    return value if a > 0.0 else math.where(a == 0.0, math.where(x > 0.0, a * 0.0, math.nan), math.nan)

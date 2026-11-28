@@ -82,23 +82,38 @@ The dated sections this page held until 2026-11-18, the log of `krn.math` it hel
      (12, matvec and vecmat), cache hints (8), an element packed below a byte (6), a collective under a run-time
      lane mask (5), a block-scope atomic (4), a constant in a tile (4), `print` in a kernel (3), `async_copy` (2), a
      complex lane exchange (2).
-  5. `[ ]` The hardware tests still failing. On the M4 Pro, 5 (listed above). On silo's RTX 5080 (`sm_120a`), the
-     base `b43a0ab` ran 2,644 tests in 1 h 20 min: 2,578 passed, 14 failed, and all 218 examples it listed exit 0. Of
-     the 14, 5 are fixed since (the 4 litmus tests and `test_touched`), 4 are the M4 Pro's too (`test_fast_math`,
-     `test_narrow_formats`, `test_operation_forms[exp]`, `test_tensor_elementwise`), and 5 are the card's own:
-     `test_capability_errors` (2), `test_graph_capture_threads`, `test_opacity` and `test_portability`, 3 of them a
-     `KeyError: 'sm_120a'` in a table keyed by `sm_120`.
-  6. `[ ]` Comments out of the code: only `TODO` and `FIXME` comments stay (and tool directives such as `# noqa`);
-     no module docstrings; docstrings on functions and classes only, and short. Measured: comments 42k tokens,
-     docstrings 378k of 1,507k.
-  7. `[ ]` Shorter names, close to PyTorch, CUDA and NumPy: `async_copy` becomes `copy`; the functions ending in
-     `val` lose it (`polyval` becomes `poly`); a census of the public names first, then one rename a commit.
+  5. `[~]` The hardware tests that failed (5 on the M4 Pro, 9 on silo's RTX 5080, 4 shared). All 10 are edited and
+     the 5 of the M4 Pro pass there; the RTX 5080 run of the fixes was cancelled before it ended (owner, 2026-11-28:
+     no whole-suite runs between edits), so its 4 own tests are unverified on the card. Causes: `ml_dtypes` 0.7 rounds
+     a float32 subnormal to the nearest E8M0 scale and krn kept the old rule (encoder fixed); the approximate `j0`
+     and `j1` of the Apple GPU added the phase to x and lost it from 2**24 up, wrong signs included (phase expanded,
+     `rsqrt` for the amplitude; `j0` costs 6.0 to 7.3 ms for 2**26 values); 4 tests asserted a contract that changed
+     (an integer `exp` returns an integer, a half `fast.exp` computes through f32, `exp` runs its fastest version);
+     4 tests held tables keyed by the Mac's devices (now read from the device), one of which asserted the graph
+     allocation of a tensor made outside the capture.
+  6. `[~]` Comments out of the code: only `TODO` and `FIXME` comments stay (and tool directives such as `# noqa`);
+     no module docstrings; docstrings on functions and classes only, and short. Done (`631289b`): every comment and
+     module docstring out of `src` (651 files, 118k tokens). Open: the same in `tests` and `examples` (an example's
+     header is read by a test, and some tests assert line numbers), and the function and class docstrings shortened
+     (378k tokens before the strip).
+  7. `[~]` Shorter names, close to PyTorch, CUDA and NumPy. Done: `polyval` is `poly` and `chebval` is `cheb`
+     (120 uses in 40 files). Open: `async_copy` becomes `copy` when its form lands in the IL, since capture reads
+     the dotted name a kernel writes and the form is refused today, so the new spelling could not be run.
+  7b. `[x]` Conditionals as Python writes them (owner, 2026-11-28: "is there a way to replace math.where for
+     inline ternary if else"). `x if c else y` compiles to the same select on scalars and tiles, and a tile ternary
+     now takes arms that hold statements, as `where` does. 793 `where` calls of `krn.math` are ternaries; 248 stay,
+     each with a literal arm: `0.0 if c else x` is `float | F` to pyrefly and ty, while `where` gives the literal
+     the other arm's type. The rule: a ternary when both arms are values, `where` when an arm is a literal.
+     `j0` and `j1` are the model of a cleaned function: named constants with their origin in the docstring that
+     uses them, one kernel a form, and each form computed only where it applies (2.4 times faster on the M4 Pro's
+     CPU, 286 to 118 ms for 2**22 values; the same on its GPU).
   8. `[~]` Fewer tokens by structure, measured and ordered in [token-levers.md](token-levers.md) (the leaderboard's
      versions 1,188k, the roadmap 736k, the special functions 160k, `capture.py` 150k). First notes: imports (80k, 31k of them in `krn.math`), `compiler/capture.py` (one file of
      about 9,700 lines), third-party libraries in place of our code (Hypothesis and pytest plugins in the tests
      first).
   9. `[~]` The leaderboard ([#leaderboard-pytest](05-profiling/leaderboard-pytest.md)). Done: pytest alone, the
-     harness from 121k tokens to 54k. Open: the environments installed from `tests/bench/harness` and
+     harness from 121k tokens to 54k; items selected by marks and built by `pytest_generate_tests` with a `cell`
+     fixture. Open: the environments installed from `tests/bench/harness` and
      `packages/kbench` removed; the folders under topics; the 6 narrow types; first-call and warm-up times kept
      beside the run time, each measured several times; a Bayesian comparison with plots (PyMC or a small library,
      outside the harness); easy to point at a new host or a new type through mainboard.

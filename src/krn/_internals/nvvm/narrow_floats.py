@@ -226,16 +226,15 @@ class NarrowFloats:
 
     def _encode_e8m0(self, value: str) -> str:
         """An e8m0 scale is `(|x| + 2^22) >> 23` on the float's bits, the power of two whose exponent the top mantissa
-        bit rounds, saturated to 2^127. A float32 subnormal rounds up only above 2^-127, one bit later, as ml_dtypes
-        does.
+        bit rounds, saturated to 2^127. A float32 subnormal has no implicit bit, so its half is one bit lower: it
+        rounds to 2^-126 from 1.5 * 2^-127 up and to 2^-127 below, as ml_dtypes 0.7 does.
         Zero, a negative value and a NaN have no e8m0 code and become 0xFF."""
         f = self.function
         bits = f.compute(f"bitcast float {value} to i32")
         absolute = f.compute(f"and i32 {bits}, {ABSOLUTE}")
         subnormal = f.compute(f"icmp ult i32 {absolute}, 8388608")
-        one = f.compute(f"zext i1 {subnormal} to i32")
-        bumped = f.compute(f"add i32 {absolute}, {E8M0_HALF}")
-        bumped = f.compute(f"sub i32 {bumped}, {one}")
+        half = f.compute(f"select i1 {subnormal}, i32 {E8M0_HALF >> 1}, i32 {E8M0_HALF}")
+        bumped = f.compute(f"add i32 {absolute}, {half}")
         rounded = f.compute(f"lshr i32 {bumped}, 23")
         saturated = f.compute(f"icmp ugt i32 {rounded}, {E8M0_CODE_LARGEST}")
         code = f.compute(f"select i1 {saturated}, i32 {E8M0_CODE_LARGEST}, i32 {rounded}")

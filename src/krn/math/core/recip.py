@@ -8,7 +8,6 @@ from ...types.numbers.integer import u16
 from ._lanes import _lanes
 from ._operand_sets import Shape, _elementwise
 from .bitcast import bitcast
-from .where import where
 
 
 def _recip(_: Services, operands: tuple[Expr, ...], shape: Shape, span: Span) -> Expr:
@@ -44,5 +43,5 @@ def _(x: bf16):
     result = recip(x.to(f32)).to(x.dtype)
     if (word & 0x7F80) == 0 and (word & 0x007F) != 0:
         above = (1.0 / (word & 0x007F).to(f32) * 7.378697629483821e19 * 1.4757395258967641e20).to(x.dtype)
-        result = where(word > 0x8000, -above, above)
+        result = -above if word > 0x8000 else above
     return result

@@ -61,8 +61,8 @@ def diric[F: fp](x: F, n: F) -> F:
     numerator = math.sin(sh) + sl * math.cos(sh)
     half_r = rh * 0.5
     denominator = math.sin(half_r) + rl * 0.5 * math.cos(half_r)
-    ratio = math.where(rh == 0.0, rh * 0.0 + 1.0, numerator / (n * denominator))
+    ratio = rh * 0.0 + 1.0 if rh == 0.0 else numerator / (n * denominator)
     n_even = n - 2.0 * math.floor(half_n) == 0.0
     turns_odd = turns - 2.0 * math.floor(turns * 0.5) == 1.0
-    value = math.where(n_even and turns_odd, -ratio, ratio)
+    value = -ratio if n_even and turns_odd else ratio
     return math.where((n >= 1.0) and (n == math.floor(n)), value, math.nan)

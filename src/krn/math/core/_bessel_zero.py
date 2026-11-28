@@ -12,12 +12,12 @@ def _olver_start[F: fp](k: F, order: F, family: F) -> F:
     c alpha^2 order^(-1/3), with c = 3/10 for the zeros (DLMF alpha_2 = 3/10 alpha^2) and c = 7/80 for the
     derivatives. The derivative constant is empirical: checked against scipy over orders 0 to 60 and k 1 to 40, not
     taken from DLMF."""
-    nu = math.where(order < 0.5, order * 0.0 + 1.0, order)
+    nu = order * 0.0 + 1.0 if order < 0.5 else order
     derivative = (family > 0.5) and (family < 2.5)
     odd = family - math.floor(family * 0.5) * 2.0
-    kind = math.where(derivative, k * 0.0 + 1.0, k * 0.0) + math.where(odd > 0.5, k * 0.0, k * 0.0 + 2.0)
+    kind = (k * 0.0 + 1.0 if derivative else k * 0.0) + (k * 0.0 if odd > 0.5 else k * 0.0 + 2.0)
     alpha = -0.7937005259840998 * _airy_zero(k, kind)
-    c = math.where(derivative, k * 0.0 + 0.0875, k * 0.0 + 0.3)
+    c = k * 0.0 + 0.0875 if derivative else k * 0.0 + 0.3
     cube = math.exp(math.log(nu) / 3.0)
     return nu + alpha * cube + c * alpha * alpha / cube
 
@@ -31,20 +31,16 @@ def _bessel_guess[F: fp](k: F, order: F, family: F) -> F:
     for the zeros of J' and Y'. Olver's (_olver_start) replaces it where k < order / 4 (zeros) or k < order / 10
     (derivatives), where McMahon's start is a unit or more off."""
     mu = 4.0 * order * order
-    phase = math.where(family < 1.5, k * 0.0 + 0.75, k * 0.0 + 0.25)
+    phase = k * 0.0 + 0.75 if family < 1.5 else k * 0.0 + 0.25
     beta = (k + 0.5 * order - phase) * 3.141592653589793
     eighth = 8.0 * beta
     derivative = (family > 0.5) and (family < 2.5)
-    first = math.where(derivative, mu + 3.0, mu - 1.0)
-    second = math.where(
-        derivative,
-        4.0 * (7.0 * mu * mu + 82.0 * mu - 9.0) / 3.0,
-        4.0 * (mu - 1.0) * (7.0 * mu - 31.0) / 3.0,
-    )
+    first = mu + 3.0 if derivative else mu - 1.0
+    second = 4.0 * (7.0 * mu * mu + 82.0 * mu - 9.0) / 3.0 if derivative else 4.0 * (mu - 1.0) * (7.0 * mu - 31.0) / 3.0
     mcmahon = beta - first / eighth - second / (eighth * eighth * eighth)
-    ratio = math.where(derivative, k * 0.0 + 0.1, k * 0.0 + 0.25)
+    ratio = k * 0.0 + 0.1 if derivative else k * 0.0 + 0.25
     olver = (order > 0.5) and (k < ratio * order)
-    return math.where(olver, _olver_start(k, order, family), mcmahon)
+    return _olver_start(k, order, family) if olver else mcmahon
 
 
 @operation
@@ -60,10 +56,10 @@ def _bessel_zero[F: fp](k: F, order: F, family: F, tol: F) -> F:
     value_previous = _bessel_value(previous, order, family)
     value = _bessel_value(current, order, family)
     for _ in range(40):
-        step = math.where(value == value_previous, value * 0.0, value * (current - previous) / (value - value_previous))
-        step = math.where(step > 1.0, value * 0.0 + 1.0, math.where(step < -1.0, value * 0.0 - 1.0, step))
+        step = value * 0.0 if value == value_previous else value * (current - previous) / (value - value_previous)
+        step = value * 0.0 + 1.0 if step > 1.0 else value * 0.0 - 1.0 if step < -1.0 else step
         settled = (current - previous) * (current - previous) <= tol * tol * current * current
-        step = math.where(settled, value * 0.0, step)
+        step = value * 0.0 if settled else step
         following = current - step
         previous = current
         value_previous = value

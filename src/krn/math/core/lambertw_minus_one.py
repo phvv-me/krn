@@ -10,12 +10,12 @@ def _lambertw_minus_one[F: fp](x: F) -> F:
     root = math.sqrt(2.0 * (2.718281828459045 * x + 1.0))
     near = -1.0 - root - root * root / 3.0
     far = math.log(-x) - math.log(-math.log(-x))
-    w = math.where(x < -0.3, near, far)
+    w = near if x < -0.3 else far
     for _ in range(8):
         e = math.exp(w)
         f = w * e - x
-        w = w - math.where(f == 0.0, x * 0.0, f / (e * (w + 1.0) - (w + 2.0) * f / (2.0 * w + 2.0)))
-    return math.where(x == 0.0, x * 0.0 - math.inf, w)
+        w = w - (x * 0.0 if f == 0.0 else f / (e * (w + 1.0) - (w + 2.0) * f / (2.0 * w + 2.0)))
+    return x * 0.0 - math.inf if x == 0.0 else w
 
 
 @operation
@@ -25,4 +25,4 @@ def lambertw_minus_one[F: fp](x: F) -> F:
     starts as the principal branch. Measured on the test grid: relative 1.4e-6 in float32 on apple_m4 and neon."""
     branch_point = -0.36787944117144233
     inside = (x >= branch_point) and (x <= 0.0)
-    return math.where(inside, _lambertw_minus_one(x), x * 0.0 + math.nan)
+    return _lambertw_minus_one(x) if inside else x * 0.0 + math.nan

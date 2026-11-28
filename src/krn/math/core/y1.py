@@ -10,7 +10,7 @@ from .j1 import j1
 def _y1_ratio_1[F: fp](y: F) -> F:
     """P1(y) / Q1(y) of Boost's Y1 on (0, 4] (Xiaogang Zhang, 2006, Boost Software License 1.0; coefficients from
     boost/math/special_functions/detail/bessel_y1.hpp), with y = x**2, ascending coefficients."""
-    p = math.polyval(
+    p = math.poly(
         y,
         (
             4.0535726612579544093e13,
@@ -22,7 +22,7 @@ def _y1_ratio_1[F: fp](y: F) -> F:
             -3.1714424660046133456e2,
         ),
     )
-    q = math.polyval(
+    q = math.poly(
         y,
         (
             3.0737873921079286084e14,
@@ -40,7 +40,7 @@ def _y1_ratio_1[F: fp](y: F) -> F:
 @kernel
 def _y1_ratio_2[F: fp](y: F) -> F:
     """P2(y) / Q2(y) of Boost's Y1 on (4, 8] (same source and licence as _y1_ratio_1)."""
-    p = math.polyval(
+    p = math.poly(
         y,
         (
             1.1514276357909013326e19,
@@ -54,7 +54,7 @@ def _y1_ratio_2[F: fp](y: F) -> F:
             -1.2337180442012953128e3,
         ),
     )
-    q = math.polyval(
+    q = math.poly(
         y,
         (
             5.3321844313316185697e20,
@@ -74,7 +74,7 @@ def _y1_ratio_2[F: fp](y: F) -> F:
 @kernel
 def _y1_hankel_rc[F: fp](t: F) -> F:
     """PC(t) / QC(t) of Boost's Y1 for x above 8, with t = (8 / x)**2 (same source and licence)."""
-    p = math.polyval(
+    p = math.poly(
         t,
         (
             -4.4357578167941278571e6,
@@ -85,7 +85,7 @@ def _y1_hankel_rc[F: fp](t: F) -> F:
             -1.6116166443246101165e3,
         ),
     )
-    q = math.polyval(
+    q = math.poly(
         t,
         (
             -4.4357578167941278568e6,
@@ -103,7 +103,7 @@ def _y1_hankel_rc[F: fp](t: F) -> F:
 @kernel
 def _y1_hankel_rs[F: fp](t: F) -> F:
     """PS(t) / QS(t) of Boost's Y1 for x above 8, with t = (8 / x)**2 (same source and licence)."""
-    p = math.polyval(
+    p = math.poly(
         t,
         (
             3.3220913409857223519e4,
@@ -114,7 +114,7 @@ def _y1_hankel_rs[F: fp](t: F) -> F:
             3.5265133846636032186e1,
         ),
     )
-    q = math.polyval(
+    q = math.poly(
         t,
         (
             7.0871281941028743574e5,
@@ -152,5 +152,5 @@ def y1[F: fp](x: F) -> F:
     sx = math.sin(x)
     cx = math.cos(x)
     v3 = 0.5641895835477563 / math.sqrt(x) * ((8.0 / x) * _y1_hankel_rs(t) * (sx - cx) - _y1_hankel_rc(t) * (sx + cx))
-    value = math.where(x <= 4.0, v1, math.where(x <= 8.0, v2, v3))
+    value = v1 if x <= 4.0 else v2 if x <= 8.0 else v3
     return math.where(x < 0.0, math.nan, math.where(x == 0.0, -math.inf, value))

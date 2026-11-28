@@ -13,6 +13,6 @@ def gammainccinv[F: fp](a: F, y: F) -> F:
     the smaller of y and 1 - y. Measured against scipy float64 on the study's sample: 30 units in float64 on neon, and
     42 and 27 units in float32 on apple_m4 and neon."""
     solved = _gamma_invert(a, y, a * 0.0)
-    value = math.where(y == 0.0, a * 0.0 + math.inf, math.where(y == 1.0, a * 0.0, solved))
+    value = a * 0.0 + math.inf if y == 0.0 else a * 0.0 if y == 1.0 else solved
     ends = (y == 0.0) or (y == 1.0)
     return math.where((a >= 0.0) and (y >= 0.0) and (y <= 1.0) and ((a > 0.0) or ends), value, math.nan)

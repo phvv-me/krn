@@ -11,7 +11,7 @@ def _log_ndtr[F: fp](x: F, splitter: float, error: float) -> F:
     to the rounding of its argument, so only the upper branch's erfc needs the correction."""
     lower = math.log(0.5 * math.erfcx(-x * 0.7071067811865476)) - 0.5 * x * x
     upper = math.log1p(-0.5 * _erfc_corrected(x, splitter, error))
-    return math.where(x < 0.0, lower, upper)
+    return lower if x < 0.0 else upper
 
 
 @Unary

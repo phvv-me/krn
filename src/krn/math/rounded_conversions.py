@@ -85,5 +85,5 @@ def counted_nearest[I: Integer, N: fp](whole: I, to: type[N], lowest: float, hig
     above = wide > highest or (wide >= lowest and back > whole)
     inexact = above or wide < lowest or back < whole
     bits = math.bitcast(wide, u32)
-    toward = math.where((wide > 0.0) == above, bits - 1, bits + 1)
-    return math.bitcast(math.where(inexact and (bits & 1) == 0, toward, bits), f32).to(to)
+    toward = bits - 1 if (wide > 0.0) == above else bits + 1
+    return math.bitcast(toward if inexact and (bits & 1) == 0 else bits, f32).to(to)

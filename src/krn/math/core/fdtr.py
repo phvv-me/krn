@@ -10,5 +10,5 @@ def fdtr[F: fp](dfn: F, dfd: F, x: F) -> F:
     taken from u = 1 - w, which is computed directly, so that a small result keeps its digits."""
     w = 1.0 / (1.0 + dfd / (dfn * x))
     u = dfd / (dfd + dfn * x)
-    value = math.where(w <= 0.5, math.betainc(dfn * 0.5, dfd * 0.5, w), math.betaincc(dfd * 0.5, dfn * 0.5, u))
+    value = math.betainc(dfn * 0.5, dfd * 0.5, w) if w <= 0.5 else math.betaincc(dfd * 0.5, dfn * 0.5, u)
     return math.where((x < 0.0) or (dfn <= 0.0) or (dfd <= 0.0), math.nan, value)

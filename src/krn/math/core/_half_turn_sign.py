@@ -9,4 +9,4 @@ def _half_turn_sign[F: fp](x: F) -> F:
     cosine."""
     count = math.floor(x / 180.0 + 0.5)
     odd = count - 2.0 * math.floor(count * 0.5) != 0.0
-    return math.where(odd, x * 0.0 - 1.0, x * 0.0 + 1.0)
+    return x * 0.0 - 1.0 if odd else x * 0.0 + 1.0

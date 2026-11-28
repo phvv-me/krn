@@ -15,7 +15,7 @@ def _stirling_error[F: fp](z: F) -> F:
     for _ in range(10):
         inverse = 1.0 / (2.0 * (z + step) + 1.0)
         squared = inverse * inverse
-        remainder = remainder + squared * math.polyval(
+        remainder = remainder + squared * math.poly(
             squared,
             (
                 0.3333333333333333,
@@ -40,7 +40,7 @@ def _stirling_error[F: fp](z: F) -> F:
         )
         step = step + 1.0
     direct = gammaln(z) - ((z - 0.5) * math.log(z) - z + 0.9189385332046727)
-    return math.where(z >= 1.0, _stirling_series(z + 10.0) + remainder, direct)
+    return _stirling_series(z + 10.0) + remainder if z >= 1.0 else direct
 
 
 @operation
@@ -49,6 +49,6 @@ def _gamma_prefactor[F: fp](a: F, x: F) -> F:
     a log1p(d / a) - d + (log a - log(2 pi)) / 2 - c(a), so the large terms a log x and x never meet."""
     offset = x - a
     near = math.abs(offset) < 0.5 * a
-    log_term = math.where(near, a * math.log1p(offset / a), a * math.log(x / a))
+    log_term = a * math.log1p(offset / a) if near else a * math.log(x / a)
     correction = 0.5 * math.log(a) - 0.9189385332046727 - _stirling_error(a) - offset
     return math.exp(log_term + correction)

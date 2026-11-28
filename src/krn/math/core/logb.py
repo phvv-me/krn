@@ -8,4 +8,4 @@ def logb[F: fp](x: F) -> F:
     """The unbiased exponent of x as a float: floor(log2 |x|). Zero gives minus infinity, infinity gives infinity and
     NaN gives NaN, as C's logb does."""
     _, exponent = math.frexp(x)
-    return math.where(x == 0.0, x * 0.0 - math.inf, math.where(math.isfinite(x), (exponent - 1).to(x.dtype), x * x))
+    return x * 0.0 - math.inf if x == 0.0 else (exponent - 1).to(x.dtype) if math.isfinite(x) else x * x

@@ -14,7 +14,7 @@ def _lame_radius[F: fp](h2: F, k2: F, nu: F, e1: F, e2: F, qq: F) -> F:
         a_k, b_k, _ = _row(kf, h2, k2, nu, e1, e2, qq)
         _, _, c_next = _row(kf + 1.0, h2, k2, nu, e1, e2, qq)
         reach = math.abs(b_k) + math.sqrt(math.abs(link)) + math.sqrt(math.abs(c_next * a_k))
-        radius = math.where(reach > radius, reach, radius)
+        radius = reach if reach > radius else radius
         link = c_next * a_k
     return radius
 
@@ -30,9 +30,9 @@ def _sturm_below[F: fp](lam: F, h2: F, k2: F, nu: F, e1: F, e2: F, qq: F, m: F) 
         kf = lam * 0.0 + k
         a_k, b_k, _ = _row(kf, h2, k2, nu, e1, e2, qq)
         _, _, c_next = _row(kf + 1.0, h2, k2, nu, e1, e2, qq)
-        guard = math.where(pivot == 0.0, lam * 0.0 + 1e-30, pivot)
+        guard = lam * 0.0 + 1e-30 if pivot == 0.0 else pivot
         pivot = (-b_k - lam) - link / guard
-        counted = math.where((kf < m + 0.5) and (pivot < 0.0), lam * 0.0 + 1.0, lam * 0.0)
+        counted = lam * 0.0 + 1.0 if (kf < m + 0.5) and (pivot < 0.0) else lam * 0.0
         count = count + counted
         link = c_next * a_k
     return count
@@ -48,6 +48,6 @@ def _lame_eigenvalue[F: fp](h2: F, k2: F, nu: F, e1: F, e2: F, qq: F, m: F, inde
         mid = 0.5 * (lo + hi)
         below = _sturm_below(mid, h2, k2, nu, e1, e2, qq, m)
         go_down = below > index + 0.5
-        hi = math.where(go_down, mid, hi)
-        lo = math.where(go_down, lo, mid)
+        hi = mid if go_down else hi
+        lo = lo if go_down else mid
     return 0.5 * (lo + hi)

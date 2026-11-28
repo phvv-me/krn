@@ -1,4 +1,3 @@
-from ... import math
 from ..._internals.operation import operation
 from ...types import i32
 from ...types.numbers.floating import fp
@@ -24,5 +23,5 @@ def _assoc_legendre_nonnegative[F: fp](n: i32 | int, m: i32 | int, x: F, root: F
         previous = current
         current = following
         index = index + 1.0
-    value = math.where(n == m, diagonal, current)
-    return math.where(m > n, x * 0.0, value)
+    value = diagonal if n == m else current
+    return x * 0.0 if m > n else value

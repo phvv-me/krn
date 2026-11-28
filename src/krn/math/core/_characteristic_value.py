@@ -13,12 +13,12 @@ def _sturm_below[F: fp](lam: F, q: F, base: F, special: F, shift: F) -> F:
     link_sq = q * 0.0
     for k in range(80):
         kf = q * 0.0 + k
-        first = math.where(kf < 0.5, shift, q * 0.0)
+        first = shift if kf < 0.5 else q * 0.0
         diagonal = (base + 2.0 * kf) * (base + 2.0 * kf) + first - lam
         pivot = diagonal - link_sq / pivot
-        pivot = math.where(pivot == 0.0, q * 0.0 + 1e-30, pivot)
-        count = count + math.where(pivot < 0.0, q * 0.0 + 1.0, q * 0.0)
-        link_sq = q * q * (1.0 + special * math.where(kf < 0.5, q * 0.0 + 1.0, q * 0.0))
+        pivot = q * 0.0 + 1e-30 if pivot == 0.0 else pivot
+        count = count + (q * 0.0 + 1.0 if pivot < 0.0 else q * 0.0)
+        link_sq = q * q * (1.0 + special * (q * 0.0 + 1.0 if kf < 0.5 else q * 0.0))
     return count
 
 
@@ -33,6 +33,6 @@ def _characteristic_value[F: fp](q: F, base: F, special: F, shift_sign: F, n: F)
         mid = 0.5 * (lo + hi)
         below = _sturm_below(mid, q, base, special, shift)
         go_down = below > n + 0.5
-        hi = math.where(go_down, mid, hi)
-        lo = math.where(go_down, lo, mid)
+        hi = mid if go_down else hi
+        lo = lo if go_down else mid
     return 0.5 * (lo + hi)

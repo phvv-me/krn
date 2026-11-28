@@ -14,13 +14,13 @@ from .k1 import k1
 def _k0_scaled[F: fp](x: F) -> F:
     """K0(x) times e**x: the series on (0, 1] times e**x, and beyond 1 the rational in 1 / x without its e**-x, so the
     value stays in range where K0 itself underflows in float32."""
-    return math.where(x <= 1.0, k0(x) * math.exp(x), (_k0_large_ratio(1.0 / x) + 1.0) / math.sqrt(x))
+    return k0(x) * math.exp(x) if x <= 1.0 else (_k0_large_ratio(1.0 / x) + 1.0) / math.sqrt(x)
 
 
 @kernel
 def _k1_scaled[F: fp](x: F) -> F:
     """K1(x) times e**x, as _k0_scaled, with the constant Boost's K1 adds to its rational."""
-    return math.where(x <= 1.0, k1(x) * math.exp(x), (_k1_large_ratio(1.0 / x) + 1.45034217834472656) / math.sqrt(x))
+    return k1(x) * math.exp(x) if x <= 1.0 else (_k1_large_ratio(1.0 / x) + 1.45034217834472656) / math.sqrt(x)
 
 
 @Binary
@@ -46,15 +46,15 @@ def kn[F: fp](n: F, x: F) -> F:
     for k in range(0, 255):
         mant = mant * ratio
         big = math.abs(mant) > 1.152921504606846976e18
-        mant = math.where(big, mant * 8.673617379884035472e-19, mant)
-        expo = math.where(big, expo + 60.0, expo)
+        mant = mant * 8.673617379884035472e-19 if big else mant
+        expo = expo + 60.0 if big else expo
         small = math.abs(mant) < 8.673617379884035472e-19
-        mant = math.where(small, mant * 1.152921504606846976e18, mant)
-        expo = math.where(small, expo - 60.0, expo)
-        value_mant = math.where(order == k + 1, mant, value_mant)
-        value_expo = math.where(order == k + 1, expo, value_expo)
+        mant = mant * 1.152921504606846976e18 if small else mant
+        expo = expo - 60.0 if small else expo
+        value_mant = mant if order == k + 1 else value_mant
+        value_expo = expo if order == k + 1 else value_expo
         ratio = 1.0 / ratio + (2 * (k + 1)) / x
-    safe = math.where(math.abs(x) < 1000.0, x, one)
+    safe = x if math.abs(x) < 1000.0 else one
     shift = math.floor(safe * 1.4426950408889634 + 0.5)
     r = -safe + shift * 0.693359375 + shift * -2.1219444005469058e-4
     value = math.ldexp(scaled * value_mant * math.exp(r), (value_expo - shift).to(i32))

@@ -27,23 +27,23 @@ def _periodic_at[F: fp](x: F, q: F, base: F, special: F, shift_sign: F, n: F, si
     for j in range(80):
         kf = x * 0.0 + j
         angle = (base + 2.0 * kf) * x
-        basis = math.where(sine > 0.5, math.sin(angle), math.cos(angle))
-        basis_slope = math.where(sine > 0.5, (base + 2.0 * kf) * math.cos(angle), -(base + 2.0 * kf) * math.sin(angle))
-        inside = math.where(kf < n + 0.5, x * 0.0 + 1.0, x * 0.0)
-        constant_term = math.where((kf < 0.5) and (special > 0.5), x * 0.0 + root_two, x * 0.0 + 1.0)
+        basis = math.sin(angle) if sine > 0.5 else math.cos(angle)
+        basis_slope = (base + 2.0 * kf) * math.cos(angle) if sine > 0.5 else -(base + 2.0 * kf) * math.sin(angle)
+        inside = x * 0.0 + 1.0 if kf < n + 0.5 else x * 0.0
+        constant_term = x * 0.0 + root_two if (kf < 0.5) and (special > 0.5) else x * 0.0 + 1.0
         value_f = value_f + inside * v * constant_term * basis
         slope_f = slope_f + inside * v * constant_term * basis_slope
         norm_f = norm_f + inside * v * v
-        f_at_n = math.where(kf == n, v, f_at_n)
-        diagonal = (base + 2.0 * kf) * (base + 2.0 * kf) + math.where(kf < 0.5, shift, x * 0.0) - lam
-        link_here = q * math.where((kf < 0.5) and (special > 0.5), x * 0.0 + sqrt_two, x * 0.0 + 1.0)
-        link_prev = q * math.where((kf > 0.5) and (kf < 1.5) and (special > 0.5), x * 0.0 + sqrt_two, x * 0.0 + 1.0)
-        advance = math.where(kf < n - 0.5, x * 0.0 + 1.0, x * 0.0)
+        f_at_n = v if kf == n else f_at_n
+        diagonal = (base + 2.0 * kf) * (base + 2.0 * kf) + (shift if kf < 0.5 else x * 0.0) - lam
+        link_here = q * (x * 0.0 + sqrt_two if (kf < 0.5) and (special > 0.5) else x * 0.0 + 1.0)
+        link_prev = q * (x * 0.0 + sqrt_two if (kf > 0.5) and (kf < 1.5) and (special > 0.5) else x * 0.0 + 1.0)
+        advance = x * 0.0 + 1.0 if kf < n - 0.5 else x * 0.0
         v_next = -(diagonal * v + link_prev * v_prev) / link_here
-        v_prev = math.where(advance > 0.5, v, v_prev)
-        v = math.where(advance > 0.5, v_next, v)
+        v_prev = v if advance > 0.5 else v_prev
+        v = v_next if advance > 0.5 else v
         grown = math.abs(v) > 1e10
-        rescale = math.where(grown, x * 0.0 + 1e-10, x * 0.0 + 1.0)
+        rescale = x * 0.0 + 1e-10 if grown else x * 0.0 + 1.0
         v = v * rescale
         v_prev = v_prev * rescale
         value_f = value_f * rescale
@@ -59,34 +59,34 @@ def _periodic_at[F: fp](x: F, q: F, base: F, special: F, shift_sign: F, n: F, si
     for j in range(80):
         kb = x * 0.0 + (79 - j)
         angle = (base + 2.0 * kb) * x
-        basis = math.where(sine > 0.5, math.sin(angle), math.cos(angle))
-        basis_slope = math.where(sine > 0.5, (base + 2.0 * kb) * math.cos(angle), -(base + 2.0 * kb) * math.sin(angle))
-        outside = math.where(kb > n + 0.5, x * 0.0 + 1.0, x * 0.0)
-        constant_term = math.where((kb < 0.5) and (special > 0.5), x * 0.0 + root_two, x * 0.0 + 1.0)
+        basis = math.sin(angle) if sine > 0.5 else math.cos(angle)
+        basis_slope = (base + 2.0 * kb) * math.cos(angle) if sine > 0.5 else -(base + 2.0 * kb) * math.sin(angle)
+        outside = x * 0.0 + 1.0 if kb > n + 0.5 else x * 0.0
+        constant_term = x * 0.0 + root_two if (kb < 0.5) and (special > 0.5) else x * 0.0 + 1.0
         value_b = value_b + outside * v * constant_term * basis
         slope_b = slope_b + outside * v * constant_term * basis_slope
         norm_b = norm_b + outside * v * v
-        b_at_n = math.where(kb == n, v, b_at_n)
-        diagonal = (base + 2.0 * kb) * (base + 2.0 * kb) + math.where(kb < 0.5, shift, x * 0.0) - lam
-        link_here = q * math.where((kb < 0.5) and (special > 0.5), x * 0.0 + sqrt_two, x * 0.0 + 1.0)
-        link_prev = q * math.where((kb > 0.5) and (kb < 1.5) and (special > 0.5), x * 0.0 + sqrt_two, x * 0.0 + 1.0)
-        advance = math.where(kb > n + 0.5, x * 0.0 + 1.0, x * 0.0)
+        b_at_n = v if kb == n else b_at_n
+        diagonal = (base + 2.0 * kb) * (base + 2.0 * kb) + (shift if kb < 0.5 else x * 0.0) - lam
+        link_here = q * (x * 0.0 + sqrt_two if (kb < 0.5) and (special > 0.5) else x * 0.0 + 1.0)
+        link_prev = q * (x * 0.0 + sqrt_two if (kb > 0.5) and (kb < 1.5) and (special > 0.5) else x * 0.0 + 1.0)
+        advance = x * 0.0 + 1.0 if kb > n + 0.5 else x * 0.0
         v_back = -(diagonal * v + link_here * v_next) / link_prev
-        v_next = math.where(advance > 0.5, v, v_next)
-        v = math.where(advance > 0.5, v_back, v)
+        v_next = v if advance > 0.5 else v_next
+        v = v_back if advance > 0.5 else v
         grown = math.abs(v) > 1e10
-        rescale = math.where(grown, x * 0.0 + 1e-10, x * 0.0 + 1.0)
+        rescale = x * 0.0 + 1e-10 if grown else x * 0.0 + 1.0
         v = v * rescale
         v_next = v_next * rescale
         value_b = value_b * rescale
         slope_b = slope_b * rescale
         norm_b = norm_b * rescale * rescale
         b_at_n = b_at_n * rescale
-    ratio = f_at_n / math.where(b_at_n == 0.0, x * 0.0 + 1e-30, b_at_n)
+    ratio = f_at_n / (x * 0.0 + 1e-30 if b_at_n == 0.0 else b_at_n)
     value = value_f + ratio * value_b
     slope = slope_f + ratio * slope_b
     norm = norm_f + ratio * ratio * norm_b
-    scale = math.where(f_at_n < 0.0, x * 0.0 - 1.0, x * 0.0 + 1.0) / math.sqrt(norm)
+    scale = (x * 0.0 - 1.0 if f_at_n < 0.0 else x * 0.0 + 1.0) / math.sqrt(norm)
     return value * scale, slope * scale
 
 
@@ -98,8 +98,8 @@ def _periodic_nodes[F: fp](index: Vector[F], q: F, base: F, special: F, shift_si
         value, slope = _periodic_at(index[i], q, base, special, shift_sign, n, sine)
         outside = index[i] * 0.0 / (index[i] * 0.0)
         invalid = math.abs(q) > q_max
-        value_out[i] = math.where(invalid, outside, value)
-        slope_out[i] = math.where(invalid, outside, slope)
+        value_out[i] = outside if invalid else value
+        slope_out[i] = outside if invalid else slope
     return value_out, slope_out
 
 

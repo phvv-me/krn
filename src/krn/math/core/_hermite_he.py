@@ -20,10 +20,10 @@ def _hermite_he[F: fp](n: i32 | int, x: F) -> F:
     for _ in range(n - 1):
         following = x * current - index * previous
         large = math.abs(following) > 1.152921504606847e18
-        previous = math.where(large, current * 8.673617379884035e-19, current)
-        current = math.where(large, following * 8.673617379884035e-19, following)
+        previous = current * 8.673617379884035e-19 if large else current
+        current = following * 8.673617379884035e-19 if large else following
         scaled = scaled + math.where(large, 60.0, 0.0)
         index = index + 1.0
     zero = _zero_like(x)
-    reached = math.where(x - x != 0.0, math.where(x == x, _leading_power(n, x), current), _restored(current, scaled))
-    return math.where(n < 0, zero, math.where(n == 0, zero + 1.0, reached))
+    reached = (_leading_power(n, x) if x == x else current) if x - x != 0.0 else _restored(current, scaled)
+    return zero if n < 0 else zero + 1.0 if n == 0 else reached

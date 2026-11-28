@@ -10,7 +10,7 @@ def _comb_product[F: fp](n: F, k: F) -> F:
     index = n * 0.0
     for _ in range(170):
         take = index < k
-        value = math.where(take, value * ((n - index) / (index + 1.0)), value)
+        value = value * ((n - index) / (index + 1.0)) if take else value
         index = index + 1.0
     return value
 
@@ -23,8 +23,8 @@ def _comb[F: fp](top: F, k: F) -> F:
     product = _comb_product(top, k)
     ratio = math.gamma(top + 1.0) / (math.gamma(k + 1.0) * math.gamma(top - k + 1.0))
     logarithmic = math.exp(math.gammaln(top + 1.0) - math.gammaln(k + 1.0) - math.gammaln(top - k + 1.0))
-    value = math.where(integer, product, math.where(top <= 34.0, ratio, logarithmic))
-    return math.where((top < 0.0) or (k < 0.0) or (k > top), top * 0.0, value)
+    value = product if integer else ratio if top <= 34.0 else logarithmic
+    return top * 0.0 if (top < 0.0) or (k < 0.0) or (k > top) else value
 
 
 @operation
@@ -38,10 +38,10 @@ def comb[F: fp](n: F, k: F, repetition=False) -> F:
         top = n + k - 1.0
         integer = (k == math.floor(k)) and (k <= 170.0)
         signed = math.gamma(top + 1.0) / (math.gamma(k + 1.0) * math.gamma(top - k + 1.0))
-        value = math.where(integer, _comb_product(top, k), signed)
-        value = math.where(k < 0.0, top * 0.0, value)
+        value = _comb_product(top, k) if integer else signed
+        value = top * 0.0 if k < 0.0 else value
         empty = math.where((k == 0.0) and (top == -1.0), k * 0.0 + 1.0, math.nan)
-        value = math.where(top < 0.0, empty, value)
+        value = empty if top < 0.0 else value
     else:
         value = _comb(n, k)
     return value

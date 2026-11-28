@@ -11,8 +11,8 @@ def factorial[F: fp](n: F) -> F:
     value = n * 0.0 + 1.0
     index = n * 0.0
     for _ in range(170):
-        value = math.where(index < n, value * (index + 1.0), value)
+        value = value * (index + 1.0) if index < n else value
         index = index + 1.0
-    value = math.where(n > 170.0, n * 0.0 + math.inf, value)
-    value = math.where(_is_integer(n) > 0.0, value, math.gamma(n + 1.0))
+    value = n * 0.0 + math.inf if n > 170.0 else value
+    value = value if _is_integer(n) > 0.0 else math.gamma(n + 1.0)
     return math.where(n < 0.0, 0.0, value)

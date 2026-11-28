@@ -52,5 +52,5 @@ def elliprj[F: fp](x: F, y: F, z: F, p: F) -> F:
     """Carlson's RJ(x, y, z, p), for x, y, z >= 0 and p > 0; a negative argument or p = 0 gives NaN, and the integral
     diverges to infinity when two of x, y, z are zero."""
     two_zero = ((x == 0.0) and (y == 0.0)) or ((x == 0.0) and (z == 0.0)) or ((y == 0.0) and (z == 0.0))
-    value = math.where(two_zero, x * 0.0 + math.inf, _carlson_rj(x, y, z, p))
+    value = x * 0.0 + math.inf if two_zero else _carlson_rj(x, y, z, p)
     return math.where((x >= 0.0) and (y >= 0.0) and (z >= 0.0) and (p > 0.0), value, math.nan)

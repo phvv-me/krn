@@ -49,15 +49,15 @@ def owens_t[F: fp](h: F, a: F) -> F:
     absolute floor of 1e-6 on the reference."""
     magnitude = math.abs(a)
     height = math.abs(h)
-    inside = _owens_quadrature(height, math.where(magnitude > 1.0, magnitude * 0.0 + 1.0, magnitude))
+    inside = _owens_quadrature(height, magnitude * 0.0 + 1.0 if magnitude > 1.0 else magnitude)
     scaled = magnitude * height
     cdf_h, tail_h = math.ndtr(height), math.ndtr(-height)
     cdf_ah, tail_ah = math.ndtr(scaled), math.ndtr(-scaled)
     outside = (
         0.5 * cdf_h * tail_ah
         + 0.5 * cdf_ah * tail_h
-        - _owens_quadrature(scaled, math.where(magnitude > 1.0, 1.0 / magnitude, magnitude * 0.0))
+        - _owens_quadrature(scaled, 1.0 / magnitude if magnitude > 1.0 else magnitude * 0.0)
     )
-    value = math.where(magnitude > 1.0, outside, inside)
-    sign = math.where(a < 0.0, a * 0.0 - 1.0, a * 0.0 + 1.0)
+    value = outside if magnitude > 1.0 else inside
+    sign = a * 0.0 - 1.0 if a < 0.0 else a * 0.0 + 1.0
     return sign * value

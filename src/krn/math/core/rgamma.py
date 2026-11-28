@@ -13,4 +13,4 @@ def rgamma[F: fp](x: F) -> F:
     minus gammaln times gammasgn everywhere else; a NaN gives NaN."""
     whole = math.floor(x)
     value = gammasgn(x) * math.exp(-gammaln(x))
-    return math.where((x <= 0.0) and (x == whole), x * 0.0, value)
+    return x * 0.0 if (x <= 0.0) and (x == whole) else value

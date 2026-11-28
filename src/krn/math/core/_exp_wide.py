@@ -12,4 +12,4 @@ def _exp_wide[F: f32](x: F) -> f32:
     the one rounding to f32 gives the subnormal results and the infinity past the largest float as the conversion
     does. A NaN is returned as it is."""
     d = math.clip(math.where(x == x, x, 0.0), -104.0, 89.0).to(f64)
-    return math.where(x == x, _exp_double(d).to(f32), x)
+    return _exp_double(d).to(f32) if x == x else x

@@ -15,6 +15,6 @@ def gcd[I: ℤ](a: I, b: I) -> I:
     for _ in range(96):
         done = y == 0
         r = x % math.where(done, 1, y)
-        x = math.where(done, x, y)
+        x = x if done else y
         y = math.where(done, 0, r)
     return math.abs(x)

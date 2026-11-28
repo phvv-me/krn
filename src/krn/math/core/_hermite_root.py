@@ -27,7 +27,7 @@ def _hermite_root[F: fp](n: i32 | int, nf: F, position: F) -> F:
     k-th zero from the outside (solved by forty Newton steps from pi / 2, where the function is convex), then thirty
     Newton steps on p_n whose slope is sqrt(2n) p_(n-1). The middle zero of an odd n is zero."""
     last = nf - 1.0
-    outer = math.where(position < last - position, position, last - position)
+    outer = position if position < last - position else last - position
     k = outer + 1.0
     c = (4.0 * k - 1.0) * 3.141592653589793 / (4.0 * nf + 2.0)
     phi = nf * 0.0 + 1.5707963267948966
@@ -37,4 +37,4 @@ def _hermite_root[F: fp](n: i32 | int, nf: F, position: F) -> F:
     slope_scale = math.sqrt(2.0 * nf)
     for _ in range(30):
         x = x - _hermite_p(n, x) / (slope_scale * _hermite_p(n - 1, x))
-    return math.where(2.0 * position < last, -x, math.where(2.0 * position == last, x * 0.0, x))
+    return -x if 2.0 * position < last else x * 0.0 if 2.0 * position == last else x

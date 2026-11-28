@@ -8,11 +8,11 @@ def whole[I: Integer](x: I) -> I:
 
 
 def larger[I: Integer](x: I, y: I) -> I:
-    return math.where(x >= y, x, y)
+    return x if x >= y else y
 
 
 def smaller[I: Integer](x: I, y: I) -> I:
-    return math.where(x <= y, x, y)
+    return x if x <= y else y
 
 
 def rectified[I: Integer](x: I) -> I:
@@ -34,8 +34,8 @@ def signed_as[I: Integer](x: I, y: I) -> I:
     """The size of x with the sign of y, where zero counts as positive; an unsigned value is itself.
 
     The least value of a signed type has no positive twin, and stays itself as it does under `-`."""
-    size = math.where(x < 0, 0 - x, x)
-    return math.where(y < 0, 0 - size, size)
+    size = 0 - x if x < 0 else x
+    return 0 - size if y < 0 else size
 
 
 def product_plus[I: Integer](a: I, b: I, c: I) -> I:
@@ -64,7 +64,7 @@ def truncated_remainder[I: Integer](x: I, y: I) -> I:
     `%` floors the quotient, so its remainder has the sign of y, and moves by y where the two signs differ. A zero y
     raises, as `%` does."""
     floored = x % y
-    return math.where(floored != 0 and (x < 0) != (y < 0), floored - y, floored)
+    return floored - y if floored != 0 and (x < 0) != (y < 0) else floored
 
 
 def whole_exponent[I: Integer](x: I) -> i32:
@@ -73,4 +73,4 @@ def whole_exponent[I: Integer](x: I) -> i32:
     size of a signed minimum."""
     size = math.abs_diff(x, x * 0)
     place = (math.clz(size * 0) - 1 - math.clz(size)).to(i32)
-    return math.where(x == 0, place * 0 - 2147483647 - 1, place)
+    return place * 0 - 2147483647 - 1 if x == 0 else place

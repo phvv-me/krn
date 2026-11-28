@@ -20,8 +20,8 @@ def _angular_nodes[F: fp](x: Vector[F], c: Vector[F], k0: F, index: F, m: F, s: 
         value, slope = _angular_at(x[i], c2, s, m, lam, a_even, a_odd)
         outside = x[i] * 0.0 / (x[i] * 0.0)
         bad = (invalid > 0.5) or (math.abs(x[i]) > 0.9) or (math.abs(c[i]) > 10.0)
-        value_out[i] = math.where(bad, outside, value)
-        slope_out[i] = math.where(bad, outside, slope)
+        value_out[i] = outside if bad else value
+        slope_out[i] = outside if bad else slope
     return value_out, slope_out
 
 

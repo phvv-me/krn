@@ -14,7 +14,7 @@ def _log_total(power: i32, size: u64, exponent: i32, below: u1) -> tuple[u64, i3
     whole = math.abs(power).to(u64) << 40
     part = _shifted(size, exponent + 40)
     apart = (power < 0) != below
-    joined = math.where(apart, whole - part, whole + part)
+    joined = whole - part if apart else whole + part
     lone = power == 0
-    negative = math.where(lone, below, u1(power < 0))
-    return math.where(lone, size, joined), math.where(lone, exponent, exponent * 0 - 40), negative
+    negative = below if lone else u1(power < 0)
+    return size if lone else joined, exponent if lone else exponent * 0 - 40, negative

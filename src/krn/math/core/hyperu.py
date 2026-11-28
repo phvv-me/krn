@@ -24,8 +24,8 @@ def hyperu[F: fp](a: F, b: F, z: F) -> F:
     for _ in range(64):
         middle = (low_bound + high_bound) * 0.5
         slope = a + c * math.expit(middle) - z * math.exp(middle)
-        low_bound = math.where(slope > 0.0, middle, low_bound)
-        high_bound = math.where(slope > 0.0, high_bound, middle)
+        low_bound = middle if slope > 0.0 else low_bound
+        high_bound = high_bound if slope > 0.0 else middle
     peak = (low_bound + high_bound) * 0.5
     peak_exponent = a * peak - z * math.exp(peak) + c * math.softplus(peak)
     step = a * 0.0 + 0.028125
@@ -37,10 +37,10 @@ def hyperu[F: fp](a: F, b: F, z: F) -> F:
         total = total + math.exp(a * u - z * math.exp(u) + c * math.softplus(u) - peak_exponent) * math.cosh(theta)
         index = index + 1.0
     value = math.exp(peak_exponent - math.gammaln(a)) * step * total
-    positive = math.where(a > 0.0, value, math.where(a == 0.0, 1.0, math.nan))
+    positive = value if a > 0.0 else math.where(a == 0.0, 1.0, math.nan)
     at_zero = math.where(
         a > 0.0,
         math.where(b < 1.0, math.gamma(1.0 - b) / math.gamma(a - b + 1.0), math.inf),
         1.0,
     )
-    return math.where(z > 0.0, positive, math.where((z == 0.0) and (a >= 0.0), at_zero, math.nan))
+    return positive if z > 0.0 else math.where((z == 0.0) and (a >= 0.0), at_zero, math.nan)

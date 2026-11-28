@@ -25,5 +25,5 @@ def _half_log2_scaled[H: fp](x: H, factor: u64) -> H:
     lift = math.clz(math.max(total, total * 0 + 1)).to(i32) - 1
     scaled = umul64hi(_shifted(total, lift), factor)
     bits = _placed(x, math.max(scaled, scaled * 0 + 1), place - lift + 2, u1(0), u1(1))
-    signed = bits | math.where(negative, bits * 0 + 0x8000, bits * 0)
-    return _half_log_edges(x, math.where(scaled == 0, x * 0.0, math.bitcast(signed, x.dtype)))
+    signed = bits | (bits * 0 + 0x8000 if negative else bits * 0)
+    return _half_log_edges(x, x * 0.0 if scaled == 0 else math.bitcast(signed, x.dtype))

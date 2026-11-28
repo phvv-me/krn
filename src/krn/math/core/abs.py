@@ -13,7 +13,6 @@ from ._identity import _identity
 from ._lanes import _lanes
 from ._operand_sets import FLOATS, SIGNED, UNSIGNED, Shape
 from ._select_negative import _select_negative
-from .where import where
 
 
 def _absolute_float(lower: Services, operands: tuple[Expr, ...], shape: Shape, span: Span) -> Expr:
@@ -51,7 +50,7 @@ def abs[X: ℝ](
 ) -> X | Tile[X] | Tensor[X] | float | int:
     """Absolute value: a float clears its sign bit, and a signed integer negates when it is negative, so the minimum
     of its type raises. Python's `abs` is this operation."""
-    return where(x < 0, -x, x)
+    return -x if x < 0 else x
 
 
 same_as(builtins.abs, abs)

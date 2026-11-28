@@ -23,4 +23,4 @@ def yv[F: fp](v: F, x: F) -> F:
     count = math.floor(0.0 - v)
     odd = count - 2.0 * math.floor(count * 0.5)
     half_order = (x == 0.0) and (v < 0.0) and (v - math.floor(v) == 0.5)
-    return math.where(half_order, (1.0 - 2.0 * odd) * 0.0, y)
+    return (1.0 - 2.0 * odd) * 0.0 if half_order else y

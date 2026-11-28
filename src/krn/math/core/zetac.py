@@ -25,12 +25,14 @@ def _zeta_reflected[F: fp](s: F) -> F:
     half = s * 0.5
     whole = math.rint(half)
     odd = math.floor(whole * 0.5) * 2.0 != whole
-    sign = math.where(odd, -(s * 0.0 + 1.0), s * 0.0 + 1.0)
+    sign = -(s * 0.0 + 1.0) if odd else s * 0.0 + 1.0
     sine = sign * math.sinpi(half - whole)
     one_minus = 1.0 - s
     log_power = s * 0.6931471805599453 + (s - 1.0) * 1.1447298858494002
-    scale = math.where(
-        one_minus <= 34.0, math.exp(log_power) * math.gamma(one_minus), math.exp(log_power + math.gammaln(one_minus))
+    scale = (
+        math.exp(log_power) * math.gamma(one_minus)
+        if one_minus <= 34.0
+        else math.exp(log_power + math.gammaln(one_minus))
     )
     return scale * sine * _zeta_shifted(one_minus, one_minus * 0.0 + 1.0)
 
@@ -45,6 +47,6 @@ def zetac[F: fp](s: F) -> F:
     in float64 on neon: 2.2e-15 relative on that grid, and 1.5e-13 at s from -100 to -250, where the rounding of gammaln
     grows with |s|. In float32 the error grows with |s| toward the overflow, 1.4e-5 near s = -60 on apple_m4."""
     lower = _zeta_shifted(s, s * 0.0 + 1.0) - 1.0
-    value = math.where(s > 1.0, _zetac_upper(s), math.where(s >= 0.0, lower, _zeta_reflected(s) - 1.0))
-    value = math.where(s == 1.0, s * 0.0 + math.inf, value)
-    return math.where(s == math.inf, 1.0 / s, value)
+    value = _zetac_upper(s) if s > 1.0 else lower if s >= 0.0 else _zeta_reflected(s) - 1.0
+    value = s * 0.0 + math.inf if s == 1.0 else value
+    return 1.0 / s if s == math.inf else value

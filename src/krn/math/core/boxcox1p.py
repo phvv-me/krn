@@ -14,4 +14,4 @@ def boxcox1p[F: fp](x: F, lmbda: F) -> F:
     Approximate, measured on apple_m4 over a dense grid of float32 pairs: 223 ulp, the worst at large
     |lmbda * log1p(x)|; the float32 product and log carry that error, so the bound grows with the product.
     """
-    return math.where(math.abs(lmbda) < 1e-19, math.log1p(x), _box_transform(math.log1p(x), lmbda))
+    return math.log1p(x) if math.abs(lmbda) < 1e-19 else _box_transform(math.log1p(x), lmbda)

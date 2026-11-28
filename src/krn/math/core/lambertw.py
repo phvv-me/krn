@@ -10,12 +10,12 @@ def _lambertw_principal[F: fp](x: F) -> F:
     near = -1.0 + root - root * root / 3.0
     far = math.log1p(x)
     large = math.log(x) - math.log(math.log(x))
-    w = math.where(x < -0.3, near, math.where(x < 3.0, far, large))
+    w = near if x < -0.3 else far if x < 3.0 else large
     for _ in range(8):
         e = math.exp(w)
         f = w * e - x
-        w = w - math.where(f == 0.0, x * 0.0, f / (e * (w + 1.0) - (w + 2.0) * f / (2.0 * w + 2.0)))
-    return math.where(x == math.inf, x, w)
+        w = w - (x * 0.0 if f == 0.0 else f / (e * (w + 1.0) - (w + 2.0) * f / (2.0 * w + 2.0)))
+    return x if x == math.inf else w
 
 
 @operation
@@ -26,4 +26,4 @@ def lambertw[F: fp](x: F) -> F:
     1.3e-6 in float32 on apple_m4 and neon, and 6.8e-16 relative (4.4e-16 absolute) in float64 on neon; the test bound
     for float64 is 1e-14, fifteen times the measured error."""
     branch_point = -0.36787944117144233
-    return math.where(x < branch_point, x * 0.0 + math.nan, _lambertw_principal(x))
+    return x * 0.0 + math.nan if x < branch_point else _lambertw_principal(x)

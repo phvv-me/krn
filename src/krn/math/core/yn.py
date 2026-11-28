@@ -26,15 +26,15 @@ def yn[F: fp](n: F, x: F) -> F:
     order = math.abs(n)
     prev = y0(x)
     cur = y1(x)
-    value = math.where(order == 0.0, prev, cur)
+    value = prev if order == 0.0 else cur
     for k in range(1, 256):
         nxt = (2 * k) / x * cur - math.where(math.abs(prev) == math.inf, 0.0, prev)
-        value = math.where(order == k + 1, nxt, value)
+        value = nxt if order == k + 1 else value
         prev = cur
         cur = nxt
     _, large = _jy_large_nonneg(order, math.abs(x))
-    value = math.where(x > 300.0, large, value)
+    value = large if x > 300.0 else value
     value = math.where(x == 0.0, -math.inf, value)
     odd = order - 2.0 * math.floor(order * 0.5) == 1.0
-    value = math.where(n < 0.0, math.where(odd, -value, value), value)
+    value = (-value if odd else value) if n < 0.0 else value
     return math.where((x < 0.0) or (order > 255.0) or (order != math.floor(order)), math.nan, value)

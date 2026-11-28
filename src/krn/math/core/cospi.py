@@ -31,11 +31,11 @@ def cospi[F: fp](x: F) -> F:
 def _cospi_cpu[F: fp](x: F) -> F:
     """cos(pi x) from x reduced by halves, as `_sinpi_cpu` reduces it: a half integer gives +0."""
     even = abs(x) >= 9007199254740992.0
-    held = where(even, x * 0.0, x)
+    held = x * 0.0 if even else x
     n = rint(held + held)
     rest = held - n * 0.5
     q = n - 4.0 * floor(n * 0.25)
     s = sin(rest * 3.141592653589793)
     c = cos(rest * 3.141592653589793)
-    value = where(q == 0.0, c, where(q == 1.0, -s, where(q == 2.0, -c, s)))
+    value = c if q == 0.0 else -s if q == 1.0 else -c if q == 2.0 else s
     return where(value == 0.0, 0.0, value)

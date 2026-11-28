@@ -14,20 +14,20 @@ def _gamma_invert[F: fp](a: F, y: F, lower: F) -> F:
     reached as well as one of 1e3; both functions are monotone, so the bisection never leaves the bracket. Two Newton
     steps in x then remove the resolution of log(x), which is the coarser of the two in float32."""
     small = y < 0.5
-    target = math.where(small, y, 1.0 - y)
-    tail = math.where(small, lower, 1.0 - lower)
+    target = y if small else 1.0 - y
+    tail = lower if small else 1.0 - lower
     low = target * 0.0 - 745.0
     high = target * 0.0 + 700.0
     for _ in range(64):
         middle = (low + high) * 0.5
         x = math.exp(middle)
-        mass = math.where(tail > 0.5, gammainc(a, x), gammaincc(a, x))
-        below = math.where(tail > 0.5, mass < target, mass > target)
-        low = math.where(below, middle, low)
-        high = math.where(below, high, middle)
+        mass = gammainc(a, x) if tail > 0.5 else gammaincc(a, x)
+        below = mass < target if tail > 0.5 else mass > target
+        low = middle if below else low
+        high = high if below else middle
     x = math.exp((low + high) * 0.5)
     for _ in range(2):
-        mass = math.where(tail > 0.5, gammainc(a, x), gammaincc(a, x))
+        mass = gammainc(a, x) if tail > 0.5 else gammaincc(a, x)
         density = math.exp((a - 1.0) * math.log(x) - x - gammaln(a))
-        x = math.where(x > 0.0, x - (2.0 * tail - 1.0) * (mass - target) / density, x)
+        x = x - (2.0 * tail - 1.0) * (mass - target) / density if x > 0.0 else x
     return x

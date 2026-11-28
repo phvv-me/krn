@@ -8,7 +8,7 @@ from ._i_scaled_asymptotic import _i_scaled_asymptotic
 def _i1e_chebyshev[F: fp](x: F) -> F:
     """e**-x I1(x) on (8, 88], from Cephes' i1.c: sqrt(x) e**-x I1(x) is a Chebyshev series in t = 16 / x - 1 on
     [-1, 1), with its 25 coefficients and the constant term halved; the series is divided by sqrt(x)."""
-    return math.chebval(
+    return math.cheb(
         16.0 / x - 1.0,
         (
             0.38928811750914005,
@@ -46,4 +46,4 @@ def _i1e_above_8[F: fp](x: F) -> F:
     ulp from 88 up, where the fit's sum near t = -1 rounds to about a unit in float32 (|x| of 1e7)."""
     fit = _i1e_chebyshev(x)
     asymptotic = _i_scaled_asymptotic(x, x * 0.0 + 4.0)
-    return math.where(x <= 88.0, fit, asymptotic)
+    return fit if x <= 88.0 else asymptotic

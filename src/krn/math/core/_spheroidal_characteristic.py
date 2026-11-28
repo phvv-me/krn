@@ -21,7 +21,7 @@ def _cv_nodes[F: fp](c: Vector[F], k0: F, index: F, m: F, s: F, invalid: F, c_ma
         lam = _characteristic_value(c2, k0, index, m, s)
         outside = c[i] * 0.0 / (c[i] * 0.0)
         bad = (invalid > 0.5) or (math.abs(c[i]) > c_max)
-        value_out[i] = math.where(bad, outside, lam)
+        value_out[i] = outside if bad else lam
     return value_out
 
 

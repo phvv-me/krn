@@ -24,4 +24,4 @@ def _exp_f64_lanes[D: f64](x: D) -> f64:
     whole = (math.bitcast(n + 6755399441055744.0, i64) & 0xFFFFFFFFFFFFF) - 2251799813685248
     half = whole >> 1
     scaled = p * math.bitcast((half + 1023) << 52, f64) * math.bitcast((whole - half + 1023) << 52, f64)
-    return math.where(x == x, scaled, x)
+    return scaled if x == x else x

@@ -24,7 +24,7 @@ def hyp1f1[F: fp](a: F, b: F, x: F) -> F:
     the type is infinity. Measured on apple_m4 in
     float32 against scipy float64 over a in [0.2, 5], b in [0.5, 6], x in [-10, 10]: relative error 5.4e-5; the test
     bound is relative 1e-4 with an absolute floor of 1e-6."""
-    positive = _series_1f1(a, b, math.where(x < 0.0, x * 0.0 - x, x))
-    negative = math.exp(x) * _series_1f1(b - a, b, math.where(x < 0.0, x * 0.0 - x, x))
+    positive = _series_1f1(a, b, x * 0.0 - x if x < 0.0 else x)
+    negative = math.exp(x) * _series_1f1(b - a, b, x * 0.0 - x if x < 0.0 else x)
     constant = (b == 0.0) and ((a == 0.0) or (x == 0.0))
-    return math.where(constant, 1.0, math.where(x < 0.0, negative, positive))
+    return math.where(constant, 1.0, negative if x < 0.0 else positive)

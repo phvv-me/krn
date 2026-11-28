@@ -8,7 +8,6 @@ from ...errors import Span
 from ...facts.targets import Target
 from ...types.numbers.integer import Integer
 from ._general import _general
-from .where import where
 
 
 def _ceiling_division(args: Sequence[Expr], span: Span) -> Expr:
@@ -38,4 +37,4 @@ def cdiv[I: Integer](a: I, b: I | int) -> I:
     signed minimum divided by -1 does.
     """
     quotient = a // b
-    return quotient + where(a % b != 0, b // b, b - b)
+    return quotient + (b // b if a % b != 0 else b - b)

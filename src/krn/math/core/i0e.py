@@ -18,7 +18,7 @@ def i0e[F: fp](x: F) -> F:
     ax = math.abs(x)
     small = math.exp(-ax) * _i0_series(ax)
     large = _i0e_above_8(ax)
-    value = math.where(ax <= 8.0, small, large)
+    value = small if ax <= 8.0 else large
     return math.where(ax == math.inf, 0.0, value)
 
 
@@ -28,7 +28,7 @@ def _(x: f32):
 
     Within 4e-7 of the value in a float32 simulation; even in x."""
     size = math.abs(x)
-    near = math.exp(-size) * math.polyval(size * size, I0_NEAR_TERMS)
+    near = math.exp(-size) * math.poly(size * size, I0_NEAR_TERMS)
     held = math.fmax(size, BESSEL_I_EDGE)
-    far = math.chebval(16.0 / held - 1.0, I0_FAR_TERMS) / math.sqrt(held)
+    far = math.cheb(16.0 / held - 1.0, I0_FAR_TERMS) / math.sqrt(held)
     return near if size <= BESSEL_I_EDGE else (far if size == size else size)

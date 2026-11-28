@@ -36,8 +36,4 @@ def exp1[F: fp](x: F) -> F:
 
     Precise, measured on apple_m4 over a dense grid of float32 values: 3 ulp.
     """
-    return math.where(
-        x > 0.5,
-        _e1_fraction(x),
-        math.where(x > 0.0, _e1_series(x), math.where(x == 0.0, math.inf, math.nan)),
-    )
+    return _e1_fraction(x) if x > 0.5 else _e1_series(x) if x > 0.0 else math.where(x == 0.0, math.inf, math.nan)

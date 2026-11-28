@@ -11,7 +11,7 @@ def _beta_stirling_step[F: fp](y: F) -> F:
     difference itself."""
     w = 1.0 / (2.0 * y + 1.0)
     squared = w * w
-    series = squared * math.polyval(
+    series = squared * math.poly(
         squared,
         (
             0.3333333333333333,
@@ -33,7 +33,7 @@ def _beta_stirling_step[F: fp](y: F) -> F:
         ),
     )
     direct = (y + 0.5) * math.log1p(1.0 / y) - 1.0
-    return math.where(y < 1.0, direct, series)
+    return direct if y < 1.0 else series
 
 
 @operation
@@ -46,6 +46,6 @@ def _beta_stirling[F: fp](z: F) -> F:
     for _ in range(10):
         below = y < 10.0
         step = _beta_stirling_step(y)
-        total = total + math.where(below, step, z * 0.0)
-        y = math.where(below, y + 1.0, y)
+        total = total + (step if below else z * 0.0)
+        y = y + 1.0 if below else y
     return total + _stirling_series(y)

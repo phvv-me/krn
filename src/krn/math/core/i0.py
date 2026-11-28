@@ -21,7 +21,7 @@ def i0[F: fp](x: F) -> F:
     series = _i0_series(ax)
     head = math.where(ax <= 88.0, ax, 88.0)
     above = math.exp(head) * (math.exp(ax - head) * _i0e_above_8(ax))
-    value = math.where(ax <= 8.0, series, above)
+    value = series if ax <= 8.0 else above
     return math.where(ax == math.inf, math.nan, value)
 
 
@@ -32,8 +32,8 @@ def _(x: f32):
     Past BESSEL_I_EDGE it is e**|x| times I0_FAR_TERMS(16 / |x| - 1) / sqrt(|x|), the exponential taken as two
     halves, h (h s), so it does not overflow before I0 does, near 91."""
     size = math.abs(x)
-    near = math.polyval(size * size, I0_NEAR_TERMS)
+    near = math.poly(size * size, I0_NEAR_TERMS)
     held = math.fmax(size, BESSEL_I_EDGE)
     half = math.exp(0.5 * size, method="precise")
-    far = half * (half * (math.chebval(16.0 / held - 1.0, I0_FAR_TERMS) / math.sqrt(held)))
+    far = half * (half * (math.cheb(16.0 / held - 1.0, I0_FAR_TERMS) / math.sqrt(held)))
     return near if size <= BESSEL_I_EDGE else (far if size == size else size)

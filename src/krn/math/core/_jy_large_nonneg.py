@@ -56,10 +56,10 @@ def _jy_large_nonneg[F: fp](nu: F, x: F) -> tuple[F, F]:
     for k in range(1, 256):
         c = (mu + k) * two_over_x
         j_next = c * jb - ja
-        y_next = math.where(math.abs(yb) == math.inf, c * yb, c * yb - ya)
+        y_next = c * yb if math.abs(yb) == math.inf else c * yb - ya
         active = nl >= (k + 1)
-        ja = math.where(active, jb, ja)
-        jb = math.where(active, j_next, jb)
-        ya = math.where(active, yb, ya)
-        yb = math.where(active, y_next, yb)
-    return math.where(nl >= 1.0, jb, ja), math.where(nl >= 1.0, yb, ya)
+        ja = jb if active else ja
+        jb = j_next if active else jb
+        ya = yb if active else ya
+        yb = y_next if active else yb
+    return jb if nl >= 1.0 else ja, yb if nl >= 1.0 else ya

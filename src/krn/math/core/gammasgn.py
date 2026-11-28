@@ -13,7 +13,7 @@ def gammasgn[F: fp](x: F) -> F:
     whole = math.floor(x)
     odd = math.floor(x * 0.5) * 2.0 != whole
     one = math.where(x != x, x, 1.0)
-    sign = math.where(odd, -one, one)
-    value = math.where(x > 0.0, one, sign)
+    sign = -one if odd else one
+    value = one if x > 0.0 else sign
     pole = math.where(x == 0.0, math.copysign(1.0, x), math.nan)
-    return math.where((x <= 0.0) and (x == whole), pole, value)
+    return pole if (x <= 0.0) and (x == whole) else value

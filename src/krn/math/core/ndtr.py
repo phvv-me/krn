@@ -29,7 +29,7 @@ def _(x: f32):
     of x halved, so the argument is never rounded, and 1 minus that for a positive x."""
     size = math.abs(x)
     scaled = -x * SQRT_HALF
-    near = 0.5 - 0.5 * (scaled * math.polyval(scaled * scaled, ERF_NEAR_TERMS))
+    near = 0.5 - 0.5 * (scaled * math.poly(scaled * scaled, ERF_NEAR_TERMS))
     held = math.fmax(size, ERF_NEAR * SQRT_TWO)
     z = held * held
     tail = 0.5 * _erfc_far(0.5 * z, 0.5 * math.fma(held, held, -z), SQRT_TWO / held)

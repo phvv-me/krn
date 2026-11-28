@@ -10,8 +10,8 @@ def _lifted(significand: u64, exponent: i32) -> tuple[u64, i32]:
     """A significand shifted until its first bit is bit 61, and the exponent of its unit after the shift.
 
     A zero stays zero and takes an exponent below every other, so it is never the term the other is moved to."""
-    shift = math.clz(math.where(significand == 0, significand * 0 + 1, significand)).to(i32) - 2
-    return significand << shift.to(u64), math.where(significand == 0, exponent * 0 - 100000, exponent - shift)
+    shift = math.clz(significand * 0 + 1 if significand == 0 else significand).to(i32) - 2
+    return significand << shift.to(u64), exponent * 0 - 100000 if significand == 0 else exponent - shift
 
 
 @kernel
@@ -19,7 +19,7 @@ def _lowered(value: u64, places: i32) -> u64:
     """`value` shifted right by `places`, 63 at most, with every bit it loses kept as one sticky bit in bit 0."""
     count = math.min(math.max(places, places * 0), places * 0 + 63).to(u64)
     lost = (value & ((value * 0 + 1 << count) - 1)) != 0
-    return (value >> count) | math.where(lost, value * 0 + 1, value * 0)
+    return (value >> count) | (value * 0 + 1 if lost else value * 0)
 
 
 @kernel
@@ -36,8 +36,8 @@ def _terms[H: fp](a: H, b: H, c: H) -> tuple[u64, u64, i32, u1]:
     product, raised = _lifted((first * second).to(u64), high + low - 2 * span)
     addend, held = _lifted(third.to(u64), own - span)
     ahead = raised >= held
-    moved = _lowered(math.where(ahead, addend, product), math.where(ahead, raised - held, held - raised))
-    return math.where(ahead, product, addend), moved, math.where(ahead, raised, held), u1(ahead)
+    moved = _lowered(addend if ahead else product, raised - held if ahead else held - raised)
+    return product if ahead else addend, moved, raised if ahead else held, u1(ahead)
 
 
 @kernel
@@ -50,7 +50,7 @@ def _total[H: fp](a: H, b: H, c: H) -> tuple[u64, i32, u1]:
     under = math.bitcast(c, u16) >= 0x8000
     leading = (ahead and crossed) or (not ahead and under)
     turned = crossed != under and top < moved
-    size = math.where(crossed == under, top + moved, math.where(top >= moved, top - moved, moved - top))
+    size = top + moved if crossed == under else top - moved if top >= moved else moved - top
     return size, exponent, u1((leading and not turned) or (turned and not leading))
 
 
@@ -63,8 +63,8 @@ def _cut(size: u64, drop: i32) -> tuple[u64, i32]:
     rest = size & ((size * 0 + 1 << count) - 1)
     half = size * 0 + 1 << (count - 1)
     one = drop * 0 + 1
-    state = math.where(rest == 0, one * 0, math.where(rest < half, one, math.where(rest == half, one * 2, one * 3)))
-    return math.where(drop > 63, size * 0, size >> count), math.where(drop > 63, one, state)
+    state = one * 0 if rest == 0 else one if rest < half else one * 2 if rest == half else one * 3
+    return size * 0 if drop > 63 else size >> count, one if drop > 63 else state
 
 
 @kernel
@@ -80,9 +80,9 @@ def _placed[H: fp](like: H, size: u64, exponent: i32, outward: u1, nearest: u1) 
     kept, state = _cut(size, first - (10 if unit == 1024 else 7) + math.max(1 - field, field * 0))
     even = state == 3 or (state == 2 and (kept & 1) == 1)
     grown = (nearest and even) or (not nearest and outward and state != 0)
-    bits = (math.max(field, field * 0 + 1) - 1).to(u64) * unit + kept + math.where(grown, kept * 0 + 1, kept * 0)
+    bits = (math.max(field, field * 0 + 1) - 1).to(u64) * unit + kept + (kept * 0 + 1 if grown else kept * 0)
     top = bits * 0 + (32768 // unit - 1) * unit
-    return math.where(bits >= top, math.where(nearest or outward, top, top - 1), bits).to(u16)
+    return ((top if nearest or outward else top - 1) if bits >= top else bits).to(u16)
 
 
 @kernel
@@ -95,12 +95,12 @@ def _fused[H: fp](a: H, b: H, c: H, mode: i32) -> H:
     crossed = (math.bitcast(a, u16) ^ math.bitcast(b, u16)) >= 0x8000
     under = math.bitcast(c, u16) >= 0x8000
     outward = (mode == 1 and negative) or (mode == 2 and not negative)
-    bits = _placed(a, math.where(size == 0, size * 0 + 1, size), exponent, u1(outward), u1(mode == 0))
-    signed = math.where(negative, bits | 0x8000, bits)
-    zero = math.where((crossed and under) or (mode == 1 and crossed != under), bits * 0 + 0x8000, bits * 0)
-    special = math.where(_is_finite(a) and _is_finite(b), c, a * b + c)
+    bits = _placed(a, size * 0 + 1 if size == 0 else size, exponent, u1(outward), u1(mode == 0))
+    signed = bits | 0x8000 if negative else bits
+    zero = bits * 0 + 0x8000 if (crossed and under) or (mode == 1 and crossed != under) else bits * 0
+    special = c if _is_finite(a) and _is_finite(b) else a * b + c
     finite = _is_finite(a) and _is_finite(b) and _is_finite(c)
-    return math.where(finite, math.bitcast(math.where(size == 0, zero, signed), a.dtype), special)
+    return math.bitcast(zero if size == 0 else signed, a.dtype) if finite else special
 
 
 @kernel

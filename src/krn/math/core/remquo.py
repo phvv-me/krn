@@ -14,9 +14,9 @@ def remquo[F: fp](x: F, y: F) -> tuple[F, i32]:
     up = m > half
     odd_tie = (m == half) and ((low & 1) == 1)
     round_up = up or odd_tie
-    value = math.copysign(math.where(round_up, half, m), math.where(round_up, -x, x))
-    count = (low + math.where(round_up, low * 0 + 1, low * 0)) & 7
+    value = math.copysign(half if round_up else m, -x if round_up else x)
+    count = (low + (low * 0 + 1 if round_up else low * 0)) & 7
     negative = math.copysign(1.0, x) * math.copysign(1.0, y) < 0.0
-    quotient = math.where(negative, low * 0 - count, count)
+    quotient = low * 0 - count if negative else count
     invalid = (y == 0.0) or math.isinf(x) or math.isnan(x) or math.isnan(y)
-    return math.where(invalid, math.nan, value), math.where(invalid, low * 0, quotient)
+    return math.where(invalid, math.nan, value), low * 0 if invalid else quotient

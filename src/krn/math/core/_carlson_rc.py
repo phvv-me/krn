@@ -14,4 +14,4 @@ def _carlson_rc[F: fp](x: F, y: F) -> F:
         yt = 0.25 * (yt + lam)
     ave = (xt + 2.0 * yt) / 3.0
     s = (yt - ave) / ave
-    return (1.0 + s * s * math.polyval(s, (0.3, 0.14285714285714285, 0.375, 0.4090909090909091))) / math.sqrt(ave)
+    return (1.0 + s * s * math.poly(s, (0.3, 0.14285714285714285, 0.375, 0.4090909090909091))) / math.sqrt(ave)

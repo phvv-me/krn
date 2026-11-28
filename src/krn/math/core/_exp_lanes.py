@@ -21,4 +21,4 @@ def _exp_lanes[F: f32](x: F) -> f32:
     whole = (math.bitcast(n + 12582912.0, i32) & 0x7FFFFF) - 4194304
     half = whole >> 1
     scaled = p * math.bitcast((half + 127) << 23, f32) * math.bitcast((whole - half + 127) << 23, f32)
-    return math.where(x == x, scaled, x)
+    return scaled if x == x else x

@@ -1,4 +1,3 @@
-from ... import math
 from ..._internals.operation import operation
 from ...types.numbers.integer import i32, u32
 from .umulhi import umulhi
@@ -13,5 +12,5 @@ def mulhi(x: i32, y: i32) -> i32:
     unsigned_x = x.to(u32)
     unsigned_y = y.to(u32)
     high = umulhi(unsigned_x, unsigned_y)
-    high = high - math.where(x < 0, unsigned_y, unsigned_y * 0) - math.where(y < 0, unsigned_x, unsigned_x * 0)
+    high = high - (unsigned_y if x < 0 else unsigned_y * 0) - (unsigned_x if y < 0 else unsigned_x * 0)
     return high.to(i32)

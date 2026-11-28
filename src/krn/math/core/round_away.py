@@ -6,7 +6,6 @@ from ...types.numbers.floating import fp
 from ._identity import _identity
 from .copysign import copysign
 from .trunc import trunc
-from .where import where
 
 
 @Unary
@@ -22,4 +21,4 @@ def round_away[F: fp](x: F) -> F:
     whole = trunc(x)
     gap = x - whole
     sign = copysign(1.0, x)
-    return where(where(gap < 0.0, -gap, gap) >= 0.5, whole + sign, whole)
+    return whole + sign if (-gap if gap < 0.0 else gap) >= 0.5 else whole

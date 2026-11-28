@@ -12,7 +12,6 @@ from ._reduce import _reduce
 from ._sin_dd import _sin_dd
 from ._two_prod import _two_prod
 from .bitcast import bitcast
-from .where import where
 
 
 @kernel
@@ -28,12 +27,12 @@ def _div_dd[F: fp](ah: F, al: F, bh: F, bl: F) -> F:
 def _tan_composed[F: fp](x: F) -> F:
     """tan(x) for |x| > 2**13 (the guard's composed body): sin over cos, or -cos over sin in the odd quadrants, as a
     double-float quotient."""
-    ax = where(x < 0.0, -x, x)
+    ax = -x if x < 0.0 else x
     n, rh, rl = _reduce(ax)
     sh, sl = _sin_dd(rh, rl)
     ch, cl = _cos_dd(rh, rl)
-    res = where((n & 1) == 0, _div_dd(sh, sl, ch, cl), -_div_dd(ch, cl, sh, sl))
-    return where(x < 0.0, -res, res)
+    res = _div_dd(sh, sl, ch, cl) if (n & 1) == 0 else -_div_dd(ch, cl, sh, sl)
+    return -res if x < 0.0 else res
 
 
 @Versioned

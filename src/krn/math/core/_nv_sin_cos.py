@@ -2,7 +2,6 @@ from ...frontend.kernel import kernel
 from ...types.numbers.floating import f32
 from ...types.numbers.integer import u32
 from .fma import fma
-from .where import where
 
 
 @kernel
@@ -13,10 +12,10 @@ def _nv_sin_cos(x: f32, quadrant: u32) -> f32:
     fused steps serves both functions."""
     square = x * x
     cosine = quadrant & 1 != 0
-    eighth = where(cosine, f32(2.44331571e-5), f32(-1.95152959e-4))
-    sixth = where(cosine, f32(-1.38873163e-3), f32(8.33216087e-3))
-    fourth = where(cosine, f32(4.16666457e-2), f32(-1.66666546e-1))
-    second = where(cosine, f32(-0.5), f32(0.0))
+    eighth = f32(2.44331571e-5) if cosine else f32(-1.95152959e-4)
+    sixth = f32(-1.38873163e-3) if cosine else f32(8.33216087e-3)
+    fourth = f32(4.16666457e-2) if cosine else f32(-1.66666546e-1)
+    second = f32(-0.5) if cosine else f32(0.0)
     inner = fma(eighth, square, sixth, square, fourth, square, second)
-    value = fma(inner, where(cosine, square, x), where(cosine, f32(1.0), x))
-    return where(quadrant & 2 != 0, -value, value)
+    value = fma(inner, square if cosine else x, f32(1.0) if cosine else x)
+    return -value if quadrant & 2 != 0 else value

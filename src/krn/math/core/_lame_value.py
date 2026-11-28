@@ -14,18 +14,18 @@ def _lame_value[F: fp](s: F, h2: F, k2: F, nu: F, e1: F, e2: F, qq: F, m: F, a: 
     acc = s * 0.0
     for j in range(9):
         kf = s * 0.0 + (8 - j)
-        e_lo = math.where(kf == m, s * 0.0 + 1.0, e_lo)
+        e_lo = s * 0.0 + 1.0 if kf == m else e_lo
         acc = acc * w + e_lo
         a_below, _, _ = _row(kf - 1.0, h2, k2, nu, e1, e2, qq)
         _, b_k, _ = _row(kf, h2, k2, nu, e1, e2, qq)
         _, _, c_above = _row(kf + 1.0, h2, k2, nu, e1, e2, qq)
         active = (kf > 0.5) and (kf < m + 0.5)
-        divisor = math.where(active, a_below, s * 0.0 + 1.0)
+        divisor = a_below if active else s * 0.0 + 1.0
         numerator = -((b_k + a) * e_lo + c_above * e_hi)
-        e_new = math.where(active, numerator / divisor, s * 0.0)
+        e_new = numerator / divisor if active else s * 0.0
         e_hi = e_lo
         e_lo = e_new
-    s_power = math.where(nu > 0.25, s, s * 0.0 + 1.0)
-    root_h = math.where(e1 > 0.25, math.sqrt(math.abs(s * s - h2)), s * 0.0 + 1.0)
-    root_k = math.where(e2 > 0.25, math.sqrt(math.abs(s * s - k2)), s * 0.0 + 1.0)
+    s_power = s if nu > 0.25 else s * 0.0 + 1.0
+    root_h = math.sqrt(math.abs(s * s - h2)) if e1 > 0.25 else s * 0.0 + 1.0
+    root_k = math.sqrt(math.abs(s * s - k2)) if e2 > 0.25 else s * 0.0 + 1.0
     return sign * s_power * root_h * root_k * m_sign * acc

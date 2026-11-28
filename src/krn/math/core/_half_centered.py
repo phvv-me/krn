@@ -18,5 +18,5 @@ def _half_centered[H: fp](x: H) -> tuple[i32, u64]:
     lead = 63 - math.clz(wide).to(i32)
     raised = wide << (62 - lead).to(u64)
     above = raised >= 6521908912666391106
-    power = lead + field - span + math.where(above, lead * 0 + 1, lead * 0)
-    return power, math.where(above, raised >> 1, raised)
+    power = lead + field - span + (lead * 0 + 1 if above else lead * 0)
+    return power, raised >> 1 if above else raised

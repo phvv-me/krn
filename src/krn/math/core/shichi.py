@@ -51,8 +51,8 @@ def shichi[F: fp](x: F) -> tuple[F, F]:
     small_chi = _chi_series(ax)
     half_ei = _half_ei_asymptotic(ax)
     half_e1 = 0.5 * exp1(ax)
-    shi = math.where(ax <= 88.0, small_shi, half_ei + half_e1)
-    chi = math.where(ax <= 88.0, small_chi, half_ei - half_e1)
+    shi = small_shi if ax <= 88.0 else half_ei + half_e1
+    chi = small_chi if ax <= 88.0 else half_ei - half_e1
     shi = math.where(ax == math.inf, math.inf, shi)
     chi = math.where(ax == math.inf, math.inf, chi)
-    return math.where(x < 0.0, -shi, shi), math.where(ax == 0.0, -math.inf, chi)
+    return -shi if x < 0.0 else shi, math.where(ax == 0.0, -math.inf, chi)

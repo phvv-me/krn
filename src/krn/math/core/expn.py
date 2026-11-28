@@ -23,10 +23,10 @@ def _expn_recurrence[F: fp](x: F, n: F) -> F:
     one, so the error does not grow."""
     decay = math.exp(-x)
     value = exp1(x)
-    result = math.where(n == 1.0, value, value * 0.0)
+    result = value if n == 1.0 else value * 0.0
     for k in range(1, 64):
         value = (decay - x * value) / k
-        result = math.where(n == k + 1, value, result)
+        result = value if n == k + 1 else result
     return result
 
 
@@ -41,7 +41,7 @@ def expn[F: fp](n: F, x: F) -> F:
     the worst at the continued fraction's entry near x = 25.
     """
     invalid = (x < 0.0) or (n < 0.0) or (n > 64.0) or (n != math.floor(n))
-    tail = math.where(x > 1.0, _expn_fraction(x, n), _expn_recurrence(x, n))
-    positive = math.where(n == 0.0, math.exp(-x) / x, tail)
+    tail = _expn_fraction(x, n) if x > 1.0 else _expn_recurrence(x, n)
+    positive = math.exp(-x) / x if n == 0.0 else tail
     at_zero = math.where(n < 2.0, math.inf, 1.0 / (n - 1.0))
-    return math.where(invalid, math.nan, math.where(x == 0.0, at_zero, positive))
+    return math.where(invalid, math.nan, at_zero if x == 0.0 else positive)

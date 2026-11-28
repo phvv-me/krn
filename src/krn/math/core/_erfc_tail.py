@@ -1,7 +1,7 @@
 from ...frontend.kernel import kernel
 from ...types.numbers.floating import fp
 from .exp import exp
-from .polyval import polyval
+from .poly import poly
 from .recip import recip
 
 
@@ -12,7 +12,7 @@ def _erfc_tail[F: fp](ax: F) -> F:
     underflows, so ax is clamped."""
     t = ax if ax < 28.0 else recip(ax) * 0.0 + 28.0
     s = 1.0 / (t * t)
-    numerator = polyval(
+    numerator = poly(
         s,
         (
             -9.86494403484714822705e-03,
@@ -25,7 +25,7 @@ def _erfc_tail[F: fp](ax: F) -> F:
             -9.81432934416914548592e00,
         ),
     )
-    denominator = polyval(
+    denominator = poly(
         s,
         (
             1.0,
@@ -39,7 +39,7 @@ def _erfc_tail[F: fp](ax: F) -> F:
             -6.04244152148580987438e-02,
         ),
     )
-    numerator_far = polyval(
+    numerator_far = poly(
         s,
         (
             -9.86494292470009928597e-03,
@@ -51,7 +51,7 @@ def _erfc_tail[F: fp](ax: F) -> F:
             -4.83519191608651397019e02,
         ),
     )
-    denominator_far = polyval(
+    denominator_far = poly(
         s,
         (
             1.0,

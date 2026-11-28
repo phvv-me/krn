@@ -11,7 +11,7 @@ def _k0_small_ratio[F: fp](a: F) -> F:
     """P(a) / Q(a) of Boost's K0 on (0, 1] (Xiaogang Zhang and John Maddock, Boost Software License 1.0; coefficients
     from boost/math/special_functions/detail/bessel_k0.hpp, double precision), with a = x**2 / 4, ascending
     coefficients."""
-    p = math.polyval(
+    p = math.poly(
         a,
         (
             -1.372509002685546267e-01,
@@ -21,7 +21,7 @@ def _k0_small_ratio[F: fp](a: F) -> F:
             7.125159422136622118e-06,
         ),
     )
-    q = math.polyval(
+    q = math.poly(
         a,
         (
             1.0,
@@ -36,7 +36,7 @@ def _k0_small_ratio[F: fp](a: F) -> F:
 @kernel
 def _k0_small_series[F: fp](s: F) -> F:
     """P(s) of Boost's K0 on (0, 1] (same source), with s = x**2: the series from which log(x) times a is subtracted."""
-    p = math.polyval(
+    p = math.poly(
         s,
         (
             1.159315156584124484e-01,
@@ -68,10 +68,10 @@ def k0[F: fp](x: F) -> F:
     a = (_k0_small_ratio(quarter) + 1.137250900268554688) * quarter + 1.0
     small = _k0_small_series(x * x) - math.log(x) * a
     ratio = _k0_large_ratio(1.0 / x) + 1.0
-    large = math.where(
-        x < 700.0,
-        ratio * math.exp(-x) / math.sqrt(x),
-        ratio * math.exp(-x * 0.5) / math.sqrt(x) * math.exp(-x * 0.5),
+    large = (
+        ratio * math.exp(-x) / math.sqrt(x)
+        if x < 700.0
+        else ratio * math.exp(-x * 0.5) / math.sqrt(x) * math.exp(-x * 0.5)
     )
-    value = math.where(x <= 1.0, small, large)
+    value = small if x <= 1.0 else large
     return math.where(x < 0.0, math.nan, math.where(x == 0.0, math.inf, value))

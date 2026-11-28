@@ -1,4 +1,3 @@
-from ... import math
 from ..._internals.operation import operation
 from ...frontend.iteration import items
 from ...frontend.kernel import kernel
@@ -54,8 +53,8 @@ def _laguerre_root[F: fp](n: i32 | int, alpha: F, nf: F, position: F) -> F:
     for _ in range(80):
         middle = (low + high) * 0.5
         below = _laguerre_zeros_below(n, alpha, middle) <= position
-        low = math.where(below, middle, low)
-        high = math.where(below, high, middle)
+        low = middle if below else low
+        high = high if below else middle
     return (low + high) * 0.5
 
 

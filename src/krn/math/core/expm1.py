@@ -56,13 +56,17 @@ def _expm1_apple_fdlibm[F: fp](x: F) -> F:
     kw = (1.4426950216e00 * z + where(z < 0.0, -0.5, 0.5)).to(i32)
     tw = kw.to(f32)
     k = where(pos_band, 1, where(neg_band, -1, where(mid, kw, 0)))
-    hi = where(
-        pos_band,
-        z - 6.9313812256e-01,
-        where(neg_band, z + 6.9313812256e-01, where(mid, z - tw * 6.9313812256e-01, z)),
+    hi = (
+        z - 6.9313812256e-01
+        if pos_band
+        else z + 6.9313812256e-01
+        if neg_band
+        else z - tw * 6.9313812256e-01
+        if mid
+        else z
     )
     lo = where(pos_band, 9.0580006145e-06, where(neg_band, -9.0580006145e-06, where(mid, tw * 9.0580006145e-06, 0.0)))
-    xr = where(mid, hi - lo, z)
+    xr = hi - lo if mid else z
     c = where(mid, (hi - xr) - lo, 0.0)
     hfx = 0.5 * xr
     hxs = xr * hfx
@@ -72,7 +76,7 @@ def _expm1_apple_fdlibm[F: fp](x: F) -> F:
     out_k0 = xr - (xr * e - hxs)
     e1 = (xr * (e - c) - c) - hxs
     out_m1 = 0.5 * (xr - e1) - 0.5
-    out_p1 = where(xr < -0.25, -2.0 * (e1 - (xr + 0.5)), 1.0 + 2.0 * (xr - e1))
+    out_p1 = -2.0 * (e1 - (xr + 0.5)) if xr < -0.25 else 1.0 + 2.0 * (xr - e1)
     kc = where(k < -126, -126, where(k > 127, 127, k))
     twopk = _two_to(kc)
     y_big = (1.0 - (e1 - xr)) * twopk * where(k == 128, 2.0, 1.0) - 1.0
@@ -82,15 +86,15 @@ def _expm1_apple_fdlibm[F: fp](x: F) -> F:
     kch = where(k < 0, 0, where(k > 127, 127, k))
     t_hi = _two_to(-kch)
     y_hi = ((xr - (e1 + t_hi)) + 1.0) * twopk
-    core = where(k == -1, out_m1, out_k0)
-    core = where(k == 1, out_p1, core)
-    core = where((k <= -2) | (k > 56), y_big, core)
-    core = where((k >= 2) & (k < 23), y_small, core)
-    core = where((k >= 23) & (k <= 56), y_hi, core)
-    out = where(isfinite(x), core, x + x)
+    core = out_m1 if k == -1 else out_k0
+    core = out_p1 if k == 1 else core
+    core = y_big if (k <= -2) | (k > 56) else core
+    core = y_small if (k >= 2) & (k < 23) else core
+    core = y_hi if (k >= 23) & (k <= 56) else core
+    out = core if isfinite(x) else x + x
     out = where(out > 3.4028234663852886e38, 3.4028234663852886e38, out)
-    out = where(abs(x) < 2.98023223876953125e-08, x, out)
-    out = where(x >= 88.72283935546875, (core + 3.4028234663852886e38) * 2.0, out)
+    out = x if abs(x) < 2.98023223876953125e-08 else out
+    out = (core + 3.4028234663852886e38) * 2.0 if x >= 88.72283935546875 else out
     return where(x < -40.0, -1.0, out)
 
 
@@ -142,6 +146,6 @@ def _(x: f32):
 
     x NEAR_TERMS(x) below CUT, and exp(x) - 1 with the precise exponential beyond, which keeps the far side within
     4 units of the result. Within 1.2e-7 relative on [-20, 20] in a float32 simulation."""
-    near = x * math.polyval(x, NEAR_TERMS)
+    near = x * math.poly(x, NEAR_TERMS)
     far = math.exp(x, method="precise") - 1.0
     return near if math.abs(x) < CUT else far

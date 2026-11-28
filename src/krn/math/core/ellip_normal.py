@@ -39,7 +39,7 @@ def _normal_nodes[F: fp](
         gamma = 8.0 * (math.pi / 64.0) * (math.pi / 64.0) * total
         outside = h * 0.0 / (h * 0.0)
         bad = (invalid > 0.5) or (h <= 0.0) or (kk < 1.5 * h) or (kk > 10.0 * h)
-        gamma_out[i] = math.where(bad, outside, gamma)
+        gamma_out[i] = outside if bad else gamma
     return gamma_out
 
 

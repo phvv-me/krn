@@ -10,7 +10,7 @@ def _stirling_series[F: fp](z: F) -> F:
     alternate in sign, so the coefficients alternate too."""
     inverse = 1.0 / z
     squared = inverse * inverse
-    return inverse * math.polyval(
+    return inverse * math.poly(
         squared,
         (
             0.08333333333333333,

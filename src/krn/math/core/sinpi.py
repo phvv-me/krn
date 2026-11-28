@@ -11,7 +11,6 @@ from .cos import cos
 from .floor import floor
 from .round import round as rint
 from .sin import sin
-from .where import where
 
 
 @Analytic
@@ -33,11 +32,11 @@ def _sinpi_cpu[F: fp](x: F) -> F:
     """sin(pi x) from x reduced by halves, which is exact: x = n / 2 + r with n whole and |r| at most 1/4. The rounded
     pi then multiplies r alone, so a whole x gives a zero with the sign of x, and a large x loses nothing."""
     even = abs(x) >= 9007199254740992.0
-    held = where(even, x * 0.0, x)
+    held = x * 0.0 if even else x
     n = rint(held + held)
     rest = held - n * 0.5
     q = n - 4.0 * floor(n * 0.25)
     s = sin(rest * 3.141592653589793)
     c = cos(rest * 3.141592653589793)
-    value = where(q == 0.0, s, where(q == 1.0, c, where(q == 2.0, -s, -c)))
-    return where(value == 0.0, copysign(0.0, x), value)
+    value = s if q == 0.0 else c if q == 1.0 else -s if q == 2.0 else -c
+    return copysign(0.0, x) if value == 0.0 else value

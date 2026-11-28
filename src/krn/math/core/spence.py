@@ -20,10 +20,10 @@ def _li2_small[F: fp](w: F) -> F:
 def _li2_pair[F: fp](v: F, w: F) -> F:
     """Li2(v) for 0 at most v at most 1, given w = 1 - v exactly: the series for v at most 1/2, and the reflection
     pi**2/6 - log(v) log(w) - Li2(w) above it."""
-    return math.where(
-        v <= 0.5,
-        _li2_small(v),
-        1.6449340668482264 - math.where(w > 0.0, math.log(v) * math.log(w), 0.0) - _li2_small(w),
+    return (
+        _li2_small(v)
+        if v <= 0.5
+        else 1.6449340668482264 - math.where(w > 0.0, math.log(v) * math.log(w), 0.0) - _li2_small(w)
     )
 
 
@@ -40,15 +40,11 @@ def spence[F: fp](z: F) -> F:
     return math.where(
         (z < 0.0) or (z == math.inf),
         math.nan,
-        math.where(
-            z >= 1.0,
-            above,
-            math.where(
-                z >= 0.5,
-                _li2_small(1.0 - z),
-                math.where(
-                    z == 0.0, 1.6449340668482264, 1.6449340668482264 - math.log(1.0 - z) * math.log(z) - _li2_small(z)
-                ),
-            ),
+        above
+        if z >= 1.0
+        else _li2_small(1.0 - z)
+        if z >= 0.5
+        else math.where(
+            z == 0.0, 1.6449340668482264, 1.6449340668482264 - math.log(1.0 - z) * math.log(z) - _li2_small(z)
         ),
     )

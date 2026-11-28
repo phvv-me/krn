@@ -25,5 +25,5 @@ def _erfc_far(z: f32, e: f32, u: f32) -> f32:
     """erfc of an f32 at least 0.921875 from its exact square z + e and its inverse u.
 
     It is exp(-z) (1 - e) S(u) u; zero for u below LOW, past 10, where erfc underflows in f32; a NaN stays NaN."""
-    tail = math.exp(-z, method="precise") * (1.0 - e) * math.chebval((u - MID) * SPREAD, SCALED_TERMS) * u
+    tail = math.exp(-z, method="precise") * (1.0 - e) * math.cheb((u - MID) * SPREAD, SCALED_TERMS) * u
     return math.where(u < LOW, 0.0, tail)

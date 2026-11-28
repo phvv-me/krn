@@ -11,5 +11,5 @@ def betaincinv[F: fp](a: F, b: F, y: F) -> F:
     accuracy. Measured against scipy float64 on the study's sample: 25 units in float64 on neon, and 34 and 23 units in
     float32 on apple_m4 and neon."""
     solved = _invert_beta(a, b, y, a * 0.0 + 1.0)
-    value = math.where(y == 0.0, y * 0.0, math.where(y == 1.0, y * 0.0 + 1.0, solved))
+    value = y * 0.0 if y == 0.0 else y * 0.0 + 1.0 if y == 1.0 else solved
     return math.where((a > 0.0) and (b > 0.0) and (y >= 0.0) and (y <= 1.0), value, math.nan)

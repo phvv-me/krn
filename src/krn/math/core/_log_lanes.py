@@ -14,10 +14,10 @@ def _log_lanes[F: f32](x: F) -> f32:
     e ln 2 is added in 2 parts. Zero gives minus infinity, plus infinity itself, and a value below zero or a NaN a
     NaN."""
     tiny = x < 1.1754943508222875e-38
-    bits = math.bitcast(math.where(tiny, x * 8388608.0, x), i32)
+    bits = math.bitcast(x * 8388608.0 if tiny else x, i32)
     part = math.bitcast((bits & 0x007FFFFF) | 0x3F800000, f32)
     big = part > 1.4142135623730951
-    m = math.where(big, part * 0.5, part) - 1.0
+    m = (part * 0.5 if big else part) - 1.0
     e = (((bits >> 23) & 0xFF) - math.where(tiny, 150, 127) + math.where(big, 1, 0)).to(f32)
     high = math.fma(m, 7.0376836292e-2, -1.1514610310e-1, m, 1.1676998740e-1, m, -1.2420140846e-1)
     middle = math.fma(high, m, 1.4249322787e-1, m, -1.6668057665e-1, m, 2.0000714765e-1)
@@ -30,5 +30,5 @@ def _log_lanes[F: f32](x: F) -> f32:
 def _log_edges[F: f32](x: F, found: F) -> f32:
     """`found` for a finite x above zero, and the limit elsewhere: minus infinity at zero, x itself at plus infinity,
     a NaN below zero and for a NaN."""
-    above = math.where(x > 3.4028234663852886e38, x, found)
-    return math.where(x > 0.0, above, math.where(x == 0.0, -math.inf, math.nan))
+    above = x if x > 3.4028234663852886e38 else found
+    return above if x > 0.0 else math.where(x == 0.0, -math.inf, math.nan)

@@ -15,10 +15,10 @@ def betaln[F: fp](a: F, b: F) -> F:
     absolute, a few roundings of terms of order one: on neon in float64 at most 3.3 units of the value where
     |betaln| > 0.5, and 1e-16 absolute near its zero at a = b = 1, where it is exactly 0."""
     total = a + b
-    left = (a - 0.5) * math.where(b <= a, math.log1p(-b / total), math.log(a / total))
-    right = (b - 0.5) * math.where(a <= b, math.log1p(-a / total), math.log(b / total))
+    left = (a - 0.5) * (math.log1p(-b / total) if b <= a else math.log(a / total))
+    right = (b - 0.5) * (math.log1p(-a / total) if a <= b else math.log(b / total))
     constant = 0.9189385332046727 - 0.5 * math.log(total)
     value = left + right + constant + (_beta_stirling(a) + _beta_stirling(b) - _beta_stirling(total))
-    value = math.where(a == 1.0, 0.0 - math.log(b), math.where(b == 1.0, 0.0 - math.log(a), value))
-    value = math.where((a == 0.0) or (b == 0.0), a * 0.0 + math.inf, value)
+    value = 0.0 - math.log(b) if a == 1.0 else 0.0 - math.log(a) if b == 1.0 else value
+    value = a * 0.0 + math.inf if (a == 0.0) or (b == 0.0) else value
     return math.where((a >= 0.0) and (b >= 0.0), value, math.nan)

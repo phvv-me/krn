@@ -20,7 +20,7 @@ def _dyadic[F: fp, Q: frac](value: F, like: Q) -> Q:
     shift = math.max(places - math.max(math.ilogb(value), i32(-1)), i32(0))
     scaled = math.rint(math.ldexp(value, shift))
     full = math.abs(scaled) >= math.ldexp(value.dtype(1.0), places + 1)
-    past = math.where(full and (shift > 0), i32(1), i32(0))
+    past = i32(1) if full and (shift > 0) else i32(0)
     num = math.ldexp(scaled, -past).to(like.num.dtype)
     size = math.abs(num).to(like.den.dtype)
     drop = math.min(math.bitwise_count((size & (0 - size)) - 1).to(i32), shift - past)

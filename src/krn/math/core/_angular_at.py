@@ -1,4 +1,3 @@
-from ... import math
 from ..._internals.operation import operation
 from ...types.numbers.floating import fp
 
@@ -9,7 +8,7 @@ def _series_at[F: fp](x: F, c2: F, s: F, m: F, lam: F, start: F, odd: F) -> tupl
     (odd = 0) starts at a_0 = start, the odd chain (odd = 1) starts at a_1 = start. The chain of the other parity stays
     zero, so both chains are summed and the result is the one selected by the start."""
     x2 = x * x
-    x_safe = math.where(x == 0.0, x * 0.0 + 1.0, x)
+    x_safe = x * 0.0 + 1.0 if x == 0.0 else x
     value = x * 0.0
     slope = x * 0.0
     a_k = start
@@ -27,7 +26,7 @@ def _series_at[F: fp](x: F, c2: F, s: F, m: F, lam: F, start: F, odd: F) -> tupl
         a_km2 = a_k
         a_k = a_next
         power = power * x2
-    slope = math.where(x == 0.0, odd * start, slope)
+    slope = odd * start if x == 0.0 else slope
     return value, slope
 
 

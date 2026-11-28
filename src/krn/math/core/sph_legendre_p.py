@@ -21,11 +21,11 @@ def sph_legendre_p[F: fp](n: i32 | int, m: i32 | int, theta: F) -> F:
     for _ in range(-m):
         order = order + 1.0
     odd = math.floor(order * 0.5) * 2.0 != order
-    sign = math.where(odd, theta * 0.0 - 1.0, theta * 0.0 + 1.0)
+    sign = theta * 0.0 - 1.0 if odd else theta * 0.0 + 1.0
     ratio = math.exp(0.5 * (math.gammaln(count - order + 1.0) - math.gammaln(count + order + 1.0)))
     norm = math.sqrt((2.0 * count + 1.0) / 12.566370614359172) * ratio
     x = math.cos(theta)
     root = math.abs(math.sin(theta))
     mirrored = sign * _assoc_legendre_nonnegative(n, -m, x, root)
-    value = norm * math.where(m < 0, mirrored, _assoc_legendre_nonnegative(n, m, x, root))
-    return math.where(order > count, theta * 0.0, value)
+    value = norm * (mirrored if m < 0 else _assoc_legendre_nonnegative(n, m, x, root))
+    return theta * 0.0 if order > count else value

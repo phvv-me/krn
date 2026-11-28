@@ -11,8 +11,4 @@ def entr[F: fp](x: F) -> F:
 
     Precise, measured on apple_m4 over a dense grid of float32 values: 2 ulp.
     """
-    return math.where(
-        x > 0.0,
-        -x * math.log(x),
-        math.where(x == 0.0, 0.0, math.where(x < 0.0, -math.inf, math.nan)),
-    )
+    return -x * math.log(x) if x > 0.0 else math.where(x == 0.0, 0.0, math.where(x < 0.0, -math.inf, math.nan))

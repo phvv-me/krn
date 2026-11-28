@@ -24,8 +24,8 @@ def log1p_fdlibm[F: fp](x: F) -> F:
     ratio = rest / (2.0 + rest)
     square = ratio * ratio
     fourth = square * square
-    odd = square * math.polyval(fourth, (0.66666662693, 0.28498786688))
-    series = odd + fourth * math.polyval(fourth, (0.40000972152, 0.24279078841))
+    odd = square * math.poly(fourth, (0.66666662693, 0.28498786688))
+    series = odd + fourth * math.poly(fourth, (0.40000972152, 0.24279078841))
     half_square = 0.5 * rest * rest
     low = exponent * 9.0580006145e-06 + carry
     value = ratio * (half_square + series) + low - half_square + rest + exponent * 6.9313812256e-01
@@ -43,15 +43,15 @@ def _log1p_reduced[F: fp](x: F) -> tuple[F, F, F]:
     shifted = math.bitcast(total, i32) + 0x004AFB0D
     near = (x > -0.29289323091506958) and (x < 0.41421353816986084)
     k = math.where(near, 0, (shifted >> 23) - 127)
-    rest = math.where(near, x, math.bitcast((shifted & 0x007FFFFF) + 0x3F3504F3, x.dtype) - 1.0)
-    dropped = math.where(k >= 2, 1.0 - (total - x), x - (total - 1.0)) / total
-    return k.to(x.dtype), rest, math.where(near or (k >= 25), x * 0.0, dropped)
+    rest = x if near else math.bitcast((shifted & 0x007FFFFF) + 0x3F3504F3, x.dtype) - 1.0
+    dropped = (1.0 - (total - x) if k >= 2 else x - (total - 1.0)) / total
+    return k.to(x.dtype), rest, x * 0.0 if near or (k >= 25) else dropped
 
 
 @kernel
 def _log1p_edges[F: fp](x: F, value: F) -> F:
     """`value` with the edges of log1p: x itself where it is tiny, a NaN or +infinity, and the device's log of
     1 + x at -1 and below, which is -infinity and NaN."""
-    value = math.where(math.abs(x) < 5.9604644775390625e-08, x, value)
-    value = math.where(x <= -1.0, math.log(1.0 + x), value)
-    return math.where((x != x) or (x > 3.4028234663852886e38), x, value)
+    value = x if math.abs(x) < 5.9604644775390625e-08 else value
+    value = math.log(1.0 + x) if x <= -1.0 else value
+    return x if (x != x) or (x > 3.4028234663852886e38) else value

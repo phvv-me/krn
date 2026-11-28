@@ -31,6 +31,6 @@ def _pcf_asymptotic[F: fp](v: F, x: F) -> F:
 def _pcf_point[F: fp](v: F, x: F, x_switch: F) -> tuple[F, F]:
     """D_v(x) and D_v'(x): the Kummer form up to x_switch, the asymptotic series above it."""
     beyond = x > x_switch
-    value = math.where(beyond, _pcf_asymptotic(v, x), _pcf_kummer(v, x))
-    next_value = math.where(beyond, _pcf_asymptotic(v + 1.0, x), _pcf_kummer(v + 1.0, x))
+    value = _pcf_asymptotic(v, x) if beyond else _pcf_kummer(v, x)
+    next_value = _pcf_asymptotic(v + 1.0, x) if beyond else _pcf_kummer(v + 1.0, x)
     return value, x * 0.5 * value - next_value

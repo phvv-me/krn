@@ -14,7 +14,7 @@ def multigammaln[F: fp](a: F, d: int) -> F:
     shift = zero
     index = zero
     for _ in range(16):
-        total = total + math.where(index < dimension, gammaln(a - shift), zero)
+        total = total + (gammaln(a - shift) if index < dimension else zero)
         shift = shift + 0.5
         index = index + 1.0
     constant = dimension * (dimension - 1.0) * 0.25 * 1.1447298858494002

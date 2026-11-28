@@ -19,8 +19,8 @@ def _pbdv_nodes[F: fp](index: Vector[F], v: F, x_switch: F, x_max: F, v_min: F, 
         value, slope = _pcf_point(v, x, x_switch)
         outside = x * 0.0 / (x * 0.0)
         invalid = (math.abs(x) > x_max) or (v < v_min) or (v > v_max)
-        value_out[i] = math.where(invalid, outside, value)
-        slope_out[i] = math.where(invalid, outside, slope)
+        value_out[i] = outside if invalid else value
+        slope_out[i] = outside if invalid else slope
     return value_out, slope_out
 
 

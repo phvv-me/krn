@@ -102,12 +102,12 @@ def voigt_profile[F: fp](x: F, sigma: F, gamma: F) -> F:
     a = x / (sigma * root_two)
     b = gamma / (sigma * root_two)
     far = a * a + b * b >= 256.0
-    upper = math.where(far, _faddeeva_far(a, math.abs(b)), _faddeeva_real(a, math.abs(b))) / normalization
+    upper = (_faddeeva_far(a, math.abs(b)) if far else _faddeeva_real(a, math.abs(b))) / normalization
     exponent = b * b - a * a
-    head = math.where(exponent > 80.0, sigma * 0.0 + 80.0, exponent)
+    head = sigma * 0.0 + 80.0 if exponent > 80.0 else exponent
     reflected = 2.0 * math.cos(2.0 * a * b) * math.exp(head) / normalization * math.exp(exponent - head)
-    value = math.where(b == 0.0, math.exp(-a * a) / normalization, math.where(b < 0.0, reflected - upper, upper))
-    value = math.where(math.isinf(a) or math.isinf(b), sigma * 0.0, value)
+    value = math.exp(-a * a) / normalization if b == 0.0 else reflected - upper if b < 0.0 else upper
+    value = sigma * 0.0 if math.isinf(a) or math.isinf(b) else value
     denominator = x * x + gamma * gamma
-    lorentz = math.where(denominator == 0.0, x * 0.0 + math.inf, gamma / (3.141592653589793 * denominator))
-    return math.where(sigma == 0.0, lorentz, value)
+    lorentz = x * 0.0 + math.inf if denominator == 0.0 else gamma / (3.141592653589793 * denominator)
+    return lorentz if sigma == 0.0 else value

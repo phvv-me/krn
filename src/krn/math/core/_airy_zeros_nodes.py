@@ -1,4 +1,3 @@
-from ... import math
 from ..._internals.operation import operation
 from ...frontend.iteration import items
 from ...frontend.kernel import kernel
@@ -17,7 +16,7 @@ def _airy_zero_row[F: fp](k: F, first: F) -> tuple[F, F, F, F]:
     ai_zp, _, bi_zp, _ = airy(zp)
     _, aip_z, _, bip_z = airy(z)
     is_ai = first < 0.5
-    return z, zp, math.where(is_ai, ai_zp, bi_zp), math.where(is_ai, aip_z, bip_z)
+    return z, zp, ai_zp if is_ai else bi_zp, aip_z if is_ai else bip_z
 
 
 @kernel

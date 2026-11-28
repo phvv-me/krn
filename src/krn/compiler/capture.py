@@ -3184,20 +3184,13 @@ class Builder:
         cond = self.mask(node.test)
         if isinstance(cond, Const):
             return self.binding(node.body if cond.value else node.orelse)
-        saved, self.out = self.out, []
-        then = self.value_arm(node.body)
-        then_body, self.out = self.out, []
-        orelse = self.value_arm(node.orelse)
-        else_body, self.out = self.out, saved
+        span = self.module.span(node)
+        then, then_body = self.arm(cond, node.body, node)
+        orelse, else_body = self.arm(Unary(cond.type, Op.NOT, cond, span=span), node.orelse, node)
         self.refuse_joined_arms(then, orelse, then_body, else_body, node)
         if any(isinstance(e.type, TileType) for e in (cond, then, orelse)):
-            if then_body or else_body:
-                raise self.error(
-                    node,
-                    "a tile conditional cannot hold statements: a branch that emits one must be named before the "
-                    "conditional, as `value = ...`",
-                )
-            return self.where(cond, then, orelse, self.module.span(node))
+            self.out.extend((*then_body, *else_body))
+            return self.where(cond, then, orelse, span)
         return self.branch_value(cond, then, then_body, orelse, else_body, node)
 
     def refuse_joined_arms(
@@ -3257,14 +3250,14 @@ class Builder:
         self.refuse_joined_arms(then, orelse, then_body, else_body, node)
         return self.branch_value(condition, then, then_body, orelse, else_body, node)
 
-    def polyval_call(self, node: ast.Call) -> Expr:
-        """`polyval(x, (c0, c1, ..., cn))` is c0 + c1 x + ... + cn x**n by Horner's rule, (cn x + c(n-1)) x + ....
+    def poly_call(self, node: ast.Call) -> Expr:
+        """`poly(x, (c0, c1, ..., cn))` is c0 + c1 x + ... + cn x**n by Horner's rule, (cn x + c(n-1)) x + ....
 
         Each step is one fused multiply-add for an f32 or an f64, which every target has as an instruction: one
         rounding a coefficient, and the same result on every device. Another type, such as a half on a CPU, has
         no such instruction everywhere and takes the product and the sum. A coefficient is a literal of the type
         of x."""
-        x, coefficients = self.series_operands("polyval", node)
+        x, coefficients = self.series_operands("poly", node)
         fused = element_dtype(self.expr(x).type) in (F32, F64)
         total = coefficients[-1]
         for coefficient in reversed(coefficients[:-1]):
@@ -3278,11 +3271,11 @@ class Builder:
         call = ast.fix_missing_locations(ast.copy_location(ast.Call(node.func, [x, total, coefficient], []), node))
         return self.held_operand(self.require_expr(self.call_operation(fma, call), node), node)
 
-    def chebval_call(self, node: ast.Call) -> Expr:
-        """`chebval(x, (c0, c1, ..., cn))` is the Chebyshev series c0 T0(x) + ... + cn Tn(x) by Clenshaw's
+    def cheb_call(self, node: ast.Call) -> Expr:
+        """`cheb(x, (c0, c1, ..., cn))` is the Chebyshev series c0 T0(x) + ... + cn Tn(x) by Clenshaw's
         recurrence b(k) = c(k) + 2 x b(k+1) - b(k+2), from b(n+1) = b(n+2) = 0 down to c0 + x b(1) - b(2). The two
         zeros are x * 0.0, so a NaN or an infinite x gives NaN, and each b is held once."""
-        x, coefficients = self.series_operands("chebval", node)
+        x, coefficients = self.series_operands("cheb", node)
         first = second = self.series_term(ast.BinOp(x, ast.Mult(), ast.Constant(0.0)), node)
         for coefficient in reversed(coefficients[1:]):
             twice = ast.BinOp(ast.BinOp(ast.Constant(2.0), ast.Mult(), x), ast.Mult(), first)
@@ -3292,7 +3285,7 @@ class Builder:
         return self.expr(ast.fix_missing_locations(ast.copy_location(last, node)))
 
     def series_operands(self, name: str, node: ast.Call) -> tuple[ast.Name, list[ast.expr]]:
-        """The value and the coefficients of a `polyval` or `chebval` call: the value held under a name, so
+        """The value and the coefficients of a `poly` or `cheb` call: the value held under a name, so
         each term reads it once, and the coefficients as the call writes them, the constant term first. They are a
         tuple written at the call, since the terms are captured as the kernel's own arithmetic."""
         args = self.arguments(node, ("x", "c"))
@@ -3327,12 +3320,14 @@ class Builder:
         return self.held_operand(self.temporary(self.expr(located)), node)
 
     def arm(self, side: Expr, node: ast.expr, site: ast.AST) -> tuple[Expr, list[Stmt]]:
-        """An arm of a `where`, its value and its statements, captured with the lanes `side` admits: the lanes of an
-        enclosing arm narrow it further, so a nested `where` is predicated by every side around it."""
+        """An arm of a conditional expression or a `where`, its value and its statements, captured with the lanes
+        `side` admits: the lanes of an enclosing arm narrow it further, so a nested one is predicated by every side
+        around it. A tile keeps the statements in order with each failing lane masked by its side, so a lane that does
+        not take an arm never raises from it."""
         saved, self.out = self.out, []
         outer, span = self.lane_guard, self.module.span(site)
         self.lane_guard = side if outer is None else self.conjunction(outer, side, span)
-        value = self.expr(node)
+        value = self.value_arm(node)
         self.lane_guard = outer
         body, self.out = self.out, saved
         return value, body
@@ -4520,8 +4515,8 @@ class Builder:
             return self.where_call(function, node)
         captured = {
             "krn.math._native_row": self.native_row_call,
-            "krn.math.polyval": self.polyval_call,
-            "krn.math.chebval": self.chebval_call,
+            "krn.math.poly": self.poly_call,
+            "krn.math.cheb": self.cheb_call,
         }
         for name, call in captured.items():
             if function is operation_source.named_function(name):

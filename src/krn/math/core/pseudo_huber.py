@@ -18,7 +18,7 @@ def pseudo_huber[F: fp](delta: F, r: F) -> F:
     s = delta / math.abs(r)
     near = math.abs(r) * (math.abs(r) / (1.0 + math.sqrt(1.0 + t * t)))
     far = math.abs(r) * (delta / (math.sqrt(1.0 + s * s) + s))
-    finite = math.where(math.abs(r) < delta, near, far)
+    finite = near if math.abs(r) < delta else far
     return math.where(
         delta < 0.0,
         math.inf,

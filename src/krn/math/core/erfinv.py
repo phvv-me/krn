@@ -24,8 +24,8 @@ def erfinv[F: fp](y: F) -> F:
     for _ in range(4):
         central = _erf_step(central, y)
         outer = _erfc_step(outer, 1.0 - magnitude)
-    value = math.where(magnitude <= 0.5, central, math.where(y < 0.0, -outer, outer))
-    return math.where(magnitude < 1.0, value, math.where(magnitude == 1.0, y * math.inf, math.nan))
+    value = central if magnitude <= 0.5 else -outer if y < 0.0 else outer
+    return value if magnitude < 1.0 else math.where(magnitude == 1.0, y * math.inf, math.nan)
 
 
 erfinv.within(f32, approx={Apple: 3.76}, precise={Apple: 2.26})

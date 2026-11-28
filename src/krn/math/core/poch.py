@@ -11,7 +11,7 @@ def _poch_log[F: fp](z: F, m: F) -> F:
     Stirling remainders c(z + m) - c(z) (see _beta_stirling), so the large logarithms of gamma never meet. Where m / z
     is near minus one, log1p would keep no digits of z + m, so the ratio (z + m) / z is taken there."""
     near = math.abs(m) < 0.5 * z
-    ratio = math.where(near, math.log1p(m / z), math.log((z + m) / z))
+    ratio = math.log1p(m / z) if near else math.log((z + m) / z)
     return m * math.log(z) + (z + m - 0.5) * ratio - m + _beta_stirling(z + m) - _beta_stirling(z)
 
 
@@ -24,7 +24,7 @@ def poch[F: fp](z: F, m: F) -> F:
     the logarithm of the result."""
     product = z * 0.0 + 1.0
     for k in range(16):
-        product = math.where(m > k, product * (z + k), product)
-    value = math.where((m >= 0.0) and (m == math.floor(m)) and (m <= 16.0), product, math.exp(_poch_log(z, m)))
-    value = math.where(z == 0.0, math.where(m == 0.0, z * 0.0 + 1.0, z * 0.0), value)
+        product = product * (z + k) if m > k else product
+    value = product if (m >= 0.0) and (m == math.floor(m)) and (m <= 16.0) else math.exp(_poch_log(z, m))
+    value = (z * 0.0 + 1.0 if m == 0.0 else z * 0.0) if z == 0.0 else value
     return math.where(((z > 0.0) and (z + m > 0.0)) or ((z == 0.0) and (m >= 0.0)), value, math.nan)

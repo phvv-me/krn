@@ -15,11 +15,11 @@ def _temme_pair[F: fp](x: F, mu: F) -> tuple[F, F]:
     gam1, gam2, gampl, gammi = _temme_gammas(mu)
     one = x * 0.0 + 1.0
     pimu = math.pi * mu
-    fact = math.where(mu == 0.0, one, pimu / math.sin(pimu))
+    fact = one if mu == 0.0 else pimu / math.sin(pimu)
     d = -math.log(x * 0.5)
     e = mu * d
     e_lo = math.fma(mu, d, -e)
-    fact2 = math.where(e == 0.0, one, math.sinh(e) / e)
+    fact2 = one if e == 0.0 else math.sinh(e) / e
     ff = fact * (gam1 * math.cosh(e) + gam2 * fact2 * d)
     ee = math.exp(e) * (one + e_lo)
     p = 0.5 * ee / gampl
@@ -71,12 +71,12 @@ def _steed_pair[F: fp](x: F, mu: F) -> tuple[F, F]:
         d = one / (b + a * d)
         delh = (b * d - one) * delh
         h = h + delh
-        s = s + math.where(delh != 0.0, q * delh, one - one)
+        s = s + (q * delh if delh != 0.0 else one - one)
         big = math.abs(c) > 1073741824.0
         small = (math.abs(c) < 9.313225746154785e-10) & (c != 0.0)
-        c = math.where(big, c * 9.313225746154785e-10, math.where(small, c * 1073741824.0, c))
-        q1 = math.where(big, q1 * 1073741824.0, math.where(small, q1 * 9.313225746154785e-10, q1))
-        q2 = math.where(big, q2 * 1073741824.0, math.where(small, q2 * 9.313225746154785e-10, q2))
+        c = c * 9.313225746154785e-10 if big else c * 1073741824.0 if small else c
+        q1 = q1 * 1073741824.0 if big else q1 * 9.313225746154785e-10 if small else q1
+        q2 = q2 * 1073741824.0 if big else q2 * 9.313225746154785e-10 if small else q2
     h = a1 * h
     root = math.sqrt(math.pi * 0.5 / x)
     k_mu = root / s
@@ -116,33 +116,33 @@ def _scaled_k_pair[F: fp](x: F, v: F) -> tuple[F, F, F, F]:
     t0, t1 = _temme_pair(x, mu)
     c0, c1 = _steed_pair(x, mu)
     a0, a1 = _asymptotic_pair(x, mu)
-    prev = math.where(x < 2.0, t0, math.where(x <= 100.0, c0, a0))
-    cur = math.where(x < 2.0, t1, math.where(x <= 100.0, c1, a1))
+    prev = t0 if x < 2.0 else c0 if x <= 100.0 else a0
+    cur = t1 if x < 2.0 else c1 if x <= 100.0 else a1
     one = math.abs(math.copysign(1.0, x))
-    s_max = math.where(math.abs(prev) > math.abs(cur), math.abs(prev), math.abs(cur))
-    lg0 = math.floor(math.log2(math.where(s_max > 0.0, s_max, one)))
-    lg0 = math.where(lg0 > 120.0, 120.0 * one, math.where(lg0 < -120.0, -120.0 * one, lg0))
+    s_max = math.abs(prev) if math.abs(prev) > math.abs(cur) else math.abs(cur)
+    lg0 = math.floor(math.log2(s_max if s_max > 0.0 else one))
+    lg0 = 120.0 * one if lg0 > 120.0 else -120.0 * one if lg0 < -120.0 else lg0
     seed_scale = math.ldexp(one, (-lg0).to(i32))
     prev = prev * seed_scale
     cur = cur * seed_scale
     expo = lg0
-    m0 = math.where(nl == 0.0, prev, cur)
+    m0 = prev if nl == 0.0 else cur
     m1 = cur
     e0 = expo
     e1 = expo
     for k in range(1, 257):
         nxt = prev + (mu + k) * 2.0 / x * cur
         big = math.abs(nxt) > 1024.0
-        lg = math.floor(math.log2(math.where(big, math.abs(nxt), one)))
-        lg = math.where(lg > 120.0, 120.0 * one, math.where(lg < -120.0, -120.0 * one, lg))
+        lg = math.floor(math.log2(math.abs(nxt) if big else one))
+        lg = 120.0 * one if lg > 120.0 else -120.0 * one if lg < -120.0 else lg
         scale = math.ldexp(one, (-lg).to(i32))
         nxt = nxt * scale
         cur = cur * scale
         expo = expo + lg
-        m0 = math.where(nl == k + 1, nxt, m0)
-        e0 = math.where(nl == k + 1, expo, e0)
-        m1 = math.where(nl == k, nxt, m1)
-        e1 = math.where(nl == k, expo, e1)
+        m0 = nxt if nl == k + 1 else m0
+        e0 = expo if nl == k + 1 else e0
+        m1 = nxt if nl == k else m1
+        e1 = expo if nl == k else e1
         prev = cur
         cur = nxt
     return m0, e0, m1, e1

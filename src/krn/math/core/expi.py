@@ -23,10 +23,10 @@ def _ei_series[F: fp](x: F) -> F:
 def _ei_asymptotic[F: fp](x: F) -> F:
     """e**x / x times the tail sum, for x above 40; beyond 88 the exponential is taken in two factors, so the result
     overflows only where it does."""
-    return math.where(
-        x > 88.0,
-        math.exp(x - 88.0) * (1.6516362549940e38 * _ei_tail_sum(x) / x),
-        math.exp(x) * _ei_tail_sum(x) / x,
+    return (
+        math.exp(x - 88.0) * (1.6516362549940e38 * _ei_tail_sum(x) / x)
+        if x > 88.0
+        else math.exp(x) * _ei_tail_sum(x) / x
     )
 
 
@@ -40,12 +40,12 @@ def expi[F: fp](x: F) -> F:
     and an absolute error of 1e-7 below that, near its zero at x about 0.3725, where the terms of the series cancel
     (5.8e-8 measured on apple_m4, and 6.5e-8 on NVIDIA's sm_120a, whose rounding differs there).
     """
-    return math.where(
-        x < 0.0,
-        -exp1(-x),
-        math.where(
+    return (
+        -exp1(-x)
+        if x < 0.0
+        else math.where(
             x == 0.0,
             -math.inf,
-            math.where(x == math.inf, math.inf, math.where(x <= 40.0, _ei_series(x), _ei_asymptotic(x))),
-        ),
+            math.where(x == math.inf, math.inf, _ei_series(x) if x <= 40.0 else _ei_asymptotic(x)),
+        )
     )

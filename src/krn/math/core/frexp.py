@@ -15,13 +15,13 @@ def frexp[F: fp](x: F) -> tuple[F, i32]:
     magnitude = math.abs(x)
     unit = math.copysign(1.0, magnitude)
     tiny = magnitude < 7.888609052210118e-31
-    a = math.where(tiny, magnitude * 1.2676506002282294e30, magnitude)
+    a = magnitude * 1.2676506002282294e30 if tiny else magnitude
     good = a > 0.0 and a < math.inf
-    held = math.where(good, a, unit)
+    held = a if good else unit
     estimate = math.floor(math.log2(held)) + unit
     probe = math.ldexp(held, -estimate.to(i32))
-    correction = math.where(probe >= 1.0, unit, math.where(probe < 0.5, -unit, unit - unit))
-    exponent = math.where(good, estimate + correction, unit - unit)
+    correction = unit if probe >= 1.0 else -unit if probe < 0.5 else unit - unit
+    exponent = estimate + correction if good else unit - unit
     m = math.ldexp(held, -exponent.to(i32))
-    bias = math.where(tiny, unit * 100.0, unit - unit)
-    return math.where(good, math.copysign(m, x), x), math.where(good, exponent - bias, unit - unit).to(i32)
+    bias = unit * 100.0 if tiny else unit - unit
+    return math.copysign(m, x) if good else x, (exponent - bias if good else unit - unit).to(i32)

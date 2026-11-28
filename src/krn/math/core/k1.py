@@ -48,10 +48,10 @@ def k1[F: fp](x: F) -> F:
     a = ((_k1_small_ratio(quarter) + 8.69547128677368164e-02) * quarter * quarter + quarter * 0.5 + 1.0) * x * 0.5
     small = _k1_series_ratio(x * x) * x + 1.0 / x + math.log(x) * a
     ratio = _k1_large_ratio(1.0 / x) + 1.45034217834472656
-    large = math.where(
-        x < 700.0,
-        ratio * math.exp(-x) / math.sqrt(x),
-        ratio * math.exp(-x * 0.5) / math.sqrt(x) * math.exp(-x * 0.5),
+    large = (
+        ratio * math.exp(-x) / math.sqrt(x)
+        if x < 700.0
+        else ratio * math.exp(-x * 0.5) / math.sqrt(x) * math.exp(-x * 0.5)
     )
-    value = math.where(x <= 1.0, small, large)
+    value = small if x <= 1.0 else large
     return math.where(x < 0.0, math.nan, math.where(x == 0.0, math.inf, value))

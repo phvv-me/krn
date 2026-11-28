@@ -6,9 +6,8 @@ The transcendental functions, rsqrt and the other non-portable operations are ab
 import krn
 from krn.compiler.dtypes import F32, sint
 from krn.facts.portability import PORTABLE
-from krn.facts.targets import Target
+from krn.facts.targets import CPU, Target
 
-ADD_F32_ON_DEVICE = {"neon": True, "apple_m4": False}
 NOT_PORTABLE = {"exp", "exp2", "exp10", "log", "log2", "log10", "pow", "rsqrt", "sinpi", "tanpi", "atan", "atan2"}
 
 
@@ -22,7 +21,7 @@ def test_add_f32_is_portable_where_subnormals_are_measured_and_not_flushed() -> 
 def test_each_device_covers_add_f32_as_its_measured_denormal_data_says() -> None:
     for device in krn.devices():
         arch = str(device.target.arch)
-        assert PORTABLE["add"].covers(F32, device.target) == ADD_F32_ON_DEVICE[arch], arch
+        assert PORTABLE["add"].covers(F32, device.target) == isinstance(device.target, CPU), arch
 
 
 def test_integer_arithmetic_is_portable_on_every_target_and_non_portable_functions_are_absent() -> None:

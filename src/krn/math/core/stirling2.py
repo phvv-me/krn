@@ -15,19 +15,19 @@ def stirling2[F: fp](n: F, k: F) -> F:
     total = n * 0.0
     binom = n * 0.0 + 1.0
     index = n * 0.0
-    sign = math.where(math.floor(k * 0.5) * 2.0 != k, n * 0.0 - 1.0, n * 0.0 + 1.0)
+    sign = n * 0.0 - 1.0 if math.floor(k * 0.5) * 2.0 != k else n * 0.0 + 1.0
     for _ in range(171):
-        power = math.where(index == 0.0, math.where(n == 0.0, n * 0.0 + 1.0, n * 0.0), math.exp(n * math.log(index)))
-        total = math.where(index <= k, total + sign * binom * power, total)
-        binom = math.where(index < k, binom * (k - index) / (index + 1.0), binom)
+        power = (n * 0.0 + 1.0 if n == 0.0 else n * 0.0) if index == 0.0 else math.exp(n * math.log(index))
+        total = total + sign * binom * power if index <= k else total
+        binom = binom * (k - index) / (index + 1.0) if index < k else binom
         sign = -sign
         index = index + 1.0
     factorial = n * 0.0 + 1.0
     count = n * 0.0 + 1.0
     for _ in range(170):
-        factorial = math.where(count <= k, factorial * count, factorial)
+        factorial = factorial * count if count <= k else factorial
         count = count + 1.0
     value = math.rint(total / factorial)
     integers = (_is_integer(n) > 0.0) and (_is_integer(k) > 0.0)
     zero = (n < 0.0) or (k < 0.0) or (k > n)
-    return math.where(integers, math.where(zero, n * 0.0, value), math.nan)
+    return math.where(integers, n * 0.0 if zero else value, math.nan)

@@ -22,14 +22,14 @@ def _pbvv_nodes[F: fp](index: Vector[F], v: F, x_switch: F, x_max: F, v_min: F, 
         twice = 2.0 * v
         whole = math.floor(twice)
         half_odd = (twice == whole) and (whole - 2.0 * math.floor(whole * 0.5) == 1.0)
-        cosine = math.where(half_odd, v * 0.0, math.cos(3.141592653589793 * v))
+        cosine = v * 0.0 if half_odd else math.cos(3.141592653589793 * v)
         scale = 1.0 / (math.gamma(v + 1.0) * sine)
         value = scale * (cosine * direct - mirror)
         slope = scale * (cosine * direct_slope + mirror_slope)
         outside = x * 0.0 / (x * 0.0)
         invalid = (math.abs(x) > x_max) or (v < v_min) or (v > v_max) or (math.abs(sine) < sine_min)
-        value_out[i] = math.where(invalid, outside, value)
-        slope_out[i] = math.where(invalid, outside, slope)
+        value_out[i] = outside if invalid else value
+        slope_out[i] = outside if invalid else slope
     return value_out, slope_out
 
 

@@ -15,8 +15,8 @@ def polygamma[F: fp](n: F, x: F) -> F:
     NaN."""
     order = n + 1.0
     odd = math.floor(order * 0.5) * 2.0 != math.floor(order)
-    sign = math.where(odd, -(n * 0.0 + 1.0), n * 0.0 + 1.0)
+    sign = -(n * 0.0 + 1.0) if odd else n * 0.0 + 1.0
     factorial = math.exp(gammaln(n + 1.0))
     higher = sign * factorial * zeta(order, x)
-    value = math.where(n == 0.0, digamma(x), higher)
+    value = digamma(x) if n == 0.0 else higher
     return math.where((n >= 0.0) and (n == math.floor(n)) and (x >= 0.0), value, math.nan)

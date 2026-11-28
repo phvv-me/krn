@@ -6,7 +6,7 @@ from ...types.numbers.floating import fp
 @kernel
 def _k0_large_ratio[F: fp](w: F) -> F:
     """P(w) / Q(w) of Boost's K0 beyond 1 (same source), with w = 1 / x."""
-    p = math.polyval(
+    p = math.poly(
         w,
         (
             2.533141373155002416e-01,
@@ -20,7 +20,7 @@ def _k0_large_ratio[F: fp](w: F) -> F:
             -9.369168119754924625e-02,
         ),
     )
-    q = math.polyval(
+    q = math.poly(
         w,
         (
             1.0,

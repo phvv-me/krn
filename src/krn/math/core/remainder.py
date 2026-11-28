@@ -14,6 +14,6 @@ def remainder[F: fp](x: F, y: F) -> F:
     up = m > half
     odd_tie = (m == half) and ((low & 1) == 1)
     round_up = up or odd_tie
-    value = math.copysign(math.where(round_up, half, m), math.where(round_up, -x, x))
+    value = math.copysign(half if round_up else m, -x if round_up else x)
     invalid = (y == 0.0) or math.isinf(x) or math.isnan(x) or math.isnan(y)
     return math.where(invalid, math.nan, value)

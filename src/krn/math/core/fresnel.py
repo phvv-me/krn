@@ -145,10 +145,10 @@ def fresnel[F: fp](x: F) -> tuple[F, F]:
     s0, c0 = _fresnel_series(ax)
     s1, c1 = _fresnel_quadrature(ax)
     s2, c2 = _fresnel_asymptotic(ax)
-    s = math.where(ax <= 1.6, s0, math.where(ax <= 5.0, s1, s2))
-    c = math.where(ax <= 1.6, c0, math.where(ax <= 5.0, c1, c2))
+    s = s0 if ax <= 1.6 else s1 if ax <= 5.0 else s2
+    c = c0 if ax <= 1.6 else c1 if ax <= 5.0 else c2
     s = math.where(ax == math.inf, 0.5, s)
     c = math.where(ax == math.inf, 0.5, c)
-    s = math.where(x < 0.0, -s, s)
-    c = math.where(x < 0.0, -c, c)
+    s = -s if x < 0.0 else s
+    c = -c if x < 0.0 else c
     return math.where(x != x, math.nan, s), math.where(x != x, math.nan, c)

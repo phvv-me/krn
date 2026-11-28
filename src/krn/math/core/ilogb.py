@@ -11,4 +11,4 @@ def ilogb[F: fp](x: F) -> i32:
     _, exponent = math.frexp(x)
     low = exponent * 0 - 2147483647 - 1
     high = exponent * 0 + 2147483647
-    return math.where(x == 0.0, low, math.where(math.isfinite(x), exponent - 1, high))
+    return low if x == 0.0 else exponent - 1 if math.isfinite(x) else high

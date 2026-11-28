@@ -11,8 +11,8 @@ def _beta_prefactor[F: fp](a: F, b: F, x: F) -> F:
     through _beta_stirling."""
     total = a + b
     offset = x * total - a
-    left = math.where(math.abs(offset) < 0.5 * a, a * math.log1p(offset / a), a * math.log(x * total / a))
-    right = math.where(math.abs(offset) < 0.5 * b, b * math.log1p(-offset / b), b * math.log((1.0 - x) * total / b))
+    left = a * math.log1p(offset / a) if math.abs(offset) < 0.5 * a else a * math.log(x * total / a)
+    right = b * math.log1p(-offset / b) if math.abs(offset) < 0.5 * b else b * math.log((1.0 - x) * total / b)
     constant = 0.5 * math.log(a * b / total) - 0.9189385332046727 + _beta_stirling(total) - _beta_stirling(a)
     exponent = left + (right + (constant - _beta_stirling(b)))
     return math.exp(exponent)
@@ -40,8 +40,10 @@ def _beta_lower[F: fp](a: F, b: F, x: F) -> F:
     """I_x(a, b) for x at most a / (a + b), where the continued fraction converges: the series below x = 1/2 and the
     fraction above it. Its value is a product, so it has no cancellation; the caller takes the mirror I_(1-x)(b, a)."""
     front = _beta_prefactor(a, b, x)
-    total = math.where(
-        x < 0.5, _beta_series(a, b, math.where(x < 0.5, x, 0.25)), _beta_fraction(a, b, math.where(x < 0.5, 0.5, x))
+    total = (
+        _beta_series(a, b, math.where(x < 0.5, x, 0.25))
+        if x < 0.5
+        else _beta_fraction(a, b, math.where(x < 0.5, 0.5, x))
     )
     return front * total / a
 

@@ -12,7 +12,6 @@ from .copysign import copysign
 from .exp import exp
 from .isfinite import isfinite
 from .log import log
-from .where import where
 
 
 @Unary
@@ -68,5 +67,5 @@ def _(x: bf16):
     result = cbrt(x.to(f32)).to(x.dtype)
     if (word & 0x7F80) == 0 and (word & 0x007F) != 0:
         above = (cbrt((word & 0x007F).to(f32) * 0.5) * 5.684341886080802e-14).to(x.dtype)
-        result = where(word > 0x8000, -above, above)
+        result = -above if word > 0x8000 else above
     return result

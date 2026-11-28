@@ -79,8 +79,8 @@ def sici[F: fp](x: F) -> tuple[F, F]:
     small_ci = _ci_series(ax)
     mid_ci, mid_si = _ci_si_tail(ax)
     far_ci, far_si = _ci_si_asymptotic(ax)
-    si = math.where(ax <= 2.5, small_si, math.where(ax <= 40.0, mid_si, far_si))
-    ci = math.where(ax <= 2.5, small_ci, math.where(ax <= 40.0, mid_ci, far_ci))
+    si = small_si if ax <= 2.5 else mid_si if ax <= 40.0 else far_si
+    ci = small_ci if ax <= 2.5 else mid_ci if ax <= 40.0 else far_ci
     si = math.where(ax == math.inf, 1.5707963267948966, si)
     ci = math.where(ax == math.inf, 0.0, ci)
-    return math.where(x < 0.0, -si, si), math.where(ax == 0.0, -math.inf, math.where(x == -math.inf, math.nan, ci))
+    return -si if x < 0.0 else si, math.where(ax == 0.0, -math.inf, math.where(x == -math.inf, math.nan, ci))

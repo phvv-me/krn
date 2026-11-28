@@ -1,6 +1,5 @@
 import numpy as np
 
-from ... import math
 from ...frontend.iteration import items
 from ...frontend.kernel import kernel
 from ...frontend.memory import Vector, empty_like
@@ -35,7 +34,7 @@ def _harm_nodes[F: fp](
         value = _lame_value(s[i], h, kk, nu, e1, e2, qq, m, a, sign, m_sign)
         outside = s[i] * 0.0 / (s[i] * 0.0)
         bad = (invalid > 0.5) or (h <= 0.0) or (h >= kk)
-        value_out[i] = math.where(bad, outside, value)
+        value_out[i] = outside if bad else value
     return value_out
 
 

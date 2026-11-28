@@ -51,8 +51,8 @@ def _even_series[F: fp](a: F, x: F) -> tuple[F, F]:
         slope_sum = slope_sum + (mf + 2.0) * s_next
         s_prev = s
         s = s_next
-    x_safe = math.where(x == 0.0, x * 0.0 + 1.0, x)
-    slope = math.where(x == 0.0, x * 0.0, slope_sum / x_safe)
+    x_safe = x * 0.0 + 1.0 if x == 0.0 else x
+    slope = x * 0.0 if x == 0.0 else slope_sum / x_safe
     return value, slope
 
 
@@ -94,8 +94,8 @@ def _pbwa_nodes[F: fp](index: Vector[F], a: F, x_max: F):
         value, slope = _weber_at(a, x)
         outside = x * 0.0 / (x * 0.0)
         invalid = math.abs(x) > x_max
-        value_out[i] = math.where(invalid, outside, value)
-        slope_out[i] = math.where(invalid, outside, slope)
+        value_out[i] = outside if invalid else value
+        slope_out[i] = outside if invalid else slope
     return value_out, slope_out
 
 

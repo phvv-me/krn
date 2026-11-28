@@ -1,13 +1,13 @@
 from ...frontend.kernel import kernel
 from ...types.numbers.floating import fp
-from .polyval import polyval
+from .poly import poly
 
 
 @kernel
 def _erf_near[F: fp](ax: F) -> F:
     """fdlibm's R / S on [0, 0.84375), so that erf(ax) = ax + ax * R / S with z = ax * ax."""
     z = ax * ax
-    numerator = polyval(
+    numerator = poly(
         z,
         (
             1.28379167095512558561e-01,
@@ -17,7 +17,7 @@ def _erf_near[F: fp](ax: F) -> F:
             -2.37630166566501626084e-05,
         ),
     )
-    denominator = polyval(
+    denominator = poly(
         z,
         (
             1.0,

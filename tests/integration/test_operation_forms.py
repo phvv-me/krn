@@ -103,9 +103,10 @@ def _erf(v: np.ndarray) -> np.ndarray:
 
 # name: (scalar kernel, Tile kernel, NumPy reference, domain, ulps). The bound is the one test_math.py states for the
 # function, or for the functions it does not test, the Apple figure its docstring measures, rounded up to whole ulps;
-# gelu, silu and softplus compose operations, so their bound is relative, since gelu's 1 + erf(x) cancels for x < 0.
+# gelu, silu and softplus compose operations, so their bound is relative, since gelu's 1 + erf(x) cancels for x < 0;
+# exp runs its fastest version, which a GPU states to 2**-11 of the value, so its bound is relative too.
 UNARY = {
-    "exp": (unary.scalar_exp, unary.tile_exp, np.exp, (-5.0, 5.0), 2),
+    "exp": (unary.scalar_exp, unary.tile_exp, np.exp, (-5.0, 5.0), None),
     "exp2": (unary.scalar_exp2, unary.tile_exp2, np.exp2, (-5.0, 5.0), 8),
     "exp10": (unary.scalar_exp10, unary.tile_exp10, lambda v: np.power(10.0, v), (-3.0, 3.0), 8),
     "expm1": (unary.scalar_expm1, unary.tile_expm1, np.expm1, (-3.0, 3.0), 5),

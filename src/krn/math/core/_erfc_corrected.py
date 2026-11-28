@@ -20,4 +20,4 @@ def _erfc_corrected[F: fp](t: F, splitter: float, error: float) -> F:
     c_low = 0.7071067811865476 - c_high
     product_error = ((t_high * c_high - z) + t_high * c_low + t_low * c_high) + t_low * c_low
     d = product_error + t * error
-    return math.where(z > 1.0 and erfc_z > 0.0, erfc_z * (1.0 - (2.0 * z + 1.0 / z) * d), erfc_z)
+    return erfc_z * (1.0 - (2.0 * z + 1.0 / z) * d) if z > 1.0 and erfc_z > 0.0 else erfc_z

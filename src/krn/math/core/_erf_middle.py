@@ -1,13 +1,13 @@
 from ...frontend.kernel import kernel
 from ...types.numbers.floating import fp
-from .polyval import polyval
+from .poly import poly
 
 
 @kernel
 def _erf_middle[F: fp](ax: F) -> F:
     """fdlibm's P / Q on [0.84375, 1.25), so that erf(ax) = erx + P / Q with s = ax - 1."""
     s = ax - 1.0
-    numerator = polyval(
+    numerator = poly(
         s,
         (
             -2.36211856075265944077e-03,
@@ -19,7 +19,7 @@ def _erf_middle[F: fp](ax: F) -> F:
             -2.16637559486879084300e-03,
         ),
     )
-    denominator = polyval(
+    denominator = poly(
         s,
         (
             1.0,
