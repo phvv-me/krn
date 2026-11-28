@@ -2,8 +2,6 @@
 
 **From Neural layers.** Qualify reusable normalization, activation, embedding, loss, expert and linear-head operators with explicit forward and selected backward scopes; attention and media have separate milestones. **Research:** Can reusable fused layers and streamed heads save memory and launches without changing framework semantics?
 
-**From Media kernels.** Qualify tensor transforms separately from optional codec and optical-flow engines; every engine claim requires actual capability and completion evidence.
-
 ## Features
 
 1. [Inference operators](serving-operators.md)

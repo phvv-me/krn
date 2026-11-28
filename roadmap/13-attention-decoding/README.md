@@ -2,8 +2,6 @@
 
 **From Attention.** Qualify attention semantics, online normalization, score/mask callables and selected backward paths before cache-driven execution; architecture-specific optimizations remain independently admitted.
 
-**From Cached decoding.** Compose admitted attention with paged/ragged storage, append ownership, split/cascade scheduling and sampling; a downstream engine still owns requests and eviction policy.
-
 ## Features
 
 1. [Inference research](serving-study.md)
@@ -23,5 +21,3 @@
 15. [Execution plans](serving-plans.md)
 16. [Sampling](serving-sampling.md)
 17. [Translated references](decode-translations.md)
-18. [Examples](examples-attention.md)
-19. [Milestone review](review-m-attention-decoding.md)

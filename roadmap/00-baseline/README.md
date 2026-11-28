@@ -1,8 +1,6 @@
 # [~] Baseline {#m-baseline}
 Gate: The 0.0.1 release, the development system, examples that can fail, and the tools every later task needs; work starts from a green suite.
 
-**From Planning and baseline.** The planning baseline and PyPI 0.0.1 publication exist; retain the checked records while completing explicitly open installation, registry and development-system follow-ups without relabeling them shipped.
-
 ## Features
 
 1. [Development system](coordination.md)

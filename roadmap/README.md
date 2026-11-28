@@ -2,6 +2,11 @@
 
 krn is a research-friendly typed Python kernel language: make hardware experiments quick to write, compile, inspect and revise while pursuing low-level performance. Pythonic APIs, fast first results and fast edit-to-result cycles are core goals, measured alongside correctness and runtime speed. Build reusable scientific and neural kernels that extend Torch, JAX and other engines; do not replace their model frameworks. The research questions below are hypotheses, never promised outcomes. Dependencies live in pyproject.toml and the parent Mainboard environment; its lake retains raw research and agent records, while krn.dev publishes reviewed guides and aggregates. Use owned hardware first.
 
+**Tightened on 2026-11-28** (owner: "cleanup and tighten roadmap to be less than 200k tokens"): 737k tokens to
+155k. Every page keeps its headings, its marks and the first paragraph of each section; what was marked done, the
+dated history (`history.md`) and the evidence log of milestone 0 are out. The full text of every page is in git at
+commit `25b0d25` (`git show 25b0d25:roadmap/<page>`).
+
 The dated sections this page held until 2026-11-18, the log of `krn.math` it held until 2026-11-21, the state and order of 2026-11-21, and the states of 2026-11-22 to 2026-11-26 with the owner questions of those days, are in [history.md](history.md), unchanged. This page holds what is true now: the goals, the state, what the last week says, the order from here, and what waits on the owner.
 
 ## Goals
@@ -87,12 +92,21 @@ The dated sections this page held until 2026-11-18, the log of `krn.math` it hel
   11. `[~]` The PORTABLE drive holds the lake only. The owner confirmed that everything but `mainboard-lake` goes
       (the replica included); the ten folders sit in `/Volumes/PORTABLE/trash` (owner: "move the things to be
       deleted from portable to a trash folder for now"), which the owner empties. The mainboard skill and the workspace's AGENTS.md no longer name a replica there.
-  12. `[ ]` The roadmap itself: milestones broken down and reordered so nothing to do is lost; this list moves
-      there.
+  12. `[~]` The roadmap itself: tightened to 155k tokens (above). Open: milestones broken down and reordered so
+      nothing to do is lost; this list moves there.
   13. `[ ]` Push `main` once the gates pass, without publishing: the version stays at the released 0.0.1 until the
       owner names the deliverable of the next release.
   14. `[ ]` Later: a second NVIDIA backend that writes CUDA-Python source beside the NVVM one; types read from a
       checker (pyrefly or ty) where the compiler now needs casts.
+  15. `[ ]` One suite: `tests/bench`, `tests/integration` and `examples` merged into a single thing with about the
+      same coverage ("the benchmark is also testing the code"): a problem is at once the example a user reads, the
+      check against a reference on every device and the timed row against the competitors. What they share goes
+      under one `common/` folder, and third-party libraries replace our own helpers where they can.
+  16. `[ ]` The special functions stay, merged where a family is one general function with parameters that
+      specialize into the named ones (the Bessel functions by kind and order, the orthogonal polynomials by family,
+      the distributions by family).
+  17. `[ ]` A study of the code base in depth for what else simplifies, aimed at backends: CUDA-Python and the other
+      compilers should plug in with little code (the IL's legal stage as the one input of a backend).
 - **Working in the 0.0.2 copy** (2026-11-28): ruff, format, pyrefly and ty clean; the device-free tests pass.
   - The two leaderboard failures are correct at every type on the M4 Pro. N2_rounding_modes was a krn bug: Metal's
     round gives +0 for a negative x that rounds to zero, so Apple's `round_away` takes the composite. E2_erfinv's fp8

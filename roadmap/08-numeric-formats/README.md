@@ -2,10 +2,6 @@
 
 **From Quantization.** Qualify encoding, reconstruction and packed-product contracts independently of special functions and later training recipes.
 
-**From Scientific math.** Establish extensible numerical-family contracts and independent oracles for special functions, quadrature, probability and signal operations; i0/i0e are examples, not a central project objective.
-
-Proposed work: [Library coverage, statistics and integer lattices](library-coverage.md).
-
 ## Features
 
 1. [krn.quantization — Encoders and decoders](quantization.md)

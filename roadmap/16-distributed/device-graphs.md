@@ -7,5 +7,3 @@ Represent remote windows, put, get, signal, wait and collective effects without 
 #### [ ] JIT linkage {#comm-linking .contract}
 Depends: #collective-adapters
 Refs: 79, 103, 121
-
-Pin device-library and compiler ABIs in cache keys and validate required symbols and relocation before launch.

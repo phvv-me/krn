@@ -1,8 +1,6 @@
 ## [ ] Dot precision modes: exact, TF32 and emulated wider precision {#dot-precision}
 Refs: ../01-language/math-semantics.md, ../03-compiler/op-definitions.md
 
-Owner idea, 2026-11-11: a TF32 mode in krn, and "a general solution" for the tensor-core precisions the new parts add (the owner named a TF64 on Vera Rubin).
-
 ### What the hardware has (checked 2026-11-11)
 - TF32 (a 19-bit input format: 8 exponent bits, 10 mantissa bits, accumulated in float32): NVIDIA Ampere and newer; other vendors name theirs (AMD XF32 on MI300, Intel XMX TF32).
 - Rubin and Blackwell do not document a `TF64` format. What exists is FP64 emulation on low-precision tensor cores: the Ozaki scheme splits float64 operands into INT8 or FP8 slices and recombines the exact slice products (cuBLAS exposes it as an emulated compute mode; Rubin's native FP64 is about 33 TFLOP/s, so emulation is the route to more). Accuracy depends on the number of slices. Blackwell and Rubin also emulate FP32 from bf16 splits. So "tf64" is a user-facing name for an emulated mode, not a number format; the contract must say so.
@@ -12,7 +10,6 @@ One axis, `precision`, on `dot`/`matmul` and the tile `dot`, per call (a keyword
 - `exact` (the default): IEEE float32 multiply-add, two roundings unless `fma` is named; what krn does today (the Triton comparison sets `input_precision="ieee"` to match).
 - `tf32`: inputs rounded to the TF32 format, float32 accumulate; NVIDIA Ampere and newer, AMD and Intel by their equivalents; refused on Apple.
 - `emulated`: float32 or float64 results from lower-precision slices (bf16 splits for float32, the Ozaki scheme on INT8 or FP8 slices for float64), with a stated slice count or an error bound; NVIDIA Blackwell and Rubin through the library route first.
-`Acc=` and `D=` keep their roles (the accumulator and the result type); `precision` names how the products are formed. The result carries its mode in the receipt, and a benchmark names it in `[strictness]` (examples/kernelbench GEMMs). Where a mode changes results, the oracle's tolerance is stated for that mode, never loosened silently.
 
 ### Order
 1. `tf32` on NVIDIA: the row, the refusal text on Apple and CPU targets, a benchmark pair (L1_001 `exact` against `tf32`, with Triton's `ieee` and `tf32` beside it).

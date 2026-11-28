@@ -2,8 +2,6 @@
 
 **From Backend qualification.** Expand compiler and hardware support one admitted capability cell at a time; networking and learned tuning are separately qualified.
 
-**From Language bindings.** Reuse verified Python semantics through narrow native bindings before any browser implementation.
-
 ## Features
 
 1. [Additional hardware](hardware.md)

@@ -1,8 +1,6 @@
 # [~] Compiler {#m-compiler}
 Gate: One validated IR and one backend contract carry every kernel to the emulator and the cuda-python backend (NVVM IR through cuda.core) with explained refusals, and no C or C++ is written or emitted (route.md, owner 2026-11-06).
 
-**From Portable primitives.** 0.0.3 candidate: share typed primitive semantics while rejecting unavailable target guarantees.
-
 ## Features
 
 1. [cuda-python backend](cuda-python.md)
@@ -20,4 +18,3 @@ Gate: One validated IR and one backend contract carry every kernel to the emulat
 13. [Milestone review](review-m-compiler.md)
 14. [Compilation routes: the map, the simplification and the correctness plan](routes-simplification.md)
 15. [IR levels: one IR in three legal stages](ir-levels.md)
-16. [A new vendor or dialect: what it is made of and what to look for](new-vendor.md)

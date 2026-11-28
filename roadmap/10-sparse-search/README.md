@@ -2,8 +2,6 @@
 
 **From Sparse algebra.** Separate sparse storage, analysis, products and convergence before exposing reusable sparse solvers.
 
-**From Vector search.** Prove search recall, latency and memory before building persistent database services.
-
 ## Features
 
 1. [krn.sparse](sparse.md)
