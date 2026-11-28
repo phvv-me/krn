@@ -4,6 +4,172 @@ Every dated section the front page ([README.md](README.md)) held until 2026-11-1
 first as it stood. A section states what was true on its date: several are stale, and the front page has the
 current state. Item ids (`#name`) are stable, so the links from here still resolve in the item files.
 
+## State, 2026-11-28 (morning), as the front page held it until that evening
+
+- **One tree, on `main`, nothing committed** (2026-11-28, after the reboot).
+  - The Mac rebooted at 10:22 JST and `/tmp` went with it: the 0.0.2 copy (`/tmp/krn-work`), the conv copy
+    (`/tmp/krn-conv`) and the manager's board scripts and logs (`/tmp/krn/il/manager`). silo's mirrors of the two
+    copies (`src`, `tests`, `examples`, `pyproject.toml`, about 01:30 JST) survived and are in the lake under
+    `krn/krn.py/evidence/working-copies/2026-11-28/`, with the tree as it stood before. Lost: the copies' README,
+    CONTRIBUTING, AGENTS, `kbench.toml` and docs edits, and whatever was edited after about 01:30.
+  - Owner, 2026-11-28: "we need to stop putting important stuff in tmp or in other folders and use mainboard lake
+    from now on." No working copy lives outside the workspace; a snapshot goes `mb data lake ingest
+    krn/krn.py/evidence/...`.
+  - The conv mirror is the tree now (it is a strict successor of the tree and of the 0.0.2 copy: a three-way
+    comparison found no file newer in either). Local `main` points at `math-surface`'s commit (63 ahead of
+    `origin/main`, unpushed; a push to `main` with version 0.0.2 publishes, so it waits for the owner).
+  - Committed on `main` with the owner's word (2026-11-28: "You can commit now and organize everything so that you
+    can point to main"), unpushed: `b43a0ab` the base, `e667474` the math test, `1612a86` the leaderboard by pytest
+    alone, `acd84d4` 6 test fixes.
+  - Gate on the M4 Pro (2026-11-28): ruff, format, pyrefly and ty clean; the device-free tests pass; the hardware
+    suite without the math table, 2,686 tests, failed 11, of which 6 are fixed. The 5 left: the fast exp of a half or
+    double is no longer refused (`test_fast_math`), e8m0's smallest scale on a GPU that flushes subnormals
+    (`test_narrow_formats`), the default exp against a tight tolerance (`test_operation_forms[exp]`), a 64-bit
+    elementwise refusal that no longer raises (`test_tensor_elementwise`), all 4 failing alike on the tree of before
+    the conv copy, and a function over `float8_e8m0fnu` through float32 (`test_tabled_types`), new with the conv
+    line. The gate's recipe: `--deselect tests/integration/math/test_cells.py` was the old spelling; the suite now
+    has no table to leave out.
+  - silo (RTX 5080): its board parts 3 and 4 were cancelled with the owner's word, and it runs the same suite and
+    every example on the committed base.
+- **The owner's tasks of 2026-11-28, in order** ("reorganize the code and ensure that everything is kept simple and
+  neat", "I don't want any lost features", "the goal here is to reduce the number of tokens", "ensure that you are
+  aware of all the tasks that I've given you"). Marks: `[x]` done, `[~]` in progress, `[ ]` not started.
+  1. `[x]` The state on GitHub and PyPI read; `main` holds the work, committed locally.
+  2. `[x]` Modules nothing imports deleted (41.7k tokens).
+  3. `[x]` The math table replaced by `tests/integration/test_math_functions.py`: the functions read from `krn.math`
+     by inspection, the common ones by default, `--math`, `--math-types`, `--math-devices` for the rest; types mx4,
+     mx6 and mx8 on vectors of 32-value blocks, and f16, bf16, f32 ("I don't think we need F64 or 128 by now"; "let's
+     focus on the ones that have scaling, because only those ones are actually useful in real cases").
+  3b. `[ ]` The same types everywhere: the leaderboard's `[types]` and the examples that use a bare f4, f6 or f8
+     element move to the block-scaled formats (MXFP4, MXFP6, MXFP8, NVFP4) on vectors sized in whole blocks ("the
+     size of the vector should be around the size of the scaling block"). The 4-bit types need no software path:
+     "it's fine to let nv4 and other 4 bit types fail in Mac or GPUs that don't support it natively" (native on
+     sm_100a, sm_101a and sm_120a).
+  4. `[~]` The old printer path out. Done (`806215d`): its entry points (`backend.lower` of the CUDA, Metal and
+     CPU backends, the kernel printer's `module`, the forced old path), so a form the IL does not take raises
+     `krn.errors.FormNotImplemented`, a `NotImplementedError` that says it comes later; `tests/conftest.py` reports a
+     test such a form stops as an expected failure, and 4 exception tests are marked by hand. On the M4 Pro the
+     hardware suite then fails only the 5 tests of item 5. The M4 Pro ran every example on the cut tree: 195 of 218
+     pass and 23 are stopped by a waiting form, now in `examples/planned` (199 working, 27 planned): `tile.reshape` 6
+     (101, 110, 525, 620, 800, 805), block templates 4 (500, 505, 530, 535), exception regions 3 (160, 161, 191),
+     a collective under a lane mask 3 (430, 440, 450), a tile a loop carries 2 (520 softmax of long rows, 650 flash
+     attention), an element packed below a byte 2 (196, 197), `Conv` 1 (510), `Relayout` 1 (570), a tile held in
+     registers and read elsewhere 1 (655 online attention). silo's RTX 5080 ran the same tree (`806215d`): 2,616
+     passed, 70 expected failures, 35 failed, of which 26 are examples (the 23 above less 620, which the card runs,
+     plus 4 of its own, now planned too: 645 `async_copy`, 910 `breakpoint()`, and the notebooks 115 and 900 with a
+     tile form and `print`) and 9 are the tests of item 5. The leaderboard's krn versions ran at small on the cut
+     tree (152 of 169 folders have a correct krn row on the M4 Pro): 7 version files a waiting form stops are removed
+     ("you can remove the things that are not implemented from the benchmark") and return with their form: `tile.pad`
+     6 (the 5 depthwise convolutions L1_082 to L1_086 and the library softmax of L1_023) and a vote under a lane mask
+     1 (C1_partial_votes). So the forms to build first are `tile.reshape`, `tile.pad` and block templates. Open, in
+     order: (b) silo's gate of this tree (jobs `krn-cut-suite-silo`,
+     `krn-cut-examples-silo`); (c) the printers' code nothing runs any more deleted by the coverage of both gates
+     (about 75k tokens of `_internals/nvvm`; a prune by names was tried and removes what is still used); (d) each
+     waiting form built on the IL, a task of its own under milestone 3, in this order by builds on the M4 Pro (92 of
+     2,897 before the cut): exception regions (`Try`, 30), block templates (`Blocked`, 16, pooling), `tile.reshape`
+     (12, matvec and vecmat), cache hints (8), an element packed below a byte (6), a collective under a run-time
+     lane mask (5), a block-scope atomic (4), a constant in a tile (4), `print` in a kernel (3), `async_copy` (2), a
+     complex lane exchange (2).
+  5. `[~]` The hardware tests that failed (5 on the M4 Pro, 9 on silo's RTX 5080, 4 shared). All 10 are edited and
+     the 5 of the M4 Pro pass there; the RTX 5080 run of the fixes was cancelled before it ended (owner, 2026-11-28:
+     no whole-suite runs between edits), so its 4 own tests are unverified on the card. Causes: `ml_dtypes` 0.7 rounds
+     a float32 subnormal to the nearest E8M0 scale and krn kept the old rule (encoder fixed); the approximate `j0`
+     and `j1` of the Apple GPU added the phase to x and lost it from 2**24 up, wrong signs included (phase expanded,
+     `rsqrt` for the amplitude; `j0` costs 6.0 to 7.3 ms for 2**26 values); 4 tests asserted a contract that changed
+     (an integer `exp` returns an integer, a half `fast.exp` computes through f32, `exp` runs its fastest version);
+     4 tests held tables keyed by the Mac's devices (now read from the device), one of which asserted the graph
+     allocation of a tensor made outside the capture.
+  6. `[~]` Comments out of the code: only `TODO` and `FIXME` comments stay (and tool directives such as `# noqa`);
+     no module docstrings; docstrings on functions and classes only, and short. Done (`631289b`): every comment and
+     module docstring out of `src` (651 files, 118k tokens). Open: the same in `tests` and `examples` (an example's
+     header is read by a test, and some tests assert line numbers), and the function and class docstrings shortened
+     (378k tokens before the strip).
+  7. `[~]` Shorter names, close to PyTorch, CUDA and NumPy. Done: `polyval` is `poly` and `chebval` is `cheb`
+     (120 uses in 40 files). Open: `async_copy` becomes `copy` when its form lands in the IL, since capture reads
+     the dotted name a kernel writes and the form is refused today, so the new spelling could not be run.
+  7b. `[x]` Conditionals as Python writes them (owner, 2026-11-28: "is there a way to replace math.where for
+     inline ternary if else"). `x if c else y` compiles to the same select on scalars and tiles, and a tile ternary
+     now takes arms that hold statements, as `where` does. 793 `where` calls of `krn.math` are ternaries; 248 stay,
+     each with a literal arm: `0.0 if c else x` is `float | F` to pyrefly and ty, while `where` gives the literal
+     the other arm's type. The rule: a ternary when both arms are values, `where` when an arm is a literal.
+     `j0` and `j1` are the model of a cleaned function: named constants with their origin in the docstring that
+     uses them, one kernel a form, and each form computed only where it applies (2.4 times faster on the M4 Pro's
+     CPU, 286 to 118 ms for 2**22 values; the same on its GPU).
+  8. `[~]` Fewer tokens by structure, measured and ordered in [token-levers.md](token-levers.md) (the leaderboard's
+     versions 1,188k, the roadmap 736k, the special functions 160k, `capture.py` 150k). First notes: imports (80k, 31k of them in `krn.math`), `compiler/capture.py` (one file of
+     about 9,700 lines), third-party libraries in place of our code (Hypothesis and pytest plugins in the tests
+     first).
+  9. `[~]` The leaderboard ([#leaderboard-pytest](05-profiling/leaderboard-pytest.md)). Done: pytest alone, the
+     harness from 121k tokens to 54k; items selected by marks and built by `pytest_generate_tests` with a `cell`
+     fixture. Open: the environments installed from `tests/bench/harness` and
+     `packages/kbench` removed; the folders under topics; the 6 narrow types; first-call and warm-up times kept
+     beside the run time, each measured several times; a Bayesian comparison with plots (PyMC or a small library,
+     outside the harness); easy to point at a new host or a new type through mainboard.
+  10. `[ ]` The history of the leaderboard: small files (one a release or a round, medians only) that the site
+      downloads and parses, in the repository if they stay small, else a data branch; a page of the tool's
+      evolution.
+  11. `[~]` The PORTABLE drive holds the lake only. The owner confirmed that everything but `mainboard-lake` goes
+      (the replica included); the ten folders sit in `/Volumes/PORTABLE/trash` (owner: "move the things to be
+      deleted from portable to a trash folder for now"), which the owner empties. The mainboard skill and the workspace's AGENTS.md no longer name a replica there.
+  12. `[~]` The roadmap itself: tightened to 155k tokens (above). Open: milestones broken down and reordered so
+      nothing to do is lost; this list moves there.
+  13. `[ ]` Push `main` once the gates pass, without publishing: the version stays at the released 0.0.1 until the
+      owner names the deliverable of the next release.
+  14. `[ ]` Later: a second NVIDIA backend that writes CUDA-Python source beside the NVVM one; types read from a
+      checker (pyrefly or ty) where the compiler now needs casts.
+  15. `[ ]` One suite: `tests/bench`, `tests/integration` and `examples` merged into a single thing with about the
+      same coverage ("the benchmark is also testing the code"): a problem is at once the example a user reads, the
+      check against a reference on every device and the timed row against the competitors. What they share goes
+      under one `common/` folder, and third-party libraries replace our own helpers where they can.
+  16. `[ ]` The special functions stay, merged where a family is one general function with parameters that
+      specialize into the named ones (the Bessel functions by kind and order, the orthogonal polynomials by family,
+      the distributions by family).
+  17. `[ ]` A study of the code base in depth for what else simplifies, aimed at backends: CUDA-Python and the other
+      compilers should plug in with little code (the IL's legal stage as the one input of a backend).
+- **Working in the 0.0.2 copy** (2026-11-28): ruff, format, pyrefly and ty clean; the device-free tests pass.
+  - The two leaderboard failures are correct at every type on the M4 Pro. N2_rounding_modes was a krn bug: Metal's
+    round gives +0 for a negative x that rounds to zero, so Apple's `round_away` takes the composite. E2_erfinv's fp8
+    was a convention: krn saturates as NVIDIA's `cvt.rn.satfinite` does, the reference rounds infinity to NaN, and
+    kbench now takes either for an infinite reference in a format with no infinity (both are OCP conversions).
+  - On the RTX 5080 (silo) the ten examples that failed there pass, and the sparse product tests pass (44).
+- **Working in the conv copy** (2026-11-28):
+  - Casts the compiler reads (rule 52, [#inferred-casts](20-foundation-kernels/family-batches.md#inferred-casts)):
+    a literal local takes the type of its first typed value or its first typed use (a re-capture), integers meet floats
+    by C's arithmetic conversions (a conditional's arms included), a store converts where no value is lost, launch
+    counts take a signed partner's type, and a `zeros` with no type is typed by its first accumulation. Written casts
+    against the 0.0.2 copy: leaderboard 223 to 4, library 75 to 40, examples 182 to 95; what is left changes a value
+    (a truncation, a stated compute precision, a declared rounding). The checkers read the same model from the stubs.
+  - The conv family, `krn.lib.convolution.Conv`, behind 27 folders: L1_063 at mid 35.0 ms (MLX 17; the IL's
+    addressing is the gap). The leaderboard's krn versions, as kbench measures them: 23,915 tokens to 16,881.
+  - The M4 Pro gate: static clean; device-free 236 pass; the 311 typing, group, ein and library device tests pass;
+    every leaderboard krn version at small, 331 correct and none failing (7 refused by name as unsupported on
+    apple_m4, 2 timed without a check, 3 skipped).
+  - The RTX 5080: 226 of the 227 examples pass (1 skipped); 310 of the 311 device tests pass, and the one that failed
+    (the sparse product's refusal named its dtypes by their repr) passes after its fix, with its two files rerun.
+  - The IL path takes 98.6% of the leaderboard's builds and 96% of the device tests'. Eight forms still fall back
+    (`Blocked`, `tile.pad`, `Try`, `FromFragment`, `Relayout`, `Conv`, one `for` form, Apple's warp votes); the lines
+    that run only on the fallback sit in modules of about 66k tokens (`nvvm/tiles.py` alone 31k).
+- **The board** ([#board-runs](05-profiling/board-campaigns.md#board-runs), 2026-11-28 01:40 JST): the Mac's parts 1
+  and 2 done and part 3 running; silo and pedro-cvlab part 1 done and part 2 running; crimson's part 1 running. silo's
+  part 2 shared its card with this session's test runs from about 23:20 to 01:40 JST, so its sittings of that window
+  are re-timed or left out before the BEST report (#board-open).
+- **Against the competitors**, until the board's BEST report: kbench mid on the M4 Pro, 2026-11-26, median 1.33x over
+  33 folder-dtype pairs, 7 within 1.10x and 5 faster ([history.md](history.md)).
+- **Open**, in order:
+  1. The board's BEST report, once the parts land.
+  2. The 0.0.2 release: the copy into the tree, the Mac gate, GitHub's gate, then the commit, the version and the push,
+     with the owner's word.
+  3. The conv line onto 0.0.2.
+  4. The IL for the eight fallback forms, then the fallback and its printers deleted.
+  5. The family batches ([#family-batches](20-foundation-kernels/family-batches.md)), whose own open items are there.
+  6. The token levers measured on 2026-11-28 (src 1.65M tokens): prose is 25% to 36% of the source; the SciPy-like
+     special functions are about 85k to 120k tokens; generated tables written as Python about 30k.
+
+  The benchmarking and the leaderboard are tracked in [05-profiling/board-campaigns.md](05-profiling/board-campaigns.md)
+  (#board-campaigns, owner 2026-11-27: every folder at fp32, fp16, fp8 and fp4 on every owned device). The leaderboard
+  lives in `tests/bench/` with every competitor's code (owner, 2026-11-27; `examples/kernelbench` before, which the
+  dated entries name). The owner's decisions of 2026-11-26 and 2026-11-27 are recorded in CONTRIBUTING and AGENTS.
+
 ## Scientific library and geometry plan · 2026-11-10
 
 Track [upstream coverage, statistics and integer lattices](08-numeric-formats/library-coverage.md) by operation and tested signature. [Lie groups and manifold algebra](11-solvers/manifold-algebra.md) starts with orthogonal matrix actions, then separates frame, subspace and flag geometry. Both tracks specify sparse storage and mixed-precision evidence. Namespace names are proposals.

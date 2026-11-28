@@ -74,6 +74,12 @@ count and only check and verify sporadically after features are built."
   the modules it imports. The other 180k (`conv_part` 3,700 tokens in 17 files, `conv_gemm` 2,974 in 7, the `Job`
   struct 281 in 29) use constants or a kernel their file defines, so they move only as generic definitions that take
   those as parameters: the next step, by family, in Mojo and then Julia.
+- **By the evening**: `src` 1,264k (the docstring cap at 240 characters took 77k, the 4 Chebyshev kernels are one
+  with a `kind` parameter); `tests/integration` 403k to 355k (comments and module docstrings out, 2 line markers
+  kept); the Mojo versions 204k after a second pass (identical constants and `comptime` runs move with the kernels
+  that read them; a small constant is copied into a module, since a module of constants alone made 133 files
+  longer); Triton and Helion kernels 19k into 6 modules under `tests/bench/common/py`. A written version registers
+  with `.on` alone; `add_row` stays for the tables.
 
 ## One suite out of the leaderboard, the integration tests and the examples {#one-suite}
 Owner, 2026-11-28: "merge bench and integration and examples together to be a single thing, keeping coverage more or
