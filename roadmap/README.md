@@ -61,9 +61,13 @@ The dated sections this page held until 2026-11-18, the log of `krn.math` it hel
      CPU backends, the kernel printer's `module`, the forced old path), so a form the IL does not take raises
      `krn.errors.FormNotImplemented`, a `NotImplementedError` that says it comes later; `tests/conftest.py` reports a
      test such a form stops as an expected failure, and 4 exception tests are marked by hand. On the M4 Pro the
-     hardware suite then fails only the 5 tests of item 5. Open, in order: (a) the examples the M4 Pro's loop finds
-     stopped by a waiting form move to `examples/planned`, and their leaderboard versions go ("you can remove the
-     things that are not implemented from the benchmark"); (b) silo's gate of this tree (jobs `krn-cut-suite-silo`,
+     hardware suite then fails only the 5 tests of item 5. The M4 Pro ran every example on the cut tree: 195 of 218
+     pass and 23 are stopped by a waiting form, now in `examples/planned` (199 working, 27 planned): `tile.reshape` 6
+     (101, 110, 525, 620, 800, 805), block templates 4 (500, 505, 530, 535), exception regions 3 (160, 161, 191),
+     a collective under a lane mask 3 (430, 440, 450), a tile a loop carries 2 (520 softmax of long rows, 650 flash
+     attention), an element packed below a byte 2 (196, 197), `Conv` 1 (510), `Relayout` 1 (570), a tile held in
+     registers and read elsewhere 1 (655 online attention). Open, in order: (a) the leaderboard's krn versions that
+     a waiting form stops go ("you can remove the things that are not implemented from the benchmark"); (b) silo's gate of this tree (jobs `krn-cut-suite-silo`,
      `krn-cut-examples-silo`); (c) the printers' code nothing runs any more deleted by the coverage of both gates
      (about 75k tokens of `_internals/nvvm`; a prune by names was tried and removes what is still used); (d) each
      waiting form built on the IL, a task of its own under milestone 3, in this order by builds on the M4 Pro (92 of

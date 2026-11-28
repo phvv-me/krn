@@ -381,14 +381,14 @@ bad-specialization = false
 
 # a block template registered at run time is read as a Tile attribute
 [[tool.pyrefly.sub-config]]
-matches = "examples/working/530_tiles_user_block_templates.py"
+matches = "examples/planned/530_tiles_user_block_templates.py"
 
 [tool.pyrefly.sub-config.errors]
 missing-attribute = false
 
 # block templates registered at run time are read as Tile attributes
 [[tool.pyrefly.sub-config]]
-matches = "examples/working/535_tiles_normalization_helpers.py"
+matches = "examples/planned/535_tiles_normalization_helpers.py"
 
 [tool.pyrefly.sub-config.errors]
 missing-attribute = false
@@ -759,14 +759,14 @@ invalid-argument-type = "ignore"
 
 # a block template registered at run time is read as a Tile attribute
 [[tool.ty.overrides]]
-include = ["examples/working/530_tiles_user_block_templates.py"]
+include = ["examples/planned/530_tiles_user_block_templates.py"]
 
 [tool.ty.overrides.rules]
 missing-attribute = "ignore"
 
 # block templates registered at run time are read as Tile attributes
 [[tool.ty.overrides]]
-include = ["examples/working/535_tiles_normalization_helpers.py"]
+include = ["examples/planned/535_tiles_normalization_helpers.py"]
 
 [tool.ty.overrides.rules]
 missing-attribute = "ignore"
