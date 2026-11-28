@@ -42,7 +42,7 @@ TWO_READERS_ALLOWED = frozenset(
 
 
 @kernel
-def gate(arrivals: Vector[T.u32], trial: T.u32, size: T.u32) -> None:
+def gate(arrivals: Vector[T.u32], trial: T.i32, size: T.u32) -> None:
     atomic.add(arrivals, trial, 1)
     waited = T.u32(0)
     while atomic.or_(arrivals, trial, 0) < size and waited < 1024:

@@ -227,7 +227,7 @@ def strict_pow(x: Vector[T.f32], y: Vector[T.f32], out: Vector[T.f32]) -> None:
 @kernel
 def strict_erf(x: Vector[T.f32], out: Vector[T.f32]) -> None:
     for i in items(x.shape[0]):
-        out[i] = kmath.erf(x[i])
+        out[i] = kmath.erf(x[i], method="precise")
 
 
 FAST = {
