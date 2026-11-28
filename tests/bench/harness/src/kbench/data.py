@@ -4,6 +4,7 @@ import importlib.util
 import math
 import os
 from collections.abc import Callable
+from functools import cache, partial
 from pathlib import Path
 
 import ml_dtypes
@@ -53,6 +54,8 @@ class Data:
 
     def __init__(self, common: Common, size_class: str, dtype: str | None = None) -> None:
         self.size_class = size_class
+        self.problem = common.problem
+        self.params = common.params
         self.sizes = common.at(size_class)
         rng = np.random.default_rng(common.seed)
         drawn = (_draw(rng, spec, self.sizes) for spec in common.inputs.values())
@@ -64,7 +67,7 @@ class Data:
         self.extent: int | None = None  # the sampled axis's length, which the output's leading axis must have
         whole = 2 * common.work.nbytes(self.sizes) <= WHOLE_BYTES
         if size_class == "small" or whole:
-            self.expected = _reference(common.folder)(*self.inputs)
+            self.expected = _reference(common)(*self.inputs)
         elif common.check is not None and common.check.mean:
             self.expected = _chunked_mean(common, self.inputs, self.sizes[common.check.batch])
         elif common.check is not None:
@@ -75,7 +78,7 @@ class Data:
                 array[self.rows] if spec.shape[:1] == (batch,) else array
                 for spec, array in zip(common.inputs.values(), self.inputs, strict=True)
             ]
-            self.expected = _reference(common.folder)(*sampled)
+            self.expected = _reference(common)(*sampled)
         self.tolerance: Tolerance = common.tolerance if dtype is None else _rounded(common.tolerance, dtype)
         self.equal_nan = common.check is not None and common.check.equal_nan
         self.work = Cost(flop=common.work.ops(self.sizes), bytes=common.work.moved(self.sizes, dtype))
@@ -247,8 +250,14 @@ def _sample_rows(rng: np.random.Generator, extent: int, samples: int) -> slice |
     return np.sort(np.concatenate(([0, extent - 1], interior)))
 
 
-def _reference(folder: Path) -> Callable[..., np.ndarray]:
-    """The `reference` of the common.py beside the toml, imported from its own path, so examples share no module."""
+def _reference(common: Common) -> Callable[..., np.ndarray]:
+    """The `reference` of the common.py beside the toml, with the problem's params as keywords."""
+    return partial(_loaded(common.folder), **common.params)
+
+
+@cache
+def _loaded(folder: Path) -> Callable[..., np.ndarray]:
+    """The `reference` function of a folder's common.py, imported from its own path, so examples share no module."""
     path = folder / "common.py"
     spec = importlib.util.spec_from_file_location(f"kernelbench_reference_{folder.name}", path)
     if spec is None or spec.loader is None:
@@ -262,7 +271,7 @@ def _chunked_mean(common: Common, inputs: tuple[np.ndarray, ...], rows: int) -> 
     """The reference of a mean over the rows of the batch axis, run on CHUNK_ROWS rows at a time and joined by rows.
 
     Each chunk's result is the mean of its own rows, so the rows weight it; the inputs with no batch axis go whole."""
-    reference, batch = _reference(common.folder), (common.check.batch,) if common.check else ()
+    reference, batch = _reference(common), (common.check.batch,) if common.check else ()
     leading = [spec.shape[:1] == batch for spec in common.inputs.values()]
     total = 0.0
     for start in range(0, rows, CHUNK_ROWS):

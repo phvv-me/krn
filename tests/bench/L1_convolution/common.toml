@@ -1,0 +1,384 @@
+# KernelBench level 1, the convolutions that differ from a plain one by at most padding and dilation: 1D, 2D and
+# 3D, forward and transposed, stride 1 and one group. Each problem states its own sizes and names what differs in
+# `params` (transposed, padding, dilation), which krn's `Conv`, torch, MLX and the float64 reference all take. The
+# strided, grouped and depthwise problems keep folders of their own until `Conv` takes those parameters.
+kernelbench_level = 1
+seed = 20261111
+
+[sizes.small]
+batch = 2
+in_channels = 3
+out_channels = 4
+
+[check]
+batch = "batch"
+
+[inputs.x]
+dtype = "float32"
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[inputs.w]
+dtype = "float32"
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[tolerance]
+rtol = 0.001
+atol = 0.0001
+
+[work]
+unit = "FLOP"
+
+[provenance.triton]
+source = "https://github.com/pytorch/pytorch, torch 2.15.0+cu132 as locked in the bench environment"
+path = "torch/_inductor/kernel/conv.py, the convolution2d and convolution3d TritonTemplates"
+revision = "2.15.0+cu132"
+license = "BSD-3-Clause"
+adapted = "the forward templates with the tap loop not unrolled, one kernel a rank; the transposed problems have no Triton version, since Inductor's transposed template serves 2-D only and never runs on CUDA"
+strictness = "input_precision=\"ieee\" on tl.dot (the default TF32 rounds inputs to 10 bits); float32 accumulator"
+
+# KernelBench level 1, problem 54: a 3D convolution with a cubic kernel of 3, stride 1, no padding, one group and no bias, of a
+# float32 input of 16 x 3 x 64 x 64 x 64 with 64 output channels. KernelBench keeps the weights as module state; this folder draws
+# them as an input of shape out x (in / groups) x kd x kh x kw, uniform -1 to 1. KernelBench draws torch.rand (0 to 1) for the
+# input; this folder draws -1 to 1. Each sample is independent, so a sampled check over the batch axis is exact.
+[problems.L1_054_conv3d_square_input_square_kernel]
+title = "3D convolution, square input and square kernel"
+kernelbench_id = 54
+topics = ["convolution", "standard", "3d"]
+sizes.kb = { batch = 16, in_channels = 3, out_channels = 64, kernel_d = 3, kernel_h = 3, kernel_w = 3, depth = 64, height = 64, width = 64 }
+sizes.mid = { batch = 2, in_channels = 3, out_channels = 64, kernel_d = 3, kernel_h = 3, kernel_w = 3, depth = 64, height = 64, width = 64 }
+sizes.small = { kernel_d = 3, kernel_h = 3, kernel_w = 3, depth = 5, height = 6, width = 7 }
+inputs.x = { shape = ["batch", "in_channels", "depth", "height", "width"] }
+inputs.w = { shape = ["out_channels", "in_channels", "kernel_d", "kernel_h", "kernel_w"] }
+work = { ops = "2 * batch * out_channels * in_channels * (depth - kernel_d + 1) * (height - kernel_h + 1) * (width - kernel_w + 1) * kernel_d * kernel_h * kernel_w", bytes = "4 * (batch * in_channels * depth * height * width + out_channels * in_channels * kernel_d * kernel_h * kernel_w + batch * out_channels * (depth - kernel_d + 1) * (height - kernel_h + 1) * (width - kernel_w + 1))" }
+
+# KernelBench level 1, problem 55: a 2D convolution, stride 1, padding 0, dilation 1, groups 1 and no bias, of a float32 input
+# of 8 x 64 x 512 x 1024 (a non-square plane) with 128 output channels and a 3 by 3 kernel. KernelBench keeps the weights as
+# module state; this folder draws them as an input of shape out x in x kernel x kernel, uniform -1 to 1. KernelBench draws
+# torch.rand (0 to 1) for the input; this folder draws -1 to 1. Each image is independent, so a sampled check is exact.
+[problems.L1_055_conv2d_asymmetric_input_square_kernel]
+title = "Standard 2D convolution, asymmetric input and square kernel"
+kernelbench_id = 55
+topics = ["convolution", "windows"]
+sizes.kb = { batch = 8, in_channels = 64, out_channels = 128, kernel = 3, height = 512, width = 1024 }
+sizes.mid = { batch = 2, in_channels = 64, out_channels = 128, kernel = 3, height = 512, width = 1024 }
+sizes.small = { kernel = 3, height = 9, width = 13 }
+inputs.x = { shape = ["batch", "in_channels", "height", "width"] }
+inputs.w = { shape = ["out_channels", "in_channels", "kernel", "kernel"] }
+work = { ops = "2 * batch * out_channels * (height - kernel + 1) * (width - kernel + 1) * in_channels * kernel * kernel", bytes = "4 * (batch * in_channels * height * width + out_channels * in_channels * kernel * kernel + batch * out_channels * height * width)" }
+
+# KernelBench level 1, problem 56: a 2D convolution, stride 1, padding 0, dilation 1, groups 1 and no bias, of a float32 input
+# of 8 x 64 x 512 x 256 (a non-square plane) with 128 output channels and an asymmetric 5 by 7 kernel. KernelBench keeps the
+# weights as module state; this folder draws them as an input of shape out x in x kernel_h x kernel_w, uniform -1 to 1.
+# KernelBench draws torch.rand (0 to 1) for the input; this folder draws -1 to 1. Each image is independent, so a sampled
+# check over the batch axis is exact.
+[problems.L1_056_conv2d_asymmetric_input_asymmetric_kernel]
+title = "Standard 2D convolution, asymmetric input and asymmetric kernel"
+kernelbench_id = 56
+topics = ["convolution", "windows"]
+sizes.kb = { batch = 8, in_channels = 64, out_channels = 128, kernel_h = 5, kernel_w = 7, height = 512, width = 256 }
+sizes.mid = { batch = 2, in_channels = 64, out_channels = 128, kernel_h = 5, kernel_w = 7, height = 512, width = 256 }
+sizes.small = { kernel_h = 5, kernel_w = 7, height = 11, width = 13 }
+inputs.x = { shape = ["batch", "in_channels", "height", "width"] }
+inputs.w = { shape = ["out_channels", "in_channels", "kernel_h", "kernel_w"] }
+work = { ops = "2 * batch * out_channels * (height - kernel_h + 1) * (width - kernel_w + 1) * in_channels * kernel_h * kernel_w", bytes = "4 * (batch * in_channels * height * width + out_channels * in_channels * kernel_h * kernel_w + batch * out_channels * height * width)" }
+
+# KernelBench level 1, problem 57: a 2D transposed convolution, stride 1, padding 0, output padding 0, groups 1 and no bias, of
+# a float32 input of 8 x 64 x 1024 x 1024 with 64 output channels and a 3 by 3 kernel. KernelBench keeps the weights as module
+# state; this folder draws them as an input of shape in x out x kernel_h x kernel_w, uniform -1 to 1. KernelBench draws
+# torch.rand (0 to 1) for the input; this folder draws -1 to 1. Each image is independent, so a sampled check is exact.
+[problems.L1_057_conv_transpose2d_square_input_square_kernel]
+title = "Transposed 2D convolution, square input and square kernel"
+kernelbench_id = 57
+topics = ["convolution", "transposed"]
+sizes.kb = { batch = 8, in_channels = 64, out_channels = 64, kernel_h = 3, kernel_w = 3, height = 1024, width = 1024 }
+sizes.mid = { batch = 1, in_channels = 64, out_channels = 64, kernel_h = 3, kernel_w = 3, height = 1024, width = 1024 }
+sizes.small = { kernel_h = 3, kernel_w = 3, height = 9, width = 11 }
+inputs.x = { shape = ["batch", "in_channels", "height", "width"] }
+inputs.w = { shape = ["in_channels", "out_channels", "kernel_h", "kernel_w"] }
+work = { ops = "2 * batch * in_channels * out_channels * height * width * kernel_h * kernel_w", bytes = "4 * (batch * in_channels * height * width + in_channels * out_channels * kernel_h * kernel_w + batch * out_channels * (height + kernel_h - 1) * (width + kernel_w - 1))" }
+params = { transposed = true }
+
+# KernelBench level 1, problem 58: a 3D transposed convolution, stride 1, padding 0, output padding 0, groups 1 and no bias, of a
+# float32 input of 16 x 32 x 16 x 32 x 64 (non-cubic) with 16 output channels and an asymmetric 3 by 5 by 7 kernel. KernelBench
+# keeps the weights as module state; this folder draws them as an input of shape in x out x kd x kh x kw, uniform -1 to 1.
+# KernelBench draws torch.rand (0 to 1) for the input; this folder draws -1 to 1. Each sample is independent, so a sampled
+# check over the batch axis is exact.
+[problems.L1_058_conv_transpose3d_asymmetric_input_asymmetric_kernel]
+title = "Transposed 3D convolution, asymmetric input and asymmetric kernel"
+kernelbench_id = 58
+topics = ["convolution", "transposed", "3d"]
+sizes.kb = { batch = 16, in_channels = 32, out_channels = 16, kernel_d = 3, kernel_h = 5, kernel_w = 7, depth = 16, height = 32, width = 64 }
+sizes.mid = { batch = 2, in_channels = 32, out_channels = 16, kernel_d = 3, kernel_h = 5, kernel_w = 7, depth = 16, height = 32, width = 64 }
+sizes.small = { kernel_d = 2, kernel_h = 3, kernel_w = 3, depth = 4, height = 5, width = 6 }
+inputs.x = { shape = ["batch", "in_channels", "depth", "height", "width"] }
+inputs.w = { shape = ["in_channels", "out_channels", "kernel_d", "kernel_h", "kernel_w"] }
+work = { ops = "2 * batch * in_channels * out_channels * depth * height * width * kernel_d * kernel_h * kernel_w", bytes = "4 * (batch * in_channels * depth * height * width + in_channels * out_channels * kernel_d * kernel_h * kernel_w + batch * out_channels * (depth + kernel_d - 1) * (height + kernel_h - 1) * (width + kernel_w - 1))" }
+params = { transposed = true }
+
+# KernelBench level 1, problem 59: a 3D convolution with a kernel of (3, 3, 1), stride 1, no padding, one group and no bias, of a
+# float32 input of 16 x 3 x 256 x 256 x 10 with 64 output channels. KernelBench draws the input as (batch, in, height, width,
+# depth) with height 256, width 256 and depth 10, and its kernel of (kernel_size, kernel_size, 1) over those three axes; this
+# folder names the three spatial axes in that order (depth 256, height 256, width 10), so the kernel is (3, 3, 1) over them.
+# KernelBench keeps the weights as module state; this folder draws them as an input of shape out x (in / groups) x kd x kh x kw,
+# uniform -1 to 1. KernelBench draws torch.rand (0 to 1) for the input; this folder draws -1 to 1. Each sample is independent, so a
+# sampled check over the batch axis is exact.
+[problems.L1_059_conv3d_asymmetric_input_square_kernel]
+title = "3D convolution, asymmetric input and square kernel"
+kernelbench_id = 59
+topics = ["convolution", "standard", "3d"]
+sizes.kb = { batch = 16, in_channels = 3, out_channels = 64, kernel_d = 3, kernel_h = 3, kernel_w = 1, depth = 256, height = 256, width = 10 }
+sizes.mid = { batch = 2, in_channels = 3, out_channels = 64, kernel_d = 3, kernel_h = 3, kernel_w = 1, depth = 256, height = 256, width = 10 }
+sizes.small = { kernel_d = 3, kernel_h = 3, kernel_w = 1, depth = 6, height = 7, width = 4 }
+inputs.x = { shape = ["batch", "in_channels", "depth", "height", "width"] }
+inputs.w = { shape = ["out_channels", "in_channels", "kernel_d", "kernel_h", "kernel_w"] }
+work = { ops = "2 * batch * out_channels * in_channels * (depth - kernel_d + 1) * (height - kernel_h + 1) * (width - kernel_w + 1) * kernel_d * kernel_h * kernel_w", bytes = "4 * (batch * in_channels * depth * height * width + out_channels * in_channels * kernel_d * kernel_h * kernel_w + batch * out_channels * (depth - kernel_d + 1) * (height - kernel_h + 1) * (width - kernel_w + 1))" }
+
+# KernelBench level 1, problem 60: a 3D convolution with an asymmetric kernel of 3 x 5 x 7, stride 1, no padding, one group and no
+# bias, of a float32 input of 16 x 3 x 64 x 64 x 64 with 64 output channels. KernelBench keeps the weights as module state; this
+# folder draws them as an input of shape out x (in / groups) x kd x kh x kw, uniform -1 to 1. KernelBench draws torch.rand (0 to 1)
+# for the input; this folder draws -1 to 1. Each sample is independent, so a sampled check over the batch axis is exact.
+[problems.L1_060_conv3d_square_input_asymmetric_kernel]
+title = "3D convolution, square input and asymmetric kernel"
+kernelbench_id = 60
+topics = ["convolution", "standard", "3d"]
+sizes.kb = { batch = 16, in_channels = 3, out_channels = 64, kernel_d = 3, kernel_h = 5, kernel_w = 7, depth = 64, height = 64, width = 64 }
+sizes.mid = { batch = 2, in_channels = 3, out_channels = 64, kernel_d = 3, kernel_h = 5, kernel_w = 7, depth = 64, height = 64, width = 64 }
+sizes.small = { kernel_d = 3, kernel_h = 5, kernel_w = 7, depth = 5, height = 6, width = 7 }
+inputs.x = { shape = ["batch", "in_channels", "depth", "height", "width"] }
+inputs.w = { shape = ["out_channels", "in_channels", "kernel_d", "kernel_h", "kernel_w"] }
+work = { ops = "2 * batch * out_channels * in_channels * (depth - kernel_d + 1) * (height - kernel_h + 1) * (width - kernel_w + 1) * kernel_d * kernel_h * kernel_w", bytes = "4 * (batch * in_channels * depth * height * width + out_channels * in_channels * kernel_d * kernel_h * kernel_w + batch * out_channels * (depth - kernel_d + 1) * (height - kernel_h + 1) * (width - kernel_w + 1))" }
+
+# KernelBench level 1, problem 61: a 3D transposed convolution, stride 1, padding 0, output padding 0, groups 1 and no bias, of a
+# float32 input of 8 x 48 x 64 x 64 x 64 with 48 output channels and a cubic 3 kernel. KernelBench keeps the weights as module
+# state; this folder draws them as an input of shape in x out x kd x kh x kw, uniform -1 to 1. KernelBench draws torch.rand
+# (0 to 1) for the input; this folder draws -1 to 1. Each sample is independent, so a sampled check over the batch is exact.
+[problems.L1_061_conv_transpose3d_square_input_square_kernel]
+title = "Transposed 3D convolution, square input and square kernel"
+kernelbench_id = 61
+topics = ["convolution", "transposed", "3d"]
+sizes.kb = { batch = 8, in_channels = 48, out_channels = 48, kernel_d = 3, kernel_h = 3, kernel_w = 3, depth = 64, height = 64, width = 64 }
+sizes.mid = { batch = 1, in_channels = 48, out_channels = 48, kernel_d = 3, kernel_h = 3, kernel_w = 3, depth = 64, height = 64, width = 64 }
+sizes.small = { kernel_d = 3, kernel_h = 3, kernel_w = 3, depth = 4, height = 5, width = 6 }
+inputs.x = { shape = ["batch", "in_channels", "depth", "height", "width"] }
+inputs.w = { shape = ["in_channels", "out_channels", "kernel_d", "kernel_h", "kernel_w"] }
+work = { ops = "2 * batch * in_channels * out_channels * depth * height * width * kernel_d * kernel_h * kernel_w", bytes = "4 * (batch * in_channels * depth * height * width + in_channels * out_channels * kernel_d * kernel_h * kernel_w + batch * out_channels * (depth + kernel_d - 1) * (height + kernel_h - 1) * (width + kernel_w - 1))" }
+params = { transposed = true }
+
+# KernelBench level 1, problem 62: a 2D convolution, stride 1, padding 0, dilation 1, groups 1 and no bias, of a float32 input
+# of 8 x 32 x 512 x 512 with 64 output channels and an asymmetric 5 by 9 kernel. KernelBench keeps the weights as module state;
+# this folder draws them as an input of shape out x in x kernel_h x kernel_w, uniform -1 to 1. KernelBench draws torch.rand
+# (0 to 1) for the input; this folder draws -1 to 1. Each image is independent, so a sampled check over the batch is exact.
+[problems.L1_062_conv2d_square_input_asymmetric_kernel]
+title = "Standard 2D convolution, square input and asymmetric kernel"
+kernelbench_id = 62
+topics = ["convolution", "windows"]
+sizes.kb = { batch = 8, in_channels = 32, out_channels = 64, kernel_h = 5, kernel_w = 9, height = 512, width = 512 }
+sizes.mid = { batch = 2, in_channels = 32, out_channels = 64, kernel_h = 5, kernel_w = 9, height = 512, width = 512 }
+sizes.small = { kernel_h = 5, kernel_w = 3, height = 11, width = 13 }
+inputs.x = { shape = ["batch", "in_channels", "height", "width"] }
+inputs.w = { shape = ["out_channels", "in_channels", "kernel_h", "kernel_w"] }
+work = { ops = "2 * batch * out_channels * (height - kernel_h + 1) * (width - kernel_w + 1) * in_channels * kernel_h * kernel_w", bytes = "4 * (batch * in_channels * height * width + out_channels * in_channels * kernel_h * kernel_w + batch * out_channels * height * width)" }
+
+# KernelBench level 1, problem 63: a 2D convolution, stride 1, padding 0, dilation 1, groups 1 and no bias, of a float32 input
+# of 16 x 16 x 1024 x 1024 with 128 output channels and a 3 by 3 kernel. KernelBench keeps the weights as module state; this
+# folder draws them as an input of shape out x in x kernel x kernel, uniform -1 to 1. KernelBench draws torch.rand (0 to 1)
+# for the input; this folder draws -1 to 1. Each image is independent, so a sampled check over the batch axis is exact.
+[problems.L1_063_conv2d_square_input_square_kernel]
+title = "Standard 2D convolution, square input and square kernel"
+kernelbench_id = 63
+topics = ["convolution", "windows"]
+sizes.kb = { batch = 16, in_channels = 16, out_channels = 128, kernel = 3, height = 1024, width = 1024 }
+sizes.mid = { batch = 2, in_channels = 16, out_channels = 128, kernel = 3, height = 1024, width = 1024 }
+sizes.small = { kernel = 3, height = 9, width = 11 }
+check = { samples = 2 }
+inputs.x = { shape = ["batch", "in_channels", "height", "width"] }
+inputs.w = { shape = ["out_channels", "in_channels", "kernel", "kernel"] }
+work = { ops = "2 * batch * out_channels * (height - kernel + 1) * (width - kernel + 1) * in_channels * kernel * kernel", bytes = "4 * (batch * in_channels * height * width + out_channels * in_channels * kernel * kernel + batch * out_channels * height * width)" }
+
+# KernelBench level 1, problem 64: a 1D transposed convolution, stride 1, padding 0, output padding 0, groups 1 and no bias, of a
+# float32 input of 64 x 128 x 65536 with 128 output channels and a kernel of 3. KernelBench keeps the weights as module state;
+# this folder draws them as an input of shape in x out x k, uniform -1 to 1. KernelBench draws torch.rand (0 to 1) for the
+# input; this folder draws -1 to 1. Each sample is independent, so a sampled check over the batch axis is exact.
+[problems.L1_064_conv_transpose1d]
+title = "Transposed 1D convolution"
+kernelbench_id = 64
+topics = ["convolution", "transposed", "1d"]
+sizes.kb = { batch = 64, in_channels = 128, out_channels = 128, kernel = 3, length = 65536 }
+sizes.mid = { batch = 2, in_channels = 128, out_channels = 128, kernel = 3, length = 65536 }
+sizes.small = { kernel = 3, length = 6 }
+inputs.x = { shape = ["batch", "in_channels", "length"] }
+inputs.w = { shape = ["in_channels", "out_channels", "kernel"] }
+work = { ops = "2 * batch * in_channels * out_channels * length * kernel", bytes = "4 * (batch * in_channels * length + in_channels * out_channels * kernel + batch * out_channels * (length + kernel - 1))" }
+params = { transposed = true }
+
+# KernelBench level 1, problem 65: a 2D transposed convolution, stride 1, padding 0, output padding 0, groups 1 and no bias, of a
+# float32 input of 8 x 64 x 512 x 512 with 64 output channels and an asymmetric 3 by 7 kernel. KernelBench keeps the weights
+# as module state; this folder draws them as an input of shape in x out x kernel_h x kernel_w, uniform -1 to 1. KernelBench
+# draws torch.rand (0 to 1) for the input; this folder draws -1 to 1. Each image is independent, so a sampled check is exact.
+[problems.L1_065_conv_transpose2d_square_input_asymmetric_kernel]
+title = "Transposed 2D convolution, square input and asymmetric kernel"
+kernelbench_id = 65
+topics = ["convolution", "transposed"]
+sizes.kb = { batch = 8, in_channels = 64, out_channels = 64, kernel_h = 3, kernel_w = 7, height = 512, width = 512 }
+sizes.mid = { batch = 1, in_channels = 64, out_channels = 64, kernel_h = 3, kernel_w = 7, height = 512, width = 512 }
+sizes.small = { kernel_h = 3, kernel_w = 5, height = 9, width = 11 }
+inputs.x = { shape = ["batch", "in_channels", "height", "width"] }
+inputs.w = { shape = ["in_channels", "out_channels", "kernel_h", "kernel_w"] }
+work = { ops = "2 * batch * in_channels * out_channels * height * width * kernel_h * kernel_w", bytes = "4 * (batch * in_channels * height * width + in_channels * out_channels * kernel_h * kernel_w + batch * out_channels * (height + kernel_h - 1) * (width + kernel_w - 1))" }
+params = { transposed = true }
+
+# KernelBench level 1, problem 66: a 3D convolution with an asymmetric kernel of 3 x 5 x 7, stride 1, no padding, one group and no
+# bias, of a float32 input of 8 x 3 x 16 x 128 x 128 with 64 output channels. KernelBench keeps the weights as module state; this
+# folder draws them as an input of shape out x (in / groups) x kd x kh x kw, uniform -1 to 1. KernelBench draws torch.rand (0 to 1)
+# for the input; this folder draws -1 to 1. Each sample is independent, so a sampled check over the batch axis is exact.
+[problems.L1_066_conv3d_asymmetric_input_asymmetric_kernel]
+title = "3D convolution, asymmetric input and asymmetric kernel"
+kernelbench_id = 66
+topics = ["convolution", "standard", "3d"]
+sizes.kb = { batch = 8, in_channels = 3, out_channels = 64, kernel_d = 3, kernel_h = 5, kernel_w = 7, depth = 16, height = 128, width = 128 }
+sizes.mid = { batch = 2, in_channels = 3, out_channels = 64, kernel_d = 3, kernel_h = 5, kernel_w = 7, depth = 16, height = 128, width = 128 }
+sizes.small = { kernel_d = 3, kernel_h = 5, kernel_w = 7, depth = 5, height = 6, width = 7 }
+inputs.x = { shape = ["batch", "in_channels", "depth", "height", "width"] }
+inputs.w = { shape = ["out_channels", "in_channels", "kernel_d", "kernel_h", "kernel_w"] }
+work = { ops = "2 * batch * out_channels * in_channels * (depth - kernel_d + 1) * (height - kernel_h + 1) * (width - kernel_w + 1) * kernel_d * kernel_h * kernel_w", bytes = "4 * (batch * in_channels * depth * height * width + out_channels * in_channels * kernel_d * kernel_h * kernel_w + batch * out_channels * (depth - kernel_d + 1) * (height - kernel_h + 1) * (width - kernel_w + 1))" }
+
+# KernelBench level 1, problem 67: a 1D convolution with stride 1, padding 0, dilation 1, one group and no bias, of a float32 input
+# of 32 x 64 x 131072 with 128 output channels and a kernel of 3. KernelBench keeps the weights as module state; this folder draws
+# them as an input of shape out x (in / groups) x k, uniform -1 to 1. KernelBench draws torch.rand (0 to 1) for the input; this
+# folder draws -1 to 1. Each sample is independent, so a sampled check over the batch axis is exact.
+[problems.L1_067_conv1d]
+title = "1D convolution"
+kernelbench_id = 67
+topics = ["convolution", "standard", "1d"]
+sizes.kb = { batch = 32, in_channels = 64, out_channels = 128, kernel = 3, length = 131072 }
+sizes.mid = { batch = 2, in_channels = 64, out_channels = 128, kernel = 3, length = 131072 }
+sizes.small = { kernel = 3, length = 20 }
+inputs.x = { shape = ["batch", "in_channels", "length"] }
+inputs.w = { shape = ["out_channels", "in_channels", "kernel"] }
+work = { ops = "2 * batch * out_channels * in_channels * (length - kernel + 1) * kernel", bytes = "4 * (batch * in_channels * length + out_channels * in_channels * kernel + batch * out_channels * (length - kernel + 1))" }
+
+# KernelBench level 1, problem 68: a 3D transposed convolution, stride 1, padding 0, output padding 0, groups 1 and no bias, of a
+# float32 input of 16 x 32 x 64 x 64 x 64 (cubic) with 64 output channels and an asymmetric 3 by 5 by 5 kernel. KernelBench
+# keeps the weights as module state; this folder draws them as an input of shape in x out x kd x kh x kw, uniform -1 to 1.
+# KernelBench draws torch.rand (0 to 1) for the input; this folder draws -1 to 1. Each sample is independent, so a sampled
+# check over the batch axis is exact.
+[problems.L1_068_conv_transpose3d_square_input_asymmetric_kernel]
+title = "Transposed 3D convolution, square input and asymmetric kernel"
+kernelbench_id = 68
+topics = ["convolution", "transposed", "3d"]
+sizes.kb = { batch = 16, in_channels = 32, out_channels = 64, kernel_d = 3, kernel_h = 5, kernel_w = 5, depth = 64, height = 64, width = 64 }
+sizes.mid = { batch = 2, in_channels = 32, out_channels = 64, kernel_d = 3, kernel_h = 5, kernel_w = 5, depth = 64, height = 64, width = 64 }
+sizes.small = { kernel_d = 3, kernel_h = 5, kernel_w = 5, depth = 4, height = 5, width = 6 }
+inputs.x = { shape = ["batch", "in_channels", "depth", "height", "width"] }
+inputs.w = { shape = ["in_channels", "out_channels", "kernel_d", "kernel_h", "kernel_w"] }
+work = { ops = "2 * batch * in_channels * out_channels * depth * height * width * kernel_d * kernel_h * kernel_w", bytes = "4 * (batch * in_channels * depth * height * width + in_channels * out_channels * kernel_d * kernel_h * kernel_w + batch * out_channels * (depth + kernel_d - 1) * (height + kernel_h - 1) * (width + kernel_w - 1))" }
+params = { transposed = true }
+
+# KernelBench level 1, problem 69: a 2D transposed convolution, stride 1, padding 0, output padding 0, groups 1 and no bias, of a
+# float32 input of 64 x 64 x 128 x 256 (a non-square plane) with 128 output channels and an asymmetric 3 by 5 kernel. KernelBench
+# keeps the weights as module state; this folder draws them as an input of shape in x out x kernel_h x kernel_w, uniform -1 to 1.
+# KernelBench draws torch.rand (0 to 1) for the input; this folder draws -1 to 1. Each image is independent, so a sampled check
+# is exact.
+[problems.L1_069_conv_transpose2d_asymmetric_input_asymmetric_kernel]
+title = "Transposed 2D convolution, asymmetric input and asymmetric kernel"
+kernelbench_id = 69
+topics = ["convolution", "transposed"]
+sizes.kb = { batch = 64, in_channels = 64, out_channels = 128, kernel_h = 3, kernel_w = 5, height = 128, width = 256 }
+sizes.mid = { batch = 8, in_channels = 64, out_channels = 128, kernel_h = 3, kernel_w = 5, height = 128, width = 256 }
+sizes.small = { kernel_h = 3, kernel_w = 5, height = 9, width = 11 }
+inputs.x = { shape = ["batch", "in_channels", "height", "width"] }
+inputs.w = { shape = ["in_channels", "out_channels", "kernel_h", "kernel_w"] }
+work = { ops = "2 * batch * in_channels * out_channels * height * width * kernel_h * kernel_w", bytes = "4 * (batch * in_channels * height * width + in_channels * out_channels * kernel_h * kernel_w + batch * out_channels * (height + kernel_h - 1) * (width + kernel_w - 1))" }
+params = { transposed = true }
+
+# KernelBench level 1, problem 70: a 3D transposed convolution, stride 1, padding 0, output padding 0, groups 1 and no bias, of a
+# float32 input of 8 x 48 x 96 x 96 x 96 with 24 output channels and a cubic 3 by 3 by 3 kernel. KernelBench's title says
+# asymmetric input, but its file draws a cubic input with 48 input and 24 output channels, and this folder follows the file.
+# KernelBench keeps the weights as module state; this folder draws them as an input of shape in x out x kd x kh x kw, uniform
+# -1 to 1. KernelBench draws torch.rand (0 to 1) for the input; this folder draws -1 to 1. Each sample is independent, so a
+# sampled check over the batch axis is exact.
+[problems.L1_070_conv_transpose3d_asymmetric_input_square_kernel]
+title = "Transposed 3D convolution, asymmetric input and square kernel"
+kernelbench_id = 70
+topics = ["convolution", "transposed", "3d"]
+sizes.kb = { batch = 8, in_channels = 48, out_channels = 24, kernel_d = 3, kernel_h = 3, kernel_w = 3, depth = 96, height = 96, width = 96 }
+sizes.mid = { batch = 1, in_channels = 48, out_channels = 24, kernel_d = 3, kernel_h = 3, kernel_w = 3, depth = 96, height = 96, width = 96 }
+sizes.small = { kernel_d = 3, kernel_h = 3, kernel_w = 3, depth = 4, height = 5, width = 6 }
+inputs.x = { shape = ["batch", "in_channels", "depth", "height", "width"] }
+inputs.w = { shape = ["in_channels", "out_channels", "kernel_d", "kernel_h", "kernel_w"] }
+work = { ops = "2 * batch * in_channels * out_channels * depth * height * width * kernel_d * kernel_h * kernel_w", bytes = "4 * (batch * in_channels * depth * height * width + in_channels * out_channels * kernel_d * kernel_h * kernel_w + batch * out_channels * (depth + kernel_d - 1) * (height + kernel_h - 1) * (width + kernel_w - 1))" }
+params = { transposed = true }
+
+# KernelBench level 1, problem 71: a 2D transposed convolution, stride 1, padding 0, output padding 0, groups 1 and no bias, of a
+# float32 input of 8 x 32 x 512 x 1024 (a non-square plane) with 32 output channels and a 3 by 3 kernel. KernelBench keeps the
+# weights as module state; this folder draws them as an input of shape in x out x kernel_h x kernel_w, uniform -1 to 1.
+# KernelBench draws torch.rand (0 to 1) for the input; this folder draws -1 to 1. Each image is independent, so a sampled check
+# is exact.
+[problems.L1_071_conv_transpose2d_asymmetric_input_square_kernel]
+title = "Transposed 2D convolution, asymmetric input and square kernel"
+kernelbench_id = 71
+topics = ["convolution", "transposed"]
+sizes.kb = { batch = 8, in_channels = 32, out_channels = 32, kernel_h = 3, kernel_w = 3, height = 512, width = 1024 }
+sizes.mid = { batch = 1, in_channels = 32, out_channels = 32, kernel_h = 3, kernel_w = 3, height = 512, width = 1024 }
+sizes.small = { kernel_h = 3, kernel_w = 3, height = 9, width = 13 }
+inputs.x = { shape = ["batch", "in_channels", "height", "width"] }
+inputs.w = { shape = ["in_channels", "out_channels", "kernel_h", "kernel_w"] }
+work = { ops = "2 * batch * in_channels * out_channels * height * width * kernel_h * kernel_w", bytes = "4 * (batch * in_channels * height * width + in_channels * out_channels * kernel_h * kernel_w + batch * out_channels * (height + kernel_h - 1) * (width + kernel_w - 1))" }
+params = { transposed = true }
+
+# KernelBench level 1, problem 74: a 1D transposed convolution with dilation 3, stride 1, padding 0, output padding 0, one group and
+# no bias, of a float32 input of 32 x 32 x 131072 with 64 output channels and a kernel of 5. The output is the input length plus 12.
+# KernelBench keeps the weights as module state; this folder draws them as an input of shape in x out x k, uniform -1 to 1.
+# KernelBench draws torch.rand (0 to 1) for the input; this folder draws -1 to 1. Each sample is independent, so a sampled check
+# over the batch axis is exact.
+[problems.L1_074_conv_transpose1d_dilated]
+title = "Transposed 1D convolution, dilated"
+kernelbench_id = 74
+topics = ["convolution", "transposed", "1d", "dilated"]
+sizes.kb = { batch = 32, in_channels = 32, out_channels = 64, kernel = 5, length = 131072 }
+sizes.mid = { batch = 2, in_channels = 32, out_channels = 64, kernel = 5, length = 131072 }
+sizes.small = { kernel = 5, length = 6 }
+inputs.x = { shape = ["batch", "in_channels", "length"] }
+inputs.w = { shape = ["in_channels", "out_channels", "kernel"] }
+work = { ops = "2 * batch * in_channels * out_channels * length * kernel", bytes = "4 * (batch * in_channels * length + in_channels * out_channels * kernel + batch * out_channels * (length + 3 * (kernel - 1)))" }
+params = { dilation = 3, transposed = true }
+
+# KernelBench level 1, problem 78: a 2D transposed convolution with stride 1, padding (1, 3), output padding 0, one group and no bias,
+# of a float32 input of 8 x 32 x 512 x 1024 with 32 output channels and an asymmetric 3 by 7 kernel. The output has the input's
+# height and width. KernelBench keeps the weights as module state; this folder draws them as an input of shape in x out x kh x kw,
+# uniform -1 to 1. KernelBench draws torch.rand (0 to 1) for the input; this folder draws -1 to 1. Each sample is independent, so a
+# sampled check over the batch axis is exact.
+[problems.L1_078_conv_transpose2d_asymmetric_input_asymmetric_kernel_padded]
+title = "Transposed 2D convolution, asymmetric input and kernel, padded"
+kernelbench_id = 78
+topics = ["convolution", "transposed", "2d", "padded"]
+sizes.kb = { batch = 8, in_channels = 32, out_channels = 32, kernel_h = 3, kernel_w = 7, height = 512, width = 1024 }
+sizes.mid = { batch = 2, in_channels = 32, out_channels = 32, kernel_h = 3, kernel_w = 7, height = 512, width = 1024 }
+sizes.small = { kernel_h = 3, kernel_w = 7, height = 5, width = 9 }
+inputs.x = { shape = ["batch", "in_channels", "height", "width"] }
+inputs.w = { shape = ["in_channels", "out_channels", "kernel_h", "kernel_w"] }
+work = { ops = "2 * batch * in_channels * out_channels * height * width * kernel_h * kernel_w", bytes = "4 * (batch * in_channels * height * width + in_channels * out_channels * kernel_h * kernel_w + batch * out_channels * height * width)" }
+params = { padding = [1, 3], transposed = true }
+
+# KernelBench level 1, problem 80: a 2D convolution with stride 1, padding (2, 4), dilation (2, 3) and one group, no bias,
+# of a float32 input of 8 x 32 x 512 x 512 with 64 output channels and an asymmetric 5 by 9 kernel. The output is 508 by 496.
+# KernelBench keeps the weights as module state; this folder draws them as an input of shape out x in x kernel_h x kernel_w,
+# uniform -1 to 1. KernelBench draws torch.rand (0 to 1) for the input; this folder draws -1 to 1. Each image is independent,
+# so a sampled check over the batch axis is exact.
+[problems.L1_080_conv2d_square_input_asymmetric_kernel_dilated_padded]
+title = "Standard 2D convolution, square input and asymmetric kernel, dilated and padded"
+kernelbench_id = 80
+topics = ["convolution", "windows", "dilated", "padded"]
+sizes.kb = { batch = 8, in_channels = 32, out_channels = 64, kernel_h = 5, kernel_w = 9, height = 512, width = 512, out_height = 508, out_width = 496, stride_h = 1, stride_w = 1, pad_h = 2, pad_w = 4, dil_h = 2, dil_w = 3 }
+sizes.mid = { batch = 1, in_channels = 32, out_channels = 64, kernel_h = 5, kernel_w = 9, height = 512, width = 512, out_height = 508, out_width = 496, stride_h = 1, stride_w = 1, pad_h = 2, pad_w = 4, dil_h = 2, dil_w = 3 }
+sizes.small = { kernel_h = 5, kernel_w = 9, height = 11, width = 29, out_height = 7, out_width = 13, stride_h = 1, stride_w = 1, pad_h = 2, pad_w = 4, dil_h = 2, dil_w = 3 }
+inputs.x = { shape = ["batch", "in_channels", "height", "width"] }
+inputs.w = { shape = ["out_channels", "in_channels", "kernel_h", "kernel_w"] }
+work = { ops = "2 * batch * out_channels * out_height * out_width * in_channels * kernel_h * kernel_w", bytes = "4 * (batch * in_channels * height * width + out_channels * in_channels * kernel_h * kernel_w + batch * out_channels * out_height * out_width)" }
+params = { padding = [2, 4], dilation = [2, 3] }
+
+

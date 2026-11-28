@@ -12,7 +12,7 @@ import ml_dtypes
 import numpy as np
 
 from . import languages
-from ._values import value
+from ._values import Param, value
 from .minimize import DIALECTS
 from .placement import RanOn
 
@@ -119,7 +119,10 @@ class Common:
     machine vendor to the devices this example declares its languages run on there, over the registry's defaults.
     `types` names the number types the example also runs at, beside its inputs' own, and `typed` the languages
     whose version is written for every one of them. `grid` maps axes of the sizes to the extents a scaling grid takes
-    them through, every combination over the sizes of `kb`."""
+    them through, every combination over the sizes of `kb`.
+
+    A folder may hold a family: `problems` names its `[problems.<name>]` tables, each of which overrides the folder's
+    facts for one problem and gives the `params` its versions and its reference read. `problem` is the one loaded."""
 
     check: Check | None
     folder: Path
@@ -128,6 +131,9 @@ class Common:
     kernelbench_id: int | None
     kernelbench_level: int | None
     milestone: int | None
+    params: dict[str, Param]
+    problem: str | None
+    problems: tuple[str, ...]
     provenance: dict[str, dict[str, str]]
     runs_on: dict[str, dict[str, RanOn]]
     seed: int
@@ -141,9 +147,13 @@ class Common:
     work: Work
 
     @classmethod
-    def load(cls, folder: Path) -> Common:
-        """The facts that the common.toml of `folder` states."""
+    def load(cls, folder: Path, problem: str | None = None) -> Common:
+        """The facts that the common.toml of `folder` states, for `problem` of a family, its first when None."""
         data = tomllib.loads((folder / "common.toml").read_text())
+        problems = data.pop("problems", {})
+        problem = problem or next(iter(problems), None)
+        if problem is not None:
+            data = _over(data, problems[problem])
         return cls(
             check=Check(**data["check"]) if "check" in data else None,
             folder=folder,
@@ -163,6 +173,9 @@ class Common:
             kernelbench_id=data.get("kernelbench_id"),
             kernelbench_level=data.get("kernelbench_level"),
             milestone=data.get("milestone"),
+            params=data.get("params", {}),
+            problem=problem,
+            problems=tuple(problems),
             provenance=data.get("provenance", {}),
             runs_on={
                 vendor: {language: RanOn(device) for language, device in table.items()}
@@ -180,6 +193,11 @@ class Common:
                 nbytes=Formula(data["work"]["bytes"]), ops=Formula(data["work"]["ops"]), unit=data["work"]["unit"]
             ),
         )
+
+    @property
+    def name(self) -> str:
+        """The example's name in rows and files: the problem's in a family, else the folder's."""
+        return self.problem or self.folder.name
 
     def at(self, size_class: str) -> dict[str, int]:
         """The sizes of a size class the toml states, of a rung of the ladder under one, or of a cell of the grid."""
@@ -240,6 +258,15 @@ class Common:
         budget = MEMORY_SHARE * memory_bytes
         runs = {name: self.work.nbytes(self.sizes[name]) for name in ("kb", "mid") if name in self.sizes}
         return max((name for name, nbytes in runs.items() if nbytes <= budget), key=runs.__getitem__, default="small")
+
+
+def _over[V](base: dict[str, V], above: dict[str, V]) -> dict[str, V]:
+    """`base` with the keys of `above` over it, table by table."""
+    merged = dict(base)
+    for key, over in above.items():
+        below = merged.get(key)
+        merged[key] = _over(below, over) if isinstance(below, dict) and isinstance(over, dict) else over
+    return merged
 
 
 def is_version(path: Path) -> bool:

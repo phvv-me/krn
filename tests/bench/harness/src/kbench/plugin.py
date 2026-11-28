@@ -251,10 +251,13 @@ class Cell[D]:
     size: str
     kind: str | None = None
     place: Place[D] | None = None
+    problem: str | None = None
 
     def label(self, own: str) -> str:
-        """The item's id: its size class, type and device, after the language where it is not the file's `own`."""
-        parts = (None if self.language == own else self.language, self.size, self.kind, self.place and self.place.label)
+        """The item's id: its problem in a family, then its size class, type and device, after the language where it
+        is not the file's `own`."""
+        language = None if self.language == own else self.language
+        parts = (self.problem, language, self.size, self.kind, self.place and self.place.label)
         return "-".join(part for part in parts if part)
 
 
@@ -502,29 +505,22 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
     if not isinstance(collector, Version | Foreign):
         return
     config = metafunc.config
-    common = Common.load(collector.path.parent)
+    folder = collector.path.parent
     own = languages.language_of(collector.path)
-    sizes = _default_sizes(common, config)
-    if metafunc.definition.get_closest_marker(BENCH) is None:
-        cells = [Cell(language=own, size=size) for size in sizes]
-    else:
-        places = _places(config) if "device" in metafunc.fixturenames else [None]
-        runs = [own, *(name for name in languages.derived(own) if name not in common.unsupported)]
-        cells = [
-            Cell(language=language, size=size, kind=kind, place=place)
-            for language in runs
-            for size, kind, place in product(
-                sizes, [None, *common.types] if language in common.typed else [None], places
-            )
-        ]
-    marked = [
-        pytest.param(
-            cell,
-            id=cell.label(own),
-            marks=[mark(config, word) for word in (cell.language, cell.size, cell.kind or "native", *common.topics)],
-        )
-        for cell in cells
-    ]
+    timed = metafunc.definition.get_closest_marker(BENCH) is not None
+    places = _places(config) if timed and "device" in metafunc.fixturenames else [None]
+    marked = []
+    for problem in Common.load(folder).problems or (None,):
+        common = Common.load(folder, problem)
+        if own in common.unsupported:
+            continue
+        runs = [own, *(name for name in languages.derived(own) if timed and name not in common.unsupported)]
+        for language in runs:
+            kinds = [None, *common.types] if timed and language in common.typed else [None]
+            for size, kind, place in product(_default_sizes(common, config), kinds, places):
+                cell = Cell(language=language, size=size, kind=kind, place=place, problem=problem)
+                words = (cell.language, cell.size, cell.kind or "native", *common.topics, *filter(None, [problem]))
+                marked.append(pytest.param(cell, id=cell.label(own), marks=[mark(config, word) for word in words]))
     metafunc.parametrize("cell", marked, indirect=True)
 
 
@@ -777,7 +773,7 @@ def _row(item: pytest.Item, status: str, error: str | None = None) -> Row:
         device=_device_label(item, placed),
         device_index=_device_index(item, machine),
         error=error,
-        example=common.folder.name,
+        example=common.name,
         first_call_cold=None if case is None or case.bench.first_call_ns is None else case.cold,
         first_call_ns=None if case is None else case.bench.first_call_ns,
         flop=common.work.ops(sizes),
@@ -809,7 +805,7 @@ def _row(item: pytest.Item, status: str, error: str | None = None) -> Row:
 
 def _common(item: pytest.Item) -> Common:
     """The facts of the item's example, with the seed `--bench-seed` names in place of its own."""
-    common = Common.load(item.path.parent)
+    common = Common.load(item.path.parent, _cell(item).problem)
     seed = item.config.getoption("bench_seed")
     return common if seed is None else replace(common, seed=seed)
 
@@ -898,7 +894,7 @@ def _artifact(item: pytest.Item) -> Path | None:
     result file, or None when the session names no result file."""
     if (result := _result(item.config)) is None:
         return None
-    name = f"{item.path.parent.name}-{_language(item)}-{_cell(item).size}.json"
+    name = f"{_common(item).name}-{_language(item)}-{_cell(item).size}.json"
     return result.with_name(f"{result.stem}.profiles") / name
 
 
@@ -975,7 +971,7 @@ def _misplaced(item: pytest.Item, case: Case | None) -> str | None:
     placed = _placed(case, machine)
     if placed.ran_on is RanOn.UNKNOWN:
         return None
-    expected = Common.load(item.path.parent).expected(_language(item), machine.vendor)
+    expected = _common(item).expected(_language(item), machine.vendor)
     if placed.ran_on == expected:
         return None
     return f"ran on {placed.ran_on}, expected {expected}"

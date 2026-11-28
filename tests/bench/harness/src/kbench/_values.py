@@ -17,3 +17,7 @@ def node[C: type](cls: C) -> C:
     """A frozen slotted record, built in bulk."""
     # the checker cannot see that dataclass returns the class it was given
     return cast(C, dataclass(frozen=True, slots=True)(cls))
+
+
+type Param = int | float | str | bool | list[Param]
+"""A value a problem's `params` table gives its versions and its reference."""
