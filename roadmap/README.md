@@ -66,8 +66,12 @@ The dated sections this page held until 2026-11-18, the log of `krn.math` it hel
      (101, 110, 525, 620, 800, 805), block templates 4 (500, 505, 530, 535), exception regions 3 (160, 161, 191),
      a collective under a lane mask 3 (430, 440, 450), a tile a loop carries 2 (520 softmax of long rows, 650 flash
      attention), an element packed below a byte 2 (196, 197), `Conv` 1 (510), `Relayout` 1 (570), a tile held in
-     registers and read elsewhere 1 (655 online attention). Open, in order: (a) the leaderboard's krn versions that
-     a waiting form stops go ("you can remove the things that are not implemented from the benchmark"); (b) silo's gate of this tree (jobs `krn-cut-suite-silo`,
+     registers and read elsewhere 1 (655 online attention). The leaderboard's krn versions ran at small on the cut
+     tree (152 of 169 folders have a correct krn row on the M4 Pro): 7 version files a waiting form stops are removed
+     ("you can remove the things that are not implemented from the benchmark") and return with their form: `tile.pad`
+     6 (the 5 depthwise convolutions L1_082 to L1_086 and the library softmax of L1_023) and a vote under a lane mask
+     1 (C1_partial_votes). So the forms to build first are `tile.reshape`, `tile.pad` and block templates. Open, in
+     order: (b) silo's gate of this tree (jobs `krn-cut-suite-silo`,
      `krn-cut-examples-silo`); (c) the printers' code nothing runs any more deleted by the coverage of both gates
      (about 75k tokens of `_internals/nvvm`; a prune by names was tried and removes what is still used); (d) each
      waiting form built on the IL, a task of its own under milestone 3, in this order by builds on the M4 Pro (92 of
