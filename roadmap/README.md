@@ -66,7 +66,10 @@ The dated sections this page held until 2026-11-18, the log of `krn.math` it hel
      (101, 110, 525, 620, 800, 805), block templates 4 (500, 505, 530, 535), exception regions 3 (160, 161, 191),
      a collective under a lane mask 3 (430, 440, 450), a tile a loop carries 2 (520 softmax of long rows, 650 flash
      attention), an element packed below a byte 2 (196, 197), `Conv` 1 (510), `Relayout` 1 (570), a tile held in
-     registers and read elsewhere 1 (655 online attention). The leaderboard's krn versions ran at small on the cut
+     registers and read elsewhere 1 (655 online attention). silo's RTX 5080 ran the same tree (`806215d`): 2,616
+     passed, 70 expected failures, 35 failed, of which 26 are examples (the 23 above less 620, which the card runs,
+     plus 4 of its own, now planned too: 645 `async_copy`, 910 `breakpoint()`, and the notebooks 115 and 900 with a
+     tile form and `print`) and 9 are the tests of item 5. The leaderboard's krn versions ran at small on the cut
      tree (152 of 169 folders have a correct krn row on the M4 Pro): 7 version files a waiting form stops are removed
      ("you can remove the things that are not implemented from the benchmark") and return with their form: `tile.pad`
      6 (the 5 depthwise convolutions L1_082 to L1_086 and the library softmax of L1_023) and a vote under a lane mask

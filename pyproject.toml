@@ -985,7 +985,7 @@ markers = [
 "tests/runtime/test_cuda_backend.py" = ["BLE001"]
 
 # Deliberate device printf is a language example.
-"examples/working/900_debugging_print_and_assert_on_the_device.ipynb" = ["T201"]
+"examples/planned/900_debugging_print_and_assert_on_the_device.ipynb" = ["T201"]
 "tests/integration/test_device_print.py" = ["T201"]
 "tests/examples/test_tune_replay_contract.py" = ["T201"]
 
