@@ -1,0 +1,36 @@
+{
+ "version": 1,
+ "launches": [
+  {
+   "kernel": "row_maxima",
+   "source": "d41bb596b9769a5a95c94f1ffc2707a686822fb69331a4c74e800467913d174f",
+   "target": "neon",
+   "key": "f407c6738a033576",
+   "geometry": "Blocks(x=2, y=1, z=1, threads=None, cluster=None)",
+   "trees": [
+    [
+     "count along axis 1 of [4, 4096]",
+     "22:36",
+     "chain(4096)"
+    ],
+    [
+     "max along axis 1 of [4, 4096]",
+     "22:36",
+     "chain(4096)"
+    ]
+   ],
+   "inputs": [
+    [
+     "x",
+     "1eeedd7f3c4b8d6b4643db2f470051bf65353372ff071339425e89210947da7b"
+    ]
+   ],
+   "outputs": [
+    [
+     "out",
+     "f4473930385c679c8bb7beba2e7bb2649b301c1777bd213fc6ac216ed6c1f9b5"
+    ]
+   ]
+  }
+ ]
+}

@@ -1,3 +1,6 @@
+import os
+from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -104,3 +107,38 @@ def test_a_tree_parses_back_from_its_text_and_refuses_another_text() -> None:
     assert Tree.parse(str(tree)) == tree and tree.leaves == 4096
     with pytest.raises(ValueError, match="not a reduction tree"):
         Tree.parse("pairs(4)")
+
+
+RECEIPTS = Path(__file__).with_name("receipts")
+KEPT_SEED = 15
+
+
+def _kept_input(cols: int) -> np.ndarray:
+    return np.random.default_rng(KEPT_SEED).standard_normal((8, cols)).astype(np.float32)
+
+
+@pytest.mark.skipif(
+    not os.environ.get("KRN_RECEIPTS_WRITE"),
+    reason="writes this machine's receipts into the folder KRN_RECEIPTS_WRITE names",
+)
+def test_write_the_receipts_of_this_machine() -> None:
+    folder = Path(os.environ["KRN_RECEIPTS_WRITE"])
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, (run, cols, out_cols) in CASES.items():
+        for device in krn.devices():
+            with krn.record() as receipt:
+                run[device](_kept_input(cols), np.zeros((8, out_cols), np.float32))
+            receipt.save(folder / f"{device.target.arch}-{name.replace(' ', '-')}.receipt")
+
+
+def test_the_kept_receipts_of_every_machine_replay_here_in_another_process() -> None:
+    kernels = {run.name: (run, cols, out_cols) for run, cols, out_cols in CASES.values()}
+    kept = sorted(RECEIPTS.glob("*.receipt"))
+    assert kept, f"{RECEIPTS} holds no receipt"
+    for path in kept:
+        receipt = krn.Receipt.load(path)
+        run, cols, out_cols = kernels[receipt.launches[0].kernel]
+        for device in krn.devices():
+            with krn.replay(receipt) as replayed:
+                run[device](_kept_input(cols), np.zeros((8, out_cols), np.float32))
+            assert not replayed.missing, f"{path.name} on {device}"
