@@ -1,0 +1,612 @@
+# KernelBench level 1, the products of a matrix: C = A @ B for float32 operands of the shapes each problem states.
+# A may carry leading axes (problems 10 and 11), both operands a batch axis (3), and B may be a vector (4, checked as
+# a column). `params` names what differs from the plain product: `triangle` keeps the upper or the lower triangle of
+# C (14, 15), `diagonal` gives A as its diagonal (12), and `scalar` multiplies A by a number instead of B (5).
+# KernelBench draws torch.rand (0 to 1), symmetric (13) or triangular (14, 15) operands; this folder draws every
+# operand uniform on -1 to 1, so each dot product is a sum of signed terms and no version can skip half the work.
+kernelbench_level = 1
+seed = 20261111
+
+[inputs.a]
+dtype = "float32"
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[work]
+unit = "FLOP"
+
+[provenance.triton]
+source = "https://github.com/triton-lang/triton"
+path = "python/tutorials/03-matrix-multiplication.py"
+revision = "v3.9.0"
+license = "MIT"
+adapted = "matmul_kernel with one fixed 128 by 128 by 32 tile, GROUP_SIZE_M 8, 8 warps and 3 stages, fp32 in and out, K masked at its edge; the autotuner, activation and fp8 paths removed"
+strictness = "input_precision ieee on tl.dot (the default TF32 rounds inputs to 10 bits); float32 accumulator; no fast-math switch"
+
+[provenance.helion]
+source = "https://github.com/pytorch/helion"
+path = "examples/matmul.py"
+revision = "v1.6.0"
+license = "BSD-3-Clause"
+adapted = "matmul with the epilogue, autograd and autotune paths removed: a fixed Config of 128 by 128 by 32 tiles, l2_groupings 8, 8 warps and 3 stages, float32 output and accumulator, static_shapes kept, the ragged edges masked by the compiler"
+strictness = "dot_precision 'ieee' (the default is tf32); _triton_config_enable_fp_fusion False through hl.register_tunable and the Config; fast_math off by default"
+
+[problems.L1_002_standard_matmul]
+title = "Standard matrix multiplication"
+kernelbench_id = 2
+topics = ["matrix multiplication", "tiles"]
+
+[problems.L1_002_standard_matmul.sizes.kb]
+m = 2048
+k = 8192
+n = 4096
+
+[problems.L1_002_standard_matmul.sizes.mid]
+m = 256
+k = 8192
+n = 4096
+
+[problems.L1_002_standard_matmul.sizes.small]
+m = 50
+k = 70
+n = 38
+
+[problems.L1_002_standard_matmul.check]
+batch = "m"
+
+[problems.L1_002_standard_matmul.inputs.a]
+shape = ["m", "k"]
+
+[problems.L1_002_standard_matmul.inputs.b]
+dtype = "float32"
+shape = ["k", "n"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[problems.L1_002_standard_matmul.tolerance]
+rtol = 0.001
+atol = 0.002
+
+[problems.L1_002_standard_matmul.work]
+ops = "2 * m * k * n"
+bytes = "4 * (m * k + k * n + m * n)"
+
+
+[problems.L1_003_batched_matmul]
+title = "Batched matrix multiplication"
+kernelbench_id = 3
+topics = ["matrix multiplication", "batched"]
+
+[problems.L1_003_batched_matmul.sizes.kb]
+batch = 128
+m = 512
+k = 1024
+n = 2048
+
+[problems.L1_003_batched_matmul.sizes.mid]
+batch = 16
+m = 512
+k = 1024
+n = 2048
+
+[problems.L1_003_batched_matmul.sizes.small]
+batch = 3
+m = 17
+k = 37
+n = 23
+
+[problems.L1_003_batched_matmul.check]
+batch = "batch"
+
+[problems.L1_003_batched_matmul.inputs.a]
+shape = ["batch", "m", "k"]
+
+[problems.L1_003_batched_matmul.inputs.b]
+dtype = "float32"
+shape = ["batch", "k", "n"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[problems.L1_003_batched_matmul.tolerance]
+rtol = 0.001
+atol = 0.0003
+
+[problems.L1_003_batched_matmul.work]
+ops = "2 * batch * m * k * n"
+bytes = "4 * batch * (m * k + k * n + m * n)"
+
+
+[problems.L1_004_matrix_vector_matmul]
+title = "Matrix-vector multiplication"
+kernelbench_id = 4
+topics = ["matrix-vector", "reduction"]
+
+[problems.L1_004_matrix_vector_matmul.sizes.kb]
+m = 2048
+k = 1048576
+
+[problems.L1_004_matrix_vector_matmul.sizes.mid]
+m = 256
+k = 1048576
+
+[problems.L1_004_matrix_vector_matmul.sizes.small]
+m = 37
+k = 70
+
+[problems.L1_004_matrix_vector_matmul.check]
+batch = "m"
+
+[problems.L1_004_matrix_vector_matmul.inputs.a]
+shape = ["m", "k"]
+
+[problems.L1_004_matrix_vector_matmul.inputs.x]
+dtype = "float32"
+shape = ["k"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[problems.L1_004_matrix_vector_matmul.tolerance]
+rtol = 0.001
+atol = 0.0001
+
+[problems.L1_004_matrix_vector_matmul.work]
+ops = "2 * m * k"
+bytes = "4 * (m * k + k + m)"
+
+
+[problems.L1_005_matrix_scalar]
+title = "Matrix-scalar multiplication"
+kernelbench_id = 5
+topics = ["elementwise", "matrix"]
+
+[problems.L1_005_matrix_scalar.sizes.kb]
+m = 65536
+n = 16384
+
+[problems.L1_005_matrix_scalar.sizes.mid]
+m = 4096
+n = 16384
+
+[problems.L1_005_matrix_scalar.sizes.small]
+m = 50
+n = 70
+
+[problems.L1_005_matrix_scalar.check]
+batch = "m"
+
+[problems.L1_005_matrix_scalar.inputs.a]
+shape = ["m", "n"]
+
+[problems.L1_005_matrix_scalar.tolerance]
+rtol = 0.0001
+atol = 1e-06
+ulp = 16
+
+[problems.L1_005_matrix_scalar.work]
+ops = "m * n"
+bytes = "8 * m * n"
+
+[problems.L1_005_matrix_scalar.params]
+scalar = 3.14
+
+
+[problems.L1_006_matmul_large_k]
+title = "Matrix multiplication with a large K dimension"
+kernelbench_id = 6
+topics = ["matrix multiplication", "tiles", "reduction"]
+
+[problems.L1_006_matmul_large_k.sizes.kb]
+m = 256
+k = 524288
+n = 256
+
+[problems.L1_006_matmul_large_k.sizes.mid]
+m = 32
+k = 524288
+n = 256
+
+[problems.L1_006_matmul_large_k.sizes.small]
+m = 5
+k = 1000
+n = 37
+
+[problems.L1_006_matmul_large_k.check]
+batch = "m"
+
+[problems.L1_006_matmul_large_k.inputs.a]
+shape = ["m", "k"]
+
+[problems.L1_006_matmul_large_k.inputs.b]
+dtype = "float32"
+shape = ["k", "n"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[problems.L1_006_matmul_large_k.tolerance]
+rtol = 0.001
+atol = 0.2
+
+[problems.L1_006_matmul_large_k.work]
+ops = "2 * m * k * n"
+bytes = "4 * (m * k + k * n + m * n)"
+
+
+[problems.L1_007_matmul_small_k]
+title = "Matrix multiplication with a small K dimension"
+kernelbench_id = 7
+topics = ["matrix multiplication", "tiles"]
+
+[problems.L1_007_matmul_small_k.sizes.kb]
+m = 32768
+k = 64
+n = 32768
+
+[problems.L1_007_matmul_small_k.sizes.mid]
+m = 4096
+k = 64
+n = 32768
+
+[problems.L1_007_matmul_small_k.sizes.small]
+m = 50
+k = 21
+n = 38
+
+[problems.L1_007_matmul_small_k.check]
+batch = "m"
+
+[problems.L1_007_matmul_small_k.inputs.a]
+shape = ["m", "k"]
+
+[problems.L1_007_matmul_small_k.inputs.b]
+dtype = "float32"
+shape = ["k", "n"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[problems.L1_007_matmul_small_k.tolerance]
+rtol = 0.001
+atol = 1e-05
+
+[problems.L1_007_matmul_small_k.work]
+ops = "2 * m * k * n"
+bytes = "4 * (m * k + k * n + m * n)"
+
+
+[problems.L1_008_matmul_irregular_shapes]
+title = "Matrix multiplication with irregular shapes"
+kernelbench_id = 8
+topics = ["matrix multiplication", "tiles", "ragged edges"]
+
+[problems.L1_008_matmul_irregular_shapes.sizes.kb]
+m = 8205
+k = 2949
+n = 5921
+
+[problems.L1_008_matmul_irregular_shapes.sizes.mid]
+m = 1026
+k = 2949
+n = 5921
+
+[problems.L1_008_matmul_irregular_shapes.sizes.small]
+m = 17
+k = 37
+n = 23
+
+[problems.L1_008_matmul_irregular_shapes.check]
+batch = "m"
+
+[problems.L1_008_matmul_irregular_shapes.inputs.a]
+shape = ["m", "k"]
+
+[problems.L1_008_matmul_irregular_shapes.inputs.b]
+dtype = "float32"
+shape = ["k", "n"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[problems.L1_008_matmul_irregular_shapes.tolerance]
+rtol = 0.001
+atol = 0.0008
+
+[problems.L1_008_matmul_irregular_shapes.work]
+ops = "2 * m * k * n"
+bytes = "4 * (m * k + k * n + m * n)"
+
+
+[problems.L1_009_tall_skinny_matmul]
+title = "Tall and skinny matrix multiplication"
+kernelbench_id = 9
+topics = ["matrix multiplication", "tiles"]
+
+[problems.L1_009_tall_skinny_matmul.sizes.kb]
+m = 32768
+k = 32
+n = 32768
+
+[problems.L1_009_tall_skinny_matmul.sizes.mid]
+m = 4096
+k = 32
+n = 32768
+
+[problems.L1_009_tall_skinny_matmul.sizes.small]
+m = 50
+k = 21
+n = 38
+
+[problems.L1_009_tall_skinny_matmul.check]
+batch = "m"
+
+[problems.L1_009_tall_skinny_matmul.inputs.a]
+shape = ["m", "k"]
+
+[problems.L1_009_tall_skinny_matmul.inputs.b]
+dtype = "float32"
+shape = ["k", "n"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[problems.L1_009_tall_skinny_matmul.tolerance]
+rtol = 0.001
+atol = 1e-05
+
+[problems.L1_009_tall_skinny_matmul.work]
+ops = "2 * m * k * n"
+bytes = "4 * (m * k + k * n + m * n)"
+
+
+[problems.L1_010_3d_tensor_matrix_matmul]
+title = "3D tensor matrix multiplication"
+kernelbench_id = 10
+topics = ["matrix multiplication", "tiles", "flattened views"]
+
+[problems.L1_010_3d_tensor_matrix_matmul.sizes.kb]
+n = 16
+m = 1024
+k = 2048
+l = 768
+
+[problems.L1_010_3d_tensor_matrix_matmul.sizes.mid]
+n = 2
+m = 1024
+k = 2048
+l = 768
+
+[problems.L1_010_3d_tensor_matrix_matmul.sizes.small]
+n = 3
+m = 7
+k = 21
+l = 13
+
+[problems.L1_010_3d_tensor_matrix_matmul.check]
+batch = "n"
+
+[problems.L1_010_3d_tensor_matrix_matmul.inputs.a]
+shape = ["n", "m", "k"]
+
+[problems.L1_010_3d_tensor_matrix_matmul.inputs.b]
+dtype = "float32"
+shape = ["k", "l"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[problems.L1_010_3d_tensor_matrix_matmul.tolerance]
+rtol = 0.001
+atol = 0.0005
+
+[problems.L1_010_3d_tensor_matrix_matmul.work]
+ops = "2 * n * m * k * l"
+bytes = "4 * (n * m * k + k * l + n * m * l)"
+
+
+[problems.L1_011_4d_tensor_matrix_matmul]
+title = "4D tensor matrix multiplication"
+kernelbench_id = 11
+topics = ["matrix multiplication", "tiles", "flattened views"]
+
+[problems.L1_011_4d_tensor_matrix_matmul.sizes.kb]
+b = 8
+i = 256
+j = 512
+l = 256
+k = 768
+
+[problems.L1_011_4d_tensor_matrix_matmul.sizes.mid]
+b = 1
+i = 256
+j = 512
+l = 256
+k = 768
+
+[problems.L1_011_4d_tensor_matrix_matmul.sizes.small]
+b = 2
+i = 3
+j = 5
+l = 21
+k = 13
+
+[problems.L1_011_4d_tensor_matrix_matmul.check]
+batch = "b"
+
+[problems.L1_011_4d_tensor_matrix_matmul.inputs.a]
+shape = ["b", "i", "j", "l"]
+
+[problems.L1_011_4d_tensor_matrix_matmul.inputs.b]
+dtype = "float32"
+shape = ["l", "k"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[problems.L1_011_4d_tensor_matrix_matmul.tolerance]
+rtol = 0.001
+atol = 0.0002
+
+[problems.L1_011_4d_tensor_matrix_matmul.work]
+ops = "2 * b * i * j * l * k"
+bytes = "4 * (b * i * j * l + l * k + b * i * j * k)"
+
+
+[problems.L1_012_matmul_with_diagonal]
+title = "Matrix multiplication with a diagonal matrix"
+kernelbench_id = 12
+topics = ["matrix multiplication", "elementwise"]
+
+[problems.L1_012_matmul_with_diagonal.sizes.kb]
+n = 4096
+m = 4096
+
+[problems.L1_012_matmul_with_diagonal.sizes.mid]
+n = 512
+m = 4096
+
+[problems.L1_012_matmul_with_diagonal.sizes.small]
+n = 50
+m = 38
+
+[problems.L1_012_matmul_with_diagonal.check]
+batch = "n"
+
+[problems.L1_012_matmul_with_diagonal.inputs.a]
+shape = ["n"]
+
+[problems.L1_012_matmul_with_diagonal.inputs.b]
+dtype = "float32"
+shape = ["n", "m"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[problems.L1_012_matmul_with_diagonal.tolerance]
+rtol = 0.0001
+atol = 1e-06
+
+[problems.L1_012_matmul_with_diagonal.work]
+ops = "n * m"
+bytes = "4 * (n + 2 * n * m)"
+
+[problems.L1_012_matmul_with_diagonal.params]
+diagonal = true
+
+
+[problems.L1_013_matmul_symmetric]
+title = "Matrix multiplication of symmetric matrices"
+kernelbench_id = 13
+topics = ["matrix multiplication", "tiles", "symmetry"]
+
+[problems.L1_013_matmul_symmetric.sizes.kb]
+m = 4096
+k = 4096
+n = 4096
+
+[problems.L1_013_matmul_symmetric.sizes.mid]
+m = 512
+k = 4096
+n = 4096
+
+[problems.L1_013_matmul_symmetric.sizes.small]
+m = 37
+k = 50
+n = 23
+
+[problems.L1_013_matmul_symmetric.check]
+batch = "m"
+
+[problems.L1_013_matmul_symmetric.inputs.a]
+shape = ["m", "k"]
+
+[problems.L1_013_matmul_symmetric.inputs.b]
+dtype = "float32"
+shape = ["k", "n"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[problems.L1_013_matmul_symmetric.tolerance]
+rtol = 0.001
+atol = 0.001
+
+[problems.L1_013_matmul_symmetric.work]
+ops = "2 * m * k * n"
+bytes = "4 * (m * k + k * n + m * n)"
+
+
+[problems.L1_014_matmul_upper_triangular]
+title = "Upper triangular matrix multiplication"
+kernelbench_id = 14
+topics = ["matrix multiplication", "triangular"]
+
+[problems.L1_014_matmul_upper_triangular.sizes.kb]
+n = 4096
+
+[problems.L1_014_matmul_upper_triangular.sizes.mid]
+n = 2048
+
+[problems.L1_014_matmul_upper_triangular.sizes.small]
+n = 37
+
+[problems.L1_014_matmul_upper_triangular.inputs.a]
+shape = ["n", "n"]
+
+[problems.L1_014_matmul_upper_triangular.inputs.b]
+dtype = "float32"
+shape = ["n", "n"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[problems.L1_014_matmul_upper_triangular.tolerance]
+rtol = 0.001
+atol = 0.001
+
+[problems.L1_014_matmul_upper_triangular.work]
+ops = "n * n * n"
+bytes = "4 * (2 * n * n + n * n)"
+
+[problems.L1_014_matmul_upper_triangular.params]
+triangle = "upper"
+
+
+[problems.L1_015_matmul_lower_triangular]
+title = "Lower triangular matrix multiplication"
+kernelbench_id = 15
+topics = ["matrix multiplication", "triangular"]
+
+[problems.L1_015_matmul_lower_triangular.sizes.kb]
+n = 4096
+
+[problems.L1_015_matmul_lower_triangular.sizes.mid]
+n = 2048
+
+[problems.L1_015_matmul_lower_triangular.sizes.small]
+n = 37
+
+[problems.L1_015_matmul_lower_triangular.inputs.a]
+shape = ["n", "n"]
+
+[problems.L1_015_matmul_lower_triangular.inputs.b]
+dtype = "float32"
+shape = ["n", "n"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[problems.L1_015_matmul_lower_triangular.tolerance]
+rtol = 0.001
+atol = 0.001
+
+[problems.L1_015_matmul_lower_triangular.work]
+ops = "n * n * n"
+bytes = "4 * (2 * n * n + n * n)"
+
+[problems.L1_015_matmul_lower_triangular.params]
+triangle = "lower"
+

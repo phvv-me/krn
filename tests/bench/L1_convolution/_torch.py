@@ -9,16 +9,24 @@ import torch.nn.functional as F
 from kbench import setup
 from kbench.tensors import best_device
 
+type Axes = int | list[int]
+
 
 def conv(
     x: torch.Tensor,
     w: torch.Tensor,
     transposed: bool = False,
-    padding: int | list[int] = 0,
-    dilation: int | list[int] = 1,
+    stride: Axes = 1,
+    padding: Axes = 0,
+    dilation: Axes = 1,
+    groups: int = 1,
+    output_padding: Axes = 0,
+    depthwise: bool = False,
 ) -> torch.Tensor:
     function = getattr(F, f"conv{'_transpose' if transposed else ''}{x.ndim - 2}d")
-    return function(x, w, padding=padding, dilation=dilation)
+    extra = {"output_padding": output_padding} if transposed else {}
+    groups = x.shape[1] if depthwise else groups
+    return function(x, w, stride=stride, padding=padding, dilation=dilation, groups=groups, **extra)
 
 
 @setup

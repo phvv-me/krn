@@ -18,6 +18,8 @@ from triton_conv2d_kernel import conv2d_kernel
 
 BLOCK_M, BLOCK_N, BLOCK_K = 128, 128, 16
 
+type Taps = tuple[int, ...]
+
 
 @triton.jit
 def conv1d_kernel(
@@ -60,10 +62,10 @@ def conv1d_kernel(
     tl.store(y, acc, mask=in_rows[:, None] & in_cols[None, :])
 
 
-def conv1d(x: torch.Tensor, w: torch.Tensor, padding: tuple[int, ...], dilation: tuple[int, ...]) -> torch.Tensor:
+def conv1d(x: torch.Tensor, w: torch.Tensor, stride: Taps, padding: Taps, dilation: Taps) -> torch.Tensor:
     batch, in_c, length = x.shape
     out_c, _, kernel = w.shape
-    out_len = length + 2 * padding[0] - dilation[0] * (kernel - 1)
+    out_len = (length + 2 * padding[0] - dilation[0] * (kernel - 1) - 1) // stride[0] + 1
     y = x.new_empty(batch, out_c, out_len)
     grid = (triton.cdiv(out_len, BLOCK_N), triton.cdiv(out_c, BLOCK_M), batch)
     conv1d_kernel[grid](
@@ -75,7 +77,7 @@ def conv1d(x: torch.Tensor, w: torch.Tensor, padding: tuple[int, ...], dilation:
         out_c,
         out_len,
         kernel,
-        1,
+        stride[0],
         padding[0],
         dilation[0],
         1,
@@ -88,11 +90,12 @@ def conv1d(x: torch.Tensor, w: torch.Tensor, padding: tuple[int, ...], dilation:
     return y
 
 
-def conv2d(x: torch.Tensor, w: torch.Tensor, padding: tuple[int, ...], dilation: tuple[int, ...]) -> torch.Tensor:
+def conv2d(x: torch.Tensor, w: torch.Tensor, stride: Taps, padding: Taps, dilation: Taps) -> torch.Tensor:
     batch, _, *in_hw = x.shape
     out_c, group_in_c, *kernel = w.shape
     out_hw = [
-        size + 2 * pad - dil * (k - 1) for size, pad, dil, k in zip(in_hw, padding, dilation, kernel, strict=True)
+        (size + 2 * pad - dil * (k - 1) - 1) // st + 1
+        for size, pad, dil, k, st in zip(in_hw, padding, dilation, kernel, stride, strict=True)
     ]
     y = torch.empty((batch, out_c, *out_hw), device=x.device, dtype=x.dtype)
     block_n = min(128, max(16, triton.next_power_of_2(out_c)))
@@ -111,7 +114,7 @@ def conv2d(x: torch.Tensor, w: torch.Tensor, padding: tuple[int, ...], dilation:
         group_in_c,
         out_c,
         KERNEL=tuple(kernel),
-        STRIDE=(1, 1),
+        STRIDE=stride,
         PADDING=padding,
         DILATION=dilation,
         BLOCK_M=block_m,
@@ -179,11 +182,12 @@ def conv3d_kernel(
     tl.store(y, acc, (c < group_out_c)[:, None] & (m < positions)[None, :])
 
 
-def conv3d(x: torch.Tensor, w: torch.Tensor, padding: tuple[int, ...], dilation: tuple[int, ...]) -> torch.Tensor:
+def conv3d(x: torch.Tensor, w: torch.Tensor, stride: Taps, padding: Taps, dilation: Taps) -> torch.Tensor:
     batch, _, *in_dhw = x.shape
     out_c, group_in_c, *kernel = w.shape
     out_dhw = [
-        size + 2 * pad - dil * (k - 1) for size, pad, dil, k in zip(in_dhw, padding, dilation, kernel, strict=True)
+        (size + 2 * pad - dil * (k - 1) - 1) // st + 1
+        for size, pad, dil, k, st in zip(in_dhw, padding, dilation, kernel, stride, strict=True)
     ]
     y = torch.empty((batch, out_c, *out_dhw), device=x.device, dtype=x.dtype)
     block_n = min(128, max(16, triton.next_power_of_2(out_c)))
@@ -202,7 +206,7 @@ def conv3d(x: torch.Tensor, w: torch.Tensor, padding: tuple[int, ...], dilation:
         group_in_c,
         out_c,
         KERNEL=tuple(kernel),
-        STRIDE=(1, 1, 1),
+        STRIDE=stride,
         PADDING=padding,
         DILATION=dilation,
         BLOCK_M=block_m,
@@ -215,6 +219,7 @@ def conv3d(x: torch.Tensor, w: torch.Tensor, padding: tuple[int, ...], dilation:
 
 
 LAUNCH = {1: conv1d, 2: conv2d, 3: conv3d}
+WINDOW = (("stride", 1), ("padding", 0), ("dilation", 1))
 
 
 @setup
@@ -223,10 +228,12 @@ def check(data, bench):
         pytest.skip("unsupported: triton needs a CUDA device here")
     if data.params.get("transposed"):
         pytest.skip("unsupported: Inductor has no transposed convolution template that runs on CUDA")
+    if data.params.get("depthwise") or data.params.get("groups", 1) != 1:
+        pytest.skip("unsupported: this adaptation of Inductor's templates is of one group")
     x, w = (hold(v, "cuda") for v in data.inputs)
     rank = x.ndim - 2
-    padding, dilation = (
-        tuple(value) if isinstance(value, list) else (value,) * rank
-        for value in (data.params.get("padding", 0), data.params.get("dilation", 1))
+    stride, padding, dilation = (
+        tuple(value) if isinstance(value := data.params.get(name, default), list) else (value,) * rank
+        for name, default in WINDOW
     )
-    data.check(to_numpy(bench(LAUNCH[rank])(x, w, padding, dilation)))
+    data.check(to_numpy(bench(LAUNCH[rank])(x, w, stride, padding, dilation)))

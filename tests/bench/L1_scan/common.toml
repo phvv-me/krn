@@ -1,0 +1,136 @@
+# KernelBench level 1, the scans along the rows of a float32 (batch, length) matrix that `params.scan` names: the
+# running product, the running sum from the right (reverse), the running sum of the elements before each one
+# (exclusive), and the running sum of the elements a second input keeps (masked). The plain running sum is L1_089,
+# which keeps every language's version.
+kernelbench_level = 1
+seed = 20261111
+
+[sizes.kb]
+batch = 32768
+length = 32768
+
+[sizes.mid]
+batch = 4096
+length = 32768
+
+[sizes.small]
+batch = 3
+length = 70
+
+[check]
+batch = "batch"
+
+[inputs.x]
+dtype = "float32"
+shape = ["batch", "length"]
+distribution = "uniform"
+
+[work]
+unit = "FLOP"
+
+[provenance.triton]
+source = "https://github.com/triton-lang/triton"
+path = "python/tutorials/02-fused-softmax.py"
+revision = "v3.9.0"
+license = "MIT"
+adapted = "L1_089's row scan with the running state a product: one program per row, blocks sized to the row up to 1024, each scanned by tl.associative_scan with a multiply, scaled by the product of the earlier blocks (tl.reduce with a multiply) and that product carried on; masked lanes load one; int64 offsets; no autotuning"
+strictness = "float32 throughout; the block scan is Triton's tree order and the carry a sequential product; no fast-math switch"
+
+[provenance.helion]
+source = "https://github.com/pytorch/helion"
+path = "helion/language/scan_ops.py"
+revision = "v1.6.0"
+license = "BSD-3-Clause"
+adapted = "L1_089's Helion row scan with torch.cumprod (lowered to hl.cumprod) on 1024-column tiles, times a running product per row kept by torch.prod of each tile, the carry pattern of examples/softmax.py; a fixed Config of 4 rows by 1024 columns and 4 warps; only the last tile of a row is ragged and its carried product is never read; no autotuning"
+strictness = "_triton_config_enable_fp_fusion False through hl.register_tunable and the Config; float32; the scan order is the compiler's"
+
+[problems.L1_090_cumprod]
+title = "Cumulative product along a row"
+kernelbench_id = 90
+topics = ["scans", "products"]
+
+[problems.L1_090_cumprod.inputs.x]
+low = 0.99
+high = 1.01
+
+[problems.L1_090_cumprod.tolerance]
+rtol = 0.001
+atol = 1e-06
+
+[problems.L1_090_cumprod.work]
+ops = "batch * length"
+bytes = "8 * batch * length"
+
+[problems.L1_090_cumprod.params]
+scan = "cumprod"
+
+
+[problems.L1_091_cumsum_reverse]
+title = "Reverse cumulative sum along a row"
+kernelbench_id = 91
+topics = ["scans", "prefix sums", "reverse"]
+
+[problems.L1_091_cumsum_reverse.inputs.x]
+low = 0.0
+high = 1.0
+
+[problems.L1_091_cumsum_reverse.tolerance]
+rtol = 0.0001
+atol = 1e-05
+
+[problems.L1_091_cumsum_reverse.work]
+ops = "batch * length"
+bytes = "8 * batch * length"
+
+[problems.L1_091_cumsum_reverse.params]
+scan = "reverse"
+
+
+[problems.L1_092_cumsum_exclusive]
+title = "Exclusive cumulative sum along a row"
+kernelbench_id = 92
+topics = ["scans", "prefix sums", "exclusive"]
+
+[problems.L1_092_cumsum_exclusive.inputs.x]
+low = 0.0
+high = 1.0
+
+[problems.L1_092_cumsum_exclusive.tolerance]
+rtol = 0.0001
+atol = 1e-05
+
+[problems.L1_092_cumsum_exclusive.work]
+ops = "batch * length"
+bytes = "8 * batch * length"
+
+[problems.L1_092_cumsum_exclusive.params]
+scan = "exclusive"
+
+
+[problems.L1_093_masked_cumsum]
+title = "Masked cumulative sum"
+kernelbench_id = 93
+topics = ["scans", "masks"]
+
+[problems.L1_093_masked_cumsum.inputs.x]
+low = 0.0
+high = 1.0
+
+[problems.L1_093_masked_cumsum.inputs.mask]
+dtype = "float32"
+shape = ["batch", "length"]
+distribution = "uniform"
+low = 0.0
+high = 1.0
+
+[problems.L1_093_masked_cumsum.tolerance]
+rtol = 0.0001
+atol = 1e-05
+
+[problems.L1_093_masked_cumsum.work]
+ops = "2 * batch * length"
+bytes = "12 * batch * length"
+
+[problems.L1_093_masked_cumsum.params]
+scan = "masked"
+

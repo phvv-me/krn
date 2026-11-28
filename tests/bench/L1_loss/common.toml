@@ -1,0 +1,299 @@
+# KernelBench level 1, the losses: one float32 number from two or three (batch, dim) inputs, the mean of a term
+# that `params.loss` names. The mean is over the elements (mse, huber, hinge) or over the rows (cross entropy, whose
+# second input draws each row's class; KL divergence, whose inputs are scaled to distributions; triplet margin).
+kernelbench_level = 1
+seed = 20261111
+
+[sizes.small]
+batch = 3
+
+[tolerance]
+rtol = 0.001
+
+[work]
+unit = "FLOP"
+
+[problems.L1_094_mse_loss]
+title = "Mean squared error loss"
+kernelbench_id = 94
+topics = ["losses", "reduction", "atomics"]
+
+[problems.L1_094_mse_loss.sizes.kb]
+batch = 32768
+dim = 32768
+
+[problems.L1_094_mse_loss.sizes.mid]
+batch = 4096
+dim = 32768
+
+[problems.L1_094_mse_loss.sizes.small]
+dim = 70
+
+[problems.L1_094_mse_loss.check]
+batch = "batch"
+mean = true
+
+[problems.L1_094_mse_loss.inputs.predictions]
+dtype = "float32"
+shape = ["batch", "dim"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[problems.L1_094_mse_loss.inputs.targets]
+dtype = "float32"
+shape = ["batch", "dim"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[problems.L1_094_mse_loss.tolerance]
+atol = 1e-05
+
+[problems.L1_094_mse_loss.work]
+ops = "3 * batch * dim"
+bytes = "8 * batch * dim"
+
+[problems.L1_094_mse_loss.types]
+names = ["float16", "bfloat16", "float8_e4m3fn", "float4_e2m1fn"]
+languages = ["krn", "torch", "torch_compile"]
+
+[problems.L1_094_mse_loss.params]
+loss = "mse"
+
+
+[problems.L1_095_cross_entropy_loss]
+title = "Cross entropy loss"
+kernelbench_id = 95
+topics = ["losses", "reduction", "softmax"]
+
+[problems.L1_095_cross_entropy_loss.sizes.kb]
+batch = 32768
+classes = 4096
+
+[problems.L1_095_cross_entropy_loss.sizes.mid]
+batch = 4096
+classes = 4096
+
+[problems.L1_095_cross_entropy_loss.sizes.small]
+classes = 70
+
+[problems.L1_095_cross_entropy_loss.inputs.logits]
+dtype = "float32"
+shape = ["batch", "classes"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[problems.L1_095_cross_entropy_loss.inputs.targets]
+dtype = "float32"
+shape = ["batch"]
+distribution = "uniform"
+low = 0.0
+high = 1.0
+
+[problems.L1_095_cross_entropy_loss.tolerance]
+atol = 1e-05
+
+[problems.L1_095_cross_entropy_loss.work]
+ops = "3 * batch * classes"
+bytes = "4 * batch * classes"
+
+[problems.L1_095_cross_entropy_loss.types]
+names = ["float16", "bfloat16", "float8_e4m3fn", "float4_e2m1fn"]
+languages = ["krn", "torch", "torch_compile"]
+
+[problems.L1_095_cross_entropy_loss.params]
+loss = "cross_entropy"
+
+
+[problems.L1_096_huber_loss]
+title = "Huber loss"
+kernelbench_id = 96
+topics = ["losses", "reduction", "atomics"]
+
+[problems.L1_096_huber_loss.sizes.kb]
+batch = 32768
+dim = 32768
+
+[problems.L1_096_huber_loss.sizes.mid]
+batch = 4096
+dim = 32768
+
+[problems.L1_096_huber_loss.sizes.small]
+dim = 70
+
+[problems.L1_096_huber_loss.check]
+batch = "batch"
+mean = true
+
+[problems.L1_096_huber_loss.inputs.predictions]
+dtype = "float32"
+shape = ["batch", "dim"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[problems.L1_096_huber_loss.inputs.targets]
+dtype = "float32"
+shape = ["batch", "dim"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[problems.L1_096_huber_loss.tolerance]
+atol = 1e-05
+
+[problems.L1_096_huber_loss.work]
+ops = "4 * batch * dim"
+bytes = "8 * batch * dim"
+
+[problems.L1_096_huber_loss.types]
+names = ["float16", "bfloat16", "float8_e4m3fn", "float4_e2m1fn"]
+languages = ["krn", "torch", "torch_compile"]
+
+[problems.L1_096_huber_loss.params]
+loss = "huber"
+
+
+[problems.L1_098_kl_div_loss]
+title = "Kullback-Leibler divergence"
+kernelbench_id = 98
+topics = ["losses", "reduction", "atomics"]
+
+[problems.L1_098_kl_div_loss.sizes.kb]
+batch = 16384
+dim = 16384
+
+[problems.L1_098_kl_div_loss.sizes.mid]
+batch = 2048
+dim = 16384
+
+[problems.L1_098_kl_div_loss.sizes.small]
+dim = 70
+
+[problems.L1_098_kl_div_loss.inputs.predictions]
+dtype = "float32"
+shape = ["batch", "dim"]
+distribution = "uniform"
+low = 0.01
+high = 1.0
+
+[problems.L1_098_kl_div_loss.inputs.targets]
+dtype = "float32"
+shape = ["batch", "dim"]
+distribution = "uniform"
+low = 0.01
+high = 1.0
+
+[problems.L1_098_kl_div_loss.tolerance]
+atol = 1e-05
+
+[problems.L1_098_kl_div_loss.work]
+ops = "5 * batch * dim"
+bytes = "8 * batch * dim"
+
+[problems.L1_098_kl_div_loss.params]
+loss = "kl_div"
+
+
+[problems.L1_099_triplet_margin_loss]
+title = "Triplet margin loss"
+kernelbench_id = 99
+topics = ["losses", "reduction", "distances"]
+
+[problems.L1_099_triplet_margin_loss.sizes.kb]
+batch = 32768
+dim = 8192
+
+[problems.L1_099_triplet_margin_loss.sizes.mid]
+batch = 4096
+dim = 8192
+
+[problems.L1_099_triplet_margin_loss.sizes.small]
+dim = 70
+
+[problems.L1_099_triplet_margin_loss.inputs.anchor]
+dtype = "float32"
+shape = ["batch", "dim"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[problems.L1_099_triplet_margin_loss.inputs.positive]
+dtype = "float32"
+shape = ["batch", "dim"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[problems.L1_099_triplet_margin_loss.inputs.negative]
+dtype = "float32"
+shape = ["batch", "dim"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[problems.L1_099_triplet_margin_loss.tolerance]
+atol = 0.0001
+
+[problems.L1_099_triplet_margin_loss.work]
+ops = "6 * batch * dim"
+bytes = "12 * batch * dim"
+
+[problems.L1_099_triplet_margin_loss.types]
+names = ["float16", "bfloat16", "float8_e4m3fn", "float4_e2m1fn"]
+languages = ["krn", "torch", "torch_compile"]
+
+[problems.L1_099_triplet_margin_loss.params]
+loss = "triplet_margin"
+
+
+[problems.L1_100_hinge_loss]
+title = "Hinge loss"
+kernelbench_id = 100
+topics = ["losses", "reduction", "atomics"]
+
+[problems.L1_100_hinge_loss.sizes.kb]
+batch = 32768
+dim = 32768
+
+[problems.L1_100_hinge_loss.sizes.mid]
+batch = 4096
+dim = 32768
+
+[problems.L1_100_hinge_loss.sizes.small]
+dim = 70
+
+[problems.L1_100_hinge_loss.check]
+batch = "batch"
+mean = true
+
+[problems.L1_100_hinge_loss.inputs.predictions]
+dtype = "float32"
+shape = ["batch", "dim"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[problems.L1_100_hinge_loss.inputs.targets]
+dtype = "float32"
+shape = ["batch", "dim"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[problems.L1_100_hinge_loss.tolerance]
+atol = 1e-05
+
+[problems.L1_100_hinge_loss.work]
+ops = "4 * batch * dim"
+bytes = "8 * batch * dim"
+
+[problems.L1_100_hinge_loss.types]
+names = ["float16", "bfloat16", "float8_e4m3fn", "float4_e2m1fn"]
+languages = ["krn", "torch", "torch_compile"]
+
+[problems.L1_100_hinge_loss.params]
+loss = "hinge"
+

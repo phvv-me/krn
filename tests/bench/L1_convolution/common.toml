@@ -1,7 +1,8 @@
-# KernelBench level 1, the convolutions that differ from a plain one by at most padding and dilation: 1D, 2D and
-# 3D, forward and transposed, stride 1 and one group. Each problem states its own sizes and names what differs in
+# KernelBench level 1, the convolutions that differ from a plain one by padding, dilation, stride and groups: 1D, 2D and
+# 3D, forward and transposed. Each problem states its own sizes and names what differs in
 # `params` (transposed, padding, dilation), which krn's `Conv`, torch, MLX and the float64 reference all take. The
-# strided, grouped and depthwise problems keep folders of their own until `Conv` takes those parameters.
+# strided and grouped problems add `stride`, `groups` and `output_padding`, and a depthwise one says `depthwise` (one
+# group a channel); krn's `Conv` takes no stride yet, so those run krn's written kernels.
 kernelbench_level = 1
 seed = 20261111
 
@@ -381,4 +382,608 @@ inputs.w = { shape = ["out_channels", "in_channels", "kernel_h", "kernel_w"] }
 work = { ops = "2 * batch * out_channels * out_height * out_width * in_channels * kernel_h * kernel_w", bytes = "4 * (batch * in_channels * height * width + out_channels * in_channels * kernel_h * kernel_w + batch * out_channels * out_height * out_width)" }
 params = { padding = [2, 4], dilation = [2, 3] }
 
+[problems.L1_050_conv2d_square_input_square_kernel]
+title = "Standard 2D convolution, square input and square kernel, strided and padded"
+kernelbench_id = 50
+topics = ["convolution", "windows", "strided", "padded"]
+
+[problems.L1_050_conv2d_square_input_square_kernel.sizes.kb]
+batch = 256
+in_channels = 3
+out_channels = 96
+kernel = 11
+height = 224
+width = 224
+out_height = 55
+out_width = 55
+stride = 4
+padding = 2
+
+[problems.L1_050_conv2d_square_input_square_kernel.sizes.mid]
+batch = 32
+in_channels = 3
+out_channels = 96
+kernel = 11
+height = 224
+width = 224
+out_height = 55
+out_width = 55
+stride = 4
+padding = 2
+
+[problems.L1_050_conv2d_square_input_square_kernel.sizes.small]
+kernel = 11
+height = 31
+width = 27
+out_height = 7
+out_width = 6
+stride = 4
+padding = 2
+
+[problems.L1_050_conv2d_square_input_square_kernel.inputs.x]
+shape = ["batch", "in_channels", "height", "width"]
+
+[problems.L1_050_conv2d_square_input_square_kernel.inputs.w]
+shape = ["out_channels", "in_channels", "kernel", "kernel"]
+
+[problems.L1_050_conv2d_square_input_square_kernel.work]
+ops = "2 * batch * out_channels * out_height * out_width * in_channels * kernel * kernel"
+bytes = "4 * (batch * in_channels * height * width + out_channels * in_channels * kernel * kernel + batch * out_channels * out_height * out_width)"
+
+[problems.L1_050_conv2d_square_input_square_kernel.params]
+stride = 4
+padding = 2
+
+
+[problems.L1_072_conv_transpose3d_asymmetric_input_asymmetric_kernel_strided_padded_grouped]
+title = "Transposed 3D convolution, asymmetric input and kernel, strided, padded and grouped"
+kernelbench_id = 72
+topics = ["convolution", "transposed", "3d", "grouped", "strided", "padded"]
+
+[problems.L1_072_conv_transpose3d_asymmetric_input_asymmetric_kernel_strided_padded_grouped.sizes.kb]
+batch = 8
+in_channels = 32
+out_channels = 32
+out_per_group = 8
+kernel_d = 3
+kernel_h = 5
+kernel_w = 7
+depth = 12
+height = 24
+width = 48
+
+[problems.L1_072_conv_transpose3d_asymmetric_input_asymmetric_kernel_strided_padded_grouped.sizes.mid]
+batch = 2
+in_channels = 32
+out_channels = 32
+out_per_group = 8
+kernel_d = 3
+kernel_h = 5
+kernel_w = 7
+depth = 12
+height = 24
+width = 48
+
+[problems.L1_072_conv_transpose3d_asymmetric_input_asymmetric_kernel_strided_padded_grouped.sizes.small]
+in_channels = 8
+out_channels = 8
+out_per_group = 2
+kernel_d = 3
+kernel_h = 5
+kernel_w = 7
+depth = 4
+height = 5
+width = 6
+
+[problems.L1_072_conv_transpose3d_asymmetric_input_asymmetric_kernel_strided_padded_grouped.inputs.x]
+shape = ["batch", "in_channels", "depth", "height", "width"]
+
+[problems.L1_072_conv_transpose3d_asymmetric_input_asymmetric_kernel_strided_padded_grouped.inputs.w]
+shape = ["in_channels", "out_per_group", "kernel_d", "kernel_h", "kernel_w"]
+
+[problems.L1_072_conv_transpose3d_asymmetric_input_asymmetric_kernel_strided_padded_grouped.work]
+ops = "2 * batch * in_channels * out_per_group * depth * height * width * kernel_d * kernel_h * kernel_w"
+bytes = "4 * (batch * in_channels * depth * height * width + in_channels * out_per_group * kernel_d * kernel_h * kernel_w + batch * out_channels * (2 * depth) * (2 * height) * (2 * width))"
+
+[problems.L1_072_conv_transpose3d_asymmetric_input_asymmetric_kernel_strided_padded_grouped.params]
+transposed = true
+stride = 2
+padding = [1, 2, 3]
+output_padding = 1
+groups = 4
+
+
+[problems.L1_073_conv_transpose3d_asymmetric_input_square_kernel_strided_padded_grouped]
+title = "Transposed 3D convolution, asymmetric input and square kernel, strided, padded and grouped"
+kernelbench_id = 73
+topics = ["convolution", "transposed", "3d", "grouped", "strided", "padded"]
+
+[problems.L1_073_conv_transpose3d_asymmetric_input_square_kernel_strided_padded_grouped.sizes.kb]
+batch = 4
+in_channels = 32
+out_channels = 32
+out_per_group = 8
+kernel_d = 3
+kernel_h = 3
+kernel_w = 3
+depth = 32
+height = 64
+width = 128
+
+[problems.L1_073_conv_transpose3d_asymmetric_input_square_kernel_strided_padded_grouped.sizes.mid]
+batch = 1
+in_channels = 32
+out_channels = 32
+out_per_group = 8
+kernel_d = 3
+kernel_h = 3
+kernel_w = 3
+depth = 32
+height = 64
+width = 128
+
+[problems.L1_073_conv_transpose3d_asymmetric_input_square_kernel_strided_padded_grouped.sizes.small]
+in_channels = 8
+out_channels = 8
+out_per_group = 2
+kernel_d = 3
+kernel_h = 3
+kernel_w = 3
+depth = 4
+height = 5
+width = 6
+
+[problems.L1_073_conv_transpose3d_asymmetric_input_square_kernel_strided_padded_grouped.inputs.x]
+shape = ["batch", "in_channels", "depth", "height", "width"]
+
+[problems.L1_073_conv_transpose3d_asymmetric_input_square_kernel_strided_padded_grouped.inputs.w]
+shape = ["in_channels", "out_per_group", "kernel_d", "kernel_h", "kernel_w"]
+
+[problems.L1_073_conv_transpose3d_asymmetric_input_square_kernel_strided_padded_grouped.work]
+ops = "2 * batch * in_channels * out_per_group * depth * height * width * kernel_d * kernel_h * kernel_w"
+bytes = "4 * (batch * in_channels * depth * height * width + in_channels * out_per_group * kernel_d * kernel_h * kernel_w + batch * out_channels * (2 * depth - 1) * (2 * height - 1) * (2 * width - 1))"
+
+[problems.L1_073_conv_transpose3d_asymmetric_input_square_kernel_strided_padded_grouped.params]
+transposed = true
+stride = 2
+padding = 1
+groups = 4
+
+
+[problems.L1_075_conv_transpose2d_asymmetric_input_asymmetric_kernel_strided_grouped_padded_dilated]
+title = "Transposed 2D convolution, asymmetric input and kernel, strided, grouped, padded and dilated"
+kernelbench_id = 75
+topics = ["convolution", "transposed", "2d", "grouped", "strided", "padded", "dilated"]
+
+[problems.L1_075_conv_transpose2d_asymmetric_input_asymmetric_kernel_strided_grouped_padded_dilated.sizes.kb]
+batch = 16
+in_channels = 32
+out_channels = 64
+out_per_group = 16
+kernel_h = 3
+kernel_w = 5
+height = 128
+width = 256
+
+[problems.L1_075_conv_transpose2d_asymmetric_input_asymmetric_kernel_strided_grouped_padded_dilated.sizes.mid]
+batch = 2
+in_channels = 32
+out_channels = 64
+out_per_group = 16
+kernel_h = 3
+kernel_w = 5
+height = 128
+width = 256
+
+[problems.L1_075_conv_transpose2d_asymmetric_input_asymmetric_kernel_strided_grouped_padded_dilated.sizes.small]
+in_channels = 8
+out_channels = 8
+out_per_group = 2
+kernel_h = 3
+kernel_w = 5
+height = 5
+width = 6
+
+[problems.L1_075_conv_transpose2d_asymmetric_input_asymmetric_kernel_strided_grouped_padded_dilated.inputs.x]
+shape = ["batch", "in_channels", "height", "width"]
+
+[problems.L1_075_conv_transpose2d_asymmetric_input_asymmetric_kernel_strided_grouped_padded_dilated.inputs.w]
+shape = ["in_channels", "out_per_group", "kernel_h", "kernel_w"]
+
+[problems.L1_075_conv_transpose2d_asymmetric_input_asymmetric_kernel_strided_grouped_padded_dilated.work]
+ops = "2 * batch * in_channels * out_per_group * height * width * kernel_h * kernel_w"
+bytes = "4 * (batch * in_channels * height * width + in_channels * out_per_group * kernel_h * kernel_w + batch * out_channels * (2 * height + 1) * (3 * width - 2))"
+
+[problems.L1_075_conv_transpose2d_asymmetric_input_asymmetric_kernel_strided_grouped_padded_dilated.params]
+transposed = true
+stride = [2, 3]
+padding = [1, 2]
+dilation = [2, 1]
+groups = 4
+
+
+[problems.L1_076_conv1d_dilated_strided]
+title = "1D convolution, dilated and strided"
+kernelbench_id = 76
+topics = ["convolution", "standard", "1d", "dilated", "strided"]
+
+[problems.L1_076_conv1d_dilated_strided.sizes.kb]
+batch = 64
+in_channels = 64
+out_channels = 128
+kernel = 3
+length = 524280
+
+[problems.L1_076_conv1d_dilated_strided.sizes.mid]
+batch = 2
+in_channels = 64
+out_channels = 128
+kernel = 3
+length = 524280
+
+[problems.L1_076_conv1d_dilated_strided.sizes.small]
+kernel = 3
+length = 20
+
+[problems.L1_076_conv1d_dilated_strided.inputs.x]
+shape = ["batch", "in_channels", "length"]
+
+[problems.L1_076_conv1d_dilated_strided.inputs.w]
+shape = ["out_channels", "in_channels", "kernel"]
+
+[problems.L1_076_conv1d_dilated_strided.work]
+ops = "2 * batch * out_channels * in_channels * ((length - 9) / 3 + 1) * kernel"
+bytes = "4 * (batch * in_channels * length + out_channels * in_channels * kernel + batch * out_channels * ((length - 9) / 3 + 1))"
+
+[problems.L1_076_conv1d_dilated_strided.params]
+stride = 3
+dilation = 4
+
+
+[problems.L1_077_conv_transpose3d_square_input_square_kernel_padded_dilated_strided]
+title = "Transposed 3D convolution, square input and square kernel, padded, dilated and strided"
+kernelbench_id = 77
+topics = ["convolution", "transposed", "3d", "dilated", "strided", "padded"]
+
+[problems.L1_077_conv_transpose3d_square_input_square_kernel_padded_dilated_strided.sizes.kb]
+batch = 16
+in_channels = 32
+out_channels = 64
+kernel_d = 3
+kernel_h = 3
+kernel_w = 3
+depth = 16
+height = 32
+width = 32
+
+[problems.L1_077_conv_transpose3d_square_input_square_kernel_padded_dilated_strided.sizes.mid]
+batch = 2
+in_channels = 32
+out_channels = 64
+kernel_d = 3
+kernel_h = 3
+kernel_w = 3
+depth = 16
+height = 32
+width = 32
+
+[problems.L1_077_conv_transpose3d_square_input_square_kernel_padded_dilated_strided.sizes.small]
+kernel_d = 3
+kernel_h = 3
+kernel_w = 3
+depth = 4
+height = 5
+width = 6
+
+[problems.L1_077_conv_transpose3d_square_input_square_kernel_padded_dilated_strided.inputs.x]
+shape = ["batch", "in_channels", "depth", "height", "width"]
+
+[problems.L1_077_conv_transpose3d_square_input_square_kernel_padded_dilated_strided.inputs.w]
+shape = ["in_channels", "out_channels", "kernel_d", "kernel_h", "kernel_w"]
+
+[problems.L1_077_conv_transpose3d_square_input_square_kernel_padded_dilated_strided.work]
+ops = "2 * batch * in_channels * out_channels * depth * height * width * kernel_d * kernel_h * kernel_w"
+bytes = "4 * (batch * in_channels * depth * height * width + in_channels * out_channels * kernel_d * kernel_h * kernel_w + batch * out_channels * (2 * depth + 1) * (2 * height + 1) * (2 * width + 1))"
+
+[problems.L1_077_conv_transpose3d_square_input_square_kernel_padded_dilated_strided.params]
+transposed = true
+stride = 2
+padding = 1
+dilation = 2
+
+
+[problems.L1_079_conv_transpose1d_asymmetric_input_square_kernel_padded_strided_dilated]
+title = "Transposed 1D convolution, asymmetric input and square kernel, padded, strided and dilated"
+kernelbench_id = 79
+topics = ["convolution", "transposed", "1d", "padded", "strided", "dilated"]
+
+[problems.L1_079_conv_transpose1d_asymmetric_input_square_kernel_padded_strided_dilated.sizes.kb]
+batch = 16
+in_channels = 32
+out_channels = 64
+kernel = 3
+length = 131072
+
+[problems.L1_079_conv_transpose1d_asymmetric_input_square_kernel_padded_strided_dilated.sizes.mid]
+batch = 2
+in_channels = 32
+out_channels = 64
+kernel = 3
+length = 131072
+
+[problems.L1_079_conv_transpose1d_asymmetric_input_square_kernel_padded_strided_dilated.sizes.small]
+kernel = 3
+length = 6
+
+[problems.L1_079_conv_transpose1d_asymmetric_input_square_kernel_padded_strided_dilated.inputs.x]
+shape = ["batch", "in_channels", "length"]
+
+[problems.L1_079_conv_transpose1d_asymmetric_input_square_kernel_padded_strided_dilated.inputs.w]
+shape = ["in_channels", "out_channels", "kernel"]
+
+[problems.L1_079_conv_transpose1d_asymmetric_input_square_kernel_padded_strided_dilated.work]
+ops = "2 * batch * in_channels * out_channels * length * kernel"
+bytes = "4 * (batch * in_channels * length + in_channels * out_channels * kernel + batch * out_channels * (2 * length + 1))"
+
+[problems.L1_079_conv_transpose1d_asymmetric_input_square_kernel_padded_strided_dilated.params]
+transposed = true
+stride = 2
+padding = 1
+dilation = 2
+
+
+[problems.L1_081_conv_transpose2d_asymmetric_input_square_kernel_dilated_padded_strided]
+title = "Transposed 2D convolution, asymmetric input and square kernel, dilated, padded and strided"
+kernelbench_id = 81
+topics = ["convolution", "transposed", "2d", "dilated", "padded", "strided"]
+
+[problems.L1_081_conv_transpose2d_asymmetric_input_square_kernel_dilated_padded_strided.sizes.kb]
+batch = 16
+in_channels = 32
+out_channels = 64
+kernel = 3
+height = 64
+width = 128
+out_height = 318
+out_width = 638
+stride = 5
+padding = 1
+dilation = 2
+
+[problems.L1_081_conv_transpose2d_asymmetric_input_square_kernel_dilated_padded_strided.sizes.mid]
+batch = 2
+in_channels = 32
+out_channels = 64
+kernel = 3
+height = 64
+width = 128
+out_height = 318
+out_width = 638
+stride = 5
+padding = 1
+dilation = 2
+
+[problems.L1_081_conv_transpose2d_asymmetric_input_square_kernel_dilated_padded_strided.sizes.small]
+kernel = 3
+height = 4
+width = 5
+out_height = 18
+out_width = 23
+stride = 5
+padding = 1
+dilation = 2
+
+[problems.L1_081_conv_transpose2d_asymmetric_input_square_kernel_dilated_padded_strided.inputs.x]
+shape = ["batch", "in_channels", "height", "width"]
+
+[problems.L1_081_conv_transpose2d_asymmetric_input_square_kernel_dilated_padded_strided.inputs.w]
+shape = ["in_channels", "out_channels", "kernel", "kernel"]
+
+[problems.L1_081_conv_transpose2d_asymmetric_input_square_kernel_dilated_padded_strided.work]
+ops = "2 * batch * in_channels * out_channels * height * width * kernel * kernel"
+bytes = "4 * (batch * in_channels * height * width + in_channels * out_channels * kernel * kernel + batch * out_channels * out_height * out_width)"
+
+[problems.L1_081_conv_transpose2d_asymmetric_input_square_kernel_dilated_padded_strided.params]
+transposed = true
+stride = 5
+padding = 1
+dilation = 2
+
+
+[problems.L1_082_conv_depthwise2d_square_input_square_kernel]
+title = "Depthwise 2D convolution, square input and square kernel"
+kernelbench_id = 82
+topics = ["convolution", "windows", "depthwise"]
+
+[problems.L1_082_conv_depthwise2d_square_input_square_kernel.sizes.kb]
+batch = 16
+channels = 64
+multiplier = 1
+kernel = 3
+height = 512
+width = 512
+out_height = 510
+out_width = 510
+
+[problems.L1_082_conv_depthwise2d_square_input_square_kernel.sizes.mid]
+batch = 2
+channels = 64
+multiplier = 1
+kernel = 3
+height = 512
+width = 512
+out_height = 510
+out_width = 510
+
+[problems.L1_082_conv_depthwise2d_square_input_square_kernel.sizes.small]
+channels = 3
+multiplier = 1
+kernel = 3
+height = 9
+width = 11
+out_height = 7
+out_width = 9
+
+[problems.L1_082_conv_depthwise2d_square_input_square_kernel.inputs.x]
+shape = ["batch", "channels", "height", "width"]
+
+[problems.L1_082_conv_depthwise2d_square_input_square_kernel.inputs.w]
+shape = ["channels", "multiplier", "kernel", "kernel"]
+
+[problems.L1_082_conv_depthwise2d_square_input_square_kernel.work]
+ops = "2 * batch * channels * out_height * out_width * kernel * kernel"
+bytes = "4 * (batch * channels * height * width + channels * kernel * kernel + batch * channels * out_height * out_width)"
+
+[problems.L1_082_conv_depthwise2d_square_input_square_kernel.params]
+depthwise = true
+
+
+[problems.L1_083_conv_depthwise2d_square_input_asymmetric_kernel]
+title = "Depthwise 2D convolution, square input and asymmetric kernel"
+kernelbench_id = 83
+topics = ["convolution", "windows", "depthwise"]
+
+[problems.L1_083_conv_depthwise2d_square_input_asymmetric_kernel.sizes.kb]
+batch = 64
+channels = 8
+multiplier = 1
+kernel_h = 3
+kernel_w = 1
+height = 512
+width = 512
+out_height = 510
+out_width = 512
+
+[problems.L1_083_conv_depthwise2d_square_input_asymmetric_kernel.sizes.mid]
+batch = 8
+channels = 8
+multiplier = 1
+kernel_h = 3
+kernel_w = 1
+height = 512
+width = 512
+out_height = 510
+out_width = 512
+
+[problems.L1_083_conv_depthwise2d_square_input_asymmetric_kernel.sizes.small]
+channels = 3
+multiplier = 1
+kernel_h = 3
+kernel_w = 1
+height = 9
+width = 11
+out_height = 7
+out_width = 11
+
+[problems.L1_083_conv_depthwise2d_square_input_asymmetric_kernel.inputs.x]
+shape = ["batch", "channels", "height", "width"]
+
+[problems.L1_083_conv_depthwise2d_square_input_asymmetric_kernel.inputs.w]
+shape = ["channels", "multiplier", "kernel_h", "kernel_w"]
+
+[problems.L1_083_conv_depthwise2d_square_input_asymmetric_kernel.work]
+ops = "2 * batch * channels * out_height * out_width * kernel_h * kernel_w"
+bytes = "4 * (batch * channels * height * width + channels * kernel_h * kernel_w + batch * channels * out_height * out_width)"
+
+[problems.L1_083_conv_depthwise2d_square_input_asymmetric_kernel.params]
+depthwise = true
+
+
+[problems.L1_084_conv_depthwise2d_asymmetric_input_square_kernel]
+title = "Depthwise 2D convolution, asymmetric input and square kernel"
+kernelbench_id = 84
+topics = ["convolution", "windows", "depthwise"]
+
+[problems.L1_084_conv_depthwise2d_asymmetric_input_square_kernel.sizes.kb]
+batch = 64
+channels = 128
+multiplier = 1
+kernel = 3
+height = 256
+width = 512
+out_height = 254
+out_width = 510
+
+[problems.L1_084_conv_depthwise2d_asymmetric_input_square_kernel.sizes.mid]
+batch = 8
+channels = 128
+multiplier = 1
+kernel = 3
+height = 256
+width = 512
+out_height = 254
+out_width = 510
+
+[problems.L1_084_conv_depthwise2d_asymmetric_input_square_kernel.sizes.small]
+channels = 3
+multiplier = 1
+kernel = 3
+height = 9
+width = 13
+out_height = 7
+out_width = 11
+
+[problems.L1_084_conv_depthwise2d_asymmetric_input_square_kernel.inputs.x]
+shape = ["batch", "channels", "height", "width"]
+
+[problems.L1_084_conv_depthwise2d_asymmetric_input_square_kernel.inputs.w]
+shape = ["channels", "multiplier", "kernel", "kernel"]
+
+[problems.L1_084_conv_depthwise2d_asymmetric_input_square_kernel.work]
+ops = "2 * batch * channels * out_height * out_width * kernel * kernel"
+bytes = "4 * (batch * channels * height * width + channels * kernel * kernel + batch * channels * out_height * out_width)"
+
+[problems.L1_084_conv_depthwise2d_asymmetric_input_square_kernel.params]
+depthwise = true
+
+
+[problems.L1_085_conv_depthwise2d_asymmetric_input_asymmetric_kernel]
+title = "Depthwise 2D convolution, asymmetric input and asymmetric kernel"
+kernelbench_id = 85
+topics = ["convolution", "windows", "depthwise"]
+
+[problems.L1_085_conv_depthwise2d_asymmetric_input_asymmetric_kernel.sizes.kb]
+batch = 32
+channels = 128
+multiplier = 1
+kernel_h = 3
+kernel_w = 7
+height = 128
+width = 256
+out_height = 126
+out_width = 250
+
+[problems.L1_085_conv_depthwise2d_asymmetric_input_asymmetric_kernel.sizes.mid]
+batch = 8
+channels = 128
+multiplier = 1
+kernel_h = 3
+kernel_w = 7
+height = 128
+width = 256
+out_height = 126
+out_width = 250
+
+[problems.L1_085_conv_depthwise2d_asymmetric_input_asymmetric_kernel.sizes.small]
+channels = 3
+multiplier = 1
+kernel_h = 3
+kernel_w = 7
+height = 9
+width = 13
+out_height = 7
+out_width = 7
+
+[problems.L1_085_conv_depthwise2d_asymmetric_input_asymmetric_kernel.inputs.x]
+shape = ["batch", "channels", "height", "width"]
+
+[problems.L1_085_conv_depthwise2d_asymmetric_input_asymmetric_kernel.inputs.w]
+shape = ["channels", "multiplier", "kernel_h", "kernel_w"]
+
+[problems.L1_085_conv_depthwise2d_asymmetric_input_asymmetric_kernel.work]
+ops = "2 * batch * channels * out_height * out_width * kernel_h * kernel_w"
+bytes = "4 * (batch * channels * height * width + channels * kernel_h * kernel_w + batch * channels * out_height * out_width)"
+
+[problems.L1_085_conv_depthwise2d_asymmetric_input_asymmetric_kernel.params]
+depthwise = true
 

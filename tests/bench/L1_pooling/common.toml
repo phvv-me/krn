@@ -1,0 +1,240 @@
+# KernelBench level 1, the poolings: the maximum or the mean of each window of a (batch, channels, *spatial) tensor
+# over 1, 2 or 3 spatial axes. Each problem states its sizes and its window in `params`: kind (max or mean), kernel,
+# stride, padding and dilation, one value for every spatial axis. A mean counts the padding, as torch's default does.
+kernelbench_level = 1
+topics = ["pooling", "window"]
+seed = 20261111
+
+[check]
+batch = "batch"
+
+[inputs.x]
+dtype = "float32"
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[tolerance]
+rtol = 0.0001
+atol = 1e-06
+
+[work]
+unit = "FLOP"
+
+[problems.L1_041_max_pooling_1d]
+title = "Max pooling 1D"
+kernelbench_id = 41
+
+[problems.L1_041_max_pooling_1d.sizes.kb]
+batch = 64
+features = 192
+length = 65536
+
+[problems.L1_041_max_pooling_1d.sizes.mid]
+batch = 8
+features = 192
+length = 65536
+
+[problems.L1_041_max_pooling_1d.sizes.small]
+batch = 3
+features = 2
+length = 70
+
+[problems.L1_041_max_pooling_1d.inputs.x]
+shape = ["batch", "features", "length"]
+
+[problems.L1_041_max_pooling_1d.work]
+ops = "batch * features * length * 8"
+bytes = "8 * batch * features * length"
+
+[problems.L1_041_max_pooling_1d.params]
+kind = "max"
+kernel = 8
+stride = 1
+padding = 4
+dilation = 3
+
+
+[problems.L1_042_max_pooling_2d]
+title = "Max pooling 2D"
+kernelbench_id = 42
+
+[problems.L1_042_max_pooling_2d.sizes.kb]
+batch = 32
+channels = 64
+height = 512
+width = 512
+
+[problems.L1_042_max_pooling_2d.sizes.mid]
+batch = 4
+channels = 64
+height = 512
+width = 512
+
+[problems.L1_042_max_pooling_2d.sizes.small]
+batch = 2
+channels = 3
+height = 9
+width = 11
+
+[problems.L1_042_max_pooling_2d.inputs.x]
+shape = ["batch", "channels", "height", "width"]
+
+[problems.L1_042_max_pooling_2d.work]
+ops = "batch * channels * height * width * 16"
+bytes = "8 * batch * channels * height * width"
+
+[problems.L1_042_max_pooling_2d.params]
+kind = "max"
+kernel = 4
+stride = 1
+padding = 1
+dilation = 1
+
+
+[problems.L1_043_max_pooling_3d]
+title = "Max pooling 3D"
+kernelbench_id = 43
+
+[problems.L1_043_max_pooling_3d.sizes.kb]
+batch = 16
+channels = 32
+dim1 = 128
+dim2 = 128
+dim3 = 128
+
+[problems.L1_043_max_pooling_3d.sizes.mid]
+batch = 2
+channels = 32
+dim1 = 128
+dim2 = 128
+dim3 = 128
+
+[problems.L1_043_max_pooling_3d.sizes.small]
+batch = 2
+channels = 2
+dim1 = 9
+dim2 = 8
+dim3 = 11
+
+[problems.L1_043_max_pooling_3d.inputs.x]
+shape = ["batch", "channels", "dim1", "dim2", "dim3"]
+
+[problems.L1_043_max_pooling_3d.work]
+ops = "batch * channels * dim1 * dim2 * dim3 * 27 / 8"
+bytes = "8 * batch * channels * dim1 * dim2 * dim3"
+
+[problems.L1_043_max_pooling_3d.params]
+kind = "max"
+kernel = 3
+stride = 2
+padding = 1
+dilation = 3
+
+
+[problems.L1_044_average_pooling_1d]
+title = "Average pooling 1D"
+kernelbench_id = 44
+
+[problems.L1_044_average_pooling_1d.sizes.kb]
+batch = 64
+channels = 128
+length = 65536
+
+[problems.L1_044_average_pooling_1d.sizes.mid]
+batch = 8
+channels = 128
+length = 65536
+
+[problems.L1_044_average_pooling_1d.sizes.small]
+batch = 3
+channels = 2
+length = 70
+
+[problems.L1_044_average_pooling_1d.inputs.x]
+shape = ["batch", "channels", "length"]
+
+[problems.L1_044_average_pooling_1d.work]
+ops = "batch * channels * length * 9"
+bytes = "8 * batch * channels * length"
+
+[problems.L1_044_average_pooling_1d.params]
+kind = "mean"
+kernel = 8
+stride = 1
+padding = 4
+
+
+[problems.L1_045_average_pooling_2d]
+title = "Average pooling 2D"
+kernelbench_id = 45
+
+[problems.L1_045_average_pooling_2d.sizes.kb]
+batch = 4
+channels = 64
+height = 2048
+width = 2048
+
+[problems.L1_045_average_pooling_2d.sizes.mid]
+batch = 2
+channels = 64
+height = 2048
+width = 2048
+
+[problems.L1_045_average_pooling_2d.sizes.small]
+batch = 2
+channels = 3
+height = 34
+width = 45
+
+[problems.L1_045_average_pooling_2d.inputs.x]
+shape = ["batch", "channels", "height", "width"]
+
+[problems.L1_045_average_pooling_2d.work]
+ops = "batch * channels * height * width"
+bytes = "4 * batch * channels * height * width + 4 * batch * channels * height * width / 121"
+
+[problems.L1_045_average_pooling_2d.params]
+kind = "mean"
+kernel = 11
+stride = 11
+
+
+[problems.L1_046_average_pooling_3d]
+title = "Average pooling 3D"
+kernelbench_id = 46
+
+[problems.L1_046_average_pooling_3d.sizes.kb]
+batch = 8
+channels = 32
+depth = 128
+height = 128
+width = 256
+
+[problems.L1_046_average_pooling_3d.sizes.mid]
+batch = 2
+channels = 32
+depth = 128
+height = 128
+width = 256
+
+[problems.L1_046_average_pooling_3d.sizes.small]
+batch = 2
+channels = 2
+depth = 5
+height = 6
+width = 7
+
+[problems.L1_046_average_pooling_3d.inputs.x]
+shape = ["batch", "channels", "depth", "height", "width"]
+
+[problems.L1_046_average_pooling_3d.work]
+ops = "batch * channels * depth * height * width * 27 / 8"
+bytes = "4 * batch * channels * depth * height * width * 9 / 8"
+
+[problems.L1_046_average_pooling_3d.params]
+kind = "mean"
+kernel = 3
+stride = 2
+padding = 1
+
