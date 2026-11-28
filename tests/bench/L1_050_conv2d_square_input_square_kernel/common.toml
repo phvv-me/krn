@@ -82,11 +82,3 @@ revision = "2.15.0+cu132"
 license = "BSD-3-Clause"
 adapted = "implicit GEMM: output positions (image, row, column) as M, output channels as N, groups on the grid's third axis; K is the flat (input channel, kernel row, kernel column) index of the weights' rows rather than the template's channel blocks per tap, so few input channels pad no tap; the A tile gathered from the input with the stride, padding and dilation offsets and masks (the template has no dilation), no im2col buffer; the tile held as channels by positions so loads and stores run along NC(D)HW's contiguous columns; tiles set by the group's output channels, the next power of two from 16 to 128 channels by 256 positions up to 64 channels and 64 positions above, by 8 of K, 4 warps, 3 stages, no autotuning; the spatial extents, kernel shape, stride, padding and dilation compiled in as constexpr; int64 position index"
 strictness = "input_precision=\"ieee\" on tl.dot (the default TF32 rounds inputs to 10 bits); float32 accumulator; Triton's default FP fusion may contract a multiply-add"
-
-[provenance.helion]
-source = "https://github.com/pytorch/helion"
-path = "examples/matmul.py"
-revision = "bfa02d4f2fbca70758b57ab3825c164dff8bce5a"
-license = "BSD-3-Clause"
-adapted = "the matmul tile loop as the implicit GEMM of Inductor's convolution2d template (torch 2.15.0+cu132): hl.tile over the batch, the groups (block 1 each), the output channels and the output positions, an inner hl.tile over the flat (input channel, kernel row, kernel column) K; each A tile an hl.load gathered from the flat input at the strided, padded and dilated positions with the out-of-bounds taps masked, no im2col buffer, then torch.addmm with the weights' tile; a fixed Config of 64 channels by 256 positions by 8 of K, 4 warps, 3 stages; no autotuning"
-strictness = "dot_precision 'ieee' (the default is tf32); _triton_config_enable_fp_fusion False through hl.register_tunable and the Config; float32 accumulator"

@@ -30,9 +30,6 @@ bytes = "8 * rows * cols"
 [provenance.krn]
 source = "written for krn: an 8 by 8 tile of sums over the tiles of each row, once per stage count"
 
-[provenance.numpy]
-source = "numpy reshape of each row into 8-column tiles, summed over the tiles in int64"
-
 [provenance.torch]
 source = "written for this folder: each row viewed as tiles of 8 and summed over the tiles by torch.sum in int32; torch exposes no copy pipeline or stage count, so its reduction kernel stands in for the staged tile loop; the integer parts taken on the host, as the krn version takes them"
 strictness = "bit exact: int32 sums below 2^31"

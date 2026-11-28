@@ -30,9 +30,6 @@ bytes = "8 * items"
 [provenance.krn]
 source = "written for krn: one bulk.copy of a tile per block, arrive_expect_tx on an mbarrier, a wait, then a block barrier"
 
-[provenance.numpy]
-source = "numpy copy of the integer parts, in int64"
-
 [provenance.torch]
 source = "written for this folder: Tensor.clone of the int32 integer parts; torch exposes no bulk copy into shared memory, so its device copy stands in for the per-block cp.async.bulk; the integer parts taken on the host, as the krn version takes them"
 strictness = "bit exact: a copy"

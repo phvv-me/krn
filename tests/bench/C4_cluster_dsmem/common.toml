@@ -31,9 +31,6 @@ bytes = "8 * blocks * threads"
 [provenance.krn]
 source = "written for krn: a two-block cluster, cluster.sync() around dsmem.load(tile[t], partner rank)"
 
-[provenance.numpy]
-source = "numpy swap of each adjacent pair of block rows, which is the partner block's values in int64"
-
 [provenance.torch]
 source = "written for this folder: the rows of each adjacent pair of blocks swapped by torch.flip; torch has no cluster launch or distributed shared memory, so the copy through global memory stands in for the exchange of tiles in a two-block cluster; the integer parts taken on the host, as the krn version takes them"
 strictness = "bit exact: a copy"

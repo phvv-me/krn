@@ -31,9 +31,6 @@ bytes = "8 * items"
 [provenance.krn]
 source = "written for krn: mbarrier.init, then arrive and wait twice on one barrier, with the value doubled between the phases"
 
-[provenance.numpy]
-source = "numpy 2 times the integer part plus 1, in int64"
-
 [provenance.torch]
 source = "written for this folder: x * 2 + 1 on the int32 integer parts; torch has no mbarrier, so its two elementwise kernels in stream order stand in for the two barrier phases; the integer parts taken on the host, as the krn version takes them"
 strictness = "bit exact: int32 arithmetic"

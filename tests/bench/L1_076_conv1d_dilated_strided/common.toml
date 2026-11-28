@@ -65,11 +65,3 @@ revision = "2.15.0+cu132"
 license = "BSD-3-Clause"
 adapted = "Inductor's implicit GEMM cut to one spatial axis, given a dilation, and transposed (y^T = W X): output channels as M, one sample's output positions as N, input channels times taps as K in one flat loop over (tap, channel block); each input tile gathered at position * stride - padding + tap * dilation with masks, no im2col buffer; samples and groups on the grid's third axis; one fixed 128 by 128 by 16 tile, 8 warps, 3 stages (the fastest of 9 on the RTX 5080; the transposition ran about 5 times faster than the untransposed template); no autotuning"
 strictness = "input_precision=\"ieee\" on tl.dot (the template's ALLOW_TF32 path not taken); float32 accumulator"
-
-[provenance.helion]
-source = "https://github.com/pytorch/helion"
-path = "examples/matmul.py"
-revision = "bfa02d4f2fbca70758b57ab3825c164dff8bce5a"
-license = "BSD-3-Clause"
-adapted = "matmul's torch.addmm on tiles as an implicit GEMM: hl.tile over samples, output channels and output positions, and per kernel tap (hl.static_range) a loop over input-channel tiles that loads the input at position * stride - padding + tap * dilation with the edge taps masked to zero; a fixed Config of 128 by 128 by 16 tiles, 8 warps and 3 stages, the fastest of 6 configs and 2 loop orders on the RTX 5080; int64 indices, since the input holds more than 2^31 elements at kb; no autotuning"
-strictness = "dot_precision 'ieee' (the default is tf32); _triton_config_enable_fp_fusion False through hl.register_tunable and the Config; fast_math off by default"

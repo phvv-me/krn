@@ -41,9 +41,6 @@ bytes = "4 * codes"
 [provenance.krn]
 source = "written for krn: .to(T.f32) of each f6 item, then .to(f6) of that value, on the element types f6e2m3 and f6e3m2"
 
-[provenance.numpy]
-source = "OCP MX v1.0 FP6 closed form for E2M3 and E3M2, written in common.py from the exponent and mantissa fields"
-
 [provenance.torch]
 source = "written for this folder: torch has no float6 dtype, so the OCP MX closed form stands in for the cast both ways: torch.ldexp for the decode; torch.frexp of the value raised to the least normal, torch.round (ties to even) and the code's fields for the encode (torch 2.15)"
 strictness = "exact, zero signs included"

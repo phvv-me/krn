@@ -39,9 +39,6 @@ bytes = "3 * codes"
 [provenance.krn]
 source = "written for krn: one item per byte, each nibble decoded in integer arithmetic (the e2m1 closed form) to float32"
 
-[provenance.numpy]
-source = "OCP MX v1.0 FP4 E2M1 closed form, written in common.py from its exponent and mantissa fields"
-
 [provenance.torch]
 source = "written for this folder: torch's float4_e2m1fn_x2 holds bytes but has no cast, so a lookup in kbench.tensors.Codec's table of the 16 E2M1 values stands in for the decode of each nibble (torch 2.15)"
 strictness = "exact, zero signs included"

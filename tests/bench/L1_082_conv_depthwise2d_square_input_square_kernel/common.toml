@@ -67,19 +67,3 @@ atol = 0.0001
 unit = "FLOP"
 ops = "2 * batch * channels * out_height * out_width * kernel * kernel"
 bytes = "4 * (batch * channels * height * width + channels * kernel * kernel + batch * channels * out_height * out_width)"
-
-[provenance.triton]
-source = "https://github.com/triton-lang/triton"
-path = "python/tutorials/01-vector-add.py"
-revision = "58c0b9ae2f888da313b3124b5d4ddfe13823922e"
-license = "MIT"
-adapted = "the masked block of the vector-add tutorial laid over the output as a 2-D tile, a direct stencil and not a GEMM: one program per (batch, channel) plane and tile of 2 rows by up to 512 columns (512 here, a whole row; the fastest of 8 tile shapes on the RTX 5080), the kernel taps unrolled with tl.static_range, each a masked load of the shifted input times the channel's scalar weight; int64 plane offsets; no autotuning"
-strictness = "float32 throughout; Triton's default contraction of each tap's multiply-add into an FMA is left on"
-
-[provenance.helion]
-source = "https://github.com/pytorch/helion"
-path = "examples/add.py"
-revision = "bfa02d4f2fbca70758b57ab3825c164dff8bce5a"
-license = "BSD-3-Clause"
-adapted = "the tiled form of add.py laid over the output, a direct stencil and not a GEMM: hl.tile over batch, channel, 2 rows and 512 columns, the kernel taps unrolled with hl.static_range, each an hl.load at the shifted input positions (taps in the padding masked to zero) times the channel's weight; a fixed Config, 4 warps; no autotuning"
-strictness = "_triton_config_enable_fp_fusion False through hl.register_tunable and the Config; fast_math off by default; float32 throughout"

@@ -29,9 +29,6 @@ unit = "op"
 ops = "4 * threads"
 bytes = "16 * threads"
 
-[provenance.krn]
-source = "written for krn: a full-warp ballot of participation, then ballot, all and any over the member mask"
-
 [provenance.numpy]
 source = "numpy boolean member rows, bit weights summed for the ballot, and reductions over the members"
 

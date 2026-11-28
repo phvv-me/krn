@@ -76,19 +76,3 @@ atol = 0.0001
 unit = "FLOP"
 ops = "2 * batch * in_channels * out_channels * height * width * kernel * kernel"
 bytes = "4 * (batch * in_channels * height * width + in_channels * out_channels * kernel * kernel + batch * out_channels * out_height * out_width)"
-
-[provenance.triton]
-source = "https://github.com/pytorch/pytorch, torch 2.15.0+cu132 as locked in the bench environment"
-path = "torch/_inductor/kernel/templates/triton_conv2d_bwd_input.py.jinja, the ConvTranspose2d choice of torch/_inductor/kernel/conv.py, with the flat tap and channel-block loop of conv.py's conv2d_template"
-revision = "2.15.0+cu132"
-license = "BSD-3-Clause"
-adapted = "the design of Inductor's transposed template, which torch 2.15 runs only for 2-D convolutions and never on CUDA (conv.py, disable_triton_conv_bwd), so torch.compile's CUDA rows are cuDNN's: the implicit GEMM gather of the 2D template: output positions by output channels as M and N, input channels by kernel taps as K, the input tile gathered at the stride, padding and dilation offsets with masked edges, groups on the grid's third axis together with the stride phase; each program owns one residue of the output modulo the stride, so its loop visits only the taps that reach it (every stride / gcd(stride, dilation) from the first); the product computed transposed, out[N, M] = w[N, K] @ x[K, M], so the gathers run along the contiguous axis (the stores step by the stride); tiles of 128 output positions by 8 input channels by the group's output channels rounded up to a power of two within 16 to 64, chosen per shape at launch, 4 warps, 3 stages, the 128 and 8 picked by a sweep at L1_057 mid on the RTX 3090; no im2col, no zero-inserted buffer, no atomics; no autotuning"
-strictness = "input_precision=\"ieee\" on tl.dot (the default TF32 rounds inputs to 10 bits); float32 accumulator"
-
-[provenance.helion]
-source = "https://github.com/pytorch/helion"
-path = "examples/matmul.py"
-revision = "bfa02d4f2fbca70758b57ab3825c164dff8bce5a"
-license = "BSD-3-Clause"
-adapted = "the tile form of matmul.py over the same implicit GEMM as the Triton version (of the 2D template): hl.tile over (group and stride phase, output positions of the phase, output channels), hl.grid over the kernel taps with the taps that miss the phase skipped, an hl.load of the input channels by output positions at computed flat offsets with the edges and the channel tail masked, torch.addmm of the tap's weights into out[N, M] and an hl.store at the phase's output positions; a fixed Config of 128 by 64 by 8 tiles, the 64 being this folder's kb output channels per group rounded up to a power of two within 16 to 64, 4 warps, 3 stages; no autotuning"
-strictness = "dot_precision 'ieee' (the default is tf32); _triton_config_enable_fp_fusion False through hl.register_tunable and the Config; fast_math off by default"

@@ -32,9 +32,6 @@ bytes = "8 * blocks * threads"
 [provenance.krn]
 source = "written for krn: each block copies its values into shared memory, then runs eight Hillis-Steele steps, each between two block barriers"
 
-[provenance.numpy]
-source = "numpy cumulative sum along each block's row of integer parts, in int64"
-
 [provenance.torch]
 source = "written for this folder: torch.cumsum along each block's row of integer parts, in int32; the library scan stands in for the shared-memory Hillis-Steele steps between block barriers; the integer parts taken on the host, as the krn version takes them"
 strictness = "bit exact: int32 sums below 2^31"

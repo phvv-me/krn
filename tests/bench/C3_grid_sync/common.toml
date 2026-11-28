@@ -29,9 +29,6 @@ bytes = "12 * items"
 [provenance.krn]
 source = "written for krn: each thread stores its value, grid.sync(), then sums the stores of every block at its position"
 
-[provenance.numpy]
-source = "numpy sum over the blocks of each position in int64, tiled over the grid"
-
 [provenance.torch]
 source = "written for this folder: the stores (integer part plus one) and the column sum over the blocks by torch ops, tiled with Tensor.repeat; torch has no grid barrier, so the kernel boundary between the add and the sum orders the stores before any read; the integer parts taken on the host, as the krn version takes them"
 strictness = "bit exact: int32 sums"
