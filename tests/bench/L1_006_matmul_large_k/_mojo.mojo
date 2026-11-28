@@ -10,30 +10,14 @@ from max.gpu.host.info import get_gpu_target
 from max.gpu.host import DeviceBuffer, DeviceContext
 from host_files import load, store
 from shared_matmul import BM, BN, FULL, REG_THREADS, matmul, padded
+from shared_multiply_accumulate import multiply_accumulate
+from shared_store_fragment import fragment, store_fragment
 
 comptime BLOCK = 64
 comptime SUB = 32
 comptime FRAG = 8
 comptime THREADS = 128
 comptime FRAG_T = SIMD[DType.float32, 64]
-
-
-def fragment(src: Pointer[Float32, MutAnyOrigin], ld: Int, x: Int, y: Int) -> FRAG_T:
-    var device = src.address_space_cast[AddressSpace.GLOBAL]()
-    return external_call["air.simdgroup_matrix_8x8_load.v64f32.p1f32", FRAG_T](
-        device, SIMD[DType.int64, 2](Int64(FRAG), Int64(ld)), SIMD[DType.int64, 2](Int64(ld), Int64(1)), SIMD[DType.int64, 2](Int64(x), Int64(y))
-    )
-
-
-def store_fragment(frag: FRAG_T, dst: Pointer[Float32, MutAnyOrigin], ld: Int, x: Int, y: Int):
-    var device = dst.address_space_cast[AddressSpace.GLOBAL]()
-    external_call["air.simdgroup_matrix_8x8_store.v64f32.p1f32", NoneType](
-        frag, device, SIMD[DType.int64, 2](Int64(FRAG), Int64(ld)), SIMD[DType.int64, 2](Int64(ld), Int64(1)), SIMD[DType.int64, 2](Int64(x), Int64(y))
-    )
-
-
-def multiply_accumulate(a: FRAG_T, b: FRAG_T, c: FRAG_T) -> FRAG_T:
-    return external_call["air.simdgroup_matrix_8x8_multiply_accumulate.v64f32.v64f32.v64f32.v64f32", FRAG_T](a, b, c)
 
 
 def simd_matmul(
