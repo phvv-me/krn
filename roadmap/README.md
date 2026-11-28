@@ -49,7 +49,9 @@ The dated sections this page held until 2026-11-18, the log of `krn.math` it hel
      focus on the ones that have scaling, because only those ones are actually useful in real cases").
   3b. `[ ]` The same types everywhere: the leaderboard's `[types]` and the examples that use a bare f4, f6 or f8
      element move to the block-scaled formats (MXFP4, MXFP6, MXFP8, NVFP4) on vectors sized in whole blocks ("the
-     size of the vector should be around the size of the scaling block").
+     size of the vector should be around the size of the scaling block"). The 4-bit types need no software path:
+     "it's fine to let nv4 and other 4 bit types fail in Mac or GPUs that don't support it natively" (native on
+     sm_100a, sm_101a and sm_120a).
   4. `[~]` The old printer path out. Done: its entry points (`backend.lower` of the CUDA, Metal and CPU backends, the
      kernel printer's `module`, the forced old path), so a form the IL does not take raises `FormNotImplemented`, a
      `NotImplementedError` that says it comes later. Open: the gate on the M4 Pro and silo; the tests and examples of
@@ -77,8 +79,9 @@ The dated sections this page held until 2026-11-18, the log of `krn.math` it hel
   10. `[ ]` The history of the leaderboard: small files (one a release or a round, medians only) that the site
       downloads and parses, in the repository if they stay small, else a data branch; a page of the tool's
       evolution.
-  11. `[ ]` The PORTABLE drive holds the lake only: the other folders (about 195 GB) go once the owner confirms the
-      list.
+  11. `[~]` The PORTABLE drive holds the lake only. The owner confirmed that everything but `mainboard-lake` goes
+      (the replica included); the harness refuses an `rm` of a drive's top-level folders to an agent, so the owner
+      runs it. The mainboard skill and the workspace's AGENTS.md no longer name a replica there.
   12. `[ ]` The roadmap itself: milestones broken down and reordered so nothing to do is lost; this list moves
       there.
   13. `[ ]` Push `main` once the gates pass, without publishing: the version stays at the released 0.0.1 until the
