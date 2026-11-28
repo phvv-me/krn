@@ -12,8 +12,9 @@ import numpy as np
 import krn
 from krn import Const, block, empty, kernel, pipelined, struct, zeros
 from krn import types as T
-from krn.runtime.api import Device
-from tests.helpers.named_refusals import ran
+from krn.runtime.host import Device
+
+from ..helpers.named_refusals import ran
 
 EDGES = (1, 15, 16, 17, 127, 129, 257)
 

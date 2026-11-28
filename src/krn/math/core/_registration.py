@@ -5,7 +5,7 @@ from collections.abc import Callable, Sequence
 from types import FunctionType
 
 from ..._internals.forms import underlying
-from ..._internals.operation import Container, has_row_for, refuse, selects, specialize
+from ..._internals.operation import Container, add_row, has_row_for, refuse, selects
 from ...compiler.dtypes import C64, C128, COMPLEX, F32, F64, HALF, I32, INTEGERS, RATIONAL, U1, Dtype
 from ...compiler.ir import Binary as BinaryNode
 from ...compiler.ir import Expr, Op, Select
@@ -241,9 +241,9 @@ def _register_complex() -> None:
         (fma, complex_rows.fused_product),
     )
     for function, body in rows:
-        specialize(function, Target, operands=COMPLEX if function in halves else wider)(body)
-    specialize(sincos, Target, operands=wider)(complex_rows.sine_and_cosine)
-    specialize(sincospi, Target, operands=wider)(complex_rows.sine_and_cosine_of_pi_times)
+        add_row(function, Target, operands=COMPLEX if function in halves else wider)(body)
+    add_row(sincos, Target, operands=wider)(complex_rows.sine_and_cosine)
+    add_row(sincospi, Target, operands=wider)(complex_rows.sine_and_cosine_of_pi_times)
 
 
 def _register_rationals() -> None:
@@ -268,7 +268,7 @@ def _register_rationals() -> None:
         (fmin, rational_rows.smaller),
     )
     for function, body in rows:
-        specialize(function, Target, operands=RATIONAL)(plain(body))
+        add_row(function, Target, operands=RATIONAL)(plain(body))
 
 
 def _register_integers() -> None:
@@ -294,8 +294,8 @@ def _register_integers() -> None:
         (fma, integer_rows.product_plus),
     )
     for function, body in rows:
-        specialize(function, Target, operands=INTEGERS)(body)
-    specialize(ilogb, Target, operands=INTEGERS)(integer_rows.whole_exponent)  # the place of the highest bit
+        add_row(function, Target, operands=INTEGERS)(body)
+    add_row(ilogb, Target, operands=INTEGERS)(integer_rows.whole_exponent)  # the place of the highest bit
 
 
 def _register_half() -> None:
@@ -305,9 +305,9 @@ def _register_half() -> None:
     The libm family refuses a half precision operand on each of its targets, so the row of `nextafter` names each of
     them. A directed rounding and a fused product of halves have the form their target has and no other: krn computes
     none of them in float32 for its caller."""
-    specialize(ldexp, Target, operands=HALF | {I32})(plain(bit_rows.scaled))
+    add_row(ldexp, Target, operands=HALF | {I32})(plain(bit_rows.scaled))
     for family in (NV, Apple, CPU):
-        specialize(nextafter, family, operands=HALF)(half_rows.following)
+        add_row(nextafter, family, operands=HALF)(half_rows.following)
 
 
 def _register_exact_halves() -> None:
@@ -325,7 +325,7 @@ def _register_exact_halves() -> None:
     for function, family in itertools.product(exact, (NV, Apple, CPU)):
         own = underlying(function)
         if own is not None and (missing := _halves_without(own, family)):
-            specialize(own, family, operands=missing)(own)
+            add_row(own, family, operands=missing)(own)
     _register_bit_halves()
 
 
@@ -348,15 +348,15 @@ def _register_bit_halves() -> None:
     for (function, body), family in itertools.product(rows, (NV, Apple, CPU)):
         own = underlying(function)
         if own is not None and (missing := _halves_without(own, family)):
-            specialize(own, family, operands=missing)(plain(body))
+            add_row(own, family, operands=missing)(plain(body))
     for family in (NV, Apple, CPU):  # the rows of another shape: a flag, and a pair
         others = ((signbit, bit_rows.negative_bit), (modf, bit_rows.split), (frexp, bit_rows.parted))
         for function, other in others:
             own = underlying(function)
             if own is not None and (missing := _halves_without(own, family)):
-                specialize(own, family, operands=missing)(plain(other))
+                add_row(own, family, operands=missing)(plain(other))
         if (own := underlying(fmod)) is not None and (missing := _halves_without(own, family)):
-            specialize(own, family, operands=missing)(truncated)
+            add_row(own, family, operands=missing)(truncated)
 
 
 def _register_directed_halves() -> None:
@@ -378,7 +378,7 @@ def _register_directed_halves() -> None:
     for (function, body), family in itertools.product(rows, (NV, Apple, CPU)):
         own = underlying(function)
         if own is not None and (missing := _halves_without(own, family)):
-            specialize(own, family, operands=missing)(own if body is None else plain(body))
+            add_row(own, family, operands=missing)(own if body is None else plain(body))
 
 
 def _register_wide() -> None:
@@ -408,14 +408,14 @@ def _register_wide() -> None:
         (gelu, wide_rows.gelu),
     )
     for function, body in rows:
-        specialize(function, Target, operands=frozenset({F64}))(body)
+        add_row(function, Target, operands=frozenset({F64}))(body)
 
 
 def _register_apple() -> None:
     """Register the rows of libm functions that the Apple GPU lacks or has less exact, by the container they take."""
     single = frozenset({Container.SCALAR, Container.TENSOR})
-    specialize(log1p, Apple, operands=frozenset({F32}), kinds=frozenset({Container.TILE}))(apple_rows.log1p_kahan)
-    specialize(log1p, Apple, operands=frozenset({F32}), kinds=single)(apple_rows.log1p_fdlibm)
+    add_row(log1p, Apple, operands=frozenset({F32}), kinds=frozenset({Container.TILE}))(apple_rows.log1p_kahan)
+    add_row(log1p, Apple, operands=frozenset({F32}), kinds=single)(apple_rows.log1p_fdlibm)
 
 
 def _register_floats() -> None:
@@ -426,7 +426,7 @@ def _register_floats() -> None:
         (saturating_sub, float_rows.held_difference),
     )
     for function, body in rows:
-        specialize(function, Target, operands=FLOATS)(body)
+        add_row(function, Target, operands=FLOATS)(body)
 
 
 _register_complex()

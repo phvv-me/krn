@@ -21,7 +21,7 @@ def cosh[F: fp](x: F) -> F:
     intercepted_by_capture("math.cosh")
 
 
-@cosh.specialize(target=CPU)
+@cosh.on(CPU)
 def _(x: f16 | bf16):
     """The hyperbolic cosine of a half on a CPU, exact on every code.
 
@@ -30,7 +30,7 @@ def _(x: f16 | bf16):
     return fast.to(x.dtype) if _half_settled(fast, x) else cosh(x.to(f64)).to(x.dtype)
 
 
-@cosh.specialize(target=NV)
+@cosh.on(NV)
 def _(x: f16):
     """The hyperbolic cosine of an f16 on an NVIDIA GPU, exact on every code.
 

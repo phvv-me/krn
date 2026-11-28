@@ -22,6 +22,8 @@ from .core.ai_zeros import ai_zeros
 from .core.airy import airy
 from .core.airy_ai import airy_ai
 from .core.airye import airye
+from .core.amax import amax
+from .core.amin import amin
 from .core.angle import angle
 from .core.asin import asin
 from .core.asinh import asinh
@@ -224,10 +226,12 @@ from .core.log2 import log2
 from .core.log10 import log10
 from .core.log_expit import log_expit
 from .core.log_ndtr import log_ndtr
+from .core.log_softmax import log_softmax
 from .core.logaddexp import logaddexp
 from .core.logaddexp2 import logaddexp2
 from .core.logb import logb
 from .core.logit import logit
+from .core.logsumexp import logsumexp
 from .core.longlong_as_double import longlong_as_double
 from .core.lop3 import lop3
 from .core.lpmv import lpmv
@@ -238,7 +242,8 @@ from .core.mathieu_b import mathieu_b
 from .core.mathieu_cem import mathieu_cem
 from .core.mathieu_sem import mathieu_sem
 from .core.max import max
-from .core.mean import mean as mean
+from .core.mean import mean
+from .core.mean_abs import mean_abs
 from .core.min import min
 from .core.modf import modf
 from .core.morton2 import morton2
@@ -276,6 +281,7 @@ from .core.pro_ang1 import pro_ang1
 from .core.pro_ang1_cv import pro_ang1_cv
 from .core.pro_cv import pro_cv
 from .core.pseudo_huber import pseudo_huber
+from .core.ptp import ptp
 from .core.rad2deg import rad2deg
 from .core.radian import radian
 from .core.rcbrt import rcbrt
@@ -294,6 +300,7 @@ from .core.replace_nan import replace_nan
 from .core.replace_ne import replace_ne
 from .core.rgamma import rgamma
 from .core.rhypot import rhypot
+from .core.rms import rms
 from .core.rnorm3d import rnorm3d
 from .core.rnorm4d import rnorm4d
 from .core.roots_chebyc import roots_chebyc
@@ -340,12 +347,14 @@ from .core.sincospi import sincospi
 from .core.sindg import sindg
 from .core.sinh import sinh
 from .core.sinpi import sinpi
+from .core.softmax import softmax
 from .core.softplus import softplus
 from .core.spacing import spacing
 from .core.spence import spence
 from .core.sph_legendre_p import sph_legendre_p
 from .core.sqrt import sqrt
 from .core.square import square
+from .core.std import std
 from .core.stdtr import stdtr
 from .core.stirling2 import stirling2
 from .core.sub import sub
@@ -361,6 +370,7 @@ from .core.umul64hi import umul64hi
 from .core.umulhi import umulhi
 from .core.unpack import unpack
 from .core.usad import usad
+from .core.var import var
 from .core.voigt_profile import voigt_profile
 from .core.vsads import vsads
 from .core.vsadu import vsadu
@@ -392,6 +402,8 @@ __all__ = [
     "airy",
     "airy_ai",
     "airye",
+    "amax",
+    "amin",
     "angle",
     "asin",
     "asinh",
@@ -592,11 +604,13 @@ __all__ = [
     "log10",
     "log_expit",
     "log_ndtr",
+    "log_softmax",
     "logaddexp",
     "logaddexp2",
     "logb",
     "loggamma",
     "logit",
+    "logsumexp",
     "longlong_as_double",
     "lop3",
     "lpmv",
@@ -609,6 +623,8 @@ __all__ = [
     "mathieu_cem",
     "mathieu_sem",
     "max",
+    "mean",
+    "mean_abs",
     "min",
     "modf",
     "morton2",
@@ -650,6 +666,7 @@ __all__ = [
     "pro_cv",
     "pseudo_huber",
     "psi",
+    "ptp",
     "rad2deg",
     "radian",
     "radians",
@@ -670,6 +687,7 @@ __all__ = [
     "rgamma",
     "rhypot",
     "rint",
+    "rms",
     "rnorm3d",
     "rnorm4d",
     "roots_chebyc",
@@ -715,12 +733,14 @@ __all__ = [
     "sindg",
     "sinh",
     "sinpi",
+    "softmax",
     "softplus",
     "spacing",
     "spence",
     "sph_legendre_p",
     "sqrt",
     "square",
+    "std",
     "stdtr",
     "stirling2",
     "sub",
@@ -738,6 +758,7 @@ __all__ = [
     "umulhi",
     "unpack",
     "usad",
+    "var",
     "voigt_profile",
     "vsads",
     "vsadu",

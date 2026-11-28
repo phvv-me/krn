@@ -1,0 +1,308 @@
+"""NVIDIA's PTX instructions on lanes, matrices, copies and math, one function per PTX opcode, spelled as PTX spells it
+with the dots made underscores (`shfl.sync.bfly` is `shfl_sync_bfly`).
+
+Each is the instruction itself: an NVIDIA device runs it, and every other target refuses the call by name. A name here
+is the name of the legal node that carries it through the compiler (`nv.shfl_sync` with the mode `bfly`), so a kernel
+that writes one pins that instruction, and a kernel that writes the portable form (`warp.shfl_xor`, `warp.sum`, `@`)
+lets the compiler pick the same instruction where the target has it. A function that returns the registers of a lane
+returns a tuple of 32-bit words, in the order PTX lists them. The instruction's minimum architecture is in its
+docstring."""
+
+from ...frontend.declarations import native_only
+from ...frontend.tensor import Tensor
+from ...types.numbers.floating import bf16, f16, f32, f64
+from ...types.numbers.integer import i32, u1, u16, u32
+
+type Registers4 = tuple[u32, u32, u32, u32]
+
+
+def shfl_sync_idx(mask: u32, x: u32, lane: u32, clamp: u32) -> u32:
+    """`shfl.sync.idx.b32`: the `x` of lane `lane` of the segment `clamp` encodes, read by every lane in `mask`. The
+    segment is the spare lanes of the warp in bits 8 and up and its last lane below. NVIDIA GPUs; the portable form is
+    `warp.shfl`."""
+    native_only("krn.lang.nv.shfl_sync_idx")
+
+
+def shfl_sync_up(mask: u32, x: u32, delta: u32, clamp: u32) -> u32:
+    """`shfl.sync.up.b32`: the `x` of the lane `delta` below this one in its segment, else its own. NVIDIA GPUs; the
+    portable form is `warp.shfl_up`."""
+    native_only("krn.lang.nv.shfl_sync_up")
+
+
+def shfl_sync_down(mask: u32, x: u32, delta: u32, clamp: u32) -> u32:
+    """`shfl.sync.down.b32`: the `x` of the lane `delta` above this one in its segment, else its own. NVIDIA GPUs; the
+    portable form is `warp.shfl_down`."""
+    native_only("krn.lang.nv.shfl_sync_down")
+
+
+def shfl_sync_bfly(mask: u32, x: u32, lane_mask: u32, clamp: u32) -> u32:
+    """`shfl.sync.bfly.b32`: the `x` of the lane whose index is this lane's xor `lane_mask`, a butterfly. A partner
+    below the segment is read in full, as the hardware does. NVIDIA GPUs; the portable form is `warp.shfl_xor`."""
+    native_only("krn.lang.nv.shfl_sync_bfly")
+
+
+def vote_sync_ballot(mask: u32, pred: u1 | bool) -> u32:
+    """`vote.sync.ballot.b32`: bit `i` is set where lane `i` of `mask` has `pred` true. NVIDIA GPUs; the portable form
+    is `warp.ballot`."""
+    native_only("krn.lang.nv.vote_sync_ballot")
+
+
+def vote_sync_all(mask: u32, pred: u1 | bool) -> u1:
+    """`vote.sync.all.pred`: whether `pred` is true in every lane of `mask`. NVIDIA GPUs; the portable form is
+    `warp.all`."""
+    native_only("krn.lang.nv.vote_sync_all")
+
+
+def vote_sync_any(mask: u32, pred: u1 | bool) -> u1:
+    """`vote.sync.any.pred`: whether `pred` is true in some lane of `mask`. NVIDIA GPUs; the portable form is
+    `warp.any`."""
+    native_only("krn.lang.nv.vote_sync_any")
+
+
+def vote_sync_uni(mask: u32, pred: u1 | bool) -> u1:
+    """`vote.sync.uni.pred`: whether `pred` has the same value in every lane of `mask`. NVIDIA GPUs; the portable form
+    is `warp.eq`."""
+    native_only("krn.lang.nv.vote_sync_uni")
+
+
+def redux_sync_add(x: u32, mask: u32) -> u32:
+    """`redux.sync.add.u32`: the total of `x` over the lanes of `mask`, in each of them, wrapping at 32 bits. Compute
+    capability 8.0 (sm_80) and later; the portable form is `warp.sum`."""
+    native_only("krn.lang.nv.redux_sync_add")
+
+
+def redux_sync_min(x: i32, mask: u32) -> i32:
+    """`redux.sync.min.s32`: the smallest signed `x` over the lanes of `mask`. sm_80 and later."""
+    native_only("krn.lang.nv.redux_sync_min")
+
+
+def redux_sync_max(x: i32, mask: u32) -> i32:
+    """`redux.sync.max.s32`: the largest signed `x` over the lanes of `mask`. sm_80 and later."""
+    native_only("krn.lang.nv.redux_sync_max")
+
+
+def redux_sync_umin(x: u32, mask: u32) -> u32:
+    """`redux.sync.min.u32`: the smallest unsigned `x` over the lanes of `mask`. sm_80 and later."""
+    native_only("krn.lang.nv.redux_sync_umin")
+
+
+def redux_sync_umax(x: u32, mask: u32) -> u32:
+    """`redux.sync.max.u32`: the largest unsigned `x` over the lanes of `mask`. sm_80 and later."""
+    native_only("krn.lang.nv.redux_sync_umax")
+
+
+def redux_sync_and(x: u32, mask: u32) -> u32:
+    """`redux.sync.and.b32`: the bitwise and of `x` over the lanes of `mask`. sm_80 and later."""
+    native_only("krn.lang.nv.redux_sync_and")
+
+
+def redux_sync_or(x: u32, mask: u32) -> u32:
+    """`redux.sync.or.b32`: the bitwise or of `x` over the lanes of `mask`. sm_80 and later."""
+    native_only("krn.lang.nv.redux_sync_or")
+
+
+def redux_sync_xor(x: u32, mask: u32) -> u32:
+    """`redux.sync.xor.b32`: the bitwise xor of `x` over the lanes of `mask`. sm_80 and later."""
+    native_only("krn.lang.nv.redux_sync_xor")
+
+
+def ldmatrix_x2[E: (f16, bf16)](src: Tensor[E], trans: bool = False) -> tuple[u32, u32]:
+    """`ldmatrix.sync.aligned.m8n8.x2.shared.b16`: two 8x8 blocks of 16-bit elements read from block-shared memory into
+    the two registers of each lane. Lane `l` names the 16-byte row `src` points at, for `l` below 16. `trans` reads each
+    block transposed (`.trans`). sm_80 and later."""
+    native_only("krn.lang.nv.ldmatrix_x2")
+
+
+def ldmatrix_x4[E: (f16, bf16)](src: Tensor[E], trans: bool = False) -> Registers4:
+    """`ldmatrix.sync.aligned.m8n8.x4.shared.b16`: four 8x8 blocks of 16-bit elements read from block-shared memory into
+    the four registers of each lane. Lane `l` names the 16-byte row `src` points at. `trans` reads each block transposed
+    (`.trans`). sm_80 and later."""
+    native_only("krn.lang.nv.ldmatrix_x4")
+
+
+def mma_sync_m16n8k16_f16(a: Registers4, b: tuple[u32, u32], c: tuple[f32, f32, f32, f32]) -> tuple[f32, f32, f32, f32]:
+    """`mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32`: `a @ b + c` of f16 blocks (16x16 by 16x8) into f32
+    accumulators, the registers each lane holds as the PTX ISA lays them out. sm_80 and later; the portable form is `@`.
+    """
+    native_only("krn.lang.nv.mma_sync_m16n8k16_f16")
+
+
+def mma_sync_m16n8k16_bf16(
+    a: Registers4, b: tuple[u32, u32], c: tuple[f32, f32, f32, f32]
+) -> tuple[f32, f32, f32, f32]:
+    """`mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32`: `a @ b + c` of bf16 blocks into f32 accumulators. sm_80
+    and later; the portable form is `@`."""
+    native_only("krn.lang.nv.mma_sync_m16n8k16_bf16")
+
+
+def mma_sync_m16n8k32_s8(a: Registers4, b: tuple[u32, u32], c: tuple[i32, i32, i32, i32]) -> tuple[i32, i32, i32, i32]:
+    """`mma.sync.aligned.m16n8k32.row.col.s32.s8.s8.s32`: `a @ b + c` of signed 8-bit blocks (16x32 by 32x8) into 32-bit
+    integer accumulators that wrap. sm_80 and later; the portable form is `@`."""
+    native_only("krn.lang.nv.mma_sync_m16n8k32_s8")
+
+
+def mma_sync_m8n8k4_f64(a: f64, b: f64, c: tuple[f64, f64]) -> tuple[f64, f64]:
+    """`mma.sync.aligned.m8n8k4.row.col.f64`: `a @ b + c` of f64 blocks (8x4 by 4x8), one element of each operand a
+    lane. sm_80 and later; the portable form is `@`."""
+    native_only("krn.lang.nv.mma_sync_m8n8k4_f64")
+
+
+def cp_async[E: (f16, bf16, f32)](dst: Tensor[E], src: Tensor[E], nbytes: int, src_bytes: int | None = None) -> None:
+    """`cp.async.ca.shared.global` (`cg` at 16 bytes): copies `nbytes` (4, 8 or 16) from global `src` to block-shared
+    `dst` without stalling the thread. Only the first `src_bytes` are read, and the rest of the destination is zero
+    filled, so a ragged edge reads nothing past its tensor. A group closes with `cp_async_commit_group`. sm_80 and
+    later."""
+    native_only("krn.lang.nv.cp_async")
+
+
+def cp_async_commit_group() -> None:
+    """`cp.async.commit_group`: closes the copies this thread has issued since the last commit as one group. sm_80 and
+    later."""
+    native_only("krn.lang.nv.cp_async_commit_group")
+
+
+def cp_async_wait_group(n: int) -> None:
+    """`cp.async.wait_group`: waits until at most `n` committed groups are still in flight. sm_80 and later."""
+    native_only("krn.lang.nv.cp_async_wait_group")
+
+
+def cp_async_wait_all() -> None:
+    """`cp.async.wait_all`: waits for every copy this thread has issued. sm_80 and later."""
+    native_only("krn.lang.nv.cp_async_wait_all")
+
+
+def fast_sqrt(x: f32) -> f32:
+    """The square root by `sqrt.approx.f32`, a little off the correctly rounded one. NVIDIA GPUs; `krn.fast.sqrt` is the
+    portable form."""
+    native_only("krn.lang.nv.fast_sqrt")
+
+
+def fast_recip(x: f32) -> f32:
+    """One over `x` by `rcp.approx.ftz.f32`, which flushes float32 subnormals. NVIDIA GPUs; `krn.fast.recip` is the
+    portable form."""
+    native_only("krn.lang.nv.fast_recip")
+
+
+def fast_div(x: f32, y: f32) -> f32:
+    """`x / y` by libdevice's `fdividef`, which is 0 for `|y|` above 2**126. NVIDIA GPUs; `krn.fast.div` is the portable
+    form."""
+    native_only("krn.lang.nv.fast_div")
+
+
+def fast_tanh(x: f32) -> f32:
+    """The hyperbolic tangent by `tanh.approx.f32`. sm_75 and later; `krn.fast.tanh` is the portable form."""
+    native_only("krn.lang.nv.fast_tanh")
+
+
+def fast_exp2(x: f32) -> f32:
+    """`2**x` by `ex2.approx.f32`, which keeps subnormal results. NVIDIA GPUs; `krn.fast.exp2` is the portable form."""
+    native_only("krn.lang.nv.fast_exp2")
+
+
+def fast_rsqrt(x: f32) -> f32:
+    """One over the square root by `rsqrt.approx.f32`. NVIDIA GPUs; `krn.fast.rsqrt` is the portable form."""
+    native_only("krn.lang.nv.fast_rsqrt")
+
+
+def fast_exp(x: f32) -> f32:
+    """`e**x` by libdevice's `__nv_fast_expf`. NVIDIA GPUs; `krn.fast.exp` is the portable form."""
+    native_only("krn.lang.nv.fast_exp")
+
+
+def fast_exp10(x: f32) -> f32:
+    """`10**x` by libdevice's `__nv_fast_exp10f`. NVIDIA GPUs; `krn.fast.exp10` is the portable form."""
+    native_only("krn.lang.nv.fast_exp10")
+
+
+def fast_log(x: f32) -> f32:
+    """The natural logarithm by libdevice's `__nv_fast_logf`. NVIDIA GPUs; `krn.fast.log` is the portable form."""
+    native_only("krn.lang.nv.fast_log")
+
+
+def fast_log2(x: f32) -> f32:
+    """The base-two logarithm by libdevice's `__nv_fast_log2f`. NVIDIA GPUs; `krn.fast.log2` is the portable form."""
+    native_only("krn.lang.nv.fast_log2")
+
+
+def fast_log10(x: f32) -> f32:
+    """The base-ten logarithm by libdevice's `__nv_fast_log10f`. NVIDIA GPUs; `krn.fast.log10` is the portable form."""
+    native_only("krn.lang.nv.fast_log10")
+
+
+def fast_sin(x: f32) -> f32:
+    """The sine by libdevice's `__nv_fast_sinf`, whose error grows with `|x|`. NVIDIA GPUs; `krn.fast.sin` is the
+    portable form."""
+    native_only("krn.lang.nv.fast_sin")
+
+
+def fast_cos(x: f32) -> f32:
+    """The cosine by libdevice's `__nv_fast_cosf`, whose error grows with `|x|`. NVIDIA GPUs; `krn.fast.cos` is the
+    portable form."""
+    native_only("krn.lang.nv.fast_cos")
+
+
+def fast_tan(x: f32) -> f32:
+    """The tangent by libdevice's `__nv_fast_tanf`, whose error grows with `|x|`. NVIDIA GPUs; `krn.fast.tan` is the
+    portable form."""
+    native_only("krn.lang.nv.fast_tan")
+
+
+def fast_pow(x: f32, y: f32) -> f32:
+    """`x ** y` by libdevice's `__nv_fast_powf`. NVIDIA GPUs; `krn.fast.pow` is the portable form."""
+    native_only("krn.lang.nv.fast_pow")
+
+
+def cvt_rn_satfinite_e4m3x2_f32(a: f32, b: f32) -> u16:
+    """`cvt.rn.satfinite.e4m3x2.f32`: `a` and `b` rounded to nearest even as two e4m3 codes, `b` in the low byte; an
+    overflow or an infinity is the largest finite value. sm_89 and later."""
+    native_only("krn.lang.nv.cvt_rn_satfinite_e4m3x2_f32")
+
+
+def cvt_rn_satfinite_e5m2x2_f32(a: f32, b: f32) -> u16:
+    """`cvt.rn.satfinite.e5m2x2.f32`: `a` and `b` as two e5m2 codes, `b` in the low byte, saturating. sm_89 and
+    later."""
+    native_only("krn.lang.nv.cvt_rn_satfinite_e5m2x2_f32")
+
+
+def cvt_rn_satfinite_e2m3x2_f32(a: f32, b: f32) -> u16:
+    """`cvt.rn.satfinite.e2m3x2.f32`: `a` and `b` as two e2m3 codes, `b` in the low byte, saturating. The Blackwell
+    parts that list it in `Target.convert` (sm_100a and later)."""
+    native_only("krn.lang.nv.cvt_rn_satfinite_e2m3x2_f32")
+
+
+def cvt_rn_satfinite_e3m2x2_f32(a: f32, b: f32) -> u16:
+    """`cvt.rn.satfinite.e3m2x2.f32`: `a` and `b` as two e3m2 codes, `b` in the low byte, saturating. The Blackwell
+    parts that list it in `Target.convert` (sm_100a and later)."""
+    native_only("krn.lang.nv.cvt_rn_satfinite_e3m2x2_f32")
+
+
+def cvt_rn_satfinite_e2m1x2_f32(a: f32, b: f32) -> u16:
+    """`cvt.rn.satfinite.e2m1x2.f32`: `a` and `b` as two e2m1 codes, `b` in the low nibble, saturating. The Blackwell
+    parts that list it in `Target.convert` (sm_100a and later)."""
+    native_only("krn.lang.nv.cvt_rn_satfinite_e2m1x2_f32")
+
+
+def cvt_rn_f16x2_e4m3x2(x: u16) -> u32:
+    """`cvt.rn.f16x2.e4m3x2`: the two e4m3 codes of `x` as the two f16 of a u32, the low code in the low half; every
+    e4m3 value is exact in f16. sm_89 and later."""
+    native_only("krn.lang.nv.cvt_rn_f16x2_e4m3x2")
+
+
+def cvt_rn_f16x2_e5m2x2(x: u16) -> u32:
+    """`cvt.rn.f16x2.e5m2x2`: the two e5m2 codes of `x` as the two f16 of a u32, exactly. sm_89 and later."""
+    native_only("krn.lang.nv.cvt_rn_f16x2_e5m2x2")
+
+
+def cvt_rn_f16x2_e2m3x2(x: u16) -> u32:
+    """`cvt.rn.f16x2.e2m3x2`: the two e2m3 codes of `x` as the two f16 of a u32, exactly. sm_100a and later."""
+    native_only("krn.lang.nv.cvt_rn_f16x2_e2m3x2")
+
+
+def cvt_rn_f16x2_e3m2x2(x: u16) -> u32:
+    """`cvt.rn.f16x2.e3m2x2`: the two e3m2 codes of `x` as the two f16 of a u32, exactly. sm_100a and later."""
+    native_only("krn.lang.nv.cvt_rn_f16x2_e3m2x2")
+
+
+def cvt_rn_f16x2_e2m1x2(x: u16) -> u32:
+    """`cvt.rn.f16x2.e2m1x2`: the two e2m1 codes of `x` as the two f16 of a u32, exactly. sm_100a and later."""
+    native_only("krn.lang.nv.cvt_rn_f16x2_e2m1x2")

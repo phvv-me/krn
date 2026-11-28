@@ -9,7 +9,7 @@ on its target (`runtime/factories.py`), and a host export becomes a NumPy view w
 """
 
 import ctypes
-from abc import ABC, abstractmethod
+from abc import ABC, ABCMeta, abstractmethod
 from collections.abc import Buffer, Hashable, Mapping, Sequence
 from enum import StrEnum, auto
 from types import CapsuleType
@@ -18,18 +18,18 @@ from typing import TYPE_CHECKING, ClassVar, Protocol, runtime_checkable
 import numpy as np
 from patos import Registry
 
-from krn._devices.allocation import Route
-from krn._devices.owner import DLDevice, dlpack_owner, negotiate_stream
-from krn._internals.dataclass import value
-from krn._internals.dlpack_abi import DLDataType, DLManagedTensor, DLManagedTensorVersioned, DLTensor
-from krn._internals.layout import ViewDescriptor
-from krn.compiler.dtypes import to_sketch
-from krn.errors import PlacementError, TargetError, require_aligned
-from krn.frontend.memory import SupportsDLPack, Tensor
-from krn.hw.enums import DeviceKind
-from krn.runtime import api
-from krn.runtime.arguments import CARD_NUMPY, card_dtype, numpy_dtype
-from krn.types.numbers.scalar import Scalar
+from .._devices.allocation import Route
+from .._devices.owner import DLDevice, dlpack_owner, negotiate_stream
+from .._internals.dataclass import value
+from .._internals.dlpack_abi import DLDataType, DLManagedTensor, DLManagedTensorVersioned, DLTensor
+from .._internals.layout import ViewDescriptor
+from ..compiler.dtypes import to_sketch
+from ..errors import PlacementError, TargetError, require_aligned
+from ..frontend.memory import SupportsDLPack, Tensor
+from ..hw.enums import DeviceKind
+from ..types.numbers.scalar import Scalar
+from . import api
+from .arguments import CARD_NUMPY, card_dtype, numpy_dtype
 
 try:
     import ml_dtypes
@@ -37,7 +37,7 @@ except ImportError:  # the bfloat16 and narrow float codes need ml_dtypes, an op
     ml_dtypes = None
 
 if TYPE_CHECKING:
-    from krn.runtime.api import Device
+    from .api import Device
 
 KDL_METAL = 8  # kDLMetal of the DLPack standard, the device type of an MPS tensor
 _READ_ONLY, _IS_COPIED, _SUBBYTE_PADDED = 1, 2, 4  # the DLPACK_FLAG_BITMASK_ bits of the versioned record
@@ -57,6 +57,11 @@ _ML_DTYPES = {
     (13, 8): "float8_e5m2fnuz", (14, 8): "float8_e8m0fnu", (15, 6): "float6_e2m3fn", (16, 6): "float6_e3m2fn",
     (17, 4): "float4_e2m1fn",
 }  # fmt: skip
+_DL_UNREAD = {
+    (7, 8): "float8_e3m4",
+    (8, 8): "float8_e4m3",
+    (9, 8): "float8_e4m3b11fnuz",
+}  # DLPack's names krn reads no type for
 
 # taken by item, so each is krn's own function object: an attribute of `ctypes.pythonapi` is shared by the whole
 # process, and warp sets other argument types on it at import
@@ -227,14 +232,14 @@ def host_export(owner: Owner, view: ViewDescriptor, base: int, dtype: type[Scala
     )
 
 
-class HostMemory(ABC):
+class HostMemory(metaclass=ABCMeta):
     """The producer side of a tensor whose bytes the host reads without a copy: CPU memory, and the shared storage of an
     Apple GPU, which the host maps too. Every protocol reads the one export the tensor makes, so a NumPy view, a buffer
     and a DLPack capsule are the same memory, owned by the tensor, and a launch that writes it shows through them."""
 
-    @abstractmethod
-    def _host_export(self) -> ArrayExport:
-        """The export of this tensor's bytes, after the work that wrote them has settled."""
+    @property
+    def __array_interface__(self) -> dict[str, Hashable]:
+        return host_array(self._host_export()).__array_interface__
 
     def __array__(self, dtype: np.dtype | None = None, copy: bool | None = None) -> np.ndarray:
         array = host_array(self._host_export())
@@ -243,10 +248,6 @@ class HostMemory(ABC):
                 raise ValueError(f"a tensor of {array.dtype} needs a copy to read as {np.dtype(dtype)}, and copy=False")
             return array.astype(dtype)
         return array.copy() if copy else array
-
-    @property
-    def __array_interface__(self) -> dict[str, Hashable]:
-        return host_array(self._host_export()).__array_interface__
 
     def __buffer__(self, flags: int) -> memoryview:
         return memoryview(host_array(self._host_export()))
@@ -267,6 +268,10 @@ class HostMemory(ABC):
 
     def __dlpack_device__(self) -> tuple[int, int]:
         return DLDevice.CPU, 0
+
+    @abstractmethod
+    def _host_export(self) -> ArrayExport:
+        """The export of this tensor's bytes, after the work that wrote them has settled."""
 
 
 class Standard(Registry, ABC):
@@ -330,10 +335,11 @@ def _element(dtype: DLDataType, *, padded: bool, arch: str) -> type[Scalar]:
     the producer pads each one to a byte, and krn reads only the padded layout, which holds one element a byte."""
     host = _host_dtype(dtype)
     if host is None or dtype.lanes != 1:
+        named = _ML_DTYPES.get((dtype.code, dtype.bits)) or _DL_UNREAD.get((dtype.code, dtype.bits), "an element")
         raise TargetError(
             "the DLPack element type",
             arch,
-            f"DLPack type code {dtype.code} with {dtype.bits} bits and {dtype.lanes} lanes has no krn element type",
+            f"{named} (DLPack type code {dtype.code}, {dtype.bits} bits, {dtype.lanes} lanes) has no krn element type",
             "copy the array with krn.tensor(x, dtype=...) to an element type krn stores",
         )
     if dtype.bits < 8 and not padded:

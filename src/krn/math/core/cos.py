@@ -1,5 +1,5 @@
 from ..._internals.forms import Versioned
-from ..._internals.operation import Container, native, operation, specialize
+from ..._internals.operation import Container, add_row, native, operation
 from ...compiler.contract import Reproducibility
 from ...compiler.dtypes import BF16, F32
 from ...facts.targets import NV, Apple
@@ -53,21 +53,21 @@ def cos[F: fp](x: F) -> F:
     intercepted_by_capture("math.cos")
 
 
-@specialize(
+@add_row(
     cos,
     Apple,
     operands=frozenset({F32}),
     reproducibility=frozenset({Reproducibility.NATIVE}),
     kinds=frozenset({Container.SCALAR, Container.TENSOR}),
 )
-@specialize(
+@add_row(
     cos,
     Apple,
     operands=frozenset({F32}),
     reproducibility=frozenset({Reproducibility.REPEATABLE}),
     kinds=frozenset({Container.SCALAR, Container.TENSOR}),
 )
-@specialize(
+@add_row(
     cos,
     Apple,
     operands=frozenset({F32}),
@@ -78,7 +78,7 @@ def _cos_apple[F: fp](x: F) -> F:
     return where((abs(x) > 8192.0) & (abs(x) <= 3.4028234663852886e38), _cos_composed(x), _native_row(x))
 
 
-@cos.specialize(target=NV)
+@cos.on(NV)
 def _(x: f16):
     """NVIDIA's `hcos` (`cuda_fp16.hpp`): the cosine computed in f32 and rounded once, wherever no device function is.
 
@@ -89,7 +89,7 @@ def _(x: f16):
     return where(bitcast(abs(x), u16) == 0x2B7C, rounded + 0.00048828125, rounded)
 
 
-@cos.specialize
+@cos.on
 def _(x: f16 | bf16):
     """The cosine of a half through f32, rounded once, where its device has no half function of its own.
 
@@ -98,7 +98,7 @@ def _(x: f16 | bf16):
     return cos(x.to(f32)).to(x.dtype)
 
 
-@cos.specialize
+@cos.on
 def _[I: Integer](x: I):
     """The cosine of an integer, in the float of its width, f16 for 16 bits and fewer.
 

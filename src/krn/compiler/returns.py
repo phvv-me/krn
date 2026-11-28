@@ -33,8 +33,7 @@ import ast
 from collections.abc import Callable, Mapping
 from math import prod
 
-from krn._internals.dataclass import value
-
+from .._internals.dataclass import value
 from ..errors import CaptureError
 from .allocation import GlobalAllocation, OutputPlan
 from .dtypes import Dtype

@@ -14,9 +14,8 @@ from collections.abc import Iterable, Iterator
 from typing import TYPE_CHECKING, overload
 from typing import Literal as L
 
-from krn.types.numbers.integer import Integer, i64
-from krn.types.numbers.scalar import Scalar
-
+from ..types.numbers.integer import Integer, i64
+from ..types.numbers.scalar import Scalar
 from .declarations import intercepted_by_capture
 
 if TYPE_CHECKING:

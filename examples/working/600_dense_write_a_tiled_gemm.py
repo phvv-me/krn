@@ -39,7 +39,7 @@ def matmul(t: Tiling, a, b):
     acc = zeros(T.f32, t.bm, t.bn)
     for ks in pipelined(a.shape[1], t.bk):
         acc += a[rows, ks] @ b[ks, cols]
-    c[rows, cols] = acc.to(a.dtype)
+    c[rows, cols] = acc
     return c
 
 

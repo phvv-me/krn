@@ -17,39 +17,30 @@ from typing import Literal as L
 
 import numpy as np
 
-from krn import Tensor
-from krn._devices.access import require_stream_owner
-from krn._devices.allocation import Allocation, Provider, Route
-from krn._internals.jit import host
-from krn._internals.layout import Lowering, ViewDescriptor
-from krn.backends import cpu
-from krn.compiler.dtypes import Dtype, from_sketch, to_sketch
-from krn.errors import TargetError
-from krn.exceptions.program import ExpectedLaunches
-from krn.frontend.ein import Op
-from krn.frontend.memory import SupportsDLPack
-from krn.frontend.tile import Rank
-from krn.layout import Layout, layout_of
-from krn.lib.tensor_copy import dense_copy
-from krn.lib.tensor_ein import ein
-from krn.lib.tensor_elementwise import HostElementwise
-from krn.lib.tensor_reduce import reduce
-from krn.lib.tensor_scan import cumprod, cumsum, softmax
-from krn.types.numbers.floating import FloatingPoint, Selector
-from krn.types.numbers.scalar import Scalar
-
-from ..frontend.tensor import Reduction
-from ..types.numbers.integer import u1
+from .. import Tensor
+from .._devices.access import require_stream_owner
+from .._devices.allocation import Allocation, Provider, Route
+from .._internals.jit import host
+from .._internals.layout import Lowering, ViewDescriptor
+from ..backends import cpu
+from ..compiler.dtypes import from_sketch, to_sketch
+from ..errors import TargetError
+from ..exceptions.program import ExpectedLaunches
+from ..frontend.memory import SupportsDLPack
+from ..frontend.tile import Rank
+from ..lib.host_tensor import HostTensor
+from ..types.numbers.floating import FloatingPoint, Selector
+from ..types.numbers.scalar import Scalar
 from .api import Device, Event, HostArgument, Stream, current_stream, require_byte_range
 from .arguments import CARD_NUMPY, host_element, host_view, numpy_dtype, packed_image, refuse_sub_byte, require_dims
 from .completion import Completion, Joined
-from .cuda_launch import LaunchTensor
 from .interop import ArrayExport, HostMemory, host_export
 from .permission import Permission, instead_of_sharing, share_reason
+from .storage import TensorStorage
 
 if TYPE_CHECKING:
-    from krn.exceptions.program import PendingLaunch
-    from krn.hw.devices.base import Adapter
+    from ..exceptions.program import PendingLaunch
+    from ..hw.devices.base import Adapter
 
 
 def _span_of(array: np.ndarray, nbytes: int) -> np.ndarray:
@@ -147,45 +138,28 @@ class CPUStream(Stream):
         event.wait()
 
 
-class _Storage:
+class _Storage(TensorStorage):
     """The bytes of one allocation, and the stream whose queued work last wrote them. Every view of the allocation
     shares it, so a write through any view makes the same stream its producer."""
 
     def __init__(self, allocation: Allocation, data: np.ndarray, permission: Permission | None = None) -> None:
-        self.allocation = allocation
+        super().__init__(allocation, permission)
         self.data = data
         self.producer: CPUStream | None = None
         self.held: tuple[SupportsDLPack, np.ndarray] | None = None  # an import's producer and array, kept alive
-        self.permission = Permission() if permission is None else permission
 
 
-class CPUTensor[T: Scalar, R: Rank = Rank](HostElementwise, LaunchTensor, HostMemory, Tensor[T, R]):
+class CPUTensor[T: Scalar, R: Rank = Rank](HostMemory, HostTensor[T, R, _Storage]):
     """Host memory on the CPU device: a byte buffer holding the span of the array it was copied from, and the view that
     addresses its elements. A transpose or a reshape is a view over the same bytes."""
-
-    def __init__[D: Scalar](self, device: CPUDevice, storage: _Storage, dtype: type[D], view: ViewDescriptor) -> None:
-        self._device, self._storage, self.shape, self._view = device, storage, view.shape, view
-        self.dtype = cast(type[T], dtype)
-        self._element, self._host_dtype = from_sketch(dtype), numpy_dtype(dtype, CARD_NUMPY)
 
     @property
     def device(self) -> CPUDevice:
         return self._device
 
     @property
-    def storage(self) -> np.ndarray:
-        """The bytes of the span, which the tensor's view addresses."""
-        return self._storage.data
-
-    @property
-    def permission(self) -> Permission:
-        """What a kernel may do with this memory, from the record its import or its allocation made."""
-        return self._storage.permission
-
-    @property
-    def allocation(self) -> Allocation:
-        """Who allocated these bytes, which pool owns them, and the exporter for an import."""
-        return self._storage.allocation
+    def pointer(self) -> int:
+        return self._storage.data.ctypes.data
 
     @property
     def producer(self) -> CPUStream | None:
@@ -197,60 +171,30 @@ class CPUTensor[T: Scalar, R: Rank = Rank](HostElementwise, LaunchTensor, HostMe
         self._storage.producer = stream
 
     @property
-    def pointer(self) -> int:
-        return self._storage.data.ctypes.data
+    def storage(self) -> np.ndarray:
+        """The bytes of the span, which the tensor's view addresses."""
+        return self._storage.data
 
-    @property
-    def element(self) -> Dtype:
-        return self._element
+    def __init__[D: Scalar](self, device: CPUDevice, storage: _Storage, dtype: type[D], view: ViewDescriptor) -> None:
+        self._device, self._storage, self.shape, self._view = device, storage, view.shape, view
+        self.dtype = cast(type[T], dtype)
+        self._element, self._host_dtype = from_sketch(dtype), numpy_dtype(dtype, CARD_NUMPY)
 
-    @property
-    def view(self) -> ViewDescriptor:
-        return self._view
-
-    @property
-    def nbytes(self) -> int:
-        """The bytes of storage the view reaches, which is what a copy must cover."""
-        return self._view.span_bytes
-
-    @property
-    def strides(self) -> tuple[int, ...]:
-        return self._view.byte_strides
-
-    @property
-    def layout(self) -> Layout:
-        return layout_of(self)
-
-    def transpose(self, *axes: int) -> Self:
-        """The axes permuted, reversed by default, over the same bytes: a view, so no bytes move."""
-        return self._alias(self._view.transpose(axes or None))
-
-    def copy(self) -> Tensor[T]:
-        """A dense copy in new storage, made by the copy kernel, so the copy owns its bytes."""
-        return dense_copy(self)
-
-    def ein(self, expr: str, *others: Tensor, op: Op | None = None) -> Tensor[T]:
-        return ein(self, expr, others, op)
-
-    def cumprod(self, axis: int = -1) -> Tensor[T]:
-        return cumprod(self, axis)
-
-    def cumsum(
-        self, axis: int = -1, *, exclusive: bool = False, reverse: bool = False, where: Tensor[u1] | None = None
-    ) -> Tensor[T]:
-        return cumsum(self, axis, exclusive=exclusive, reverse=reverse, where=where)
-
-    def softmax(self, axis: int = -1) -> Tensor[T]:
-        return softmax(self, axis)
-
-    def _reduce(self, op: Reduction, axis: int | None, keepdims: bool) -> Tensor:
-        return reduce(self, op, axis, keepdims)
-
-    def _reshape(self, shape: tuple[int, ...]) -> Self:
-        return self._alias(self._view.reshape(shape))
+    def __repr__(self) -> str:
+        return f"CPUTensor({self._host_dtype}{list(self.shape)})"
 
     def _alias(self, view: ViewDescriptor) -> Self:
         return type(self)(self._device, self._storage, self.dtype, view)
+
+    def _host_export(self) -> ArrayExport:
+        """The span this tensor views, after the launch that wrote it has settled, so a view reads the settled bytes."""
+        refuse_sub_byte(self._element, self.device.target.arch, "export")
+        if self.producer is not None:
+            self.producer.record().wait()
+        return host_export(self, self._view, self.pointer, self.dtype, read_only=not self.permission.write)
+
+    def _reshape(self, shape: tuple[int, ...]) -> Self:
+        return self._alias(self._view.reshape(shape))
 
     def numpy(self) -> np.ndarray:
         """A copy as a new numpy array in the view's strides, after the launch that wrote the tensor has settled. A
@@ -267,15 +211,9 @@ class CPUTensor[T: Scalar, R: Rank = Rank](HostElementwise, LaunchTensor, HostMe
             strides=self.strides,
         )
 
-    def _host_export(self) -> ArrayExport:
-        """The span this tensor views, after the launch that wrote it has settled, so a view reads the settled bytes."""
-        refuse_sub_byte(self._element, self.device.target.arch, "export")
-        if self.producer is not None:
-            self.producer.record().wait()
-        return host_export(self, self._view, self.pointer, self.dtype, read_only=not self.permission.write)
-
-    def __repr__(self) -> str:
-        return f"CPUTensor({self._host_dtype}{list(self.shape)})"
+    def transpose(self, *axes: int) -> Self:
+        """The axes permuted, reversed by default, over the same bytes: a view, so no bytes move."""
+        return self._alias(self._view.transpose(axes or None))
 
 
 type Empty[T: Scalar] = (

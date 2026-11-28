@@ -5,9 +5,9 @@ from dataclasses import field, replace
 from datetime import datetime, timedelta
 from itertools import accumulate
 
-from krn._internals.dataclass import value
-from krn.errors import TargetError
-from krn.hw.devices.base import Sensors
+from .._internals.dataclass import value
+from ..errors import TargetError
+from ..hw.devices.base import Sensors
 
 _REMEDY = (
     "check that the device's driver and its management library (NVML, Sysman, hwmon or IOKit) are installed and "

@@ -19,7 +19,7 @@ import numpy as np
 import krn
 from krn import Run, configure, items, kernel
 from krn import types as T
-from krn.errors import DeviceLookupError, PlacementError
+from krn._devices import DeviceLookupError, PlacementError
 
 log = logging.getLogger("013_baseline_choose_the_device_a_launch_runs_on")
 

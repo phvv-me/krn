@@ -8,7 +8,7 @@ the buffer could not hold every retained entry. Device exception records are krn
 from enum import StrEnum, auto
 from types import ModuleType
 
-from krn._internals.dataclass import value
+from ..dataclass import value
 
 ENTRY_POINT = "cuLogsDumpToMemory"
 CAPACITY = 25_600  # bytes that hold every retained entry, as the CUDA Programming Guide documents

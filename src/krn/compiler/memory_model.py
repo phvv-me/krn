@@ -12,8 +12,8 @@ from collections.abc import Mapping
 from enum import StrEnum, auto
 from types import MappingProxyType
 
-from krn._internals.dataclass import value
-from krn.frontend.memory import Space
+from .._internals.dataclass import value
+from ..frontend.memory import Space
 
 
 class Scope(StrEnum):

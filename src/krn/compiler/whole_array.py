@@ -9,8 +9,7 @@ import ast
 import copy
 from collections.abc import Mapping
 
-from krn._internals import operation_source
-
+from .._internals import operation_source
 from ..errors import CaptureError
 from .comprehension import KRN_NAMES
 from .dtypes import Sketch

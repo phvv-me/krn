@@ -6,10 +6,9 @@ user's return line."""
 import ast
 import copy
 
-from krn.frontend.iteration import items
-from krn.frontend.memory import empty_like
-
 from ..errors import CaptureError
+from ..frontend.iteration import items
+from ..frontend.memory import empty_like
 from .source import Module
 
 ITEM = "_v"  # the item of the array a comprehension iterates, before it is written over the source

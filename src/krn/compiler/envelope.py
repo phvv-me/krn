@@ -6,12 +6,11 @@ import json
 from dataclasses import asdict, fields
 from typing import TYPE_CHECKING, Self
 
-from krn._internals.dataclass import value
-
+from .._internals.dataclass import value
 from ..errors import TargetError
 
 if TYPE_CHECKING:
-    from krn.runtime.api import Device
+    from ..runtime.api import Device
 
 
 @value

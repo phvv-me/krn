@@ -7,7 +7,8 @@ import pytest
 
 import krn
 from krn import Items, T
-from tests.helpers.example_kernels import saxpy
+
+from ..helpers.example_kernels import saxpy
 
 LAUNCHES = 50
 

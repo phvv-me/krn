@@ -9,7 +9,6 @@ graph holds every buffer, every pipeline and the command buffer itself, and each
 before it executes.
 """
 
-import operator
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
@@ -17,16 +16,15 @@ import Foundation
 import Metal
 import numpy as np
 
-from krn.backends._metal import Dispatch, contents
-from krn.errors import TargetError
-
-from .api import Event, Graph
+from ..backends._metal import Dispatch, contents
+from ..errors import TargetError
+from .recorded_graph import RecordedGraph
 from .retained import Retained
 
 if TYPE_CHECKING:
     from Metal import MTLBuffer, MTLCommandQueue, MTLIndirectCommandBuffer, MTLIndirectComputeCommand
 
-    from .metal_backend import AppleGPUDevice
+    from .metal_backend import AppleGPUDevice, AppleStream
 
 ALIGN = 16  # the offset of each packed scalar in the constant buffer, aligned for every element type
 USAGE = Metal.MTLResourceUsageRead | Metal.MTLResourceUsageWrite  # each replay makes every buffer resident for both
@@ -107,33 +105,19 @@ def _encode(command: MTLIndirectComputeCommand, index: int, dispatch: Dispatch, 
         command.setBarrier()
 
 
-class MetalReplay[**P](Graph[P]):
-    """A captured Metal graph with the arguments it was recorded with. A replay queues the graph on the launch stream
-    of its device and holds it there until the device passes the replay, so the graph lives as long as the work."""
+class MetalReplay[**P](RecordedGraph[P]):
+    """A captured Metal graph with the arguments it was recorded with, replayed on its device's launch stream."""
+
+    kind = "Metal"
 
     def __init__(self, device: AppleGPUDevice, graph: MetalGraph, *args: P.args, **kwargs: P.kwargs) -> None:
+        super().__init__(device.target.arch, *args, **kwargs)
         self.device, self.graph = device, graph
-        self._recorded = (args, kwargs)
 
-    def __call__(self, *args: P.args, **kwargs: P.kwargs) -> None:
-        self.submit(*args, **kwargs)
-
-    def submit(self, *args: P.args, **kwargs: P.kwargs) -> Event:
-        recorded_args, recorded_kwargs = self._recorded
-        if (
-            len(args) != len(recorded_args)
-            or any(map(operator.is_not, args, recorded_args, strict=True))
-            or kwargs.keys() != recorded_kwargs.keys()
-            or any(kwargs[name] is not recorded_kwargs[name] for name in kwargs)
-        ):
-            raise TargetError(
-                "rebinding the arguments of a Metal graph",
-                self.device.target.arch,
-                "a Metal graph replays the arguments it was recorded with",
-                "record a new graph for the new arguments with device.graph(fn, *args)",
-            )
+    def _queue(self, *args: P.args, **kwargs: P.kwargs) -> AppleStream:
         stream = self.device.launch_stream()
+        self.device.commands.commit()  # the replay is a command buffer of its own, after the launches queued before it
         self.graph.launch(self.device.queue)
         stream.keep_launch("graph", (self.graph,))
         stream.produced((*args, *kwargs.values()))
-        return stream.record()
+        return stream

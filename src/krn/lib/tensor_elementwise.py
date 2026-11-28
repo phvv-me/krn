@@ -14,11 +14,11 @@ from collections.abc import Callable
 from math import prod
 from typing import Final
 
-from krn import Kernel, Tensor, Tiles, Vector, items, kernel, math
-from krn import types as T
-from krn.compiler.dtypes import F32, Dtype, from_sketch, to_sketch
-from krn.errors import PerformanceWarning
-from krn.lib.tensor_reduce import cast_middle
+from .. import Kernel, Tensor, Tiles, Vector, items, kernel, math
+from .. import types as T
+from ..compiler.dtypes import F32, Dtype, from_sketch, to_sketch
+from ..errors import PerformanceWarning
+from .tensor_reduce import cast_middle
 
 
 @kernel
@@ -297,9 +297,10 @@ _BINARY_METHODS: Final = {
 }
 
 
-class HostElementwise:
-    """The host methods of a device tensor, shared by the backends' tensor classes. They are attached below from the
-    tables, so the checkers see the declarations of the frontend `Tensor` and no conflicting override."""
+def elementwise_methods() -> dict[str, Callable[..., Tensor]]:
+    """The host elementwise methods of a device tensor by name, from the tables, which `HostTensor` takes."""
+    unary = {name: _unary_method("neg" if name == "__neg__" else name) for name in [*_UNARY, *_VERSIONS, "__neg__"]}
+    return unary | {name: _binary_method(op) for name, op in _BINARY_METHODS.items()}
 
 
 def _unary_method(name: str) -> Callable[..., Tensor]:
@@ -317,9 +318,3 @@ def _binary_method(op: str) -> Callable[[Tensor, Tensor | float], Tensor]:
         return _binary(self, op, other)
 
     return method
-
-
-for _name in [*_UNARY, *_VERSIONS, "__neg__"]:
-    setattr(HostElementwise, _name, _unary_method("neg" if _name == "__neg__" else _name))
-for _name, _op in _BINARY_METHODS.items():
-    setattr(HostElementwise, _name, _binary_method(_op))

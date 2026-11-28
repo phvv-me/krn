@@ -8,7 +8,7 @@ machine.
 """
 
 import struct
-from abc import ABC, abstractmethod
+from abc import ABCMeta, abstractmethod
 from collections.abc import Iterator, Mapping
 from dataclasses import replace
 from fractions import Fraction
@@ -49,25 +49,29 @@ type Number = int | float
 type Value = Number | complex | Fraction | LaunchTensor | Mapping[str, Value]
 
 
-class LaunchTensor(ABC):
+class LaunchTensor(metaclass=ABCMeta):
     """A device tensor as a launch record reads it. The record carries the view's element strides and offset, so a
-    tensor that is not dense passes its own strides."""
+    tensor that is not dense passes its own strides. `_view` is the view that addresses its elements, of type
+    `_element`."""
+
+    _element: Dtype
+    _view: ViewDescriptor
 
     @property
-    @abstractmethod
-    def pointer(self) -> int:
-        """The address of the storage that the view's offset counts from."""
-
-    @property
-    @abstractmethod
     def element(self) -> Dtype:
         """The element type, which the kernel parameter must declare."""
+        return self._element
 
     @property
     def permission(self) -> Permission:
         """What the kernel may do with this memory. Memory krn allocates is writable and owned; an import carries the
         record its `from_dlpack` call granted."""
         return Permission()
+
+    @property
+    @abstractmethod
+    def pointer(self) -> int:
+        """The address of the storage that the view's offset counts from."""
 
     @cached_property
     def record(self) -> bytes:
@@ -79,9 +83,9 @@ class LaunchTensor(ABC):
         return struct.pack(f"<{2 * len(view.shape) + 1}q", *view.shape, *view.element_strides, view.element_offset)
 
     @property
-    @abstractmethod
     def view(self) -> ViewDescriptor:
         """The shape, byte strides and byte offset of the tensor over its storage."""
+        return self._view
 
 
 def device_view(array: np.ndarray) -> ViewDescriptor:

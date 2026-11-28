@@ -12,14 +12,13 @@ from collections.abc import Mapping
 from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar
 
-from krn._internals.jit import exports, host
-from krn.compiler.dtypes import F16, F32, I64, U16, U64, Dtype
-from krn.compiler.matrix import MATRIX_DTYPES
-from krn.errors import Span, TargetError
-from krn.facts.catalog import HOST_LIBM, METAL_LIBM
-from krn.facts.targets import NV, Target, all_targets
-from krn.facts.targets import Dtype as Token
-
+from ...compiler.dtypes import F16, F32, I64, U16, U64, Dtype
+from ...compiler.matrix import MATRIX_DTYPES
+from ...errors import Span, TargetError
+from ...facts.catalog import HOST_LIBM, METAL_LIBM
+from ...facts.targets import NV, Target, all_targets
+from ...facts.targets import Dtype as Token
+from ..jit import exports, host
 from .llvm_type import TARGET as SHARED_TARGET
 
 if TYPE_CHECKING:
@@ -153,6 +152,11 @@ class Dialect(ABC):
 
     def __init__(self, target: Target) -> None:
         self.target = target
+
+    @property
+    def wide_store_bytes(self) -> int:
+        """The bytes a lane of an elementwise tile store moves to memory in one access, which the target states."""
+        return self.target.wide_store_bytes
 
     def __init_subclass__(cls) -> None:
         super().__init_subclass__()

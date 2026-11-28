@@ -3,7 +3,7 @@ holds the whole tile, so the tile is the matrix and the launch is one block."""
 
 from krn import Const, Matrix, block, kernel
 from krn import types as T
-from krn.linalg import tril_half_diagonal
+from krn.la import tril_half_diagonal
 
 
 @kernel

@@ -13,10 +13,9 @@ import platform
 from importlib.util import find_spec
 from typing import TYPE_CHECKING
 
-from krn.facts.targets import Apple, Target
-from krn.runtime.api import Stream
-from krn.types.numbers.floating import FloatingPoint, f16, f32, fp
-
+from ..facts.targets import Apple, Target
+from ..runtime.api import Stream
+from ..types.numbers.floating import FloatingPoint, f16, f32, fp
 from .candidates import Declined, Epilogue, MatmulCandidate, Op, Operands, Origin, Problem
 
 if TYPE_CHECKING:

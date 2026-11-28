@@ -7,14 +7,14 @@ from fractions import Fraction
 
 import numpy as np
 
-from krn._internals.nvvm.reduce_tree import on_tree
-from krn.compiler.heuristics import WARP, valid_lanes
-from krn.compiler.ir import Kernel
-from krn.compiler.numerics import expressions
-from krn.errors import TargetError
-from krn.facts.targets import Target
-from krn.runtime.cuda_launch import LaunchTensor, Value
-from krn.types.numbers.scalar import Scalar
+from .._internals.nvvm.reduce_tree import on_tree
+from ..compiler.heuristics import WARP, valid_lanes
+from ..compiler.ir import Kernel
+from ..compiler.numerics import expressions
+from ..errors import TargetError
+from ..facts.targets import Target
+from ..runtime.cuda_launch import LaunchTensor, Value
+from ..types.numbers.scalar import Scalar
 
 
 def value_of[A](argument: A) -> Value:

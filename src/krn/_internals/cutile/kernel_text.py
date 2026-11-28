@@ -5,8 +5,7 @@ and is folded at capture, so it is not a parameter. A kernel with block-shared m
 a captured tensor, a returned array or a struct with fields is refused before any text is printed.
 """
 
-from krn.compiler.ir import Kernel, ParamType, StructType
-
+from ...compiler.ir import Kernel, ParamType, StructType
 from .expressions import CuTileExpressions
 from .refusal import Refusal
 from .statements import CuTileStatements

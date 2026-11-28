@@ -4,8 +4,7 @@ from typing import Literal
 
 from patos import value_dispatch
 
-from krn._internals.dataclass import value
-
+from .._internals.dataclass import value
 from .enums import DeviceKind, Vendor
 from .system import System
 

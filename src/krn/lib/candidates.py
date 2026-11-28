@@ -7,20 +7,20 @@ from dataclasses import dataclass, field, replace
 from enum import StrEnum, auto
 from typing import TYPE_CHECKING, ClassVar, Literal, Self
 
-from krn._internals.dataclass import node
-from krn.cache.tuning import TuningDb as TuningDb
-from krn.compiler.arithmetic_spec import ArithmeticSpec, Family
-from krn.compiler.contract import Invariance, NumericContract, Reproducibility
-from krn.compiler.resolve import OperationRequirement, resolve
-from krn.errors import TargetError
-from krn.facts.opacity import OpaqueBehavior
-from krn.facts.targets import Target
-from krn.frontend.memory import Matrix, Tensor, Vector
-from krn.runtime.api import Device, Stream
-from krn.types.numbers.floating import FloatingPoint, fp
+from .._internals.dataclass import node
+from ..cache.tuning import TuningDb as TuningDb
+from ..compiler.arithmetic_spec import ArithmeticSpec, Family
+from ..compiler.contract import Invariance, NumericContract, Reproducibility
+from ..compiler.resolve import OperationRequirement, resolve
+from ..errors import TargetError
+from ..facts.opacity import OpaqueBehavior
+from ..facts.targets import Target
+from ..frontend.memory import Matrix, Tensor, Vector
+from ..runtime.api import Device, Stream
+from ..types.numbers.floating import FloatingPoint, fp
 
 if TYPE_CHECKING:
-    from krn.linalg.sparse import N2M4, NM, Coo, Rows
+    from ..la.sparse import N2M4, NM, Coo, Rows
 
 
 class Op(StrEnum):
@@ -287,6 +287,11 @@ class Declined(RuntimeError):
     """Raised by `Candidate.run` before it enqueues anything when planning shows that it cannot take the problem after
     all (a vendor library answers NOT_SUPPORTED). The call falls to the next candidate, and the reason joins the list
     that `NoCandidate` prints."""
+
+
+class LayoutDeclined(Declined):
+    """A decline for the layout of this call's operands only, which the problem does not key: the same problem
+    with its operands laid out otherwise may plan, so the dispatcher forgets it once the call is answered."""
 
 
 class Planned(MatmulCandidate):

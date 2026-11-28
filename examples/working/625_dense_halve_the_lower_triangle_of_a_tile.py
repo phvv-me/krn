@@ -1,6 +1,6 @@
 """Halve the diagonal of a tile: `tril_half_diagonal` is the Phi operator of the Cholesky adjoint, one tile operation
 
-`krn.linalg.tril_half_diagonal` keeps the lower triangle of a tile and halves its diagonal, so the result is
+`krn.la.tril_half_diagonal` keeps the lower triangle of a tile and halves its diagonal, so the result is
 `np.tril(a, -1)` plus half of the diagonal, and the strict upper triangle is zero. It is built from two masks, the row
 and column indices as `arange` tiles compared with `where`, so one body covers every size: the sizes here are 1, 5, 7
 and 13, and the 7 by 7 and 13 by 13 tiles are not powers of two. The Cholesky factor and the triangular solve of the
@@ -19,7 +19,7 @@ import numpy as np
 import krn
 from krn import Const, Matrix, block, empty_like, kernel
 from krn import types as T
-from krn.linalg import tril_half_diagonal
+from krn.la import tril_half_diagonal
 
 log = logging.getLogger("625_dense_halve_the_lower_triangle_of_a_tile")
 

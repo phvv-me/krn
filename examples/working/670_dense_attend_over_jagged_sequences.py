@@ -28,6 +28,8 @@ from krn import Const, Matrix, Vector, items, kernel, struct
 from krn import math as kmath
 from krn import types as T
 
+LOWEST = -1.0e30  # below every score yet finite, so a row's maximum minus it is never NaN
+
 log = logging.getLogger("670_dense_attend_over_jagged_sequences")
 
 
@@ -38,8 +40,8 @@ class Layout:
 
 
 @kernel
-def dot(q: Matrix[T.f32], k: Matrix[T.f32], row: int, key: int, dims: int) -> T.f32:
-    total = T.f32(0.0)
+def dot(q: Matrix[T.f32], k: Matrix[T.f32], row: int, key: int, dims: int):
+    total = 0.0
     for j in range(dims):
         total += q[row, j] * k[key, j]
     return total
@@ -58,14 +60,14 @@ def jagged_attention(
     for document in items(offsets.shape[0] - 1):
         begin, end = offsets[document], offsets[document + 1]
         for row in range(begin, end):
-            high = T.f32(-1.0e30)
+            high = LOWEST
             for key in range(begin, end):
                 high = max(high, dot(q, k, row, key, s.dims) * scale)
-            total = T.f32(0.0)
+            total = 0.0
             for key in range(begin, end):
                 total += kmath.exp(dot(q, k, row, key, s.dims) * scale - high)
             for c in range(s.values):
-                acc = T.f32(0.0)
+                acc = 0.0
                 for key in range(begin, end):
                     acc += kmath.exp(dot(q, k, row, key, s.dims) * scale - high) * v[key, c]
                 out[row, c] = acc / total

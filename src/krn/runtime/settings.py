@@ -19,18 +19,17 @@ from threading import RLock
 from types import MappingProxyType, TracebackType
 from typing import TYPE_CHECKING, Literal, Self, get_args, get_origin
 
-from krn._internals.annotations import evaluated, hints
-from krn._internals.dataclass import value
-from krn.backends import Backend, resolve
-from krn.compiler.contract import Invariance, Reproducibility
-from krn.debug import Debug
-from krn.errors import SettingError as SettingError
-from krn.errors import TargetError
-from krn.facts.portability import Portable
-from krn.facts.targets import Target
-from krn.frontend.options import Mode as Mode
-from krn.frontend.records import Const
-
+from .._internals.annotations import evaluated, hints
+from .._internals.dataclass import value
+from ..backends import Backend, resolve
+from ..compiler.contract import Invariance, Reproducibility
+from ..debug import Debug
+from ..errors import SettingError as SettingError
+from ..errors import TargetError
+from ..facts.portability import Portable
+from ..facts.targets import Target
+from ..frontend.options import Mode as Mode
+from ..frontend.records import Const
 from .compile_options import Opt
 
 if TYPE_CHECKING:
@@ -477,6 +476,10 @@ class Settings:
 _lock = RLock()
 _scoped: ContextVar[Settings | None] = ContextVar("krn_settings", default=None)
 _published: list[Settings] = []  # plain calls not yet entered by a `with`; the last one is the process settings
+DERIVATIONS = 64  # the snapshots `configure` keeps, so a scope entered again keys every cache as it did
+# each snapshot `configure` made, by the identity of the one it changed and the changes; the entry holds that one, so
+# no later snapshot takes its identity while the entry stands
+_derivations: dict[tuple[int, tuple[tuple[str, Value], ...]], tuple[Settings, Settings]] = {}
 
 
 def current_settings() -> Settings:
@@ -484,8 +487,10 @@ def current_settings() -> Settings:
     scoped = _scoped.get()
     if scoped is not None:
         return scoped
-    with _lock:
-        return _published[-1] if _published else _seeded
+    try:  # one read of the list's last item, which needs no lock, as an emptied list raises
+        return _published[-1]
+    except IndexError:
+        return _seeded
 
 
 @contextmanager
@@ -610,14 +615,37 @@ FLAT = {
 def configure(**changes: Value) -> Configuration:
     """Replace full values atomically, accepting dotted keys, flat keywords or group dataclasses."""
     with _lock:
-        chosen = current_settings()
-        for key, value in changes.items():
-            path = FLAT.get(key, key).split(".")
-            chosen = _change(chosen, path, value, ".".join(path))
+        chosen = _derived(current_settings(), changes)
         if _scoped.get() is not None:
             return Configuration(chosen, _scoped.set(chosen))
         _published.append(chosen)
         return Configuration(chosen)
+
+
+def _derived(base: Settings, changes: Mapping[str, Value]) -> Settings:
+    """The snapshot `changes` make of `base`, the same object each time they are made of it.
+
+    Launch caches compare snapshots by identity, so a scope entered again with the same changes keys them as it did
+    and builds no snapshot. A change to a value no dict can key, such as a mapping, makes a new snapshot each time."""
+    key = (id(base), tuple(changes.items()))
+    try:
+        return _derivations[key][1]
+    except KeyError:
+        if len(_derivations) >= DERIVATIONS:  # the oldest goes, so a loop of ever new changes holds no more than this
+            del _derivations[next(iter(_derivations))]
+        _derivations[key] = (base, chosen := _changed(base, changes))
+    except TypeError:
+        chosen = _changed(base, changes)
+    return chosen
+
+
+def _changed(base: Settings, changes: Mapping[str, Value]) -> Settings:
+    """`base` with each of `changes` made, by dotted key, flat keyword or group dataclass."""
+    chosen = base
+    for name, setting in changes.items():
+        path = FLAT.get(name, name).split(".")
+        chosen = _change(chosen, path, setting, ".".join(path))
+    return chosen
 
 
 class GroupView:

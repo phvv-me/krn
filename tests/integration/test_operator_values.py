@@ -6,7 +6,8 @@ import pytest
 import krn
 from krn.debug import capture
 from krn.errors import CaptureError
-from tests.kernels import operator_values as kernels
+
+from ..kernels import operator_values as kernels
 
 
 def test_an_operator_chosen_by_a_capture_time_constant_captures_on_every_device() -> None:

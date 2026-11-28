@@ -1,5 +1,5 @@
 from ..._internals.forms import Unary
-from ..._internals.operation import operation, specialize
+from ..._internals.operation import add_row, operation
 from ...compiler.dtypes import F32
 from ...facts.targets import CPU, NV, Apple
 from ...frontend.declarations import intercepted_by_capture
@@ -33,7 +33,7 @@ def cbrt[F: fp](x: F) -> F:
     intercepted_by_capture("math.cbrt")
 
 
-@specialize(cbrt, Apple, operands=frozenset({F32}))
+@add_row(cbrt, Apple, operands=frozenset({F32}))
 def _cbrt_apple[F: fp](x: F) -> F:
     a = copysign(x, 1.0)  # |x| that keeps the operand's type
     y = exp(log(a) / 3.0)
@@ -42,7 +42,7 @@ def _cbrt_apple[F: fp](x: F) -> F:
     return copysign(y, x) if a > 0.0 and isfinite(a) else copysign(a * 0.0, x) if isfinite(a) else copysign(a, x)
 
 
-@cbrt.specialize(target=CPU)
+@cbrt.on(CPU)
 def _(x: f16 | bf16):
     """The cube root of a half on a CPU, exact on every code.
 
@@ -51,7 +51,7 @@ def _(x: f16 | bf16):
     return fast.to(x.dtype) if _half_settled(fast, x) else cbrt(x.to(f64)).to(x.dtype)
 
 
-@cbrt.specialize(target=NV)
+@cbrt.on(NV)
 def _(x: f16):
     """The cube root of an f16 on an NVIDIA GPU, exact on every code.
 
@@ -64,7 +64,7 @@ def _(x: f16):
     return result
 
 
-@cbrt.specialize(target=Apple)
+@cbrt.on(Apple)
 def _(x: bf16):
     """The cube root of a bf16 on an Apple GPU: the f32 function, rounded once.
 

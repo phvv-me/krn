@@ -55,7 +55,9 @@ Four rules hold the design together.
 ### Plan {#ir-levels-plan}
 Each step is behavior preserving and holds the gate the route work already uses: the instruction-level IR of the examples and every result unchanged, on both Mac devices and on a card. The steps join the approved order of #schedule-plan, they do not replace it. All of them edit lane C.
 
-#### [ ] L0. Stages that can be checked {#ir-stage-verifiers}
+#### [~] L0. Stages that can be checked {#ir-stage-verifiers}
+Built in the IL copy on 2026-11-26: `verify.portable`, `verify.planned`, `verify.legal` and `verify.dispatches`, with
+divergence and shared-memory checks (#ir-levels-state).
 **Measured first, 2026-11-16 (`census.py`: every working example run with the kinds at `boundary.lower` recorded; 602 lowered kernels of 194 examples, 403 on `apple_m4` and 195 on `neon`).** (1) The names of the `Intrinsic` nodes that reach a printer are already general: 71 on `apple_m4` (`grid.thread_rank` in 608 uses, `block.index.x`, `warp.shfl_xor`, `libm.exp`, `fast.exp`, `general.saturating_add.i8x4`), and the dialect spells each. So no vendor name is in the IR today, and the legal stage's vendor nodes begin with step L4. (2) Twenty kinds carry a block of lanes as one value (`TileLoad`, `TileStore`, `TileAssign`, `SliceExpr`, `Fill`, `Reduce`, `Accumulate`, `Blocked`, `Local`, `Arange`, `Transpose`, `Pad`, `Reshape`, `Unfold`, `Repeat`, `Conv`, `Relayout`, `FromFragment`, `FragmentRead`, `RingRead`) and are lowered inside the printer: about 120 of the 403 `apple_m4` kernels hold one. They are the whole worklist of L4. (3) The schedule is in capture: `items` loops arrive as arithmetic on `grid.thread_rank`, which is what C1 lifts into the plan. So the two boundaries are known, and this step is only their names: it is built with L1 (the portable boundary) and L4 (the legal one), not as a step of its own.
 
 **Do.** A `Stage` on `Kernel` and one verifier a stage that lists its legal nodes. The three boundaries that are implicit today (after capture, before the printer, inside the printer) become three checks. **Check.** Every example verifies at each boundary, and a kernel with a vendor node at the portable stage is refused by the verifier, naming the node. With C1.
@@ -63,7 +65,9 @@ Each step is behavior preserving and holds the gate the route work already uses:
 #### [ ] L1. The plan record {#ir-planned-stage}
 This is step C1 of #schedule-plan, unchanged. It defines the boundary between the portable and the planned stage.
 
-#### [ ] L2. Operation bodies as functions {#ir-operation-functions}
+#### [~] L2. Operation bodies as functions {#ir-operation-functions}
+Partial on 2026-11-26: `Call`, `Function` and `Kernel.functions` are in the IR, the bridge maps them, and the inline
+pass expands them for today's path; capture does not emit them yet (held, design in builder-2's handover).
 **Do.** A composed body is captured once for its operand types and row into an IR function, and a call site holds a call. The printer emits an internal function with the inline attribute the row asks for. The record of which body a kernel reached (the digest `operation` keeps) is unchanged. **Check.** The six-call `sin` kernel's first launch on `apple_m4` under 350 ms (1,506 today) and within 1.3 times the one-call kernel; results bitwise equal on the examples; the steady time of the fifteen study folders unchanged. Recommended right after C1 and before C2: the math library is growing by composed routes, and every one of them pays this.
 
 **The path today, read from the code on 2026-11-16 (one reader, file and line for each).** `call_operation` to `expand_operation` to `lower_operation` to `inline` to `expand` (`capture.py` 3548 to 4063). A body's statements are appended to the caller's open statement list and its result is an expression. A scalar argument is assigned to a fresh variable once; an argument annotated `F | float` that the body does not reassign is substituted, so it is evaluated at every read. A `for` over a `range` stays one IR `For`. Nothing of an expansion is cached below the launcher's plan: `resolve` is cached by its key, a body's parse by its text, and each capture expands every call site again. Analyses then walk the result node by node (`validity.children` reflects the dataclass fields at every node, `space.nested` has no memo, `ir.inlined` rebuilds a subtree for each `Local`).
@@ -78,10 +82,14 @@ This is step C1 of #schedule-plan, unchanged. It defines the boundary between th
 - *The 19 places that learn the node* are listed in the session study (`l2-expansion` in the dev log): the fail-closed ones are `Scalars.value`, the statement lowering, `can_be_invalid`, `strict_operations`, the well-formedness statement match and the IR text, whose grammar goes to version 26. `boundary.EVERY_KIND` and the generic walkers take a new node with no change.
 - *Smaller things on the way.* The Metal backend prints the module in `admit` and again in `lower`; `closure_digest` recomputes a body's source closure at every capture; `Module.find` reads and hashes a file at every lookup. Each is a cache of a value already computed.
 
-#### [ ] L3. Values in single-assignment form {#ir-values}
+#### [~] L3. Values in single-assignment form {#ir-values}
+Built in the IL copy on 2026-11-26: IL values in structured regions with region arguments for loop-carried values;
+today's capture IR is not yet in this form, the bridge converts it.
 **Do.** Expressions become values with stored facts (type, effects, validity, space), built once and shared. `validity`, `space`, `numerics` and `signature` read the stored fact. **Check.** Capture time is linear: a kernel with twice the calls takes at most 2.2 times as long, and the nine-call kernel makes under a tenth of today's 785,341 `children` calls.
 
-#### [ ] L4. Legalization as rows, a printer that spells {#ir-legalization}
+#### [~] L4. Legalization as rows, a printer that spells {#ir-legalization}
+Built in the IL copy on 2026-11-26 for the IL path: rows for NV, Apple and host ranked like `operation.resolve`, ties
+refused at registration, and a printer with no dialect branch. Today's printer remains for the fallback path.
 **Do.** The lowering decisions inside the printer (`tiles.py`, `reduce_tree.py`, `collectives.py`, `mma.py`, `simdgroup.py`) become rewrites from the planned stage to legal nodes, as rows. **Check.** No branch on a target, a feature or a dtype remains in the printer's modules; the NVVM and AIR text of the examples is unchanged.
 
 #### [ ] L5. Capture without a target {#ir-portable-capture}
@@ -131,6 +139,74 @@ M1 and M2 come before L4, since they are its instruments; M3 runs beside it; M4 
 - The cost of L3 in capture, which is 8,445 lines that build trees. It may need to be done function by function behind the L0 verifiers.
 - Whether structured regions are enough for the exception regions of `errors.md`, which use dispatch blocks today.
 - The readers left these unread: xDSL's rewrite interface, Slang's legalization passes, the Halide and Futhark sources, and how numba-cuda-mlir gets from MLIR to PTX. None changes the answer; each is worth a read before L4.
+
+### The planned stage as an explicit language (owner, 2026-11-26)
+"Just like CUDA Python, we should introduce an intermediate language that is more verbose than the user-facing
+language. The krn that the user is going to write is going to be very simple, but then it compiles to a more
+down-to-earth syntax that has the constants, that has the for loops, that has everything built in there, so that
+everything looks more or less like single program, multiple threads ... so that the tile-based programming and
+SIMT-based programming are compatible in the same kernel."
+
+That is stage 2 of this design, written as text. What follows from it:
+- The surface keeps no `Const`: in single-assignment values (L3), a value with one literal definition is a constant,
+  and the planned text prints each constant with its reason (W3, owner, 2026-11-22).
+- Target facts are read from the portable stage to the planned one. A primitive's vendor instruction is a
+  legalization row from the planned stage to the legal one (L4). That is where #specialization-kernels' smallest
+  unit lives.
+- A tile operation plans into a lane's loops and explicit staging. A SIMT kernel is already in that form, so the two
+  mix in one kernel.
+- The IR text (M4) is kept, with a grammar.
+
+A read-only study maps today's IR onto the three stages and writes the planned text by hand for gelu, softmax, the
+cumsum scan and the matmul (session `/tmp/krn/spec/il/`). The specialization build is paused until the stages are
+decided.
+
+The build began on 2026-11-26 ("build this as fast as possible ... then we run and iterate"). The spec is
+`/tmp/krn/il/SPEC.md`, the roles and roster are beside it, and the work happens in the copy `/tmp/krn-il/krn.py`, to
+be merged back by the manager. The IL is the package `krn._internals.il`: a bridge from today's captured IR, then
+four passes (constants, tiles, collectives, matrix) into the planned stage, legalization rows into the legal stage,
+and a printer to NVVM, AIR and HOST text. A kernel the bridge or a pass cannot take yet falls back to today's path,
+and `explain()` names the path; the fallback goes when every example takes the IL path. Twelve builders and critics
+and four example writers work in parallel; the examples drop `Const` where W3 infers it and hand dispatch where a
+`specialize` helper takes it.
+
+### State, 2026-11-28: built, merged into the tree's working copy, tested in five rounds {#ir-levels-state}
+- **Built** as `krn._internals.il`, first in `/tmp/krn-il/krn.py`, merged into the tree's working copy on 2026-11-27
+  (uncommitted), and carried by both copies since:
+  - single-assignment values, regions with loop levels, and verifiers for the portable, planned and legal stages
+    (L0 and L3);
+  - a text printer that needs no lark and a parser that does (the IR text of M4, kept as a grammar);
+  - a bridge from today's captured IR, with portable `Scan`, `Reverse`, `Call` and `Function` in `compiler/ir.py`;
+  - passes into the planned stage: constants with provenance; pairs (online softmax, Welford); chunks (long rows into
+    phases with workspaces, rows loops on the grid); matrix (staging and a portable mma, or the fma fold); tiles
+    (per-element evaluation, vector access, pairwise trees, per-element failure); collectives (block reduce, scan and
+    vote, one-instruction collectives kept whole);
+  - legalization rows for NV, Apple and host, with `il.Dispatches` for multi-launch plans (L4);
+  - a printer to NVVM, AIR and HOST that reuses today's spellings.
+- **Not yet:**
+  - L2 is partial: `Call` and `Function` exist, but capture still splices bodies;
+  - L5: capture still reads the target;
+  - L6: no third dialect yet;
+  - the fallback to today's path remains, and goes when every example takes the IL path. The census of 2026-11-28
+    (the conv copy, coverage with a `fallback` context around each backend's `lower`, every leaderboard krn version at
+    small and the 311 typing, group, ein and library device tests on the M4 Pro): the IL path takes 344 of 349
+    leaderboard builds (98.6%) and 1,138 of 1,183 test builds (96%). The rest fall back on `Blocked` (28), `tile.pad`
+    (8), `Try` (4), `FromFragment` (3), `Relayout` (2), `Conv` (2), one `for` form and Apple's `warp.ballot` and
+    `warp.any` (2). Of the 20,177 lines that ran, 1,778 ran only on the fallback, in modules of about 66k tokens that
+    run nothing else (`nvvm/tiles.py` 31k, `distribute`, `regions`, `statements`, `reduce_tree`, `boxes`, `memory`,
+    `collectives`, `compiler/matrix`, `compiler/lanes`); the CUDA-only parts of the old printers add to that.
+- **Tested** on apple_m4 and neon in five rounds against the tree. Regressions went 189, 42, 42, 14, each fixed. Round 5:
+  census 216 of 217, kbench small 46 of 46 correct with 45 folders all on the IL path, kbench mid every folder correct;
+  matmul as fast as today's path or up to 3.7x faster.
+- **The verifier's uniformity rule for loads** (window 5, the manager's copy `/tmp/krn-mgr`): a load is alike in every
+  thread of a block when the threads share its pointer and index and it reads a block-shared array a barrier separates
+  from its stores, or global memory no operation of its grid-barrier segment writes, before or after it, in any block.
+  The kernel's workspaces are tracked one by one, since they alias nothing; the rest of global memory is one key, and a
+  store through a pointer the analysis cannot follow may write every key. So a phase that reads back what earlier
+  phases left in a workspace may test it in a check, which a cut softmax or layer norm row does (its empty-row check).
+- **The team and its records:** a team of builders, critics and example writers, then a test phase; after round 5 the
+  manager works alone, with Haiku agents for criticism and checks only. The spec, rulings and tracker are in
+  `/tmp/krn/il/` (SPEC.md, TASKS.md, TEST.md); results are in `/tmp/krn/il/test/r1` to `r5`.
 
 ### Decisions
 Accepted by the owner on 2026-11-16 ("I agree to all points").

@@ -6,16 +6,16 @@ from collections.abc import Iterator, Mapping, Sequence
 
 import numpy as np
 
-from krn._internals.cutile.kernel_text import takes_argument
-from krn.backends._cuda_python import CudaStream, breakpoint_sites
-from krn.compiler.dtypes import Dtype
-from krn.compiler.ir import Kernel, ParamType, StructType, TensorType
-from krn.errors import TargetError
-from krn.facts.targets import Target
-from krn.runtime.api import HostArgument, Stream
-from krn.runtime.cuda_launch import FORMATS, LaunchTensor
-from krn.runtime.validate import mismatched_kind
-from krn.types.numbers.scalar import Scalar
+from .._internals.cutile.kernel_text import takes_argument
+from ..compiler.dtypes import Dtype
+from ..compiler.ir import Kernel, ParamType, StructType, TensorType
+from ..errors import TargetError
+from ..facts.targets import Target
+from ..runtime.api import HostArgument, Stream
+from ..runtime.cuda_launch import FORMATS, LaunchTensor
+from ..runtime.validate import mismatched_kind
+from ..types.numbers.scalar import Scalar
+from ._cuda_python import CudaStream, breakpoint_sites
 
 type Argument = np.generic | LaunchTensor
 

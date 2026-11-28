@@ -2,8 +2,9 @@
 
 from krn import Vector, items, kernel
 from krn import types as T
-from tests.kernels.decorated_helper import doubled as imported_doubled
-from tests.kernels.decorated_helper import negated
+
+from .decorated_helper import doubled as imported_doubled
+from .decorated_helper import negated
 
 
 @negated

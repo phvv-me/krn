@@ -1,0 +1,282 @@
+"""One benchmark row per run, the token row per version file the census counts, and the JSON file both are written
+to."""
+
+import hashlib
+import json
+from collections.abc import Sequence
+from dataclasses import asdict
+from pathlib import Path
+
+from ._values import value
+from .harness import Harness
+from .languages import Kind
+from .placement import RanOn
+from .protocol import Conditions
+
+SCALING = "scaling"
+TOKENS = "tokens"
+EXCEEDED = "exceeded"
+
+
+def source_sha256(path: Path) -> str:
+    """The SHA-256 of a version file's bytes: the `source_sha256` of its records, and the key a token count joins on."""
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def exceeded(seconds: float) -> str:
+    """The `error` of a run past its timeout, `exceeded <seconds> s`, which the report reads back for the limit."""
+    return f"{EXCEEDED} {seconds:g} s"
+
+
+@value
+class Session:
+    """Where a row's process sits in a campaign (`kbench.campaign`): the campaign, whose name holds its seed, the
+    environment the process ran in, the replicate, and the position of the process in the order that replicate drew. A
+    process is one session, so rows of equal sessions share a process, and the statistics pool a language's processes,
+    not its samples. One language timed in two environments is two versions, which the cross-environment A/A
+    compares."""
+
+    campaign: str
+    environment: str
+    replicate: int
+    order: int
+
+    def __post_init__(self) -> None:
+        if ":" in self.campaign or ":" in self.environment:
+            raise ValueError("a campaign or environment name holds no colon, which separates a session's fields")
+
+    @classmethod
+    def parse(cls, text: str) -> Session:
+        """The session written `campaign:environment:replicate:order`, as --bench-session takes it."""
+        campaign, environment, replicate, order = text.split(":")
+        return cls(campaign=campaign, environment=environment, replicate=int(replicate), order=int(order))
+
+    def __str__(self) -> str:
+        return f"{self.campaign}:{self.environment}:{self.replicate}:{self.order}"
+
+
+@value
+class Row:
+    """One run: its example, language, machine, vendor, architecture and size class, its verdict, and the timing and the
+    achieved rates of a passed run. `status` is `correct` when the size class checked the output, `loose` when the
+    checked output is inside the tolerance and outside the example's agreement bound (`max_ulp` above the `ulp` of its
+    `[tolerance]`: an approximate math function, or an evaluation order that loses more than the versions may differ
+    by), which no ranking counts beside a `correct` row, `timed` when it had no oracle, `failed` for an assertion, a
+    mismatch, an exception or a placement the language does not expect,
+    `unsupported` for a version the environment cannot run, `timeout` for a run that outlived the session's timeout in
+    any phase and `skipped` otherwise. `error` holds the first 400 characters of the exception text of a failed or
+    unsupported run, and the `exceeded <seconds> s` limit of a timeout.
+    `kind` is the language's kind from `kbench.languages`. `clock` names the clock that read the median: `host` for
+    every in-process language, the host time of a synchronized call (`kbench.protocol`), and `child` for Mojo and Julia,
+    whose median is the child process's own host time for each call, read over its pipe. `measured_at` is the UTC time
+    the row was made, to the second.
+
+    `first_call_ns` is the host time of the call the body benched, the first call of the test, synchronized before
+    and after, and `first_call_cold` says it was the first call of that version file in the session: a cold call
+    compiles, so its time less the median is what the first use of a kernel costs. A later size class of the same
+    file reuses what the session compiled. Cold means cold for the process, not for the machine: krn, CuPy and Triton
+    each keep compiled kernels on disk between processes, so a cold call after an earlier session loads what that
+    session built, and only a session that starts from empty caches times a compile.
+
+    `harness` is what timed the row besides its version (`kbench.harness`): the protocol, the flush, any guard and
+    kbench's timing code. Two rows are compared only when their `harness_sha` is the same. `session` places the row's
+    process in a campaign, None for a run outside one.
+
+    `conditions` is what the device showed around the samples (`kbench.protocol.Conditions`). `rejected` is true when
+    the series' drift is outside the protocol's [0.97, 1.03] bounds: the sample is kept and its verdict recorded, and no
+    leaderboard may rank a rejected row. `stable` is the protocol's own verdict on spread and drift together.
+
+    `device_index` is the ordinal of the device the host times on, as the process sees it (`CUDA_VISIBLE_DEVICES`
+    renumbers it, so a card that a job reaches as GPU 1 reads 0), and None on a CPU.
+
+    `ran_on` is the kind of device that executed the measured code, read from its framework after the call, and `device`
+    is that device's name. `cpu` and `gpu` are the machine's facts that those names come from; `gpu` is None on a
+    machine with no GPU. A placement no probe can read is `unknown`.
+
+    The `tokens_*` fields are the size of the version file (`kbench.tokens`); `tokens_unavailable` says why its
+    tokenizer counts are missing.
+
+    The `profile_*` fields are the window around the timed call of `kbench.profile`, set only under `--bench-profile`:
+    `profile_unavailable` says why the kernel fields are missing, and `profile_gap` is 1 - GPU time over wall time.
+    `profile_threads`, `profile_shared_bytes` and `profile_wait_ms` describe the longest kernel of the window: the
+    threads it started, the shared memory a block reserves and its wait between submit and start.
+
+    The `steady_*` fields are the steady series (`kbench.protocol`), the runtime of a warmed machine repeating work:
+    batches of `steady_batch_calls` back-to-back calls with one synchronize at each end, each sample a batch's time
+    over its calls. A comparison ranks on them; `median_ns` and `samples_ns` are the isolated call's latency, flushed
+    and synchronized before each sample. A child process that times itself has no steady series.
+
+    `warm_ns` is the median of the last warmup window, calls back to back with no flush or pause between them: the
+    time of a call the device meets warm. `median_ns` over it is what the flush and the pause before each sample cost
+    this version, which on a GPU that clocks down when idle is several times for a short kernel.
+
+    `warm_energy_j` is the energy of one warm call, the device's energy counter over the warmup by its calls.
+    `warm_clock_mhz` and `clock_mhz` are the mean clock of the device while it was on, over the warmup and over the
+    timed series: a device that sets its clock by its load runs a light row several times slower than its top clock,
+    so a time is read with its clock. Each is None where the device gives no counter.
+
+    `peak_device_bytes` is the most device memory this process held during the case, its setup, timed series and check,
+    less what it held when the case began, so a CUDA context or a framework pool an earlier case left does not count. It
+    is sampled about every millisecond from the driver: NVML's used memory of this pid on NVIDIA, the card's device-wide
+    used memory where the driver gives no per-process figure, and `currentAllocatedSize` of the default Metal device on
+    Apple. None for a call placed on the CPU, and for a language timed in a child process, whose memory this process
+    cannot read.
+    """
+
+    arch: str
+    bytes: float
+    cpu: str
+    device: str
+    device_index: int | None
+    example: str
+    flop: float
+    kind: Kind
+    language: str
+    machine: str
+    ran_on: RanOn
+    size_class: str
+    dtype: str = ""  # the number type the row ran at
+    source_sha256: str
+    status: str
+    tokens_lexical: int
+    vendor: str
+    achieved_gb_s: float | None = None
+    achieved_tflop_s: float | None = None
+    clock: str | None = None
+    clock_mhz: float | None = None
+    conditions: Conditions | None = None
+    drift: float | None = None
+    error: str | None = None
+    first_call_cold: bool | None = None
+    first_call_ns: float | None = None
+    gpu: str | None = None
+    harness: Harness | None = None
+    harness_sha: str | None = None
+    kernelbench_id: int | None = None
+    kernelbench_level: int | None = None
+    max_error: float | None = None
+    max_ulp: float | None = None
+    measured_at: str | None = None
+    median_ns: float | None = None
+    p10_ns: float | None = None
+    p90_ns: float | None = None
+    peak_device_bytes: int | None = None
+    profile_achieved_gb_s: float | None = None
+    profile_achieved_tflop_s: float | None = None
+    profile_bound: str | None = None
+    profile_gap: float | None = None
+    profile_gpu_ms: float | None = None
+    profile_kernels: int | None = None
+    profile_occupancy: float | None = None
+    profile_regs: int | None = None
+    profile_shared_bytes: int | None = None
+    profile_threads: int | None = None
+    profile_top_kernel: str | None = None
+    profile_top_ms: float | None = None
+    profile_unavailable: str | None = None
+    profile_wait_ms: float | None = None
+    profile_wall_ms: float | None = None
+    rcv: float | None = None
+    rejected: bool | None = None
+    samples_effective: float | None = None  # the series' effective sample count (`kbench.protocol._effective`)
+    samples_ns: tuple[int, ...] | None = None
+    seed: int | None = None  # the seed the inputs were drawn from: the folder's, or `--bench-seed`'s
+    session: Session | None = None  # the timed series in run order, which `kbench.report best` reads
+    stable: bool | None = None
+    steady_batch_calls: int | None = None
+    steady_drift: float | None = None
+    steady_effective: float | None = None
+    steady_median_ns: float | None = None
+    steady_samples_ns: tuple[int, ...] | None = None
+    tokens_implementation: float | None = None
+    tokens_kernel: float | None = None
+    tokens_unavailable: str | None = None
+    tokens_zstd: int | None = None
+    warm_clock_mhz: float | None = None
+    warm_energy_j: float | None = None
+    warm_ns: float | None = None
+
+
+@value
+class ScalingRow:
+    """How one version scaled on one device over the rungs of a ladder session (`kbench.scaling`), written beside the
+    rows of its rungs. Its `status` is `scaling`, which marks it as no measurement of its own: every number is read
+    from the rung rows of the same session, example, language and device, whose size classes are
+    `<size_class>-rung<position>`. `size_class` is the timed class the ladder ends at, `rungs` the rungs that were
+    timed and `rungs_rejected` those among them whose drift the protocol rejected.
+
+    `floor_ns` is the median of the smallest rung, whose operations and bytes are `floor_flop` and `floor_bytes`.
+    `rate_tflop_s` and `rate_gb_s` are the asymptotic rate, the highest rate a whole call reached on any rung.
+    `half_flop` and `half_bytes` are the work at which a whole call first reaches half of that rate, and None when
+    the smallest rung already runs that fast.
+
+    The `line_*` fields are the line `ns = line_alpha_ns + flop / rate` fitted to the rungs on relative error:
+    `line_tflop_s` is its rate (None for a slope that is not positive), `line_error` its largest relative miss over the
+    rungs, and `line_fits` is false when that miss is above 15 percent, so no reader takes the line for the version."""
+
+    arch: str
+    device: str
+    device_index: int | None
+    example: str
+    floor_bytes: float
+    floor_flop: float
+    floor_ns: float
+    kind: Kind
+    language: str
+    line_alpha_ns: float
+    line_error: float
+    line_fits: bool
+    machine: str
+    measured_at: str
+    ran_on: RanOn
+    rate_gb_s: float
+    rate_tflop_s: float
+    rungs: int
+    rungs_rejected: int
+    size_class: str
+    source_sha256: str
+    vendor: str
+    half_bytes: float | None = None
+    half_flop: float | None = None
+    line_tflop_s: float | None = None
+    status: str = SCALING
+
+
+@value
+class TokenRow:
+    """The size of one version file, counted with no run by the census of `kbench.report tokens`. Its `status` is
+    `tokens`, which marks it as no measurement: the report reads it only to fill the token counts of the records with
+    the same `source_sha256` and language. `kind` is the language's kind from `kbench.languages`, and `measured_at` the
+    UTC time the file was counted, to the second."""
+
+    example: str
+    kind: Kind
+    language: str
+    measured_at: str
+    source_sha256: str
+    tokens_implementation: float | None
+    tokens_kernel: float | None
+    tokens_lexical: int
+    tokens_unavailable: str | None
+    tokens_zstd: int | None
+    tokens_deepseek_implementation: float | None = None
+    tokens_deepseek_kernel: float | None = None
+    tokens_kimi_implementation: float | None = None
+    tokens_kimi_kernel: float | None = None
+    lines_implementation: int | None = None
+    lines_kernel: int | None = None
+    status: str = TOKENS
+
+
+def write_json(rows: Sequence[Row | ScalingRow | TokenRow], path: Path) -> None:
+    path.write_text(json.dumps([asdict(row) for row in rows], indent=2) + "\n")
+
+
+class Recorder:
+    """The rows of one session, in the order their tests ran."""
+
+    def __init__(self) -> None:
+        self.rows: list[Row] = []
+
+    def add(self, row: Row) -> None:
+        self.rows.append(row)

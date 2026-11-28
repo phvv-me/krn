@@ -8,7 +8,7 @@ block, and the batch is each column of the block. Each variance is the mean of s
 added inside the root, so a normalized block has zero mean and unit variance along its axes up to eps.
 """
 
-from krn import block_op, kernel, math
+from .. import block_op, kernel, math
 
 
 @block_op(kind="reduce")

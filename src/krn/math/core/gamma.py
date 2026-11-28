@@ -4,8 +4,10 @@ series with its power split carries the rest, and the reflection formula covers 
 coefficients are written out inline, since a kernel body cannot read a module constant."""
 
 from ... import math
+from ..._internals.forms import RealVersioned
 from ..._internals.operation import operation
-from ...types.numbers.floating import fp
+from ...facts.targets import Apple
+from ...types.numbers.floating import f32, fp
 from ._stirling_series import _stirling_series
 
 
@@ -61,6 +63,7 @@ def _gamma_below_ten[F: fp](z: F) -> F:
     return scale * product * _gamma_on_one_to_two(t)
 
 
+@RealVersioned
 @operation
 def gamma[F: fp](x: F) -> F:
     """The gamma function, as scipy.special.gamma: gamma(x) for every real x. The poles at the non-positive integers
@@ -86,3 +89,13 @@ def gamma[F: fp](x: F) -> F:
     result = math.where((x <= 0.0) and (x == math.floor(x)), math.nan, result)
     result = math.where(x == 0.0, math.copysign(x * 0.0 + math.inf, x), result)
     return math.where(x == math.inf, x, result)
+
+
+@gamma.on(Apple, method="approx")
+def _(x: f32):
+    """The approximate gamma of an f32 on an Apple GPU: its sign times the exponential of the approximate gammaln.
+
+    A non-positive integer and minus infinity give NaN, and a zero the infinity of its sign, as the precise version."""
+    value = math.gammasgn(x) * math.exp(math.gammaln(x), method="precise")
+    pole = x < 0.0 and x == math.floor(x)
+    return math.nan if pole else value

@@ -14,13 +14,13 @@ from typing import TYPE_CHECKING, overload
 
 import numpy as np
 
-from krn import Vector, atomic, cg, items, kernel, struct, tensor
-from krn._internals.arithmetic import align_up, ceildiv
-from krn.errors import PlacementError
-from krn.runtime.api import Device, default_device
-from krn.runtime.arguments import numpy_dtype
-from krn.types import Scalar, f16, f32, f64, i8, i16, i32, i64, u1, u8, u16, u32, u64
-from krn.types.numbers.floating import widens_to
+from .. import Vector, atomic, cg, items, kernel, struct, tensor
+from .._internals.arithmetic import align_up, ceildiv
+from ..errors import PlacementError
+from ..runtime.api import Device, default_device
+from ..runtime.arguments import numpy_dtype
+from ..types import Scalar, f16, f32, f64, i8, i16, i32, i64, u1, u8, u16, u32, u64
+from ..types.numbers.floating import widens_to
 
 if TYPE_CHECKING:  # strings.py builds on these columns, so its structs are named for the checker only
     from .strings import Documents, Strings, Unicode
@@ -804,7 +804,7 @@ def reduce(
         case Reduction.SUM:
             name, dtype = "fold_sum", _accumulator(_dtype_of(c), acc)
         case Reduction.MIN | Reduction.MAX:
-            name, dtype = f"fold_{kind.value}", _dtype_of(c)
+            name, dtype = f"fold_{kind!s}", _dtype_of(c)
         case _:
             raise ValueError(f"unknown reduction {kind}")
     out = _fold(launch, c, name, dtype)
@@ -838,10 +838,10 @@ def scan(
     chunks = ceildiv(rows, chunk)
     out = new_column(rows, dtype, device_of(c))
     totals = new_column(chunks, dtype, device_of(c))
-    _run(launch, f"scan_{kind.value}", chunks, c, out, totals, chunk)
+    _run(launch, f"scan_{kind!s}", chunks, c, out, totals, chunk)
     if chunks > 1:
         prefix = scan(launch, totals, kind, dtype, chunk)
-        _run(launch, f"scan_add_{kind.value}", rows, out, prefix, chunk)
+        _run(launch, f"scan_add_{kind!s}", rows, out, prefix, chunk)
     return out
 
 

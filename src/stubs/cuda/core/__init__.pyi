@@ -28,6 +28,9 @@ class DeviceProperties:
     warp_size: int
     max_threads_per_multiprocessor: int
     max_threads_per_block: int
+    max_grid_dim_x: int
+    max_grid_dim_y: int
+    max_grid_dim_z: int
     max_shared_memory_per_block: int
     max_registers_per_block: int
     clock_rate: int
@@ -42,6 +45,7 @@ class Buffer:
     def handle(self) -> int: ...
     @property
     def size(self) -> int: ...
+    def close(self, stream: Stream | None = None) -> None: ...
 
 class EventOptions:
     def __init__(

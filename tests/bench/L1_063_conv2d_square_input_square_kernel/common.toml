@@ -1,0 +1,83 @@
+# KernelBench level 1, problem 63: a 2D convolution, stride 1, padding 0, dilation 1, groups 1 and no bias, of a float32 input
+# of 16 x 16 x 1024 x 1024 with 128 output channels and a 3 by 3 kernel. KernelBench keeps the weights as module state; this
+# folder draws them as an input of shape out x in x kernel x kernel, uniform -1 to 1. KernelBench draws torch.rand (0 to 1)
+# for the input; this folder draws -1 to 1. Each image is independent, so a sampled check over the batch axis is exact.
+title = "Standard 2D convolution, square input and square kernel"
+kernelbench_level = 1
+kernelbench_id = 63
+topics = ["convolution", "windows"]
+seed = 20261111
+
+[sizes.kb]
+batch = 16
+in_channels = 16
+out_channels = 128
+kernel = 3
+height = 1024
+width = 1024
+
+# One eighth of kb's batch: the same channels and planes.
+[sizes.mid]
+batch = 2
+in_channels = 16
+out_channels = 128
+kernel = 3
+height = 1024
+width = 1024
+
+[sizes.small]
+batch = 2
+in_channels = 3
+out_channels = 4
+kernel = 3
+height = 9
+width = 11
+
+# Two images, the first and the last: one image's output is 128 x 1022 x 1022 values; the whole kb output copied to the
+# host (8.6 GB), eight images of it in float64 and the comparison's temporaries passed the RTX 4090 host's 62 GB (killed
+# for memory, 2026-11-24). Slicing the checked images on the device first is H5's streamed check.
+[check]
+batch = "batch"
+samples = 2
+
+[inputs.x]
+dtype = "float32"
+shape = ["batch", "in_channels", "height", "width"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[inputs.w]
+dtype = "float32"
+shape = ["out_channels", "in_channels", "kernel", "kernel"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+# Each output sums in_channels times kernel squared products of magnitude about one-third: a float32 sum of up to 144
+# terms, whose error is far inside the absolute floor for outputs of magnitude a few units.
+[tolerance]
+rtol = 0.001
+atol = 0.0001
+
+# Two FLOP per multiply-add: out_channels times the output plane times in_channels times kernel squared.
+[work]
+unit = "FLOP"
+ops = "2 * batch * out_channels * (height - kernel + 1) * (width - kernel + 1) * in_channels * kernel * kernel"
+bytes = "4 * (batch * in_channels * height * width + out_channels * in_channels * kernel * kernel + batch * out_channels * height * width)"
+
+[provenance.triton]
+source = "https://github.com/pytorch/pytorch, torch 2.15.0+cu132 as locked in the bench environment"
+path = "torch/_inductor/kernel/conv.py, the convolution2d TritonTemplate"
+revision = "2.15.0+cu132"
+license = "BSD-3-Clause"
+adapted = "implicit GEMM: output positions (image, row, column) as M, output channels as N, groups on the grid's third axis; K is the flat (input channel, kernel row, kernel column) index of the weights' rows rather than the template's channel blocks per tap, so few input channels pad no tap; the A tile gathered from the input with the stride, padding and dilation offsets and masks (the template has no dilation), no im2col buffer; the tile held as channels by positions so loads and stores run along NC(D)HW's contiguous columns; tiles set by the group's output channels, the next power of two from 16 to 128 channels by 256 positions up to 64 channels and 64 positions above, by 8 of K, 4 warps, 3 stages, no autotuning; the spatial extents, kernel shape, stride, padding and dilation compiled in as constexpr; int64 position index"
+strictness = "input_precision=\"ieee\" on tl.dot (the default TF32 rounds inputs to 10 bits); float32 accumulator; Triton's default FP fusion may contract a multiply-add"
+
+[provenance.helion]
+source = "https://github.com/pytorch/helion"
+path = "examples/matmul.py"
+revision = "bfa02d4f2fbca70758b57ab3825c164dff8bce5a"
+license = "BSD-3-Clause"
+adapted = "the matmul tile loop as the implicit GEMM of Inductor's convolution2d template (torch 2.15.0+cu132): hl.tile over the batch, the groups (block 1 each), the output channels and the output positions, an inner hl.tile over the flat (input channel, kernel row, kernel column) K; each A tile an hl.load gathered from the flat input at the strided, padded and dilated positions with the out-of-bounds taps masked, no im2col buffer, then torch.addmm with the weights' tile; a fixed Config of 64 channels by 256 positions by 8 of K, 4 warps, 3 stages; no autotuning"
+strictness = "dot_precision 'ieee' (the default is tf32); _triton_config_enable_fp_fusion False through hl.register_tunable and the Config; float32 accumulator"

@@ -2,8 +2,7 @@
 
 from functools import cached_property
 
-from krn._internals.dataclass import value
-
+from .._internals.dataclass import value
 from .._internals.records import envelope_size
 
 

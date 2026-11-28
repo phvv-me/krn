@@ -1,0 +1,69 @@
+# KernelBench level 1, problem 95: the cross entropy loss, the mean over rows of logsumexp(logits) minus the logit of
+# the target class, for logits of 32768 rows by 4096 classes at kb. KernelBench draws integer class labels, which the
+# float-only loader cannot draw; this folder draws one uniform value per row from 0 to 1 and takes its class as floor(u
+# times classes), which is uniform over the classes, in the setup and in the reference alike. The logits are drawn -1 to
+# 1. The output is one scalar, so a sampled check cannot compute it: mid and kb check the whole output where it fits
+# kbench's memory budget and are timed only past it, and small checks the full mean.
+title = "Cross entropy loss"
+kernelbench_level = 1
+kernelbench_id = 95
+topics = ["losses", "reduction", "softmax"]
+seed = 20261111
+
+[sizes.kb]
+batch = 32768
+classes = 4096
+
+[sizes.mid]
+batch = 4096
+classes = 4096
+
+[sizes.small]
+batch = 3
+classes = 70
+
+[inputs.logits]
+dtype = "float32"
+shape = ["batch", "classes"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[inputs.targets]
+dtype = "float32"
+shape = ["batch"]
+distribution = "uniform"
+low = 0.0
+high = 1.0
+
+[tolerance]
+rtol = 0.001
+atol = 0.00001
+
+# One exponential and one add per logit, and a log per row; the logits are read once.
+[work]
+unit = "FLOP"
+ops = "3 * batch * classes"
+bytes = "4 * batch * classes"
+
+[provenance.triton]
+source = "https://github.com/triton-lang/triton"
+path = "python/tutorials/02-fused-softmax.py"
+revision = "v3.9.0"
+license = "MIT"
+adapted = "pass one is one program per row, L1_024's streamed log softmax: blocks of up to 4096 columns carrying the online maximum and scaled sum (8 warps), then the row's log-sum-exp minus the logit of its class, floor(u classes) clipped to the last class as _torch.py derives it, into a buffer of row losses; pass two is one program folding the partials 1024 at a time into a float32 tile, summing it and dividing by the row count once; int64 offsets; no atomics, so the order is fixed; no autotuning"
+strictness = "float32 accumulation in a fixed order; libdevice's correctly rounded exp and log in place of Triton's approximate ones"
+
+[provenance.helion]
+source = "https://github.com/pytorch/helion"
+path = "examples/softmax.py and examples/sum.py"
+revision = "v1.6.0"
+license = "BSD-3-Clause"
+adapted = "kernel one is softmax_two_pass of examples/softmax.py as L1_024's streamed log softmax, 4096-column tiles carrying the running maximum and scaled sum, the class logit picked by matching the tile's column indices against floor(u classes) clipped to the last class, writing each row's loss; kernel two is sum_kernel of examples/sum.py over the partials as one row, folded 1024 at a time into a float32 tile and divided by the row count once; two kernels so each keeps one shape and Helion's cached call path; fixed Configs; no autotuning"
+strictness = "_triton_config_enable_fp_fusion False through hl.register_tunable and the Configs; fast_math off, so exp and log are exact; float32 accumulation in a fixed order, no atomics"
+
+# The number types this example also runs at, beside its inputs' own, and the languages whose version is written
+# once for every one of them.
+[types]
+names = ["float16", "bfloat16", "float8_e4m3fn", "float4_e2m1fn"]
+languages = ["krn", "torch", "torch_compile"]

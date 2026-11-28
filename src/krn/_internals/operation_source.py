@@ -7,9 +7,9 @@ from importlib import import_module
 from pathlib import Path
 from types import FunctionType
 
-from krn.compiler.dtypes import Sketch
-from krn.compiler.source import Location, Module, first_line, location_of, plain, runtime_module, source_closure
-from krn.errors import CaptureError, Span
+from ..compiler.dtypes import Sketch
+from ..compiler.source import Location, Module, first_line, location_of, plain, runtime_module, source_closure
+from ..errors import CaptureError, Span
 
 
 def definition_at(site: Location, name: str) -> tuple[Module, ast.FunctionDef]:

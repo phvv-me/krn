@@ -60,7 +60,7 @@ def flash_attention(
         acc *= corr
         acc += p.to(T.f16) @ v[head, c : c + t.bk, 0 : t.d]
         m = m_new
-    o[head, rows, 0 : t.d] = (acc / total).to(T.f16)
+    o[head, rows, 0 : t.d] = acc / total
 
 
 def reference(q: np.ndarray, k: np.ndarray, v: np.ndarray, causal: bool) -> np.ndarray:

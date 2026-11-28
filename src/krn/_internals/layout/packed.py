@@ -11,8 +11,7 @@ from enum import StrEnum, auto
 from functools import cached_property
 from math import prod
 
-from krn._internals.dataclass import value
-
+from ..dataclass import value
 from .view import LayoutError
 
 

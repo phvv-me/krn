@@ -5,7 +5,7 @@ import json
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from krn._internals.dataclass import value
+from ..dataclass import value
 
 type Json = str | int | float | bool | Sequence[Json] | Mapping[str, Json] | None
 

@@ -6,11 +6,11 @@ the item that prints them."""
 
 from collections.abc import Iterator
 
-from krn.compiler.admission import target_refusal
-from krn.compiler.contract import ReductionOrder
-from krn.compiler.dtypes import Kind
-from krn.compiler.exits import deferred_checks
-from krn.compiler.ir import (
+from ...compiler.admission import target_refusal
+from ...compiler.contract import ReductionOrder
+from ...compiler.dtypes import Kind
+from ...compiler.exits import deferred_checks
+from ...compiler.ir import (
     BlockBody,
     Blocked,
     Conv,
@@ -24,18 +24,17 @@ from krn.compiler.ir import (
     qualified,
     slots,
 )
-from krn.compiler.layout import RING_NAME, SHARED_ALIGNMENT
-from krn.compiler.matrix import plan_products
-from krn.compiler.numerics import ORDER_SENSITIVE_REDUCTIONS, expressions
-from krn.compiler.validity import children, masked_tiles
-from krn.errors import Span, TargetError
-from krn.facts.targets import Target
-
+from ...compiler.layout import RING_NAME, SHARED_ALIGNMENT
+from ...compiler.matrix import plan_products
+from ...compiler.numerics import ORDER_SENSITIVE_REDUCTIONS, expressions
+from ...compiler.validity import children, masked_tiles
+from ...errors import Span, TargetError
+from ...facts.targets import Target
 from .argument_block import split
 from .collectives import BLOCK_COUNT, BLOCK_VOTES, block_warps
 from .dialect import CONSTANT_SPACE, DEVICE_SPACE, Dialect, dialect_for, named_for
 from .distribute import TREE_DTYPES, distributed_vars
-from .failure import Failure, buffer_parameter
+from .failure import Failure, buffer_parameter, masked_raise_frames
 from .function import Function
 from .llvm_type import TARGET, ScalarType
 from .memory import GLOBAL_SPACE, Memory
@@ -183,7 +182,16 @@ class KernelPrinter:
         function = module.function(kernel.name, parameters, kernel.span, block)
         if debug:
             cls._name_scalars(function, kernel)
-        failure = None if kernel.errors is None else Failure(function, kernel.errors.slots, deferred_checks(kernel))
+        failure = (
+            None
+            if kernel.errors is None
+            else Failure(
+                function,
+                kernel.errors.slots,
+                deferred_checks(kernel),
+                masked_raise_frames(kernel, lanes, dialect.shared_arguments),
+            )
+        )
         if failure is not None:
             module.report(failure.record)
         classes = None if kernel.errors is None else kernel.errors.classes

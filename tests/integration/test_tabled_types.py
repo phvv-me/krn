@@ -138,7 +138,7 @@ def test_a_function_with_no_table_computes_through_float32_and_warns_on_every_de
         # j0(1) is 0.7652, which is 0.75 on a grid that steps by 0.0625 there, and 1 * 1 + 1 is 2
         for probe, want in ((callers.unlisted, 0.75), (callers.fused, 2.0)):
             out = np.zeros_like(codes)
-            with pytest.warns(PerformanceWarning, match="f8e4m3fn is emulated"):
+            with pytest.warns(PerformanceWarning, match="no f8e4m3fn form"):
                 probe[device](codes, out)
             assert out.astype(np.float64).tolist() == [want] * 4, (device.target.arch, want, out)
 
@@ -157,7 +157,7 @@ def test_a_function_with_no_table_of_an_fnuz_float_or_a_block_scale_computes_thr
         want = special.j0(codes.astype(np.float64)).astype(np.float32).astype(kind)
     for device in krn.devices():
         out = np.zeros_like(codes)
-        with pytest.warns(PerformanceWarning, match="is emulated"):
+        with pytest.warns(PerformanceWarning, match="form on"):
             callers.unlisted_of_any[device](codes, out)
         assert np.array_equal(out.view(np.uint8), want.view(np.uint8)), device.target.arch
 
@@ -234,7 +234,7 @@ def test_a_function_of_a_c8_is_its_table_or_computes_in_c64_or_is_refused_by_nam
         callers.root_in_a_byte[device](held, out)
         assert out["nibbles"].tolist() == [low | high << 4 for low, high in roots], device.target.arch
         out, twin = np.zeros_like(held), np.zeros_like(held)
-        with pytest.warns(PerformanceWarning, match="c8 is emulated"):
+        with pytest.warns(PerformanceWarning, match="no c8 form"):
             callers.unlisted_in_a_byte[device](held, out, twin)
         assert out["nibbles"].tolist() == twin["nibbles"].tolist(), device.target.arch
         with pytest.raises(TargetError, match="erf has no table for c8"):
@@ -295,7 +295,7 @@ def test_a_function_of_a_c16_is_2_tables_or_computes_in_c64_or_is_refused_by_nam
         callers.root_in_2_bytes[device](held, out)
         assert out.view(np.uint8).reshape(-1, 2).tolist() == [list(pair) for pair in roots], device.target.arch
         out, twin = np.zeros_like(held), np.zeros_like(held)
-        with pytest.warns(PerformanceWarning, match="c16 is emulated"):
+        with pytest.warns(PerformanceWarning, match="no c16 form"):
             callers.unlisted_in_2_bytes[device](held, out, twin)
         assert np.array_equal(out.view(np.uint8), twin.view(np.uint8)), device.target.arch
         with pytest.raises(TargetError, match="erf has no table for c16"):

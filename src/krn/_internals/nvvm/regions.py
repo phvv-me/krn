@@ -12,11 +12,10 @@ it, and that form is refused by name.
 
 from typing import TYPE_CHECKING
 
-from krn._internals.dataclass import value
-from krn.compiler.ir import Chain, Handler, Raise, Reraise, Stmt, Try, Var
-from krn.errors import TargetError
-from krn.exceptions.table import ErrorClassTable
-
+from ...compiler.ir import Chain, Handler, Raise, Reraise, Stmt, Try, Var
+from ...errors import TargetError
+from ...exceptions.table import ErrorClassTable
+from ..dataclass import value
 from .failure import FLAG, RECORD, RETURN, Link
 from .llvm_type import TARGET
 from .record import TYPE

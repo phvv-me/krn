@@ -1,0 +1,63 @@
+# Correctness folder F9 (fp4 pairs): every byte of kbench's `codes` distribution on uint8 (256 bytes), each holding two E2M1
+# codes, low nibble first. Each row decodes the two codes. The device holds fp4 one code to a byte, so the byte's pair is
+# read by integer arithmetic in the kernel (bitcast refuses 4-bit floats), and the decode is the OCP closed form of common.py.
+title = "Decode both E2M1 codes of every packed byte, low nibble first, against the OCP MX closed form"
+topics = ["fp4", "E2M1", "packed pairs", "signed zero", "exhaustive"]
+seed = 20261113
+
+[sizes.kb]
+codes = 256
+
+[sizes.mid]
+codes = 256
+
+[sizes.small]
+codes = 256
+
+# Every row is checked at every size class: the whole byte space is 256 bytes.
+[check]
+batch = "codes"
+samples = 256
+
+[inputs.codes]
+dtype = "uint8"
+shape = ["codes"]
+distribution = "codes"
+low = 0.0
+high = 255.0
+
+# Every E2M1 value is exact in float64, so the decode must be bit exact; the sign of zero is checked separately.
+[tolerance]
+rtol = 0.0
+atol = 0.0
+
+[work]
+unit = "op"
+ops = "8 * codes"
+bytes = "3 * codes"
+
+[provenance.krn]
+source = "written for krn: one item per byte, each nibble decoded in integer arithmetic (the e2m1 closed form) to float32"
+
+[provenance.numpy]
+source = "OCP MX v1.0 FP4 E2M1 closed form, written in common.py from its exponent and mantissa fields"
+
+[provenance.torch]
+source = "written for this folder: torch's float4_e2m1fn_x2 holds bytes but has no cast, so a lookup in kbench.tensors.Codec's table of the 16 E2M1 values stands in for the decode of each nibble (torch 2.15)"
+strictness = "exact, zero signs included"
+
+[provenance.triton]
+source = "https://github.com/triton-lang/triton"
+path = "python/tutorials/01-vector-add.py"
+revision = "v3.9.0"
+license = "MIT"
+adapted = "the elementwise kernel with a 1024-lane block, its int64 offsets and mask; the OCP MX E2M1 closed form, the mantissa scaled by a power of two built from bits, since PTX's cvt.rn.f16x2.e2m1x2 needs sm_100a or newer; no autotuning"
+strictness = "exact, zero signs included"
+
+[provenance.helion]
+source = "https://github.com/pytorch/helion"
+path = "examples/add.py"
+revision = "v1.6.0"
+license = "BSD-3-Clause"
+adapted = "the elementwise tile loop of add.py, one hl.tile over the flat input, the E2M1 closed form in integer torch ops, since hl.float4_e2m1fn_x2_to_float32 is PTX's cvt.rn.f16x2.e2m1x2, which needs sm_100a or newer; a fixed Config of 512-element tiles and 8 warps (E1_exp's); no autotuning"
+strictness = "_triton_config_enable_fp_fusion False through hl.register_tunable and the Config; exact, zero signs included"

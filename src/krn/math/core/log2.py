@@ -32,7 +32,7 @@ def log2[F: fp](x: F) -> F:
     intercepted_by_capture("math.log2")
 
 
-@log2.specialize
+@log2.on
 def _(x: f16 | bf16):
     """The base-two logarithm of a half on a device with no function for the type.
 
@@ -40,7 +40,7 @@ def _(x: f16 | bf16):
     return _half_log2_scaled(x, u64(4611686018427387904))
 
 
-@log2.specialize(target=CPU)
+@log2.on(CPU)
 def _(x: f16 | bf16):
     """The base-two logarithm of a half on a CPU, exact on every code.
 
@@ -49,7 +49,7 @@ def _(x: f16 | bf16):
     return fast.to(x.dtype) if _half_settled(fast, x) else log2(x.to(f64)).to(x.dtype)
 
 
-@log2.specialize(target=Apple)
+@log2.on(Apple)
 def _(x: bf16):
     """The base-two logarithm of a bf16 on an Apple GPU, which has no f64 and reads a subnormal as zero.
 

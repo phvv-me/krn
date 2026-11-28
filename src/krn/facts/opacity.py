@@ -8,8 +8,7 @@ types, and the krn note on `Tile.mma` in `frontend/memory.py` for the recovered 
 
 from enum import StrEnum, auto
 
-from krn._internals.dataclass import value
-
+from .._internals.dataclass import value
 from .targets import Opaque, Target
 
 

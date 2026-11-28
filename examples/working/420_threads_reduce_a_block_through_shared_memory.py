@@ -33,7 +33,7 @@ def block_sum(x: Vector[T.f32], out: Vector[T.f32]) -> None:
     scratch = shared_array(T.f32, 256)
     t = thread.index().x
     i = grid.thread_rank()
-    scratch[t] = x[i] if i < x.shape[0] else T.f32(0.0)
+    scratch[t] = x[i] if i < x.shape[0] else 0.0
     block.sync()
     for step in range(8):  # log2(256): each round halves the active lanes
         stride = 128 >> step
@@ -50,12 +50,12 @@ def block_sum(x: Vector[T.f32], out: Vector[T.f32]) -> None:
 @kernel
 def block_votes(x: Vector[T.i32], counts: Vector[T.u32], anyone: Vector[T.i32]) -> None:
     i = grid.thread_rank()
-    positive = T.u1(i < x.shape[0] and x[i] > 0)
+    positive = i < x.shape[0] and x[i] > 0
     n = block.count(positive)
     some = block.any(positive)
     if thread.index().x == 0:
         counts[block.index().x] = n
-        anyone[block.index().x] = T.i32(1) if some else T.i32(0)
+        anyone[block.index().x] = some
 
 
 def main() -> None:

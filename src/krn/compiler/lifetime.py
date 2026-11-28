@@ -17,9 +17,8 @@ from collections import Counter
 from collections.abc import Callable, Iterable
 from functools import partial
 
-from krn.frontend.memory import Space
-
 from ..errors import CaptureError, Span
+from ..frontend.memory import Space
 from .ir import (
     Accumulate,
     Assign,

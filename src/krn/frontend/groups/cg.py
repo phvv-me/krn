@@ -20,14 +20,14 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable
 from typing import overload
 
-from krn.types import Integer, Scalar, u1, u32, u64
-
+from ...types import Integer, Scalar, u1, u32, u64
 from ..kernel import kernel, static_assert
 from ..memory import Vector
 from ..records import Const, struct
 from ..scopes import ffs, popc, shared_array
 from . import block, cluster, grid, warp
 
+BLOCK_THREADS = 1024  # the most threads a block holds, so its slots hold one value a warp
 type Operator[T] = Callable[[T, T], T]
 type PairOperator[T, U] = Callable[[T, U, T, U], tuple[T, U]]
 
@@ -43,6 +43,10 @@ def plus[T: Scalar](a: T, b: T) -> T: ...
 def plus(a: int, b: int) -> int: ...
 
 
+@overload
+def plus(a: float, b: float) -> float: ...
+
+
 @kernel
 def plus(a, b):
     return a + b
@@ -54,6 +58,10 @@ def times[T: Scalar](a: T, b: T) -> T: ...
 
 @overload
 def times(a: int, b: int) -> int: ...
+
+
+@overload
+def times(a: float, b: float) -> float: ...
 
 
 @kernel
@@ -69,6 +77,10 @@ def less[T: Scalar](a: T, b: T) -> T: ...
 def less(a: int, b: int) -> int: ...
 
 
+@overload
+def less(a: float, b: float) -> float: ...
+
+
 @kernel
 def less(a, b):
     return min(a, b)
@@ -80,6 +92,10 @@ def greater[T: Scalar](a: T, b: T) -> T: ...
 
 @overload
 def greater(a: int, b: int) -> int: ...
+
+
+@overload
+def greater(a: float, b: float) -> float: ...
 
 
 @kernel
@@ -186,14 +202,36 @@ class Group(ABC):
     @abstractmethod
     def sync(self) -> None: ...
 
-    @abstractmethod
+    @overload
     def reduce[T: Scalar](self, x: T, op: Operator[T]) -> T: ...
+    @overload
+    def reduce[N: (int, float)](self, x: N, op: Operator[N]) -> N: ...
+    def reduce(self, x, op):
+        return self._reduce(x, op)
 
-    @abstractmethod
+    @overload
     def inclusive_scan[T: Scalar](self, x: T, op: Operator[T]) -> T: ...
+    @overload
+    def inclusive_scan[N: (int, float)](self, x: N, op: Operator[N]) -> N: ...
+    def inclusive_scan(self, x, op):
+        return self._inclusive_scan(x, op)
+
+    @overload
+    def exclusive_scan[T: Scalar](self, x: T, op: Operator[T], identity: T | float) -> T: ...
+    @overload
+    def exclusive_scan[N: (int, float)](self, x: N, op: Operator[N], identity: N) -> N: ...
+    def exclusive_scan(self, x, op, identity):
+        """Rank zero receives `identity`, the neutral element of `op`: 0 for add, +inf for min, ~0 for and."""
+        return self._exclusive_scan(x, op, identity)
 
     @abstractmethod
-    def exclusive_scan[T: Scalar](self, x: T, op: Operator[T], identity: T) -> T: ...
+    def _reduce[T: Scalar](self, x: T, op: Operator[T]) -> T: ...
+
+    @abstractmethod
+    def _inclusive_scan[T: Scalar](self, x: T, op: Operator[T]) -> T: ...
+
+    @abstractmethod
+    def _exclusive_scan[T: Scalar](self, x: T, op: Operator[T], identity: T) -> T: ...
 
     def reverse_inclusive_scan[T: Scalar](self, x: T, op: Operator[T]) -> T:
         """Member i combines members i to the end, in order. A tile and a thread block have it; other groups refuse."""
@@ -225,11 +263,9 @@ class ThreadBlock(Group):
         )
         return u64(0)
 
-    def reduce[T: Scalar](self, x: T, op: Operator[T]) -> T:
-        tile = tiled_partition(self, warp.size())
-        dtype = type(x)
-        slots = shared_array(dtype, 1024 // warp.size())
-        x = tile.reduce(x, op)
+    def _reduce[T: Scalar](self, x: T, op: Operator[T]) -> T:
+        x = tiled_partition(self, warp.size()).reduce(x, op)
+        slots = shared_array(type(x), BLOCK_THREADS // warp.size())
         if warp.lane() == 0:
             slots[warp.index()] = x
         block.sync()
@@ -244,7 +280,7 @@ class ThreadBlock(Group):
         butterfly through shared memory, lane `l` taking lane `l ^ k` for k = 16, 8, 4, 2, 1, and the group totals fold
         in group order. That is the tree `reduce` takes on a warp of 32 lanes, so the bits agree on every target."""
         rank = block.thread_rank()
-        slots = shared_array(type(x), 1024)
+        slots = shared_array(type(x), BLOCK_THREADS)
         slots[rank] = x
         block.sync()
         for distance in [16, 8, 4, 2, 1]:
@@ -258,11 +294,11 @@ class ThreadBlock(Group):
         block.sync()
         return total
 
-    def inclusive_scan[T: Scalar](self, x: T, op: Operator[T]) -> T:
+    def _inclusive_scan[T: Scalar](self, x: T, op: Operator[T]) -> T:
         x = warp.scan_order(x)
         tile = tiled_partition(self, warp.size())
         dtype = type(x)
-        slots = shared_array(dtype, 1024 // warp.size())
+        slots = shared_array(dtype, BLOCK_THREADS // warp.size())
         x = tile.inclusive_scan(x, op)
         if warp.lane() == warp.size() - 1:
             slots[warp.index()] = x
@@ -282,7 +318,7 @@ class ThreadBlock(Group):
         x = warp.scan_order(x)
         rank = block.thread_rank()
         lane = rank % 32
-        slots = shared_array(type(x), 1024)
+        slots = shared_array(type(x), BLOCK_THREADS)
         slots[rank] = x
         block.sync()
         for distance in [1, 2, 4, 8, 16]:
@@ -305,8 +341,8 @@ class ThreadBlock(Group):
         totals of the warps before it."""
         x, u = warp.block_scan_order(x), warp.block_scan_order(u)
         tile = tiled_partition(self, warp.size())
-        slots_x = shared_array(type(x), 1024 // warp.size())
-        slots_u = shared_array(type(u), 1024 // warp.size())
+        slots_x = shared_array(type(x), BLOCK_THREADS // warp.size())
+        slots_u = shared_array(type(u), BLOCK_THREADS // warp.size())
         x, u = tile.inclusive_scan_pair(x, u, op)
         if warp.lane() == warp.size() - 1:
             slots_x[warp.index()] = x
@@ -321,10 +357,9 @@ class ThreadBlock(Group):
         block.sync()
         return x, u
 
-    def exclusive_scan[T: Scalar](self, x: T, op: Operator[T], identity: T) -> T:
+    def _exclusive_scan[T: Scalar](self, x: T, op: Operator[T], identity: T) -> T:
         tile = tiled_partition(self, warp.size())
-        dtype = type(x)
-        slots = shared_array(dtype, 1024 // warp.size())
+        slots = shared_array(type(x), BLOCK_THREADS // warp.size())
         total = tile.inclusive_scan(x, op)
         if warp.lane() == warp.size() - 1:
             slots[warp.index()] = total
@@ -346,7 +381,7 @@ class ThreadBlock(Group):
         tile = tiled_partition(self, warp.size())
         dtype = type(x)
         warps = (self.size() + warp.size() - 1) // warp.size()
-        slots = shared_array(dtype, 1024 // warp.size())
+        slots = shared_array(dtype, BLOCK_THREADS // warp.size())
         valid = min(self.size() - warp.index() * warp.size(), warp.size())
         x = tile._reverse_scan(x, op, valid)
         if warp.lane() == 0:
@@ -370,6 +405,15 @@ class Subgroup(Group):
 
     @abstractmethod
     def mask(self) -> u64: ...
+
+    @abstractmethod
+    def shfl_up[T: Scalar](self, x: T, delta: int) -> T: ...
+
+    def _exclusive_scan[T: Scalar](self, x: T, op: Operator[T], identity: T) -> T:
+        x = self.shfl_up(self.inclusive_scan(x, op), 1)
+        if self.thread_rank() == 0:
+            x = identity
+        return x
 
 
 @struct
@@ -432,12 +476,12 @@ class Tile(Subgroup):
             u64(0xFFFFFFFFFFFFFFFF) >> (64 - self.lanes)
         )
 
-    def reduce[T: Scalar](self, x: T, op: Operator[T]) -> T:
+    def _reduce[T: Scalar](self, x: T, op: Operator[T]) -> T:
         for offset in [self.lanes >> k for k in range(1, 7) if self.lanes >> k != 0]:
             x = op(x, self.shfl_xor(x, offset))
         return x
 
-    def inclusive_scan[T: Scalar](self, x: T, op: Operator[T]) -> T:
+    def _inclusive_scan[T: Scalar](self, x: T, op: Operator[T]) -> T:
         x = warp.scan_order(x)
         for offset in [1 << k for k in range(6) if (1 << k) < self.lanes]:
             y = self.shfl_up(x, int(offset))
@@ -455,14 +499,6 @@ class Tile(Subgroup):
             if self.thread_rank() >= offset:
                 x, u = op(left_x, left_u, x, u)
         return x, u
-
-    def exclusive_scan[T: Scalar](self, x: T, op: Operator[T], identity: T) -> T:
-        """Rank zero receives `identity`, the neutral element of `op` (0 for add, +inf for min, all ones for and)."""
-        x = self.inclusive_scan(x, op)
-        x = self.shfl_up(x, 1)
-        if self.thread_rank() == 0:
-            x = identity
-        return x
 
     def reverse_inclusive_scan[T: Scalar](self, x: T, op: Operator[T]) -> T:
         """Lane i combines lanes i to the end of the tile, in order: the scan of the tile read from its last lane."""
@@ -567,7 +603,7 @@ class Coalesced(Subgroup):
         absolute = warp.match_any(x, self.members)
         return self._relative(absolute)
 
-    def inclusive_scan[T: Scalar](self, x: T, op: Operator[T]) -> T:
+    def _inclusive_scan[T: Scalar](self, x: T, op: Operator[T]) -> T:
         x = warp.block_scan_order(x)
         for k in range(6):
             offset = u32(1 << k)
@@ -577,17 +613,9 @@ class Coalesced(Subgroup):
                     x = op(y, x)
         return x
 
-    def reduce[T: Scalar](self, x: T, op: Operator[T]) -> T:
+    def _reduce[T: Scalar](self, x: T, op: Operator[T]) -> T:
         x = self.inclusive_scan(x, op)
         return self.shfl(x, int(self.size() - 1))
-
-    def exclusive_scan[T: Scalar](self, x: T, op: Operator[T], identity: T) -> T:
-        """Rank zero receives `identity`, the neutral element of `op`."""
-        x = self.inclusive_scan(x, op)
-        x = self.shfl_up(x, 1)
-        if self.thread_rank() == 0:
-            x = identity
-        return x
 
 
 @struct
@@ -670,8 +698,16 @@ def binary_partition(parent: Subgroup, predicate: u1) -> Coalesced:
     return Coalesced(members)
 
 
+@overload
+def reduce[T: Scalar](group: Group, x: T, op: Operator[T]) -> T: ...
+
+
+@overload
+def reduce[N: (int, float)](group: Group, x: N, op: Operator[N]) -> N: ...
+
+
 @kernel
-def reduce[T: Scalar](group: Group, x: T, op: Operator[T]) -> T:
+def reduce(group, x, op):
     return group.reduce(x, op)
 
 

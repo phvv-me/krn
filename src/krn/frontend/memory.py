@@ -164,6 +164,10 @@ def zeros[R: Rank](
     dtype: Selector, /, *extent: int, space: Space | SpaceName = Space.REGISTERS
 ) -> Tile[FloatingPoint, R]: ...
 @overload
+def zeros[R: Rank](
+    rows: int, cols: int, /, *extent: int, space: Space | SpaceName = Space.REGISTERS
+) -> Tile[FloatingPoint, R]: ...
+@overload
 def zeros[E: Scalar, R: Rank](
     shape: int | tuple[int, ...], /, *, dtype: type[E] | None = None, device: DeviceArg = None
 ) -> Tensor[E, R]: ...
@@ -175,9 +179,9 @@ def zeros(
     dtype: type[Scalar] | None = None,
     device: DeviceArg = None,
 ) -> Tile | Tensor:
-    """A tile of zeros in a kernel body; the dtype may be a type or a selector such as `acc(f16)` or `fp.mmax(16)`. On
-    the host, `zeros(shape, dtype=..., device=...)` is a tensor of zeros on `device`, float32 unless `dtype` names
-    another."""
+    """A tile of zeros in a kernel body; the dtype may be a type or a selector such as `acc(f16)` or `fp.mmax(16)`, or
+    left out (`zeros(64, 64)`) for an accumulator that its first accumulation types. On the host, `zeros(shape,
+    dtype=..., device=...)` is a tensor of zeros on `device`, float32 unless `dtype` names another."""
     if not isinstance(shape_or_dtype, int | tuple) or extent or space != Space.REGISTERS:
         raise kernel_form_on_host("zeros", "dtype, *extent", "krn.zeros(shape, dtype=..., device=...)")
     return HOST_FACTORIES["zeros"](shape_or_dtype, dtype=dtype, device=device)

@@ -16,7 +16,6 @@ shows how many the log buffer dropped, which is reported as a warning rather tha
 """
 
 import ctypes
-import itertools
 import logging
 import mmap
 import os
@@ -34,15 +33,16 @@ import Foundation
 import Metal
 import numpy as np
 
-from krn import Tensor, debug
-from krn._devices.access import require_stream_owner
-from krn._devices.allocation import Allocation, Provider, Route
-from krn._internals.air.toolchain import tool
-from krn._internals.layout import Lowering, ViewDescriptor
-from krn.backends import metal
-from krn.backends._metal import (
+from .. import Tensor, debug
+from .._devices.access import require_stream_owner
+from .._devices.allocation import Allocation, Provider, Route
+from .._internals.air.toolchain import tool
+from .._internals.layout import Lowering, ViewDescriptor
+from ..backends import metal
+from ..backends._metal import (
     Dispatch,
     MetalDevice,
+    MetalStorage,
     MetalStream,
     MetalTensor,
     PrintSink,
@@ -51,33 +51,35 @@ from krn.backends._metal import (
     tensors,
     value_of,
 )
-from krn.compiler.dtypes import Dtype, from_sketch, to_sketch
-from krn.errors import CompileFailure, DeviceLookupError, TargetError, first_message
-from krn.exceptions.program import ExpectedLaunches, PendingLaunch
-from krn.facts.targets import Apple
-from krn.frontend.ein import Op
-from krn.frontend.memory import SupportsDLPack
-from krn.frontend.tile import Rank
-from krn.hw.devices.base import Adapter
-from krn.layout import Layout, layout_of
-from krn.lib.tensor_copy import dense_copy
-from krn.lib.tensor_ein import ein
-from krn.lib.tensor_elementwise import HostElementwise
-from krn.lib.tensor_reduce import reduce
-from krn.lib.tensor_scan import cumprod, cumsum, softmax
-from krn.profile.providers.apple.tracer import observe
-from krn.types.numbers.floating import FloatingPoint, Selector
-from krn.types.numbers.scalar import Scalar
-
-from ..frontend.tensor import Reduction
-from ..types.numbers.integer import u1
+from ..compiler.dtypes import from_sketch, to_sketch
+from ..errors import CompileFailure, DeviceLookupError, TargetError, first_message
+from ..exceptions.program import ExpectedLaunches, PendingLaunch
+from ..facts.targets import Apple
+from ..frontend.memory import SupportsDLPack
+from ..frontend.tile import Rank
+from ..hw.devices.base import Adapter
+from ..lib.host_tensor import HostTensor
+from ..profile.providers.apple.tracer import is_observing, observe
+from ..types.numbers.floating import FloatingPoint, Selector
+from ..types.numbers.scalar import Scalar
 from .api import HostArgument, require_byte_range
-from .arguments import CARD_NUMPY, host_element, host_view, numpy_dtype, packed_image, refuse_sub_byte, require_dims
+from .arguments import (
+    CARD_NUMPY,
+    dtype_name,
+    host_element,
+    host_view,
+    numpy_dtype,
+    packed_image,
+    refuse_sub_byte,
+    require_dims,
+)
 from .completion import Completion, Held, Joined, Keeper, Waiter
+from .constants import TENSORS_BUDGET, TENSORS_IDLE
 from .host import Device, Event, Graph, Stream, current_stream
 from .interop import ArrayExport, HostMemory, host_export
 from .metal_graph import USAGE, MetalGraph, MetalReplay
 from .permission import Permission, instead_of_sharing, share_reason
+from .shared_pool import SharedBufferPool
 
 if TYPE_CHECKING:
     from Metal import (
@@ -95,8 +97,91 @@ COMPLETED = 4  # MTLCommandBufferStatusCompleted
 FAULTED = 5  # MTLCommandBufferStatusError
 LOG_BYTES = 1 << 20  # the log buffer of a launch that prints, the size of NVIDIA's printf FIFO
 COUNTER_BYTES = 4  # the launch's line counter: one uint32
-_TOKENS = itertools.count(1)  # the pointer token of each tensor, which a launch record names its storage by
 log = logging.getLogger(__name__)
+
+
+# The dispatches a command buffer holds before it is committed, so the GPU runs while the host encodes more: 64 had
+# the lowest drained time of 8 to 256 (M4 Pro, 1024 floats, 2026-11-25).
+BATCH = 64
+
+
+class CommandBatch:
+    """The open command buffer of a queue, whose one compute encoder takes each dispatch in launch order.
+
+    Making and committing a command buffer costs about 14 us a launch on the M4 Pro, where a dispatch appended to an
+    open encoder costs about 2 (2026-11-25). The encoder dispatches serially, so the queue runs the same work in the
+    same order. The buffer is committed once something must follow it: a marker, a wait on one of its launches, a
+    graph replay, a launch that takes a command buffer of its own, or `BATCH` dispatches. Several threads launch on
+    one device and its waiter commits from its own thread, so the batch changes under one lock."""
+
+    def __init__(self, queue: MTLCommandQueue) -> None:
+        self._queue, self._lock = queue, threading.Lock()
+        self._command: MTLCommandBuffer | None = None
+        self._encoder: MTLComputeCommandEncoder | None = None
+        self._count = 0
+        self._pipeline: MTLComputePipelineState | None = None
+        self._bound: dict[int, MTLBuffer | bytes] = {}  # what the encoder holds at each index
+
+    def _bind(self, encoder: MTLComputeCommandEncoder, dispatch: Dispatch) -> None:
+        """Bind what `dispatch` binds and the encoder does not hold yet.
+
+        An encoder keeps its bindings across its dispatches, so a repeated launch, whose dispatch holds the very
+        pipeline, buffers and block of the last one, binds nothing."""
+        if dispatch.pipeline is not self._pipeline:
+            encoder.setComputePipelineState_(dispatch.pipeline)
+            self._pipeline = dispatch.pipeline
+        if dispatch.reached:  # the buffers the argument block names are not bound, so Metal needs them made resident
+            encoder.useResources_count_usage_(list(dispatch.reached), len(dispatch.reached), USAGE)
+        self._bind_buffers(encoder, dispatch)
+
+    def _bind_buffers(self, encoder: MTLComputeCommandEncoder, dispatch: Dispatch) -> None:
+        """Bind each buffer of `dispatch` and its argument block after them, where the encoder holds another."""
+        bound = self._bound
+        for index, buffer in enumerate(dispatch.buffers):
+            if bound.get(index) is not buffer:
+                encoder.setBuffer_offset_atIndex_(buffer, 0, index)
+                bound[index] = buffer
+        if (block := dispatch.block) and bound.get(at := len(dispatch.buffers)) is not block:
+            encoder.setBytes_length_atIndex_(block, len(block), at)
+            bound[at] = block
+
+    def _commit(self, command: MTLCommandBuffer, encoder: MTLComputeCommandEncoder) -> None:
+        """End the encoding, commit the buffer and leave none open. The caller holds the lock."""
+        encoder.endEncoding()
+        command.commit()
+        self._command = self._encoder = self._pipeline = None
+        self._bound, self._count = {}, 0
+
+    def _open(self) -> tuple[MTLCommandBuffer, MTLComputeCommandEncoder]:
+        """The open command buffer and its encoder, made when none is open. The caller holds the lock."""
+        if (command := self._command) is None or (encoder := self._encoder) is None:
+            command = self._command = self._queue.commandBuffer()
+            encoder = self._encoder = command.computeCommandEncoder()
+        return command, encoder
+
+    def append(self, dispatch: Dispatch) -> MTLCommandBuffer:
+        """Encode `dispatch` into the open command buffer and return that buffer.
+
+        A buffer is opened when none is, and committed once it holds `BATCH` dispatches."""
+        with self._lock:
+            command, encoder = self._open()
+            self._bind(encoder, dispatch)
+            encoder.dispatchThreadgroups_threadsPerThreadgroup_(*dispatch.sizes)
+            self._count += 1
+            if self._count >= BATCH:
+                self._commit(command, encoder)
+            return command
+
+    def commit(self, command: MTLCommandBuffer | None = None) -> MTLCommandBuffer | None:
+        """Commit the open command buffer and return it, or None when none is open.
+
+        Given `command`, the open buffer is committed only when it is that one."""
+        with self._lock:
+            if (open_command := self._command) is None or (command is not None and command is not open_command):
+                return None
+            assert self._encoder is not None  # opened with the command buffer
+            self._commit(open_command, self._encoder)
+            return open_command
 
 
 class CommandFault(RuntimeError):
@@ -223,6 +308,7 @@ class AppleEvent(Completion):
         return done
 
     def _finish(self) -> None:
+        self.stream.device.commands.commit(self.command)  # a launch's event may be the buffer still open
         self.command.waitUntilCompleted()
         if self.command.status() == FAULTED:
             fault = CommandFault(str(error) if (error := self.command.error()) is not None else "the GPU faulted")
@@ -273,16 +359,25 @@ class AppleStream(Stream, MetalStream):
         return tuple(dispatches)
 
     def submit(self, dispatch: Dispatch) -> MTLCommandBuffer | None:
+        """Append `dispatch` to the device's open command buffer and return that buffer.
+
+        A launch that prints carries its log state and a profiled one is timed alone, so each takes a command buffer
+        of its own, after the open one."""
         if (captured := self._captured) is not None:
             captured.append(dispatch)
             return None
+        if dispatch.sink is None and not is_observing():
+            return self._device.commands.append(dispatch)
+        return self._alone(dispatch)
+
+    def _alone(self, dispatch: Dispatch) -> MTLCommandBuffer:
+        """Encode `dispatch` in a command buffer of its own, committed after the open one, and return it."""
+        self._device.commands.commit()
         command = self._command_buffer(dispatch.sink)
         encoder = command.computeCommandEncoder()
         encoder.setComputePipelineState_(dispatch.pipeline)
         self._bind(encoder, dispatch)
-        encoder.dispatchThreadgroups_threadsPerThreadgroup_(
-            Metal.MTLSizeMake(*dispatch.grid), Metal.MTLSizeMake(dispatch.threads, 1, 1)
-        )
+        encoder.dispatchThreadgroups_threadsPerThreadgroup_(*dispatch.sizes)
         encoder.endEncoding()
         command.commit()
         observe(command, dispatch.name, dispatch.grid, dispatch.threads, dispatch.shared_bytes)  # stamps the commit
@@ -309,8 +404,10 @@ class AppleStream(Stream, MetalStream):
     def record(self) -> AppleEvent:
         self._refuse_capture("a marker")
         covers = self._expected.cover(), self._copies.cover(), self._prints.cover()  # before the marker is committed
-        command = self._device.queue.commandBuffer()
-        command.commit()
+        # the open command buffer is the marker when one is: the queue runs every earlier command before it
+        if (command := self._device.commands.commit()) is None:
+            command = self._device.queue.commandBuffer()
+            command.commit()
         return self._mark(command, covers)
 
     def launched(self, command: MTLCommandBuffer | None) -> Event:
@@ -331,8 +428,8 @@ class AppleStream(Stream, MetalStream):
         return event
 
     def wait(self, event: Event) -> None:
-        """Nothing is encoded: the event's marker was committed before this call, so the queue already runs it ahead
-        of the work this stream queues from here on."""
+        """Nothing is encoded: the event's command buffer is committed before any this stream queues from here on,
+        as every stream appends to the device's one open buffer and commits in queue order."""
         self._refuse_capture("a wait on an event")
         if isinstance(event, Joined):  # a join is the markers of several streams: each one is checked and waited for
             for member in event.members:
@@ -355,8 +452,7 @@ class AppleStream(Stream, MetalStream):
         launch holds nothing: its graph keeps the buffers and pipelines it reads."""
         if self.capturing:
             return
-        self._keeper.keep(name, arguments)
-        if self._keeper.full:
+        if self._keeper.keep(name, arguments):
             self.record()
 
     def _refuse_capture(self, what: str) -> None:
@@ -410,27 +506,23 @@ class AppleStream(Stream, MetalStream):
             raise failure
 
     def produced[A](self, arguments: Iterable[A]) -> None:
-        for tensor in (tensor for argument in arguments for tensor in tensors(value_of(argument))):
-            tensor.producer = self
+        for argument in arguments:  # a tensor is marked directly: a launch passes mostly tensors
+            if isinstance(argument, MetalTensor):
+                argument.producer = self
+            else:
+                for tensor in tensors(value_of(argument)):
+                    tensor.producer = self
 
 
-class _Storage:
-    """The record that a tensor and each view of it share: the pointer token that names the buffer in a launch record,
-    the stream whose queued work last wrote it, and for an imported array the producer and its array, which keep the
-    memory a no-copy buffer shares alive."""
-
-    def __init__(self, allocation: Allocation, permission: Permission | None = None) -> None:
-        self.token = next(_TOKENS)
-        self.allocation = allocation
-        self.producer: MetalStream | None = None
-        self.held: tuple[SupportsDLPack, np.ndarray] | None = None
-        self.permission = Permission() if permission is None else permission
-
-
-class AppleTensor[T: Scalar, R: Rank = Rank](HostElementwise, MetalTensor, HostMemory, Tensor[T, R]):
+class AppleTensor[T: Scalar, R: Rank = Rank](MetalTensor, HostMemory, HostTensor[T, R, MetalStorage]):
     """Device memory in one shared-storage buffer, with its element type and the view that addresses it: dense for
     memory the device allocates, and the strides of the host array for one uploaded from a strided view. A transpose
     is a view over the same storage."""
+
+    @property
+    def device(self) -> AppleGPUDevice:
+        """The Apple GPU whose memory this is."""
+        return self._device
 
     def __init__[D: Scalar](
         self,
@@ -438,97 +530,18 @@ class AppleTensor[T: Scalar, R: Rank = Rank](HostElementwise, MetalTensor, HostM
         buffer: MTLBuffer,
         dtype: type[D],
         view: ViewDescriptor,
-        storage: _Storage | None = None,
+        storage: MetalStorage | None = None,
     ) -> None:
         self._device, self._buffer, self.shape, self._view = device, buffer, view.shape, view
         # the element type is the type argument the caller promised, as in the CUDA device
         self.dtype = cast(type[T], dtype)
         self._element, self._host_dtype = from_sketch(dtype), numpy_dtype(dtype, CARD_NUMPY)
-        self._storage = _Storage(Allocation(provider=Provider.POOL, pool=device.token)) if storage is None else storage
+        self._storage = (
+            MetalStorage(Allocation(provider=Provider.POOL, pool=device.token)) if storage is None else storage
+        )
 
-    @property
-    def producer(self) -> MetalStream | None:
-        """The stream whose queued work last wrote this storage, which every view of it shares."""
-        return self._storage.producer
-
-    @producer.setter
-    def producer(self, stream: MetalStream | None) -> None:
-        self._storage.producer = stream
-
-    @property
-    def pointer(self) -> int:
-        """A token that names this tensor's storage in a launch record. The kernel reads the buffer itself, bound to the
-        pointer slot, so no address is needed."""
-        return self._storage.token
-
-    @property
-    def allocation(self) -> Allocation:
-        """Who allocated these bytes, which pool owns them, and the exporter for an import."""
-        return self._storage.allocation
-
-    @property
-    def permission(self) -> Permission:
-        """What a kernel may do with this memory, from the record its import or its allocation made."""
-        return self._storage.permission
-
-    @property
-    def layout(self) -> Layout:
-        return layout_of(self)
-
-    def transpose(self, *axes: int) -> Self:
-        """The axes permuted, reversed by default, over the same buffer: a view, so no bytes move and a write through
-        either tensor lands in both."""
-        return type(self)(self._device, self._buffer, self.dtype, self._view.transpose(axes or None), self._storage)
-
-    def ein(self, expr: str, *others: Tensor, op: Op | None = None) -> Tensor[T]:
-        return ein(self, expr, others, op)
-
-    def copy(self) -> Tensor[T]:
-        """A dense copy in new shared storage, made by the copy kernel, so the copy owns its bytes."""
-        return dense_copy(self)
-
-    def cumprod(self, axis: int = -1) -> Tensor[T]:
-        return cumprod(self, axis)
-
-    def cumsum(
-        self, axis: int = -1, *, exclusive: bool = False, reverse: bool = False, where: Tensor[u1] | None = None
-    ) -> Tensor[T]:
-        return cumsum(self, axis, exclusive=exclusive, reverse=reverse, where=where)
-
-    def softmax(self, axis: int = -1) -> Tensor[T]:
-        return softmax(self, axis)
-
-    def _reduce(self, op: Reduction, axis: int | None, keepdims: bool) -> Tensor:
-        return reduce(self, op, axis, keepdims)
-
-    def _reshape(self, shape: tuple[int, ...]) -> AppleTensor[T]:
-        return AppleTensor(self._device, self._buffer, self.dtype, self._view.reshape(shape), self._storage)
-
-    @property
-    def buffer(self) -> MTLBuffer:
-        return self._buffer
-
-    @property
-    def element(self) -> Dtype:
-        return self._element
-
-    @property
-    def view(self) -> ViewDescriptor:
-        return self._view
-
-    @property
-    def device(self) -> AppleGPUDevice:
-        """The Apple GPU whose memory this is."""
-        return self._device
-
-    @property
-    def nbytes(self) -> int:
-        """The bytes of storage the view reaches, which is what a copy or a dependency must cover."""
-        return self._view.span_bytes
-
-    @property
-    def strides(self) -> tuple[int, ...]:
-        return self._view.byte_strides
+    def __repr__(self) -> str:
+        return f"AppleTensor({self._host_dtype}{list(self.shape)} token {self._storage.token})"
 
     def _host_export(self) -> ArrayExport:
         """The shared bytes this tensor views, after the work that wrote them has settled on the launch stream, as
@@ -540,6 +553,9 @@ class AppleTensor[T: Scalar, R: Rank = Rank](HostElementwise, MetalTensor, HostM
         stream.sync()
         base = contents(self._buffer, self._view.end).ctypes.data
         return host_export(self, self._view, base, self.dtype, read_only=not self.permission.write)
+
+    def _reshape(self, shape: tuple[int, ...]) -> AppleTensor[T]:
+        return AppleTensor(self._device, self._buffer, self.dtype, self._view.reshape(shape), self._storage)
 
     def numpy(self, stream: AppleStream | None = None) -> np.ndarray:
         """Copy to a new numpy array in the view's strides, after the work that produced this tensor and the work
@@ -555,8 +571,10 @@ class AppleTensor[T: Scalar, R: Rank = Rank](HostElementwise, MetalTensor, HostM
             self.shape, self._host_dtype, buffer=span, offset=view.byte_offset - view.start, strides=self.strides
         )
 
-    def __repr__(self) -> str:
-        return f"AppleTensor({self._host_dtype}{list(self.shape)} token {self._storage.token})"
+    def transpose(self, *axes: int) -> Self:
+        """The axes permuted, reversed by default, over the same buffer: a view, so no bytes move and a write through
+        either tensor lands in both."""
+        return type(self)(self._device, self._buffer, self.dtype, self._view.transpose(axes or None), self._storage)
 
 
 type Empty[T: Scalar] = (
@@ -577,12 +595,15 @@ class AppleGPUDevice(Device, MetalDevice):
         self.name = adapter.name
         self._mtl = _device_of(adapter.registry_id)
         self.queue: MTLCommandQueue = self._mtl.newCommandQueue()
+        self.commands = CommandBatch(self.queue)  # the command buffer the launches of every stream append to
         self.settings.validate(target)
         self.waiter = Waiter(f"krn-metal-waiter-{alias}")
         self._default_stream = AppleStream(self)
         self._streams: weakref.WeakSet[AppleStream] = weakref.WeakSet()  # every other stream, for its sync
         self._streams_lock = threading.Lock()
         self._pipelines: dict[str, MTLComputePipelineState] = {}  # by program key
+        # the storage of the tensors that have gone, kept for the next tensor of their size, as a caching allocator
+        self.tensor_buffers = SharedBufferPool(self.buffer, idle=TENSORS_IDLE, budget=TENSORS_BUDGET)
         self._pipelines_lock = threading.Lock()
 
     @property
@@ -642,7 +663,7 @@ class AppleGPUDevice(Device, MetalDevice):
             image = _span_of(array, view.span_bytes)
         allocation = Allocation(provider=Provider.POOL, pool=self.token, route=route, normalized=normalized)
         tensor: AppleTensor[T, R] = AppleTensor(
-            self, self.buffer(max(view.span_bytes, 1)), to_sketch(element), view, _Storage(allocation)
+            self, self.buffer(max(view.span_bytes, 1)), to_sketch(element), view, MetalStorage(allocation)
         )
         contents(tensor.buffer, view.span_bytes)[:] = image
         return tensor
@@ -688,7 +709,7 @@ class AppleGPUDevice(Device, MetalDevice):
         allocation = Allocation(
             provider=Provider.IMPORTED, pool="host", producer=type(source).__name__, route=Route.VIEW
         )
-        storage = _Storage(allocation, Permission(write=write, borrowed=True))
+        storage = MetalStorage(allocation, Permission(write=write, borrowed=True))
         storage.held = (source, array)
         return AppleTensor(self, buffer, dtype, metal_view(array), storage)
 
@@ -697,7 +718,7 @@ class AppleGPUDevice(Device, MetalDevice):
         view = metal_view(array)
         buffer = self.buffer(max(view.span_bytes, 1))
         contents(buffer, view.span_bytes)[:] = _span_of(array, view.span_bytes)
-        storage = _Storage(
+        storage = MetalStorage(
             Allocation(provider=Provider.POOL, pool=self.token, route=Route.DLPACK), Permission(write=False, copy=True)
         )
         return AppleTensor(self, buffer, dtype, view, storage)
@@ -795,10 +816,14 @@ class AppleGPUDevice(Device, MetalDevice):
         refuse_sub_byte(from_sketch(resolved), self.target.arch, "allocate")
         element = numpy_dtype(resolved, CARD_NUMPY)
         view = ViewDescriptor.contiguous(
-            shape, itemsize=element.itemsize, dtype=str(element), owner="metal memory", device="metal"
+            shape, itemsize=element.itemsize, dtype=dtype_name(element), owner="metal memory", device="metal"
         )
-        storage = _Storage(Allocation(provider=Provider.POOL, pool=self.token))
-        return AppleTensor(self, self.buffer(max(view.span_bytes, 1)), resolved, view, storage)
+        storage = MetalStorage(Allocation(provider=Provider.POOL, pool=self.token))
+        nbytes = max(view.span_bytes, 1)
+        buffer = self.tensor_buffers.lease(nbytes)
+        # the storage outlives every view and every launch that reads it, so its buffer is idle once it has gone
+        weakref.finalize(storage, self.tensor_buffers.give, nbytes, buffer)
+        return AppleTensor(self, buffer, resolved, view, storage)
 
     def _every_stream(self) -> list[AppleStream]:
         """The default stream, then every other stream of the device."""

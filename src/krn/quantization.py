@@ -25,16 +25,16 @@ from functools import cached_property
 from importlib import import_module
 from typing import TYPE_CHECKING, ClassVar
 
-from krn._internals.dataclass import Record
+from ._internals.dataclass import Record
 
 if TYPE_CHECKING:
-    from krn.frontend.block_scaling import dequantize as dequantize
-    from krn.frontend.block_scaling import dequantize_nvfp4 as dequantize_nvfp4
-    from krn.frontend.block_scaling import quantize as quantize
-    from krn.frontend.block_scaling import quantize_nvfp4 as quantize_nvfp4
-    from krn.frontend.kernel import Kernel
-    from krn.frontend.memory import QMatrix as QMatrix
-    from krn.frontend.memory import QTile as QTile
+    from .frontend.block_scaling import dequantize as dequantize
+    from .frontend.block_scaling import dequantize_nvfp4 as dequantize_nvfp4
+    from .frontend.block_scaling import quantize as quantize
+    from .frontend.block_scaling import quantize_nvfp4 as quantize_nvfp4
+    from .frontend.kernel import Kernel
+    from .frontend.memory import QMatrix as QMatrix
+    from .frontend.memory import QTile as QTile
 
 
 class Special(StrEnum):

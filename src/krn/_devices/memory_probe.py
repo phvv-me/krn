@@ -4,8 +4,7 @@ call, and every class that reaches the driver is recorded with what its round tr
 from collections.abc import Callable, Mapping
 from enum import StrEnum, auto
 
-from krn._internals.dataclass import value
-
+from .._internals.dataclass import value
 from ..errors import HardwareError
 from ..hw.devices.base import Allocation, MemoryAccess, allocation_instead
 

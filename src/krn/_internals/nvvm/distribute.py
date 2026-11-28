@@ -6,9 +6,8 @@ radix split."""
 from collections.abc import Iterator
 from math import prod
 
-from krn._internals.dataclass import value
-from krn.compiler.dtypes import BF16, F16, F32
-from krn.compiler.ir import (
+from ...compiler.dtypes import BF16, F16, F32
+from ...compiler.ir import (
     Accumulate,
     Binary,
     Bitcast,
@@ -37,12 +36,12 @@ from krn.compiler.ir import (
     Var,
     is_elementwise,
 )
-from krn.compiler.lanes import Layout, LayoutKind, keepdims_broadcast
-from krn.compiler.layout import WARP_LANES
-from krn.compiler.matrix import MMA_COLS, MMA_ROWS
-from krn.compiler.validity import children, walk
-from krn.frontend.blocks import BLOCK_TEMPLATES, BlockKind
-
+from ...compiler.lanes import Layout, LayoutKind, keepdims_broadcast
+from ...compiler.layout import WARP_LANES
+from ...compiler.matrix import MMA_COLS, MMA_ROWS
+from ...compiler.validity import children, walk
+from ...frontend.blocks import BLOCK_TEMPLATES, BlockKind
+from ..dataclass import value
 from .function import Function
 
 TREE_DTYPES = (F16, BF16, F32)  # the float reductions the lane tree computes, widened to float32 first
@@ -99,7 +98,7 @@ class Fragment:
 
 class FragmentDistribution:
     """The elements that one lane of a block holds in a matrix fragment, one per register: register `4 * step + r` is
-    register r of the block at `step`, which `MatrixUnit.c_elements` places at the lane's row and column."""
+    register r of the block at `step`, which `MMAProduct.c_elements` places at the lane's row and column."""
 
     def __init__(self, function: Function, lane: str, fragment: Fragment) -> None:
         self.function = function

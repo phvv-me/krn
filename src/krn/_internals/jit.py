@@ -10,8 +10,8 @@ import sysconfig
 from functools import cache
 from typing import TYPE_CHECKING
 
-from krn._internals.dataclass import value
-from krn.errors import CompileFailure, TargetError
+from ..errors import CompileFailure, TargetError
+from .dataclass import value
 
 if TYPE_CHECKING:  # the checkers read the library's types; at run time the cpu extra may be absent
     import llvmlite
@@ -25,6 +25,8 @@ else:
         llvm = None
 
 REMEDY = "install the cpu extra, krn[cpu], which adds llvmlite"
+# the library of the compiler runtime LLVM's code generation calls by name, by system; macOS keeps it in libSystem
+COMPILER_RUNTIME = {"Linux": "libgcc_s.so.1"}
 # The speed level of the IR pipeline and of the code generation where `compile.cpu.opt` names none. Measured on the
 # M4 Pro, 2026-11-19: level 3 adds nothing to the first launch (51 ms against 57 ms for a small kernel, 873 ms
 # against 867 ms for one of gamma, erfc and digamma, which capture dominates), and a branch-free `exp` of 4.2
@@ -101,12 +103,22 @@ def _without_debug(text: str) -> str:
     return re.sub(r",? !dbg !\d+", "", "\n".join(kept))
 
 
+@cache
+def _runtime() -> None:
+    """Load the compiler runtime into the process, so a helper that LLVM's code generation calls by name resolves,
+    such as `__truncsfbf2` for a bfloat on an x86 CPU without AVX512-BF16: the JIT leaves a function it cannot find at
+    address zero, and a call to it crashes. It was found before only when a CUDA library had loaded it first."""
+    if (name := COMPILER_RUNTIME.get(platform.system())) is not None:
+        ctypes.CDLL(name, mode=ctypes.RTLD_GLOBAL)
+
+
 def compile(text: str, entry: str, arguments: int, level: int | None = None) -> llvm.ExecutionEngine:
     """The engine that holds the native code of the module `text`, finalized. Its functions are found by name with
     `get_function_address`, and the engine must outlive every call to them. `entry` must take `arguments` parameters:
     the caller passes exactly that many, so a module and its call that disagree are refused here, before a call can read
     a register that was never set. `level` is the speed level of the IR pipeline and the code generation, None for the
     default."""
+    _runtime()
     layout = host()
     # the debug text is parsed only once it verifies: LLVM aborts the process on a broken module with debug information
     try:

@@ -31,7 +31,7 @@ def count_rises(flat: T.vf32, width: T.u32, out: T.vu32) -> None:
     """Per row, how many steps go up: `pairwise` yields each element with its successor inside the row's slice."""
     for r in items(out.shape[0]):
         base = r.to(T.u32) * width
-        rises = T.u32(0)
+        rises = 0
         for a, b in pairwise(flat, base, base + width):
             if b > a:
                 rises += 1
@@ -81,14 +81,14 @@ def closures(x: T.vf32, before: T.vf32, after: T.vf32) -> None:
     """`add` reads the runtime `shift` and the `scale` in force at each call, and the lambda given to `apply` closes
     over `shift` too: rebinding `scale` after the first loop changes what the second loop computes."""
     shift = x[0]
-    scale = T.f32(2.0)
+    scale = 2.0
 
     def add(v):
         return math.fma(v, scale, shift)
 
     for i in items(x.shape[0]):
         before[i] = apply(lambda w: add(w) - shift, x[i])
-    scale = T.f32(3.0)
+    scale = 3.0
     for i in items(x.shape[0]):
         after[i] = add(x[i])
 

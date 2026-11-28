@@ -14,8 +14,7 @@ changed.
 from dataclasses import replace
 from functools import reduce
 
-from krn._internals.dataclass import value
-
+from .._internals.dataclass import value
 from ..errors import CaptureError, Span
 from .ir import (
     Atomic,

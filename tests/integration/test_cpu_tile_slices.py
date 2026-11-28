@@ -10,7 +10,7 @@ import pytest
 import krn
 from krn import Matrix, Tiles, block, kernel
 from krn import types as T
-from krn.runtime.api import Device
+from krn.runtime.host import Device
 
 SENTINEL = np.float32(1.0e6)
 TAIL = 16

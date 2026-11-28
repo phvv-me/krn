@@ -32,7 +32,10 @@ ROOT = Path(__file__).resolve().parents[1]
 TESTS = Path(__file__).resolve().parent
 EXAMPLE_ROOT = ROOT / "examples" / "working"
 KERNELS = TESTS / "kernels"
-SUITES = frozenset({"examples", "integration", "properties"})
+# the leaderboard (owner, 2026-11-27): one folder a problem, krn's versions beside the competitors' own code, timed by
+# kbench through its own conftest; outside the default test paths, so a plain session never collects it
+BENCH = TESTS / "bench"
+SUITES = frozenset({"bench", "examples", "integration", "properties"})
 C_FAMILY = frozenset({".c", ".cc", ".cpp", ".cu", ".cuh", ".h", ".hpp", ".metal", ".cl"})
 C_SOURCE = re.compile(
     "|".join(
@@ -63,13 +66,15 @@ HEADER_WRAPPERS = ROOT / "src" / "krn" / "_internals" / "cuda" / "header_link.py
 
 
 def pytest_sessionstart(session: pytest.Session) -> None:
-    """Refuse the session when a test sits outside the three suites, a suite holds a fake, or C-family source is in the
-    tree (owner rules of 2026-11-06 and 2026-11-07: no unit tests, no fakes, no C)."""
+    """Refuse the session when a test sits outside the four suites, a suite holds a fake, or C-family source is in the
+    tree (owner rules of 2026-11-06 and 2026-11-07: no unit tests, no fakes, no C).
+
+    The leaderboard holds other projects' code, so the fake scan reads the suites of krn's own tests alone."""
     stray = [p for p in TESTS.rglob("test_*.py") if p.relative_to(TESTS).parts[0] not in SUITES]
-    stray += [p for p in TESTS.rglob("conftest.py") if p.parent != TESTS]
+    stray += [p for p in TESTS.rglob("conftest.py") if p.parent not in (TESTS, BENCH)]
     fakes = [
         p
-        for folder in sorted(SUITES - {"examples"})
+        for folder in sorted(SUITES - {"bench", "examples"})
         for p in sorted((TESTS / folder).rglob("*.py"))
         if FAKE.search(p.read_text())
     ]
@@ -89,7 +94,7 @@ def pytest_sessionstart(session: pytest.Session) -> None:
     if offending := [*map(str, (*stray, *fakes, *sources)), *strings]:
         raise pytest.UsageError(
             "krn has no unit tests, fakes or C source (owner rules, 2026-11-06 and 2026-11-07): test files belong in "
-            f"tests/examples, tests/integration or tests/properties. Offending: {offending}"
+            f"tests/examples, tests/integration, tests/properties or tests/bench. Offending: {offending}"
         )
 
 

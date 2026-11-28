@@ -7,9 +7,8 @@ a launch is the one mark a kernel carries, `maxntidx`, so that ptxas allocates r
 
 from typing import TYPE_CHECKING
 
-from krn.errors import TargetError
-from krn.facts.targets import Feature, Target
-
+from ...errors import TargetError
+from ...facts.targets import Feature, Target
 from .argument_block import ArgumentBlock
 from .dialect import AIR_LIMITS, AIR_VERSION, METAL_VERSION, Dialect, dialect_for, named_for
 from .function import Function, Lines, Metadata
@@ -19,7 +18,7 @@ from .record import ErrorRecord
 from .shared_arrays import SharedArrays
 
 if TYPE_CHECKING:
-    from krn.errors import Span
+    from ...errors import Span
 
 IR_VERSION = (2, 0, 3, 2)
 
@@ -139,7 +138,8 @@ def _resumable_grid_entry(thread: Function, chunks: tuple[tuple[int, int], ...])
     """The kernel of a thread that waits at block barriers, as the launch calls it on a host dialect. The threads of a
     block run in rounds: a round calls each thread, and a call runs its thread to the next barrier or to its end, so the
     threads of a block reach each barrier together. Rounds repeat while a thread is still running. Each thread's locals
-    live in its own frame, in one stack buffer per launch that the block zeroes before it runs."""
+    live in its own frame, in one heap buffer per call that the block zeroes before it runs: a block of many threads
+    with a large frame needs more bytes than a thread's stack holds."""
     name = thread.name.removesuffix(THREAD) + GRID
     frame = thread.frame_bytes
     parameters = [f"{p.type} %{llvm_name(p.name)}" for p in thread.parameters]
@@ -151,6 +151,8 @@ def _resumable_grid_entry(thread: Function, chunks: tuple[tuple[int, int], ...])
     return "\n".join(
         [
             "declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)",
+            "declare ptr @malloc(i64)",
+            "declare void @free(ptr)",
             f"define void @{llvm_name(name)}({', '.join(parameters)}) {{",
             "entry:",
             "  %krn.grid.x = zext i32 %krn.nctaid.x to i64",
@@ -163,7 +165,7 @@ def _resumable_grid_entry(thread: Function, chunks: tuple[tuple[int, int], ...])
             "  %krn.block.xy = mul i64 %krn.block.x, %krn.block.y",
             "  %krn.block.n = mul i64 %krn.block.xy, %krn.block.z",
             f"  %krn.frame.bytes = mul i64 %krn.block.n, {frame}",
-            "  %krn.frames = alloca i8, i64 %krn.frame.bytes, align 16",
+            "  %krn.frames = call ptr @malloc(i64 %krn.frame.bytes)",
             *allocas,
             "  br label %block.head",
             "block.head:",
@@ -208,6 +210,7 @@ def _resumable_grid_entry(thread: Function, chunks: tuple[tuple[int, int], ...])
             "  %krn.b.next = add i64 %krn.b, 1",
             "  br label %block.head",
             "end:",
+            "  call void @free(ptr %krn.frames)",
             "  ret void",
             "}",
         ]

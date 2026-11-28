@@ -7,12 +7,11 @@ A refusal names the feature, the target, the reason and what to do instead, and 
 
 from collections.abc import Iterable, Iterator
 
-from krn._internals import operation
-from krn._internals.dataclass import value
-from krn.facts import catalog
-from krn.facts.targets import Feature, Target
-
+from .._internals import operation
+from .._internals.dataclass import value
 from ..errors import Span, TargetError
+from ..facts import catalog
+from ..facts.targets import Feature, Target
 from .ir import Intrinsic, Kernel, TensorRef, is_elementwise
 from .space import expressions, nested
 from .validity import walk
@@ -88,13 +87,13 @@ def _needs(kernel: Kernel) -> Iterator[tuple[Feature, str]]:
 
 
 def _instructions(kernel: Kernel) -> Iterator[Intrinsic]:
-    """Every catalog instruction the kernel calls, the ones nested in other expressions included. A libm call is a
-    printed name the printer spells for the dialect, not a catalog row, so it is not one."""
-    for statement in walk(kernel.body):
-        for expression in expressions(statement):
-            yield from (
-                found for found in nested(expression) if isinstance(found, Intrinsic) and not is_elementwise(found)
-            )
+    """Every catalog instruction the kernel calls, the ones nested in other expressions included, and those in the
+    bodies and results of the functions its `Call`s name. A libm call is a printed name the printer spells for the
+    dialect, not a catalog row, so it is not one."""
+    results = (function.result for function in kernel.functions if function.result is not None)
+    statements = (statement for body in (kernel.body, *(f.body for f in kernel.functions)) for statement in walk(body))
+    for expression in (*(e for statement in statements for e in expressions(statement)), *results):
+        yield from (found for found in nested(expression) if isinstance(found, Intrinsic) and not is_elementwise(found))
 
 
 def _unavailable(entry: catalog.Entry, target: Target) -> str:

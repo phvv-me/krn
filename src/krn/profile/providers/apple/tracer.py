@@ -185,6 +185,11 @@ class SignpostTracer(Tracer):
         )
 
 
+def is_observing() -> bool:
+    """Whether a profiling session collects the command buffers launches submit, each timed alone."""
+    return _collector is not None
+
+
 def observe(command: MTLCommandBuffer, name: str, grid: tuple[int, int, int], threads: int, shared_bytes: int) -> None:
     """Hand a submitted command buffer to the active collector, under this thread's launch span."""
     span = _CORRELATED.get()

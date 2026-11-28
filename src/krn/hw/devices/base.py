@@ -11,10 +11,9 @@ from functools import cached_property
 from math import isfinite
 from types import MappingProxyType
 
-from krn._internals.dataclass import Record, value
-from krn.facts.targets import Dtype, Feature, Intel, Target
-
+from ..._internals.dataclass import Record, value
 from ...errors import HardwareError
+from ...facts.targets import Dtype, Feature, Intel, Target
 from ..enums import DeviceKind, Evidence, Vendor
 from ..peaks import PeakRates, resolve
 
@@ -172,7 +171,7 @@ class MemoryAccess:
     def require_residency_hint(self, hint: ResidencyHint, target: str) -> None:
         """Every residency hint names managed memory, so it needs managed memory confirmed on the device."""
         self.require(
-            f"{hint.value.replace('_', ' ')} hint on managed memory",
+            f"{str(hint).replace('_', ' ')} hint on managed memory",
             target,
             "drop the hint, since it changes speed and never results",
             self.managed,
@@ -185,6 +184,7 @@ class DeviceLimits:
     subgroup_size: int | None = None
     subgroup_sizes: tuple[int, ...] | None = None
     max_threads_per_block: int | None = None
+    max_grid: tuple[int, int, int] | None = None  # the most blocks along x, y and z of one launch
     shared_memory_per_block: int | None = None
     registers_per_block: int | None = None
     max_clock_mhz: float | None = None

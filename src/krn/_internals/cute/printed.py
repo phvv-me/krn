@@ -2,8 +2,8 @@
 meet at launch. `module` adds the host function that launches it for one grid, since CuTe DSL takes the grid as a
 literal of the host function."""
 
-from krn._internals.cute.bounds import Bound
-from krn._internals.dataclass import value
+from ..dataclass import value
+from .bounds import Bound
 
 
 @value

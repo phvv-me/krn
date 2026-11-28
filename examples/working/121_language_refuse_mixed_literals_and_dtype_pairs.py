@@ -1,13 +1,13 @@
-"""A float literal that meets an integer tensor, and a literal that does not fit its tensor, are refused by name at
-capture
+"""A float literal that meets an integer tensor converts the integer to f32, as C does, and a literal that does not
+fit its tensor is refused by name at capture
 
-`i32 + 1.5` is refused, since a float literal does not adopt an integer dtype, and the message names both types. A
-literal that does not fit the tensor's dtype is refused too: `f16 + 70000.0` and `i8 + 200` raise before anything runs.
+`i32 + 1.5` is an f32 sum, as `i + 1.5f` is in CUDA: the integer converts before it adds. A literal that does not fit
+the tensor's dtype is refused: `f16 + 70000.0` and `i8 + 200` raise before anything runs, and the message names both.
 A literal that only rounds is accepted (`f16 + 2049` gives 2048), and `f16 + 1` keeps f16. The example checks each
-refusal on every device the session lists.
+case on every device the session lists.
 
 Milestone: 1
-Topics: literal adoption, float literal into an integer tensor, out-of-range literals, refusals by name
+Topics: literal adoption, a float literal meeting an integer, out-of-range literals, refusals by name
 Needs: 127_language_promote_literals_and_refuse_mixed_types
 """
 
@@ -72,14 +72,10 @@ def main() -> None:
 
 def check(device: krn.host.Device) -> None:
     level = f"[device {device.target.arch}]"
-    refused(
-        level,
-        "i32 + 1.5",
-        "1.5",
-        lambda: plus_one_half[device](
-            krn.tensor(np.zeros(2, np.int32), device=device), krn.zeros(2, dtype=T.f32, device=device)
-        ),
-    )
+    halves = krn.zeros(2, dtype=T.f32, device=device)
+    plus_one_half[device](krn.tensor(np.array([1, 2], np.int32), device=device), halves)
+    np.testing.assert_array_equal(halves.numpy(), np.array([2.5, 3.5], np.float32))
+    log.info("%s i32 + 1.5 converts the integer to f32: %s", level, halves.numpy().tolist())
     refused(
         level,
         "f16 + 70000.0",

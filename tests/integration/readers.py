@@ -1,8 +1,12 @@
 """The callee of a launch that is timed back to back with the launch before it."""
 
+from collections.abc import Callable
+
 from kbench.protocol import Flush
 
 from krn.profile.bench.callee import InProcess
+from krn.profile.bench.host import timer_of
+from krn.runtime.host import Device
 
 
 class Steady[Out](InProcess[Out]):
@@ -16,6 +20,9 @@ class Steady[Out](InProcess[Out]):
     @property
     def flush_kind(self) -> Flush:
         return Flush.NONE
+
+    def __init__(self, fn: Callable[[], Out], device: Device) -> None:
+        super().__init__(fn, timer_of(device))
 
     def cool(self) -> None:
         """Nothing: a series of launches this short does not heat the device."""

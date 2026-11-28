@@ -5,7 +5,8 @@ import numpy as np
 
 import krn
 from krn.compiler.touched import recording
-from tests.kernels import touched as kernels
+
+from ..kernels import touched as kernels
 
 
 def test_a_cached_launch_touches_what_its_cold_capture_touched() -> None:

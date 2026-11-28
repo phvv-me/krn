@@ -1,0 +1,66 @@
+# KernelBench level 1, problem 36: RMS normalization over the feature axis, x / sqrt(mean of x^2 over features + 1e-5),
+# of float32 input of 112 by 64 by 512 by 512. KernelBench draws torch.rand (0 to 1); this folder draws -1 to 1.
+title = "RMS normalization"
+kernelbench_level = 1
+kernelbench_id = 36
+topics = ["normalization", "reduction"]
+seed = 20261111
+
+[sizes.kb]
+batch = 112
+features = 64
+dim1 = 512
+dim2 = 512
+
+[sizes.mid]
+batch = 14
+features = 64
+dim1 = 512
+dim2 = 512
+
+[sizes.small]
+batch = 2
+features = 5
+dim1 = 3
+dim2 = 4
+
+[check]
+batch = "batch"
+
+[inputs.x]
+dtype = "float32"
+shape = ["batch", "features", "dim1", "dim2"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[tolerance]
+rtol = 0.0001
+atol = 0.000001
+
+[work]
+unit = "FLOP"
+ops = "3 * batch * features * dim1 * dim2"
+bytes = "8 * batch * features * dim1 * dim2"
+
+[provenance.triton]
+source = "https://github.com/triton-lang/triton"
+path = "python/tutorials/02-fused-softmax.py"
+revision = "v3.9.0"
+license = "MIT"
+adapted = "the strided-axis tile of L1_047's Triton sum over a middle axis: one program per sample and 128 contiguous pixels loads every channel as one (channels, 128) tile, coalesced along the pixels and held in registers (the tutorial's row held once), so each value is read once and written once; the channel count padded to a power of two and masked; int64 offsets; no autotuning"
+strictness = "float32 throughout; tl.sqrt_rn and tl.div_rn, correctly rounded; FMA contraction at Triton's default"
+
+[provenance.helion]
+source = "https://github.com/pytorch/helion"
+path = "examples/rms_norm.py"
+revision = "v1.6.0"
+license = "BSD-3-Clause"
+adapted = "upstream rms_norm's whole reduced axis per tile, with the reduction over the middle axis of L1_047's Helion sum: the input viewed as (batch, channels, pixels), one hl.tile over batch and 128 pixels loading all channels, read once and written once; no weight, since the module has none; a fixed Config; no autotuning"
+strictness = "_triton_config_enable_fp_fusion False through hl.register_tunable and the Config; fast_math off by default"
+
+# The number types this example also runs at, beside its inputs' own, and the languages whose version is written
+# once for every one of them.
+[types]
+names = ["float16", "bfloat16", "float8_e4m3fn"]
+languages = ["krn", "torch", "torch_compile"]

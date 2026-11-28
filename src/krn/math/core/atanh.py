@@ -24,7 +24,7 @@ def atanh[F: fp](x: F) -> F:
     intercepted_by_capture("math.atanh")
 
 
-@atanh.specialize(target=CPU)
+@atanh.on(CPU)
 def _(x: f16 | bf16):
     """The inverse hyperbolic tangent of a half on a CPU, exact on every code.
 
@@ -33,7 +33,7 @@ def _(x: f16 | bf16):
     return fast.to(x.dtype) if _half_settled(fast, x) else atanh(x.to(f64)).to(x.dtype)
 
 
-@atanh.specialize(target=Apple)
+@atanh.on(Apple)
 def _(x: bf16):
     """The inverse hyperbolic tangent of a bf16 on an Apple GPU: the f32 function, rounded once.
 
@@ -45,7 +45,7 @@ def _(x: bf16):
     return result
 
 
-@atanh.specialize(target=NV)
+@atanh.on(NV)
 def _(x: f16):
     """The inverse hyperbolic tangent of an f16 on an NVIDIA GPU, exact on every code.
 

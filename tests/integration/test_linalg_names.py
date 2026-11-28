@@ -9,12 +9,11 @@ import numpy as np
 import pytest
 
 import krn
-from krn import Const, Matrix, Vector, block, empty, kernel
+from krn import Const, Feature, Matrix, Vector, block, empty, kernel
 from krn import types as T
 from krn.errors import TargetError
-from krn.facts.targets import Feature
-from krn.linalg import matmul, matvec, vecdot, vecmat
-from krn.types.numbers.floating import fp
+from krn.la import matmul, matvec, vecdot, vecmat
+from krn.types import fp
 
 SHAPES = ((5, 7, 6), (16, 9, 24))
 

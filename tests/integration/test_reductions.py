@@ -9,9 +9,10 @@ import numpy as np
 import pytest
 
 import krn
+from krn import Feature
 from krn.errors import CaptureError, TargetError
-from krn.facts.targets import Feature
-from tests.kernels import reduction_callers as callers
+
+from ..kernels import reduction_callers as callers
 
 ROWS = {
     "sum": (callers.row_sum, lambda x: x.sum(axis=1, keepdims=True), (-1.0, 1.0)),

@@ -5,8 +5,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from typing import Self
 
-from krn._internals.dataclass import value
-
+from ..dataclass import value
 from .jsonio import JSON, json_object
 
 UNASSIGNED = -1

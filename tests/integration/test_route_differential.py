@@ -26,8 +26,9 @@ from krn import Matrix, Vector, block, configure, empty, items, kernel, pipeline
 from krn import types as T
 from krn.backends import Route, routes
 from krn.errors import TargetError
-from krn.runtime.api import Device
-from tests.helpers.named_refusals import checked
+from krn.runtime.host import Device
+
+from ..helpers.named_refusals import checked
 
 ROUTE_NAMES = tuple(route.name for route in routes())
 

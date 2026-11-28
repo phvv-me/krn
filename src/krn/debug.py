@@ -118,6 +118,9 @@ class Explanation:
     threads: int = 0  # every thread the launch starts: its grid times the threads of a block
     passes: int = 0  # the loop passes one thread runs in sequence (`krn.compiler.depth`); a lower bound when open
     parallelism: tuple[tuple[str, str, str], ...] = ()  # the rows of the two: the width, the depth and what it says
+    path: str = ""  # `il` when the build printed the planned and legal IL, `fallback` when today's printer did
+    refusal: str = ""  # on the fallback, the piece that refused the kernel and why
+    planned: str = ""  # the kernel's text at the planned stage of the IL, empty when the build never reached it
 
     @classmethod
     def refused(cls, kernel: str, placement: tuple[tuple[str, str, str], ...]) -> Self:
@@ -158,6 +161,9 @@ class Explanation:
             "threads": self.threads,
             "passes": self.passes,
             "parallelism": [list(row) for row in self.parallelism],
+            "path": self.path,
+            "refusal": self.refusal,
+            "planned": self.planned,
         }
 
     def __str__(self) -> str:
@@ -173,6 +179,7 @@ class Explanation:
             *self.steps,
             *self.regions,
             ("variant", self.variant, ""),
+            *([("path", self.path, self.refusal)] if self.path else []),
             ("cache", self.cache, ""),
             ("basis", self.basis, ""),
         ]
@@ -184,7 +191,8 @@ class Explanation:
         if self.cap:
             rows.append(("cooperative cap", self.cap, ""))
         width = max(len(name) for name, _, _ in rows)
-        return "\n".join(f"{name:<{width}}  {value}  {why}".rstrip() for name, value, why in rows)
+        table = "\n".join(f"{name:<{width}}  {value}  {why}".rstrip() for name, value, why in rows)
+        return f"{table}\n\nplanned IL\n{self.planned}" if self.planned else table
 
 
 _KEEP_CHOICES = "ir, source, ptx, cubin, sass, metallib, or all"
@@ -614,7 +622,8 @@ def capture[R](
     target: Target | Device | None = None,
 ) -> Kernel:
     """The IR of `kernel` for `target`: a device stands for its target, and None takes the device launches use. The
-    file and the name come from the kernel itself.
+    file and the name come from the kernel itself. It is the IR a launch lowers and `explain` describes, with each
+    elementwise binding folded into its reader.
 
     sample: one argument per parameter, as a launch takes them, whose type and rank bind an unannotated kernel exactly
         as the launch binds it. Without samples, `dtypes` gives each array parameter's element type and `ranks` its
@@ -648,7 +657,7 @@ def capture[R](
             f"capture({kernel.name}) needs one sample argument for each of its {len(names)} parameters "
             f"({', '.join(names)}), not {len(sample)}"
         )
-    return capture_kernel(kernel, sample, chosen)
+    return capture_kernel(kernel, sample, chosen).kernel
 
 
 def emit(kernel: Kernel, target: Target) -> str:

@@ -35,11 +35,10 @@ import math
 from collections.abc import Iterable
 from enum import StrEnum, auto
 
-from krn._internals.dataclass import node
-from krn.facts.targets import Feature, Target, all_targets
-from krn.types.numbers.integer import Integer
-from krn.types.numbers.scalar import Scalar
-
+from .._internals.dataclass import node
+from ..facts.targets import Feature, Target, all_targets
+from ..types.numbers.integer import Integer
+from ..types.numbers.scalar import Scalar
 from .declarations import intercepted_by_capture
 from .memory import Space, Tensor
 from .tile import Rank

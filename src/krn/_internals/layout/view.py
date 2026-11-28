@@ -10,17 +10,18 @@ each element to bytes of its own; only a read-only view may broadcast a stride o
 from collections.abc import Sequence
 from dataclasses import replace
 from enum import StrEnum, auto
-from functools import cached_property
+from functools import cached_property, lru_cache
 from math import prod
 from typing import TYPE_CHECKING
 
-from krn._internals.dataclass import value
-from krn.errors import LayoutError
+from ...errors import LayoutError
+from ..dataclass import value
 
 if TYPE_CHECKING:
     from .packed import PackedDescriptor
 
 INT64_MAX = 2**63 - 1
+VIEWS = 512  # the views kept built, by their fields: the same shapes recur launch after launch
 
 
 class Lowering(StrEnum):
@@ -95,6 +96,7 @@ class ViewDescriptor:
     packed: PackedDescriptor | None = None  # sub-byte elements: the shape is one contiguous packed buffer, itemsize 1
 
     @classmethod
+    @lru_cache(maxsize=VIEWS)
     def contiguous(
         cls, shape: tuple[int, ...], *, itemsize: int, dtype: str, owner: str, device: str
     ) -> ViewDescriptor:
@@ -272,9 +274,8 @@ class ViewDescriptor:
         """
         if prod(shape) != prod(self.shape):
             raise LayoutError(f"reshape {self.shape} to {shape} changes the element count {prod(self.shape)}")
-        strides = _reshaped_strides(self.shape, self.byte_strides, shape, self.itemsize)
-        if strides is not None:
-            return replace(self, shape=shape, byte_strides=strides)
+        if (reshaped := _reshaped(self, shape)) is not None:
+            return reshaped
         if copy_owner is None:
             raise LayoutError(
                 f"reshape {self.shape} to {shape} needs a copy: these strides cannot express the new shape without "
@@ -340,3 +341,10 @@ class ViewDescriptor:
             byte_strides=tuple(stride * flat_stride for stride in element_strides),
             byte_offset=self.byte_offset + element_offset * flat_stride,
         )
+
+
+@lru_cache(maxsize=VIEWS)
+def _reshaped(view: ViewDescriptor, shape: tuple[int, ...]) -> ViewDescriptor | None:
+    """`view` in `shape` when its strides express it, built and validated once for each view and shape."""
+    strides = _reshaped_strides(view.shape, view.byte_strides, shape, view.itemsize)
+    return None if strides is None else replace(view, shape=shape, byte_strides=strides)

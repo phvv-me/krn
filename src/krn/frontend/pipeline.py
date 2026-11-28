@@ -24,11 +24,10 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable, Sequence
 from enum import StrEnum, auto
 
-from krn._internals.dataclass import node
-from krn.facts.targets import Target
-from krn.runtime.api import Device, Event, Stream
-from krn.types.numbers.scalar import Scalar
-
+from .._internals.dataclass import node
+from ..facts.targets import Target
+from ..runtime.api import Device, Event, Stream
+from ..types.numbers.scalar import Scalar
 from .memory import Vector
 
 

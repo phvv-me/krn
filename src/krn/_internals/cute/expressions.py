@@ -8,9 +8,8 @@ variable lives in one thread, so it is read only at the coordinates it was assig
 
 import math
 
-from krn._internals.cute.bounds import Bound, block_axis
-from krn.compiler.dtypes import BF16, F16, F32, F64, I32, I64, U8, U16, U32, U64, Dtype, Kind, sint
-from krn.compiler.ir import (
+from ...compiler.dtypes import BF16, F16, F32, F64, I32, I64, U8, U16, U32, U64, Dtype, Kind, sint
+from ...compiler.ir import (
     Atomic,
     Binary,
     Cast,
@@ -24,6 +23,7 @@ from krn.compiler.ir import (
     FromFragment,
     Intrinsic,
     Load,
+    Local,
     Math,
     Op,
     Param,
@@ -39,9 +39,9 @@ from krn.compiler.ir import (
     Unary,
     Var,
 )
-from krn.errors import TargetError
-from krn.frontend.memory import Space
-
+from ...errors import TargetError
+from ...frontend.memory import Space
+from .bounds import Bound, block_axis
 from .refusal import Refusal
 
 CUTE_DTYPES: dict[Dtype, str] = {
@@ -91,17 +91,27 @@ type Coords = tuple[str, ...]
 
 class CuTeExpressions:
     """Renders expressions at coordinates. `home` is the thread's own element, `loops` the loops in scope, which decide
-    whether a tile start is provably in range, and `bounds` the proof obligations of the tiles rendered so far."""
+    whether a tile start is provably in range, `bound` the rendered value of each `Local` in scope, read at each use of
+    its name, and `bounds` the proof obligations of the tiles rendered so far."""
 
     def __init__(self, home: Coords) -> None:
         self.home = home
         self.loops: dict[str, For] = {}
+        self.bound: dict[str, str] = {}
         self.bounds: list[Bound] = []
 
     def render(self, expr: Expr, coords: Coords) -> str:
         match expr:
             case Const(value=value):
                 return _literal(value)
+            case Var(name=name) if name in self.bound:
+                return self.bound[name]
+            case Local(name=name, value=value, body=body):
+                self.bound[name] = f"({self.render(value, coords)})"
+                try:
+                    return self.render(body, coords)
+                finally:
+                    del self.bound[name]
             case Var(name=name):
                 if expr.shape and coords != self.home:
                     raise Refusal.exchange(expr)

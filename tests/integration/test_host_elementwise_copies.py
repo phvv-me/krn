@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 import krn
-from krn.errors import PerformanceWarning
+from krn import PerformanceWarning
 
 WIDE = (np.arange(1, 13, dtype=np.float32).reshape(3, 4) / 7).astype(np.float32)
 

@@ -20,47 +20,49 @@ from fractions import Fraction
 from functools import cache, lru_cache
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Protocol, TypeGuard, runtime_checkable
 
 import numpy as np
 
-from krn import debug
-from krn._internals.artifacts import ArtifactIdentity
-from krn._internals.budget import SPECIALIZATIONS
-from krn._internals.cuda.cubins import Cubins
-from krn._internals.cuda.disassembler import listing, nvdisasm, tool_version
-from krn._internals.cuda.failure import FailureBuffer
-from krn._internals.cuda.native_compiler import Build
-from krn._internals.cuda.toolchain import route
-from krn._internals.dataclass import value
-from krn._internals.nvvm.flags import DEBUG_INFO, LINEINFO, NO_OPTIMIZATION, libnvvm_flags
-from krn._internals.nvvm.kernel_printer import KernelPrinter
-from krn._internals.passes import PASSES
-from krn.backends.backend import Backend, refuse_compile_setting, refuse_other_arch
-from krn.backends.lanes import admit_lanes
-from krn.backends.lowered import Lowered, launch_digest
-from krn.compiler import boundary
-from krn.compiler.admission import target_refusal
-from krn.compiler.contract import Contraction, NumericContract
-from krn.compiler.ir import Breakpoint, Intrinsic, ParamType, Slot, slots
-from krn.compiler.numerics import check as check_numerics
-from krn.compiler.numerics import expressions
-from krn.compiler.plan import plan
-from krn.compiler.validity import walk
-from krn.errors import CaptureError, PlacementError, Span, TargetError
-from krn.exceptions.device_trap import refuse_without_debugger
-from krn.exceptions.transport import HEADER_BYTES
-from krn.facts.targets import NV, Feature, Target, all_targets
-from krn.frontend.geometry import MAX_CLUSTER, Blocks, Items, Tiles
-from krn.profile.enums import SpanKind
-from krn.profile.launches import marked
-from krn.profile.trace import FunctionFacts
-from krn.runtime.compile_options import Opt
-from krn.runtime.cuda_launch import FORMATS, LaunchTensor, Number, Value, flatten
-from krn.runtime.launcher import Launcher, current_origin
-from krn.runtime.settings import current_settings
-from krn.types.numbers.scalar import Scalar
-
+from .. import debug
+from .._internals.artifacts import ArtifactIdentity
+from .._internals.budget import SPECIALIZATIONS
+from .._internals.cuda.cubins import Cubins
+from .._internals.cuda.disassembler import listing, nvdisasm, tool_version
+from .._internals.cuda.failure import FailureBuffer
+from .._internals.cuda.native_compiler import Build
+from .._internals.cuda.toolchain import route
+from .._internals.dataclass import value
+from .._internals.launch import il_path
+from .._internals.nvvm.flags import DEBUG_INFO, LINEINFO, NO_OPTIMIZATION, libnvvm_flags
+from .._internals.nvvm.kernel_printer import KernelPrinter
+from .._internals.passes import PASSES
+from ..compiler import boundary
+from ..compiler.admission import target_refusal
+from ..compiler.contract import Contraction, NumericContract
+from ..compiler.ir import Breakpoint, Intrinsic, ParamType, Slot, StructType, TensorType, slots
+from ..compiler.numerics import check as check_numerics
+from ..compiler.numerics import expressions
+from ..compiler.plan import plan
+from ..compiler.validity import walk
+from ..errors import CaptureError, LaunchOrigin, PlacementError, Span, TargetError
+from ..exceptions.device_trap import refuse_without_debugger
+from ..exceptions.program import ProgramErrors
+from ..facts.targets import NV, Feature, Target, all_targets
+from ..frontend.geometry import MAX_CLUSTER, Blocks, Items, Tiles
+from ..profile import launches
+from ..profile.enums import SpanKind
+from ..profile.launches import marked
+from ..profile.trace import FunctionFacts
+from ..runtime.compile_options import Opt
+from ..runtime.cuda_launch import FORMATS, LaunchTensor, Number, Value, flatten
+from ..runtime.launcher import Launcher, current_origin
+from ..runtime.settings import current_settings
+from ..types.numbers.scalar import Scalar
+from .backend import Backend, refuse_compile_setting, refuse_other_arch
+from .lanes import admit_lanes
+from .lowered import Lowered, launch_digest
+from .prepared import Prepared
 from .staged import Staged
 
 log = logging.getLogger(__name__)
@@ -68,19 +70,21 @@ log = logging.getLogger(__name__)
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance
 
-    from krn._internals.cuda.core_stack import CoreStack
-    from krn._internals.cuda.native_compiler import Build
-    from krn._internals.cuda.native_kernel import Argument, NativeKernel
-    from krn._internals.nvvm.module import Module
-    from krn.compiler.dtypes import Dtype
-    from krn.compiler.ir import Kernel as IrKernel
-    from krn.frontend.geometry import Geometry
-    from krn.frontend.kernel import Kernel
-    from krn.runtime.api import Device, Event, HostArgument, Launch, Stream
+    from .._internals.cuda.core_stack import CoreStack
+    from .._internals.cuda.native_compiler import Build
+    from .._internals.cuda.native_kernel import Argument, NativeKernel
+    from .._internals.il import Kernel as IlKernel
+    from .._internals.nvvm.module import Module
+    from ..compiler.dtypes import Dtype
+    from ..compiler.ir import Kernel as IrKernel
+    from ..frontend.geometry import Geometry
+    from ..frontend.kernel import Kernel
+    from ..runtime.api import Device, Event, HostArgument, Launch, Stream
 
 MIN_SM = 80
 NV_EXTRA = ("cuda-core", "cuda-bindings", "cuda-pathfinder", "nvidia-nvjitlink", "nvidia-nvvm")  # krn[nvidia]
 _BUILDS: dict[str, Build] = {}  # process-wide, by lowered key: one compile per key, whatever device launches it
+_CUDA_TYPES: dict[type, bool] = {}  # whether each stream type a launch was given speaks the CUDA stream protocol
 CTYPES: dict[str, Callable[..., Argument]] = {
     "?": ctypes.c_bool,
     "b": ctypes.c_int8,
@@ -132,9 +136,13 @@ class ContextDevice(ABC):
 
 @value
 class Encoded(Staged):
-    """One launch of a kernel that reads nothing back, as the driver takes it: the loaded function, its grid (None for
-    an empty one, which queues no work), the threads of a block, the cluster shape, the dynamic shared bytes, the C
-    value of each parameter, the breakpoint sites a fault names and the positions of the arguments the kernel writes."""
+    """One launch as the driver takes it: the loaded function, its grid (None for an empty one, which queues no work),
+    the threads of a block, the cluster shape, the dynamic shared bytes, the C value of each parameter, the breakpoint
+    sites a fault names and the positions of the arguments the kernel writes.
+
+    A kernel that can fail has `errors`: each start takes a fresh error buffer after the parameters and reads it back,
+    and a failure names the launch being run, or the `origin` the launch was encoded under when it is started again
+    outside a launcher."""
 
     name: str
     arch: str
@@ -146,19 +154,26 @@ class Encoded(Staged):
     parameters: tuple[Argument, ...]
     traps: tuple[Span, ...]
     written: tuple[int, ...]
+    abi: tuple[tuple[str, ParamType], ...] = ()  # the parameters, which a rebound launch encodes again
+    errors: ProgramErrors | None = None
+    origin: Callable[[], LaunchOrigin] | None = None
+    # a prepared launch's slot for the error buffer's address, last among `parameters`, written at each start
+    failure: ctypes.c_uint64 | None = None
 
     def start(self, stream: Stream, arguments: Sequence[HostArgument]) -> None:
+        """Queue the launch, in its span while a profiling session collects them."""
         if (grid := self.grid) is not None:  # CUDA rejects an empty grid, and an empty launch has no work to queue
             handle = _handle(stream)
-            native, threads, shared = self.native, self.threads, self.shared
-            with marked(
-                self.name,
-                self.arch,
-                id(stream),
-                lambda: handle,
-                facts=lambda: _function_facts(native, stream, threads, shared),
-            ):
-                native.launch(core_stack().stream(handle), grid, threads, shared, self.parameters, cluster=self.cluster)
+            if launches.session is None:
+                self._enqueue(stream, handle, grid)
+            else:
+                native, threads, shared = self.native, self.threads, self.shared
+
+                def facts() -> FunctionFacts:
+                    return _function_facts(native, stream, threads, shared)
+
+                with marked(self.name, self.arch, id(stream), lambda: handle, facts=facts):
+                    self._enqueue(stream, handle, grid)
         stream.note_traps(self.name, self.traps)
         stream.produced(arguments[index] for index in self.written)
         stream.keep_launch(self.name, tuple(arguments))  # the tensors live as long as the launch reads them
@@ -166,6 +181,129 @@ class Encoded(Staged):
     def submit(self, stream: Stream, arguments: Sequence[HostArgument]) -> Event:
         self.start(stream, arguments)
         return stream.record()
+
+    def _enqueue(self, stream: Stream, handle: int, grid: tuple[int, int, int]) -> None:
+        """Launch on the stream of `handle`, with a fresh error buffer when the kernel can fail."""
+        core, parameters = core_stack().stream(handle), self.parameters
+        if self.errors is None:
+            self.native.launch(core, grid, self.threads, self.shared, parameters, cluster=self.cluster)
+            return
+        if core.capturing:
+            raise TargetError(f"graph capture of {self.name}", self.arch, CAPTURED_ERRORS, CAPTURED_ERRORS_INSTEAD)
+        failures = FailureBuffer(core, self.errors, current_settings().errors.capacity)
+        if self.failure is None:
+            parameters = (*parameters, ctypes.c_uint64(failures.address))
+        else:  # the tuple stays the one the kernel packed, so nothing is packed again
+            self.failure.value = failures.address
+        self.native.launch(core, grid, self.threads, self.shared, parameters, cluster=self.cluster)
+        stream.expect(failures.read(current_origin() or self.origin))
+
+    def prepare(self) -> Prepared | None:
+        """The launch with a slot of its own for each tensor's pointer, which each start writes in place."""
+        if (pointers := _pointers(self.abi)) is None:
+            return None
+        places = (place for place, (_, kind) in enumerate(self.abi) if isinstance(kind, TensorType))
+        parameters, slots = list(self.parameters), []
+        for place, at in zip(places, pointers, strict=True):
+            parameters[at] = slot = ctypes.c_uint64(0)
+            slots.append((place, slot))
+        if (failure := None if self.errors is None else ctypes.c_uint64(0)) is not None:
+            parameters.append(failure)
+        return PreparedLaunch(replace(self, parameters=tuple(parameters), failure=failure), tuple(slots))
+
+    def rebound(self, arguments: Sequence[HostArgument]) -> Encoded:
+        """The launch encoded for `arguments`, tensors of the views it was encoded for: each tensor's shape, strides
+        and offset are the same values, so only its pointer is replaced, unless a struct holds a tensor."""
+        if (pointers := _pointers(self.abi)) is None:
+            return replace(self, parameters=_c_arguments(self.abi, arguments))
+        parameters = list(self.parameters)
+        tensors = (
+            argument
+            for (_, kind), argument in zip(self.abi, arguments, strict=True)
+            if isinstance(kind, TensorType) and isinstance(argument, LaunchTensor)
+        )
+        for at, tensor in zip(pointers, tensors, strict=True):
+            parameters[at] = ctypes.c_uint64(tensor.pointer)
+        return replace(self, parameters=tuple(parameters))
+
+
+class PreparedLaunch(Prepared):
+    """A CUDA launch whose tensor pointers are written into slots it owns, so its tuple of C values stays the one the
+    kernel packed, and nothing is packed or encoded again. The slots are written and launched under one lock, since a
+    launch reads them when it is queued."""
+
+    def __init__(self, encoded: Encoded, slots: tuple[tuple[int, ctypes.c_uint64], ...]) -> None:
+        super().__init__(encoded.errors)
+        self._encoded, self._slots, self._lock = encoded, slots, threading.Lock()
+
+    def pin(self, stream: Stream, arguments: Sequence[HostArgument]) -> PinnedLaunch | None:
+        """The launch held to `arguments` on `stream`, in C values of its own that hold their pointers.
+
+        A start of this launch writes its own slots, never these. None for a launch that takes a fresh error buffer
+        each start, runs in clusters or queues no work."""
+        encoded = self._encoded
+        if encoded.errors is not None or encoded.cluster is not None or (grid := encoded.grid) is None:
+            return None
+        values = list(encoded.parameters)
+        for place, slot in self._slots:
+            if not isinstance(tensor := arguments[place], LaunchTensor):
+                return None
+            values[next(at for at, held in enumerate(values) if held is slot)] = ctypes.c_uint64(tensor.pointer)
+        stream.note_traps(encoded.name, encoded.traps)
+        launch = encoded.native.pinned(
+            core_stack().stream(_handle(stream)), (grid, encoded.threads, encoded.shared), values
+        )
+        return PinnedLaunch(launch, stream, encoded, self)
+
+    def start(self, stream: Stream, arguments: Sequence[HostArgument]) -> None:
+        with self._lock:
+            for place, slot in self._slots:
+                if not isinstance(tensor := arguments[place], LaunchTensor):
+                    raise TypeError(f"{self._encoded.name}: argument {place} is not a device tensor, as when prepared")
+                slot.value = tensor.pointer
+            self._encoded.start(stream, arguments)
+
+
+class PinnedLaunch:
+    """A prepared launch held to one call's tensors on one stream (`PreparedLaunch.pin`), queued by one driver call.
+
+    Like a start, it makes the stream the producer of what the kernel writes and holds the tensors until the launch
+    completes. While a profiling session collects launches it starts the prepared launch instead, in its span."""
+
+    __slots__ = ("_launch", "_name", "_prepared", "_stream", "_written")
+
+    def __call__(self, arguments: tuple[HostArgument, ...]) -> None:
+        if launches.session is not None:
+            self._prepared.start(self._stream, arguments)
+            return
+        self._launch()
+        self._stream.produced(map(arguments.__getitem__, self._written))
+        self._stream.keep_launch(self._name, arguments)
+
+    def __init__(self, launch: Callable[[], None], stream: Stream, encoded: Encoded, prepared: Prepared) -> None:
+        self._launch, self._stream, self._prepared = launch, stream, prepared
+        self._name, self._written = encoded.name, encoded.written
+
+
+@lru_cache(maxsize=SPECIALIZATIONS)
+def _pointers(abi: tuple[tuple[str, ParamType], ...]) -> tuple[int, ...] | None:
+    """The place of each tensor parameter's pointer among a launch's C values, or None when a struct holds a tensor."""
+    positions, at = [], 0
+    for name, kind in abi:
+        if isinstance(kind, TensorType):
+            positions.append(at)
+        elif isinstance(kind, StructType) and _holds_tensor(kind):
+            return None
+        at += len(_slots(name, kind))
+    return tuple(positions)
+
+
+def _holds_tensor(kind: StructType) -> bool:
+    """Whether a struct holds a tensor among its fields, at any depth."""
+    return any(
+        isinstance(field, TensorType) or (isinstance(field, StructType) and _holds_tensor(field))
+        for _, field in kind.fields
+    )
 
 
 class CudaPythonBackend(Backend):
@@ -201,22 +339,35 @@ class CudaPythonBackend(Backend):
         return frozenset(t for t in all_targets() if isinstance(t, NV) and t.sm >= MIN_SM)
 
     def admit(self, kernel: IrKernel, target: Target, geometry: Geometry) -> None:
-        """Cross the passes every backend crosses (a barrier every thread of its group reaches), check the features,
-        instructions and shared bytes the target lacks, then print the kernel and drop the text, so every refusal is
-        raised here, before compilation."""
+        """Cross the passes every backend crosses (a barrier every thread of its group reaches), and check the features,
+        instructions and shared bytes the target lacks. What a printer cannot print yet is refused where the kernel is
+        printed, `lower` or `lower_legal`, which a build runs next, before compilation."""
         if (refusal := target_refusal(boundary.lower(kernel, target, PASSES).kernel, target)) is not None:
             raise refusal.error()
         check_numerics(kernel, target)  # the numeric settings a device refuses are refused here
         _refuse_clusters(kernel, target, geometry)
         threads = plan(kernel, geometry, target).threads
         admit_lanes(kernel, threads, target)
-        self._module(kernel, threads)
 
     def lower(self, kernel: IrKernel, target: Target, geometry: Geometry) -> Lowered:
+        return self._lowered(kernel, target, geometry, lambda threads: self._module(kernel, threads))
+
+    def lower_legal(self, legal: IlKernel, kernel: IrKernel, target: Target, geometry: Geometry) -> Lowered:
+        return self._lowered(
+            kernel,
+            target,
+            geometry,
+            lambda threads: il_path.printed(legal, target, threads, lineinfo=True, debug=_debug_build(kernel)),
+        )
+
+    def _lowered(
+        self, kernel: IrKernel, target: Target, geometry: Geometry, printed: Callable[[int], Module]
+    ) -> Lowered:
+        """The lowered kernel of the module `printed` gives for the threads of this launch."""
         refuse_other_arch(kernel, target)
         _refuse_std_and_march(target)
         threads = plan(kernel, geometry, target).threads
-        module = self._module(kernel, threads)
+        module = printed(threads)
         options = (
             *numeric_flags(target.arch, kernel.contract),
             *_native_options(kernel),
@@ -233,8 +384,7 @@ class CudaPythonBackend(Backend):
             decisions=module.decisions,
         )
 
-    def decisions(self, kernel: IrKernel, target: Target, geometry: Geometry) -> tuple[tuple[str, str, str], ...]:
-        lowered = self.lower(kernel, target, geometry)
+    def decisions(self, lowered: Lowered) -> tuple[tuple[str, str, str], ...]:
         return (
             ("route", "nvvm", "the NVVM IR text is compiled by libNVVM through cuda.core"),
             (
@@ -342,10 +492,10 @@ class CudaPythonBackend(Backend):
     ) -> Encoded | None:
         """The launch as the driver takes it, for a kernel that reads nothing back.
 
-        A kernel with an error buffer takes a fresh one each launch, and a cooperative one a zeroed workspace and the
-        grid the device holds then, so neither is encoded once."""
+        A kernel with an error buffer takes a fresh one at each start. A cooperative one takes a zeroed workspace and
+        the grid the device holds then, so it is not encoded once."""
         kernel, shared = program.kernel, program.dynamic_shared
-        if kernel.errors is not None or kernel.cooperative:
+        if kernel.cooperative:
             return None
         device = _context_device(stream)
         native = device.load(program)
@@ -366,6 +516,9 @@ class CudaPythonBackend(Backend):
             parameters=_c_arguments(kernel.abi, arguments),
             traps=program.traps,
             written=tuple(index for index, (name, _) in enumerate(kernel.abi) if name in written),
+            abi=kernel.abi,
+            errors=kernel.errors,
+            origin=current_origin(),
         )
 
     def _module(self, kernel: IrKernel, threads: int) -> Module:
@@ -421,23 +574,13 @@ class CudaPythonBackend(Backend):
             raise TargetError(
                 f"graph capture of {kernel.name}",
                 target,
-                "its error buffer is read back after the launch, and a graph has no marker to settle that read",
-                "launch the kernel outside the graph, which settles its errors at the next sync",
+                CAPTURED_ERRORS,
+                CAPTURED_ERRORS_INSTEAD,
             )
         parameters: list[Argument] = list(_c_arguments(kernel.abi, arguments))
         failures = None
         if kernel.errors is not None:
-            with marked(
-                f"failures {kernel.name}",
-                target,
-                id(stream),
-                lambda: _handle(stream),
-                kind=SpanKind.MEMSET,
-                nbytes=HEADER_BYTES,
-                internal=True,
-                launch=kernel.name,
-            ):
-                failures = FailureBuffer(core, kernel.errors, current_settings().errors.capacity)
+            failures = FailureBuffer(core, kernel.errors, current_settings().errors.capacity)  # mapped: no memset
             parameters.append(ctypes.c_uint64(failures.address))
         workspace = None
         if kernel.cooperative:
@@ -615,6 +758,8 @@ def _static_shared_bytes(text: str) -> int:
     return sum(int(count) * _ELEMENT_BYTES[element] for count, element in _SHARED_GLOBAL.findall(text))
 
 
+CAPTURED_ERRORS = "its error buffer is read back after the launch, and a graph has no marker to settle that read"
+CAPTURED_ERRORS_INSTEAD = "launch the kernel outside the graph, which settles its errors at the next sync"
 GRID_WORKSPACE_BYTES = 8  # the grid barrier's u32 arrival count and generation, which every cooperative launch zeroes
 CLUSTER_NAMES = ("cluster.", "dsmem.")  # the intrinsics of a thread block cluster, which a cluster launch alone runs
 
@@ -694,7 +839,7 @@ def _installed(name: str) -> bool:
 def core_stack() -> type[CoreStack]:
     """The `cuda.core` stack, which the runtime and this backend share. Imported here, not at module top, because
     `cuda.core` is installed on Linux only."""
-    from krn._internals.cuda.cuda_core_stack import CUDACoreStack
+    from .._internals.cuda.cuda_core_stack import CUDACoreStack
 
     return CUDACoreStack
 
@@ -708,9 +853,20 @@ def _remember(key: str, build: Build) -> None:
 
 
 def _handle(stream: Stream) -> int:
-    if not isinstance(stream, CudaStream):
+    if not _speaks_cuda(stream):
         raise TypeError(f"the cuda-python backend launches on a CUDA stream, not {type(stream).__name__}")
     return stream.__cuda_stream__()[1]
+
+
+def _speaks_cuda(stream: Stream) -> TypeGuard[CudaStream]:
+    """Whether a stream speaks the CUDA stream protocol.
+
+    It is asked once a stream type, since a launch asks on every call and the protocol's isinstance walks its
+    members."""
+    kind = type(stream)
+    if (speaks := _CUDA_TYPES.get(kind)) is None:
+        speaks = _CUDA_TYPES[kind] = issubclass(kind, CudaStream)
+    return speaks
 
 
 def _function_facts(native: NativeKernel, stream: Stream, block: int, shared: int) -> FunctionFacts:

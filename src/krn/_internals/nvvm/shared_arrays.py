@@ -3,9 +3,8 @@ globals, and the rest share one extern dynamic array, each at its offset, which 
 `Module.dynamic_shared`. On AIR a global is an array pointer, so each array's operand is its `i8` view, which an access
 offsets by bytes and bitcasts to its element."""
 
-from krn.compiler.admission import STATIC_SHARED_BYTES
-from krn.compiler.capture import BULK_ALIGNMENT
-
+from ...compiler.admission import STATIC_SHARED_BYTES
+from ...compiler.capture import BULK_ALIGNMENT
 from .dialect import THREADGROUP_SPACE, Dialect
 
 DYNAMIC = "@krn.dynamic_shared"

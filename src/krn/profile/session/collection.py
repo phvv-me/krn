@@ -1,5 +1,4 @@
-from krn._internals.dataclass import value
-
+from ..._internals.dataclass import value
 from ..enums import Activity
 from .enums import Feature
 

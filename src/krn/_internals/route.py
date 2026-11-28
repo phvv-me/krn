@@ -11,8 +11,7 @@ claim names only a vendor.
 from enum import StrEnum, auto
 from functools import cached_property
 
-from krn._internals.dataclass import value
-
+from .dataclass import value
 from .layers import CompilerIdentity, RuntimeIdentity
 
 FRONTEND = "0.0.1"  # krn's own frontend revision; a route through another frontend names that frontend's revision

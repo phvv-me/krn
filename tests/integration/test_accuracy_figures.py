@@ -18,7 +18,8 @@ import krn
 from krn import types as T
 from krn._internals.operation import _APPROXIMATIONS
 from krn.errors import TargetError
-from tests.integration.test_ulp_accuracy import BINARY, FAST, LIBM, STRICT
+
+from .test_ulp_accuracy import BINARY, FAST, LIBM, STRICT
 
 # krn's routes (lowering_kind: native, built, composed), and the fallback that a fast row names when it resolves to the
 # exact form

@@ -1,9 +1,9 @@
 """Survey-confirmed cuda-core system API subset."""
 
-from enum import StrEnum
+from enum import StrEnum, auto
 
 class ClockType(StrEnum):
-    SM = "sm"
+    SM = auto()
 
 class MemoryInfo:
     total: int

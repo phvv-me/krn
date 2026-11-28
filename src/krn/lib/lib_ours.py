@@ -11,14 +11,13 @@ from functools import cache
 from hashlib import sha256
 from pathlib import Path
 
-from krn.compiler.contract import Reproducibility
-from krn.facts.targets import Feature, Target
-from krn.frontend.geometry import Items
-from krn.lang.nv import loaded, nm_matmul, sparse_unit_refusal
-from krn.linalg.sparse import NM, Coo, clear, spmm, spmv, spmv_coo, spmv_vector
-from krn.runtime.api import Stream, default_device
-from krn.types.numbers.floating import bf16, f16, f32, f64, name_of, widens_to
-
+from ..compiler.contract import Reproducibility
+from ..facts.targets import Feature, Target
+from ..frontend.geometry import Items
+from ..la.sparse import NM, Coo, clear, spmm, spmv, spmv_coo, spmv_vector
+from ..lang.nv import loaded, nm_matmul, sparse_unit_refusal
+from ..runtime.api import Stream, default_device
+from ..types.numbers.floating import bf16, f16, f32, f64, name_of, widens_to
 from .candidates import (
     Epilogue,
     MatmulCandidate,
@@ -52,12 +51,12 @@ def _digest(*names: str) -> str:
 
 @cache
 def _kernel_version() -> str:
-    return _digest("lib_kernels.py", "../linalg/sparse.py")
+    return _digest("lib_kernels.py", "../la/sparse.py")
 
 
 @cache
 def _nm_version() -> str:
-    return _digest("../lang/nv/__init__.py", "../linalg/sparse.py", "../_internals/nvvm/sparse_mma.py")
+    return _digest("../lang/nv/__init__.py", "../la/sparse.py", "../_internals/nvvm/sparse_mma.py")
 
 
 class _KernelVersion:
@@ -88,7 +87,7 @@ class Ours(_KernelVersion, MatmulCandidate):
     def run(self, problem: Problem, operands: Operands, stream: Stream) -> None:
         a, b, out = operands.a, operands.b, operands.out
         bias = operands.bias or stream.device._empty(a.dtype, 1)  # read only with a bias, on the call's device
-        tiling = MatmulTiling(**FLAGS[problem.epilogue], wide=problem.dtypes[0] == f64)
+        tiling = MatmulTiling(**FLAGS[problem.epilogue])
         with stream:
             matmul_epilogue[tiling](a, b, bias, out)
 

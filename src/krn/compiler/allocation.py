@@ -8,8 +8,7 @@ a launch whose writes cover each element once.
 from functools import cached_property
 from math import prod
 
-from krn._internals.dataclass import value
-
+from .._internals.dataclass import value
 from ..errors import CaptureError
 from .dtypes import Dtype
 

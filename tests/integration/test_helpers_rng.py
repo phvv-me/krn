@@ -8,10 +8,9 @@ import numpy as np
 import pytest
 
 import krn
-from krn import Items, Vector, items, kernel
+from krn import Feature, Items, Vector, items, kernel
 from krn import types as T
 from krn.errors import TargetError
-from krn.facts.targets import Feature
 
 M64 = (1 << 64) - 1
 M32 = (1 << 32) - 1

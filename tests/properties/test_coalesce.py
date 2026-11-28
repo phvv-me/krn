@@ -7,9 +7,8 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from krn._internals.records import Scalar, Tag
+from krn.exceptions import ErrorEvent, RaiseSite
 from krn.exceptions.coalesce import LANE_SAMPLES, coalesce
-from krn.exceptions.records import ErrorEvent
-from krn.exceptions.sites import RaiseSite
 
 SITES = {
     1: RaiseSite(id=1, kernel="k", file="f.py", line=3, class_id=0, arg_tags=(Tag.INT,)),

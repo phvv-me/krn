@@ -10,9 +10,9 @@ import pytest
 from scipy import special as sp
 
 import krn
+from krn import Feature
 from krn import math as R
 from krn.errors import TargetError
-from krn.facts.targets import Feature
 
 ALL = (1, 2, 3, 5, 10, 20, 40, 64)
 UP_TO_40 = (1, 2, 3, 5, 10, 20, 30, 40)

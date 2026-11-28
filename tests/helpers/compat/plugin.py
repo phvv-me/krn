@@ -22,7 +22,7 @@ from pathlib import Path
 import pytest
 
 import krn
-from krn._devices.session import DeviceSession
+from krn._devices import DeviceSession
 from krn._internals.compat import Level, Reproducibility, Result, Scope, Status, dumps, measured, site
 from krn._internals.compat.docstrings import DEFAULT_MATRIX
 from krn._internals.compat.receipt import Environment, Receipt, ReceiptDevice, slug
@@ -30,8 +30,9 @@ from krn._internals.compat.receipt import dumps as receipt_dumps
 from krn._internals.compat.tree_digest import tree_digest
 from krn.compiler.touched import recording
 from krn.runtime.api import Device, device_session
-from tests.helpers.compat.matrix import analyzed
-from tests.helpers.marks import DEVICE_FIXTURES
+
+from ..marks import DEVICE_FIXTURES
+from .matrix import analyzed
 
 PACKED_TESTS = {"test_general_packed_runs_on_the_card"}
 VIDEO_TESTS = {"test_every_name_runs_on_the_card"}

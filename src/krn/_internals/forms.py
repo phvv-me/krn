@@ -4,19 +4,19 @@ The registry and capture see the function a form wraps (`compiler.source.plain`)
 function, and no table, row or host call changes."""
 
 from collections.abc import Callable, Mapping
-from types import FunctionType
+from types import FunctionType, UnionType
 from typing import TYPE_CHECKING, overload
 
 from ..compiler.dtypes import as_dtype
+from ..facts.targets import Condition, Level, Vendor
 from ..types.method import Method
 from ..types.rounding import Rounding
 from . import operation
 
 if TYPE_CHECKING:
-    from krn.frontend.tensor import Tensor
-    from krn.frontend.tile import Rank, Tile
-
     from ..facts.targets import Target
+    from ..frontend.tensor import Tensor
+    from ..frontend.tile import Rank, Tile
     from ..types import ℂ, ℝ, i32, u1
     from ..types.classes import Class
     from ..types.numbers.floating import FloatingPoint, cfp, fp
@@ -44,42 +44,44 @@ class Form:
         self.__wrapped__ = function
 
     @overload
-    def specialize[S](self, body: Callable[..., S], /) -> Callable[..., S]: ...
+    def on[S](self, body: Callable[..., S], /) -> Callable[..., S]: ...
 
     @overload
-    def specialize[S](
+    def on[S](
         self,
+        condition: Level | Condition | UnionType | Vendor | None = None,
         /,
         *,
-        target: type[Target] | None = None,
-        arch: str | tuple[str, ...] | None = None,
         scalar: bool = False,
         method: Method | None = None,
     ) -> Callable[[Callable[..., S]], Callable[..., S]]: ...
 
-    def specialize[S](
+    def on[S](
         self,
-        body: Callable[..., S] | None = None,
+        condition: Callable[..., S] | Level | Condition | UnionType | Vendor | None = None,
         /,
         *,
-        target: type[Target] | None = None,
-        arch: str | tuple[str, ...] | None = None,
         scalar: bool = False,
         method: Method | None = None,
     ) -> Callable[..., S] | Callable[[Callable[..., S]], Callable[..., S]]:
         """Register a body as the form of this operation for the types its parameters are annotated with.
 
-        `@exp.specialize` over `def _(x: T.f16 | T.bf16): ...` gives `exp` that body for the 2 half types, on every
-        target that has no form of its own for them. `@exp.specialize(target=CPU)` gives it to the CPUs alone, ahead
-        of a body written for every target, and `arch="neon"`, or a tuple of names, to the CPUs of those
-        architectures alone: a route goes to the hardware it was measured the fastest on, ahead of the row every
-        CPU has. `scalar=True` gives it to scalar operands alone, where its kernel does what a tile cannot yet, and
-        a tile keeps the other rows. `method="approx"` gives it to the approximate version of an operation
-        that has versions (`Versioned`); a body with no method is of the precise one."""
-        archs = (arch,) if isinstance(arch, str) else arch or ()
-        targets = (target,) if target else ()
-        register = operation.overload(self.function, *targets, archs=archs, scalar=scalar, method=method)
-        return register if body is None else register(body)
+        `@exp.on` over `def _(x: T.f16 | T.bf16): ...` gives `exp` that body for the 2 half types, on every target that
+        has no form of its own for them. `@exp.on(CPU)` gives it to the CPUs alone, ahead of a body written for every
+        target, `@exp.on(NV[80])` to sm_80 and newer, and `@exp.on(Apple[9] | NV[89])` to either. `scalar=True` gives
+        it to scalar operands alone, where its kernel does what a tile cannot yet, and a tile keeps the other rows.
+        `method="approx"` gives it to the approximate version of an operation that has versions (`Versioned`); a body
+        with no method is of the precise one."""
+        if not (condition is None or isinstance(condition, Level | Condition | UnionType | Vendor)):
+            return self.on()(condition)
+        rows = operation.alternatives(() if condition is None else (condition,))
+
+        def register(body: Callable[..., S]) -> Callable[..., S]:
+            for targets, minimum in rows:
+                operation.overload(self.function, *targets, minimum=minimum, scalar=scalar, method=method)(body)
+            return body
+
+        return register
 
 
 def underlying[T](value: T) -> FunctionType | None:
@@ -130,8 +132,8 @@ class Analytic(Form):
         return self.function(x)
 
 
-class Versioned(Form):
-    """An operation of one operand, closed over the complex numbers, with up to 3 versions that `method=` picks.
+class _Versions(Form):
+    """An operation with up to 3 versions that `method=` picks.
 
     `"approx"` is the fastest the device has for the type of the operand, and `"precise"` the most exact. A call
     that names none, `method=None`, takes the fastest, and that is all a type with one version needs, as a
@@ -140,18 +142,6 @@ class Versioned(Form):
     with no path for a version it is asked for by name is not implemented (`MethodNotImplemented`), as a
     native tanh of an integer; the precise version exists for every type the function takes. `"native"` is
     the device's own function alone, a printed name or an instruction."""
-
-    @overload
-    def __call__[X: ℂ](self, x: X, *, method: Method | None = None) -> X: ...
-
-    @overload
-    def __call__[X: ℂ, D: Rank](self, x: Tile[X, D], *, method: Method | None = None) -> Tile[X, D]: ...
-
-    @overload
-    def __call__[X: ℂ, D: Rank](self, x: Tensor[X, D], *, method: Method | None = None) -> Tensor[X, D]: ...
-
-    def __call__(self, x: Field, *, method: Method | None = None) -> Field:
-        return self.function(x)
 
     def __init__(self, function: FunctionType) -> None:
         super().__init__(function)
@@ -170,6 +160,45 @@ class Versioned(Form):
         approximate version is within 2**-11 of the value on every device, so a bound past that is refused."""
         operation.state(self.function, as_dtype(dtype), "approx", approx)
         operation.state(self.function, as_dtype(dtype), "precise", precise)
+
+
+class Versioned(_Versions):
+    """An operation of one operand, closed over the complex numbers, with versions that `method=` picks."""
+
+    @overload
+    def __call__[X: ℂ](self, x: X, *, method: Method | None = None) -> X: ...
+
+    @overload
+    def __call__(self, x: float, *, method: Method | None = None) -> float: ...
+
+    @overload
+    def __call__[X: ℂ, D: Rank](self, x: Tile[X, D], *, method: Method | None = None) -> Tile[X, D]: ...
+
+    @overload
+    def __call__[X: ℂ, D: Rank](self, x: Tensor[X, D], *, method: Method | None = None) -> Tensor[X, D]: ...
+
+    def __call__(self, x: Field | float, *, method: Method | None = None) -> Field | float:
+        return self.function(x)
+
+
+class RealVersioned(_Versions):
+    """A real operation of one operand with versions that `method=` picks, as `Versioned` is for one closed over the
+    complex numbers (`erf`)."""
+
+    @overload
+    def __call__[X: ℝ](self, x: X, *, method: Method | None = None) -> X: ...
+
+    @overload
+    def __call__(self, x: float, *, method: Method | None = None) -> float: ...
+
+    @overload
+    def __call__[X: ℝ, D: Rank](self, x: Tile[X, D], *, method: Method | None = None) -> Tile[X, D]: ...
+
+    @overload
+    def __call__[X: ℝ, D: Rank](self, x: Tensor[X, D], *, method: Method | None = None) -> Tensor[X, D]: ...
+
+    def __call__(self, x: Operand | float, *, method: Method | None = None) -> Operand | float:
+        return self.function(x)
 
 
 class Folded(Form):

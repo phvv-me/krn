@@ -1,0 +1,68 @@
+# GPU MODE problem 1, VectorAdd (the leaderboard's first problem in the cuda.compute blog's list): out = a + b on two
+# float32 vectors of n elements. The sizes are this folder's: kb is 2^24, mid 2^21, and small 1000 (ragged, one block
+# and a partial tail). kernelbench_level = 0 means "not a KernelBench level": GPU MODE problems carry it so the folder
+# layout and the harness stay the same.
+title = "Vector addition"
+kernelbench_level = 0
+kernelbench_id = 1
+topics = ["elementwise", "vector"]
+seed = 20261111
+
+[sizes.kb]
+n = 16777216
+
+[sizes.mid]
+n = 2097152
+
+[sizes.small]
+n = 1000
+
+[check]
+batch = "n"
+
+[inputs.a]
+dtype = "float32"
+shape = ["n"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[inputs.b]
+dtype = "float32"
+shape = ["n"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[tolerance]
+rtol = 0.0001
+atol = 0.000001
+# Agreement: versions inside `ulp` spacings of float32 from the float64 reference differ from each other by at
+# most twice it, and a version outside is `loose`. Eight times the smallest error any version reached at mid on
+# the M4 Pro and the RTX 4090 (0, krn on Apple M4 Pro, 2026-11-15), raised to a power of two, and at least 8.
+ulp = 8
+
+[work]
+unit = "FLOP"
+ops = "n"
+bytes = "12 * n"
+
+[provenance.torch]
+source = "written for this folder: a + b, the folder's own definition of GPU MODE problem 1 (common.toml and the float64 reference in common.py)"
+strictness = "float32 throughout; torch's own kernel on CUDA or MPS"
+
+[provenance.triton]
+source = "https://github.com/triton-lang/triton"
+path = "python/tutorials/01-vector-add.py"
+revision = "v3.9.0"
+license = "MIT"
+adapted = "the tutorial's add_kernel as it stands, a 1024-lane block with the offsets in int64; no autotuning"
+strictness = "float32 throughout; one rounding of the sum"
+
+[provenance.helion]
+source = "https://github.com/pytorch/helion"
+path = "examples/add.py"
+revision = "v1.6.0"
+license = "BSD-3-Clause"
+adapted = "examples/add.py on equal float32 vectors, without its broadcast and type promotion; a fixed Config of 1024-element tiles and 4 warps, the fastest of 512 to 16384 on the RTX 3090; no autotuning"
+strictness = "_triton_config_enable_fp_fusion False through hl.register_tunable and the Config; float32 throughout"

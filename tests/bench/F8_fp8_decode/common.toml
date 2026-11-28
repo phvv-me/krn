@@ -1,0 +1,66 @@
+# Correctness folder F8: every fp8 code of the four families, decoded to float32. The input is the whole code space of
+# uint8: its 256 bit patterns, in order, from the `codes` distribution of kbench. Each family decodes the same 256 codes,
+# so the output is one row per code and one column per family.
+title = "Decode every fp8 code of the four families to float32"
+topics = ["fp8", "conversions", "exhaustive", "NaN and infinity codes"]
+seed = 20261113
+
+[sizes.kb]
+codes = 256
+
+[sizes.mid]
+codes = 256
+
+[sizes.small]
+codes = 256
+
+# Every row is checked at every size class: the whole code space is 256 codes, so the sample is all of them.
+# NaN codes compare equal to NaN, since each family's NaN codes are the point of the folder.
+[check]
+batch = "codes"
+equal_nan = true
+samples = 256
+
+[inputs.codes]
+dtype = "uint8"
+shape = ["codes"]
+distribution = "codes"
+low = 0.0
+high = 255.0
+
+# Every fp8 value is exact in float64, so the decode must be bit exact: no tolerance.
+[tolerance]
+rtol = 0.0
+atol = 0.0
+
+[work]
+unit = "op"
+ops = "4 * codes"
+bytes = "5 * codes"
+
+[provenance.krn]
+source = "written for krn: one item per code, widened with .to(T.f32), one kernel per family"
+
+[provenance.numpy]
+source = "ml_dtypes float8 types (e4m3fn, e4m3fnuz, e5m2, e5m2fnuz), a view of the codes and astype(float32)"
+adapted = "the library's own decode, checked against the closed form in common.py"
+
+[provenance.torch]
+source = "written for this folder: .view() of the bytes as torch.float8_e4m3fn, float8_e4m3fnuz, float8_e5m2 and float8_e5m2fnuz and .float() (torch 2.15)"
+strictness = "exact; checked on the RTX 4090"
+
+[provenance.triton]
+source = "https://github.com/triton-lang/triton"
+path = "python/tutorials/01-vector-add.py"
+revision = "v3.9.0"
+license = "MIT"
+adapted = "the elementwise kernel with a 1024-lane block, its int64 offsets and mask; on sm_89 and newer e4m3fn and e5m2 bitcast to tl.float8e4nv and tl.float8e5 and widened with .to(tl.float32); below sm_89 (torch.cuda.get_device_capability() < (8, 9), a constexpr of the kernel), where float8e4nv does not exist, the closed form of common.py stands in for both; the fnuz types (tl.float8e4b8, tl.float8e5b16) exist only on AMD targets, so the closed form stands in for them on every NVIDIA card; no autotuning"
+strictness = "exact; checked on the RTX 3090 (closed form) and the RTX 4090 (casts)"
+
+[provenance.helion]
+source = "https://github.com/pytorch/helion"
+path = "examples/add.py"
+revision = "v1.6.0"
+license = "BSD-3-Clause"
+adapted = "the elementwise tile loop of add.py, one hl.tile over the flat input; on sm_89 and newer .to(torch.float32) of the float8_e4m3fn and float8_e5m2 views, and below sm_89, where Triton has no float8e4nv, a second kernel on the bytes alone with the closed form of common.py in torch ops for both; the closed form also stands in for the fnuz families, which Helion lowers to AMD-only Triton types; a fixed Config of 512-element tiles and 8 warps (E1_exp's); no autotuning"
+strictness = "_triton_config_enable_fp_fusion False through hl.register_tunable and the Config; exact; checked on the RTX 3090 (closed form) and the RTX 4090 (casts)"

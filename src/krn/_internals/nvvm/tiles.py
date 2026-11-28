@@ -10,10 +10,10 @@ from dataclasses import dataclass
 from enum import Enum, auto
 from typing import TYPE_CHECKING, TypeGuard
 
-from krn._internals.dataclass import value
-from krn.compiler.admission import STATIC_SHARED_BYTES
-from krn.compiler.blocks import unlowered
-from krn.compiler.ir import (
+from ...compiler.admission import STATIC_SHARED_BYTES
+from ...compiler.blocks import unlowered
+from ...compiler.dtypes import F16, F32, I32, Dtype, Kind, sint
+from ...compiler.ir import (
     LIBM_PREFIX,
     TABLE_PREFIX,
     Accumulate,
@@ -42,7 +42,10 @@ from krn.compiler.ir import (
     Relayout,
     Repeat,
     Reshape,
+    Reverse,
     RingRead,
+    Scan,
+    ScanOp,
     Select,
     SliceExpr,
     TensorRef,
@@ -61,7 +64,7 @@ from krn.compiler.ir import (
     qualified,
     tile_axes,
 )
-from krn.compiler.lanes import (
+from ...compiler.lanes import (
     Layout,
     LayoutKind,
     exchange_layout,
@@ -69,15 +72,14 @@ from krn.compiler.lanes import (
     lane_map,
     transposed_layout,
 )
-from krn.compiler.layout import SHARED_ALIGNMENT, WARP_LANES, SharedLayout, ring_layout
-from krn.compiler.space import nested
-from krn.compiler.validity import children
-from krn.errors import Span, TargetError
-from krn.frontend.blocks import BLOCK_TEMPLATES, BlockKind
-from krn.frontend.memory import Space
-
-from ...compiler.dtypes import F16, F32, I32, Dtype, Kind, sint
+from ...compiler.layout import SHARED_ALIGNMENT, WARP_LANES, SharedLayout, ring_layout
 from ...compiler.matrix import MMA_DEPTH, ROUTE_MMA, Products, plane, scratch_shape, stage_key
+from ...compiler.space import nested
+from ...compiler.validity import children
+from ...errors import Span, TargetError
+from ...frontend.blocks import BLOCK_TEMPLATES, BlockKind
+from ...frontend.memory import Space
+from ..dataclass import value
 from .address import SHARED_SPACE, SharedAddress, TileAddress
 from .asynchrony import sized
 from .boxes import Boxes, tensor_extent
@@ -98,7 +100,7 @@ from .function import Function
 from .literal import Literal
 from .llvm_type import TARGET, ScalarType
 from .memory import GLOBAL_SPACE, Memory
-from .mma import MatrixUnit
+from .mma import MMAProduct
 from .names import llvm_name
 from .pipeline import CopyRing, Ring
 from .pointer import bare
@@ -108,8 +110,7 @@ from .simdgroup import BLOCK, ZERO, Accumulators, SimdgroupMatrix
 from .tables import Tables
 
 if TYPE_CHECKING:
-    from krn.facts.targets import Target
-
+    from ...facts.targets import Target
     from .scalars import Scalars
 
 type Guard = Callable[[Callable[[], None]], None]  # runs a tensor write unless the lane has failed
@@ -225,6 +226,7 @@ class Tiles:
             int, str
         ] = {}  # the local arrays that hold the outputs of each tabled reduction, by identity
         self._bound: dict[str, Element] = {}  # the element of each `Local` the expression being printed reads by name
+        self._wide: dict[TileLoad, str] = {}  # the element of each tile load of a wide store's run
         self._blocks: dict[str, Callable[[tuple[str, ...]], Element]] = {}  # the block of each map body being printed
         self._rings: dict[str, Ring] = {}  # the copy rings of the staged loops printed so far, by buffer name
         self._moved: dict[int, str] = {}  # the local arrays of this lane's registers of each relayout and fragment
@@ -270,7 +272,9 @@ class Tiles:
         """A masked raise: each lane tests the elements of `cond` that it owns, and reports each failing one with the
         values of that element. The elements of a distributed condition are the lane's own registers; a replicated one
         runs over every element, and only the lane that owns an element reports it. A lane that has failed already, by
-        a scalar record or an earlier masked raise, reports nothing, since its failure holds its later raises back."""
+        a scalar record or an earlier masked raise, reports nothing, since its failure holds its later raises back. The
+        failure of an element of a distributed condition is that element's alone: the lane's other elements go on, and
+        so do the lane's later statements over the same tile (`Failure.in_element`)."""
         failure = self.failure
         assert failure is not None, "a masked raise is captured only in a kernel with a failure transport"
         frame = self._frame(cond)
@@ -280,11 +284,12 @@ class Tiles:
         tile = cond.type
         assert isinstance(tile, TileType), "a masked raise has a tile condition"
         f, entered = self.function, failure.failed()
+        per_element = isinstance(frame, Layout) and failure.keeps(frame)
 
         def fire(idx: tuple[str, ...], _slot: str, inside: str) -> None:
             element = self.element(cond, idx)
             owned = inside if frame is not None else self._owned(tile, idx)
-            running = f.compute(f"xor i1 {entered}, true")
+            running = f.compute(f"xor i1 {failure.failed() if per_element else entered}, true")
             taken, skipped = f.label("raise.element"), f.label("raise.skip")
             f.emit(
                 f"br i1 {self._all((element.valid, owned, element.value, running))}, label %{taken}, label %{skipped}"
@@ -326,12 +331,129 @@ class Tiles:
             assert isinstance(tile, TileType), "a tile store stores a tile"
             self._stage(stmt.value, tile)
             staged = self._stages[stage_key(stmt.value)]
+        elif (width := self._wide_store(stmt, frame)) > 1:
+            self._store_runs(stmt, width, guard)
+            return
 
         def write(idx: tuple[str, ...], _slot: str, inside: str) -> None:
             element = self.element(stmt.value, idx) if staged is None else self._staged_read(staged, idx)
             self._write(stmt, idx, element, inside, guard)
 
         self._elements(stmt.value.shape, frame, write)
+
+    def _wide_store(self, stmt: TileStore, frame: Layout | Fragment | None) -> int:
+        """How many elements of a row one vector access moves in the store `stmt`, 1 for one at a time.
+
+        A store moves wide when its value is elementwise over loads of launch tensors of its own shape, its lanes are
+        dealt the elements cyclically and every tensor holds whole elements of a byte or more; the width is the most
+        that fit in the dialect's `wide_store_bytes` of the widest element and divide the row. The host's lanes are
+        fibers on small stacks, so its dialect moves one element at a time.
+
+        A kernel with a masked raise anywhere never moves wide. The raise keeps the failed bit of an element in the lane
+        that owns it in the element map of its tile (`Failure.in_element`), and a run deals a lane the `width` elements
+        of one row instead: the bits of those elements sit in the `width` lanes that own them, in other warps, and no
+        barrier orders their raise before this store, so the lane could read none of them and would store the elements
+        that failed. A kernel whose failure state holds scalar raises only keeps the wide store, in which a lane that
+        has failed loads zeros and stores nothing."""
+        tile = stmt.value.type
+        loads = _elementwise_loads(stmt.value)
+        if (
+            (self.failure is not None and self.failure.masked_raises)
+            or loads is None
+            or not isinstance(frame, Layout)
+            or frame.kind is not LayoutKind.CYCLIC
+            or not isinstance(tile, TileType)
+        ):
+            return 1
+        refs = (stmt.tensor, *(load.tensor for load in loads))
+        dtypes = [Memory.element(ref, stmt.span) for ref in refs]
+        if any(ref.space is not Space.GLOBAL for ref in refs) or any(
+            d.sub_byte or d.part is not None or (d.is_int and d.bits < 8) for d in dtypes
+        ):
+            return 1
+        width = self.function.dialect.wide_store_bytes // max(d.storage_bytes for d in dtypes)
+        while width > 1 and tile.shape[-1] % width:
+            width //= 2
+        return width
+
+    def _store_runs(self, stmt: TileStore, width: int, guard: Guard) -> None:
+        """Stores the value of `stmt` in runs of `width` elements of a row, dealt cyclically to the lanes.
+
+        A run that lies whole inside every tensor, along a last axis of stride 1 and at an address aligned to its
+        bytes, reads each tensor with one vector load and writes with one vector store; any other run, at an edge or
+        misaligned, moves its elements one at a time. A lane that has failed loads zeros and stores nothing, as a
+        scalar access does; the kernel has no masked raise (`_wide_store`), so no element is pending."""
+        f, tile = self.function, stmt.value.type
+        assert isinstance(tile, TileType), "a tile store stores a tile"
+        loads = _elementwise_loads(stmt.value) or ()
+        assert loads, "a wide store is elementwise over its loads"
+        runs = (*tile.shape[:-1], tile.shape[-1] // width)
+        unit = self._all(
+            f.compute(f"icmp eq i64 {Memory.stride(ref, max(a for a, sl in enumerate(slices) if not sl.squeeze))}, 1")
+            for ref, slices in ((stmt.tensor, stmt.slices), *((load.tensor, load.slices) for load in loads))
+        )
+
+        def run(idx: Sequence[str], _slot: str, inside: str) -> None:
+            first = (*idx[:-1], f.compute(f"mul i64 {idx[-1]}, {width}"))
+            last = (*first[:-1], f.compute(f"add i64 {first[-1]}, {width - 1}"))
+            elements = [(*first[:-1], f.compute(f"add i64 {first[-1]}, {k}")) for k in range(width)]
+            places = [(stmt.tensor, stmt.slices), *((load.tensor, load.slices) for load in loads)]
+            pointers, checks = [], [inside, unit]
+            for ref, slices in places:
+                cells, inner = self._cells(ref, slices, first)
+                checks += [*inner, *self._cells(ref, slices, last)[1]]
+                dtype = Memory.element(ref, stmt.span)
+                pointer = self.scalars.memory.address(ref, cells, stmt.span)
+                address = f.compute(f"ptrtoint {pointer} to i64")
+                aligned = f.compute(f"and i64 {address}, {width * dtype.storage_bytes - 1}")
+                checks.append(f.compute(f"icmp eq i64 {aligned}, 0"))
+                pointers.append((pointer, dtype))
+
+            def vector() -> None:
+                vectors = [self._vector_access(pointer, dtype, width, None) for pointer, dtype in pointers[1:]]
+                values = []
+                for k, coords in enumerate(elements):
+                    self._wide = {
+                        load: f.compute(f"extractelement {kind} {loaded}, i32 {k}")
+                        for load, (kind, loaded) in zip(loads, vectors, strict=True)
+                    }
+                    values.append(self.element(stmt.value, coords).value)
+                self._wide = {}
+
+                def store() -> None:
+                    pointer, dtype = pointers[0]
+                    self._vector_access(pointer, dtype, width, values)
+
+                guard(store)
+
+            def single() -> None:
+                for coords in elements:
+                    self._write(stmt, coords, self.element(stmt.value, coords), inside, guard)
+
+            self._choose(self._all(checks), vector, single)
+
+        self._elements(runs, lane_map(LayoutKind.CYCLIC, runs, self.lanes), run)
+
+    def _vector_access(self, pointer: str, dtype: Dtype, width: int, values: list[str] | None) -> tuple[str, str]:
+        """The type and value of the vector of `width` elements of `dtype` at the aligned `pointer`.
+
+        It is loaded, zeros in a lane that has failed, or `values` are stored there as one vector."""
+        f, element = self.function, str(ScalarType.of(dtype, None))
+        kind = f"<{width} x {element}>"
+        target, align = self._vector_pointer(pointer, element, kind), width * dtype.storage_bytes
+        if values is None:
+
+            def load() -> str:
+                return f.compute(f"load {kind}, {target}, align {align}")
+
+            if self.failure is None:
+                return kind, load()
+            return kind, self.failure.value_unless_failed(kind, "zeroinitializer", load)
+        packed = "undef"
+        for k, held in enumerate(values):
+            packed = f.compute(f"insertelement {kind} {packed}, {element} {held}, i32 {k}")
+        f.emit(f"store {kind} {packed}, {target}, align {align}")
+        return kind, packed
 
     def _write(self, stmt: TileStore, idx: tuple[str, ...], element: Element, inside: str, guard: Guard) -> None:
         """Stores `element` at the cell of `idx` in the destination of `stmt`, when it belongs there.
@@ -523,7 +645,11 @@ class Tiles:
             inside = f.compute(f"icmp ult i64 {raw}, {frame.elements}")
             position = f.compute(f"select i1 {inside}, i64 {raw}, i64 {frame.elements - 1}")
             self._register, self._frame_layout = register, frame
-            body(distribution.unravel(position), register, inside)
+            coordinates = distribution.unravel(position)
+            if self.failure is not None and isinstance(frame, Layout):
+                self.failure.in_element(frame, register, lambda: body(coordinates, register, inside))
+            else:
+                body(coordinates, register, inside)
 
         f.counted(frame.registers, register_body)
         self._register, self._frame_layout = outer
@@ -603,7 +729,7 @@ class Tiles:
         declare(symbol, "i8", size, SHARED_ALIGNMENT, 1)
         product = SharedAddress(f, symbol, layout, self.arrays)
         lhs, rhs = self._product_tile(stmt.lhs), self._product_tile(stmt.rhs)
-        unit = MatrixUnit(f, stmt.lhs.dtype, span)
+        unit = MMAProduct(f, stmt.lhs.dtype, span)
         fragment = Fragment(shape=(m, n), warps=self.lanes // warp_lanes(self.function))
         lane, warp = self._lane_in_warp()
         zero = ("0.0",) * 4
@@ -689,7 +815,7 @@ class Tiles:
 
     def _warp_block(
         self,
-        unit: MatrixUnit,
+        unit: MMAProduct,
         lhs: TileAddress,
         rhs: TileAddress,
         lane: str,
@@ -724,7 +850,7 @@ class Tiles:
         its own. The validity of each element is then the fold's rule, read from the product's box."""
         f, span, name = self.function, stmt.span, stmt.acc.name
         lhs, rhs = self._product_tile(stmt.lhs), self._product_tile(stmt.rhs)
-        unit = MatrixUnit(f, stmt.lhs.dtype, span)
+        unit = MMAProduct(f, stmt.lhs.dtype, span)
         lane, warp = self._lane_in_warp()
         element = str(ScalarType.of(F32, span))
 
@@ -835,6 +961,8 @@ class Tiles:
                 return result
             case RingRead(buffer=buffer, stage=stage):
                 return self._load(expr.tensor, expr.slices, idx, expr.span, self._rings[buffer.path[-1]], stage)
+            case TileLoad() if expr in self._wide:
+                return Element(self._wide[expr], TRUE)
             case TileLoad(tensor=tensor, slices=slices):
                 return self._load(tensor, slices, idx, expr.span)
             case Binary(op=op, lhs=lhs, rhs=rhs):
@@ -994,6 +1122,7 @@ class Tiles:
         warp layout covers the warp's lanes, so the block must have that many threads."""
         if id(expr) in self._moved:
             return
+        self._refuse_one_lane_warp(expr.layout, expr.span)
         if expr.layout.lanes != self.lanes:
             raise TargetError(
                 f"the layout of {expr.shape} {expr.dtype}",
@@ -1006,6 +1135,20 @@ class Tiles:
             self._exchange(expr)
         else:
             self._gather(expr)
+
+    def _refuse_one_lane_warp(self, layout: Layout, span: Span | None) -> None:
+        """Refuses a layout over more lanes than a one-lane warp has: that warp holds no row of lanes to scan, so what
+        the capture builds for `cumsum()` over the warp's lanes would read and write the one lane's own registers only,
+        and its sums would be wrong with no error."""
+        warp = warp_lanes(self.function)
+        if warp == 1 and layout.lanes > 1:
+            raise TargetError(
+                "`cumsum()`",
+                "a one-lane warp target",
+                f"{self.target.arch} has {warp}-lane warps, and its registers hold no {layout.lanes}-lane row to scan",
+                f"reduce the tile on the host, or launch on a target with {layout.lanes}-lane warps",
+                span=span,
+            )
 
     def _exchange(self, expr: Relayout) -> None:
         """Moves the elements of `expr` from the lanes of its source layout to those of its target through shared
@@ -1075,6 +1218,7 @@ class Tiles:
         that frame is then the register itself, and any other tile is read at those coordinates. A gathered operand
         under the tile, such as the operand of a transpose, is read at other coordinates, so it is staged first: a
         scalar read does not go through the statement preparation that stages it."""
+        self._refuse_one_lane_warp(expr.layout, expr.span)
         if not isinstance(expr.tile, Relayout | FromFragment):
             self._prepare(expr.tile, False)
         self._tabulate(expr.tile)
@@ -1732,10 +1876,24 @@ class Tiles:
         through a stage. A stage lives in one statement, since its variable may be assigned again before the next. So
         does each relayout, fragment and reshape flag, which the statement's own registers hold. `in_frame` says the
         loops run over a register frame, so an elementwise node reads its operands in place."""
+        self._refuse_unlowered(expr)
         self._stages, self._moved, self._flags = {}, {}, {}
         if isinstance(expr, Relayout | FromFragment) and not in_frame:
             self._stage_held(expr)
         self._prepare(expr, in_frame)
+
+    def _refuse_unlowered(self, expr: Expr) -> None:
+        """Refuses by name the tile steps that capture builds and this printer does not lower yet, which the IL path
+        plans: the running product `cumprod()` and the reversal `flip()`."""
+        for node in nested(expr):
+            match node:
+                case Scan(op=ScanOp.MUL):
+                    name, instead = "`cumprod()`", "multiply along the axis in a loop over the tile, or scan on host"
+                case Reverse():
+                    name, instead = "`flip()`", "reverse the axis on the host, before the launch"
+                case _:
+                    continue
+            raise TargetError(name, self.target.arch, f"{name} has no lowering here yet", instead, span=node.span)
 
     def _prepare(self, expr: Expr, in_frame: bool) -> None:
         """Prepares each operand that `expr` reads, so that the stages of a statement are emitted before its loops. A
@@ -2021,6 +2179,35 @@ def _reads(expr: Expr) -> tuple[tuple[Expr, Access], ...]:
         (operand, Access.BROADCAST if keepdims_broadcast(operand.shape, expr.shape) else Access.IN_PLACE)
         for operand in children(expr)
     )
+
+
+def _elementwise_loads(expr: Expr) -> tuple[TileLoad, ...] | None:
+    """The tile loads each element of the tile `expr` is computed from, or None where it is not elementwise.
+
+    Each tile node must be an elementwise operation, a table read, a constant fill, a name a `Local` of it binds, or a
+    load of a launch tensor in the shape of `expr`."""
+    tile = expr.type
+    assert isinstance(tile, TileType), "a stored value is a tile"
+    wanted = tile.shape
+    loads: list[TileLoad] = []
+
+    def visit(node: Expr, bound: frozenset[str]) -> bool:
+        shape = node.type.shape if isinstance(node.type, TileType) else None
+        if shape is None:
+            return True
+        if isinstance(node, Local):
+            return visit(node.value, bound) and visit(node.body, bound | {node.name})
+        if isinstance(node, TileLoad):
+            loads.append(node)
+            return not isinstance(node, RingRead) and shape == wanted and node.tensor.space is Space.GLOBAL
+        lanewise = is_elementwise(node) or (isinstance(node, Intrinsic) and node.name.startswith(TABLE_PREFIX))
+        return (
+            (isinstance(node, Var) and node.name in bound)
+            or (isinstance(node, Fill) and node.space is not Space.SHARED)
+            or (lanewise and all(visit(child, bound) for child in children(node)))
+        )
+
+    return tuple(loads) if visit(expr, frozenset()) and loads else None
 
 
 def _rereads(stmt: TileStore) -> bool:

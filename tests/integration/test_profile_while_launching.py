@@ -16,7 +16,7 @@ from krn import Items, Vector, items, kernel
 from krn import types as T
 from krn.facts.targets import CPU
 from krn.profile import Profile, Profiler
-from krn.runtime.api import Device
+from krn.runtime.host import Device
 
 N = 1 << 18  # 1 MiB of float32 per tensor
 

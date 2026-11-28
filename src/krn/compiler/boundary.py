@@ -19,9 +19,8 @@ from itertools import zip_longest
 from types import CodeType, FunctionType
 from typing import ClassVar, get_args
 
-from krn._internals.dataclass import value
-from krn._internals.forms import underlying
-
+from .._internals.dataclass import value
+from .._internals.forms import underlying
 from ..errors import CaptureError, Span
 from ..facts.targets import Target
 from ..frontend.atomic import MemoryScope

@@ -14,7 +14,7 @@ import pytest
 
 import krn
 from krn.errors import TargetError
-from krn.linalg.sparse import N1M2, N2M4, NM
+from krn.la.sparse import N1M2, N2M4, NM
 
 M, K = 64, 256  # whole instruction tiles of 16 rows and 64 columns, so every 2:4 row takes these shapes
 HOSTS = {

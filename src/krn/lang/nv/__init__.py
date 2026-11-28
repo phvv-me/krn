@@ -18,23 +18,176 @@ import threading
 from typing import Literal as L
 from typing import overload
 
-from krn._internals.cuda.native_kernel import NativeKernel
-from krn._internals.nvvm import sparse_mma
-from krn._internals.nvvm.flags import libnvvm_flags
-from krn.backends._cuda_python import CudaStream, core_stack
-from krn.compiler.dtypes import Dtype, from_sketch
-from krn.facts.targets import NV, Feature, Target
-from krn.frontend.memory import Matrix
-from krn.frontend.tensor import Tensor
-from krn.linalg.sparse import N1M2, N2M4, NM, Pattern
-from krn.runtime.api import Device
-from krn.runtime.cuda_backend import CUDADevice
-from krn.runtime.cuda_launch import LaunchTensor
-from krn.types import f32, i8, i32, u8, u32, u64
-from krn.types.numbers.floating import fp
-from krn.types.numbers.scalar import Scalar
-
+from ..._internals.cuda.native_kernel import NativeKernel
+from ..._internals.nvvm import sparse_mma
+from ..._internals.nvvm.flags import libnvvm_flags
+from ...backends._cuda_python import CudaStream, core_stack
+from ...compiler.dtypes import Dtype, from_sketch
 from ...errors import TargetError
+from ...facts.targets import NV, Feature, Target
+from ...frontend.memory import Matrix
+from ...frontend.tensor import Tensor
+from ...la.sparse import N1M2, N2M4, NM, Pattern
+from ...runtime.api import Device
+from ...runtime.arguments import numpy_dtype
+from ...runtime.cuda_backend import CUDADevice
+from ...runtime.cuda_launch import LaunchTensor
+from ...types import f32, i8, i32, u8, u32, u64
+from ...types.numbers.floating import fp
+from ...types.numbers.scalar import Scalar
+from .instructions import (
+    cp_async as cp_async,
+)
+from .instructions import (
+    cp_async_commit_group as cp_async_commit_group,
+)
+from .instructions import (
+    cp_async_wait_all as cp_async_wait_all,
+)
+from .instructions import (
+    cp_async_wait_group as cp_async_wait_group,
+)
+from .instructions import (
+    cvt_rn_f16x2_e2m1x2 as cvt_rn_f16x2_e2m1x2,
+)
+from .instructions import (
+    cvt_rn_f16x2_e2m3x2 as cvt_rn_f16x2_e2m3x2,
+)
+from .instructions import (
+    cvt_rn_f16x2_e3m2x2 as cvt_rn_f16x2_e3m2x2,
+)
+from .instructions import (
+    cvt_rn_f16x2_e4m3x2 as cvt_rn_f16x2_e4m3x2,
+)
+from .instructions import (
+    cvt_rn_f16x2_e5m2x2 as cvt_rn_f16x2_e5m2x2,
+)
+from .instructions import (
+    cvt_rn_satfinite_e2m1x2_f32 as cvt_rn_satfinite_e2m1x2_f32,
+)
+from .instructions import (
+    cvt_rn_satfinite_e2m3x2_f32 as cvt_rn_satfinite_e2m3x2_f32,
+)
+from .instructions import (
+    cvt_rn_satfinite_e3m2x2_f32 as cvt_rn_satfinite_e3m2x2_f32,
+)
+from .instructions import (
+    cvt_rn_satfinite_e4m3x2_f32 as cvt_rn_satfinite_e4m3x2_f32,
+)
+from .instructions import (
+    cvt_rn_satfinite_e5m2x2_f32 as cvt_rn_satfinite_e5m2x2_f32,
+)
+from .instructions import (
+    fast_cos as fast_cos,
+)
+from .instructions import (
+    fast_div as fast_div,
+)
+from .instructions import (
+    fast_exp as fast_exp,
+)
+from .instructions import (
+    fast_exp2 as fast_exp2,
+)
+from .instructions import (
+    fast_exp10 as fast_exp10,
+)
+from .instructions import (
+    fast_log as fast_log,
+)
+from .instructions import (
+    fast_log2 as fast_log2,
+)
+from .instructions import (
+    fast_log10 as fast_log10,
+)
+from .instructions import (
+    fast_pow as fast_pow,
+)
+from .instructions import (
+    fast_recip as fast_recip,
+)
+from .instructions import (
+    fast_rsqrt as fast_rsqrt,
+)
+from .instructions import (
+    fast_sin as fast_sin,
+)
+from .instructions import (
+    fast_sqrt as fast_sqrt,
+)
+from .instructions import (
+    fast_tan as fast_tan,
+)
+from .instructions import (
+    fast_tanh as fast_tanh,
+)
+from .instructions import (
+    ldmatrix_x2 as ldmatrix_x2,
+)
+from .instructions import (
+    ldmatrix_x4 as ldmatrix_x4,
+)
+from .instructions import (
+    mma_sync_m8n8k4_f64 as mma_sync_m8n8k4_f64,
+)
+from .instructions import (
+    mma_sync_m16n8k16_bf16 as mma_sync_m16n8k16_bf16,
+)
+from .instructions import (
+    mma_sync_m16n8k16_f16 as mma_sync_m16n8k16_f16,
+)
+from .instructions import (
+    mma_sync_m16n8k32_s8 as mma_sync_m16n8k32_s8,
+)
+from .instructions import (
+    redux_sync_add as redux_sync_add,
+)
+from .instructions import (
+    redux_sync_and as redux_sync_and,
+)
+from .instructions import (
+    redux_sync_max as redux_sync_max,
+)
+from .instructions import (
+    redux_sync_min as redux_sync_min,
+)
+from .instructions import (
+    redux_sync_or as redux_sync_or,
+)
+from .instructions import (
+    redux_sync_umax as redux_sync_umax,
+)
+from .instructions import (
+    redux_sync_umin as redux_sync_umin,
+)
+from .instructions import (
+    redux_sync_xor as redux_sync_xor,
+)
+from .instructions import (
+    shfl_sync_bfly as shfl_sync_bfly,
+)
+from .instructions import (
+    shfl_sync_down as shfl_sync_down,
+)
+from .instructions import (
+    shfl_sync_idx as shfl_sync_idx,
+)
+from .instructions import (
+    shfl_sync_up as shfl_sync_up,
+)
+from .instructions import (
+    vote_sync_all as vote_sync_all,
+)
+from .instructions import (
+    vote_sync_any as vote_sync_any,
+)
+from .instructions import (
+    vote_sync_ballot as vote_sync_ballot,
+)
+from .instructions import (
+    vote_sync_uni as vote_sync_uni,
+)
 
 MIN_SM = 80  # the sparse m16n8k32 instruction runs on sm_80 and newer
 _LOCK = threading.Lock()
@@ -80,9 +233,9 @@ def nm_matmul[E: Scalar](
     rows, columns = int(a.rows), int(a.columns)
     if b.dtype is not a.values.dtype:
         raise ValueError(
-            f"a sparse product takes both operands in one dtype, got {a.values.dtype} and {b.dtype}: convert one "
-            "operand with `.to(...)` so both match, or multiply `a.to_dense()` by `b` as a dense product, where `Acc=` "
-            "sets the accumulator and `D=` the result"
+            f"a sparse product takes both operands in one dtype, got {numpy_dtype(a.values.dtype)} and "
+            f"{numpy_dtype(b.dtype)}: convert one operand with `.to(...)` so both match, or multiply `a.to_dense()` by "
+            "`b` as a dense product, where `Acc=` sets the accumulator and `D=` the result"
         )
     if len(b.shape) != 2 or b.shape[0] != columns:
         raise ValueError(f"a {rows} by {columns} sparse matrix does not multiply a {b.shape} operand")

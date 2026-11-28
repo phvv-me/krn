@@ -1,5 +1,5 @@
 from ..._internals.forms import Analytic
-from ..._internals.operation import operation, specialize
+from ..._internals.operation import add_row, operation
 from ...compiler.dtypes import F32, F64
 from ...facts.targets import CPU
 from ...frontend.declarations import intercepted_by_capture
@@ -27,7 +27,7 @@ def cospi[F: fp](x: F) -> F:
     intercepted_by_capture("math.cospi")
 
 
-@specialize(cospi, CPU, operands=frozenset({F32, F64}))
+@add_row(cospi, CPU, operands=frozenset({F32, F64}))
 def _cospi_cpu[F: fp](x: F) -> F:
     """cos(pi x) from x reduced by halves, as `_sinpi_cpu` reduces it: a half integer gives +0."""
     even = abs(x) >= 9007199254740992.0  # from 2**53 on every float is an even whole number, and x + x may overflow

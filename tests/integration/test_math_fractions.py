@@ -14,10 +14,9 @@ import numpy as np
 import pytest
 
 import krn
-from krn import Vector, items, kernel, math
+from krn import Feature, Vector, items, kernel, math
 from krn import types as T
 from krn.errors import TargetError
-from krn.facts.targets import Feature
 
 from ..helpers import elementary
 

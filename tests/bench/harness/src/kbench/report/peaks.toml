@@ -1,0 +1,228 @@
+# The ceilings that each row's speed of light is computed against, read by peaks.py. A machine is a table keyed by the
+# device name its records report (the name machines.toml maps to a short name), with a `gpu` and a `cpu` table for the two
+# places a call can run. Each rate is a `value` in the unit its table header names, and states:
+#   kind      "spec" for a vendor's published figure, "derived" for a figure computed from published parts (`derivation`
+#             says how), "measured" for an achieved rate
+#   basis     "theoretical" for a peak of the hardware, "sustained" for a rate a machine holds
+#   source    the page that states the figure, or the page of its parts
+# A machine with no table has no speed of light: its rows read `no peak`, and no ceiling is guessed. The gold (GB10) and
+# purple (RTX A5000) machines get a table once their published figures are read here.
+# A GPU table holds a rate per work dtype (`fp32`, `fp64`, `tf32_tensor`, `fp16_tensor`, `fp16_sparse_2_4`, `int8_tensor`);
+# an example's row takes the rate of its `[sol_unit]` entry, and a unit the table lacks reads `no peak` with its reason.
+
+[peaks."Apple M4 Pro".gpu.bandwidth]  # GB/s
+value = 273.0
+kind = "spec"
+basis = "theoretical"
+source = "https://www.apple.com/newsroom/2024/10/apple-introduces-m4-pro-and-m4-max/"
+
+[peaks."Apple M4 Pro".gpu.fp32]  # TFLOP/s
+value = 7.4
+kind = "derived"
+basis = "theoretical"
+source = "https://flopper.io/gpu/apple-m4-pro"
+derivation = "9.2 TFLOP/s for the 20-core GPU (flopper.io) x 16/20 cores = 7.36, stored as 7.4, the 16-core GPU of this machine (system_profiler: Total Number of Cores 16); assumes the same clock per core, which Apple does not publish"
+
+[peaks."NVIDIA GeForce RTX 3090".gpu.bandwidth]  # GB/s
+value = 936.0
+kind = "spec"
+basis = "theoretical"
+source = "https://www.nvidia.com/en-us/geforce/graphics-cards/30-series/rtx-3090-3090ti/"
+
+[peaks."NVIDIA GeForce RTX 3090".gpu.fp32]  # TFLOP/s
+value = 35.6
+kind = "spec"
+basis = "theoretical"
+source = "https://www.nvidia.com/en-us/geforce/graphics-cards/30-series/rtx-3090-3090ti/"
+
+[peaks."NVIDIA GeForce RTX 3090".cpu.bandwidth]  # GB/s
+value = 102.4
+kind = "derived"
+basis = "theoretical"
+source = "https://hexus.net/tech/reviews/cpu/136796-amd-ryzen-threadripper-3960x-3970x/"
+derivation = "4 DDR4 channels x 8 bytes x 3200 MT/s (quad-channel DDR4-3200 on TRX40)"
+
+[peaks."NVIDIA GeForce RTX 3090".cpu.fp32]  # TFLOP/s
+value = 3.456
+kind = "derived"
+basis = "theoretical"
+source = "https://www.servethehome.com/amd-ryzen-threadripper-3960x-review-24-cores-of-impressive/"
+derivation = "24 cores x 32 FP32 FLOP per cycle (two 256-bit FMA pipes: 8 lanes x 2 FLOP per FMA x 2) x 4.5 GHz maximum boost"
+
+[peaks."NVIDIA GeForce RTX 4090".gpu.bandwidth]  # GB/s
+value = 1008.0
+kind = "spec"
+basis = "theoretical"
+source = "https://www.nvidia.com/en-us/geforce/graphics-cards/40-series/rtx-4090/"
+
+[peaks."NVIDIA GeForce RTX 4090".gpu.fp32]  # TFLOP/s
+value = 82.6
+kind = "spec"
+basis = "theoretical"
+source = "https://www.nvidia.com/en-us/geforce/graphics-cards/40-series/rtx-4090/"
+
+[peaks."NVIDIA GeForce RTX 4090".cpu.bandwidth]  # GB/s
+value = 89.6
+kind = "spec"
+basis = "theoretical"
+source = "https://www.intel.com/content/www/us/en/products/sku/230496/intel-core-i913900k-processor-36m-cache-up-to-5-80-ghz/specifications.html"
+
+[peaks."NVIDIA GeForce RTX 4090".cpu.fp32]  # TFLOP/s
+value = 2.5856
+kind = "derived"
+basis = "theoretical"
+source = "https://www.intel.com/content/www/us/en/products/sku/230496/intel-core-i913900k-processor-36m-cache-up-to-5-80-ghz/specifications.html"
+derivation = "8 P-cores x 32 FP32 FLOP per cycle x 5.8 GHz + 16 E-cores x 16 FP32 FLOP per cycle x 4.3 GHz (E-core maximum turbo, TechPowerUp); the E-core rate assumes two 128-bit FMA pipes"
+
+[peaks."NVIDIA GeForce RTX 5080".gpu.bandwidth]  # GB/s
+value = 960.0
+kind = "spec"
+basis = "theoretical"
+source = "https://www.nvidia.com/en-us/geforce/graphics-cards/50-series/rtx-5080/"
+
+[peaks."NVIDIA GeForce RTX 5080".gpu.fp32]  # TFLOP/s
+value = 56.3
+kind = "spec"
+basis = "theoretical"
+source = "https://www.nvidia.com/en-us/geforce/graphics-cards/50-series/rtx-5080/"
+
+[peaks."NVIDIA GeForce RTX 5080".cpu.bandwidth]  # GB/s
+value = 89.6
+kind = "spec"
+basis = "theoretical"
+source = "https://www.intel.com/content/www/us/en/products/sku/236793/intel-core-i9-processor-14900-36m-cache-up-to-5-80-ghz/specifications.html"
+
+[peaks."NVIDIA GeForce RTX 5080".cpu.fp32]  # TFLOP/s
+value = 2.6112
+kind = "derived"
+basis = "theoretical"
+source = "https://www.intel.com/content/www/us/en/products/sku/236793/intel-core-i9-processor-14900-36m-cache-up-to-5-80-ghz/specifications.html"
+derivation = "8 P-cores x 32 FP32 FLOP per cycle x 5.8 GHz + 16 E-cores x 16 FP32 FLOP per cycle x 4.4 GHz; the E-core clock is the i9-14900K's maximum turbo (Intel), the non-K's was not re-read"
+
+# The work dtypes of the examples. A row's speed of light is taken against the rate of its example's dtype (`[sol_unit]`
+# below), never against fp32 by default. Dense tensor rates are the FP32-accumulate figures; the sparse 2:4 rate is the
+# dense rate doubled, as NVIDIA's tables state it (the sparse column is the dense one times two, footnote 2).
+# Sources, read 2026-11-12: NVIDIA Ampere GA102 whitepaper v2.1 (RTX 3090 rows, appendix A, table of the RTX 3090 against
+# the Titan RTX: https://www.nvidia.com/content/PDF/nvidia-ampere-ga-102-gpu-architecture-whitepaper-v2.1.pdf);
+# NVIDIA RTX Blackwell GPU architecture (RTX 3090, 4090 and 5090 in appendix A, and RTX 3080 Ti, 4080 and 5080 in
+# appendix B, with the 5080 as the third column of appendix B: https://images.nvidia.com/aem-dam/Solutions/geforce/blackwell/nvidia-rtx-blackwell-gpu-architecture.pdf);
+# NVIDIA Ada GPU architecture whitepaper (RTX 4090, FP64 at 1/64 of FP32: https://images.nvidia.com/aem-dam/Solutions/geforce/ada/nvidia-ada-gpu-architecture.pdf).
+
+[peaks."NVIDIA GeForce RTX 3090".gpu.fp64]  # TFLOP/s, non-tensor FP64
+value = 0.556
+kind = "derived"
+basis = "theoretical"
+source = "https://www.nvidia.com/content/PDF/nvidia-ampere-ga-102-gpu-architecture-whitepaper-v2.1.pdf"
+derivation = "GA102 has 168 FP64 units and its FP64 rate is 1/64 of the FP32 rate (the whitepaper): 35.6 / 64 = 0.556"
+
+[peaks."NVIDIA GeForce RTX 3090".gpu.tf32_tensor]  # TFLOP/s, TF32 tensor, dense
+value = 35.6
+kind = "spec"
+basis = "theoretical"
+source = "https://www.nvidia.com/content/PDF/nvidia-ampere-ga-102-gpu-architecture-whitepaper-v2.1.pdf"
+
+[peaks."NVIDIA GeForce RTX 3090".gpu.fp16_tensor]  # TFLOP/s, FP16 tensor with FP32 accumulate, dense
+value = 71.0
+kind = "spec"
+basis = "theoretical"
+source = "https://www.nvidia.com/content/PDF/nvidia-ampere-ga-102-gpu-architecture-whitepaper-v2.1.pdf"
+
+[peaks."NVIDIA GeForce RTX 3090".gpu.fp16_sparse_2_4]  # TFLOP/s, FP16 tensor with FP32 accumulate, 2:4 sparse
+value = 142.0
+kind = "spec"
+basis = "theoretical"
+source = "https://www.nvidia.com/content/PDF/nvidia-ampere-ga-102-gpu-architecture-whitepaper-v2.1.pdf"
+
+[peaks."NVIDIA GeForce RTX 3090".gpu.int8_tensor]  # TOPS, INT8 tensor, dense
+value = 284.0
+kind = "spec"
+basis = "theoretical"
+source = "https://www.nvidia.com/content/PDF/nvidia-ampere-ga-102-gpu-architecture-whitepaper-v2.1.pdf"
+
+[peaks."NVIDIA GeForce RTX 4090".gpu.fp64]  # TFLOP/s, non-tensor FP64
+value = 1.291
+kind = "derived"
+basis = "theoretical"
+source = "https://images.nvidia.com/aem-dam/Solutions/geforce/ada/nvidia-ada-gpu-architecture.pdf"
+derivation = "the Ada FP64 rate is 1/64 of the FP32 rate (the whitepaper): 82.6 / 64 = 1.291"
+
+[peaks."NVIDIA GeForce RTX 4090".gpu.tf32_tensor]  # TFLOP/s, TF32 tensor, dense
+value = 82.6
+kind = "spec"
+basis = "theoretical"
+source = "https://images.nvidia.com/aem-dam/Solutions/geforce/blackwell/nvidia-rtx-blackwell-gpu-architecture.pdf"
+
+[peaks."NVIDIA GeForce RTX 4090".gpu.fp16_tensor]  # TFLOP/s, FP16 tensor with FP32 accumulate, dense
+value = 165.2
+kind = "spec"
+basis = "theoretical"
+source = "https://images.nvidia.com/aem-dam/Solutions/geforce/blackwell/nvidia-rtx-blackwell-gpu-architecture.pdf"
+
+[peaks."NVIDIA GeForce RTX 4090".gpu.fp16_sparse_2_4]  # TFLOP/s, FP16 tensor with FP32 accumulate, 2:4 sparse
+value = 330.4
+kind = "spec"
+basis = "theoretical"
+source = "https://images.nvidia.com/aem-dam/Solutions/geforce/blackwell/nvidia-rtx-blackwell-gpu-architecture.pdf"
+
+[peaks."NVIDIA GeForce RTX 5080".gpu.fp64]  # TFLOP/s, non-tensor FP64
+value = 0.880
+kind = "derived"
+basis = "theoretical"
+source = "https://images.nvidia.com/aem-dam/Solutions/geforce/blackwell/nvidia-rtx-blackwell-gpu-architecture.pdf"
+derivation = "the Blackwell FP64 rate is 1/64 of the FP32 rate (the whitepaper): 56.3 / 64 = 0.880"
+
+[peaks."NVIDIA GeForce RTX 5080".gpu.tf32_tensor]  # TFLOP/s, TF32 tensor, dense
+value = 56.3
+kind = "spec"
+basis = "theoretical"
+source = "https://images.nvidia.com/aem-dam/Solutions/geforce/blackwell/nvidia-rtx-blackwell-gpu-architecture.pdf"
+
+[peaks."NVIDIA GeForce RTX 5080".gpu.fp16_tensor]  # TFLOP/s, FP16 tensor with FP32 accumulate, dense
+value = 112.6
+kind = "spec"
+basis = "theoretical"
+source = "https://images.nvidia.com/aem-dam/Solutions/geforce/blackwell/nvidia-rtx-blackwell-gpu-architecture.pdf"
+
+[peaks."NVIDIA GeForce RTX 5080".gpu.fp16_sparse_2_4]  # TFLOP/s, FP16 tensor with FP32 accumulate, 2:4 sparse
+value = 225.1
+kind = "spec"
+basis = "theoretical"
+source = "https://images.nvidia.com/aem-dam/Solutions/geforce/blackwell/nvidia-rtx-blackwell-gpu-architecture.pdf"
+
+[peaks."NVIDIA GeForce RTX 5080".gpu.int8_tensor]  # TOPS, INT8 tensor, dense
+value = 450.2
+kind = "spec"
+basis = "theoretical"
+source = "https://images.nvidia.com/aem-dam/Solutions/geforce/blackwell/nvidia-rtx-blackwell-gpu-architecture.pdf"
+
+# A unit a device has no published peak for, with the reason. Its rows read `no peak: <reason>`, never a fallback rate.
+[absent."Apple M4 Pro".gpu]
+fp64 = "Metal has no float64 on the GPU, so no float64 ceiling exists"
+fp16_tensor = "Apple publishes no FP16 matrix-unit rate for the M4 Pro GPU"
+fp16_sparse_2_4 = "no 2:4 sparse tensor hardware on the M4 Pro GPU"
+tf32_tensor = "no TF32 hardware on the M4 Pro GPU"
+int8_tensor = "Apple publishes no INT8 matrix-unit rate for the M4 Pro GPU"
+
+[absent."NVIDIA GeForce RTX 4090".gpu]
+int8_tensor = "INT8 tensor rate not read from the Ada whitepaper yet; not guessed"
+
+# Routes that compute an example's dtype by emulation on other units (fp64 as slices on fp16 or int8 tensor cores), so
+# their work is not on the native peak of that dtype: a fraction of it can exceed 100 percent by construction. Such a row
+# reads `no peak` with the reason below, and no percentage. Observed: the fp64 rows of these two routes read above 100
+# percent on the NVIDIA GeForce lines, where the native FP64 rate is 1/64 of FP32.
+[emulated]
+reason = "emulated: no native peak"
+M1_matmul_f64 = ["krn_library", "nvmath"]
+
+# The work dtype of each example: which rate its speed of light is taken against. An example not listed here is fp32.
+[sol_unit]
+L1_001_square_matmul = "fp32"
+L1_016_matmul_with_transposed_a = "fp32"
+L1_023_softmax = "fp32"
+L1_026_gelu = "fp32"
+L1_040_layernorm = "fp32"
+L1_047_sum_over_a_dimension = "fp32"
+L1_088_mingpt_new_gelu = "fp32"
+L1_089_cumsum = "fp32"
+M1_matmul_f64 = "fp64"
+S3_matmul_2_4 = "fp16_sparse_2_4"

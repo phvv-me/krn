@@ -12,10 +12,9 @@ import numpy as np
 import pytest
 
 import krn
-from krn import Matrix, Vector, items, kernel, math
+from krn import Feature, Matrix, Vector, items, kernel, math
 from krn import types as T
 from krn.errors import TargetError
-from krn.facts.targets import Feature
 
 from ..helpers import quad
 

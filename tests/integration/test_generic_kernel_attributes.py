@@ -7,9 +7,8 @@ form in float32 everywhere and in float64 where the device has it, and checks ea
 import numpy as np
 
 import krn
-from krn import Items, Vector, items, kernel, math
-from krn.facts.targets import Feature
-from krn.types.numbers.floating import fp
+from krn import Feature, Items, Vector, items, kernel, math
+from krn.types import fp
 
 
 @kernel

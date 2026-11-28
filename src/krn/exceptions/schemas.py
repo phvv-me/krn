@@ -7,9 +7,9 @@ ADMITTED names the builtins a kernel may raise and catch; REFUSED gives the cate
 """
 
 import builtins
-from enum import StrEnum
+from enum import StrEnum, auto
 
-from krn._internals.dataclass import value
+from .._internals.dataclass import value
 
 
 def is_builtin(cls: type) -> bool:
@@ -105,7 +105,7 @@ class Category(StrEnum):
     HOST_CONTROL = "host control flow"
     INTERPRETER_STATE = "interpreter state"
     HOST_RESOURCES = "host resources"
-    TEXT = "text"
+    TEXT = auto()
 
 
 ADMITTED: frozenset[type[Exception]] = frozenset(

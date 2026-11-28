@@ -20,7 +20,7 @@ import numpy as np
 import krn
 from krn import Vector, empty_like, items, kernel
 from krn import types as T
-from krn.errors import StreamOwnerError
+from krn._devices import StreamOwnerError
 from krn.runtime import api
 
 log = logging.getLogger("818_launch_read_a_result_from_another_stream")

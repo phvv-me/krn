@@ -20,12 +20,12 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 import krn
-from krn import Tiles
+from krn import Kernel, Tiles
 from krn._internals.dataclass import value
 from krn.errors import TargetError
-from krn.frontend.kernel import Kernel
-from krn.runtime.api import Device
-from tests.helpers.named_refusals import checked, not_run
+from krn.runtime.host import Device
+
+from ..helpers.named_refusals import checked, not_run
 
 DTYPES: dict[str, type[np.generic]] = {
     "f16": np.float16,

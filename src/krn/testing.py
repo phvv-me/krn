@@ -18,9 +18,10 @@ from functools import wraps
 import numpy as np
 
 import krn
-from krn.runtime.api import Device
-from krn.runtime.arguments import numpy_dtype
-from krn.types.numbers.scalar import Scalar
+
+from .runtime.api import Device
+from .runtime.arguments import numpy_dtype
+from .types.numbers.scalar import Scalar
 
 __all__ = ["assert_close", "each_device", "label", "on_each_device", "refuses"]
 

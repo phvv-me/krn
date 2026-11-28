@@ -84,7 +84,7 @@ def _check_emulated(device: krn.host.Device) -> None:
         unlisted[device](x, out)
     # digamma(1) is minus the Euler constant, 0.5772156649, rounded once to f16
     assert out.tolist() == [float(np.float16(-0.5772156649015329))] * 2, out
-    told = [str(warning.message) for warning in caught if "is emulated" in str(warning.message)]
+    told = [str(warning.message) for warning in caught if "form on" in str(warning.message)]
     assert told, [str(warning.message) for warning in caught]
     log.info("[device %s] digamma(1) in f16 is %s, with the warning: %s", device.target.arch, float(out[0]), told[0])
 

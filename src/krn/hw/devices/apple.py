@@ -6,7 +6,7 @@ from dataclasses import replace
 from functools import cache, cached_property
 from typing import TYPE_CHECKING
 
-from krn.facts.targets import Target
+from ...facts.targets import Target
 
 if TYPE_CHECKING:
     from Metal import MTLDevice

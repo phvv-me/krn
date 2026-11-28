@@ -17,18 +17,17 @@ zero where the instruction does not, so the signed lanes have no direct form her
 from collections.abc import Sequence
 from typing import overload
 
-from krn import math
-from krn._internals.operation import FLOAT32_64, operation, refuse
-from krn.compiler.dtypes import I8X4, I16X2, INTEGERS, PY_FLOAT, PY_INT, U8X4, U16X2
-from krn.compiler.ir import Binary as BinaryNode
-from krn.compiler.ir import Const, Expr, Op
-from krn.errors import Span
-from krn.facts.targets import Target
-from krn.frontend.declarations import native_only
-from krn.math import absolute_difference, absolute_result, packed_rows
-from krn.types.numbers.integer import Packed
-
+from .. import math
+from .._internals.operation import FLOAT32_64, operation, refuse
+from ..compiler.dtypes import I8X4, I16X2, INTEGERS, PY_FLOAT, PY_INT, U8X4, U16X2
+from ..compiler.ir import Binary as BinaryNode
+from ..compiler.ir import Const, Expr, Op
+from ..errors import Span
+from ..facts.targets import Target
+from ..frontend.declarations import native_only
+from ..math import absolute_difference, absolute_result, packed_rows
 from ..types import i8x4, i16x2, u8x4, u16x2
+from ..types.numbers.integer import Packed
 
 PACKED = frozenset({I8X4, U8X4, I16X2, U16X2})
 SIGNED_PACKED = frozenset({I8X4, I16X2})

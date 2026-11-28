@@ -1405,3 +1405,252 @@ Proposed by the manager on 2026-11-18; it keeps the approved compiler order of 2
   and 8 bits (still tables), `recip`, the half tables themselves (unreachable for the functions above, still in the
   tree), and the tests, several of which assert the old behavior and have not been run.
 
+## State, 2026-11-21: read this first (moved from the front page on 2026-11-22)
+
+- **Devices.** 6 devices were measured on 2026-11-20 and 2026-11-21: `apple_m4` and `neon` on the Mac, `sm_120a` on silo (RTX 5080), `sm_89` and `avx2` on pedro-cvlab (RTX 4090, i9-13900K), `sm_86` on crimson (RTX 3090, GPU 1). The CPUs of silo and crimson cannot be timed: a launch there takes 2 to 6 ms and moves. The GB10 was not run (another user held its GPU) and the A5000 was not tried. Every host runs by rsync and plain ssh from an ad hoc tree: the lake drive (`/Volumes/PORTABLE`) has not answered since 2026-11-13, so no `mb host` or `mb job` verb runs and records stay in `tmp/bench`.
+- **`krn.math`.** 375 names. A function has up to 3 versions for a number type on a device, picked by `method=` (`"native"`, `"precise"`, `"approx"`); a version a type lacks raises `MethodNotImplemented` when the kernel is compiled; a call that names none takes the fastest. 17 functions take the keyword: exp, log, sin, tanh, and cos, tan, asin, acos, atan, sinh, cosh, exp2, expm1, log2, log10, log1p, rsqrt. The rule for a body is the device's own function unless a body of krn's measures faster: 8 bodies or rows written for a GPU or a CPU lost and were removed, and every CPU body of exp, log and sin stayed (1.5 to 5 times faster than libm). The table tool measures the largest error and the speed of each cell (what a function adds to a launch that copies a million elements) on 46 number types, the 19 below a byte for 5 functions only; `f128` is in no table. The site's table holds 30 functions (`krn.dev/data/math/functions.json`, page `results/math.mdx`; the site's build fails before it renders the page, on the compatibility matrix). The ledger gate (`measure --changed`, `bounds.json`) has not run since the versions, so its keys are stale. The plan, the patterns and the list of 30 are in [01-language/math-versions.md](01-language/math-versions.md).
+- **Half precision.** As on 2026-11-18 ([history.md](history.md)), and on NVIDIA the approximate version of a half is now the approximate `f32` function rounded once, for exp and tanh (a tanh of an `f16` 6 times cheaper at the same error).
+- **Compiler lane.** Where it was on 2026-11-18: C1 built in its first 2 parts, nothing else started. `compiler/capture.py` is 9,979 lines and the printer (`_internals/nvvm`) 11,990; they were 9,362 and 11,726 on 2026-11-18, so the math work grew both again.
+- **Speed.** Every cell of the math table is timed since 2026-11-20. Nothing has been timed against other languages since 2026-11-15, and the leaderboard in `docs/benchmarks` is of 2026-11-12.
+- **Examples.** 215 scripts in `examples/working` and 171 folders in `examples/kernelbench`. No sweep since 2026-11-15. The defaults of exp and log on a GPU are approximate since 2026-11-20: the examples test is running on the RTX 3090, with 8 failures in its first third that have no names yet.
+- **Tests and lint.** 299 integration files. The suite has not run in full since 2026-11-18. On 2026-11-21 the 18 files that call exp, log or sin ran on the Mac (253 of 257) and on the RTX 4090's host (252 of 257); the 5 failures were tests of the device's own exp and of a 3-unit bound on log, fixed by naming the version, and the 5 files pass on the Mac since. The rules gate reports docstring openings past their length in `exp.py`, `log.py` and `sin.py`.
+- **Committed.** The math work is `9f27c1e` on `math-surface` (2026-11-21, 688 files; lint, format, pyrefly and ty pass on the whole project in its hook), not pushed. The site's page and data are `f5b5aaf` on `krn.dev`'s main.
+- **Acceptance.** Where it was: in M0 to M4, 240 items accepted and about 400 built and not accepted. In M0, M1 and M2 together 184 of 491 live items are accepted (34, 104 and 46), 259 are built and not accepted, 35 are open. Nothing of the math work of 2026-11-16 to 2026-11-21 has had its independent review, so none of it is accepted.
+- **Vendor findings** are tracked in [upstream-bugs.md](upstream-bugs.md): 2 reports wait on the owner's Apple ID (A1, A6).
+
+## What the last days say
+
+1. **The front is still sideways.** The compiler lane has not moved since 2026-11-16. 5 days went to `krn.math`, by the owner's direction.
+2. **`krn.math` has an end now.** The owner, 2026-11-21: about 30 basic functions working, then the functions that are not one value to one value, and the problems of kernelbench. 17 of the 30 take `method=`, and 7 need no keyword.
+3. **The measurement changed what is believed.** Bodies written on the timings of 2026-11-19 were 3 to 5 times slower than the vendor's function once a cell was timed beside a copy, with no cache flush and with the device held at its working clock. A speed claim written before 2026-11-20 holds only if the table repeats it.
+4. **Built is further ahead of accepted.** No review of any math work, and 172 files uncommitted for 3 days: the largest risk on the page.
+5. **Evidence is thin where the aim is measured.** No timing against another language since 2026-11-15, and the lake has been away for 8 days.
+6. **The item files carry old text.** The stale-text pass counted on 2026-11-13 was never run.
+
+## The order from here
+
+Proposed by the manager on 2026-11-18 and revised on 2026-11-21 for what the owner decided since. Slot 1 is unchanged.
+
+**Slot 1, the compiler lane, unchanged:** C1 (finish) → L2 (operation bodies as functions) → C2 (declared reductions and scans) → F1 → O1 → L3 and C3 → the method's instruments and L4 → O2 to O4, F2 to F4, L5 → a third dialect. Each step states the line counts of the modules it touches, before and after.
+
+**First, by the owner's word of 2026-11-21 (evening): the examples and the benchmarks are the first deliverable.** "Forget about the milestones for a second. Get the examples, the benchmarks that we have, and see how can we improve them and optimize them and adapt what is needed for the new styles", in a system with good enough precision, as fast as possible, and as few tokens as it can have: "I want the code base to be as lean as we can make it." The roadmap is not to be followed blindly, and things may be rearranged. In order: (1) every script of `examples/working` (215) and every problem of `examples/kernelbench` (171 folders) passes on the Mac and on a card, rewritten where a rule changed under it (returns in branches, module constants, `method=`); (2) each benchmark is timed against the other languages and the slow ones are worked; (3) the token count of the examples and of `src/krn` (116,682 lines in 1,073 files on 2026-11-21: `_internals` 30,726, `math` 20,532, `compiler` 20,441) goes down with each step. The acceptance of M0 and M1 to 98 per cent ([acceptance.md](acceptance.md)) waits behind this: the lake is away until next week, and Python 3.15 and 3.16 are for later.
+
+**Slot 2, the side lanes, in this order:**
+1. **Close the 30 basic functions** (owner, 2026-11-21), by the order of [01-language/math-versions.md](01-language/math-versions.md): the approximate bodies the table justifies (sqrt and rsqrt on NVIDIA, the sine on the Apple GPU), a kernel for cos on a CPU, where it costs 4 times sin, `method=` on sqrt and pow when each has a second version, the integer domains the table lacks, and a bound for each version from an exhaustive run. Then an independent review of the versions and of the rule, the ledger gate measured again, and a commit when the owner says.
+2. **Sweep and measure.** All 215 examples on the devices, since the defaults of exp and log changed: the RTX 3090 run to its end, then the Mac and the RTX 5080; the kernelbench rows; the 15 study rows against the other languages on a quiet card.
+3. **Functions that are not one value to one value** (owner, 2026-11-21): a reduction, a prefix, a normalization over an axis, a function of a whole vector. First an inventory of `examples/kernelbench` and of the reductions of `krn.lib`, read with the table's reader. It meets C2 of slot 1.
+4. **B, the runtime floor.** Now measured: a launch costs 0.19 ms on the Apple GPU, 0.37 ms on the M4 Pro's CPU and 0.8 ms on the i9-13900K, whatever it runs.
+5. **Known defects:** the first MPS operation after krn launches; out-of-range reads that are silent on `apple_m4`; `T.mf32` row indexing; the tile max that races its partials; a failed output that reads as zeros (#launch-result-readiness); and 2 found on 2026-11-20, a second CUPTI client that silences krn's profiler, and a parse cache of 128 modules that a closure of `krn.math` outgrows (`packages/mainboard/ISSUES.md`).
+6. **D (`erf`), E (the products), then F (the table, the model, the second cache level)** after C2, as approved.
+7. **Roadmap upkeep:** the stale-text pass, then acceptance by examples, feature by feature, starting with M1; and the debugger, not exercised yet (`breakpoint()` in a kernel, an attach to a running process).
+
+**Not in the order:** M5 to M19 beyond the items the steps above name, the test-runner system (it needs the lake and the hosts), and M21.
+
+# Moved from the front page on 2026-11-28
+
+The State sections of 2026-11-26, 2026-11-24 and 2026-11-22, and the list of owner questions of 2026-11-21 and
+2026-11-22, as the front page held them until 2026-11-28, unchanged but for each heading's note of the move.
+
+## State, 2026-11-26 (moved from the front page on 2026-11-28)
+
+- **The planned stage is built as an intermediate language** (owner, 2026-11-26; [#ir-levels](03-compiler/ir-levels.md#ir-levels-state)).
+  `krn._internals.il` holds the IL: single-assignment values in structured regions whose loops carry a level (grid,
+  block, group, a thread's elements, serial), verifiers per stage, a text printer and parser, and a host evaluator.
+  Today's capture feeds it through a bridge; passes (constants, pairs, chunks, matrix, tiles, collectives) plan it;
+  legalization rows turn it into vendor nodes for NV, Apple and the CPU, and a printer spells NVVM, AIR and HOST. A
+  kernel the IL cannot take yet falls back to today's path by name, and `explain()` names the path. It lives in the copy
+  `/tmp/krn-il/krn.py`, not yet merged into the tree; nothing is committed.
+- **Tested in five rounds on apple_m4 and neon** (the copy against the tree, test by test): regressions 189, 42, 42, 14,
+  each with its fix landed. Round 5 (final copy of window 4): census 216 of 217 (the one failure fails in the tree too),
+  175 examples with every kernel on the IL path; kbench small 46 of 46 correct, 45 folders all on the IL path, none
+  falling back; kbench mid, IL against today's path, every folder correct, matmul bf16 5.02 against 18.3 ms, fp8 4.73
+  against 8.68, eight more matmul folders 0.52x to 0.82x the time, L1_008 irregular shapes 16.8 against 20.5, matmul
+  f32 and gelu within 0 to 4%. The family kernels: a block-class row (4096) 4x to 6x faster than round 4, a row sum of
+  1,048,576 entries 2.7 ms (was 49.9), and layer norm through `normalize_rows` now as accurate as the hand version
+  (6.1e-7 at 64 x 16384; it was 25x worse), by folding a lane's long runs in blocks of 64.
+- **Window 5, landed in the IL copy on 2026-11-26** (the manager; full suites 0 regressions, kbench layer norm 11.5 to
+  1.45 ms, batch norm correct at mid for the first time):
+  - the verifier proves a value read back from a workspace alike when nothing in its phase writes that workspace, so a
+    long row is cut over blocks;
+  - Apple's resident blocks are calibrated to 64 (they were a placeholder 2048);
+  - one chunk a row stays a block per row; every count of the same lanes folds once;
+  - a block-per-row row's atomic runs in one thread (batch norm at mid was 128x wrong).
+
+  Softmax 1 x 1,048,576 takes 1.24 ms (round 5: 2.7), layer norm 1.26 (3.1), 16 x 4,194,304 7.7 (14.0); kbench layer
+  norm 1.6 ms against 11.5. The one-pass online folds were measured 10% to 30% slower than separate folds on rows a
+  block holds, so they stay where window 4 used them; making them cheaper is the open part of ruling 13.
+- **Against the competitors** (kbench mid, apple_m4, window 5, krn over the fastest correct of torch, MLX and Mojo
+  in the same dtype; MLX rows unsupported, Julia not installed): median 1.33x over 33 folder-dtype pairs, 7 within
+  1.10x, 5 faster (layer norm bf16 0.90, fp8 0.55, fp4 0.27; matmul fp4 0.77; matrix-vector 0.94). Furthest:
+  gelu bf16 4.29x and f32 2.26x (an elementwise map, so bandwidth), sum and mean over a dimension 3x, matmul f32 1.17x
+  to 2.3x torch. The losses, the cumulative sums, cumprod, rms norm, the convolutions and attention fail or overrun at
+  mid. (An earlier reading of 0.56x for gelu compared different dtypes.)
+- **Apple direct device loads for the matrix unit** (2026-11-27): correct, but 4% to 18% slower on 7 of 9 matmul
+  folders, so the switch stays off; ThunderMittens' gain needs a larger tile a simdgroup holds.
+- **gelu's gap is `erf`** (2026-11-27, kbench mid size on apple_m4): the same tiled map with a scale only takes 7.39 ms
+  in f32 and 3.81 in bf16 (Mojo's gelu 7.04, torch's 3.65), with `x * tanh(x)` 7.32 and 3.75, and with the exact
+  erf gelu 15.98 and 15.73. Apple's f32 `erf` is fdlibm's (1.68 ulp), evaluating its three ranges, two rational
+  and one with an `exp`, for every element. A fast branch-free polynomial version as the default (CUDA's `erff` form)
+  is the first item of the map batch.
+- **The owner's decisions of the day**, recorded in CONTRIBUTING and AGENTS:
+  - constants are inferred per definition and keyed only where a constant pays, never tunable;
+  - the fastest math version is the default;
+  - size is a specialization axis (thread, group, block, chunks by the extent's class);
+  - a variant is `@parent.on(condition)`, with levels `Apple[9]`, `NV[89]`, `NV["90a"]` combined by `|` and `&`
+    (built, replacing `specialize`);
+  - related kernels are family kernels in the library (`normalize_rows`, `mean_of`);
+  - `items` loops and tiles are logical, explicit indices physical;
+  - `@` takes the fastest route per device (a library, a device library, or krn's own code);
+  - statistics are a flexible system that retrieves what a kernel asks for (owner, 2026-11-27: "it's not every
+    statistic in one pass, it's a flexible system that can retrieve the statistics as needed"): a family kernel names
+    the statistics it needs, and the compiler gathers them in one pass or several, whichever measures faster;
+  - fusion rule 3 narrowed (a binding read once in place joins its reader);
+  - testing happens at the end of a build.
+- **Open:**
+  - the online folds' lowering (element access as cheap as a plain fold's), so one pass is chosen where it measures
+    faster;
+  - the reductions that fail at mid: the losses (`.sum(axis=1).sum()` needs the axis-set fold), the cumulative sums
+    (first call over 10 s), cumprod (stages 512 MB of shared memory), rms norm, the convolutions, attention;
+  - the one-pass fold of several statistics (`TileFold` exists in the IL; its lowering and the grouping are not built)
+    and reductions over axis sets (`axis=(0, 2)`, `var`, `std`, `norm(p)`);
+  - Apple matrix loads straight from device memory (built behind a switch, to be measured), and the `@` route;
+  - fallbacks: reshape, blocked, try, lane masks, conv, relayout, sub-byte;
+  - the competitor comparison that judges goal 1, not yet run;
+  - NVIDIA hosts, not yet run;
+  - the merge into the tree.
+  The live task list is [20-foundation-kernels/family-batches.md](20-foundation-kernels/family-batches.md)
+  (#family-batches); the IL build's own tracker stayed in `/tmp/krn/il/TASKS.md` until its records move to the lake.
+  The benchmarking and the leaderboard are tracked in
+  [05-profiling/board-campaigns.md](05-profiling/board-campaigns.md) (#board-campaigns, owner 2026-11-27: every
+  folder at fp32, fp16, fp8 and fp4 on every owned device); the first round, board-1 to board-4, started 2026-11-27.
+  The leaderboard lives in `tests/bench/` with every competitor's code (owner, 2026-11-27; `examples/kernelbench`
+  before, which the dated entries name).
+
+## State, 2026-11-24 (moved from the front page on 2026-11-28)
+
+- **The protocol is fixed counts** (owner, 2026-11-24; [#bench-warm](05-profiling/benchmarks.md)). Every version gets
+  the same warm-up (25 calls, at least 0.25 s), 50 steady batches of about 1 ms, 20 settle calls and 30 isolated calls.
+  A version's body, compile included, is bounded at 10 s and its timed series at 3 s; a watchdog ends a process stuck
+  in native code. A campaign's unrecorded first round lifts the compile bound once, so autotuners fill their caches.
+- **Every competitor was reworked to its best** (2026-11-23, three lanes, each rerun independently before acceptance):
+  split rows for layernorm everywhere, row-sized blocks for short rows, 128-bit tiled copies in CuTe, CUB-style warp
+  scans for cumsum, no synchronize inside any call, int64 offsets, fp4 ties to even. Examples: CuTe softmax 19.9 to
+  2.9 ms, TileLang layernorm 207 ms (`loose`) to 0.96 ms, CuPy layernorm 40.8 to 1.17 ms. Warp now runs on CUDA (it was
+  missing from the Linux bench environment); Triton and Helion fp8 below sm_89 read `unsupported` by name.
+- **The leaderboard is BEST.** `python -m kbench.report best` also writes `leaderboard.md`: every version in every cell
+  ranked by its typical steady time with a 95% HDI, GB/s, P(fastest) and peak memory, and per device, example, type and
+  regime (launch-bound under 10 us of bytes at peak bandwidth, else memory-bound) a geometric-mean slowdown score.
+  Mojo and Julia rank too. The old pages keep only float32 at the named sizes.
+- **Infrastructure found broken, fixed or worked around** (logged in `packages/mainboard/ISSUES.md`, 2026-11-23):
+  dispatched hosts ran krn as of 2026-11-11 (a nested clone under an untracked folder was never mirrored); a batch
+  without `walltime` dies at 30 minutes; the workspace `[env]` resets `CUDA_VISIBLE_DEVICES` and `PYTHONPATH` in every
+  nested `mb run`, which put crimson's runs on AIZK's GPU 0; Mojo 1.2's `input()` leaks a descriptor a line (the
+  driver keeps one stream); torch's MPS cumsum hangs at 256 x 1M.
+- **Campaign "four" was stopped** in its unrecorded first round on 2026-11-24 to adopt the fixed protocol; nothing
+  recorded was lost. Next: a screening round and a confirmation round on the RTX 4090 alone, about six cells per
+  example, then the RTX 3090 and 5080, the M4 Pro last.
+- **Two krn versions at most** (owner, 2026-11-24, the scheduled kernel kept): each example has `_krn.py`, the written
+  kernel, and `_krn_library.py`, the library call. In the six folders that had three, `_krn_fast.py` became `_krn.py`,
+  and the short bodies moved verbatim into [#short-forms](20-foundation-kernels/winning-patterns.md#short-forms) as
+  W5's targets; the `krn_fast` language is gone from kbench and the plans. The short softmax had taken 196 us a call at
+  small (krn_library 19, torch 3) and could not finish its timed series in 3 s at mid.
+
+## State, 2026-11-22 (moved from the front page on 2026-11-28)
+
+- **The benchmark front.** Five problems of `examples/kernelbench` run at four number types in the harness: L1_023_softmax, L1_040_layernorm, L1_001_square_matmul, L1_026_gelu and L1_089_cumsum, at `f32`, `bf16`, `f8e4m3fn` and `f4e2m1fn`. Each folder's `common.toml` has a `[types]` table, and kbench rounds the inputs to each type and checks within one spacing of it. Every competitor runs at its best version at every type:
+  - Helion and helion_autotune were added at the narrow types.
+  - The Triton layernorm is a split-row kernel taking 0.245 ms at fp4. The tutorial kernel it replaced took 2.09.
+  - Triton's gelu fp4 counts its midpoint compares on the float pipe.
+  - An arithmetic fp4 codec for torch was tried and reverted: no gain under compile, and eager was 3 to 5 times slower.
+- **The board, RTX 4090, one session, 2026-11-22** (median ms, krn's best against the best other language; kbench flushes L2 before each sample for every language):
+
+  | | fp4 | fp8 | bf16 | f32 |
+  |---|---|---|---|---|
+  | layernorm | **0.232** / 0.245 | **0.207** / 0.218 | **0.441** / 0.443 | 0.884 / **0.880** |
+  | cumsum | **6.060** / 6.142 | **6.060** / 6.070 | **4.709** / 4.714 | **9.369** / 9.386 |
+  | gelu | **0.455** / 0.456 | 0.454 / **0.452** | 0.897 / **0.881** | 1.786 / **1.754** |
+
+  krn is fastest in 8 of these 12 cells, but only three margins are clear of run-to-run noise: layernorm fp4 and fp8 (5%), and cumsum fp4 (1.3%). The other five wins are under 0.5%. The gelu bf16 and f32 gaps are GPU time on the erf path. Softmax trails by 2 to 29% (fp8: torch.compile 0.553 ms against krn's 0.711). Matmul trails: krn's tile GEMM was never tuned on NVIDIA.
+- **The plain versions are slow.** Each `_krn.py` that reduces or scans is 2 to 550 times slower than its hand-scheduled `_krn_fast.py`: softmax 350 to 390 ms, cumsum 28 ms, layernorm 1.4 to 1.9 ms. The fast versions cost 2.2 to 2.7 times the tokens (layernorm 642 against 296, cumsum 416 against 153), and the speed lives in their hand schedules.
+- **Built on 2026-11-21 and 2026-11-22, uncommitted** (88 files, on `math-surface` over `9f27c1e`):
+  - Type parameters `acc: type[A]` on kernels.
+  - Wide 16-byte vector tile stores in the NVVM and AIR printer (`_internals/nvvm/tiles.py`).
+  - Pooled failure buffers and encoded launches for failing kernels. Integer-division checks with a constant divisor are folded.
+  - fp4 encode by a binary search over the midpoints, and a shorter decode (`_internals/nvvm/narrow_floats.py`).
+  - Launch host cost:
+    - `CoreKernel.launch` calls `cuLaunchKernel` with an argument array packed once per parameter tuple (3.06 to 1.6 µs).
+    - `Kernel.recent` holds the encoded repeat (`Launcher.follow`, `Launcher.again`).
+    - A plain call takes 7 µs on the RTX 4090, against 11.6 on 2026-11-15 and about 7 for Triton.
+  - The bench thermal guard reads the sensors at most once a second. Before, it read them around every sample and let the card clock down, adding 90 µs to every krn row.
+  - The DLPack capsule fix, malloc'd CPU frames, cuBLASLt FP8, and the libgcc runtime loaded for the CPU JIT.
+- **Built later on 2026-11-22, uncommitted** (owner: "put everything inside math"):
+  - `krn.math` reductions as plain kernels with NumPy's names: `mean` (replacing the unused range mean), `var`, `std`, `rms`, `mean_abs`, `amax`, `amin`, `ptp`, `logsumexp`, `softmax`, `log_softmax`.
+  - `krn.la` (owner: "create krn.la for linear algebra like normalize and norm"): `krn.linalg` renamed, with `norm` (`ord` 1, 2, inf) moved from `krn.math` and the line functions below; their schedules are the package `krn.la.lines`.
+  - `krn.la`: `normalize(x, axes, center=math.mean, scale=partial(math.rms, eps=1e-5))` runs any reduction on a line of at most 8192 values and maps the listed ones to chunk forms on longer lines; `softmax` and `log_softmax` are their own calls. The public `krn.lib.stat` is gone, and the 8 `_krn_library.py` files call the new forms.
+  - A parameter that receives a kernel needs no annotation; a `krn.math` operation passes as an argument; a callee's constant parameter that the body never reassigns stays a constant, so a partial's `axis` or `eps` reaches the reduction.
+  - `import krn` took 24 s at `9f27c1e`: the parse cache kept 128 modules, fewer than krn's own source closure (about 208), so every operation's declaration re-parsed them all. The cache is now unbounded (6 s).
+- **Faster everywhere, judged by BEST** (owner, 2026-11-22: "continue until it's actually faster than the alternatives
+  ... the median time for each test on each data type, on each input size, on each GPU individually ... use something
+  like BEST"). Built: `kbench` keeps each row's timed series (`samples_ns`), and `python -m kbench.report best` fits
+  Kruschke's BEST on log time for every cell (example, type, size, GPU), krn's fastest version against the fastest other
+  language, all cells in one PyMC model; a cell is `faster`, `slower`, `equivalent` or `undecided` by its 95% HDI
+  against a 1% region of equivalence. Grids added for gelu, cumsum and matmul. Baseline campaigns run on the RTX 4090,
+  the RTX 5080 and the M4 Pro (snapshots in `/tmp/krn-adhoc/c1` on each host).
+  - Baseline, RTX 4090 softmax: krn faster in 8 of 65 cells, slower in 56. M4 Pro softmax and layernorm: faster in 50 of
+    116, slower in 55; after the first fixes (library only, krn rows re-measured): faster in 63, slower in 45.
+  - What the board showed: a library call cost about 200 us on the 4090 (750 us for a long line) against torch's 7, so
+    every small cell was host time, and the library ran out of memory on the largest cells.
+  - Fixed: a call of fresh tensors of the same views takes the kept launch addressed anew (`Kernel.recent` matches by
+    view, `Launcher.similar`, pointer-only `rebound` on Metal and CUDA); kernels that can fail stay encoded (pooled
+    Metal error buffers; CUDA error buffers in mapped page-locked memory, no allocation, clear or copy per launch); a
+    partial of a kernel over numbers matches by value; `Scalar.__repr__` prints the value (an address in the repr made
+    every struct holding a `T.f32` a new key, so the long-line schedule never repeated); `from_sketch`, views and dtype
+    names are built once; Metal tensor storage is pooled by size; an out-of-memory allocation syncs once and retries;
+    the long-line schedule is two launches (the finish folded into the write); the tile of short lines holds the values
+    each vendor ran fastest with (256 on Apple, 1024 elsewhere), one thread for each 8, and keeps its rows within the
+    grid's y limit. On the RTX 3090, `la.softmax` host time 316 to 97 us, a long line 965 to 172 us; on the M4 Pro 296
+    to 65 us, and 4096 x 4096 from 2.26 to 1.22 ms (torch 0.82).
+  - Found, not fixed: a tile launch with as many threads as the tile has values runs 1000 times slower (CUDA and
+    Metal); the Metal tile kernel reaches 143 GB/s of the M4 Pro's 273 (code generation, W3); a krn call still costs
+    3 to 10 times torch's host time, which decides every cell below about 0.1 ms.
+  - 2026-11-23, RTX 4090 after the fixes, BEST against the fastest other language: still `slower` in most cells of every
+    problem (softmax faster in 13 of 67, gelu 11 of 64, layernorm 13 of 67, cumsum 1 of 68, matmul 0 of 48; the
+    lowest speedups rose from about 0.003 to 0.01 and above). Cumsum takes `dtype=`, so a float8 or float4 input sums
+    into f32 as the other languages return it.
+  - Host path, second round (RTX 3090 host, per launch, queued): the device sync seals each stream's launches before
+    one context wait and settles them with no driver event (16 to 5 us); a device bracket is made once a kernel and
+    device; settings are read without a lock; the launch geometry's text is kept by the launcher; the profiling span and
+    the stream protocol check cost nothing outside a session; a held number matches by identity first; CUDA tensor
+    storage is pooled by size as Metal's is. `kernel[device](...)` 34.5 to 18 us against a 3.2 us `cuLaunchKernel`,
+    L1_023 krn_fast with its sync 100 to 57 us (torch 12). `la.softmax` stays near 115 us: about 440 Python calls
+    a call (placement, view match, the fresh output's re-addressing, the error buffer of the row max), so the next
+    step is a shorter launch path, not more trimming. The scans (`cumsum`, `cumprod`, `softmax`) live once in
+    `HostScans`, the base of the three backends' tensors.
+  - Tile of short lines on NVIDIA (`la.lines.constants.TILE_SHAPES`): 256-value tiles, 16 values a thread, 32 threads
+    at fewest and 256 at most for a tile of several lines; up to 1.97 times as fast (65536 x 128), 1.26 on
+    65536 x 4096, no shape slower (RTX 3090 A/B in turn). Apple and the default keep their rule.
+  - Median tallies with the newest krn rows: RTX 4090 softmax 15 of 68, gelu 18 of 67, layernorm 29 of 68, cumsum 4 of
+    68, matmul 0 of 48; M4 Pro softmax 32 of 57, gelu 22 of 56, layernorm 36 of 60 (cumsum and matmul have no other
+    language's rows on the Mac yet). The krn_fast floor on the 4090 is 27 us against torch's 8 and triton's 14.
+  - Found next: gelu at 256 x 1048576 on the M4 Pro runs 58 ms (krn) and 110 ms (library) against torch's 4.8, about
+    17 GB/s, so the elementwise path on Metal has a GPU-side fault at large sizes; matmul trails cuBLAS in every cell
+    (0.03 to 0.6 times its speed).
+- **Tests.**
+  - Mac: the example sweep and the launch, graph, type-argument and narrow-format files pass.
+  - RTX 4090 host: 109 integration tests pass. `test_graph_capture_threads.py` fails there, and it fails at `9f27c1e` too, so the failure predates this work.
+  - The device-free suite passed (234) before the last launch change, and it was not rerun after it.
+  - 2026-11-23, after the host round: the launch, sync, error, graph, memory, stream, settings and scan files pass on
+    the RTX 3090 and CPU (76, plus 35 scan cases) and on the M4 Pro and CPU.
+- **Unchanged from 2026-11-21.** The compiler lane, acceptance, the lake (away since 2026-11-13) and the vendor reports are as [history.md](history.md) records them.
+
+## Waiting on the owner, 2026-11-21 and 2026-11-22 (moved on 2026-11-28)
+
+*2026-11-22, answered:* the front of the order (W0 to W7) is approved; the commit of the work of 2026-11-21 and 2026-11-22 is approved; the plain `_krn.py` becomes the only written benchmark version once W5 lands. The general `normalize` (N) was asked for the same day.
+
+*2026-11-21:* for the 98 per cent of M0 and M1 ([acceptance.md](acceptance.md)): the lake drive or a new scope for the 5 items it blocks; whether the 8 open items of M1 with nothing built move to a later milestone; who reads. Also an independent review of the versions and of the native rule, and the suite in full, once.
+
+1. **The order above**, with the 2 answers folded in: S3 and S5 with the short names, and the half functions built in the type, as the first steps of the second slot.
+2. **The lake drive**, which only the owner can reseat or replace.
+3. **2 Apple reports to file** with the owner's Apple ID: A6 (the branch on the `u16` overflow flag), whose text is ready in `tmp/upstream-reports/apple-umul-overflow-i16-branch/FEEDBACK.md`, and A1 (`interleave`), whose files are kept and whose text is to be written again from the forum post.
+4. **The 47 scoped lint exceptions** in `pyproject.toml` (#tooling-type-debt).
+5. **Small open choices of the number tower** (#tower-decisions): `krn.fast` beyond `f32`, the parts of a `c32`, the fourth selector bit of `byte_perm`, the order of the zeros in `fmax`, and the 2 inside T7.

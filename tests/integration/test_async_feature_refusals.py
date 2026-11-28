@@ -1,7 +1,7 @@
 """The grid, cluster, mbarrier, bulk-copy and async-copy features on every device `krn.devices()` lists. A target that
 lacks a feature refuses the kernel by name, at capture or at launch, and the refusal names the feature and the target.
 Each test asserts that refusal on every device without the feature. A device that has the feature is covered by its
-examples/kernelbench row (C3, C4, M1, M2, M3), which runs the same construct exactly.
+tests/bench row (C3, C4, M1, M2, M3), which runs the same construct exactly.
 
 The last test is a contract that does not yet hold: a target without ASYNC_COPY is expected to refuse an explicit
 `pipelined(..., stages=n)` by name, but krn lowers the copy ring synchronously there, so the test stays red until the
@@ -15,11 +15,13 @@ import krn
 from krn import (
     Blocks,
     Const,
+    Feature,
     Matrix,
     Tiles,
     Vector,
     WarpSpecialized,
     block,
+    catalog,
     cluster,
     grid,
     kernel,
@@ -30,8 +32,6 @@ from krn import (
 )
 from krn import types as T
 from krn.errors import TargetError
-from krn.facts import catalog
-from krn.facts.targets import Feature
 from krn.lang.nv import bulk, dsmem, mbarrier
 
 THREADS = 128

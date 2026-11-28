@@ -1,5 +1,6 @@
+from ... import math
 from ..._internals.forms import Versioned
-from ..._internals.operation import Container, operation, specialize
+from ..._internals.operation import Container, add_row, operation
 from ...compiler.dtypes import F32
 from ...facts.targets import CPU, NV, Apple
 from ...frontend.declarations import intercepted_by_capture
@@ -15,6 +16,19 @@ from .exp import exp
 from .isfinite import isfinite
 from .log import log
 from .where import where
+
+# the approximate f32 version: x NEAR_TERMS(x) below CUT, fitted to expm1(x) / x by relative least squares, lowest
+# power first
+CUT = 0.5
+NEAR_TERMS = (
+    1.0,
+    0.5000000596046448,
+    0.16666662693023682,
+    0.041665323078632355,
+    0.008333698846399784,
+    0.0013997218338772655,
+    0.00019823966431431472,
+)
 
 
 @Versioned
@@ -33,7 +47,7 @@ def expm1[F: fp](x: F) -> F:
     intercepted_by_capture("math.expm1")
 
 
-@specialize(expm1, Apple, operands=frozenset({F32}), kinds=frozenset({Container.SCALAR, Container.TENSOR}))
+@add_row(expm1, Apple, operands=frozenset({F32}), kinds=frozenset({Container.SCALAR, Container.TENSOR}))
 def _expm1_apple_fdlibm[F: fp](x: F) -> F:
     z = where(isfinite(x), where(x < -40.0, -40.0, where(x >= 88.72283935546875, 88.0, x)), 0.0)
     ax = abs(z)
@@ -82,7 +96,7 @@ def _expm1_apple_fdlibm[F: fp](x: F) -> F:
     return where(x < -40.0, -1.0, out)
 
 
-@specialize(expm1, Apple, operands=frozenset({F32}), kinds=frozenset({Container.TILE}))
+@add_row(expm1, Apple, operands=frozenset({F32}), kinds=frozenset({Container.TILE}))
 def _expm1_apple[F: fp](x: F) -> F:
     u = exp(x)
     scaled = (u - 1.0) / log(u) * x  # named before the conditional: the logarithm is statements on this device
@@ -90,7 +104,7 @@ def _expm1_apple[F: fp](x: F) -> F:
     return x if u == 1.0 else value if isfinite(u) else u
 
 
-@expm1.specialize(target=CPU)
+@expm1.on(CPU)
 def _(x: f16 | bf16):
     """e**x - 1 of a half on a CPU, exact on every code.
 
@@ -99,7 +113,7 @@ def _(x: f16 | bf16):
     return fast.to(x.dtype) if _half_settled(fast, x) else expm1(x.to(f64)).to(x.dtype)
 
 
-@expm1.specialize(target=Apple)
+@expm1.on(Apple)
 def _(x: bf16):
     """e**x - 1 of a bf16 on an Apple GPU: the f32 function, rounded once.
 
@@ -111,7 +125,7 @@ def _(x: bf16):
     return result
 
 
-@expm1.specialize(target=NV)
+@expm1.on(NV)
 def _(x: f16):
     """e**x - 1 of an f16 on an NVIDIA GPU, exact on every code.
 
@@ -122,3 +136,14 @@ def _(x: f16):
     if not _half_settled(fast, x):  # a branch: the f64 function runs for few values
         result = expm1(x.to(f64)).to(x.dtype)
     return result
+
+
+@expm1.on(Apple, method="approx")
+def _(x: f32):
+    """The approximate e**x - 1 of an f32 on an Apple GPU: a polynomial near zero, exp past it.
+
+    x NEAR_TERMS(x) below CUT, and exp(x) - 1 with the precise exponential beyond, which keeps the far side within
+    4 units of the result. Within 1.2e-7 relative on [-20, 20] in a float32 simulation."""
+    near = x * math.polyval(x, NEAR_TERMS)
+    far = math.exp(x, method="precise") - 1.0
+    return near if math.abs(x) < CUT else far

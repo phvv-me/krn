@@ -9,11 +9,11 @@ import numpy as np
 import pytest
 
 import krn
-from krn import Blocks, Vector, block, grid, kernel, warp
+from krn import Blocks, Kernel, Vector, block, grid, kernel, warp
 from krn import types as T
 from krn.errors import CaptureError
-from krn.frontend.kernel import Kernel
-from tests.helpers.warp_kernels import FULL, _warp_totals, refused_by_name, refused_on_one_lane, shuffles
+
+from ..helpers.warp_kernels import FULL, _warp_totals, refused_by_name, refused_on_one_lane, shuffles
 
 
 @kernel

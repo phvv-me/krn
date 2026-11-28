@@ -21,15 +21,11 @@ from dataclasses import replace
 from pathlib import Path
 from types import FunctionType, ModuleType
 
-from krn import math
-from krn import types as number_types
-from krn._internals import operation
-from krn._internals.annotations import signature
-from krn._internals.dataclass import value
-from krn._internals.forms import underlying
-from krn.compiler import narrow
-from krn.compiler.api import CaptureError, capture, emit
-from krn.compiler.dtypes import (
+from ... import math
+from ... import types as number_types
+from ...compiler import narrow
+from ...compiler.api import CaptureError, capture, emit
+from ...compiler.dtypes import (
     BF16,
     F16,
     F32,
@@ -48,15 +44,18 @@ from krn.compiler.dtypes import (
     from_sketch,
     sint,
 )
-from krn.compiler.fold import fold as fold_expr
-from krn.compiler.fold import operations
-from krn.compiler.ir import Binary, Cast, Expr, Fn, Intrinsic, Math, Op, Reduction, Serves, Var
-from krn.errors import Span, TargetError
-from krn.facts import catalog
-from krn.facts.targets import AMD, NV, Apple, Intel, Target
-from krn.fast import math as fast_math
-from krn.lang import nv as nv_lang
-
+from ...compiler.fold import fold as fold_expr
+from ...compiler.fold import operations
+from ...compiler.ir import Binary, Cast, Expr, Fn, Intrinsic, Math, Op, Reduction, Serves, Var
+from ...errors import Span, TargetError
+from ...facts import catalog
+from ...facts.targets import AMD, NV, Apple, Intel, Target
+from ...fast import math as fast_math
+from ...lang import nv as nv_lang
+from .. import operation
+from ..annotations import signature
+from ..dataclass import value
+from ..forms import underlying
 from .model import Evidence, Feature, Hardware, Matrix, Result, Status, Support
 from .requires import requirement
 

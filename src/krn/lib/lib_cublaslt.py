@@ -2,9 +2,11 @@
 transposed view of a dense matrix is passed as that matrix with cuBLASLt's transpose flag, so no copy is made.
 
 Each thread caches descriptors and the top heuristic by dtypes, shape, epilogue, pointer alignments and numerical
-options, with workspace per stream. Capture requires an eagerly warmed plan. SILU has no cuBLASLt epilogue; FP8
-requires TN, which a transposed view of b now spells, but no card has run FP8 through it, so FP8 stays refused.
-Other undocumented triples are refused.
+options, with workspace per stream. Capture requires an eagerly warmed plan. SILU has no cuBLASLt epilogue. FP8
+(e4m3 and e5m2, on sm_89 and later) requires TN, which a b held as the transposed view of an (n, k) matrix spells;
+a plan for any other layout is declined with that fix. An FP8 product reads its bias as bf16 under an f32 result, so
+a biased epilogue takes an f16 or bf16 result there. e5m2 with e5m2 has no product. Other undocumented triples are
+refused.
 cublasLtMatmulDescCreate requires an explicit compute type, so `ROUTINE_MAP` names one for every documented triple and
 precision: the omitted-control EXACT takes COMPUTE_32F for f32, and STRICT keeps the pedantic f32 compute type.
 FP64 under EMULATED is the fixed-point scheme: its descriptor (cublasLtEmulationDesc_t) is set per plan with the EAGER
@@ -21,25 +23,20 @@ import threading
 import weakref
 from collections.abc import Mapping
 from contextlib import ExitStack
-from enum import IntEnum, IntFlag
+from enum import IntEnum, IntFlag, auto
 from functools import cache, cached_property
+from importlib import import_module
 from types import ModuleType
 
-from krn._internals.dataclass import node
-
-try:
-    from nvmath.bindings import cublas, cublasLt
-except ImportError, OSError:
-    cublas = cublasLt = None
-
-from krn._internals.budget import BoundedMap
-from krn.compiler.arithmetic_spec import CONTRACTION, ArithmeticSpec, Family, Format
-from krn.compiler.contract import ReductionOrder, Reproducibility
-from krn.facts.opacity import OpaqueBehavior, opaque_for
-from krn.facts.targets import NV, Target
-from krn.frontend.memory import Vector
-from krn.runtime.api import Stream
-from krn.types.numbers.floating import (
+from .._internals.budget import BoundedMap
+from .._internals.dataclass import node
+from ..compiler.arithmetic_spec import CONTRACTION, ArithmeticSpec, Family, Format
+from ..compiler.contract import ReductionOrder, Reproducibility
+from ..facts.opacity import OpaqueBehavior, opaque_for
+from ..facts.targets import NV, Target
+from ..frontend.memory import Vector
+from ..runtime.api import Stream
+from ..types.numbers.floating import (
     FloatingPoint,
     bf16,
     f8e4m3fn,
@@ -51,13 +48,13 @@ from krn.types.numbers.floating import (
     f64,
     name_of,
 )
-from krn.types.numbers.integer import u8
-
+from ..types.numbers.integer import u8
 from . import lib_nv
 from .candidates import (
     Compute,
     Declined,
     Epilogue,
+    LayoutDeclined,
     LibOptions,
     MatmulCandidate,
     Op,
@@ -78,12 +75,21 @@ _SCALARS: dict[tuple[type[FloatingPoint], ...], type[ctypes.c_float | ctypes.c_d
 }
 _HALF_INPUTS = ((f16, f16, f16), (bf16, bf16, bf16), (f16, f16, f32), (bf16, bf16, f32))
 _FP8 = {f8e4m3fn, f8e4m3fnuz, f8e5m2, f8e5m2fnuz}
+_FNUZ = {f8e4m3fnuz, f8e5m2fnuz}  # AMD's formats, which cuBLASLt does not take
+FP8_SM = 89  # the first NVIDIA architecture whose tensor cores multiply FP8 (Ada)
+TN = (False, True)  # (a, b) held as cuBLASLt's FP8 needs them: a dense, b the transposed view of an (n, k) matrix
 # cublasLtMatmulDescCreate takes the compute type explicitly, so every documented triple names one for each precision.
 # EXACT is the omitted-control default and takes the ordinary COMPUTE_32F for f32; STRICT keeps the pedantic f32 path.
-# FP8 operands take COMPUTE_32F under EXACT; the TN layout they need is refused separately in `_refusal`.
+# FP8 operands take COMPUTE_32F under EXACT; the TN layout they need is checked by the plan, which sees the operands.
 ROUTINE_MAP: dict[tuple[Compute, tuple[type[FloatingPoint], ...]], str] = {
     **{(precision, triple): "COMPUTE_32F" for precision in (Compute.EXACT, Compute.STRICT) for triple in _HALF_INPUTS},
-    **{(Compute.EXACT, (a, b, out)): "COMPUTE_32F" for a in _FP8 for b in _FP8 for out in (f16, bf16, f32)},
+    **{
+        (Compute.EXACT, (a, b, out)): "COMPUTE_32F"
+        for a in _FP8
+        for b in _FP8
+        if (a, b) != (f8e5m2, f8e5m2)
+        for out in (f16, bf16, f32)
+    },
     (Compute.EXACT, (f32, f32, f32)): "COMPUTE_32F",
     (Compute.STRICT, (f32, f32, f32)): "COMPUTE_32F_PEDANTIC",
     (Compute.EXACT, (f64, f64, f64)): "COMPUTE_64F",
@@ -123,14 +129,15 @@ class Scheme(IntFlag):
     INPLACE and OUTPUT_TYPE keep partial sums in the output type, COMPUTE_TYPE in the compute type."""
 
     NONE = 0
-    INPLACE = 1
-    COMPUTE_TYPE = 2
-    OUTPUT_TYPE = 4
+    INPLACE = auto()
+    COMPUTE_TYPE = auto()
+    OUTPUT_TYPE = auto()
     ALL = INPLACE | COMPUTE_TYPE | OUTPUT_TYPE
 
 
 _OUTPUT_TYPED = Scheme.INPLACE | Scheme.OUTPUT_TYPE
 _NARROW = (f16, bf16)  # the documented outputs narrower than f32
+_BIASED = frozenset({Epilogue.BIAS, Epilogue.BIAS_RELU, Epilogue.BIAS_GELU})
 _FAST_ACCUM_SM = frozenset({89, 90})  # the cuBLAS 13 docs: FAST_ACCUM has an effect currently only on Ada and Hopper
 
 
@@ -179,7 +186,7 @@ class MantissaControl(IntEnum):
     FIXED takes the count the descriptor names."""
 
     DYNAMIC = 0
-    FIXED = 1
+    FIXED = auto()
 
 
 def _fp64_emulated(problem: Problem) -> bool:
@@ -198,8 +205,7 @@ def _routine(problem: Problem, compute: str) -> str:
 def _emulation(api: ModuleType, cleanup: ExitStack, mantissa_bits: int) -> int:
     """A cublasLtEmulationDesc_t for one FP64 multiply: EAGER, so emulation runs wherever cuBLAS can run it, with the
     mantissa control the options name. The caller's cleanup frees it after the matmul descriptor that holds it."""
-    assert cublas is not None
-    strategy = cublas.EmulationStrategy.EAGER
+    strategy = _cublas().EmulationStrategy.EAGER
     handle = api.emulation_desc_create()
     cleanup.callback(api.emulation_desc_destroy, handle)
     control = MantissaControl.FIXED if mantissa_bits else MantissaControl.DYNAMIC
@@ -244,6 +250,15 @@ def _fast_accumulation(problem: Problem) -> bool:
     return asked and all(dtype in _FP8 for dtype in problem.dtypes[:2])
 
 
+def _bias_type(problem: Problem) -> type[FloatingPoint]:
+    """The type cuBLASLt reads the bias of this product as: the result's type, except that an FP8 product with an f32
+    result takes bf16. Measured on the RTX 4090, an f32 or f16 bias plans no FP8 product with an f32 result, and a bf16
+    bias plans none with an f16 result."""
+    if problem.dtypes[2] is f32 and any(dtype in _FP8 for dtype in problem.dtypes[:2]):
+        return bf16
+    return problem.dtypes[2]
+
+
 def _product_input(problem: Problem, environ: Mapping[str, str]) -> Format | None:
     if problem.precision is Compute.EMULATED:
         return None
@@ -258,10 +273,25 @@ def _product_input(problem: Problem, environ: Mapping[str, str]) -> Format | Non
             return None
 
 
-def bindings():
-    if cublasLt is None:
+def bindings() -> ModuleType:
+    if (found := _binding("nvmath.bindings.cublasLt")) is None:
         raise ImportError("nvmath-python[cu13] is unavailable")
-    return cublasLt
+    return found
+
+
+def _cublas() -> ModuleType:
+    if (found := _binding("nvmath.bindings.cublas")) is None:
+        raise ImportError("nvmath-python[cu13] is unavailable")
+    return found
+
+
+@cache
+def _binding(module: str) -> ModuleType | None:
+    """The binding module `module`, imported on first use so that importing krn loads no CUDA package."""
+    try:
+        return import_module(module)
+    except ImportError, OSError:
+        return None
 
 
 def version() -> int:
@@ -277,13 +307,23 @@ def _names(dtypes: tuple[type[FloatingPoint], ...]) -> str:
 
 
 def _refusal(problem: Problem) -> str | None:
+    if any(dtype in _FNUZ for dtype in problem.dtypes):
+        return f"cuBLASLt multiplies the OCP FP8 formats e4m3 and e5m2, not the FNUZ ones of {_names(problem.dtypes)}"
     if any(dtype in _FP8 for dtype in problem.dtypes):
-        return (
-            f"cuBLASLt FP8 {_names(problem.dtypes)} requires TN "
-            "(A transposed, B non transposed in column-major terms), the layout of a b held as the transposed view "
-            "of an (n, k) matrix; that layout is built for the other formats and has not been run with FP8 on a "
-            "card, so FP8 is refused until it is"
-        )
+        if problem.dtypes[:2] == (f8e5m2, f8e5m2):
+            return (
+                "cuBLASLt has no FP8 product of two e5m2 operands: it multiplies e4m3 with e4m3 or e5m2, "
+                "and e5m2 with e4m3"
+            )
+        if (problem.precision, problem.dtypes) not in ROUTINE_MAP:
+            return f"cuBLASLt FP8 takes two FP8 operands and an f16, bf16 or f32 result, got {_names(problem.dtypes)}"
+        if problem.epilogue in _BIASED and _bias_type(problem) is not problem.dtypes[2]:
+            return (
+                f"cuBLASLt reads the bias of an FP8 product with an {name_of(problem.dtypes[2])} result as "
+                f"{name_of(_bias_type(problem))}, but a bias is held at the result's type here; a biased epilogue "
+                "needs an f16 or bf16 result, so drop the bias or take one of those"
+            )
+        return None
     if problem.dtypes not in _SCALARS:
         documented = ", ".join(_names(triple) for triple in _SCALARS)
         return f"cuBLASLt documents (A, B, D) = {documented} only; got {_names(problem.dtypes)}"
@@ -340,11 +380,16 @@ class Plan:
     def __init__(self, handle: int, problem: Problem, pointers: Pointers, stored: Stored) -> None:
         if reason := _refusal(problem):
             raise Declined(reason)
+        if any(dtype in _FP8 for dtype in problem.dtypes) and stored != TN:
+            raise LayoutDeclined(
+                f"cuBLASLt FP8 {_names(problem.dtypes)} requires TN (A transposed, B not, in column-major terms): "
+                "pass a dense a and a b held as the transposed view of an (n, k) matrix, `b_nk.T`"
+            )
         self.api = api = bindings()
-        assert cublas is not None
+        cublas = _cublas()
         self.bias: int | None = None
         self.layouts: list[int] = []
-        compute, scalar = compute_type(problem.precision, problem.dtypes), _SCALARS[problem.dtypes]
+        compute, scalar = compute_type(problem.precision, problem.dtypes), _SCALARS.get(problem.dtypes, ctypes.c_float)
         self.alpha, self.beta = scalar(1), scalar(0)
         try:
             with ExitStack() as cleanup:
@@ -362,7 +407,7 @@ class Plan:
                 )
                 self._attribute(
                     bindings().MatmulDescAttribute.BIAS_DATA_TYPE,
-                    ctypes.c_int(lib_nv.data_type(problem.dtypes[2])),
+                    ctypes.c_int(lib_nv.data_type(_bias_type(problem))),
                 )
                 if problem.options.sm_count > 0:
                     self._attribute(
@@ -587,6 +632,8 @@ class CublasLt(MatmulCandidate):
                 f"cuBLASLt FAST_ACCUM has an effect only on Ada (sm_89) and Hopper (sm_90), so {target.arch} "
                 "would ignore it; drop fast_accumulation=True or run on one of those targets"
             )
+        if any(dtype in _FP8 for dtype in problem.dtypes) and not (isinstance(target, NV) and target.sm >= FP8_SM):
+            return f"cuBLASLt multiplies FP8 on sm_{FP8_SM} and later, and {target.arch} is older"
         return _refusal(problem)
 
     def capturable(self, problem: Problem, operands: Operands | None = None) -> bool:

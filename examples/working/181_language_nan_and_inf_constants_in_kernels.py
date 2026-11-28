@@ -38,10 +38,10 @@ def shift_by_inf(x: T.vf32, out: T.vf32) -> None:
 @kernel
 def running_min(x: T.vf32, out: T.vf32) -> None:
     for _ in items(1):
-        m = T.f32(math.inf)
+        low = math.inf
         for k in range(x.shape[0]):
-            m = min(m, x[k])
-            out[k] = m
+            low = min(low, x[k])
+            out[k] = low
 
 
 @kernel

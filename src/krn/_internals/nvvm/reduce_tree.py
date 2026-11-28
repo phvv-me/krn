@@ -12,13 +12,12 @@ elements of a reduction the same way."""
 
 from collections.abc import Callable
 
-from krn.compiler.dtypes import F32
-from krn.compiler.heuristics import valid_lanes
-from krn.compiler.ir import Blocked, Expr, Reduce, Reduction
-from krn.compiler.lanes import LayoutKind, lane_map
-from krn.errors import TargetError
-from krn.frontend.blocks import BLOCK_TEMPLATES, BlockKind
-
+from ...compiler.dtypes import F32
+from ...compiler.heuristics import valid_lanes
+from ...compiler.ir import Blocked, Expr, Reduce, Reduction
+from ...compiler.lanes import LayoutKind, lane_map
+from ...errors import TargetError
+from ...frontend.blocks import BLOCK_TEMPLATES, BlockKind
 from .dialect import THREADGROUP_SPACE
 from .distribute import TREE_DTYPES, Distribution
 from .function import Function

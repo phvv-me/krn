@@ -7,8 +7,7 @@ launch's workspace `krn.grid`, a u32 arrival count followed by a u32 generation:
 on the count at device scope, the last arrival resets the count and bumps the generation, and the others spin until the
 generation moves. Each block brackets the protocol with `barrier0`, so its other threads wait for their first thread."""
 
-from krn.errors import Span, TargetError
-
+from ...errors import Span, TargetError
 from .coordinates import Coordinates
 from .function import Function
 from .llvm_type import TARGET

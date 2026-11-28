@@ -9,8 +9,8 @@ import pytest
 import krn
 from krn.errors import TargetError
 from krn.facts.targets import NV
+from krn.la import N2M4, NM
 from krn.lang.nv import nm_matmul
-from krn.linalg.sparse import N2M4, NM
 
 M, K, N = 16, 32, 8
 

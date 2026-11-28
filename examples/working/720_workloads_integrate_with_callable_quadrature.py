@@ -46,7 +46,7 @@ def integrate(
     total = full(1, 0.0, dtype=T.f32)
     half = (hi - lo) / 2
     for i in items(1):
-        acc = T.f32(0.0)
+        acc = 0.0
         for k in range(nodes.shape[0]):
             point = (hi + lo) / 2 + half * nodes[k]
             acc = acc + weights[k] * fn(point)

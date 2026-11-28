@@ -1,30 +1,34 @@
 """A range loop that reassigns the parameters of an operation body computes what the same body does without the loop, on
 every device `krn.devices()` lists. The body is ten Philox-4x32 rounds, and the reference is the Python-integer
 oracle of the Random123 definition, which the published known-answer vectors pin. The union-annotated case reproduces a
-miscompile found while building `krn.rng`: with `U | Tile[U]` parameters the looping body returns the wrong word on
-every element, while the same annotations on a body without a loop, and a loop with plain parameters, are exact."""
+miscompile found while building `krn.rng`: with `u32 | Tile[u32]` parameters, as `krn.rng` writes them, the looping body
+returned the wrong word on every element, while the same annotations on a body without a loop, and a loop with plain
+parameters, were exact."""
 
 from collections.abc import Callable
 
 import numpy as np
 
 import krn
-from krn import Items, Vector, items, kernel
+from krn import Items, Kernel, Vector, items, kernel
 from krn import types as T
 from krn._internals.operation import operation
-from krn.frontend.kernel import Kernel
 from krn.frontend.tile import Tile
-from krn.types import u32, u64
-from krn.types.numbers.integer import Integer
+from krn.types import Integer, u32, u64
 
 MASK = 0xFFFFFFFF
 N = 300
 
 
 @operation
-def loop_union[U: Integer](
-    c0: U | Tile[U], c1: U | Tile[U], c2: U | Tile[U], c3: U | Tile[U], k0: U | Tile[U], k1: U | Tile[U]
-) -> U | Tile[U]:
+def loop_union(
+    c0: u32 | Tile[u32],
+    c1: u32 | Tile[u32],
+    c2: u32 | Tile[u32],
+    c3: u32 | Tile[u32],
+    k0: u32 | Tile[u32],
+    k1: u32 | Tile[u32],
+) -> u32 | Tile[u32]:
     for _ in range(10):
         p0 = u64(0xD2511F53) * u64(c0)
         p1 = u64(0xCD9E8D57) * u64(c2)
@@ -48,9 +52,14 @@ def loop_plain[U: Integer](c0: U, c1: U, c2: U, c3: U, k0: U, k1: U) -> U:
 
 
 @operation
-def one_round_union[U: Integer](
-    c0: U | Tile[U], c1: U | Tile[U], c2: U | Tile[U], c3: U | Tile[U], k0: U | Tile[U], k1: U | Tile[U]
-) -> U | Tile[U]:
+def one_round_union(
+    c0: u32 | Tile[u32],
+    c1: u32 | Tile[u32],
+    c2: u32 | Tile[u32],
+    c3: u32 | Tile[u32],
+    k0: u32 | Tile[u32],
+    k1: u32 | Tile[u32],
+) -> u32 | Tile[u32]:
     p1 = u64(0xCD9E8D57) * u64(c2)
     return u32(p1 >> 32) ^ c1 ^ k0
 

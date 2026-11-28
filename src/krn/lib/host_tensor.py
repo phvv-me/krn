@@ -1,0 +1,104 @@
+"""The host methods every backend's device tensor shares: its record, its layout, the copy, einsum and reduction
+kernels, the scans of `tensor_scan`, and the elementwise math of `tensor_elementwise`."""
+
+from .. import types as T
+from .._devices.allocation import Allocation
+from ..frontend.ein import Op
+from ..frontend.tensor import Reduction, Tensor
+from ..frontend.tile import Rank
+from ..layout import Layout, layout_of
+from ..runtime.cuda_launch import LaunchTensor
+from ..runtime.permission import Permission
+from ..runtime.storage import TensorStorage
+from ..types.numbers.integer import u1
+from .tensor_copy import dense_copy
+from .tensor_ein import ein
+from .tensor_elementwise import elementwise_methods
+from .tensor_reduce import reduce
+from .tensor_scan import (
+    cumprod_middle,
+    cumsum_middle,
+    exclusive_cumsum_middle,
+    masked_cumsum_middle,
+    reverse_cumsum_middle,
+    row_cumsum,
+    running,
+    softmax,
+)
+
+
+class HostTensor[E: T.Scalar, R: Rank = Rank, S: TensorStorage = TensorStorage](LaunchTensor, Tensor[E, R]):
+    """The base of the backends' tensor classes, whose docstrings are the frontend `Tensor`'s and `LaunchTensor`'s.
+    `_storage` is the record every view of the tensor shares, of the backend's own kind `S`."""
+
+    _storage: S
+
+    @property
+    def allocation(self) -> Allocation:
+        """Who allocated these bytes, which pool owns them, and the exporter for an import."""
+        return self._storage.allocation
+
+    @property
+    def layout(self) -> Layout:
+        return layout_of(self)
+
+    @property
+    def nbytes(self) -> int:
+        """The bytes of storage the view reaches, which is what a copy must cover."""
+        return self._view.span_bytes
+
+    @property
+    def permission(self) -> Permission:
+        """What a kernel may do with this memory, from the record its import or its allocation made."""
+        return self._storage.permission
+
+    @property
+    def strides(self) -> tuple[int, ...]:
+        return self._view.byte_strides
+
+    def _reduce(self, op: Reduction, axis: int | None, keepdims: bool) -> Tensor:
+        return reduce(self, op, axis, keepdims)
+
+    def copy(self) -> Tensor[E]:
+        """A dense copy in new memory of the device, made by the copy kernel, so the copy owns its bytes."""
+        return dense_copy(self)
+
+    def cumprod(self, axis: int = -1) -> Tensor[E]:
+        return running(self, axis, cumprod_middle, self.dtype)
+
+    def cumsum[D: T.Scalar](
+        self,
+        axis: int = -1,
+        *,
+        exclusive: bool = False,
+        reverse: bool = False,
+        where: Tensor[u1] | None = None,
+        dtype: type[D] | None = None,
+    ) -> Tensor[E | D]:
+        """Each option is one scan of its own, so the options are not combined.
+
+        The result is of the source's type unless `dtype` names another, as a float8 sum that outgrows its type
+        needs."""
+        if exclusive and reverse:
+            raise TypeError("an exclusive reverse cumsum is not built: take exclusive=True or reverse=True")
+        if where is not None and (exclusive or reverse):
+            raise TypeError("a masked cumsum takes no exclusive or reverse option: mask the source or scan unmasked")
+        result = self.dtype if dtype is None else dtype
+        if where is not None:
+            return running(self, axis, masked_cumsum_middle, result, where)
+        if reverse:
+            return running(self, axis, reverse_cumsum_middle, result)
+        rows = not exclusive and len(self.shape) in (1, 2) and axis % len(self.shape) == len(self.shape) - 1
+        middle = exclusive_cumsum_middle if exclusive else cumsum_middle
+        return row_cumsum(self, result) if rows else running(self, axis, middle, result)
+
+    def ein(self, expr: str, *others: Tensor, op: Op | None = None) -> Tensor[E]:
+        return ein(self, expr, others, op)
+
+    def softmax(self, axis: int = -1) -> Tensor[E]:
+        return softmax(self, axis)
+
+
+# attached rather than declared, so the checkers see the frontend `Tensor`'s declarations and no conflicting override
+for _name, _method in elementwise_methods().items():
+    setattr(HostTensor, _name, _method)

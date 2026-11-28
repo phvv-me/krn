@@ -10,7 +10,8 @@ import krn
 from krn import Items, T
 from krn.errors import BackendUnavailable, DeviceLookupError
 from krn.runtime.api import device_session
-from tests.helpers.example_kernels import saxpy
+
+from ..helpers.example_kernels import saxpy
 
 
 @pytest.mark.hardware

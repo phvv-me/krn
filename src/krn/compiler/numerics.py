@@ -5,16 +5,15 @@ from collections.abc import Iterable, Iterator
 from functools import cache
 from pathlib import Path
 
-from krn._internals.nvvm.dialect import dialect_for
-from krn._internals.nvvm.math_functions import printed_form
-from krn._internals.operation import approximation
-from krn.facts.opacity import opaque_for
-from krn.facts.portability import PORTABLE, Portable
-from krn.facts.targets import Feature, Target
-from krn.runtime.settings import current_settings
-
 from .._internals.composites import COMPOSITE_FILES
+from .._internals.nvvm.dialect import dialect_for
+from .._internals.nvvm.math_functions import printed_form
+from .._internals.operation import approximation
 from ..errors import PrecisionWarning, SettingError, Span, TargetError
+from ..facts.opacity import opaque_for
+from ..facts.portability import PORTABLE, Portable
+from ..facts.targets import Feature, Target
+from ..runtime.settings import current_settings
 from .contract import Invariance, Reproducibility
 from .dtypes import F32, F64, F128, U1, Dtype
 from .invariance import INVARIANT, NONE

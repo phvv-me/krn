@@ -24,7 +24,7 @@ import krn
 from krn import Blocks, Matrix, Tiles, Vector, block, configure, items, kernel, pipelined, zeros
 from krn import types as T
 from krn.backends import routes
-from krn.compiler.ir import Kernel as IrKernel
+from krn.compiler.api import Kernel as IrKernel
 from krn.debug import Artifact, Debug
 from krn.errors import TargetError
 

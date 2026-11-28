@@ -5,8 +5,7 @@ matrix product accumulates its reduction in a loop over the tile's inner axis. `
 scheduling hints that CuTe DSL does not take here, so they print as a plain `range` loop.
 """
 
-from krn._internals.tile_dsl.statements import INDENT, Statements
-from krn.compiler.ir import (
+from ...compiler.ir import (
     Accumulate,
     Assign,
     Breakpoint,
@@ -29,7 +28,7 @@ from krn.compiler.ir import (
     Var,
     tile_shape,
 )
-
+from ..tile_dsl.statements import INDENT, Statements
 from .expressions import CuTeExpressions, array, as_dtype
 from .refusal import Refusal
 

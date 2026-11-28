@@ -3,9 +3,8 @@
 len and keys sync. All key bit patterns are valid, including all ones.
 """
 
-from krn import Items, Vector
-from krn.types import u32
-
+from .. import Items, Vector
+from ..types import u32
 from . import engine
 from ._table import Inserted, Key, Table
 

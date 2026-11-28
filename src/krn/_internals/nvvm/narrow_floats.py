@@ -12,17 +12,18 @@ ml_dtypes does (half to even would differ at each tie).
 
 import math
 import struct
+from collections.abc import Sequence
 from typing import Final
 
-from krn.errors import Span
-from krn.quantization import E2M1, E2M3, E3M2, E4M3FN, E5M2, FloatFormat, Special
-
+from ...errors import Span
+from ...quantization import E2M1, E2M3, E3M2, E4M3FN, E5M2, FloatFormat, Special
 from .function import Function
 
 ABSOLUTE = 0x7FFFFFFF
 INFINITY = 0x7F800000
 FLOAT_NAN = 0x7FC00000
 FLOAT_SUBNORMAL_FLOOR = 0x00400000  # the float32 bits of 2^-127, the e8m0 code 0
+FEW_MAGNITUDES = 8  # a format with at most this many magnitudes encodes by compares against its midpoints
 E8M0_HALF = 0x400000  # the float32 mantissa bit that rounds an e8m0 scale up
 E8M0_CODE_NAN = 0xFF
 E8M0_CODE_LARGEST = 254
@@ -76,28 +77,29 @@ class NarrowFloats:
         return f.compute(f"fpext half {half} to float")
 
     def decode(self, fmt: FloatFormat, code: str, span: Span | None) -> str:
-        """The float32 of a narrow code, an i8 name: the code's fields are read as integers into float32 bits."""
+        """The float32 of a narrow code, an i8 name, read as integers into float32 bits.
+
+        The exponent and fraction fields shifted together into float32's places, plus the difference of the biases,
+        are the bits of a normal value; a subnormal code, whose magnitude is its fraction, is picked in their place."""
         f = self.function
         word = f.compute(f"zext i8 {code} to i32")
+        width = fmt.exp_bits + fmt.man_bits
         top = (1 << fmt.exp_bits) - 1
         man_top = (1 << fmt.man_bits) - 1
-        shifted = f.compute(f"lshr i32 {word}, {fmt.man_bits}")
-        expf = f.compute(f"and i32 {shifted}, {top}")
-        man = f.compute(f"and i32 {word}, {man_top}")
-        expf_zero = f.compute(f"icmp eq i32 {expf}, 0")
-        biased = f.compute(f"add i32 {expf}, {127 - fmt.exp_bias}")
-        biased_bits = f.compute(f"shl i32 {biased}, 23")
-        man_bits = f.compute(f"shl i32 {man}, {23 - fmt.man_bits}")
-        normal = f.compute(f"or i32 {biased_bits}, {man_bits}")
-        if fmt.subnormals:
-            finite = self._decode_subnormal(fmt, man, expf_zero, normal)
+        magnitude = f.compute(f"and i32 {word}, {(1 << width) - 1}")
+        expf_zero = f.compute(f"icmp ult i32 {magnitude}, {1 << fmt.man_bits}")
+        placed = f.compute(f"shl i32 {magnitude}, {23 - fmt.man_bits}")
+        normal = f.compute(f"add i32 {placed}, {(127 - fmt.exp_bias) << 23}")
+        if fmt.subnormals:  # where the exponent field is 0 the magnitude is the fraction
+            finite = self._decode_subnormal(fmt, magnitude, expf_zero, normal)
         else:  # e8m0: exponent field 0 is 2^-127, which float32 holds only as a subnormal
             finite = f.compute(f"select i1 {expf_zero}, i32 {FLOAT_SUBNORMAL_FLOOR}, i32 {normal}")
+        expf = f.compute(f"lshr i32 {magnitude}, {fmt.man_bits}")
+        man = f.compute(f"and i32 {word}, {man_top}")
         bits = self._decode_specials(fmt, expf, man, top, man_top, finite)
         if fmt.signed:
-            sign_field = f.compute(f"lshr i32 {word}, {fmt.exp_bits + fmt.man_bits}")
-            sign_bit = f.compute(f"and i32 {sign_field}, 1")
-            sign = f.compute(f"shl i32 {sign_bit}, 31")
+            moved = f.compute(f"shl i32 {word}, {31 - width}")
+            sign = f.compute(f"and i32 {moved}, {-(1 << 31)}")  # the sign bit alone, as LLVM's signed i32 spells it
             bits = f.compute(f"or i32 {bits}, {sign}")
         if fmt.special is Special.FNUZ:  # the code of the sign bit alone is the one NaN, where another format has -0
             lone = f.compute(f"icmp eq i32 {word}, {1 << (fmt.exp_bits + fmt.man_bits)}")
@@ -114,6 +116,8 @@ class NarrowFloats:
         largest = max(code for code in magnitudes if math.isfinite(table[code]))
         nans = [code for code in magnitudes if math.isnan(table[code])]
         nan_code = max(nans) if nans else largest  # an FNUZ format: its NaN is the sign bit, put in below
+        if fmt.special is Special.NONE and len(magnitudes) <= FEW_MAGNITUDES:
+            return self._encode_by_midpoints(fmt, value, largest, nan_code)
         emin = 1 - fmt.exp_bias
         bits = f.compute(f"bitcast float {value} to i32")
         absolute = f.compute(f"and i32 {bits}, {ABSOLUTE}")
@@ -138,6 +142,54 @@ class NarrowFloats:
             magnitude = self._signed_code(fmt, bits, is_nan, magnitude)
         return f.compute(f"trunc i32 {magnitude} to i8")
 
+    def _encode_by_midpoints(self, fmt: FloatFormat, value: str, largest: int, nan_code: int) -> str:
+        """The code of a float32 in a format of few magnitudes, counted against the midpoints of its magnitudes.
+
+        The count of midpoints between neighboring magnitudes that its magnitude passes, a tie going to the even code,
+        is the code rounded to nearest even. A magnitude past the largest midpoint, an infinity included, counts every
+        one and saturates."""
+        f = self.function
+        bits = f.compute(f"bitcast float {value} to i32")
+        absolute = f.compute(f"and i32 {bits}, {ABSOLUTE}")
+        is_nan = f.compute(f"icmp ugt i32 {absolute}, {INFINITY}")
+        count = self._midpoints_passed(fmt, f.compute(f"bitcast i32 {absolute} to float"), largest)
+        magnitude = f.compute(f"select i1 {is_nan}, i32 {nan_code}, i32 {count}")
+        if fmt.signed:
+            magnitude = self._signed_code(fmt, bits, is_nan, magnitude)
+        return f.compute(f"trunc i32 {magnitude} to i8")
+
+    def _midpoints_passed(self, fmt: FloatFormat, magnitude: str, largest: int) -> str:
+        """The count of the format's midpoints that a float32 magnitude passes, found by a binary search.
+
+        Each level compares once and finds one bit of the count from the top, with the midpoint picked by selects on
+        the bits above it, so 7 midpoints take 3 compares and 4 selects. Midpoint k sits below code k + 1: every level
+        but the last compares only midpoints below even codes, so a tie passes them, and the last only midpoints below
+        odd codes, which a tie does not pass. Past the largest code the midpoints are NaN, which no magnitude passes."""
+        f, table, depth = self.function, fmt.table, largest.bit_length()
+        middles = [(table[code] + table[code + 1]) / 2 for code in range(largest)]
+        assert all(struct.unpack("<f", struct.pack("<f", m))[0] == m for m in middles), (fmt, middles)
+        middles += [math.nan] * ((1 << depth) - 1 - largest)
+        decided: list[str] = []  # the bits of the count found so far, the top one first
+        count = "0"
+        for level in range(depth):
+            step = 1 << (depth - 1 - level)
+            candidates = [middles[prefix * 2 * step + step - 1] for prefix in range(1 << level)]
+            passes = "oge" if step > 1 else "ogt"
+            above = f.compute(f"fcmp {passes} float {magnitude}, {self._pick(decided, candidates)}")
+            decided.append(above)
+            count = f.compute(f"or i32 {count}, {f.compute(f'select i1 {above}, i32 {step}, i32 0')}")
+        return count
+
+    def _pick(self, decided: Sequence[str], candidates: Sequence[float]) -> str:
+        """The float32 of the candidate that the bits `decided` index, by a tree of selects.
+
+        The top bit comes first."""
+        if not decided:
+            return self.constant(candidates[0])
+        half = len(candidates) // 2
+        upper, lower = self._pick(decided[1:], candidates[half:]), self._pick(decided[1:], candidates[:half])
+        return self.function.compute(f"select i1 {decided[0]}, float {upper}, float {lower}")
+
     def _signed_code(self, fmt: FloatFormat, bits: str, is_nan: str, magnitude: str) -> str:
         """The code of a magnitude with the sign of the float32 `bits`, a NaN with none.
 
@@ -156,8 +208,14 @@ class NarrowFloats:
 
     def _decode_subnormal(self, fmt: FloatFormat, man: str, expf_zero: str, normal: str) -> str:
         """A subnormal code is man * 2^(1 - bias - M). Its leading bit gives the float32 exponent and the bits below it
-        the fraction, and a zero code is +0."""
+        the fraction, and a zero code is +0. With one fraction bit the one subnormal is 2^(1 - bias - 1), so the code
+        picks it or +0 with no search for the leading bit."""
         f = self.function
+        nonzero = f.compute(f"icmp ne i32 {man}, 0")
+        if fmt.man_bits == 1:
+            lone = struct.unpack("<I", struct.pack("<f", 2.0 ** (-fmt.exp_bias)))[0]
+            subnormal = f.compute(f"select i1 {nonzero}, i32 {lone}, i32 0")
+            return f.compute(f"select i1 {expf_zero}, i32 {subnormal}, i32 {normal}")
         leading = f.invoke("llvm.ctlz.i32", "i32", (("i32", man), ("i1", "false")))
         position = f.compute(f"sub i32 31, {leading}")
         biased = f.compute(f"add i32 {position}, {128 - fmt.exp_bias - fmt.man_bits}")
@@ -166,7 +224,6 @@ class NarrowFloats:
         fraction = f.compute(f"shl i32 {man}, {shift}")
         fraction_bits = f.compute(f"and i32 {fraction}, 8388607")
         subnormal = f.compute(f"or i32 {biased_bits}, {fraction_bits}")
-        nonzero = f.compute(f"icmp ne i32 {man}, 0")
         subnormal = f.compute(f"select i1 {nonzero}, i32 {subnormal}, i32 0")
         return f.compute(f"select i1 {expf_zero}, i32 {subnormal}, i32 {normal}")
 

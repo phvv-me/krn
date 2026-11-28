@@ -6,8 +6,8 @@ serves every shape. `Tensor.copy()` takes a vector or a matrix, as its contract 
 rank-three view, one element per item, for the flattens of `ein`.
 """
 
-from krn import Matrix, Tensor, Vector, block, items, kernel
-from krn import types as T
+from .. import Matrix, Tensor, Vector, block, items, kernel
+from .. import types as T
 
 
 @kernel

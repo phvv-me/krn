@@ -16,8 +16,7 @@ from dataclasses import field, fields, replace
 from enum import StrEnum, auto
 from typing import TYPE_CHECKING
 
-from krn._internals.dataclass import node, value
-
+from .._internals.dataclass import node, value
 from ..errors import CaptureError, Span
 from ..frontend.atomic import AtomicOp, MemoryScope, check_atomic
 from ..frontend.memory import Space
@@ -29,7 +28,7 @@ from .memory_model import Scope
 if TYPE_CHECKING:
     from ..exceptions import ProgramErrors, RaiseSite
 
-IR_GRAMMAR_VERSION = 25  # the version of docs/ir-grammar.md this IR follows; the round-trip printer reads it
+IR_GRAMMAR_VERSION = 27  # the version of docs/ir-grammar.md this IR follows; the round-trip printer reads it
 
 
 class Op(StrEnum):
@@ -55,13 +54,13 @@ class Op(StrEnum):
     NE = "!="
     LAND = "&&"
     LOR = "||"
-    NEG = "neg"
+    NEG = auto()
     NOT = "!"
     INVERT = "~"
     WADD = "wrapping_add"  # modular: the low bits of the exact result, never a range error
     WSUB = "wrapping_sub"
     WMUL = "wrapping_mul"
-    MUL_OVERFLOWS = "mul_overflows"  # a predicate of two integers of one type: whether their product leaves the type
+    MUL_OVERFLOWS = auto()  # a predicate of two integers of one type: whether their product leaves the type
 
 
 class Fn(StrEnum):
@@ -200,6 +199,7 @@ class Expr(Node):
 @node
 class Const(Expr):
     value: int | float | bool
+    argument: str | None = field(default=None, compare=False)  # the entry argument this value was folded from, if any
 
 
 @node
@@ -313,6 +313,50 @@ class Transpose(Expr):
     operand: Expr
 
 
+class ScanOp(StrEnum):
+    """The combination a `Scan` runs: a sum or a product (min and max come later)."""
+
+    ADD = auto()
+    MUL = auto()
+
+
+@node
+class Scan(Expr):
+    """The running combination `op` of `operand` along `axis` of a rank-2 tile: element i of the result combines
+    elements 0 to i of the operand, and with `exclusive` elements 0 to i-1, starting from the identity of `op` (0 for
+    add, 1 for mul). A float `add` or `mul` of 32 bits or fewer accumulates in float32, as `reductions.accumulation`
+    says, and the result has the operand's dtype."""
+
+    operand: Expr
+    axis: int
+    op: ScanOp
+    exclusive: bool
+    fallback: Fallback | None = field(default=None, compare=False)  # today's lowering of this scan, built at capture
+    refusal: str | None = field(default=None, compare=False)  # why today's lowering cannot take it, when it cannot
+    # `fallback` and `refusal`: scaffolding for the fallback path, exactly one set; inline.py splices or raises them
+    # before today's lowering, and the IL bridge never reads either
+
+
+@node
+class Reverse(Expr):
+    """A rank-2 tile with the order of its elements reversed along `axis`: element i of the result is element n-1-i of
+    the operand along that axis, and the other axis keeps its order."""
+
+    operand: Expr
+    axis: int
+    refusal: str | None = field(default=None, compare=False)  # scaffolding for the fallback path: today's lowering has
+    # no reversal, so inline.py raises this; the IL bridge never reads it
+
+
+@node
+class Call(Expr):
+    """A call of a `Function` of the same kernel: `args` bind to its parameters in order, and the call's value is the
+    function's result. Each argument is an expression of the caller's scope; the callee reads only its parameters."""
+
+    function: str  # the `Function.name` this call names
+    args: tuple[Expr, ...]
+
+
 @node
 class Arange(Expr):
     """The integers along one axis of a tile: an element is `start` plus its index on `axis`, whatever the others."""
@@ -325,11 +369,14 @@ class Arange(Expr):
 class SliceExpr(Expr):
     """The half-open range [start, start + extent) of one axis. A squeezed axis is one scalar index: it addresses the
     tensor but is not an axis of the tile, so its extent is 1 and the tile type leaves it out. A bounded slice has a
-    runtime `stop` before its end: the lanes at or past `stop` are invalid, so its valid extent is `stop - start`."""
+    runtime `stop` before its end: the lanes at or past `stop` are invalid, so its valid extent is `stop - start`. An
+    `inside` slice never leaves its axis: it is the whole axis (`:`, whose extent the launch keyed, so it is positive)
+    or a scalar index that is an item of the loop over that axis, so its lanes are all valid."""
 
     start: Expr
     squeeze: bool = False
     stop: Expr | None = None
+    inside: bool = False
 
     @property
     def extent(self) -> int:
@@ -875,6 +922,33 @@ class SingleBlock:
 
 
 @node
+class Fallback:
+    """The old-path lowering of a `Scan`, built at capture from today's warp form: `statements` hold its temporaries in
+    order, `result` is the value of the scan, and `locals` and `tiles` are the variables those statements declare.
+    Scaffolding for the fallback path: inline.py splices it in before today's lowering, and the IL bridge never reads
+    it."""
+
+    statements: tuple[Stmt, ...]
+    result: Expr
+    locals: tuple[Var, ...]
+    tiles: tuple[Var, ...]
+
+
+@node
+class Function:
+    """An operation body or `@kernel` helper, captured once for each route it is called with. It has its own scope: its
+    parameters and locals are its variables, so no caller's name reaches it. `name` is unique in the kernel and is the
+    key a `Call` names; `result` is the value the body returns, or None when it returns nothing."""
+
+    name: str
+    params: tuple[Var, ...]
+    locals: tuple[Var, ...]
+    body: tuple[Stmt, ...]
+    result: Expr | None
+    span: Span
+
+
+@node
 class Kernel:
     name: str
     params: tuple[tuple[str, ParamType], ...]
@@ -900,6 +974,7 @@ class Kernel:
     arch: str = "sm_89"  # the architecture the kernel was captured for, which its printed module is compiled for
     dense: frozenset[str] = frozenset()  # the tensor parameters whose arguments are dense and row-major at capture
     adopted: tuple[tuple[str, Dtype], ...] = ()  # each Python-number parameter with a type it adopts at a use, in order
+    functions: tuple[Function, ...] = ()  # each operation body and helper a `Call` names, once per chosen route
 
     @property
     def abi(self) -> tuple[tuple[str, ParamType], ...]:

@@ -33,10 +33,10 @@ def matmul_tile(a: Matrix[T.i32], b: Matrix[T.i32], out: Matrix[T.i32]) -> None:
     t = thread.index().x
     row = block.index().y * 8 + t // 8
     col = block.index().x * 8 + t % 8
-    total = T.i32(0)
+    total = 0
     for step in range(-(-a.shape[1] // 8)):
         k = step * 8
-        a_value, b_value = T.i32(0), T.i32(0)
+        a_value, b_value = 0, 0
         if row < a.shape[0] and k + t % 8 < a.shape[1]:
             a_value = a[row, k + t % 8]
         if k + t // 8 < b.shape[0] and col < b.shape[1]:

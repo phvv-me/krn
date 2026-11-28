@@ -10,8 +10,7 @@ from pathlib import PurePath
 from queue import Empty, SimpleQueue
 from threading import Lock, Thread
 
-from krn._internals.dataclass import value
-
+from .._internals.dataclass import value
 from .._internals.records import REDACTED, MessageFormatError
 from .levels import logger_name
 from .record import Record, decode_record

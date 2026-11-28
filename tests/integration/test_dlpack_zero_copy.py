@@ -10,7 +10,8 @@ import pytest
 import krn
 from krn import types as T
 from krn.errors import TargetError
-from tests.helpers.dlpack import import_dlpack
+
+from ..helpers.dlpack import import_dlpack
 
 torch = pytest.importorskip("torch")  # a host without torch skips this module with the reason, never a pass
 AppleGPUDevice = pytest.importorskip("krn.runtime.metal_backend").AppleGPUDevice  # needs the Metal framework

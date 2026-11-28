@@ -9,10 +9,10 @@ from abc import ABC, abstractmethod
 from enum import StrEnum, auto
 from typing import TYPE_CHECKING, ClassVar
 
-from krn._internals.dataclass import value
+from .dataclass import value
 
 if TYPE_CHECKING:
-    from krn.facts.targets import Target
+    pass
 
 
 class Layer(StrEnum):
@@ -58,10 +58,3 @@ class Implementation(ABC):
     @property
     @abstractmethod
     def identity(self) -> Identity: ...
-
-
-class LibraryAdapter(Implementation):
-    """A vendor library. `unavailable` says why the machine cannot run it at all, and None when it can."""
-
-    @abstractmethod
-    def unavailable(self, target: Target) -> str | None: ...

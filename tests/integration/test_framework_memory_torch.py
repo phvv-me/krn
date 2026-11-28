@@ -15,7 +15,8 @@ import numpy as np
 import pytest
 
 import krn
-from tests.helpers.dlpack import import_dlpack
+
+from ..helpers.dlpack import import_dlpack
 
 torch = pytest.importorskip("torch")  # a named skip where torch is absent, such as the card environments
 
@@ -23,7 +24,7 @@ from krn import Items, Vector, items, kernel  # noqa: E402
 from krn import types as T  # noqa: E402
 from krn._devices.allocation import Provider, Route  # noqa: E402
 from krn.errors import OwnershipError, TargetError  # noqa: E402
-from krn.runtime.api import Device  # noqa: E402
+from krn.runtime.host import Device  # noqa: E402
 from krn.runtime.metal_backend import AppleGPUDevice  # noqa: E402
 
 PAGE = mmap.PAGESIZE

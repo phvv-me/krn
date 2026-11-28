@@ -114,10 +114,10 @@ def int_base_float_power(e: Vector[T.f32], out: Vector[T.f32]) -> None:
     out[0] = 2 ** e[0]
 
 
-def test_a_tile_mask_as_an_if_condition_is_refused_by_name_on_every_device() -> None:
+def test_a_store_in_an_if_on_a_tile_is_refused_by_name_on_every_device() -> None:
     x = np.ones((5, 256), np.float32)
     for device in krn.devices():
-        with pytest.raises(CaptureError, match="a statement's condition takes one scalar u1"):
+        with pytest.raises(CaptureError, match="an `if` on a tile selects values, so its arms only assign names"):
             tile_mask_in_if[device](x, np.zeros_like(x))
 
 

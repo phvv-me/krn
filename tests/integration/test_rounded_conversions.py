@@ -18,7 +18,8 @@ import krn
 from krn import Feature, Matrix, Vector, items, kernel
 from krn import types as T
 from krn.errors import CaptureError, TargetError
-from tests.helpers.exact_grid import ceil_to, floor_to, mismatches, nearest
+
+from ..helpers.exact_grid import ceil_to, floor_to, mismatches, nearest
 
 MODES = ("rn", "rd", "ru", "rz")
 BF16 = ml_dtypes.bfloat16

@@ -10,8 +10,8 @@ import numpy as np
 import pytest
 
 import krn
+from krn import Feature
 from krn.errors import TargetError
-from krn.facts.targets import Feature
 from krn.math import pbdv, pbvv
 
 X64 = np.array([-16.0, -12.0, -8.0, -6.0, -4.0, 0.0, 4.0, 5.0, 6.0, 7.0, 8.0, 10.0, 12.0, 16.0])

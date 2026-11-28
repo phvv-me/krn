@@ -6,7 +6,8 @@ import pytest
 
 import krn
 from krn.errors import CaptureError
-from tests.kernels import returned_arrays as kernels
+
+from ..kernels import returned_arrays as kernels
 
 
 def hashed(x: np.ndarray) -> np.ndarray:

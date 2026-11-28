@@ -1,4 +1,4 @@
-"""`krn.linalg.tril_half_diagonal` on every device `krn.devices()` lists, against NumPy in float64: square tiles of
+"""`krn.la.tril_half_diagonal` on every device `krn.devices()` lists, against NumPy in float64: square tiles of
 sizes 1, 2, 3, 7, 13 and 31 (none a power of two except 2), a rectangular tile both ways, and values at the edges of
 float32. The result is the lower triangle with the diagonal halved and the strict upper triangle exactly zero; halving
 is exact, so every comparison is exact."""
@@ -6,7 +6,8 @@ is exact, so every comparison is exact."""
 import numpy as np
 
 import krn
-from tests.kernels import linalg_callers as callers
+
+from ..kernels import linalg_callers as callers
 
 
 def reference(a: np.ndarray) -> np.ndarray:

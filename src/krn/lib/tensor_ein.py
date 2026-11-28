@@ -12,17 +12,16 @@ from collections.abc import Callable, Mapping, Sequence
 from math import prod
 from typing import cast
 
-from krn import Blocks, Tensor, block, kernel, pipelined, zeros
-from krn import types as T
-from krn._internals.layout.view import LayoutError
-from krn.compiler.dtypes import from_sketch
-from krn.errors import EinError, PerformanceWarning
-from krn.frontend.ein import Elementwise, Expression, Group, Op, Reduction, is_elementwise, parse, solve
-from krn.frontend.memory import Matrix
-from krn.lib import lib
-from krn.lib.tensor_copy import contiguous
-from krn.lib.tensor_reduce import reduce
-from krn.types.numbers.floating import fp
+from .. import Blocks, Tensor, block, empty, kernel, pipelined, zeros
+from .. import types as T
+from ..compiler.dtypes import from_sketch
+from ..errors import EinError, LayoutError, PerformanceWarning
+from ..frontend.ein import Elementwise, Expression, Group, Op, Reduction, is_elementwise, parse, solve
+from ..frontend.memory import Matrix
+from ..types.numbers.floating import fp
+from . import lib
+from .tensor_copy import contiguous
+from .tensor_reduce import reduce
 
 _COPY_RANK = 3  # the highest rank `contiguous` copies
 _ELEMENTWISE: dict[Elementwise, Callable[[Tensor, Tensor], Tensor]] = {
@@ -36,30 +35,10 @@ TILE = 16  # the square tile of a batched product: one block per tile of each ba
 
 
 @kernel
-def _batched_matmul(a: Tensor[T.f32, T.L[3]], b: Tensor[T.f32, T.L[3]], out: Tensor[T.f32, T.L[3]]) -> None:
+def _batched_matmul[E: T.fp, D: T.fp](a: Tensor[E, T.L[3]], b: Tensor[E, T.L[3]], out: Tensor[D, T.L[3]]) -> None:
     batch = block.index().z
     rows, cols = block.tile(16, 16)
-    acc = zeros(T.f32, 16, 16)
-    for ks in pipelined(a.shape[2], 16):
-        acc += a[batch, rows, ks] @ b[batch, ks, cols]
-    out[batch, rows, cols] = acc
-
-
-@kernel
-def _batched_matmul_f16(a: Tensor[T.f16, T.L[3]], b: Tensor[T.f16, T.L[3]], out: Tensor[T.f32, T.L[3]]) -> None:
-    batch = block.index().z
-    rows, cols = block.tile(16, 16)
-    acc = zeros(T.f32, 16, 16)
-    for ks in pipelined(a.shape[2], 16):
-        acc += a[batch, rows, ks] @ b[batch, ks, cols]
-    out[batch, rows, cols] = acc
-
-
-@kernel
-def _batched_matmul_bf16(a: Tensor[T.bf16, T.L[3]], b: Tensor[T.bf16, T.L[3]], out: Tensor[T.f32, T.L[3]]) -> None:
-    batch = block.index().z
-    rows, cols = block.tile(16, 16)
-    acc = zeros(T.f32, 16, 16)
+    acc = zeros(16, 16)
     for ks in pipelined(a.shape[2], 16):
         acc += a[batch, rows, ks] @ b[batch, ks, cols]
     out[batch, rows, cols] = acc
@@ -108,41 +87,24 @@ def _reduce(source: Tensor, op: Reduction, expression: Expression, lengths: Mapp
     return _flatten(total, _shape(expression.output, lengths))
 
 
-@kernel
-def _batched_matmul_f64(a: Tensor[T.f64, T.L[3]], b: Tensor[T.f64, T.L[3]], out: Tensor[T.f64, T.L[3]]) -> None:
-    batch = block.index().z
-    rows, cols = block.tile(16, 16)
-    acc = zeros(T.f64, 16, 16)
-    for ks in pipelined(a.shape[2], 16):
-        acc += a[batch, rows, ks] @ b[batch, ks, cols]
-    out[batch, rows, cols] = acc
-
-
-# each operand dtype's kernel and output type: float16 and bfloat16 accumulate in float32, float64 stays float64
-BATCHED_KERNELS = {
-    T.f32: (_batched_matmul, T.f32),
-    T.f16: (_batched_matmul_f16, T.f32),
-    T.bf16: (_batched_matmul_bf16, T.f32),
-    T.f64: (_batched_matmul_f64, T.f64),
-}
+BATCHED = (T.f32, T.f16, T.bf16, T.f64)  # the operand types of the batched product, each kept in `T.acc` of it
 
 
 def _batched(a: Tensor, b: Tensor) -> Tensor:
-    """`b m k, b k n -> b m n` as one launch of the batched kernel of the operands' dtype: block z is the batch, and
-    blocks x and y are the tiles of each product. The launch names the batch axis, which the kernel reads, so the
-    unused-axis check passes."""
+    """`b m k, b k n -> b m n` as one launch of the batched kernel: block z is the batch, and blocks x and y are the
+    tiles of each product, kept in the accumulator of the operands' type (float32, or float64 for float64). The
+    launch names the batch axis, which the kernel reads, so the unused-axis check passes."""
     if a.dtype is not b.dtype:
         raise EinError(f"a batched product takes both operands in one dtype, got {a.dtype} and {b.dtype}: convert one")
-    if a.dtype not in BATCHED_KERNELS:
+    if a.dtype not in BATCHED:
         raise EinError(
             f"a batched product runs on float32, float16, bfloat16 and float64 operands, not {a.dtype}: convert them "
-            "with `.to(T.f32)`"
+            "with ``"
         )
-    kernel, out_dtype = BATCHED_KERNELS[a.dtype]
     batches, rows, _ = a.shape
     cols = b.shape[2]
-    out = a.device._empty(out_dtype, *(batches, rows, cols))
-    kernel[a.device](a, b, out, launch=Blocks(-(-cols // TILE), -(-rows // TILE), batches))
+    out = empty((batches, rows, cols), dtype=T.acc(a.dtype), device=a.device)
+    _batched_matmul[a.device](a, b, out, launch=Blocks(-(-cols // TILE), -(-rows // TILE), batches))
     return out
 
 

@@ -11,8 +11,9 @@ import pytest
 
 import krn
 from krn.frontend.sort import sort_row
-from tests.integration.test_scan_layouts import LAYOUTS, SIZES, laid_out
-from tests.integration.test_sort import bits_of, float32_keys, reference
+
+from .test_scan_layouts import LAYOUTS, SIZES, laid_out
+from .test_sort import bits_of, float32_keys, reference
 
 TIES = np.array([0x7FC00000, 0xFFC00000, 0x80000000, 0x00000000, 0x3F800000], np.uint32)  # +NaN, -NaN, -0.0, +0.0, 1.0
 

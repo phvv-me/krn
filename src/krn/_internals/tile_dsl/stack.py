@@ -26,7 +26,7 @@ class TileStack:
     @classmethod
     def devices(cls) -> int:
         """The NVIDIA devices visible to this process."""
-        from krn._internals.cuda.cuda_core_stack import CUDACoreStack
+        from ..cuda.cuda_core_stack import CUDACoreStack
 
         return CUDACoreStack.devices()
 

@@ -17,7 +17,7 @@ import pytest
 from krn._internals.compat.requirement import Requirement
 from krn.errors import HardwareError
 from krn.facts.targets import Dtype, Feature, Target
-from krn.hw.system import System
+from krn.hw import System
 
 DEVICE_FIXTURES: Mapping[str, str] = {"gpu": "cuda", "family_card": "cuda", "card_and_debugger": "cuda"}
 TESTS = Path(__file__).resolve().parents[1]
@@ -26,7 +26,8 @@ BACKEND_PARAMS = ("backend", "runner", "run", "table_device")
 
 
 def _suite(item: pytest.Item) -> str | None:
-    """The folder under tests/ that holds `item`, or None for an item outside tests/, such as a kernelbench version."""
+    """The folder under tests/ that holds `item`, or None for an item outside tests/. The leaderboard's versions never
+    reach here: kbench times them with no conftest above `tests/bench`."""
     return item.path.relative_to(TESTS).parts[0] if item.path.is_relative_to(TESTS) else None
 
 

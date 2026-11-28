@@ -1,5 +1,5 @@
 from ..._internals.forms import Fused
-from ..._internals.operation import FLOAT32_64, Services, at_least, compose, missing, operation
+from ..._internals.operation import FLOAT32_64, Services, compose, missing, operation
 from ...compiler.dtypes import BF16, F16
 from ...compiler.ir import Expr, Fn, Intrinsic, Math
 from ...errors import Span
@@ -27,7 +27,7 @@ def _fma_half(_: Services, operands: tuple[Expr, ...], shape: Shape, span: Span)
     "operands with .to(T.f32)"
 )
 @compose(_fma_half, NV, Apple, operands=frozenset({F16}))
-@compose(_fma_half, NV, minimum=at_least(NV, "sm_80"), operands=frozenset({BF16}))
+@compose(_fma_half, NV, minimum=NV[80], operands=frozenset({BF16}))
 @compose(_fma, NV, Apple, CPU, operands=FLOAT32_64)
 @operation
 def fma[T: Scalar](

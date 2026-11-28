@@ -8,8 +8,8 @@ refused, since cuTile would read another tile.
 
 import math
 
-from krn.compiler.dtypes import BF16, F16, F32, F64, I32, I64, U8, U16, U32, U64, Dtype, Kind, sint
-from krn.compiler.ir import (
+from ...compiler.dtypes import BF16, F16, F32, F64, I32, I64, U8, U16, U32, U64, Dtype, Kind, sint
+from ...compiler.ir import (
     Atomic,
     Binary,
     Cast,
@@ -41,9 +41,8 @@ from krn.compiler.ir import (
     Var,
     tile_shape,
 )
-from krn.errors import TargetError
-from krn.frontend.memory import Space
-
+from ...errors import TargetError
+from ...frontend.memory import Space
 from .refusal import Refusal
 
 CT_DTYPES: dict[Dtype, str] = {

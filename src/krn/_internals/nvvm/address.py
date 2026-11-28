@@ -4,8 +4,7 @@ compile-time bank check verified."""
 
 from abc import ABC, abstractmethod
 
-from krn.compiler.layout import WORD_BYTES, SharedLayout
-
+from ...compiler.layout import WORD_BYTES, SharedLayout
 from .function import Function
 from .pointer import Pointer
 from .shared_arrays import SharedArrays

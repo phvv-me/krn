@@ -12,7 +12,8 @@ import krn
 from krn import Matrix, Tiles, block, kernel, thread
 from krn import types as T
 from krn.errors import CaptureError
-from tests.helpers.named_refusals import ran
+
+from ..helpers.named_refusals import ran
 
 
 @kernel

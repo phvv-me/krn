@@ -5,7 +5,8 @@ is a probability vector over its normalized axis, so both sums are one."""
 import numpy as np
 
 import krn
-from tests.kernels import tile_softmax_callers as callers
+
+from ..kernels import tile_softmax_callers as callers
 
 
 def _softmax(x: np.ndarray, axis: int) -> np.ndarray:

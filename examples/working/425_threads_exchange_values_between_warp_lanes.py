@@ -59,12 +59,12 @@ def inclusive_scan(x: Vector[T.i32], out: Vector[T.i32]) -> None:
 @kernel
 def votes(x: Vector[T.i32], ballots: Vector[T.u64], unanimous: Vector[T.i32]) -> None:
     i = grid.thread_rank()
-    positive = T.u1(x[i] > 0)
+    positive = x[i] > 0
     mask = warp.ballot(positive)
     everyone = warp.all(positive)
     if warp.lane() == 0:
         ballots[i // warp.size()] = mask
-        unanimous[i // warp.size()] = T.i32(1) if everyone else T.i32(0)
+        unanimous[i // warp.size()] = everyone
 
 
 def main() -> None:

@@ -7,7 +7,7 @@ from typing import Literal
 
 from krn import Matrix, Tensor, Tile, Vector
 from krn import types as T
-from krn.types.numbers.floating import fp, ieee
+from krn.types import fp, ieee
 
 
 def takes_matrix(x: Matrix[T.f32]) -> None: ...

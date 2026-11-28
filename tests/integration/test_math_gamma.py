@@ -8,17 +8,16 @@ import numpy as np
 from scipy import special as sp
 
 import krn
-from krn import Items, Vector, items, kernel, math
+from krn import Feature, Items, Vector, items, kernel, math
 from krn import types as T
 from krn.errors import TargetError
-from krn.facts.targets import Feature
 from krn.profile import error_report
 
 
 @kernel
 def gamma_f32(x: Vector[T.f32], out: Vector[T.f32]) -> None:
     for i in items(x.shape[0]):
-        out[i] = math.gamma(x[i])
+        out[i] = math.gamma(x[i], method="precise")  # the bounds below are the precise version's
 
 
 @kernel

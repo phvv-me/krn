@@ -15,25 +15,23 @@ its tree; it uses the canonical reduction tree of `targets.REDUCTION_WARP`, a fi
 that every target emits, the CPU included, as a software tree (`reduce-canonical`).
 """
 
-from krn._internals.operation import (
+from ..._internals.operation import (
     NO_SHUFFLE,
     NO_SHUFFLE_INSTEAD,
     Group,
-    at_least,
+    add_row,
     collective,
     declaration,
     missing,
     native,
     operation,
     refuse,
-    specialize,
 )
-from krn.compiler.contract import Reproducibility
-from krn.compiler.dtypes import BF16, F16, F32, F64, I32, INTEGERS, U1, U8, U16, U32, Dtype, sint
-from krn.facts.targets import AMD, CPU, NV, Apple, Intel
-from krn.types.numbers.integer import Integer, u1, u32
-from krn.types.numbers.scalar import Scalar
-
+from ...compiler.contract import Reproducibility
+from ...compiler.dtypes import BF16, F16, F32, F64, I32, INTEGERS, U1, U8, U16, U32, Dtype, sint
+from ...facts.targets import AMD, CPU, NV, Apple, Intel
+from ...types.numbers.integer import Integer, u1, u32
+from ...types.numbers.scalar import Scalar
 from ..declarations import intercepted_by_capture, native_only
 from ..scopes import Mask
 from . import cg
@@ -180,7 +178,7 @@ def sum[T: Scalar](x: T) -> T:
 @missing(instead="call krn.warp.sum, which takes this form on NVIDIA sm_80 and later for 32-bit integers")
 @native(
     NV,
-    minimum=at_least(NV, "sm_80"),
+    minimum=NV[80],
     collective=True,
     impure=True,
     nvvm={(I32, U32): "llvm.nvvm.redux.sync.add", (U32, U32): "llvm.nvvm.redux.sync.add"},
@@ -193,7 +191,7 @@ def _redux_add[T: Scalar](x: T, mask: u32) -> T:
     native_only("warp._redux_add")
 
 
-@specialize(sum, NV, minimum=at_least(NV, "sm_80"), operands=frozenset({I32}))
+@add_row(sum, NV, minimum=NV[80], operands=frozenset({I32}))
 def _sum_nv_signed[T: Scalar](x: T) -> T:
     """The lanes executing the call, so a partial warp names its own lanes and not the ones it lacks: a full mask names
     lanes that never execute, which PTX leaves undefined."""
@@ -201,7 +199,7 @@ def _sum_nv_signed[T: Scalar](x: T) -> T:
     return _redux_add(x, u32(together.members))
 
 
-@specialize(sum, NV, minimum=at_least(NV, "sm_80"), operands=frozenset({U32}))
+@add_row(sum, NV, minimum=NV[80], operands=frozenset({U32}))
 def _sum_nv_unsigned[T: Scalar](x: T) -> T:
     together = cg.coalesced_threads()
     return _redux_add(x, u32(together.members))

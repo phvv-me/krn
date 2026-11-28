@@ -17,8 +17,7 @@ import pytest
 from scipy import special
 
 import krn
-from krn import Items
-from krn.errors import PerformanceWarning
+from krn import Items, PerformanceWarning
 
 from ..helpers import half_exact
 from ..helpers.exact_grid import Grid, mismatches
@@ -120,7 +119,7 @@ def test_a_function_with_no_row_for_a_half_computes_through_float32_and_warns_on
     first, second = np.linspace(0.25, 3.0, 64).astype(grid), np.linspace(3.0, 0.5, 64).astype(grid)
     for device in krn.devices():
         out = np.zeros((8, first.size), grid)
-        with pytest.warns(PerformanceWarning, match="is emulated"):
+        with pytest.warns(PerformanceWarning, match="form on"):
             callers.composed[device](first, second, out, launch=Items(first.size))
         assert np.isfinite(out.astype(np.float64)).all(), (device.target.arch, grid.__name__, out)
 

@@ -22,7 +22,7 @@ import krn
 from krn.errors import TargetError
 from krn.facts.targets import CPU
 from krn.runtime import interop
-from krn.runtime.api import Device
+from krn.runtime.host import Device
 
 try:
     import torch

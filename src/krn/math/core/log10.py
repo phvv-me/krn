@@ -31,7 +31,7 @@ def log10[F: fp](x: F) -> F:
     return log2(x) * 0.3010299956639812
 
 
-@log10.specialize
+@log10.on
 def _(x: f16 | bf16):
     """The base-ten logarithm, the base-two one times log10(2), of a half on a device with no function for the type.
 
@@ -39,7 +39,7 @@ def _(x: f16 | bf16):
     return _half_log2_scaled(x, u64(cte.log10_2.scaled(62)))
 
 
-@log10.specialize(target=CPU)
+@log10.on(CPU)
 def _(x: f16 | bf16):
     """The base-ten logarithm of a half on a CPU, exact on every code.
 
@@ -48,7 +48,7 @@ def _(x: f16 | bf16):
     return fast.to(x.dtype) if _half_settled(fast, x) else log10(x.to(f64)).to(x.dtype)
 
 
-@log10.specialize(target=Apple)
+@log10.on(Apple)
 def _(x: bf16):
     """The base-ten logarithm of a bf16 on an Apple GPU, which has no f64 and reads a subnormal as zero.
 

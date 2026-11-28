@@ -1,8 +1,8 @@
-## [ ] krn.linalg — Dense sparse and mixed precision {#linalg}
+## [ ] krn.la — Dense sparse and mixed precision {#linalg}
 Gate: Requires M4 reusable dense factors and triangular solves, complex arithmetic where needed and independent residual evaluation; sparse branches alone depend on M7.
 
 ### [ ] Tile Cholesky and triangular solve {#linalg-tile-factor}
-Home: `krn.linalg` (#lang-linalg-home). Depends: #la-basic-cholesky #trsm-contract #tile-refusal. Refs: 95, 216
+Home: `krn.la` (#lang-linalg-home). Depends: #la-basic-cholesky #trsm-contract #tile-refusal. Refs: 95, 216
 
 Do: `cholesky(a)` and `solve_triangular(factor, b, transpose=...)` on one tile of at most 32 by 32, one thread block, typed `Tile[f32, L[2]]` and written as `@kernel` functions beside `tril_half_diagonal`. Their bodies were placeholders (CONTRIBUTING rule 44), so they were removed from `src/krn/linalg` on 2026-11-12, and a non-positive pivot must not come back as a silent NaN. The planned item is [example 627](../../examples/planned/627_dense_factor_and_solve_a_tile.md).
 

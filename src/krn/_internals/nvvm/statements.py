@@ -6,8 +6,8 @@ that set is refused with the item that prints it.
 from collections.abc import Callable
 from contextlib import AbstractContextManager, nullcontext
 
-from krn.compiler.dtypes import I64, PY_INT, Dtype, Kind
-from krn.compiler.ir import (
+from ...compiler.dtypes import I64, PY_INT, Dtype, Kind
+from ...compiler.ir import (
     Accumulate,
     Assign,
     Breakpoint,
@@ -32,11 +32,10 @@ from krn.compiler.ir import (
     Var,
     While,
 )
-from krn.compiler.matrix import Products
-from krn.errors import TargetError
-from krn.exceptions.table import ErrorClassTable
-from krn.facts.targets import Target
-
+from ...compiler.matrix import Products
+from ...errors import TargetError
+from ...exceptions.table import ErrorClassTable
+from ...facts.targets import Target
 from .failure import Failure
 from .function import Function
 from .llvm_type import TARGET, ScalarType

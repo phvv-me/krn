@@ -48,11 +48,11 @@ def keep_top_k(a: Matrix[T.i32], out: Matrix[T.i32], k: Const[int]) -> None:
     kept = ()
     for e, v in enumerate(values):
         c = 8 * column + e
-        ahead = T.i32(0)
+        ahead = 0
         for n, w in enumerate(row):
             before = w > v or (w == v and cols[n] < c)
-            ahead = ahead + (T.i32(1) if before else T.i32(0))
-        kept = (*kept, v if ahead < k else T.i32(0))
+            ahead = ahead + (1 if before else 0)
+        kept = (*kept, v if ahead < k else 0)
     out[0:8, 0:32] = blocked.from_fragment(kept)
 
 

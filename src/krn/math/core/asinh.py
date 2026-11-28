@@ -23,7 +23,7 @@ def asinh[F: fp](x: F) -> F:
     intercepted_by_capture("math.asinh")
 
 
-@asinh.specialize(target=CPU)
+@asinh.on(CPU)
 def _(x: f16 | bf16):
     """The inverse hyperbolic sine of a half on a CPU, exact on every code.
 
@@ -32,7 +32,7 @@ def _(x: f16 | bf16):
     return fast.to(x.dtype) if _half_settled(fast, x) else asinh(x.to(f64)).to(x.dtype)
 
 
-@asinh.specialize(target=Apple)
+@asinh.on(Apple)
 def _(x: bf16):
     """The inverse hyperbolic sine of a bf16 on an Apple GPU: the f32 function, rounded once.
 
@@ -44,7 +44,7 @@ def _(x: bf16):
     return result
 
 
-@asinh.specialize(target=NV)
+@asinh.on(NV)
 def _(x: f16):
     """The inverse hyperbolic sine of an f16 on an NVIDIA GPU, exact on every code.
 

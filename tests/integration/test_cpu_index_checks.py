@@ -10,7 +10,7 @@ import pytest
 import krn
 from krn import Blocks, Items, Vector, atomic, block, grid, items, kernel, shared_array
 from krn import types as T
-from krn.runtime.api import Device
+from krn.runtime.host import Device
 
 
 @kernel

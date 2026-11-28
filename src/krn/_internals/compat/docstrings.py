@@ -21,9 +21,9 @@ from typing import Annotated
 
 import cyclopts
 
-from krn._internals.compat import Feature, Hardware, Matrix, Status, Support, loads
-from krn._internals.dataclass import value
-from krn._internals.forms import underlying
+from ..dataclass import value
+from ..forms import underlying
+from . import Feature, Hardware, Matrix, Status, Support, loads
 
 ROOT = Path(__file__).resolve().parents[4]
 PACKAGE = ROOT / "src" / "krn"

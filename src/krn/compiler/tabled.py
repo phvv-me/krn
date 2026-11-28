@@ -30,8 +30,7 @@ from functools import cache, partial
 
 import numpy as np
 
-from krn.quantization import E2M1, E2M3, E3M2, E4M3FN, E4M3FNUZ, E5M2, E5M2FNUZ, E8M0, FloatFormat, Special
-
+from ..quantization import E2M1, E2M3, E3M2, E4M3FN, E4M3FNUZ, E5M2, E5M2FNUZ, E8M0, FloatFormat, Special
 from .dtypes import Dtype, complex_of, fp
 from .host_values import SPECIAL
 from .ir import TABLE_PREFIX

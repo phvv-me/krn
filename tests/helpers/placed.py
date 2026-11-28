@@ -10,8 +10,8 @@ from typing import overload
 import krn
 from krn import Tensor
 from krn.frontend.tile import Rank
-from krn.runtime.api import Device
-from krn.types.numbers.scalar import Scalar
+from krn.runtime.host import Device
+from krn.types import Scalar
 
 
 @overload

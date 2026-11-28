@@ -1,0 +1,60 @@
+# KernelBench level 1, problem 39: L2 normalization, x / the L2 norm over dimension 1, of float32 input of 32768 by 65535.
+# KernelBench draws torch.rand (0 to 1); this folder draws -1 to 1.
+title = "L2 normalization"
+kernelbench_level = 1
+kernelbench_id = 39
+topics = ["normalization", "reduction"]
+seed = 20261111
+
+[sizes.kb]
+batch = 32768
+dim = 65535
+
+[sizes.mid]
+batch = 4096
+dim = 65535
+
+[sizes.small]
+batch = 3
+dim = 70
+
+[check]
+batch = "batch"
+
+[inputs.x]
+dtype = "float32"
+shape = ["batch", "dim"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[tolerance]
+rtol = 0.0001
+atol = 0.000001
+
+[work]
+unit = "FLOP"
+ops = "4 * batch * dim"
+bytes = "8 * batch * dim"
+
+[provenance.triton]
+source = "https://github.com/triton-lang/triton"
+path = "python/tutorials/02-fused-softmax.py"
+revision = "v3.9.0"
+license = "MIT"
+adapted = "the row kernel of L1_023's Triton softmax with the sum of squares as the statistic: a row of up to 16384 columns is loaded once and held in registers, with Liger-Kernel's calculate_settings warp count (https://github.com/linkedin/Liger-Kernel, src/liger_kernel/ops/utils.py, tag v0.8.5, BSD-2-Clause: 4 warps, 8 from a 2048 block, 16 from 8192); a longer row sums its squares in 16384-column blocks into a float32 vector by 16 warps, then a second forward pass divides (a backward walk measured slower on the RTX 4090); one program per row, int64 offsets, no autotuning"
+strictness = "float32 throughout; tl.sqrt_rn and tl.div_rn, correctly rounded; FMA contraction at Triton's default"
+
+[provenance.helion]
+source = "https://github.com/pytorch/helion"
+path = "examples/softmax.py"
+revision = "v1.6.0"
+license = "BSD-3-Clause"
+adapted = "the row forms of L1_023's Helion softmax with the sum of squares as the statistic: upstream softmax's whole row for rows up to ROW_MAX columns; softmax_two_pass's two loops over 4096-column tiles with a float32 sum and 32 warps for longer rows; fixed Configs; no autotuning"
+strictness = "_triton_config_enable_fp_fusion False through hl.register_tunable and the Config; fast_math off by default"
+
+# The number types this example also runs at, beside its inputs' own, and the languages whose version is written
+# once for every one of them.
+[types]
+names = ["float16", "bfloat16", "float8_e4m3fn"]
+languages = ["krn", "torch", "torch_compile"]

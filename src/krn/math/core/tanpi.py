@@ -1,5 +1,5 @@
 from ..._internals.forms import Analytic
-from ..._internals.operation import operation, specialize
+from ..._internals.operation import add_row, operation
 from ...compiler.dtypes import F32, F64
 from ...facts.targets import CPU, NV
 from ...frontend.declarations import intercepted_by_capture
@@ -24,6 +24,6 @@ def tanpi[F: fp](x: F) -> F:
     intercepted_by_capture("math.tanpi")
 
 
-@specialize(tanpi, NV, CPU, operands=frozenset({F32, F64}))
+@add_row(tanpi, NV, CPU, operands=frozenset({F32, F64}))
 def _tanpi_nv[F: fp](x: F) -> F:
     return sinpi(x) / cospi(x)

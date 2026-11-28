@@ -5,6 +5,7 @@ import threading
 from cuda.bindings import driver as cu
 from cuda.core import Buffer, GraphMemoryResource
 from cuda.core import Device as Core
+from cuda.core._utils.cuda_utils import CUDAError as CoreError
 
 from .core_stream import CoreStream
 from .dlpack import Lease
@@ -24,6 +25,11 @@ class CoreBuffer(NativeBuffer):
     def handle(self) -> int:
         return int(self.core.handle)
 
+    def free(self, stream: NativeStream) -> None:
+        if not isinstance(stream, CoreStream):
+            raise TypeError(f"a cuda.core buffer frees on a cuda.core stream, not {type(stream).__name__}")
+        self.core.close(stream.core)
+
 
 class ForeignBuffer(NativeBuffer):
     """Device memory another exporter allocated: addressed without freeing it, and kept alive by the lease on the
@@ -35,6 +41,9 @@ class ForeignBuffer(NativeBuffer):
     @property
     def handle(self) -> int:
         return int(self.core.handle)
+
+    def free(self, stream: NativeStream) -> None:
+        """Nothing: the exporter frees its memory once krn releases the lease."""
 
 
 class CoreDevice(NativeDevice):
@@ -65,7 +74,7 @@ class CoreDevice(NativeDevice):
         self.core.set_current()
 
     def create_stream(self) -> NativeStream:
-        return CoreStream(self.core.create_stream())
+        return CoreStream(self.core.create_stream(), owned=True)
 
     @property
     def graph_memory(self) -> GraphMemoryResource:
@@ -78,7 +87,12 @@ class CoreDevice(NativeDevice):
     def allocate(self, nbytes: int, stream: NativeStream) -> NativeBuffer:
         if not isinstance(stream, CoreStream):
             raise TypeError(f"a memory pool allocates on a cuda.core stream, not {type(stream).__name__}")
-        return CoreBuffer(self.core.allocate(nbytes, stream=stream.core))
+        try:
+            return CoreBuffer(self.core.allocate(nbytes, stream=stream.core))
+        except CoreError as error:  # cuda.core names no status on its error, so its text tells this one apart
+            if "CUDA_ERROR_OUT_OF_MEMORY" not in str(error):
+                raise
+            raise MemoryError(f"the device has no {nbytes} free bytes: {error}") from error
 
     def allocate_graph(self, nbytes: int, stream: NativeStream) -> NativeBuffer:
         if not isinstance(stream, CoreStream):

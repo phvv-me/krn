@@ -11,9 +11,9 @@ from pathlib import Path
 import pytest
 
 from krn._internals.device_locks import DeviceLock, DeviceLocked
+from krn.hw import System
 from krn.hw.devices.base import short_hostname
 from krn.hw.enums import Vendor
-from krn.hw.system import System
 
 try:
     from mainboard.trials import Busy, CardLease

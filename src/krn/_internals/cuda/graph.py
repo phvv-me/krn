@@ -3,10 +3,9 @@
 from collections.abc import Callable
 from contextlib import suppress
 
-from krn._internals.driver.errors import CUDAError
-from krn.runtime.completion import Held
-from krn.runtime.retained import Retained
-
+from ...runtime.completion import Held
+from ...runtime.retained import Retained
+from ..driver.errors import CUDAError
 from .native_graph import NativeGraph
 from .native_stream import NativeStream
 

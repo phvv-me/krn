@@ -76,7 +76,7 @@ def sin[F: fp](x: F) -> F:
     intercepted_by_capture("math.sin")
 
 
-@sin.specialize(target=CPU)
+@sin.on(CPU)
 def _(x: f32):
     """The sine of an f32 on an Arm CPU: the kernel that reduces in f64 up to 1e15, and libm past it.
 
@@ -88,7 +88,7 @@ def _(x: f32):
     return _native_row(x)
 
 
-@sin.specialize(target=CPU)
+@sin.on(CPU)
 def _(x: f64):
     """The sine of an f64 on an Arm CPU: the branch-free kernel up to a size of 1e6, and libm past it.
 
@@ -100,7 +100,7 @@ def _(x: f64):
     return _native_row(x)
 
 
-@sin.specialize(target=CPU)
+@sin.on(CPU)
 def _(x: bf16):
     """The sine of a `bf16` on an Arm CPU: the lane kernel up to 65504, where its reduction holds, and libm past it.
 
@@ -113,7 +113,7 @@ def _(x: bf16):
     return sin(wide).to(bf16)
 
 
-@sin.specialize(target=CPU)
+@sin.on(CPU)
 def _(x: f16):
     """The sine of an `f16` on a CPU: a branch-free f32 kernel that runs in SIMD lanes, rounded once.
 
@@ -123,7 +123,7 @@ def _(x: f16):
     return _sin_lanes(x.to(f32)).to(f16)
 
 
-@sin.specialize
+@sin.on
 def _(x: f16 | bf16):
     """The sine of a half through f32, rounded once, where its device has no half function of its own.
 
@@ -139,7 +139,7 @@ def _from_sinh[C: cfp](x: C) -> C:
     return x.dtype(turned.imag, -turned.real)
 
 
-@sin.specialize
+@sin.on
 def _[C: (c64, c128)](x: C):
     """The sine of a complex value, from its parts. A `c32` computes in `c64` and rounds once."""
     return _from_sinh(x)
@@ -158,13 +158,13 @@ def _ordinary[C: cfp](x: C) -> C:
     return _from_sinh(x)
 
 
-@sin.specialize(scalar=True)
+@sin.on(scalar=True)
 def _[C: (c64, c128)](x: C):
     """The sine of one complex value: the row for any operand, with the ordinary range computed alone."""
     return _ordinary(x)
 
 
-@sin.specialize(target=CPU)
+@sin.on(CPU)
 def _(x: c64):
     """The sine of a `c64` on a CPU, computed in f64 from its parts and rounded once: within 0.54 places of a part.
 
@@ -181,8 +181,8 @@ def _(x: c64):
     return _from_sinh(x)
 
 
-@sin.specialize(target=NV)
-@sin.specialize(target=Apple)
+@sin.on(NV)
+@sin.on(Apple)
 def _(x: c64):
     """The sine of one `c64` on the 2 GPUs measured: the sine and the cosine of the real part from one f32 reduction.
 
@@ -197,7 +197,7 @@ def _(x: c64):
     return _from_sinh(x)
 
 
-@sin.specialize(target=CPU)
+@sin.on(CPU)
 def _(x: c128):
     """The sine of one `c128` on a CPU from f64 kernels with no call: one reduction and one exponential.
 
@@ -212,7 +212,7 @@ def _(x: c128):
     return _from_sinh(x)
 
 
-@sin.specialize
+@sin.on
 def _[I: Integer](x: I):
     """The sine of an integer, rounded to the nearest integer of its type: -1, 0 or 1, with no float.
 
@@ -232,7 +232,7 @@ def _[I: Integer](x: I):
     return signed.to(x.dtype)
 
 
-@sin.specialize
+@sin.on
 def _[Q: frac](x: Q):
     """The sine of a fraction, as a fraction of its type: the float value on a power-of-two denominator.
 

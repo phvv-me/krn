@@ -1,0 +1,67 @@
+# Correctness folder N3: float32 row sums under reproducibility="repeatable". 4096 rows of uniform values in [-1, 1], one
+# sum per row. Each row is checked against its float64 sum within the bound of a float32 accumulation of its terms, and
+# every launch must repeat the same bits three times over (the mode pins the reduction order for one target and launch).
+title = "float32 row sums under repeatable reductions: every row within bound, bits repeated across launches"
+topics = ["reductions", "reproducibility", "accumulation", "float32"]
+seed = 20261113
+
+[sizes.kb]
+rows = 4096
+cols = 40
+
+[sizes.mid]
+rows = 4096
+cols = 33
+
+[sizes.small]
+rows = 4096
+cols = 7
+
+# Every row is checked at every size class: 4096 rows, the whole batch.
+[check]
+batch = "rows"
+samples = 4096
+
+[inputs.x]
+dtype = "float32"
+shape = ["rows", "cols"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+# A float32 accumulation of at most 40 terms of magnitude at most one errs by at most 40 * 2^-24 * 40, below 1e-4 for
+# every row: the bound is uniform across rows, so atol is the bound and rtol is zero.
+[tolerance]
+rtol = 0.0
+atol = 0.0001
+
+[work]
+unit = "op"
+ops = "rows * cols"
+bytes = "4 * rows * cols"
+
+[provenance.krn]
+source = "written for krn: a tile sum over each row with keepdims, the accumulator of example 215's row sum"
+
+[provenance.numpy]
+source = "numpy float64 row sums of the float32 values"
+
+[provenance.torch]
+source = "written for this folder: torch.sum(x, dim=1, keepdim=True); two further eager launches must repeat the same bits, which stands in for krn's repeatable mode (torch 2.15)"
+strictness = "float32 accumulation in torch's own reduction; the timed call is not compared bit for bit, since under torch.compile it is Inductor's kernel"
+
+[provenance.triton]
+source = "https://github.com/triton-lang/triton"
+path = "python/tutorials/02-fused-softmax.py"
+revision = "v3.9.0"
+license = "MIT"
+adapted = "the row-per-program reduction of the tutorial: each row loaded into a block of the next power of two columns, masked, and reduced by tl.sum; one warp a row; the timed launch and two more must repeat the same bits; no autotuning"
+strictness = "float32 accumulation in tl.sum's fixed tree"
+
+[provenance.helion]
+source = "https://github.com/pytorch/helion"
+path = "examples/sum.py"
+revision = "v1.6.0"
+license = "BSD-3-Clause"
+adapted = "the row reduction of sum.py, one hl.tile over the rows and sum(-1, keepdim=True) over whole rows; a fixed Config of 32-row tiles and 4 warps; the timed launch and two more must repeat the same bits; no autotuning"
+strictness = "_triton_config_enable_fp_fusion False through hl.register_tunable and the Config; float32 accumulation"

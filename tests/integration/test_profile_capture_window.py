@@ -5,7 +5,8 @@ import numpy as np
 
 import krn
 from krn.profile import Profiler
-from tests.kernels import apple_debug as kernels
+
+from ..kernels import apple_debug as kernels
 
 
 def test_a_capture_window_holds_exactly_the_kernels_its_work_launched(device) -> None:

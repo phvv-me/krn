@@ -11,34 +11,41 @@ plans before and says in `capturable` whether it did.
 import threading
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
+from functools import cache
+from importlib import import_module
+from types import ModuleType
 from typing import Protocol, TypedDict, runtime_checkable
 
-from krn.frontend.memory import Tensor, Vector
-from krn.runtime.api import Device, Stream
-from krn.types.numbers.floating import FloatingPoint, bf16, f16, f32, f64
-from krn.types.numbers.integer import u8
-
+from ..frontend.memory import Tensor, Vector
 from ..layout import layout_of
+from ..runtime.api import Device, Stream
+from ..types.numbers.floating import FloatingPoint, bf16, f8e4m3fn, f8e5m2, f16, f32, f64
+from ..types.numbers.integer import u8
 from .candidates import Declined
-
-try:
-    from cuda.bindings import driver as cu
-    from cuda.bindings.runtime import cudaDataType
-except ImportError:
-    cu = cudaDataType = None
 
 _DATA_TYPES: dict[type[FloatingPoint], str] = {
     f16: "CUDA_R_16F",
     bf16: "CUDA_R_16BF",
     f32: "CUDA_R_32F",
     f64: "CUDA_R_64F",
+    f8e4m3fn: "CUDA_R_8F_E4M3",
+    f8e5m2: "CUDA_R_8F_E5M2",
 }
 
 
 def data_type(dtype: type[FloatingPoint]) -> int:
-    if cudaDataType is None:
+    if (runtime := _binding("cuda.bindings.runtime")) is None:
         raise ImportError("cuda-bindings is unavailable")
-    return getattr(cudaDataType, _DATA_TYPES[dtype])
+    return getattr(runtime.cudaDataType, _DATA_TYPES[dtype])
+
+
+@cache
+def _binding(module: str) -> ModuleType | None:
+    """The binding module `module`, imported on first use so that importing krn loads no CUDA package."""
+    try:
+        return import_module(module)
+    except ImportError, OSError:
+        return None
 
 
 class ArrayInterface(TypedDict):
@@ -88,7 +95,7 @@ def matrix_address(tensor: Tensor) -> tuple[int, bool]:
 
 def handle(stream: Stream) -> int:
     """The CUstream of one of our CUDA streams: the runtime's class, not a protocol, so a foreign stream is refused."""
-    from krn.runtime.cuda_backend import CUDAStream  # local: the backend imports cuda-bindings, which a Mac lacks
+    from ..runtime.cuda_backend import CUDAStream  # local: the backend imports cuda-bindings, which a Mac lacks
 
     if not isinstance(stream, CUDAStream):
         raise TypeError(f"{type(stream).__name__} is not a CUDA stream of the krn backend")
@@ -110,7 +117,7 @@ def unavailable(version: Callable[[], int]) -> str | None:
 
 def driver():
     """The CUDA driver API, initialized: cuInit returns at once after the first call."""
-    if cu is None:
+    if (cu := _binding("cuda.bindings.driver")) is None:
         raise ImportError("cuda-bindings and a CUDA driver are unavailable")
     _check(cu.cuInit(0)[0])
     return cu
@@ -175,7 +182,7 @@ class PerThread[T]:
 
     def __call__(self) -> T:
         context = 0
-        if cu is not None:
+        if _binding("cuda.bindings.driver") is not None:
             status, current = driver().cuCtxGetCurrent()
             _check(status)
             context = int(current)

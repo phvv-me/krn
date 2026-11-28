@@ -6,9 +6,8 @@ import numpy as np
 from scipy import special as sp
 
 import krn
-from krn import Items, Vector, items, kernel, math
+from krn import Items, Vector, catalog, items, kernel, math
 from krn import types as T
-from krn.facts import catalog
 
 ROWS = (
     "erf",

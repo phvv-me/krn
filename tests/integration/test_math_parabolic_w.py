@@ -9,8 +9,8 @@ import numpy as np
 import pytest
 
 import krn
+from krn import Feature
 from krn.errors import TargetError
-from krn.facts.targets import Feature
 from krn.math import pbwa
 
 X = np.array([-6.0, -4.0, -2.0, 0.0, 2.0, 4.0, 6.0])

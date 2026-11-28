@@ -1,7 +1,6 @@
 from collections.abc import Callable, Mapping
 
-from krn._internals.dataclass import value
-
+from .._internals.dataclass import value
 from .models import Diagnostic, Fact, Severity, Vendor
 from .unknown import Unknown
 

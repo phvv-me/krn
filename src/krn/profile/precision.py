@@ -10,7 +10,7 @@ from collections.abc import Callable
 
 import numpy as np
 
-from krn._internals.dataclass import value
+from .._internals.dataclass import value
 
 type Apply = Callable[..., np.ndarray]
 type Reference = Callable[..., np.ndarray]

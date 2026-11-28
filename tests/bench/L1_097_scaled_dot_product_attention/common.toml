@@ -1,0 +1,83 @@
+# KernelBench level 1, problem 97: scaled dot-product attention without mask or dropout, softmax(Q K^T / sqrt(E)) V, for float32
+# queries, keys and values of 32 x 32 x 512 x 1024 at KernelBench's size (2 GB each). KernelBench draws torch.rand (0 to 1);
+# this folder draws -1 to 1. Each batch element is independent, so a sampled check over the batch axis is exact.
+title = "Scaled dot-product attention"
+kernelbench_level = 1
+kernelbench_id = 97
+topics = ["attention", "softmax", "matrix multiplication"]
+seed = 20261111
+
+[sizes.kb]
+batch = 32
+heads = 32
+seq = 512
+emb = 1024
+
+# One eighth of kb's batch: the same heads, sequences and embeddings.
+[sizes.mid]
+batch = 4
+heads = 32
+seq = 512
+emb = 1024
+
+[sizes.small]
+batch = 2
+heads = 3
+seq = 5
+emb = 7
+
+[check]
+batch = "batch"
+
+[inputs.q]
+dtype = "float32"
+shape = ["batch", "heads", "seq", "emb"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[inputs.k]
+dtype = "float32"
+shape = ["batch", "heads", "seq", "emb"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[inputs.v]
+dtype = "float32"
+shape = ["batch", "heads", "seq", "emb"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+# Scores are dot products of 1024 terms scaled by 1/32, so they are near 0.3 in size; the output is a weighted mean of
+# values, so its magnitude is small and the absolute floor carries the check.
+[tolerance]
+rtol = 0.001
+atol = 0.00001
+
+# Two matrix products of 2 seq seq emb FLOP per head, and a softmax over each score row.
+[work]
+unit = "FLOP"
+ops = "4 * batch * heads * seq * seq * emb"
+bytes = "16 * batch * heads * seq * emb + 8 * batch * heads * seq * seq"
+
+[provenance.torch]
+source = "KernelBench level1/97_ScaledDotProductAttention.py, Model.forward: F.scaled_dot_product_attention(Q, K, V)"
+strictness = "float32 throughout; on the RTX 4090 (torch 2.15.0+cu132, 2026-11-24) the dispatcher picks the memory-efficient backend at mid (6.12 ms alone, the default 6.28 ms; flash and cuDNN refuse float32) and the math backend at small, where E = 7 takes no fused kernel; the math backend alone takes 4.84 ms at mid"
+
+[provenance.triton]
+source = "https://github.com/triton-lang/triton"
+path = "python/tutorials/06-fused-attention.py (_attn_fwd and _attn_fwd_inner)"
+revision = "v3.9.0"
+license = "MIT"
+adapted = "the non-causal forward stage: one program per 16 queries and per (batch, head), keys in blocks of 16, the online softmax in exp2 with the scale folded into log2(e) / sqrt(E) and l_i starting at 1 as upstream; raw pointers with masks in place of tensor descriptors (the ragged small size), Q K^T summed over 128-wide slices of the head since E = 1024 does not fit whole-row Q and K in the 4090's 99 KB of shared memory, the head padded to a power of two of at least 16; the backward pass, fp8 path, causal stages, warp specialization, log-sum-exp output and autotuner removed; tiles 16, 16, 128, 4 warps and 2 stages are the fastest of BLOCK_M 16 or 32, BLOCK_N 16 to 64, BLOCK_E 16 to 512, 4 or 8 warps and 1 or 2 stages at mid on the RTX 4090, ties within 1% to the smaller tile"
+strictness = "input_precision ieee on both tl.dot (no TF32); exp2 and the row sums in float32; Triton's default FP fusion may contract a multiply-add"
+
+[provenance.helion]
+source = "https://github.com/pytorch/helion"
+path = "examples/attention.py (attention)"
+revision = "v1.6.0"
+license = "BSD-3-Clause"
+adapted = "the upstream kernel returning the output alone (no log-sum-exp), fast_math dropped (upstream sets it True), Q K^T summed over tiles of the head since E = 1024 overflows shared memory with whole-row Q and K tiles, the scale applied to the scores rather than to Q, and the accumulator built with torch.zeros_like of a Q slice since hl.zeros of the head width fails to trace against the ':' slice of V at E = 7 (expand of length 7 to a symbolic size); a fixed Config of blocks 1, 32, 16 and 128, 8 warps and 1 stage, the fastest of query blocks 16 or 32, key blocks 16 or 32, head tiles 32 to 128, 4 or 8 warps and 1 or 2 stages at mid on the RTX 4090; no autotuning"
+strictness = "dot_precision ieee (the default is tf32); fast_math off, so exp2 and the division are exact; _triton_config_enable_fp_fusion False through hl.register_tunable and the Config"

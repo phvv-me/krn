@@ -12,8 +12,9 @@ import krn
 from krn import Matrix, Portable, Reproducibility, Tiles, block, configure, kernel, zeros
 from krn import types as T
 from krn.errors import TargetError
-from krn.runtime.api import Device
-from tests.helpers.named_refusals import checked, not_run
+from krn.runtime.host import Device
+
+from ..helpers.named_refusals import checked, not_run
 
 COLUMNS = 32  # every row fits one tile of 32 or of 64 columns, so the two tilings sum the same row in two orders
 

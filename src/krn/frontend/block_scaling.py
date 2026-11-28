@@ -21,8 +21,8 @@ the arithmetic that carries the scale: the codes are multiplied or added as inte
 A function of a block-scaled vector returns the same format with new scales: `mapped`.
 """
 
-from krn import items, kernel, math
-from krn import types as T
+from .. import items, kernel, math
+from .. import types as T
 
 
 @kernel

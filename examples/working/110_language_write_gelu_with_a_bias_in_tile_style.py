@@ -20,6 +20,8 @@ import krn
 from krn import Const, block, kernel, struct
 from krn import types as T
 
+SIGMOID_SCALE = 1.702  # gelu(x) is close to x * sigmoid(1.702 x)
+
 log = logging.getLogger("110_language_write_gelu_with_a_bias_in_tile_style")
 
 
@@ -34,7 +36,7 @@ def gelu_bias(t: Tiling, x: T.mf16, bias: T.vf16, y: T.mf16) -> None:
     """y = gelu(x + bias) with the sigmoid approximation x * sigmoid(1.702 x), computed in float32."""
     rows, cols = block.tile(t.rows, t.cols)
     v = x[rows, cols].to(T.f32).add(bias[cols].to(T.f32))  # the 1-D bias tile broadcasts along rows
-    y[rows, cols] = v.div(v.mul(-1.702).exp().add(1.0)).to(T.f16)
+    y[rows, cols] = v.div(v.mul(-SIGMOID_SCALE).exp().add(1.0))
 
 
 def main() -> None:
@@ -52,7 +54,9 @@ def main() -> None:
     v = x_host.astype(np.float32) + bias_host.astype(np.float32)
     # float16 keeps 10 fraction bits, so a stored value is within 2**-11 relative of the exact one, and rtol is 2**-10.
     # Below 2**-14 float16 is subnormal and its spacing is 2**-24, which the absolute tolerance covers.
-    np.testing.assert_allclose(y.numpy().astype(np.float32), v / (1 + np.exp(-1.702 * v)), rtol=2**-10, atol=2**-24)
+    np.testing.assert_allclose(
+        y.numpy().astype(np.float32), v / (1 + np.exp(-SIGMOID_SCALE * v)), rtol=2**-10, atol=2**-24
+    )
     log.info("%s gelu_bias on %d x %d agrees with numpy", level, *x_host.shape)
 
 

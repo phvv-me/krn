@@ -9,8 +9,8 @@ import pytest
 from scipy import special as sp
 
 import krn
+from krn import Feature
 from krn.errors import TargetError
-from krn.facts.targets import Feature
 from krn.math import lqmn, lqn
 
 

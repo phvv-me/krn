@@ -1,0 +1,54 @@
+# GPU MODE problem 7, Transpose: the transpose of an m by n float32 matrix, out[j, i] = x[i, j]. kb is 4096 by 4096,
+# mid 512 by 4096, small 37 by 50 (ragged). kernelbench_level = 0 means "not a KernelBench level".
+title = "Matrix transpose"
+kernelbench_level = 0
+kernelbench_id = 7
+topics = ["layout", "memory"]
+seed = 20261111
+
+[sizes.kb]
+m = 4096
+n = 4096
+
+[sizes.mid]
+m = 512
+n = 4096
+
+[sizes.small]
+m = 37
+n = 50
+
+# No [check] table: a row of x is a column of the output, so sampled rows of x have no row of the output to meet;
+# the whole output is checked at every size (its float64 copy is 268 MB at kb).
+
+[inputs.x]
+dtype = "float32"
+shape = ["m", "n"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[tolerance]
+rtol = 0.0
+atol = 0.0
+
+[work]
+unit = "FLOP"
+ops = "0"
+bytes = "8 * m * n"
+
+[provenance.triton]
+source = "https://github.com/triton-lang/triton"
+path = "python/tutorials/03-matrix-multiplication.py (the 2-D block pointer arithmetic and masked edges)"
+revision = "v3.9.0"
+license = "MIT"
+adapted = "a tiled copy: one program per 16 by 64 tile loads it along the input's rows and stores tl.trans of it along the output's rows, both edges masked, int64 row offsets, 2 warps; the tile is the fastest of 16 to 128 a side by 2, 4 or 8 warps at 4096 by 4096 on the RTX 4090, ties within 1% to the smaller tile, then fewer warps; no autotuning"
+strictness = "exact: a float32 move with no arithmetic"
+
+[provenance.helion]
+source = "https://github.com/pytorch/helion"
+path = "examples/add.py (no transpose example at this revision; its tiled kernel shape, in 2-D)"
+revision = "v1.6.0"
+license = "BSD-3-Clause"
+adapted = "hl.tile over both axes and out[tile_n, tile_m] = x[tile_m, tile_n].T, static_shapes, a fixed Config of 16 by 64 tiles and 4 warps, the fastest of 16 to 128 a side by 4 or 8 warps at 4096 by 4096 on the RTX 4090, ties within 1% to the smaller tile, then fewer warps; the ragged edges masked by the compiler; no autotuning"
+strictness = "exact: a float32 move with no arithmetic"

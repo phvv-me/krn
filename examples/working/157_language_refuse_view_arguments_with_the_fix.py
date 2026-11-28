@@ -40,7 +40,7 @@ def sum_row_views(x: Matrix[T.f32], out: Vector[T.f32]) -> None:
 @kernel
 def sum_row_by_index(x: Matrix[T.f32], out: Vector[T.f32]) -> None:
     for i in items(x.shape[0]):
-        total = T.f32(0)
+        total = 0.0
         for j in range(x.shape[1]):
             total += x[i, j]
         out[i] = total

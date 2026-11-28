@@ -13,7 +13,7 @@ names none takes the fastest, which is all a type with one version needs:
     math.tanh(x)                       # the fastest version
     math.tanh(x, method="precise")     # the most exact version
 
-A body is of a version by `@tanh.specialize(method="approx")`, and of the precise one with no method. It names a
+A body is of a version by `@tanh.on(method="approx")`, and of the precise one with no method. It names a
 device only for what that device alone has or does. A fraction, a half with no function of its own and a float of 8
 bits or fewer take the routes the compiler gives every function.
 """
@@ -71,7 +71,7 @@ def tanh[F: fp](x: F) -> F:
 tanh.within(f32, approx={NV: 8192, Apple: 5, CPU: 5}, precise={NV: 1.81, Apple: 3, CPU: 2.2})
 
 
-@tanh.specialize(method="approx")
+@tanh.on(method="approx")
 def _(x: f32):
     """The approximate tanh of an f32: one quotient of 2 polynomials, with no exponential.
 
@@ -86,7 +86,7 @@ def _(x: f32):
     return signed if size >= TINY else x
 
 
-@tanh.specialize(target=NV, method="approx")
+@tanh.on(NV, method="approx")
 def _(x: f32):
     """The approximate tanh of an f32 on an NVIDIA GPU: its own instruction, `tanh.approx.f32`."""
     return fast.tanh(x)
@@ -117,13 +117,13 @@ def _of_parts[C: cfp](x: C) -> C:
     return x.dtype(along * (1 + across * across) / scale, across / scale / (high * high))
 
 
-@tanh.specialize
+@tanh.on
 def _[C: (c64, c128)](x: C):
     """tanh of a complex value, in one version. A `c32` computes in `c64` and rounds once."""
     return _of_parts(x)
 
 
-@tanh.specialize
+@tanh.on
 def _[I: Integer](x: I):
     """tanh of an integer, rounded to the nearest integer of its type: its sign.
 
@@ -131,7 +131,7 @@ def _[I: Integer](x: I):
     return math.sign(x)
 
 
-@tanh.specialize(target=NV, method="approx")
+@tanh.on(NV, method="approx")
 def _(x: f16 | bf16):
     """The approximate tanh of a half on an NVIDIA GPU: the approximate f32 function, rounded once."""
     return tanh(x.to(f32)).to(x.dtype)

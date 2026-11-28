@@ -10,9 +10,7 @@ from typing import Self
 
 import numpy as np
 
-from krn._internals.dataclass import value
-from krn.runtime.settings import current_settings
-
+from .._internals.dataclass import value
 from .._internals.records import (
     CAUSE_TRUNCATED,
     Envelope,
@@ -23,6 +21,7 @@ from .._internals.records import (
     slot_value,
     slot_word,
 )
+from ..runtime.settings import current_settings
 from .counts import FailureCounts
 from .sites import ErrorSiteTable, RaiseSite
 from .transport import CAPACITY, FLAGS, HEADER_BYTES, OBSERVED, buffer_bytes, record_bytes

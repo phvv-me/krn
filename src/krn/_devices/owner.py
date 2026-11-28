@@ -1,12 +1,11 @@
 """The physical owner of a foreign array and the stream it is exchanged on, both read from the device its exporter
 names. The owner is never guessed from the pointer."""
 
-from enum import IntEnum
+from enum import IntEnum, auto
 from typing import TYPE_CHECKING
 
-from krn.hw.enums import Vendor
-
 from ..errors import OwnershipError
+from ..hw.enums import Vendor
 from .session import DeviceSession
 
 if TYPE_CHECKING:
@@ -16,8 +15,8 @@ if TYPE_CHECKING:
 class DLDevice(IntEnum):
     """The DLPack device types krn places. The values are the ones the DLPack standard fixes."""
 
-    CPU = 1
-    CUDA = 2
+    CPU = auto()
+    CUDA = auto()
     ROCM = 10
 
 

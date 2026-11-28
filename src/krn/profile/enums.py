@@ -51,7 +51,7 @@ class Activity(Flag):
 class SpanKind(StrEnum):
     """What a launch span issued: a kernel, a copy in one direction, or a memset."""
 
-    KERNEL = "kernel"
+    KERNEL = auto()
     H2D = "H2D"
     D2H = "D2H"
     D2D = "D2D"

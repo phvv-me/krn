@@ -1,0 +1,74 @@
+# KernelBench level 1, problem 67: a 1D convolution with stride 1, padding 0, dilation 1, one group and no bias, of a float32 input
+# of 32 x 64 x 131072 with 128 output channels and a kernel of 3. KernelBench keeps the weights as module state; this folder draws
+# them as an input of shape out x (in / groups) x k, uniform -1 to 1. KernelBench draws torch.rand (0 to 1) for the input; this
+# folder draws -1 to 1. Each sample is independent, so a sampled check over the batch axis is exact.
+title = "1D convolution"
+kernelbench_level = 1
+kernelbench_id = 67
+topics = ["convolution", "standard", "1d"]
+seed = 20261111
+
+[sizes.kb]
+batch = 32
+in_channels = 64
+out_channels = 128
+kernel = 3
+length = 131072
+
+[sizes.mid]
+batch = 2
+in_channels = 64
+out_channels = 128
+kernel = 3
+length = 131072
+
+[sizes.small]
+batch = 2
+in_channels = 3
+out_channels = 4
+kernel = 3
+length = 20
+
+[check]
+batch = "batch"
+
+[inputs.x]
+dtype = "float32"
+shape = ["batch", "in_channels", "length"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[inputs.w]
+dtype = "float32"
+shape = ["out_channels", "in_channels", "kernel"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+# Each output sums in_channels times kernel products, up to 192 terms of magnitude one-third.
+[tolerance]
+rtol = 0.001
+atol = 0.0001
+
+# Two FLOP per multiply-add: each output meets every input channel at every kernel position once.
+[work]
+unit = "FLOP"
+ops = "2 * batch * out_channels * in_channels * (length - kernel + 1) * kernel"
+bytes = "4 * (batch * in_channels * length + out_channels * in_channels * kernel + batch * out_channels * (length - kernel + 1))"
+
+[provenance.triton]
+source = "https://github.com/pytorch/pytorch, torch 2.15.0+cu132 as locked in the bench environment"
+path = "torch/_inductor/kernel/conv.py, conv2d_template with its non-unrolled loop and LOOP_BODY_2D"
+revision = "2.15.0+cu132"
+license = "BSD-3-Clause"
+adapted = "Inductor's implicit GEMM cut to one spatial axis, given a dilation, and transposed (y^T = W X): output channels as M, one sample's output positions as N, input channels times taps as K in one flat loop over (tap, channel block); each input tile gathered at position * stride - padding + tap * dilation with masks, no im2col buffer; samples and groups on the grid's third axis; one fixed 128 by 128 by 16 tile, 8 warps, 3 stages (the fastest of 9 on the RTX 5080; the transposition ran about 5 times faster than the untransposed template); no autotuning"
+strictness = "input_precision=\"ieee\" on tl.dot (the template's ALLOW_TF32 path not taken); float32 accumulator"
+
+[provenance.helion]
+source = "https://github.com/pytorch/helion"
+path = "examples/matmul.py"
+revision = "bfa02d4f2fbca70758b57ab3825c164dff8bce5a"
+license = "BSD-3-Clause"
+adapted = "matmul's torch.addmm on tiles as an implicit GEMM: hl.tile over samples, output channels and output positions, and per kernel tap (hl.static_range) a loop over input-channel tiles that loads the input at position * stride - padding + tap * dilation with the edge taps masked to zero; a fixed Config of 128 by 128 by 16 tiles, 8 warps and 3 stages, the fastest of 6 configs and 2 loop orders on the RTX 5080; no autotuning"
+strictness = "dot_precision 'ieee' (the default is tf32); _triton_config_enable_fp_fusion False through hl.register_tunable and the Config; fast_math off by default"

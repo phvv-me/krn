@@ -11,8 +11,9 @@ import pytest
 import krn
 from krn import Vector, items, kernel
 from krn import types as T
-from krn.runtime.api import Device
-from tests.helpers.named_refusals import ran
+from krn.runtime.host import Device
+
+from ..helpers.named_refusals import ran
 
 
 @kernel

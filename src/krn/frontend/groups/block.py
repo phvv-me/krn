@@ -5,9 +5,8 @@ are signature-only."""
 
 from typing import overload
 
-from krn.types.numbers.integer import u1, u32
-from krn.types.numbers.scalar import Scalar
-
+from ...types.numbers.integer import u1, u32
+from ...types.numbers.scalar import Scalar
 from ..declarations import intercepted_by_capture
 from ..scopes import Dim3
 
@@ -46,17 +45,17 @@ def sync() -> None:
     intercepted_by_capture("block.sync")
 
 
-def count(predicate: u1) -> u32:
+def count(predicate: u1 | bool) -> u32:
     """A barrier that returns how many threads of the block have `predicate` true."""
     intercepted_by_capture("block.count")
 
 
-def all(predicate: u1) -> u1:
+def all(predicate: u1 | bool) -> u1:
     """A barrier that returns whether `predicate` is true for every thread of the block."""
     intercepted_by_capture("block.all")
 
 
-def any(predicate: u1) -> u1:
+def any(predicate: u1 | bool) -> u1:
     """A barrier that returns whether `predicate` is true for at least one thread of the block."""
     intercepted_by_capture("block.any")
 

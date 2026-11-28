@@ -48,12 +48,12 @@ async def serve() -> None:
         krn.tensor(np.zeros(1 << 16, np.float32), device=device),
     )
     debug.install()
-    saxpy(T.f32(0.5), x, y, launch=Items(1 << 16))
+    saxpy(0.5, x, y, launch=Items(1 << 16))
     await device.record()
     sys.stdout.write("ready\n")
     sys.stdout.flush()
     while True:
-        saxpy(T.f32(0.5), x, y, launch=Items(1 << 16))
+        saxpy(0.5, x, y, launch=Items(1 << 16))
         await device.record()
         await asyncio.sleep(0.02)
 

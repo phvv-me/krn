@@ -21,6 +21,8 @@ import krn
 from krn import Const, Matrix, Vector, block, kernel, pipelined, struct, zeros
 from krn import types as T
 
+SIGMOID_SCALE = 1.702  # gelu(x) is close to x * sigmoid(1.702 x)
+
 log = logging.getLogger("800_launch_overlap_device_and_python_work")
 
 
@@ -44,7 +46,7 @@ def gemm(t: Tiling, a: Matrix[T.f16], b: Matrix[T.f16], c: Matrix[T.f32]) -> Non
 def bias_gelu(t: Tiling, h: Matrix[T.f32], bias: Vector[T.f32], y: Matrix[T.f16]) -> None:
     rows, cols = block.tile(t.bm, t.bn)
     v = h[rows, cols].add(bias[cols])
-    y[rows, cols] = v.div(v.mul(-1.702).exp().add(1.0)).to(T.f16)
+    y[rows, cols] = v.div(v.mul(-SIGMOID_SCALE).exp().add(1.0))
 
 
 async def run_batch(
@@ -84,7 +86,9 @@ async def main() -> None:
             group.create_task(run_batch(*batch))
     for a, b, _, bias, y in batches:
         v = a.numpy().astype(np.float32) @ b.numpy().astype(np.float32) + bias.numpy()
-        np.testing.assert_allclose(y.numpy().astype(np.float32), v / (1 + np.exp(-1.702 * v)), rtol=2**-10, atol=1e-3)
+        np.testing.assert_allclose(
+            y.numpy().astype(np.float32), v / (1 + np.exp(-SIGMOID_SCALE * v)), rtol=2**-10, atol=1e-3
+        )
     log.info("%s %d batches on their own streams agree with numpy", level, len(batches))
 
 

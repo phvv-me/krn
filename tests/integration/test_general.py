@@ -6,12 +6,11 @@ cases with the lanes or the bits written out."""
 import numpy as np
 
 import krn
-from krn import Items, Vector, items, kernel, math
+from krn import Items, Kernel, Vector, items, kernel, math
 from krn import types as T
 from krn.errors import TargetError
 from krn.facts.targets import Apple
-from krn.frontend.kernel import Kernel
-from krn.runtime.api import Device
+from krn.runtime.host import Device
 
 I32 = (-(2**31), -(2**31) + 1, -123456789, -7, -2, -1, 0, 1, 2, 7, 123456789, 2**31 - 2, 2**31 - 1)
 U32 = (0, 1, 2, 7, 123456789, 2**31 - 1, 2**31, 2**32 - 2, 2**32 - 1)

@@ -41,7 +41,7 @@ def mix(keys: Vector[T.u64], out: Vector[T.u64]) -> None:
 @kernel
 def chain(keys: Vector[T.u64], fields: Vector[T.u64], out: Vector[T.u64]) -> None:
     for i in items(keys.shape[0]):
-        out[i] = combine(combine(T.u64(0), splitmix64(keys[i])), splitmix64(fields[i]))
+        out[i] = combine(combine(0, splitmix64(keys[i])), splitmix64(fields[i]))
 
 
 def main() -> None:

@@ -1,0 +1,55 @@
+# Correctness folder C4 (cluster and distributed shared memory): blocks of a two-block cluster exchange one tile each
+# through distributed shared memory. Every block stores its values in its shared tile, a cluster barrier orders the
+# stores, dsmem.load reads the partner block's tile, and a second cluster barrier keeps each tile alive until its partner
+# has read it. Inputs are float32 values in [0, 1024); the host passes their integer parts as int32, so the check is exact.
+# Targets without clusters (Apple, the CPU, and NVIDIA below sm_90a) are refused by name: the row is unsupported.
+title = "Two-block cluster exchange through distributed shared memory, exact against the partner block's values"
+topics = ["clusters", "distributed shared memory", "barriers", "sm_90a"]
+seed = 20261113
+
+[sizes.small]
+blocks = 32
+threads = 128
+
+[inputs.values]
+dtype = "float32"
+shape = ["blocks", "threads"]
+distribution = "uniform"
+low = 0.0
+high = 1024.0
+
+# Each result is an integer exact in float64: the check is bit exact.
+[tolerance]
+rtol = 0.0
+atol = 0.0
+
+[work]
+unit = "op"
+ops = "8 * blocks * threads"
+bytes = "8 * blocks * threads"
+
+[provenance.krn]
+source = "written for krn: a two-block cluster, cluster.sync() around dsmem.load(tile[t], partner rank)"
+
+[provenance.numpy]
+source = "numpy swap of each adjacent pair of block rows, which is the partner block's values in int64"
+
+[provenance.torch]
+source = "written for this folder: the rows of each adjacent pair of blocks swapped by torch.flip; torch has no cluster launch or distributed shared memory, so the copy through global memory stands in for the exchange of tiles in a two-block cluster; the integer parts taken on the host, as the krn version takes them"
+strictness = "bit exact: a copy"
+
+[provenance.triton]
+source = "https://github.com/triton-lang/triton"
+path = "python/tutorials/02-fused-softmax.py"
+revision = "v3.9.0"
+license = "MIT"
+adapted = "one program per block of 128 lanes on the program-per-row grid of the tutorial, each loading its partner block's row (program id xor one) and storing it as its own; Triton launches clusters (num_ctas) but exposes no distributed shared memory to a kernel, so the load from global memory stands in for dsmem.load; no autotuning"
+strictness = "bit exact: a copy"
+
+[provenance.helion]
+source = "https://github.com/pytorch/helion"
+path = "examples/embedding.py"
+revision = "v1.6.0"
+license = "BSD-3-Clause"
+adapted = "a 2-D tile loop with one block row of 128 items a tile, each row gathering its partner's row by the tensor index tile.index xor one, as embedding.py gathers rows; Helion has no cluster launch or distributed shared memory, so the gather through global memory stands in for dsmem.load; a fixed Config of 1 by 128 tiles and 4 warps; no autotuning"
+strictness = "bit exact: a copy"

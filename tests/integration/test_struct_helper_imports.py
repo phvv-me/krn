@@ -5,11 +5,12 @@ import numpy as np
 
 import krn
 from krn import T, Vector, items, kernel
-from tests.helpers.struct_bodies import Scale as ScaleA
-from tests.helpers.struct_bodies import scaled as scaled_a
-from tests.helpers.struct_reader import Scale as ScaleB
-from tests.helpers.struct_reader import bias
-from tests.helpers.struct_reader import scaled as scaled_b
+
+from ..helpers.struct_bodies import Scale as ScaleA
+from ..helpers.struct_bodies import scaled as scaled_a
+from ..helpers.struct_reader import Scale as ScaleB
+from ..helpers.struct_reader import bias
+from ..helpers.struct_reader import scaled as scaled_b
 
 
 @kernel

@@ -2,6 +2,8 @@
 
 import ctypes
 from abc import ABC, abstractmethod
+from collections.abc import Callable, Sequence
+from functools import partial
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -21,6 +23,9 @@ type Argument = (
     | ctypes.c_float
     | ctypes.c_double
 )
+
+# A plain launch's shape: its grid of blocks, the threads of a block and the bytes of dynamic shared memory.
+type Shape = tuple[tuple[int, int, int], int, int]
 
 
 class NativeKernel(ABC):
@@ -52,6 +57,13 @@ class NativeKernel(ABC):
     @abstractmethod
     def occupancy(self, device: int, block: int, shared_bytes: int) -> float:
         """Theoretical occupancy in percent: resident threads over the device's threads per multiprocessor."""
+
+    def pinned(self, stream: NativeStream, shape: Shape, arguments: Sequence[Argument]) -> Callable[[], None]:
+        """A plain launch of these values on `stream`, which each call of the result queues again.
+
+        A library may build the driver's arguments once here; this default launches through `launch`."""
+        grid, block, shared_bytes = shape
+        return partial(self.launch, stream, grid, block, shared_bytes, tuple(arguments))
 
     @abstractmethod
     def raise_dynamic_shared_limit(self, device: int, nbytes: int) -> None:

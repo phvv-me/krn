@@ -20,8 +20,7 @@ from enum import StrEnum, auto
 from functools import cached_property
 from math import prod
 
-from krn._internals.dataclass import value
-
+from .._internals.dataclass import value
 from .layout import WARP_LANES, WINDOW_BYTES, Segment, Shape, SharedLayout
 
 

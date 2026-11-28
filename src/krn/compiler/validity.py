@@ -11,9 +11,8 @@ import dataclasses
 from collections.abc import Iterator, Mapping
 from functools import cache
 
-from krn._internals import operation
-from krn._internals.dataclass import value
-
+from .._internals import operation
+from .._internals.dataclass import value
 from ..errors import Span
 from .dtypes import PY_INT
 from .ir import (
@@ -92,6 +91,8 @@ def can_be_invalid(e: Expr, masked: frozenset[str] | set[str]) -> bool:
     operand: a row past the operand's valid box is invalid, while a logical row with no valid lane along the axis is
     still valid, so that it can be reported as an empty row."""
     match e:
+        case TileLoad(slices=slices) if all(each.inside for each in slices):
+            return False
         case TileLoad():
             return True
         case Var(name=name):

@@ -5,11 +5,10 @@ derived once. This module imports the operation core, so the frontend types neve
 
 import ast
 import inspect
-from collections.abc import Iterator
 from functools import cache
 
-from krn._internals.operation import registered
-from krn._internals.operation_source import named_function
+from .operation import registered
+from .operation_source import named_function
 
 
 @cache
@@ -57,11 +56,3 @@ def delegate_target(owner: type, name: str) -> str | None:
     else:
         return None
     return target if is_operation(target) else None
-
-
-def operation_calls(owner: type) -> Iterator[tuple[str, str]]:
-    """Each `(method, operation)` for a call `math.<operation>(self, ...)` anywhere in a method of `owner`."""
-    for name, definition in _functions(owner).items():
-        for node in ast.walk(definition):
-            if (operation := _operation_of(node)) is not None:
-                yield name, operation

@@ -5,11 +5,10 @@ a route, so these run on every target, device or not."""
 import numpy as np
 import pytest
 
-from krn import Vector, items, kernel, math
+from krn import Vector, catalog, items, kernel, math
 from krn import types as T
 from krn.debug import capture
 from krn.errors import TargetError
-from krn.facts import catalog
 from krn.facts.targets import AMD, CPU, NV, Apple, Intel, Target, all_targets
 
 

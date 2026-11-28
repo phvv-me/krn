@@ -4,6 +4,7 @@ Scalar indices are the SIMT path, slices are the tile path. See `krn.frontend.me
 """
 
 from collections.abc import Callable
+from math import prod
 from types import CapsuleType
 from typing import TYPE_CHECKING, overload
 from typing import Literal as L
@@ -238,6 +239,13 @@ class Tensor[E: Scalar, R: Rank = Rank]:
         and one axis drops it by one."""
         raise TypeError(f"{type(self).__name__} names no device, so it has no storage to reduce")
 
+    def reshape(self, *shape: int) -> Tensor[E]:
+        """The same storage seen with another shape of as many elements.
+
+        One extent may be -1, inferred from the others."""
+        known = prod(extent for extent in shape if extent != -1)
+        return self._reshape(tuple(prod(self.shape) // known if extent == -1 else extent for extent in shape))
+
     def _reshape(self, shape: tuple[int, ...]) -> Tensor[E]:
         raise TypeError(f"{type(self).__name__} names no device, so it has no storage to view")
 
@@ -261,17 +269,27 @@ class Tensor[E: Scalar, R: Rank = Rank]:
     def __getitem__(self, index: tuple[slice, slice]) -> Tile[E, R]: ...
 
     @overload
+    def __getitem__(
+        self, index: tuple[Idx, Idx, slice] | tuple[Idx, slice, Idx] | tuple[slice, Idx, Idx]
+    ) -> Tile[E, L[1]]: ...
+
+    @overload
     def __getitem__(self, index: tuple[Idx, slice, slice]) -> Tile[E, L[2]]: ...
 
     @overload
     def __getitem__(self, index: tuple[slice, slice, slice]) -> Tile[E, R]: ...
+
+    @overload
+    def __getitem__(self, index: slice | tuple[Idx | slice, ...]) -> Tile[E, Rank]: ...  # any rank
 
     def __getitem__(self, index: Idx | slice | tuple[Idx | slice, ...]) -> E | Tile[E, L[1]] | Tile[E, Rank]:
         """Slices keep the axes of the tensor, so a tile of `Tensor[f16, L[2]]` is a `Tile[f16, L[2]]`."""
         intercepted_by_capture("Tensor.__getitem__")
 
     @overload
-    def __setitem__(self, index: Idx | tuple[Idx, ...], value: E | Tensor[E, L[0]] | complex) -> None: ...
+    def __setitem__(  # an element store rounds a float once to a float element type (CONTRIBUTING rule 52)
+        self, index: Idx | tuple[Idx, ...], value: E | Tensor[E, L[0]] | FloatingPoint | Integer | complex
+    ) -> None: ...
 
     @overload
     def __setitem__(self, index: tuple[Idx, slice] | tuple[slice, Idx], value: Tile[E, L[1]]) -> None: ...
@@ -280,15 +298,25 @@ class Tensor[E: Scalar, R: Rank = Rank]:
     def __setitem__[Q: Rank](self, index: slice | tuple[slice, slice], value: Tile[E, Q]) -> None: ...
 
     @overload
+    def __setitem__(
+        self, index: tuple[Idx, Idx, slice] | tuple[Idx, slice, Idx] | tuple[slice, Idx, Idx], value: Tile[E, L[1]]
+    ) -> None: ...
+
+    @overload
     def __setitem__(self, index: tuple[Idx, slice, slice], value: Tile[E, L[2]]) -> None: ...
 
     @overload
     def __setitem__[Q: Rank](self, index: tuple[slice, slice, slice], value: Tile[E, Q]) -> None: ...
 
-    def __setitem__(
+    @overload
+    def __setitem__[F: FloatingPoint, Q: Rank](  # any rank; a float tile rounds once to a float element type
+        self, index: slice | tuple[Idx | slice, ...], value: Tile[E, Rank] | Tile[F, Q]
+    ) -> None: ...
+
+    def __setitem__[F: FloatingPoint, Q: Rank](
         self,
         index: Idx | slice | tuple[Idx | slice, ...],
-        value: E | Tensor[E, L[0]] | complex | Tile[E, L[1]] | Tile[E, Rank],
+        value: E | Tensor[E, L[0]] | FloatingPoint | Integer | complex | Tile[E, L[1]] | Tile[E, Rank] | Tile[F, Q],
     ) -> None:
         intercepted_by_capture("Tensor.__setitem__")
 
@@ -673,17 +701,20 @@ class Tensor[E: Scalar, R: Rank = Rank]:
         bits accumulate in f32, and an integer wraps in its own type."""
         raise TypeError(f"{type(self).__name__} names no device, so it has no storage to scan")
 
-    def cumsum(
+    def cumsum[D: Scalar](
         self,
         axis: int = -1,
         *,
         exclusive: bool = False,
         reverse: bool = False,
         where: Tensor[u1] | None = None,
-    ) -> Tensor[E]:
-        """The running sum along an axis, in a new device tensor of the same shape and type. Floats of at most 32 bits
-        accumulate in f32, and an integer wraps in its own type. `exclusive` sums the elements before each position,
-        `reverse` sums from the end, and `where` adds only the elements it holds."""
+        dtype: type[D] | None = None,
+    ) -> Tensor[E | D]:
+        """The running sum along an axis, in a new device tensor of the same shape, and of its type unless `dtype`
+        names another.
+
+        Floats of at most 32 bits accumulate in f32, and an integer wraps in its own type. `exclusive` sums the elements
+        before each position, `reverse` sums from the end, and `where` adds only the elements it holds."""
         raise TypeError(f"{type(self).__name__} names no device, so it has no storage to scan")
 
     def softmax(self, axis: int = -1) -> Tensor[E]:

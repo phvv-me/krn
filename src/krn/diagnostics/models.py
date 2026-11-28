@@ -1,6 +1,6 @@
 from typing import Literal
 
-from krn._internals.dataclass import value
+from .._internals.dataclass import value
 
 type Vendor = Literal["nv", "amd", "apple", "intel"]
 type Severity = Literal["note", "warning", "error"]

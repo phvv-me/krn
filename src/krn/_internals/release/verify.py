@@ -30,7 +30,7 @@ from typing import Self
 
 import cyclopts
 
-from krn._internals.dataclass import value
+from ..dataclass import value
 
 ROOT = Path(__file__).resolve().parents[4]
 LOG = logging.getLogger(__name__)

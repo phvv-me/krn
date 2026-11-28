@@ -31,13 +31,13 @@ def exp2[F: fp](x: F) -> F:
     intercepted_by_capture("math.exp2")
 
 
-@exp2.specialize
+@exp2.on
 def _(x: f16 | bf16):
     """2**x of a half on a device with no function for the type, on the integers of its bits."""
     return _half_exp2_scaled(x, u64(1), i32(0))
 
 
-@exp2.specialize(target=CPU)
+@exp2.on(CPU)
 def _(x: f16 | bf16):
     """2**x of a half on a CPU, exact on every code.
 
@@ -46,7 +46,7 @@ def _(x: f16 | bf16):
     return fast.to(x.dtype) if _half_settled(fast, x) else exp2(x.to(f64)).to(x.dtype)
 
 
-@exp2.specialize(target=Apple)
+@exp2.on(Apple)
 def _(x: bf16):
     """2**x of a bf16 on an Apple GPU, which has no f64.
 

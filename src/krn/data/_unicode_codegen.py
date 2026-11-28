@@ -16,14 +16,14 @@ import logging
 import sys
 import unicodedata
 import zlib
-from enum import IntFlag
+from enum import IntFlag, auto
 from pathlib import Path
 from textwrap import dedent
 
 import cyclopts
 import numpy as np
 
-from krn._internals.arithmetic import align_up
+from .._internals.arithmetic import align_up
 
 log = logging.getLogger("unicode_tables")
 app = cyclopts.App()
@@ -42,13 +42,13 @@ class CharacterType(IntFlag):
     CASED is cased and not case-ignorable, which is what CPython's final sigma rule counts as cased.
     """
 
-    ALPHA = 1
-    DECIMAL = 2
-    DIGIT = 4
-    NUMERIC = 8
-    SPACE = 16
-    CASED = 32
-    CASE_IGNORABLE = 64
+    ALPHA = auto()
+    DECIMAL = auto()
+    DIGIT = auto()
+    NUMERIC = auto()
+    SPACE = auto()
+    CASED = auto()
+    CASE_IGNORABLE = auto()
     ALNUM = ALPHA | DECIMAL | DIGIT | NUMERIC
 
 

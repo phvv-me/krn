@@ -6,9 +6,10 @@
     cfp[f32]          a pair of floats: c64
 
 Arithmetic is closed inside one type (`uint[W] + uint[W]` raises OverflowError outside 0..2**W-1) and a Python literal
-adopts the type, so mixing types is a static error in both ty and pyrefly. A float of fewer than 16 bits (fp8, fp6, fp4,
-e8m0) is stored and converted, not computed: `.to(T.f32)` is its arithmetic, and capture refuses the rest. Lossless
-widening is confined to explicit accumulation contexts (`sum(..., acc=T)`, which widens each term once); other
+adopts the type, so unlike floats or unlike integers never mix, a static error in ty and pyrefly. An integer meeting a
+float takes its type, by C's usual arithmetic conversions, and f32 beside a Python float. A float of fewer than 16 bits
+(fp8, fp6, fp4, e8m0) is stored and converted, not computed: `.to(T.f32)` is its arithmetic, and capture refuses the
+rest. `+=` widens a narrower float to its accumulator and a store rounds once to its tensor's type; other float
 conversions are explicit. Aliases are plain assignments because a `type` alias is not callable at runtime. `uint[3]`
 also works at runtime but static checkers reject the bare int, so write `uint[L[3]]` or the alias. The format parameters
 are invariant through `_format`, which declares them, since the checkers infer a phantom parameter loosely.
@@ -24,10 +25,9 @@ from abc import ABC, abstractmethod
 from enum import StrEnum, auto
 from typing import ClassVar, Literal, Self, get_args, get_origin, overload
 
-from krn._internals.dataclass import node
-from krn.errors import TargetError
-from krn.facts.targets import Dtype, Feature, Target
-
+from ..._internals.dataclass import node
+from ...errors import TargetError
+from ...facts.targets import Dtype, Feature, Target
 from .integer import Integer, i8x4, i16x2, i32, i64, sint, u8x4, u16x2, u64, uint
 from .rational import frac
 from .scalar import L, Ordered, Scalar, host_arithmetic
@@ -73,63 +73,63 @@ class FloatingPoint[E: int, M: int, S](Ordered):
         return name_of(self.dtype)
 
     @overload
-    def __add__(self, other: FloatingPoint[E, M, S] | float) -> Self: ...
+    def __add__(self, other: FloatingPoint[E, M, S] | Integer | float) -> Self: ...
     @overload
     def __add__(self, other: complex) -> cfp[Self]: ...
-    def __add__(self, other: FloatingPoint[E, M, S] | complex) -> Self | cfp[Self]:
+    def __add__(self, other: FloatingPoint[E, M, S] | Integer | complex) -> Self | cfp[Self]:
         """The sum in the operand's type, or the complex value of its parts beside a complex literal."""
         return host_arithmetic(self)
 
     @overload
-    def __radd__(self, other: float) -> Self: ...
+    def __radd__(self, other: Integer | float) -> Self: ...
     @overload
     def __radd__(self, other: complex) -> cfp[Self]: ...
-    def __radd__(self, other: complex) -> Self | cfp[Self]:
+    def __radd__(self, other: Integer | complex) -> Self | cfp[Self]:
         return host_arithmetic(self)
 
     @overload
-    def __sub__(self, other: FloatingPoint[E, M, S] | float) -> Self: ...
+    def __sub__(self, other: FloatingPoint[E, M, S] | Integer | float) -> Self: ...
     @overload
     def __sub__(self, other: complex) -> cfp[Self]: ...
-    def __sub__(self, other: FloatingPoint[E, M, S] | complex) -> Self | cfp[Self]:
+    def __sub__(self, other: FloatingPoint[E, M, S] | Integer | complex) -> Self | cfp[Self]:
         """The difference in the operand's type, or the complex value of its parts beside a complex literal."""
         return host_arithmetic(self)
 
     @overload
-    def __rsub__(self, other: float) -> Self: ...
+    def __rsub__(self, other: Integer | float) -> Self: ...
     @overload
     def __rsub__(self, other: complex) -> cfp[Self]: ...
-    def __rsub__(self, other: complex) -> Self | cfp[Self]:
+    def __rsub__(self, other: Integer | complex) -> Self | cfp[Self]:
         return host_arithmetic(self)
 
     @overload
-    def __mul__(self, other: FloatingPoint[E, M, S] | float) -> Self: ...
+    def __mul__(self, other: FloatingPoint[E, M, S] | Integer | float) -> Self: ...
     @overload
     def __mul__(self, other: complex) -> cfp[Self]: ...
-    def __mul__(self, other: FloatingPoint[E, M, S] | complex) -> Self | cfp[Self]:
+    def __mul__(self, other: FloatingPoint[E, M, S] | Integer | complex) -> Self | cfp[Self]:
         """The product in the operand's type, or the complex value of its parts beside a complex literal."""
         return host_arithmetic(self)
 
     @overload
-    def __rmul__(self, other: float) -> Self: ...
+    def __rmul__(self, other: Integer | float) -> Self: ...
     @overload
     def __rmul__(self, other: complex) -> cfp[Self]: ...
-    def __rmul__(self, other: complex) -> Self | cfp[Self]:
+    def __rmul__(self, other: Integer | complex) -> Self | cfp[Self]:
         return host_arithmetic(self)
 
     @overload
-    def __truediv__(self, other: FloatingPoint[E, M, S] | float) -> Self: ...
+    def __truediv__(self, other: FloatingPoint[E, M, S] | Integer | float) -> Self: ...
     @overload
     def __truediv__(self, other: complex) -> cfp[Self]: ...
-    def __truediv__(self, other: FloatingPoint[E, M, S] | complex) -> Self | cfp[Self]:
+    def __truediv__(self, other: FloatingPoint[E, M, S] | Integer | complex) -> Self | cfp[Self]:
         """The quotient in the operand's type, or the complex value of its parts beside a complex literal."""
         return host_arithmetic(self)
 
     @overload
-    def __rtruediv__(self, other: float) -> Self: ...
+    def __rtruediv__(self, other: Integer | float) -> Self: ...
     @overload
     def __rtruediv__(self, other: complex) -> cfp[Self]: ...
-    def __rtruediv__(self, other: complex) -> Self | cfp[Self]:
+    def __rtruediv__(self, other: Integer | complex) -> Self | cfp[Self]:
         return host_arithmetic(self)
 
     def __pow__(self, exponent: FloatingPoint[E, M, S] | float) -> Self:

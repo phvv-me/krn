@@ -1,0 +1,85 @@
+# KernelBench level 1, problem 84: a depthwise 2D convolution with stride 1, padding 0, dilation 1 and one filter per channel,
+# no bias, of a float32 input of 64 x 128 x 256 x 512 with a square 3 by 3 kernel. The output is 254 by 510. KernelBench
+# keeps the weights as module state; this folder draws them as an input of shape channels x 1 x kernel x kernel, uniform -1
+# to 1. KernelBench draws torch.rand (0 to 1) for the input; this folder draws -1 to 1. Each image is independent, so a
+# sampled check over the batch axis is exact.
+title = "Depthwise 2D convolution, asymmetric input and square kernel"
+kernelbench_level = 1
+kernelbench_id = 84
+topics = ["convolution", "windows", "depthwise"]
+seed = 20261111
+
+[sizes.kb]
+batch = 64
+channels = 128
+multiplier = 1
+kernel = 3
+height = 256
+width = 512
+out_height = 254
+out_width = 510
+
+# One eighth of kb's batch: the same channels and planes.
+[sizes.mid]
+batch = 8
+channels = 128
+multiplier = 1
+kernel = 3
+height = 256
+width = 512
+out_height = 254
+out_width = 510
+
+[sizes.small]
+batch = 2
+channels = 3
+multiplier = 1
+kernel = 3
+height = 9
+width = 13
+out_height = 7
+out_width = 11
+
+[check]
+batch = "batch"
+
+[inputs.x]
+dtype = "float32"
+shape = ["batch", "channels", "height", "width"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[inputs.w]
+dtype = "float32"
+shape = ["channels", "multiplier", "kernel", "kernel"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+# Each output sums kernel squared products of magnitude about one-third: at most nine terms per output.
+[tolerance]
+rtol = 0.001
+atol = 0.0001
+
+# Two FLOP per multiply-add: each output element takes kernel squared multiply-adds, one channel at a time.
+[work]
+unit = "FLOP"
+ops = "2 * batch * channels * out_height * out_width * kernel * kernel"
+bytes = "4 * (batch * channels * height * width + channels * kernel * kernel + batch * channels * out_height * out_width)"
+
+[provenance.triton]
+source = "https://github.com/triton-lang/triton"
+path = "python/tutorials/01-vector-add.py"
+revision = "58c0b9ae2f888da313b3124b5d4ddfe13823922e"
+license = "MIT"
+adapted = "the masked block of the vector-add tutorial laid over the output as a 2-D tile, a direct stencil and not a GEMM: one program per (batch, channel) plane and tile of 2 rows by up to 512 columns (512 here, a whole row; the fastest of 8 tile shapes on the RTX 5080), the kernel taps unrolled with tl.static_range, each a masked load of the shifted input times the channel's scalar weight; int64 plane offsets; no autotuning"
+strictness = "float32 throughout; Triton's default contraction of each tap's multiply-add into an FMA is left on"
+
+[provenance.helion]
+source = "https://github.com/pytorch/helion"
+path = "examples/add.py"
+revision = "bfa02d4f2fbca70758b57ab3825c164dff8bce5a"
+license = "BSD-3-Clause"
+adapted = "the tiled form of add.py laid over the output, a direct stencil and not a GEMM: hl.tile over batch, channel, 2 rows and 512 columns, the kernel taps unrolled with hl.static_range, each an hl.load at the shifted input positions (taps in the padding masked to zero) times the channel's weight; a fixed Config, 4 warps; no autotuning"
+strictness = "_triton_config_enable_fp_fusion False through hl.register_tunable and the Config; fast_math off by default; float32 throughout"

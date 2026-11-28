@@ -3,6 +3,7 @@ numbers as constants and its tensors as runtime operands, two functions are two 
 not admit are refused by name on every device `krn.devices()` lists."""
 
 import functools
+from dataclasses import dataclass
 
 import numpy as np
 import pytest
@@ -10,6 +11,11 @@ import pytest
 import krn
 from krn import Const, Kernel, T, Vector, empty_like, items, kernel
 from krn.errors import CaptureError
+
+
+@dataclass
+class Holder:
+    pass
 
 
 @kernel
@@ -107,7 +113,7 @@ def test_a_kernel_defined_inside_a_function_is_refused_by_name() -> None:
 
 def test_a_bound_method_of_a_struct_kernel_is_refused_by_name() -> None:
     with pytest.raises(TypeError, match="bound method of a struct kernel"):
-        map_values(X, fn=add_at.__get__(object()))
+        map_values(X, fn=add_at.__get__(Holder()))
 
 
 @kernel
@@ -126,8 +132,8 @@ def vector_typed(x: Vector[T.f32], fn: Vector[T.f32]) -> Vector[T.f32]:
     return y
 
 
-def test_a_kernel_argument_needs_a_kernel_annotation() -> None:
-    with pytest.raises(CaptureError, match="annotated with the kernel's types"):
-        unannotated(X, fn=square)
-    with pytest.raises(CaptureError, match="annotated with the kernel's types"):
+def test_a_kernel_argument_needs_no_annotation_and_one_that_names_another_type_is_refused() -> None:
+    for device in krn.devices():
+        np.testing.assert_array_equal(unannotated(krn.tensor(X, device=device), fn=square).numpy(), X * X)
+    with pytest.raises(CaptureError, match="receives a kernel, so its annotation names one"):
         vector_typed(X, fn=square)

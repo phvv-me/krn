@@ -13,7 +13,8 @@ import krn
 from krn import Items
 from krn.debug import capture
 from krn.errors import CaptureError
-from tests.kernels import operation_names_callers as callers
+
+from ..kernels import operation_names_callers as callers
 
 
 def test_a_local_that_binds_an_operation_name_runs_its_own_value_on_every_device() -> None:
@@ -44,14 +45,17 @@ def test_a_name_bound_later_in_a_loop_is_local_before_the_loop_on_every_device(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     (tmp_path / "later_binding.py").write_text(
-        "from krn import Vector, kernel\n"
-        "from krn import types as T\n"
-        "from tests.kernels.operation_names import shadowed\n\n\n"
-        "@kernel\n"
-        "def entry(x: Vector[T.f32], out: Vector[T.f32]) -> None:\n"
-        "    out[0] = shadowed(x[0])\n"
-        "    for shadowed in range(1):\n"
-        "        out[0] = out[0] + 1.0\n"
+        """from krn import Vector, kernel
+from krn import types as T
+from tests.kernels.operation_names import shadowed
+
+
+@kernel
+def entry(x: Vector[T.f32], out: Vector[T.f32]) -> None:
+    out[0] = shadowed(x[0])
+    for shadowed in range(1):
+        out[0] = out[0] + 1.0
+"""
     )
     monkeypatch.syspath_prepend(str(tmp_path))
     caller = importlib.import_module("later_binding")
@@ -88,20 +92,26 @@ def test_a_printed_name_nothing_lowers_is_refused_by_name_on_every_device() -> N
 def test_a_body_that_moved_a_line_is_reported_as_edited(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     body_file = tmp_path / "moved_body.py"
     body_file.write_text(
-        "from krn import types as T\n"
-        "from krn._internals.operation import operation\n\n\n"
-        "@operation\n"
-        "def body(x: T.f32) -> T.f32:\n"
-        "    return x * 2.0\n"
+        """from krn import types as T
+from krn._internals.operation import operation
+
+
+@operation
+def body(x: T.f32) -> T.f32:
+    return x * 2.0
+"""
     )
     caller_file = tmp_path / "moved_caller.py"
     caller_file.write_text(
-        "from krn import Vector, kernel\n"
-        "from krn import types as T\n"
-        "from moved_body import body\n\n\n"
-        "@kernel\n"
-        "def entry(x: Vector[T.f32], out: Vector[T.f32]) -> None:\n"
-        "    out[0] = body(x[0])\n"
+        """from krn import Vector, kernel
+from krn import types as T
+from moved_body import body
+
+
+@kernel
+def entry(x: Vector[T.f32], out: Vector[T.f32]) -> None:
+    out[0] = body(x[0])
+"""
     )
     monkeypatch.syspath_prepend(str(tmp_path))
     caller = importlib.import_module("moved_caller")

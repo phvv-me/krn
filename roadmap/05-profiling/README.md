@@ -29,3 +29,5 @@
 23. [Benchmark examples: one folder, one test per language](bench-examples.md)
 24. [Benchmark languages: every example against every language](bench-languages.md)
 25. [Hardened benchmarks: precisions and sparsity as variants](bench-variants.md)
+26. [Every example against four competitors](coverage-program.md)
+27. [Leaderboard campaigns: the live list](board-campaigns.md)

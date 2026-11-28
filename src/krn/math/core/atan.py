@@ -24,7 +24,7 @@ def atan[F: fp](x: F) -> F:
     intercepted_by_capture("math.atan")
 
 
-@atan.specialize(target=CPU)
+@atan.on(CPU)
 def _(x: f16 | bf16):
     """The arctangent of a half on a CPU, exact on every code.
 
@@ -33,7 +33,7 @@ def _(x: f16 | bf16):
     return fast.to(x.dtype) if _half_settled(fast, x) else atan(x.to(f64)).to(x.dtype)
 
 
-@atan.specialize(target=Apple)
+@atan.on(Apple)
 def _(x: bf16):
     """The arctangent of a bf16 on an Apple GPU: the f32 function, rounded once.
 
@@ -45,7 +45,7 @@ def _(x: bf16):
     return result
 
 
-@atan.specialize(target=Apple)
+@atan.on(Apple)
 def _(x: f16):
     """The arctangent of an f16 on an Apple GPU: the f32 function, rounded once.
 
@@ -53,7 +53,7 @@ def _(x: f16):
     return atan(x.to(f32)).to(x.dtype)
 
 
-@atan.specialize(target=NV)
+@atan.on(NV)
 def _(x: f16):
     """The arctangent of an f16 on an NVIDIA GPU, exact on every code.
 

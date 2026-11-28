@@ -4,9 +4,8 @@ that the `*_elements` methods name, and the tests check that every element of ea
 Every instruction is an `llvm.nvvm` intrinsic that llvmlite's NVPTX backend compiles to the expected PTX, so no
 inline PTX is written."""
 
-from krn.compiler.dtypes import BF16, F16, Dtype
-from krn.errors import Span, TargetError
-
+from ...compiler.dtypes import BF16, F16, Dtype
+from ...errors import Span, TargetError
 from .address import SHARED_SPACE, TileAddress
 from .function import Function
 from .llvm_type import TARGET
@@ -21,14 +20,8 @@ F32_STRUCT = "{float, float, float, float}"
 WORD_STRUCT = {"x2": "{i32, i32}", "x4": "{i32, i32, i32, i32}"}
 
 
-class MatrixUnit:
+class MMAProduct:
     """One m16n8k16 product of `dtype` operands into f32 accumulators, printed into `function`."""
-
-    def __init__(self, function: Function, dtype: Dtype, span: Span | None = None) -> None:
-        if dtype not in MMA_SUFFIX:
-            raise TargetError(f"a matrix product of {dtype}", TARGET, NOT_COVERED, OPEN_INSTEAD, span=span)
-        self.function = function
-        self.dtype = dtype
 
     @staticmethod
     def a_elements(lane: int, register: int) -> tuple[tuple[int, int], tuple[int, int]]:
@@ -48,6 +41,12 @@ class MatrixUnit:
         """The one (row, col) element of the 16x8 f32 accumulator that `lane` holds in `register`."""
         group, quad = lane >> 2, lane & 3
         return ((group + 8 * (register >> 1), 2 * quad + (register & 1)),)
+
+    def __init__(self, function: Function, dtype: Dtype, span: Span | None = None) -> None:
+        if dtype not in MMA_SUFFIX:
+            raise TargetError(f"a matrix product of {dtype}", TARGET, NOT_COVERED, OPEN_INSTEAD, span=span)
+        self.function = function
+        self.dtype = dtype
 
     def load_a(self, shared: TileAddress, lane: str, row0: str, col0: str) -> tuple[str, ...]:
         """The 16x16 block of A at (row0, col0) of a row-major shared tile, by `ldmatrix.x4`. Lane l supplies the row

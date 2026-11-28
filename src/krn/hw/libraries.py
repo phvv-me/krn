@@ -12,12 +12,14 @@ from pathlib import Path
 from types import ModuleType
 from typing import ClassVar
 
-from krn._internals.dataclass import value
+from .._internals.dataclass import value
 
 try:
     from ctypes.macholib.dyld import dyld_find
 except ImportError:
     dyld_find = None
+
+from contextlib import suppress
 
 from patos import value_dispatch
 
@@ -273,10 +275,9 @@ class WheelLoader(SonameLoader):
 
 def _pathfinder() -> ModuleType | None:
     """cuda.pathfinder, imported at the first library lookup so that importing krn loads no CUDA package."""
-    try:
+    with suppress(ImportError):
         return import_module("cuda.pathfinder")
-    except ImportError:
-        return None
+    return None
 
 
 class NVLoader(SonameLoader):

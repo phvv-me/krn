@@ -22,7 +22,7 @@ def acos[F: fp](x: F) -> F:
     intercepted_by_capture("math.acos")
 
 
-@acos.specialize(target=CPU)
+@acos.on(CPU)
 def _(x: f16 | bf16):
     """The arccosine of a half on a CPU, exact on every code.
 
@@ -31,7 +31,7 @@ def _(x: f16 | bf16):
     return fast.to(x.dtype) if _half_settled(fast, x) else acos(x.to(f64)).to(x.dtype)
 
 
-@acos.specialize(target=NV)
+@acos.on(NV)
 def _(x: f16):
     """The arccosine of an f16 on an NVIDIA GPU, exact on every code.
 

@@ -3,8 +3,7 @@
 Read an axis straight from the call, `thread.index().x`. Capture lowers every call here at its call site, so each body
 refuses the host call by name."""
 
-from krn.types.numbers.integer import u32, u64
-
+from ...types.numbers.integer import u32, u64
 from ..declarations import intercepted_by_capture
 from ..scopes import Dim3
 

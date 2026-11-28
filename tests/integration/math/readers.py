@@ -4,16 +4,16 @@ A cell is timed beside its floor, the launch that only copies the same elements 
 share the launch, the reads and the writes, so their difference is the function alone. Both hold their elements on
 the device, so no copy to or from the host is timed.
 
-The host clock times the synchronized call, back to back with the call before it, under the stop rule of the harness
-that times the examples (`kbench.Protocol`): a warmup until 2 windows of calls agree, then samples until the 95 per
-cent interval of the median is half a per cent of it. Nothing is flushed between samples, as that harness does for a
-whole kernel: a flush leaves the elements cold, which hid the function behind the memory on a CPU and left an Apple
-GPU between 2 clock states (2026-11-20). A launch costs 0.2 to 0.4 ms on every device, which a million elements do
-not hide, so where the device has a clock of its own, which krn's profiler reads around the same call, the difference
-is taken on it. That clock is read in rounds, the floor and the cell in turn, each round after a heavy launch: an
-Apple GPU steps its clock down every 0.6 s under a load as light as these launches, to 4.6 times slower in the end,
-and half a second of copies of 32 million elements brings it back to its working clock. One more call inside a
-window of krn's profiler names what the kernel used: its threads, its registers a thread and its occupancy.
+The host clock times the synchronized call, back to back with the call before it, under the fixed counts of the harness
+that times the examples (`kbench.Protocol`): a warmup, then 2000 isolated calls, enough for the 95 per cent interval of
+the median to reach half a per cent of it (`SETTLED`). Nothing is flushed between samples, as that harness does for a
+whole kernel: a flush leaves the elements cold, which hid the function behind the memory on a CPU and left an Apple GPU
+between 2 clock states (2026-11-20). A launch costs 0.2 to 0.4 ms on every device, which a million elements do not hide,
+so where the device has a clock of its own, which krn's profiler reads around the same call, the difference is taken on
+it. That clock is read in rounds, the floor and the cell in turn, each round after a heavy launch: an Apple GPU steps
+its clock down every 0.6 s under a load as light as these launches, to 4.6 times slower in the end, and half a second of
+copies of 32 million elements brings it back to its working clock. One more call inside a window of krn's profiler names
+what the kernel used: its threads, its registers a thread and its occupancy.
 """
 
 import math
@@ -30,7 +30,7 @@ from krn.profile.bench.host import KrnWindow
 
 from ..readers import Steady
 from .cells import copied
-from .constants import ELEMENTS, STEADY
+from .constants import ELEMENTS, SETTLED, STEADY
 
 ROUNDS, ROUND_CALLS = 6, 10  # the device clock's rounds, and the calls of the floor and of the cell in each
 SETTLE_CALLS = 2  # the calls after a heavy launch that are not kept: they read up to 3 times longer on an RTX 4090
@@ -136,7 +136,7 @@ def _clocked(callee: Steady[None]) -> list[int]:
 
 def _settled(series: Stats, protocol: Protocol) -> bool:
     """Whether the median of `series` is known to the protocol's interval, with no drift past its bounds."""
-    known = HALF_WIDTH * series.rcv / math.sqrt(series.n) <= protocol.interval
+    known = HALF_WIDTH * series.rcv / math.sqrt(series.n) <= SETTLED
     return known and protocol.drift_low <= series.drift <= protocol.drift_high
 
 

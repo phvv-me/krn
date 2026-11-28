@@ -102,7 +102,7 @@ def refused(name: str, fragment: str, launch) -> None:
     except CaptureError as error:
         message = str(error).splitlines()[0]
         assert fragment in str(error), str(error)
-        log.info("refused %s: %s", name, message)
+        log.info("%s is refused: %s", name, message)
     else:
         raise AssertionError(f"expected a CaptureError for {name}")
 

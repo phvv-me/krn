@@ -4,7 +4,7 @@
 
 ## Features
 
-1. [krn.linalg](basic-linalg.md)
+1. [krn.la](basic-linalg.md)
 2. [Dense kernels](dense-performance.md)
 3. [Block linear algebra](block-linalg.md)
 4. [Translated references](translations-4.md)

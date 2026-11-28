@@ -12,7 +12,8 @@ import krn
 from krn import Blocks, Vector, block, grid, kernel
 from krn import types as T
 from krn.errors import PlacementError, TargetError
-from tests.integration.test_refusal_set import copy_f32
+
+from .test_refusal_set import copy_f32
 
 BLOCK = 2048
 

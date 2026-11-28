@@ -7,7 +7,8 @@ import pytest
 
 import krn
 from krn.errors import CaptureError
-from tests.kernels import items_callers as callers
+
+from ..kernels import items_callers as callers
 
 
 def test_pairs_of_a_ragged_grid_are_each_owned_once_on_every_device() -> None:

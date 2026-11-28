@@ -20,7 +20,8 @@ import krn
 from krn import Feature, Matrix, Vector, items, kernel, math
 from krn import types as T
 from krn.errors import TargetError
-from tests.helpers.exact_grid import Grid, mismatches, nearest, placed, step, toward
+
+from ..helpers.exact_grid import Grid, mismatches, nearest, placed, step, toward
 
 HALVES = (np.float16, ml_dtypes.bfloat16)
 DIRECTED = (

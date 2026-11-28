@@ -1,0 +1,75 @@
+# 2:4 structured sparse product: C = prune_2_4(A) @ B, A and B float16, C float32 in krn and float16 in torch. A is pruned
+# along its rows to two nonzero entries in every four, so the sparse unit executes half the multiply-adds of the dense
+# product; the work below counts the dense-equivalent 2 * m * k * n, as cuSPARSELt's and krn's effective rates do.
+title = "2:4 structured sparse matrix multiplication"
+topics = ["structured sparsity", "tensor cores", "matrix multiplication"]
+seed = 20261112
+
+[sizes.kb]
+m = 4096
+k = 4096
+n = 4096
+
+[sizes.mid]
+m = 512
+k = 4096
+n = 4096
+
+# Small is a single block of the 16 by 32 operand tiles, so it checks every entry of the product.
+[sizes.small]
+m = 64
+k = 128
+n = 64
+
+# Mid and kb check 8 rows of A's leading axis, the first and the last always, drawn with the seed; B passes whole.
+[check]
+batch = "m"
+
+# Drawn in float32 (kbench draws no float16), then rounded to float16 by each version and by the reference, so every side
+# multiplies the same float16 operands.
+[inputs.a]
+dtype = "float32"
+shape = ["m", "k"]
+distribution = "uniform"
+low = 0.0
+high = 1.0
+
+[inputs.b]
+dtype = "float32"
+shape = ["k", "n"]
+distribution = "uniform"
+low = 0.0
+high = 1.0
+
+# The oracle is the float64 product of the pruned A. Each output sums K / 2 terms of about 1/4, so the float32 accumulation
+# error is far inside rtol 1e-3; the float16 output of torch rounds each value by at most 2**-11 relative, also inside it.
+[tolerance]
+rtol = 0.001
+atol = 0.00001
+
+# Dense-equivalent FLOP, 2 * m * k * n, of which the sparse unit executes half. Bytes: the kept values of A at two bytes and
+# its metadata at two bits per entry, B at two bytes, and C at four bytes per element.
+[work]
+unit = "FLOP"
+ops = "2 * m * k * n"
+bytes = "1.25 * m * k + 2 * k * n + 4 * m * n"
+
+[provenance.torch]
+source = "torch.sparse.to_sparse_semi_structured (cuSPARSELt 2:4 kernels) and torch.mm, float16"
+
+[provenance.krn_library]
+source = "NM.prune and krn.lang.nv.nm_matmul, krn's prebuilt 2:4 product: a host call of its mma.sp m16n8k32 kernel (f32 accumulators; 128 by 128 block tiles of 8 warps, 64 by 32 warp tiles, a 3-stage cp.async ring, ldmatrix fragments). The folder writes no kernel, so it is the library route, like lib.matmul with mode ours."
+
+[provenance.triton]
+source = "https://github.com/triton-lang/triton, Triton 3.9.0 as locked in the bench environment"
+path = "python/triton/language/__init__.py and core.py: the dot entry points"
+revision = "3.9.0"
+license = "MIT"
+adapted = "a named refusal, no kernel: triton.language exposes only the dense tl.dot and tl.dot_scaled, and nothing in triton/language mentions a sparse, semi-structured or 2:4 operand, so the mma.sp product cannot be written; a dense dot over the pruned A would time another product"
+
+[provenance.helion]
+source = "https://github.com/pytorch/helion, Helion 1.6.0 as locked in the bench environment"
+path = "helion/language/matmul_ops.py (hl.dot) and the torch.addmm lowering"
+revision = "1.6.0"
+license = "BSD-3-Clause"
+adapted = "a named refusal, no kernel: hl.dot and torch.addmm lower to Triton's dense tl.dot only, and a SparseSemiStructuredTensor passed to a Helion matmul is tiled as dense storage (probed on the RTX 3090, 2026-11-24), so no 2:4 sparse tensor-core product exists in Helion"

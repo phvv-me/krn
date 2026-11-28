@@ -14,7 +14,7 @@ import krn
 from krn import Items, Vector, items, kernel, rng
 from krn import types as T
 from krn.errors import TargetError
-from krn.runtime.api import Device
+from krn.runtime.host import Device
 
 MASK = 0xFFFFFFFF
 M0, M1 = 0xD2511F53, 0xCD9E8D57

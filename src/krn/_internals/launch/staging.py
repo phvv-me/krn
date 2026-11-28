@@ -10,17 +10,17 @@ from dataclasses import fields, is_dataclass, replace
 
 import numpy as np
 
-from krn.compiler.dtypes import F4E2M1X2
-from krn.compiler.heuristics import Extent
-from krn.compiler.ir import Kernel as IrKernel
-from krn.compiler.ir import ParamType, TensorType
-from krn.errors import TargetError
-from krn.frontend.memory import Tensor
-from krn.runtime.api import Device, Event, HostArgument
-from krn.runtime.arguments import host_extent, tensor_extents
-from krn.runtime.cuda_launch import LaunchTensor
-from krn.runtime.permission import check_write
-from krn.runtime.validate import check_aliases, check_writable
+from ...compiler.dtypes import F4E2M1X2
+from ...compiler.heuristics import Extent
+from ...compiler.ir import Kernel as IrKernel
+from ...compiler.ir import ParamType, TensorType
+from ...errors import TargetError
+from ...frontend.memory import Tensor
+from ...runtime.api import Device, Event, HostArgument
+from ...runtime.arguments import host_extent, tensor_extents
+from ...runtime.cuda_launch import LaunchTensor
+from ...runtime.permission import check_write
+from ...runtime.validate import check_aliases, check_writable
 
 DEVICE_SPACE = 1 << 62  # above every host address; each device storage of a launch takes one range of STORAGE_RANGE
 STORAGE_RANGE = 1 << 40

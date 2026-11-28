@@ -44,7 +44,7 @@ def softmax_long_rows(t: RowTiling, x: Matrix[T.f16]) -> Matrix[T.f16]:
         s = math.fma(s, (m - m_new).exp(), (v - m_new).exp().sum(keepdims=True))
         m = m_new
     for cs in pipelined(x.shape[1], t.cols):
-        y[rows, cs] = (x[rows, cs].to(T.f32) - m).exp().div(s).to(x.dtype)
+        y[rows, cs] = (x[rows, cs].to(T.f32) - m).exp().div(s)
     return y
 
 

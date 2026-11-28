@@ -27,9 +27,9 @@ from typing import Annotated
 import cyclopts
 import griffe
 
-from krn._internals.dataclass import value
-from krn._internals.spec.notebook import Json
-from krn._internals.spec.notebook import read as read_notebook
+from ..dataclass import value
+from .notebook import Json
+from .notebook import read as read_notebook
 
 ROOT = Path(__file__).resolve().parents[4]
 SOURCE = ROOT / "src"

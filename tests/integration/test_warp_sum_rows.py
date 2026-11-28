@@ -18,7 +18,8 @@ from krn import types as T
 from krn.debug import capture, emit
 from krn.errors import CaptureError, TargetError
 from krn.facts.targets import Apple, Target
-from tests.helpers.warp_kernels import (
+
+from ..helpers.warp_kernels import (
     CASES,
     _warp_totals,
     sum_i8,

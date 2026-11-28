@@ -6,7 +6,7 @@ of a tile, so each bound is one i64 operand, and a masked tile variable keeps it
 values.
 """
 
-from krn.compiler.ir import (
+from ...compiler.ir import (
     Binary,
     Bitcast,
     Blocked,
@@ -33,10 +33,9 @@ from krn.compiler.ir import (
     inlined,
     is_elementwise,
 )
-from krn.compiler.validity import can_be_invalid, children
-from krn.errors import TargetError
-from krn.frontend.memory import Space
-
+from ...compiler.validity import can_be_invalid, children
+from ...errors import TargetError
+from ...frontend.memory import Space
 from .function import Function
 from .llvm_type import TARGET
 from .scalars import Scalars

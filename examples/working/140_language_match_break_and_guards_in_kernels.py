@@ -72,7 +72,7 @@ def first_hit(x: T.vf32, keys: T.vf32, out: T.vu32) -> None:
                 out[i] = T.u32(j)
                 break
         else:
-            out[i] = T.u32(99)
+            out[i] = 99
 
 
 @kernel
@@ -88,10 +88,10 @@ def guarded_next(x: T.vf32, out: T.vf32) -> None:
 def running_max(x: T.vf32, out: T.vf32) -> None:
     """A running maximum from -inf, so the first element always wins, in one thread."""
     for _ in items(1):
-        m = T.f32(-math.inf)
+        peak = -math.inf
         for k in range(x.shape[0]):
-            m = max(m, x[k])
-            out[k] = m
+            peak = max(peak, x[k])
+            out[k] = peak
 
 
 def main() -> None:

@@ -8,8 +8,8 @@ import pytest
 from scipy import special as sp
 
 import krn
+from krn import Feature
 from krn.errors import TargetError
-from krn.facts.targets import Feature
 from krn.math import lpmv
 
 F64_X = np.array([-0.7, -0.5, -0.2, 0.0, 0.3, 0.7, 0.9, 0.99])

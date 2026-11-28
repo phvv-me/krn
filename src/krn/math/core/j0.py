@@ -1,10 +1,41 @@
 from ... import math
-from ..._internals.forms import Unary
+from ..._internals.forms import RealVersioned
 from ..._internals.operation import operation
+from ...facts.targets import Apple
 from ...frontend.kernel import kernel
-from ...types.numbers.floating import fp
+from ...types.numbers.floating import f32, fp
 from ._hankel_pq import _hankel_pq
 from ._miller_j01 import _miller_j01
+
+# the approximate f32 version, fitted against scipy's float64 J0, Y0 and their modulus and phase, lowest power first
+SPLIT = 2.0
+ZERO_SQUARED = 5.783185962946784  # the first zero of J0, squared
+QUARTER_PI = 0.7853981633974483
+NEAR_TERMS = (
+    -0.17291507124900818,
+    0.013329138047993183,
+    -0.00039697031024843454,
+    6.391345323208952e-06,
+    -6.099608640397491e-08,
+)
+MODULUS = (
+    0.7978845834732056,
+    -3.1313063573179534e-06,
+    -0.04970236122608185,
+    -0.003445070469751954,
+    0.1190425232052803,
+    -0.21229572594165802,
+    0.18316535651683807,
+    -0.06643597036600113,
+)
+PHASE = (
+    -0.12499671429395676,
+    0.064437136054039,
+    -0.1732034832239151,
+    0.6240969300270081,
+    -1.5896058082580566,
+    1.8052531480789185,
+)
 
 
 @kernel
@@ -55,11 +86,12 @@ def _j0_zeros[F: fp](x: F) -> F:
     return near * g / (z + 4.0)
 
 
-@Unary
+@RealVersioned
 @operation
 def j0[F: fp](x: F) -> F:
-    """The Bessel function of the first kind of order 0, even and one at zero; NaN at infinity, as scipy gives, and
-    accurate at large whole x, where the phase x - pi/4 is never rounded.
+    """The Bessel function of the first kind J0 (scipy j0): even, one at zero, NaN at infinity.
+
+    Accurate at large whole x, where the phase x - pi/4 is never rounded.
 
     Approximate, measured on apple_m4 over uniform float32 operands: absolute error 1.2e-7 on [0, 2], 9e-8 on (2, 8],
     1.6e-7 on (8, 30], 3.6e-8 on (30, 300], and 1.3e-9 to 1e-8 beyond 300 (the test bounds are 1e-6, 5e-6 and 5e-5
@@ -76,3 +108,18 @@ def j0[F: fp](x: F) -> F:
         math.nan,
         math.where(ax <= 2.0, series, math.where(ax <= 8.0, near, math.where(ax <= 30.0, miller, hankel))),
     )
+
+
+@j0.on(Apple, method="approx")
+def _(x: f32):
+    """The approximate J0 of an f32 on an Apple GPU: one polynomial or one cosine, no series.
+
+    (z - ZERO_SQUARED) NEAR_TERMS(z) with z = x**2 up to SPLIT; past it MODULUS(q) sqrt(q) cos(x - pi/4 + q PHASE(q**2))
+    with q = 1/x, Cephes's plan. Within 4.5e-7 of the value on [0, 50] in a float32 simulation."""
+    size = math.abs(x)
+    z = size * size
+    near = (z - ZERO_SQUARED) * math.polyval(z, NEAR_TERMS)
+    inverse = 1.0 / math.fmax(size, SPLIT)
+    turn = inverse * math.polyval(inverse * inverse, PHASE) - QUARTER_PI
+    far = math.sqrt(inverse) * math.polyval(inverse, MODULUS) * math.cos(size + turn)
+    return near if size <= SPLIT else (far if size == size else size)

@@ -12,8 +12,8 @@ from collections.abc import Iterable, Mapping, Sequence
 from functools import cache
 from typing import Literal, TypeIs
 
-from krn._internals.dataclass import value
-from krn.errors import EinError
+from .._internals.dataclass import value
+from ..errors import EinError
 
 type Reduction = Literal["sum", "mean", "max", "min"]
 type Elementwise = Literal["add", "subtract", "multiply"]

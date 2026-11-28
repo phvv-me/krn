@@ -15,14 +15,14 @@ the kernel bodies of the sketch.
 """
 
 from collections.abc import Mapping
-from dataclasses import field
+from dataclasses import field, fields
 from enum import Flag, StrEnum, auto
 from functools import cache
-from types import MappingProxyType
-from typing import ClassVar, Self
+from types import MappingProxyType, UnionType
+from typing import ClassVar, Self, get_args
 
-from krn._internals.dataclass import node, value
-from krn.quantization import FloatFormat, Format, IntFormat, ScalePlacement, Special
+from .._internals.dataclass import node, value
+from ..quantization import FloatFormat, Format, IntFormat, ScalePlacement, Special
 
 
 class Flush(Flag):
@@ -127,6 +127,26 @@ class Opaque(StrEnum):
     CUBLAS_FP8_FAST = auto()  # cuBLASLt FP8 FAST_ACCUM
 
 
+class MatrixUnit(StrEnum):
+    """The matrix unit a printer forms a product on. Its shape is the block one product computes (rows, columns,
+    depth), which the dot gate reads; NONE has none. Hopper's wgmma has no printer, so sm_90a names mma.sync's block."""
+
+    NONE = auto()
+    MMA_16X8X16 = auto()  # mma.sync, NVIDIA from sm_80
+    SIMDGROUP_8X8 = auto()  # simdgroup_matrix, Apple GPUs
+
+    @property
+    def shape(self) -> tuple[int, int, int] | None:
+        """The (rows, columns, depth) block of one product, or None where no matrix unit is printed."""
+        match self:
+            case MatrixUnit.MMA_16X8X16:
+                return (16, 8, 16)
+            case MatrixUnit.SIMDGROUP_8X8:
+                return (8, 8, 8)
+            case _:
+                return None
+
+
 class Lanes(StrEnum):
     """How a target's threads run together: the schedule admits block sizes and vector widths by this."""
 
@@ -135,8 +155,117 @@ class Lanes(StrEnum):
     SINGLE = auto()  # one thread per tile, as on a CPU
 
 
+class Vendor(type):
+    """The metaclass of the target classes, so a vendor is a condition: `NV` is any NVIDIA target, `NV[89]` is sm_89
+    and newer, `NV["90a"]` is exactly sm_90a, which a later one does not forward, and `Apple[9] | NV[89]` is either
+    (`&` is both)."""
+
+    def table(cls) -> dict[str, Target]:
+        """The architectures of a vendor by name, which each target class defines for itself."""
+        raise NotImplementedError
+
+    def __getitem__(cls, number: int | str) -> Level:
+        return Level.at(cls, number)
+
+    def __and__(cls, other: Level | Condition | UnionType | Vendor) -> Condition:
+        return Condition.of(cls) & other
+
+    def __rand__(cls, other: Level | Condition | UnionType | Vendor) -> Condition:
+        return Condition.of(other) & cls
+
+
 @node
-class Target:
+class Level:
+    """One condition on a target: its vendor, and the level it needs. A level means that architecture or newer; an
+    `exact` level is one whose features a later architecture does not forward (sm_90a), so only it holds."""
+
+    vendor: Vendor
+    number: int | None = None
+    exact: bool = False
+
+    @staticmethod
+    def at(vendor: Vendor, number: int | str) -> Level:
+        """`NV[89]` or `NV["90a"]`: the level of the vendor's catalog the number names, or a refusal that lists them."""
+        exact = isinstance(number, str) and number.endswith("a")
+        spelled = number.removesuffix("a") if isinstance(number, str) else number
+        value = int(spelled) if isinstance(spelled, str) and spelled.isdigit() else spelled
+        known = sorted({found for each in vendor.table().values() if (found := each.generation) is not None})
+        if not isinstance(value, int) or value not in known:
+            raise ValueError(
+                f"{vendor.__name__}[{number!r}] names no level of the {vendor.__name__} catalog, whose levels are "
+                f"{known or 'none'}. Instead: write one of them, as {vendor.__name__}[{known[-1] if known else 0}]"
+            )
+        return Level(vendor, value, exact)
+
+    def matches(self, target: Target) -> bool:
+        """Whether `target` is of this vendor and meets the level: that architecture or a newer one, or exactly it."""
+        if not isinstance(target, self.vendor):
+            return False
+        if self.number is None:
+            return True
+        found = target.generation
+        if found is None:
+            return False
+        return found == self.number and target.arch.endswith("a") if self.exact else found >= self.number
+
+    def __str__(self) -> str:
+        if self.number is None:
+            return self.vendor.__name__
+        return f"{self.vendor.__name__}[{str(self.number) + 'a' if self.exact else self.number}]"
+
+    def __or__(self, other: Level | Condition | UnionType | Vendor) -> Condition:
+        return Condition.of(self) | other
+
+    def __ror__(self, other: Level | Condition | UnionType | Vendor) -> Condition:
+        return Condition.of(other) | self
+
+    def __and__(self, other: Level | Condition | UnionType | Vendor) -> Condition:
+        return Condition.of(self) & other
+
+    def __rand__(self, other: Level | Condition | UnionType | Vendor) -> Condition:
+        return Condition.of(other) & self
+
+
+@node
+class Condition:
+    """The key of a node of `.on`: a disjunction (`|`) of conjunctions (`&`) of levels. A call takes the node whose
+    key holds, and where several do, the most specific."""
+
+    terms: tuple[tuple[Level, ...], ...]
+
+    @staticmethod
+    def of(value: Level | Condition | UnionType | Vendor) -> Condition:
+        if isinstance(value, Condition):
+            return value
+        if isinstance(value, Level):
+            return Condition(((value,),))
+        if isinstance(value, Vendor):
+            return Condition(((Level(value),),))
+        if isinstance(value, UnionType):  # `Apple | NV`, which Python reads as a union of two classes
+            return Condition(tuple(term for member in get_args(value) for term in Condition.of(member).terms))
+        raise TypeError(f"{value!r} is no condition: write a vendor (`NV`), a level (`NV[89]`), or `|` and `&` of them")
+
+    def matches(self, target: Target) -> bool:
+        return any(all(level.matches(target) for level in term) for term in self.terms)
+
+    def __or__(self, other: Level | Condition | UnionType | Vendor) -> Condition:
+        return Condition(self.terms + Condition.of(other).terms)
+
+    def __ror__(self, other: Level | Condition | UnionType | Vendor) -> Condition:
+        return Condition.of(other) | self
+
+    def __and__(self, other: Level | Condition | UnionType | Vendor) -> Condition:
+        return Condition(tuple((*mine, *theirs) for mine in self.terms for theirs in Condition.of(other).terms))
+
+    def __rand__(self, other: Level | Condition | UnionType | Vendor) -> Condition:
+        return Condition.of(other) & self
+
+    def __str__(self) -> str:
+        return " | ".join(" & ".join(map(str, term)) for term in self.terms)
+
+
+@node
+class Target(metaclass=Vendor):
     """What a kernel is compiled for.
 
     `warp_size` is the lockstep width: 32 on NVIDIA, 64 on AMD CDNA, 32 on Apple (read from the pipeline when it is
@@ -181,11 +310,40 @@ class Target:
     # (the operation's value, then the candidates in order: a vendor library or `ours`).
     libraries: ClassVar[frozenset[str]] = frozenset()
     library_preference: ClassVar[Mapping[str, tuple[str, ...]]] = MappingProxyType({})
+    _printed_matrix_unit: ClassVar[MatrixUnit] = MatrixUnit.NONE  # the unit this vendor's printer forms a product on
+    _wide_store_bytes: ClassVar[int] = 1  # the bytes a lane of an elementwise tile store moves in one access
+    # The blocks one launch may hold at once across its rows and chunks, which a long reduction or scan is cut to fill.
+    # A planning bound, not a count of the device's multiprocessors: several a multiprocessor on any GPU. 0 where
+    # chunking buys nothing (a CPU runs a block as a loop nest, and no other row is measured).
+    _resident_blocks: ClassVar[int] = 0
 
     @property
     def library_workspace_bytes(self) -> int:
         """The workspace a vendor library may take here: 32 MiB unless the vendor documents a smaller default."""
         return 32 << 20
+
+    @property
+    def matrix_unit(self) -> MatrixUnit:
+        """The matrix unit krn forms a product on, which is NONE on a row that prints no matrix instruction."""
+        return self._printed_matrix_unit if self.tensor_core else MatrixUnit.NONE
+
+    @property
+    def group_width(self) -> int:
+        """The lanes of one group that run in lockstep, as the planned stage reads them: `warp_size` by a name no
+        vendor owns."""
+        return self.warp_size
+
+    @property
+    def wide_store_bytes(self) -> int:
+        """The most bytes one lane moves to memory in one access (a vector load or store): the width an elementwise
+        tile store is cut to."""
+        return self._wide_store_bytes
+
+    @property
+    def resident_blocks(self) -> int:
+        """The blocks one launch may hold at once across its rows and chunks, 0 where cutting a long axis into chunks
+        buys nothing: the count a chunked reduction or scan aims at."""
+        return self._resident_blocks
 
     @property
     def fp64_emulation(self) -> bool:
@@ -196,6 +354,12 @@ class Target:
     def level(self) -> int | None:
         """The number a catalog row's minimum is read against (the sm of an NVIDIA target), or None where no minimum
         applies."""
+        return None
+
+    @property
+    def generation(self) -> int | None:
+        """The number a `Level` of this vendor is read against: the sm of an NVIDIA target, the family of an Apple one,
+        and None for a vendor with no levels."""
         return None
 
     arch: str
@@ -353,6 +517,9 @@ class NV(Target):
     dialect: ClassVar[str] = "nvvm"
     lanes: ClassVar[Lanes] = Lanes.GROUPS
     group_name: ClassVar[str] = "warps"
+    _printed_matrix_unit: ClassVar[MatrixUnit] = MatrixUnit.MMA_16X8X16
+    _wide_store_bytes: ClassVar[int] = 16  # ld.global.v4.b32
+    _resident_blocks: ClassVar[int] = 2048
     prints_fast_form: ClassVar[bool] = True
     libraries: ClassVar[frozenset[str]] = frozenset({"cublaslt", "cusparse", "cusolver"})
     printf: ClassVar[bool] = True
@@ -381,6 +548,10 @@ class NV(Target):
 
     @property
     def level(self) -> int | None:
+        return self.sm
+
+    @property
+    def generation(self) -> int | None:
         return self.sm
 
     @property
@@ -537,6 +708,11 @@ class Apple(Target):
     dialect: ClassVar[str] = "air"
     lanes: ClassVar[Lanes] = Lanes.GROUPS
     group_name: ClassVar[str] = "SIMD-groups"
+    _printed_matrix_unit: ClassVar[MatrixUnit] = MatrixUnit.SIMDGROUP_8X8
+    _wide_store_bytes: ClassVar[int] = 16
+    # measured on an M4 Pro (20 GPU cores), 2026-11-26: a softmax row of 2**20 entries took 1.0 ms at 64, 1.4 at 256,
+    # 1.8 at 512 and 4.6 at 2048, since every block of the joining phase folds all the partials
+    _resident_blocks: ClassVar[int] = 64
     libraries: ClassVar[frozenset[str]] = frozenset({"mps"})
     # MLX also keeps its own steel kernels over MPS on the GPU, and MPSMatrixDecompositionCholesky is the GPU option
     # for Cholesky, not the default.
@@ -558,6 +734,10 @@ class Apple(Target):
     # the best at the large size; a small launch would take 16.
     item_run: ClassVar[int] = 4
     family: int
+
+    @property
+    def generation(self) -> int | None:
+        return self.family
 
     @classmethod
     def table(cls) -> dict[str, Target]:
@@ -671,3 +851,15 @@ def registry() -> dict[str, Target]:
 def all_targets() -> tuple[Target, ...]:
     """Every architecture the tables know: the list to audit a family or a ladder against."""
     return tuple(registry().values())
+
+
+@cache
+def kernel_facts() -> frozenset[str]:
+    """The names a kernel body may read through a target: the fields and public properties of each target class.
+
+    A class variable is a vendor's table, not a fact of the capture, so no body reads one."""
+    names: set[str] = set()
+    for cls in (Target, *Target.__subclasses__()):
+        names |= {f.name for f in fields(cls)}
+        names |= {name for name, value in vars(cls).items() if isinstance(value, property) and name[0] != "_"}
+    return frozenset(names)

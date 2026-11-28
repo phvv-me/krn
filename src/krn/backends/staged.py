@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from ..runtime.api import Event, HostArgument, Stream
+    from .prepared import Prepared
 
 
 class Staged(ABC):
@@ -23,3 +24,15 @@ class Staged(ABC):
     @abstractmethod
     def submit(self, stream: Stream, arguments: Sequence[HostArgument]) -> Event:
         """Queue the launch on `stream` as `start` does, and return the event that resolves once it has run."""
+
+    @abstractmethod
+    def prepare(self) -> Prepared | None:
+        """This launch as a `Prepared` one, or None when a call of other tensors must be encoded anew.
+
+        A struct that holds a tensor is such a call."""
+
+    @abstractmethod
+    def rebound(self, arguments: Sequence[HostArgument]) -> Staged:
+        """The same launch encoded for other arguments of the same dtypes, shapes, strides and devices.
+
+        Only the values the arguments pass change, such as each tensor's address, so nothing is planned again."""

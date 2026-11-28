@@ -33,6 +33,19 @@ Refs: 35, 192, 194
 
 Initialize runtime/compiler caches explicitly; establish a stable run state rather than choosing the best-looking warmup count.
 
+Decided (owner, 2026-11-24: "Fixed counts, but half warmups and batches. Timeout needs to be lower too. Our kernel can't be compiling for over 10s I think and execution can't take more than 3s in general for every example"). `kbench.protocol.Protocol` now runs the same counts for every version, with no stop rule on a series' spread:
+- warm-up: 25 calls back to back, and on for at least 0.25 s so a short call still brings the clocks up;
+- steady series: 50 batches, each of K calls sized from the warm call to last about 1 ms (at most 1000 calls);
+- settle: 20 calls, each cooled and flushed;
+- latency series: 30 isolated calls, each after a flush.
+
+Bounds, each enforced by the bench plugin with a watchdog 30 s past it that records `timeout` and ends a process stuck in native code (an MPS cumsum that never completed, M4 Pro, 2026-11-23):
+- the body of a version (inputs placed, the first call with any compile, the check): 10 s (`compile_seconds`);
+- the timed series together: 3 s (`run_seconds`), so a call of more than about 22 ms times out;
+- an item's setup and teardown (inputs and reference made and freed): the campaign's `test_timeout`, 120 s.
+
+A campaign's unrecorded first round lifts the compile bound (`prime_compile_seconds`, 1800 s) so caches and autotuners fill once; every recorded round runs under 10 s. First check, RTX 4090 softmax: every competitor passes; krn's plain `_krn.py` takes 196 us a call at small (krn_library 19, torch 3) and times out at mid.
+
 #### [ ] Clean build {#bench-build-clean}
 Depends: #bench-workload
 Refs: 35, 189, 190

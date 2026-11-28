@@ -23,7 +23,7 @@ def asin[F: fp](x: F) -> F:
     intercepted_by_capture("math.asin")
 
 
-@asin.specialize(target=CPU)
+@asin.on(CPU)
 def _(x: f16 | bf16):
     """The arcsine of a half on a CPU, exact on every code.
 
@@ -32,7 +32,7 @@ def _(x: f16 | bf16):
     return fast.to(x.dtype) if _half_settled(fast, x) else asin(x.to(f64)).to(x.dtype)
 
 
-@asin.specialize(target=Apple)
+@asin.on(Apple)
 def _(x: bf16):
     """The arcsine of a bf16 on an Apple GPU: the f32 function, rounded once.
 
@@ -44,7 +44,7 @@ def _(x: bf16):
     return result
 
 
-@asin.specialize(target=NV)
+@asin.on(NV)
 def _(x: f16):
     """The arcsine of an f16 on an NVIDIA GPU, exact on every code.
 

@@ -11,8 +11,9 @@ import krn
 from krn import Items
 from krn.data import strings as S
 from krn.data.unicode_tables import unicode_arrays
-from krn.runtime.api import Device
-from tests.helpers.placed import placed
+from krn.runtime.host import Device
+
+from ..helpers.placed import placed
 
 ALPHABET = "ab 9é€😀\t"  # ASCII, two-, three- and four-byte code points, and a tab
 CASE_ALPHABET = "aZéÉßøØ" + chr(0x3B1) + chr(0x3A3) + chr(0x3C2) + "😀 "  # full case mappings (ß to SS), final sigma

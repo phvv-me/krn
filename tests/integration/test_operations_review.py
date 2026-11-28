@@ -10,29 +10,38 @@ import pytest
 import krn
 from krn.debug import capture
 from krn.errors import CaptureError
-from tests.kernels import operation_review_callers as callers
-from tests.kernels.review import callers as relative_callers
+
+from ..kernels import operation_review_callers as callers
+from ..kernels.review import callers as relative_callers
 
 
 def test_an_edited_helper_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     body_file = tmp_path / "helper_module.py"
     body_file.write_text(
-        "from krn import types as T\n"
-        "from krn._internals.operation import operation\n\n\n"
-        "def helper(v: T.f32) -> T.f32:\n"
-        "    return v * 3.0\n\n\n"
-        "@operation\n"
-        "def body(x: T.f32) -> T.f32:\n"
-        "    return helper(x)\n"
+        """from krn import types as T
+from krn._internals.operation import operation
+
+
+def helper(v: T.f32) -> T.f32:
+    return v * 3.0
+
+
+@operation
+def body(x: T.f32) -> T.f32:
+    return helper(x)
+"""
     )
     caller_file = tmp_path / "helper_caller.py"
     caller_file.write_text(
-        "from krn import Vector, kernel\n"
-        "from krn import types as T\n"
-        "from helper_module import body\n\n\n"
-        "@kernel\n"
-        "def entry(x: Vector[T.f32], out: Vector[T.f32]) -> None:\n"
-        "    out[0] = body(x[0])\n"
+        """from krn import Vector, kernel
+from krn import types as T
+from helper_module import body
+
+
+@kernel
+def entry(x: Vector[T.f32], out: Vector[T.f32]) -> None:
+    out[0] = body(x[0])
+"""
     )
     monkeypatch.syspath_prepend(str(tmp_path))
     caller = importlib.import_module("helper_caller")
@@ -65,13 +74,14 @@ def test_a_relative_import_reaches_its_refusal_on_nv() -> None:
 
 
 def test_an_exec_defined_operation_is_refused_at_capture_by_name(monkeypatch: pytest.MonkeyPatch) -> None:
-    source = (
-        "from krn import types as T\n"
-        "from krn._internals.operation import operation\n\n\n"
-        "@operation\n"
-        "def exec_op(x: T.f32) -> T.f32:\n"
-        "    return x * 7.0\n"
-    )
+    source = """from krn import types as T
+from krn._internals.operation import operation
+
+
+@operation
+def exec_op(x: T.f32) -> T.f32:
+    return x * 7.0
+"""
     namespace: dict[str, object] = {}
     exec(compile(source, "<string>", "exec"), namespace)  # registering needs no source text
     monkeypatch.setattr(callers, "exec_op", namespace["exec_op"])

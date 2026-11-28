@@ -9,11 +9,11 @@ import numpy as np
 import pytest
 
 import krn
-from krn import Blocks, Vector, block, grid, kernel, shared_array, thread
+from krn import Blocks, Kernel, Vector, block, grid, kernel, shared_array, thread
 from krn import types as T
 from krn.errors import CaptureError
-from krn.frontend.kernel import Kernel
-from tests.helpers.named_refusals import ran
+
+from ..helpers.named_refusals import ran
 
 THREADS = 256
 BLOCKS = 3

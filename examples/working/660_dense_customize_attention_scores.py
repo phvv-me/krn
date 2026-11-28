@@ -31,12 +31,14 @@ from krn import Kernel, Matrix, items, kernel
 from krn import math as kmath
 from krn import types as T
 
+LOWEST = -1.0e30  # below every score yet finite, so a row's maximum minus it is never NaN
+
 log = logging.getLogger("660_dense_customize_attention_scores")
 
 
 @kernel
-def dot(q: Matrix[T.f32], k: Matrix[T.f32], row: T.i64, key: int, dims: T.i64) -> T.f32:
-    total = T.f32(0.0)
+def dot(q: Matrix[T.f32], k: Matrix[T.f32], row: T.i64, key: int, dims: T.i64):
+    total = 0.0
     for j in range(dims):
         total += q[row, j] * k[key, j]
     return total
@@ -67,16 +69,16 @@ def attention(
 ) -> None:
     dims = T.i64(q.shape[1])
     for row in items(q.shape[0]):
-        high = T.f32(-1.0e30)
+        high = LOWEST
         for key in range(k.shape[0]):
             if mask_mod(row, key):
                 high = max(high, score_mod(dot(q, k, row, key, dims) * scale, row, key))
-        total = T.f32(0.0)
+        total = 0.0
         for key in range(k.shape[0]):
             if mask_mod(row, key):
                 total += kmath.exp(score_mod(dot(q, k, row, key, dims) * scale, row, key) - high)
         for c in range(v.shape[1]):
-            acc = T.f32(0.0)
+            acc = 0.0
             for key in range(k.shape[0]):
                 if mask_mod(row, key):
                     weight = kmath.exp(score_mod(dot(q, k, row, key, dims) * scale, row, key) - high)

@@ -1,7 +1,7 @@
 """A parameter of a printed function: its LLVM type text, the name it is read under, and on AIR the argument metadata of
 the buffer or system value it binds to."""
 
-from krn._internals.dataclass import value
+from ..dataclass import value
 
 
 @value

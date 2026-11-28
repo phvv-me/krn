@@ -7,9 +7,9 @@ test is collected, so a misspelled requirement never selects nothing.
 from dataclasses import fields
 from typing import Self
 
-from krn._internals.dataclass import value
-from krn.facts.targets import Dtype, Feature, registry
-from krn.frontend.memory import Space
+from ...facts.targets import Dtype, Feature, registry
+from ...frontend.memory import Space
+from ..dataclass import value
 
 BACKENDS = ("cpu", "cuda", "metal", "hip", "intel")
 ISAS = ("avx2", "avx512", "amx", "neon")

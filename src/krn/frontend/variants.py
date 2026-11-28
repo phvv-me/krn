@@ -20,13 +20,12 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Concatenate, overload
 
-from krn._internals.dataclass import node
-from krn.debug import Explanation
-from krn.errors import TargetError
-from krn.facts.targets import Feature, Target
-from krn.runtime.api import Device, HostArgument, explain_placement, place
-from krn.runtime.settings import Settings, current_settings, retained
-
+from .._internals.dataclass import node
+from ..debug import Explanation
+from ..errors import TargetError
+from ..facts.targets import Feature, Target
+from ..runtime.api import Device, HostArgument, explain_placement, place
+from ..runtime.settings import Settings, current_settings, retained
 from .geometry import Geometry
 from .kernel import Kernel, Placed
 

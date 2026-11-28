@@ -1,11 +1,13 @@
-"""A Python literal adopts the tensor's dtype, and two typed operands of different dtypes never combine implicitly
+"""A Python literal adopts the tensor's dtype, an integer meeting a float converts as in C, and unlike integers or
+unlike floats never combine implicitly
 
 `f16 + 1` is an f16 result, since the 1 is a literal and takes the dtype it meets. A literal that does not fit that
 dtype is refused at capture by name, so `i8 + 200` and `u8 + (-1)` never wrap, and `f16 + 70000.0` is out of range.
-A literal that only rounds is accepted: 2049 becomes 2048 in f16. Two typed operands never combine implicitly, so i32
-with f32, i8 with u8, and a zero-dimensional f16 parameter with an f32 tensor each raise `dtype mismatch in `+``, and
-the explicit conversion named in the message fixes it. Not shown: an element 127 plus a literal 1 overflowing an i8 at
-run time, which the checked lowering of #num-divzero-lowering owns.
+A literal that only rounds is accepted: 2049 becomes 2048 in f16. An integer meeting a float converts to the float's
+type, by C's usual arithmetic conversions, so i32 + f32 is an f32 sum. Unlike integers and unlike floats never combine
+implicitly, so i8 with u8 and a zero-dimensional f16 parameter with an f32 tensor each raise `dtype mismatch in `+``,
+and the explicit conversion named in the message fixes it. Not shown: an element 127 plus a literal 1 overflowing an
+i8 at run time, which the checked lowering of #num-divzero-lowering owns.
 
 Milestone: 1
 Topics: literals, promotion, dtype mismatch, capture refusals
@@ -79,12 +81,6 @@ def scalar_f16_plus_f16(s: T.f16, x: T.vf16, out: T.vf16) -> None:
         out[i] = x[i] + s
 
 
-@kernel
-def i32_plus_f32_converted(x: T.vi32, y: T.vf32, out: T.vf32) -> None:
-    for i in items(x.shape[0]):
-        out[i] = T.f32(x[i]) + y[i]
-
-
 def refused(level: str, name: str, fragment: str, launch: Callable[[], None]) -> None:
     """The launch must raise a CaptureError whose message holds `fragment`; capture runs before any device write."""
     try:
@@ -136,12 +132,6 @@ def check(device: krn.host.Device) -> None:
     )
     refused(
         level,
-        "i32 + f32",
-        "dtype mismatch in `+`: i32 and f32; int to float",
-        lambda: i32_plus_f32[device](np.zeros(2, np.int32), np.zeros(2, np.float32), np.zeros(2, np.float32)),
-    )
-    refused(
-        level,
         "i8 + u8",
         "dtype mismatch in `+`: i8 and u8; convert one side",
         lambda: i8_plus_u8[device](np.zeros(2, np.int8), np.zeros(2, np.uint8), np.zeros(2, np.int8)),
@@ -164,9 +154,9 @@ def check(device: krn.host.Device) -> None:
         log.info("%s a zero-dimensional f16 next to an f16 tensor is typed and adds 1", level)
 
     converted = np.zeros(2, np.float32)
-    i32_plus_f32_converted[device](np.array([1, 2], np.int32), np.array([0.5, 0.25], np.float32), converted)
+    i32_plus_f32[device](np.array([1, 2], np.int32), np.array([0.5, 0.25], np.float32), converted)
     np.testing.assert_array_equal(converted, np.array([1.5, 2.25], np.float32))
-    log.info("%s T.f32(x) converts one side and the sum is %s", level, converted.tolist())
+    log.info("%s i32 + f32 converts the integer, as C does, and the sum is %s", level, converted.tolist())
 
 
 if __name__ == "__main__":

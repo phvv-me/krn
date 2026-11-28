@@ -9,8 +9,7 @@ from statistics import linear_regression
 from types import TracebackType
 from typing import TYPE_CHECKING
 
-from krn._internals.dataclass import value
-
+from .._internals.dataclass import value
 from ..errors import TargetError
 from .enums import Activity, SpanKind
 

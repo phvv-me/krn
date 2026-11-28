@@ -6,9 +6,9 @@ distribution that is not installed is refused by name; nothing here falls back t
 
 from importlib.metadata import PackageNotFoundError, version
 
-from krn._internals.layers import CompilerIdentity, RuntimeIdentity
-from krn._internals.route import FRONTEND, RouteIdentity
-from krn.errors import TargetError
+from ...errors import TargetError
+from ..layers import CompilerIdentity, RuntimeIdentity
+from ..route import FRONTEND, RouteIdentity
 
 PRINTER = CompilerIdentity(name="nvvm-printer", vendor="krn", version="1")
 LIBNVVM, CORE, NVJITLINK = "nvidia-nvvm", "cuda-core", "nvidia-nvjitlink"

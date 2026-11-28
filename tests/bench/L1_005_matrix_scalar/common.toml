@@ -1,0 +1,58 @@
+# KernelBench level 1, problem 5: matrix-scalar multiplication C = A * s with s = 3.14, of a float32 matrix of 65536 by
+# 16384 at kb. KernelBench draws torch.rand (0 to 1); this folder draws -1 to 1. The scalar is fixed by the problem.
+title = "Matrix-scalar multiplication"
+kernelbench_level = 1
+kernelbench_id = 5
+topics = ["elementwise", "matrix"]
+seed = 20261111
+
+[sizes.kb]
+m = 65536
+n = 16384
+
+[sizes.mid]
+m = 4096
+n = 16384
+
+[sizes.small]
+m = 50
+n = 70
+
+[check]
+batch = "m"
+
+[inputs.a]
+dtype = "float32"
+shape = ["m", "n"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[tolerance]
+rtol = 0.0001
+atol = 0.000001
+# Agreement: versions inside `ulp` spacings of float32 from the float64 reference differ from each other by at
+# most twice it, and a version outside is `loose`. Eight times the smallest error any version reached at mid on
+# the M4 Pro and the RTX 4090 (1.06, krn on Apple M4 Pro, 2026-11-15), raised to a power of two, and at least 8.
+ulp = 16
+
+[work]
+unit = "FLOP"
+ops = "m * n"
+bytes = "8 * m * n"
+
+[provenance.triton]
+source = "https://github.com/triton-lang/triton"
+path = "python/tutorials/01-vector-add.py"
+revision = "v3.9.0"
+license = "MIT"
+adapted = "the elementwise kernel with a 1024-lane block over the flattened matrix, int64 offsets and the mask, with the body x * 3.14; no autotuning"
+strictness = "float32 throughout, the scalar a float32 constant as torch rounds it; no fast-math switch"
+
+[provenance.helion]
+source = "https://github.com/pytorch/helion"
+path = "examples/add.py"
+revision = "v1.6.0"
+license = "BSD-3-Clause"
+adapted = "the 1-D elementwise form of add.py over the matrix viewed flat, the body v * 3.14; a fixed Config of 16384-element tiles and 8 warps; no autotuning"
+strictness = "_triton_config_enable_fp_fusion False through hl.register_tunable and the Config; fast_math off by default; float32 throughout"

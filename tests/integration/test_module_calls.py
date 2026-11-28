@@ -4,7 +4,8 @@
 import numpy as np
 
 import krn
-from tests.kernels import module_calls as kernels
+
+from ..kernels import module_calls as kernels
 
 
 def test_qualified_frexp_unpacks_into_mantissa_and_exponent_on_every_device() -> None:

@@ -13,7 +13,7 @@ import ast
 import copy
 from collections.abc import Iterator, Sequence
 
-from krn._internals.dataclass import value
+from .._internals.dataclass import value
 
 
 def exits(body: Sequence[ast.stmt]) -> Iterator[ast.Break | ast.Continue]:

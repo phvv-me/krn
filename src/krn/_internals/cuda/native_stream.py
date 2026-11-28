@@ -64,6 +64,14 @@ class NativeStream(ABC):
         The copy returns at once and lands once the work before it has run; release the memory with `free_host`."""
 
     @abstractmethod
+    def lease_mapped(self, nbytes: int) -> tuple[int, int]:
+        """A page-locked buffer of `nbytes` mapped into the device: its host address and its device address."""
+
+    @abstractmethod
+    def give_mapped(self, nbytes: int, buffer: tuple[int, int]) -> None:
+        """Take back a mapped buffer once the launch that wrote it has been read."""
+
+    @abstractmethod
     def free_host(self, address: int) -> None:
         """Release page-locked host memory from `download`."""
 

@@ -19,10 +19,10 @@ import krn
 from krn import lib
 from krn.errors import TargetError
 from krn.facts.targets import NV
+from krn.la.sparse import N1M2, N2M4, NM
 from krn.lang.nv import loaded, nm_matmul
 from krn.lib.lib import NoCandidate
-from krn.linalg.sparse import N1M2, N2M4, NM
-from krn.runtime.api import Device
+from krn.runtime.host import Device
 
 ML = pytest.importorskip("ml_dtypes")
 M, K, N = 64, 256, 48  # M is a multiple of 16, K of 32 and N of 8: the instruction tiles, with no ragged edge

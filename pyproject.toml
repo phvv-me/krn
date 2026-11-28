@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "krn"
-version = "0.0.1"
+version = "0.0.2"
 description = "A typed Python kernel language, in development"
 readme = "README.md"
 requires-python = ">=3.14,<3.15"
@@ -19,7 +19,6 @@ classifiers = [
   "Topic :: Software Development :: Compilers",
 ]
 dependencies = [
-  "kbench[report]>=0.0.1,<0.1",
   "numpy>=2.5.4,<3",
   "patos>=0.0.15,<0.1",
   "psutil>=7.2,<8",
@@ -193,36 +192,38 @@ ignore = [
 [tool.pyrefly]
 project-includes = ["src", "tests", "examples"]
 search-path = ["src", ".", "src/stubs"]
+# torch (an extra) and kbench (the private harness; PyPI's kbench is another project): checked where installed
+ignore-missing-imports = ["torch", "torch.*", "kbench", "kbench.*"]
 project-excludes = [
   "tests/kernels/**",
   "src/krn/lib/lib_kernels.py",
   "tests/typing/*_bad.py",
+  # the leaderboard's harness is a package of its own with its own checker settings (tests/bench/harness/pyproject.toml)
+  "tests/bench/harness/**",
   # competitor versions import toolchains this environment lacks; they run in their own environments
-  "examples/kernelbench/*/_triton.py",
-  "examples/kernelbench/*/_cuda.py",
-  "examples/kernelbench/*/_cute.py",
-  "examples/kernelbench/*/_cutile.py",
-  "examples/kernelbench/*/_helion.py",
-  "examples/kernelbench/*/_tilelang.py",
-  "examples/kernelbench/*/_tilus.py",
-  "examples/kernelbench/*/_jax.py",
-  "examples/kernelbench/*/_cupy.py",
-  "examples/kernelbench/*/_numba.py",
-  "examples/kernelbench/*/_mlx.py",
-  "examples/kernelbench/*/_taichi.py",
-  "examples/kernelbench/*/_warp.py",
-  "examples/kernelbench/*/_pallas.py",
-  "examples/kernelbench/*/_hip.py",
-  "examples/kernelbench/*/_triton_autotune.py",
-  "examples/kernelbench/*/_helion_autotune.py",
-  "examples/kernelbench/*/_gold.py",
-  "examples/kernelbench/*/_nvmath.py",
+  "tests/bench/*/_triton.py",
+  "tests/bench/*/_cuda.py",
+  "tests/bench/*/_cute.py",
+  "tests/bench/*/_cutile.py",
+  "tests/bench/*/_helion.py",
+  "tests/bench/*/_tilelang.py",
+  "tests/bench/*/_tilus.py",
+  "tests/bench/*/_jax.py",
+  "tests/bench/*/_cupy.py",
+  "tests/bench/*/_numba.py",
+  "tests/bench/*/_mlx.py",
+  "tests/bench/*/_taichi.py",
+  "tests/bench/*/_warp.py",
+  "tests/bench/*/_pallas.py",
+  "tests/bench/*/_hip.py",
+  "tests/bench/*/_triton_autotune.py",
+  "tests/bench/*/_helion_autotune.py",
+  "tests/bench/*/_gold.py",
+  "tests/bench/*/_nvmath.py",
 ]
 python-version = "3.14"
 
-# Scoped exceptions (2026-11-16). Every file below either shows code krn refuses, written wrong on purpose so the
-# refusal can be captured, or uses a krn idiom Python's type system cannot state. Each file relaxes only the rules it
-# trips, and the rules stay on everywhere else. The comment above a block is its reason.
+# Scoped exceptions (2026-11-16): each file below relaxes only the rules it trips; the comment above a block says why.
 
 # the file shows code that krn refuses, written wrong on purpose
 [[tool.pyrefly.sub-config]]
@@ -570,21 +571,41 @@ bad-argument-type = false
 python-version = "3.14"
 extra-paths = ["src/stubs", ".", "src"]
 
+# torch and kbench, as for pyrefly above: checked where installed, skipped by the public CI.
+[tool.ty.analysis]
+allowed-unresolved-imports = ["torch", "torch.**", "kbench", "kbench.**"]
+
 # The typed `krn.math` overloads are stubs whose bodies raise NotImplementedError (the compiler lowers the call, the body never runs).
 [tool.ty.rules]
 useless-overload-body = "ignore"
 
-# The unknown-name case of the refusal set names a function that is not defined, on purpose: the kernel must be captured
-# against the missing name to be refused by name. Scoped to that one file, so the rule stays on everywhere else.
+# the refusal set's unknown-name case calls an undefined function on purpose, so capture refuses it by name
 [[tool.ty.overrides]]
 include = ["tests/integration/test_refusal_set.py"]
 
 [tool.ty.overrides.rules]
 unresolved-reference = "ignore"
 
-# Scoped exceptions (2026-11-16). Every file below either shows code krn refuses, written wrong on purpose so the
-# refusal can be captured, or uses a krn idiom Python's type system cannot state. Each file relaxes only the rules it
-# trips, and the rules stay on everywhere else. The comment above a block is its reason.
+# untyped mpmath builds `mpf` at run time, a value to ty under mpmath 1.4: the tests that annotate with it (2026-11-27)
+[[tool.ty.overrides]]
+include = [
+  "tests/helpers/elementary.py",
+  "tests/helpers/half_exact.py",
+  "tests/helpers/narrow_grid.py",
+  "tests/helpers/quad.py",
+  "tests/integration/math/builders.py",
+  "tests/integration/math/measure.py",
+  "tests/integration/math/oracles.py",
+  "tests/integration/test_float128.py",
+  "tests/integration/test_math_cte.py",
+  "tests/integration/test_math_fractions.py",
+  "tests/integration/test_math_series.py",
+]
+
+[tool.ty.overrides.rules]
+invalid-type-form = "ignore"
+
+# Scoped exceptions (2026-11-16): each file below relaxes only the rules it trips; the comment above a block says why.
 
 # the file shows code that krn refuses, written wrong on purpose
 [[tool.ty.overrides]]
@@ -918,25 +939,26 @@ exclude = [
   "tests/kernels",
   "src/krn/lib/lib_kernels.py",
   "tests/typing/*_bad.py",
-  "examples/kernelbench/*/_triton.py",
-  "examples/kernelbench/*/_cuda.py",
-  "examples/kernelbench/*/_cute.py",
-  "examples/kernelbench/*/_cutile.py",
-  "examples/kernelbench/*/_helion.py",
-  "examples/kernelbench/*/_tilelang.py",
-  "examples/kernelbench/*/_tilus.py",
-  "examples/kernelbench/*/_jax.py",
-  "examples/kernelbench/*/_cupy.py",
-  "examples/kernelbench/*/_numba.py",
-  "examples/kernelbench/*/_mlx.py",
-  "examples/kernelbench/*/_taichi.py",
-  "examples/kernelbench/*/_warp.py",
-  "examples/kernelbench/*/_pallas.py",
-  "examples/kernelbench/*/_hip.py",
-  "examples/kernelbench/*/_triton_autotune.py",
-  "examples/kernelbench/*/_helion_autotune.py",
-  "examples/kernelbench/*/_gold.py",
-  "examples/kernelbench/*/_nvmath.py",
+  "tests/bench/harness",
+  "tests/bench/*/_triton.py",
+  "tests/bench/*/_cuda.py",
+  "tests/bench/*/_cute.py",
+  "tests/bench/*/_cutile.py",
+  "tests/bench/*/_helion.py",
+  "tests/bench/*/_tilelang.py",
+  "tests/bench/*/_tilus.py",
+  "tests/bench/*/_jax.py",
+  "tests/bench/*/_cupy.py",
+  "tests/bench/*/_numba.py",
+  "tests/bench/*/_mlx.py",
+  "tests/bench/*/_taichi.py",
+  "tests/bench/*/_warp.py",
+  "tests/bench/*/_pallas.py",
+  "tests/bench/*/_hip.py",
+  "tests/bench/*/_triton_autotune.py",
+  "tests/bench/*/_helion_autotune.py",
+  "tests/bench/*/_gold.py",
+  "tests/bench/*/_nvmath.py",
 ]
 
 [tool.pytest.ini_options]

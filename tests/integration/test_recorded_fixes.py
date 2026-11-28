@@ -13,10 +13,9 @@ import warnings
 import numpy as np
 
 import krn
-from krn import Const, Vector, block, empty, items, kernel, pipelined, struct, zeros
+from krn import Const, PrecisionWarning, Vector, block, empty, items, kernel, pipelined, struct, zeros
 from krn import math as kmath
 from krn import types as T
-from krn.errors import PrecisionWarning
 from krn.facts.targets import Dtype as Token
 
 GRID = np.linspace(-4.0, 4.0, 33)

@@ -8,9 +8,8 @@ of a half precision value (`krn.compiler.half_tables`) has codes of 16 bits, rea
 holds a word of 16 bits for each, least significant byte first.
 """
 
-from krn.compiler.dtypes import U1
-from krn.compiler.ir import TABLE_PREFIX, Intrinsic
-
+from ...compiler.dtypes import U1
+from ...compiler.ir import TABLE_PREFIX, Intrinsic
 from .function import Function
 from .llvm_type import ScalarType
 

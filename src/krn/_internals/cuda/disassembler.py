@@ -14,9 +14,9 @@ from functools import cache
 from importlib.metadata import PackageNotFoundError, distribution
 from pathlib import Path
 
-from krn._internals.cuda import toolkit
-from krn._internals.cuda.native_compiler import Sass
-from krn.errors import TargetError
+from ...errors import TargetError
+from . import toolkit
+from .native_compiler import Sass
 
 WHEEL = "nvidia-cuda-nvdisasm"
 NVDISASM = "nvdisasm"

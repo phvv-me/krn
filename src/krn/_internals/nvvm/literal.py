@@ -2,9 +2,8 @@
 
 import struct
 
-from krn.compiler.dtypes import I64, PY_INT, U1, Dtype, Kind
-from krn.errors import Span, TargetError
-
+from ...compiler.dtypes import I64, PY_INT, U1, Dtype, Kind
+from ...errors import Span, TargetError
 from .llvm_type import TARGET, ScalarType
 
 

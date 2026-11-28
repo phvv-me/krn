@@ -1,15 +1,15 @@
 """The subset of `cuda.bindings.nvjitlink` (nvJitLink, cuda-bindings 13.5) that the header link calls. A call that
 returns nothing has no result type in the binding's signature, and a failure raises `nvJitLinkError`."""
 
-from enum import IntEnum
+from enum import IntEnum, auto
 
 class nvJitLinkError(Exception): ...
 
 class InputType(IntEnum):
     NONE = 0
-    CUBIN = 1
-    PTX = 2
-    LTOIR = 3
+    CUBIN = auto()
+    PTX = auto()
+    LTOIR = auto()
 
 def create(num_options: int, options: list[str]) -> int: ...
 def add_data(handle: int, input_type: InputType, data: bytes, size: int, name: str) -> None: ...

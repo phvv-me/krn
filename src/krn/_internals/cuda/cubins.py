@@ -5,8 +5,7 @@ import json
 import logging
 from pathlib import Path
 
-from krn._internals.artifacts import ArtifactIdentity, ArtifactStore
-
+from ..artifacts import ArtifactIdentity, ArtifactStore
 from .native_compiler import Build, Sass
 
 log = logging.getLogger(__name__)

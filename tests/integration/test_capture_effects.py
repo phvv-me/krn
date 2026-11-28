@@ -1,5 +1,5 @@
-"""What a kernel may read at capture, on every device `krn.devices()` lists. A module variable is not visible in a
-kernel, whether it is read or mutated, and the refusal names it and says what to pass instead. The standard
+"""What a kernel may read at capture, on every device `krn.devices()` lists. A module constant that holds a number is
+read as its value, and module state that a kernel mutates is refused by name with what to pass instead. The standard
 library has no kernel equivalent, so `random.random()` is refused by name. A `Const` field is frozen, so assigning
 to it is refused with the field's path. Each refusal is raised at capture, before any device runs, and each kernel
 is refused on every device the same way."""
@@ -13,6 +13,8 @@ import krn
 from krn import Const, Vector, items, kernel, struct
 from krn import types as T
 from krn.errors import CaptureError
+
+from ..kernels import limits_callers
 
 SCALE = 3.0
 COUNT = [0]
@@ -49,17 +51,25 @@ def assigns_a_const_field(c: Shape, x: Vector[T.f32], out: Vector[T.f32]) -> Non
         out[i] = x[i]
 
 
-def test_a_module_variable_read_or_mutated_in_a_kernel_is_refused_by_name_on_every_device() -> None:
+def test_a_module_constant_is_read_and_mutated_module_state_is_refused_by_name_on_every_device() -> None:
     x = np.array([1.0, 2.0], np.float32)
     for device in krn.devices():
-        with pytest.raises(CaptureError, match=r"module variable `SCALE` is not visible in a kernel") as read:
-            reads_module_variable[device](x, np.zeros(2, np.float32))
-        assert "pass it as an argument" in str(read.value), str(read.value)
+        scaled = np.zeros(2, np.float32)
+        reads_module_variable[device](x, scaled)
+        np.testing.assert_array_equal(scaled, x * np.float32(SCALE))
 
         with pytest.raises(CaptureError, match=r"module variable `COUNT` is not visible in a kernel") as mutated:
             mutates_module_list[device](x, np.zeros(2, np.float32))
         assert COUNT == [0], (device.target.arch, COUNT)
         assert "pass it as an argument" in str(mutated.value), str(mutated.value)
+
+
+def test_a_constant_imported_from_a_sibling_module_is_read_on_every_device() -> None:
+    x = np.array([1.0, 2.0, -4.0], np.float32)
+    for device in krn.devices():
+        out = np.zeros(3, np.float32)
+        limits_callers.shifted[device](x, out)
+        np.testing.assert_array_equal(out, x * np.float32(3) + np.float32(-2.5), err_msg=device.target.arch)
 
 
 def test_the_standard_library_is_refused_by_name_and_a_const_field_stays_frozen_on_every_device() -> None:

@@ -29,7 +29,7 @@ def bound_local(x: T.vu32, out: T.vu32) -> None:
     for i in items(x.shape[0]):
         n = x[i]
         for _ in range(n):
-            n = T.u32(1)
+            n = 1
             out[i] = out[i] + 1
 
 
@@ -38,7 +38,7 @@ def bound_memory(x: T.vu32, out: T.vu32) -> None:
     """The bound is read from memory once; the body overwrites that element and the count does not change."""
     for i in items(x.shape[0]):
         for _ in range(x[i]):
-            x[i] = T.u32(1)
+            x[i] = 1
             out[i] = out[i] + 1
 
 
@@ -48,7 +48,7 @@ def bound_expression(x: T.vu32, out: T.vu32) -> None:
     for i in items(x.shape[0]):
         n = x[i]
         for _ in range(n + 1):
-            n = T.u32(0)
+            n = 0
             out[i] = out[i] + 1
 
 
@@ -56,7 +56,7 @@ def bound_expression(x: T.vu32, out: T.vu32) -> None:
 def while_test(out: T.vu32, n: T.u32) -> None:
     """The test `k < n` is read on every pass, and the count stops when the counter reaches the bound."""
     for i in items(out.shape[0]):
-        k = T.u32(0)
+        k = 0
         while k < n:
             out[i] = out[i] + 1
             k = k + 1
@@ -66,7 +66,7 @@ def while_test(out: T.vu32, n: T.u32) -> None:
 def while_else(out: T.vu32, n: T.u32) -> None:
     """The test ends the loop, not a break, so the `else` runs."""
     for i in items(out.shape[0]):
-        k = T.u32(0)
+        k = 0
         while k < n:
             k = k + 1
         else:
@@ -77,7 +77,7 @@ def while_else(out: T.vu32, n: T.u32) -> None:
 def while_break(out: T.vu32, n: T.u32) -> None:
     """The break at the second pass leaves the loop with the counter at 2, and the `else` is skipped."""
     for i in items(out.shape[0]):
-        k = T.u32(0)
+        k = 0
         while k < n:
             k = k + 1
             if k == 2:
@@ -96,7 +96,7 @@ def first_hit(x: T.vf32, key: T.vf32, out: T.vu32) -> None:
                 out[i] = T.u32(j)
                 break
         else:
-            out[i] = T.u32(99)
+            out[i] = 99
 
 
 @kernel
@@ -141,28 +141,28 @@ def bump_test(counter: T.vu32, v: T.f32):
 def any_counted(x: T.vf32, counter: T.vu32, out: T.vu32) -> None:
     """`any` stops at the first true term, so the helper runs once per term up to and including it."""
     for i in items(out.shape[0]):
-        out[i] = T.u32(any(bump_test(counter, x[j]) for j in range(x.shape[0])))
+        out[i] = any(bump_test(counter, x[j]) for j in range(x.shape[0]))
 
 
 @kernel
 def or_counted(x: T.vf32, counter: T.vu32, out: T.vu32) -> None:
     """The right operand of `or` runs only when the left is false."""
     for i in items(out.shape[0]):
-        out[i] = T.u32(1) if x[i] > 0.0 or bump_test(counter, T.f32(9.0)) else T.u32(0)
+        out[i] = x[i] > 0.0 or bump_test(counter, T.f32(9.0))
 
 
 @kernel
 def and_counted(x: T.vf32, counter: T.vu32, out: T.vu32) -> None:
     """The right operand of `and` does not run when the left is false."""
     for i in items(out.shape[0]):
-        out[i] = T.u32(1) if x[i] > 5.0 and bump_test(counter, T.f32(9.0)) else T.u32(0)
+        out[i] = x[i] > 5.0 and bump_test(counter, T.f32(9.0))
 
 
 @kernel
 def between(x: T.vf32, out: T.vu32) -> None:
     """A chained comparison: 0 < x < 2, with the middle operand read once."""
     for i in items(out.shape[0]):
-        out[i] = T.u32(1) if 0.0 < x[i] < 2.0 else T.u32(0)
+        out[i] = 0.0 < x[i] < 2.0
 
 
 def main() -> None:

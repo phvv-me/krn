@@ -20,8 +20,9 @@ import pytest
 import krn
 from krn import Blocks, Vector, atomic, block, kernel, thread
 from krn import types as T
-from krn.runtime.api import Device
-from tests.helpers.named_refusals import ran
+from krn.runtime.host import Device
+
+from ..helpers.named_refusals import ran
 
 TRIALS = 4096
 LAUNCHES = 3

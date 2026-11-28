@@ -6,7 +6,8 @@ import pytest
 
 import krn
 from krn.errors import CaptureError
-from tests.kernels import float_sets as kernels
+
+from ..kernels import float_sets as kernels
 
 
 def test_a_float_body_under_the_float_set_annotation_matches_numpy_on_every_device() -> None:

@@ -1,0 +1,56 @@
+# Correctness folder C2 (block hand-off): an inclusive scan of each block's 256 values through shared memory, in
+# Hillis-Steele steps. Each step reads a neighbour's slot, then stores into a slot of its own, so a barrier orders every
+# read before the store that refills its slot, and a second barrier orders the store before the next step's reads.
+# Inputs are float32 values in [0, 1024); the host passes their integer parts to the kernel as int32, and every sum stays
+# below 2^31, so the check is exact. The planted missing barrier is refused at capture in
+# tests/integration/test_planted_barrier_scan.py.
+title = "Block-wide inclusive scan through shared memory with block barriers, exact against a serial scan"
+topics = ["barriers", "shared memory", "hand-off", "scan"]
+seed = 20261113
+
+[sizes.small]
+blocks = 1024
+threads = 256
+
+[inputs.values]
+dtype = "float32"
+shape = ["blocks", "threads"]
+distribution = "uniform"
+low = 0.0
+high = 1024.0
+
+# Each result is an integer exact in float64: the check is bit exact.
+[tolerance]
+rtol = 0.0
+atol = 0.0
+
+[work]
+unit = "op"
+ops = "16 * blocks * threads"
+bytes = "8 * blocks * threads"
+
+[provenance.krn]
+source = "written for krn: each block copies its values into shared memory, then runs eight Hillis-Steele steps, each between two block barriers"
+
+[provenance.numpy]
+source = "numpy cumulative sum along each block's row of integer parts, in int64"
+
+[provenance.torch]
+source = "written for this folder: torch.cumsum along each block's row of integer parts, in int32; the library scan stands in for the shared-memory Hillis-Steele steps between block barriers; the integer parts taken on the host, as the krn version takes them"
+strictness = "bit exact: int32 sums below 2^31"
+
+[provenance.triton]
+source = "https://github.com/triton-lang/triton"
+path = "python/triton/language/standard.py (tl.cumsum); python/tutorials/02-fused-softmax.py"
+revision = "v3.9.0"
+license = "MIT"
+adapted = "one program per block of 256 values, 8 warps so one value a lane, as the krn version's 256 threads, on the program-per-row grid of the tutorial; tl.cumsum scans the block, Triton's scan running within each warp and handing the warp totals over through shared memory between barriers, which stands in for the Hillis-Steele steps (Triton exposes no shared memory to a kernel); no autotuning"
+strictness = "bit exact: int32 sums below 2^31"
+
+[provenance.helion]
+source = "https://github.com/pytorch/helion"
+path = "helion/language/scan_ops.py (hl.cumsum); examples/softmax.py"
+revision = "v1.6.0"
+license = "BSD-3-Clause"
+adapted = "the row loop of softmax.py, one block row a tile with the whole row in it, torch.cumsum along the row lowered to hl.cumsum, which stands in for the Hillis-Steele steps (Helion exposes no shared memory or block barrier); a fixed Config of one-row tiles and 8 warps; no autotuning"
+strictness = "bit exact: int32 sums below 2^31"

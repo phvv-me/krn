@@ -20,7 +20,7 @@ def sign[X: ℝ](
     return 1 if x > 0 else -1 if x < 0 else x
 
 
-@sign.specialize
+@sign.on
 def _[I: Integer](x: I):
     """-1, 0 or 1 of an integer in its own type: the difference of 2 flags.
 

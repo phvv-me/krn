@@ -21,7 +21,7 @@ from krn import types as T  # noqa: E402
 from krn._devices.allocation import Provider  # noqa: E402
 from krn.errors import TargetError  # noqa: E402
 from krn.facts.targets import CPU  # noqa: E402
-from krn.runtime.api import Device  # noqa: E402
+from krn.runtime.host import Device  # noqa: E402
 
 
 @kernel

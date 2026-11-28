@@ -6,8 +6,8 @@ an add to a bin the array does not hold is not defined. An empty input has zero 
 device's own minimum and maximum, so the check reads the keys once and launches nothing for a refused input.
 """
 
-from krn import Items, Vector, atomic, grid, kernel
-from krn import types as T
+from .. import Items, Vector, atomic, grid, kernel
+from .. import types as T
 
 
 @kernel

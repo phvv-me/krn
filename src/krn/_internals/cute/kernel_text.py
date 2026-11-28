@@ -10,9 +10,8 @@ a captured tensor, a returned array or a struct with fields is refused before an
 import math
 from collections.abc import Iterator, Sequence
 
-from krn._internals.cutile.kernel_text import takes_argument
-from krn.compiler.ir import For, If, Kernel, Stmt, StructType, TileStore, tile_shape
-
+from ...compiler.ir import For, If, Kernel, Stmt, StructType, TileStore, tile_shape
+from ..cutile.kernel_text import takes_argument
 from .expressions import CuTeExpressions, annotation
 from .printed import Printed
 from .refusal import Refusal

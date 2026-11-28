@@ -15,11 +15,11 @@ a precision choice can never silently bypass it.
 
 from enum import StrEnum, auto
 
-from krn._internals.dataclass import node
-from krn.errors import TargetError
-from krn.facts.targets import Dtype, Target
-from krn.quantization import Format, Plain16, Plain32, PlainBF16
-from krn.runtime.settings import Policy, Settings, current_settings
+from .._internals.dataclass import node
+from ..errors import TargetError
+from ..facts.targets import Dtype, Target
+from ..quantization import Format, Plain16, Plain32, PlainBF16
+from ..runtime.settings import Policy, Settings, current_settings
 
 
 class Route(StrEnum):

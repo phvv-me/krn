@@ -1,0 +1,60 @@
+# The leaderboard, part 2 of 4 (kbench.campaign): every language of each host's environments at the mid size, at
+# the inputs' own type and at each type a folder's [types] names; environments and cards come from
+# krn/krn.py/kbench.toml. Two recorded rounds after the unrecorded one that fills the compile caches, in drawn
+# orders: a screening, which a confirmation of the contested cells follows (roadmap/05-profiling/board-campaigns.md).
+# From F7_packed_float_words
+# to L1_030_softsign.
+name = "board-2"
+seed = 1
+replicates = 2
+examples = [
+    "F7_packed_float_words",
+    "F7_packed_pairs",
+    "F7_packed_quads",
+    "F8_fp8_decode",
+    "F9_fp4_pairs",
+    "F9_fp6_codes",
+    "G2_graph_replay_streams",
+    "GM_01_vector_add",
+    "GM_02_prefix_sum",
+    "GM_03_histogram",
+    "GM_04_grayscale",
+    "GM_05_reduction",
+    "GM_06_conv1d",
+    "GM_07_transpose",
+    "H1_hash_murmur3_xxh32",
+    "L1_001_square_matmul",
+    "L1_002_standard_matmul",
+    "L1_003_batched_matmul",
+    "L1_004_matrix_vector_matmul",
+    "L1_005_matrix_scalar",
+    "L1_006_matmul_large_k",
+    "L1_007_matmul_small_k",
+    "L1_008_matmul_irregular_shapes",
+    "L1_009_tall_skinny_matmul",
+    "L1_010_3d_tensor_matrix_matmul",
+    "L1_011_4d_tensor_matrix_matmul",
+    "L1_012_matmul_with_diagonal",
+    "L1_013_matmul_symmetric",
+    "L1_014_matmul_upper_triangular",
+    "L1_015_matmul_lower_triangular",
+    "L1_016_matmul_with_transposed_a",
+    "L1_019_relu",
+    "L1_020_leaky_relu",
+    "L1_021_sigmoid",
+    "L1_022_tanh",
+    "L1_023_softmax",
+    "L1_024_log_softmax",
+    "L1_025_swish",
+    "L1_026_gelu",
+    "L1_027_selu",
+    "L1_028_hard_sigmoid",
+    "L1_029_softplus",
+    "L1_030_softsign",
+]
+arguments = ["--bench-size", "mid", "-W", "ignore"]
+timeout = 3600
+test_timeout = 600
+prime_timeout = 3600
+prime_compile_seconds = 600
+variables = { XLA_PYTHON_CLIENT_PREALLOCATE = "false", XLA_PYTHON_CLIENT_MEM_FRACTION = "0.9" }

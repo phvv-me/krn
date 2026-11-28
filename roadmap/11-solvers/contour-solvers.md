@@ -1,4 +1,4 @@
-## [ ] krn.linalg.contour — Sakurai–Sugiura {#contour-solvers}
+## [ ] krn.la.contour — Sakurai–Sugiura {#contour-solvers}
 Gate: Requires complex types, dense/sparse operators, shifted solves, orthogonalization, small eigensolvers and numerical diagnostics.
 Refs: 137, 138, 139, 140, 141, 142
 

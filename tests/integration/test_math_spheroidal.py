@@ -8,8 +8,8 @@ import pytest
 import scipy.special as sp
 
 import krn
+from krn import Feature
 from krn.errors import TargetError
-from krn.facts.targets import Feature
 from krn.math import obl_ang1, obl_ang1_cv, obl_cv, pro_ang1, pro_ang1_cv, pro_cv
 
 ANGLE_X = np.array([-0.9, -0.6, -0.3, 0.0, 0.2, 0.5, 0.85])

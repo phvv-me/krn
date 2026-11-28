@@ -11,10 +11,9 @@ import numpy as np
 import pytest
 
 import krn
-from krn import Blocks, Items, Vector, atomic, block, items, kernel, thread
+from krn import Blocks, Items, Vector, atomic, block, catalog, items, kernel, thread
 from krn import types as T
 from krn.errors import TargetError
-from krn.facts import catalog
 
 PAYLOAD = 42
 GROUP = 64

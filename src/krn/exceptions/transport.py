@@ -19,7 +19,7 @@ Memory per launch, paid only by kernels with Kernel.errors:
 | 65,536 (MAX_CAPACITY) | 128 (2 * MAX_SLOTS) | 1,056        | 69,206,032, about 66 MiB |
 """
 
-from krn.runtime.settings import MAX_CAPACITY, MAX_SLOTS
+from ..runtime.settings import MAX_CAPACITY, MAX_SLOTS
 
 HEADER_BYTES = 16
 OBSERVED = 0  # byte offset of the counter every failure claims from

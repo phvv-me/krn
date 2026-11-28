@@ -10,12 +10,10 @@ import re
 import numpy as np
 import pytest
 
-from krn import Blocks, Vector, grid, kernel, warp
+from krn import Blocks, Feature, Kernel, Vector, grid, kernel, warp
 from krn import types as T
 from krn.errors import TargetError
-from krn.facts.targets import Feature
-from krn.frontend.kernel import Kernel
-from krn.runtime.api import Device
+from krn.runtime.host import Device
 
 FULL = 64  # whole warps on every target: two simdgroups of 32 on Apple, sixty-four one-lane warps on the CPU
 

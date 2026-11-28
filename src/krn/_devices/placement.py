@@ -7,8 +7,7 @@ from collections.abc import Iterable
 from enum import StrEnum, auto
 from typing import TYPE_CHECKING
 
-from krn._internals.dataclass import value
-
+from .._internals.dataclass import value
 from ..errors import DeviceLookupError, PlacementError
 from .session import DeviceSession
 

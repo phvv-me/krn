@@ -3,7 +3,7 @@
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
 
-from krn._internals.dataclass import value
+from ..dataclass import value
 
 
 @value

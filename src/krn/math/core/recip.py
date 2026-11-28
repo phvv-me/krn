@@ -34,7 +34,7 @@ def recip[F: fp](x: F) -> F:
     return 1.0 / x
 
 
-@recip.specialize(target=Apple)
+@recip.on(Apple)
 def _(x: bf16):
     """The reciprocal of a bf16 on an Apple GPU: the f32 function, rounded once.
 

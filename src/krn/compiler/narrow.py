@@ -10,11 +10,10 @@ target.
 
 from typing import Final, NoReturn
 
-from krn.facts.targets import Dtype as Token
-from krn.facts.targets import Target
-from krn.quantization import E2M1, E2M3, E3M2, E4M3FN, E4M3FNUZ, E5M2, E5M2FNUZ, E8M0, FloatFormat, Special
-
 from ..errors import PerformanceWarning, Span, TargetError
+from ..facts.targets import Dtype as Token
+from ..facts.targets import Target
+from ..quantization import E2M1, E2M3, E3M2, E4M3FN, E4M3FNUZ, E5M2, E5M2FNUZ, E8M0, FloatFormat, Special
 from .dtypes import F32, Dtype, fp
 from .performance import warn_once
 

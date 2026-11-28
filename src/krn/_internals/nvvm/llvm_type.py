@@ -1,7 +1,7 @@
 """The LLVM spelling of a krn scalar, as libNVVM 13.5 reads it (trial 135, 2026-11-06)."""
 
-from krn.compiler.dtypes import U1, Dtype, Kind
-from krn.errors import Span, TargetError
+from ...compiler.dtypes import U1, Dtype, Kind
+from ...errors import Span, TargetError
 
 TARGET = "cuda-python (NVVM IR)"
 FLOAT_TYPES = {(16, 10): "half", (16, 7): "bfloat", (32, 23): "float", (64, 52): "double", (128, 112): "fp128"}

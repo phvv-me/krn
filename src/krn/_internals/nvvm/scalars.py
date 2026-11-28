@@ -10,9 +10,8 @@ applies the same instructions to each element of a tile.
 
 from typing import TYPE_CHECKING
 
-from krn._internals.operation import lowers
-from krn.compiler.dtypes import BF16, F16, F32, F64, I64, PY_FLOAT, PY_INT, U1, U32, Dtype, Kind
-from krn.compiler.ir import (
+from ...compiler.dtypes import BF16, F16, F32, F64, I64, PY_FLOAT, PY_INT, U1, U32, Dtype, Kind
+from ...compiler.ir import (
     COMPLEX_FUNCTIONS,
     TABLE_PREFIX,
     Atomic,
@@ -36,11 +35,11 @@ from krn.compiler.ir import (
     Var,
     qualified,
 )
-from krn.compiler.narrow import format_of, is_narrow, native, warn_composed
-from krn.compiler.validity import children
-from krn.errors import Span, TargetError
-from krn.facts.targets import Target
-
+from ...compiler.narrow import format_of, is_narrow, native, warn_composed
+from ...compiler.validity import children
+from ...errors import Span, TargetError
+from ...facts.targets import Target
+from ..operation import lowers
 from .asynchrony import TRANSACTION_PREFIXES, AsyncCopy, Transactions
 from .atomics import SCOPED_PREFIXES, Atomics
 from .bits import BitFields

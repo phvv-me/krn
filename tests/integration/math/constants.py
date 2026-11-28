@@ -7,7 +7,7 @@ import ml_dtypes
 import numpy as np
 from kbench.protocol import Protocol
 
-from tests.helpers import byte_types
+from ...helpers import byte_types
 
 RESULT = "cell_result"  # the local each result is bound to, which no body of `krn.math` names
 ELEMENTS = 1 << 20  # the elements of the launch that times a cell (`readers`)
@@ -21,8 +21,9 @@ BASIC = (
     "sigmoid", "erf", "abs", "floor", "ceil", "round", "trunc", "fmin", "fmax",
 )  # fmt: skip
 # how that launch is timed: it takes under a millisecond, so a series is long, and the difference of 2 medians
-# needs each known to half a per cent
-STEADY = Protocol(samples_min=50, samples=2000, seconds=5.0, interval=0.005)
+# needs each known to half a per cent (`SETTLED`), which 2000 isolated calls reach (the old adaptive cap)
+STEADY = Protocol(singles=2000, run_seconds=30.0)
+SETTLED = 0.005  # the half width of a median's 95 per cent interval, relative to it, that counts as known
 # the number types of the table, each with the NumPy type that holds its values on the host
 # ml_dtypes declares bfloat16 as a plain `np.generic`, though it is a float type that NumPy arrays hold: the cast
 # says what its stubs leave out, so the grid helpers take it as they take float16

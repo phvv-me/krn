@@ -11,7 +11,7 @@ from collections import Counter
 from collections.abc import Callable
 
 from krn.errors import TargetError
-from krn.runtime.api import Device
+from krn.runtime.host import Device
 
 CPU_FEATURES = ("error record transport", "block barrier", "block-shared array")
 OUTCOMES: Counter[tuple[str, str]] = Counter()  # (target architecture, "checked" or "not run: <feature>")

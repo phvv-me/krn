@@ -15,14 +15,13 @@ that function on neon. The CPU keeps float32 subnormals and flushes none.
 
 from typing import overload
 
-from krn._internals.forms import Unary
-from krn._internals.operation import Approximation, Fast, Numerics, numerics, operation
-from krn.facts.targets import CPU, NV, Apple
-from krn.frontend.tensor import Tensor
-from krn.frontend.tile import Rank, Tile
-from krn.types.numbers.floating import bf16, f16, f32, fp
-
 from .. import math as strict
+from .._internals.forms import Unary
+from .._internals.operation import Approximation, Fast, Numerics, numerics, operation
+from ..facts.targets import CPU, NV, Apple
+from ..frontend.tensor import Tensor
+from ..frontend.tile import Rank, Tile
+from ..types.numbers.floating import bf16, f16, f32, fp
 
 CUDA_SOURCE = "vendor-tested (CUDA Programming Guide, intrinsic functions)"
 METAL_SOURCE = "vendor-tested (Metal Shading Language, Numerical Compliance)"
@@ -91,9 +90,9 @@ def sqrt[F: fp](x: F) -> F:
     return strict.sqrt(x)
 
 
-@sqrt.specialize(target=CPU)
-@sqrt.specialize(target=Apple)
-@sqrt.specialize(target=NV)
+@sqrt.on(CPU)
+@sqrt.on(Apple)
+@sqrt.on(NV)
 def _sqrt_of_a_half(x: f16 | bf16):
     """The fast square root of a half: the fast f32 form, rounded once."""
     return sqrt(x.to(f32)).to(x.dtype)
@@ -260,9 +259,9 @@ def exp[F: fp](x: F) -> F:
     return strict.exp(x)
 
 
-@exp.specialize(target=CPU)
-@exp.specialize(target=Apple)
-@exp.specialize(target=NV)
+@exp.on(CPU)
+@exp.on(Apple)
+@exp.on(NV)
 def _exp_of_a_half(x: f16 | bf16):
     """The fast exponential of a half: the fast f32 form, rounded once."""
     return exp(x.to(f32)).to(x.dtype)
@@ -384,9 +383,9 @@ def log[F: fp](x: F) -> F:
     return strict.log(x)
 
 
-@log.specialize(target=CPU)
-@log.specialize(target=Apple)
-@log.specialize(target=NV)
+@log.on(CPU)
+@log.on(Apple)
+@log.on(NV)
 def _log_of_a_half(x: f16 | bf16):
     """The fast natural logarithm of a half: the fast f32 form, rounded once."""
     return log(x.to(f32)).to(x.dtype)
@@ -516,9 +515,9 @@ def sin[F: fp](x: F) -> F:
     return strict.sin(x)
 
 
-@sin.specialize(target=CPU)
-@sin.specialize(target=Apple)
-@sin.specialize(target=NV)
+@sin.on(CPU)
+@sin.on(Apple)
+@sin.on(NV)
 def _sin_of_a_half(x: f16 | bf16):
     """The fast sine of a half: the fast f32 form, rounded once."""
     return sin(x.to(f32)).to(x.dtype)
@@ -566,9 +565,9 @@ def cos[F: fp](x: F) -> F:
     return strict.cos(x)
 
 
-@cos.specialize(target=CPU)
-@cos.specialize(target=Apple)
-@cos.specialize(target=NV)
+@cos.on(CPU)
+@cos.on(Apple)
+@cos.on(NV)
 def _cos_of_a_half(x: f16 | bf16):
     """The fast cosine of a half: the fast f32 form, rounded once."""
     return cos(x.to(f32)).to(x.dtype)

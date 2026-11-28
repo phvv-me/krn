@@ -8,13 +8,13 @@ method that needs it, and the backend's module imports anywhere.
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING
 
-from krn._internals.tile_dsl.stack import TileStack, load_text
-from krn.runtime.cuda_launch import LaunchTensor
+from ...runtime.cuda_launch import LaunchTensor
+from ..tile_dsl.stack import TileStack, load_text
 
 if TYPE_CHECKING:
     import numpy as np
 
-    from krn.backends._cuda_python import CudaStream
+    from ...backends._cuda_python import CudaStream
 
 type Argument = np.generic | LaunchTensor
 type Function = Callable[..., None]

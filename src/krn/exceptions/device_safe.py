@@ -8,8 +8,8 @@ from dataclasses import MISSING, Field, field, fields, make_dataclass
 from types import BuiltinFunctionType, FunctionType, MethodDescriptorType, NoneType, WrapperDescriptorType
 from typing import TYPE_CHECKING, cast
 
-from krn._internals.annotations import signature
-from krn._internals.dataclass import value
+from .._internals.annotations import signature
+from .._internals.dataclass import value
 
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance

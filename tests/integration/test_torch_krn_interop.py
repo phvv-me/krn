@@ -12,7 +12,8 @@ import numpy as np
 import pytest
 
 import krn
-from tests.helpers.dlpack import import_dlpack
+
+from ..helpers.dlpack import import_dlpack
 
 torch = pytest.importorskip("torch")  # a named skip where torch is absent, such as the card environments
 

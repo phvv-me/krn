@@ -4,23 +4,31 @@
 float64 is cuBLASLt's fixed-point FP64 emulation, which runs on NVIDIA Ampere and newer; its dynamic mantissa control
 meets rtol 1e-12 on uniform and wide-range operands, and so does a fixed count of 48 bits. A device without FP64 (Apple)
 and an NVIDIA device before Ampere refuse `emulated` by name, and so does a mantissa count that no emulated multiply
-reads. The bound is normwise, max |C - R| <= rtol * max |R|, so cancellation along one row does not set the bar.
+reads. Two float8_e4m3fn operands multiply in cuBLASLt's FP8 product on an NVIDIA card of sm_89 or later, with b in
+the TN layout (the transposed view of an (n, k) matrix) and a bf16 or f32 result; b held dense is declined with that
+fix, and any other device refuses FP8 by name. The bound is normwise, max |C - R| <= rtol * max |R|, so cancellation
+along one row does not set the bar.
 """
 
+import ml_dtypes
 import numpy as np
 import pytest
 
 import krn
 from krn import lib
+from krn import types as T
 from krn.errors import TargetError
 from krn.facts.targets import NV, Feature
 from krn.lib.candidates import NoCandidate
 from krn.lib.lib_cublaslt import version
-from krn.runtime.api import Device
+from krn.runtime.host import Device
 
 RTOL_F64 = 1e-12
 RTOL_F32 = 1e-5
 RTOL_TF32 = 1e-2
+RTOL_BF16 = 2.0**-6  # a few spacings of the bf16 result at the scale of the product
+RTOL_FP8_F32 = 2.0**-10  # the FP8 tensor core's accumulation: 2.7e-4 of the scale at 1024**3 on the RTX 4090
+FP8_SHAPES = [(64, 128, 32), (256, 512, 128)]  # multiples of 16, as cuBLASLt's FP8 kernels need
 SHAPES = [(50, 70, 38), (256, 300, 129)]  # ragged on every axis, as the edge tiles of the kernelbench folders are
 REFUSAL = "FP64 emulation needs an NVIDIA tensor-core device"
 
@@ -117,3 +125,23 @@ def test_emulated_float64_names_its_library_routine_and_mode_in_the_receipt() ->
         assert (
             realized.effective.workspace_bytes == lib.LibOptions.of(device.target, lib.Compute.EMULATED).workspace_bytes
         )
+
+
+@pytest.mark.parametrize("shape", FP8_SHAPES)
+def test_fp8_product_runs_in_the_tn_layout_from_sm_89_and_is_refused_by_name_elsewhere(
+    shape: tuple[int, int, int],
+) -> None:
+    left, right = (part.astype(ml_dtypes.float8_e4m3fn) for part in _operands(shape, "normal"))
+    for device in krn.devices():
+        x, y = krn.tensor(left, device=device), krn.tensor(right, device=device)
+        fp8_sm89 = isinstance(device.target, NV) and device.target.sm >= 89
+        for out_type, rtol in ((T.bf16, RTOL_BF16), (T.f32, RTOL_FP8_F32)):
+            out = krn.empty((shape[0], shape[2]), dtype=out_type, device=device)
+            if not fp8_sm89:
+                with pytest.raises(NoCandidate, match="f8e4m3fn"):
+                    lib.matmul(x, y, out=out)
+                continue
+            with pytest.raises(NoCandidate, match="requires TN"):
+                lib.matmul(x, y, out=out)
+            lib.matmul(x, krn.tensor(np.ascontiguousarray(right.T), device=device).T, out=out)
+            _assert_normwise(out.numpy(), left.astype(np.float64) @ right.astype(np.float64), rtol)

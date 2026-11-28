@@ -6,9 +6,8 @@ a weak number that adopts the type it meets."""
 import math
 from typing import overload
 
-from krn._internals.dataclass import value
-from krn.compiler.dtypes import Dtype, Kind, as_dtype
-
+from .._internals.dataclass import value
+from ..compiler.dtypes import Dtype, Kind, as_dtype
 from .numbers.floating import FloatingPoint
 from .numbers.integer import Integer
 from .numbers.scalar import Scalar

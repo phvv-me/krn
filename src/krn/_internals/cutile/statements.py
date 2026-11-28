@@ -4,8 +4,7 @@
 as a plain `range` loop.
 """
 
-from krn._internals.tile_dsl.statements import INDENT, Statements
-from krn.compiler.ir import (
+from ...compiler.ir import (
     Accumulate,
     Assign,
     Breakpoint,
@@ -25,7 +24,7 @@ from krn.compiler.ir import (
     TileStore,
     Try,
 )
-
+from ..tile_dsl.statements import INDENT, Statements
 from .expressions import CuTileExpressions
 from .refusal import Refusal
 

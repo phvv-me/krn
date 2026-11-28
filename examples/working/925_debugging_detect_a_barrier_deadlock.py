@@ -29,12 +29,12 @@ def broken(out: Vector[T.u32]) -> None:
     if thread.index().x % 2 == 0:
         block.sync()
     else:
-        out[thread.index().x] = block.count(T.u1(True))
+        out[thread.index().x] = block.count(True)
 
 
 @kernel
 def fixed(out: Vector[T.u32]) -> None:
-    odd = block.count(T.u1(thread.index().x % 2 == 1))
+    odd = block.count(thread.index().x % 2 == 1)
     if thread.index().x % 2 == 0:
         out[thread.index().x] = odd
 

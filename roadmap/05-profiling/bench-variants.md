@@ -21,7 +21,7 @@ Each example folder may declare variants in `common.toml`; a version file stays 
 ### Where it makes sense
 - Reductions, scans, softmax, layer norm and elementwise (23, 26, 40, 47, 88, 89): f64 (where the device has it), f32, f16, bf16, plus int32 and int64 for sum and cumsum, with the contract that sums accumulate wide.
 - GEMMs (1, 16): f64, f32 exact, f32 with TF32, f16 and bf16 with f32 accumulate, int8 with int32 accumulate, fp8 on cards that have it (Ada and Blackwell), block-scaled fp8 and fp4 (the pending 640 example) and 2:4 structured sparsity.
-- New sparse folders in the same format, each with a gold route: `S1_spmv_csr` (cuSPARSE through `torch.sparse` and CuPy, MPS on Apple), `S2_spmm_block_sparse`, `S3_matmul_2_4` (cuSPARSELt through `torch.sparse.to_sparse_semi_structured`; krn has the 2:4 pruning of example 710 and `krn.linalg.sparse`), at several densities.
+- New sparse folders in the same format, each with a gold route: `S1_spmv_csr` (cuSPARSE through `torch.sparse` and CuPy, MPS on Apple), `S2_spmm_block_sparse`, `S3_matmul_2_4` (cuSPARSELt through `torch.sparse.to_sparse_semi_structured`; krn has the 2:4 pruning of example 710 and `krn.la.sparse`), at several densities.
 Everything else does not get a variant: a variant that no language and no machine could meaningfully run is not declared.
 
 ### The capability matrix

@@ -23,7 +23,7 @@ def sinh[F: fp](x: F) -> F:
     intercepted_by_capture("math.sinh")
 
 
-@sinh.specialize(target=CPU)
+@sinh.on(CPU)
 def _(x: f16 | bf16):
     """The hyperbolic sine of a half on a CPU, exact on every code.
 
@@ -32,7 +32,7 @@ def _(x: f16 | bf16):
     return fast.to(x.dtype) if _half_settled(fast, x) else sinh(x.to(f64)).to(x.dtype)
 
 
-@sinh.specialize(target=Apple)
+@sinh.on(Apple)
 def _(x: bf16):
     """The hyperbolic sine of a bf16 on an Apple GPU: the f32 function, rounded once.
 
@@ -44,7 +44,7 @@ def _(x: bf16):
     return result
 
 
-@sinh.specialize(target=NV)
+@sinh.on(NV)
 def _(x: f16):
     """The hyperbolic sine of an f16 on an NVIDIA GPU, exact on every code.
 

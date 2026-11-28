@@ -8,10 +8,9 @@ from typing import cast
 
 import numpy as np
 
-from krn import Items, Vector
-from krn.runtime.arguments import numpy_dtype
-from krn.types import u32
-
+from .. import Items, Vector
+from ..runtime.arguments import numpy_dtype
+from ..types import u32
 from . import engine
 from ._table import Inserted, Key, Table
 

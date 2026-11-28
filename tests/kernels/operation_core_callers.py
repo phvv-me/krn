@@ -3,7 +3,8 @@ bounded loop, and the ones that call a printed name with declared effects, insid
 
 from krn import Vector, items, kernel
 from krn import types as T
-from tests.kernels.operation_core import halve_sixteen, join_lanes, scale_by_default, scale_or_double, wrap_by_lanes
+
+from .operation_core import halve_sixteen, join_lanes, scale_by_default, scale_or_double, wrap_by_lanes
 
 
 @kernel

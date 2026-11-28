@@ -52,10 +52,10 @@ def sign_of_infinity(x: T.vf32) -> T.vf32:
 def running_maximum(x: T.vf32, out: T.vf32) -> None:
     """The maximum of each prefix, in one thread: the running value starts at -math.inf, so the first element wins."""
     for _ in items(1):
-        m = T.f32(-math.inf)
+        peak = -math.inf
         for k in range(x.shape[0]):
-            m = math.max(m, x[k])
-            out[k] = m
+            peak = math.max(peak, x[k])
+            out[k] = peak
 
 
 def main() -> None:

@@ -11,9 +11,8 @@ from dataclasses import asdict, field
 from enum import StrEnum, auto
 from hashlib import sha256
 
-from krn._internals.artifacts import JsonValue
-from krn._internals.dataclass import value
-
+from ..artifacts import JsonValue
+from ..dataclass import value
 from .requires import Requires
 
 SCHEMA = "krn.compat.matrix"

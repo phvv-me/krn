@@ -11,11 +11,10 @@ import numpy as np
 import pytest
 
 import krn
-from krn import Items, Vector, items, kernel, math
+from krn import Feature, Items, Vector, items, kernel, math
 from krn import types as T
 from krn.errors import TargetError
-from krn.facts.targets import Feature
-from krn.types.numbers.floating import fp
+from krn.types import fp
 
 
 @kernel

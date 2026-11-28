@@ -5,9 +5,8 @@ it owns under the target map. The relayout carries these barriers itself, so the
 compile-time check that the stores and loads are bank free is `Layout.verify_exchange`, run when the exchange is
 built."""
 
-from krn.compiler.lanes import Layout
-from krn.compiler.layout import SharedLayout
-
+from ...compiler.lanes import Layout
+from ...compiler.layout import SharedLayout
 from .address import SHARED_SPACE, SharedAddress
 from .distribute import Distribution
 from .function import Function

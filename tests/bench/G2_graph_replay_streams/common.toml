@@ -1,0 +1,62 @@
+# Correctness folder G2: a recorded two-kernel graph (an affine map, then its square) replayed on the device, checked
+# bit for bit against a direct launch of the same chain, and within a float32 bound of the float64 reference. Ordering
+# across two streams is checked too: a consumer stream waits on a device event and reads what the producer wrote.
+title = "Graph replay and stream order: replays bitwise equal to a direct launch, and within bound of the reference"
+topics = ["graphs", "streams", "events", "reproducibility"]
+seed = 20261113
+
+[sizes.kb]
+n = 1048576
+
+[sizes.mid]
+n = 65536
+
+[sizes.small]
+n = 1000
+
+[check]
+batch = "n"
+
+[inputs.x]
+dtype = "float32"
+shape = ["n"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+# The chain computes (2x + 1)^2 in float32, one rounding per operation; the reference is the float64 square cast once,
+# so each element is within a few float32 roundings of it: a relative bound of 1e-6 covers that with margin.
+[tolerance]
+rtol = 0.000001
+atol = 0.0
+
+[work]
+unit = "op"
+ops = "3 * n"
+bytes = "8 * n"
+
+[provenance.krn]
+source = "written for krn: the graph and stream API of tests/integration/test_graph_replay_streams.py, as a folder"
+
+[provenance.numpy]
+source = "numpy float64 affine map and square of the float32 inputs"
+
+[provenance.torch]
+source = "written for this folder: the chain x * 2 + 1, then its square, recorded once in a torch.cuda.CUDAGraph and replayed, and a consumer torch.cuda.Stream waiting on an event the producer stream recorded, the graph and stream API of torch.cuda (torch 2.15, docs/source/notes/cuda.rst, CUDA Graphs); the timed call is the replay; the replay checked bit for bit against a direct launch after the output is cleared, the consumer's copy bit for bit too"
+strictness = "float32, one rounding per operation (2x is exact, so the eager multiply and add round as one fused step would)"
+
+[provenance.triton]
+source = "https://github.com/triton-lang/triton"
+path = "python/tutorials/01-vector-add.py; python/triton/testing.py (do_bench_cudagraph)"
+revision = "v3.9.0"
+license = "MIT"
+adapted = "two elementwise kernels of the tutorial, the affine map 2x + 1 and its square, 1024 lanes a program, recorded in a torch.cuda.CUDAGraph after a direct launch has compiled them, as do_bench_cudagraph records Triton launches (Triton has no graph API of its own), and replayed; producer and consumer torch streams with an event, as in the torch version; the timed call is the replay, checked bit for bit against the direct launch; no autotuning"
+strictness = "float32; Triton's default FP fusion left on, which fuses 2x + 1 into one FMA, the same value since 2x is exact"
+
+[provenance.helion]
+source = "https://github.com/pytorch/helion"
+path = "examples/add.py"
+revision = "v1.6.0"
+license = "BSD-3-Clause"
+adapted = "two kernels in the 1-D tile loop of add.py, the affine map and its square, recorded in a torch.cuda.CUDAGraph after a direct call has compiled them (Helion has no graph API; its launches go on torch's current stream) and replayed; producer and consumer torch streams with an event, as in the torch version; the timed call is the replay, checked bit for bit against the direct launch; fixed Configs of 1024-element tiles and 4 warps; no autotuning"
+strictness = "_triton_config_enable_fp_fusion False through hl.register_tunable and the Configs; float32, one rounding per operation"

@@ -18,10 +18,9 @@ from contextlib import contextmanager
 from functools import cached_property
 from pathlib import Path
 
-from krn._internals.dataclass import value
-
 from . import budget
 from .budget import BoundedMap, Stripes
+from .dataclass import value
 from .route import RouteIdentity
 
 log = logging.getLogger(__name__)

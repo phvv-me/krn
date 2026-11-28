@@ -90,13 +90,13 @@ def rows(matrix: Matrix) -> list[str]:
 
 def render(matrix: Matrix) -> str:
     runs = sum(matrix.device_runs().values())
-    migration = (
-        "A family moves from experimental to stable only when all three hold:\n\n"
-        "1. A device test executes the family on each target the row names, with a receipt.\n"
-        "2. The row lists its supported cases and refusals.\n"
-        "3. The changelog records the change (it starts at 0.1).\n\n"
-        "A family with emitted source and no execution on a target stays experimental there."
-    )
+    migration = """A family moves from experimental to stable only when all three hold:
+
+1. A device test executes the family on each target the row names, with a receipt.
+2. The row lists its supported cases and refusals.
+3. The changelog records the change (it starts at 0.1).
+
+A family with emitted source and no execution on a target stays experimental there."""
     return "\n".join(
         [
             "# krn maturity, derived from the compatibility matrix",

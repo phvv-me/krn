@@ -4,22 +4,23 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, ClassVar
 
-from krn import debug
-from krn.compiler.dtypes import Dtype
-from krn.errors import TargetError
-from krn.facts.targets import Target
-from krn.frontend.geometry import Blocks
-from krn.runtime.compile_options import Opt
+from .. import debug
+from .._internals.il import Refusal
+from ..compiler.dtypes import Dtype
+from ..errors import TargetError
+from ..facts.targets import Target
+from ..frontend.geometry import Blocks
+from ..runtime.compile_options import Opt
 
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance
 
-    from krn.compiler.ir import Kernel as IrKernel
-    from krn.frontend.geometry import Geometry
-    from krn.frontend.kernel import Kernel
-    from krn.runtime.api import Device, Event, Graph, HostArgument, Launch, Stream
-    from krn.runtime.launcher import Launcher
-
+    from .._internals.il import Kernel as IlKernel
+    from ..compiler.ir import Kernel as IrKernel
+    from ..frontend.geometry import Geometry
+    from ..frontend.kernel import Kernel
+    from ..runtime.api import Device, Event, Graph, HostArgument, Launch, Stream
+    from ..runtime.launcher import Launcher
     from .lowered import Lowered
     from .staged import Staged
 
@@ -111,14 +112,24 @@ class Backend(ABC):
     def lower(self, kernel: IrKernel, target: Target, geometry: Geometry) -> Lowered:
         """The text this backend compiles the checked kernel to, for the launch `geometry`."""
 
+    def lower_legal(self, legal: IlKernel, kernel: IrKernel, target: Target, geometry: Geometry) -> Lowered:
+        """The text this backend compiles the legal IL kernel `legal` to, for the launch `geometry`. `kernel` is the
+        checked IR `legal` came from, which a launch reads its parameters and errors from. A backend that prints its own
+        source refuses by name, and the build falls back to `lower`."""
+        raise Refusal(
+            f"the {self.name} backend",
+            f"it prints its own source and not the legal IL, so {kernel.name} falls back to today's printer",
+        )
+
     def inspect(self, lowered: Lowered, kinds: frozenset[debug.Artifact]) -> dict[debug.Artifact, str | bytes]:
         """The artifacts of `kinds` beyond the IR and the text, each one this backend `makes`, from the build the launch
         uses. A backend that makes none has none to give."""
         return {}
 
-    def decisions(self, kernel: IrKernel, target: Target, geometry: Geometry) -> tuple[tuple[str, str, str], ...]:
-        """The (what, value, why) rows of the choices this backend makes for the launch `geometry` that the IR does not
-        show, such as the threads per block or the static shared bytes. A backend that makes none has no rows."""
+    def decisions(self, lowered: Lowered) -> tuple[tuple[str, str, str], ...]:
+        """The (what, value, why) rows of the choices this backend made for the plan `lowered` that the IR does not
+        show, such as the threads per block or the static shared bytes. They are read from the lowering the launch
+        runs, never from a second one. A backend that makes none has no rows."""
         return ()
 
     @abstractmethod
@@ -153,7 +164,7 @@ class Backend(ABC):
         `configuration` is passed first on every call when the kernel takes a record. `type_arguments` are the type
         parameters the call names by keyword."""
         # a local import: launcher imports the runtime, which imports this module, so a top-level import is a cycle
-        from krn.runtime.launcher import Launcher
+        from ..runtime.launcher import Launcher
 
         return Launcher(self, device, kernel, launch, configuration, type_arguments)
 

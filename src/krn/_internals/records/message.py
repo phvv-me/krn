@@ -16,8 +16,7 @@ from string import Formatter
 from string.templatelib import Template
 from typing import Self
 
-from krn._internals.dataclass import value
-
+from ..dataclass import value
 from .jsonio import JSON, json_bool, json_int, json_list, json_object, json_optional_int, json_text
 from .tags import WORD_MASK, Scalar, Tag
 

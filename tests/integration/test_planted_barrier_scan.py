@@ -1,5 +1,5 @@
 """A block scan through shared memory on every device `krn.devices()` lists. The scan is the Hillis-Steele form of
-examples/kernelbench/C2_block_handoff. Its correct form is exact against NumPy's cumulative sum of each block. Without
+tests/bench/C2_block_handoff. Its correct form is exact against NumPy's cumulative sum of each block. Without
 the barrier between a step's read of a neighbour's slot and the store that refills that slot, a thread overwrites a
 value another thread of its block has not read yet, so krn's lifetime check refuses the kernel at capture on every
 device, naming the buffer and the barrier to add."""

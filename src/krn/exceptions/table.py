@@ -6,8 +6,7 @@ from dataclasses import dataclass
 from types import FunctionType
 from typing import Self
 
-from krn._internals.dataclass import value
-
+from .._internals.dataclass import value
 from .device_safe import Member, Reason, device_safe
 from .schemas import is_builtin
 

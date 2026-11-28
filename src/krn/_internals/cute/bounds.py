@@ -7,8 +7,7 @@ launch: the last start a block index or a loop reaches, plus the tile's extent, 
 
 from collections.abc import Mapping
 
-from krn._internals.dataclass import value
-from krn.compiler.ir import (
+from ...compiler.ir import (
     Binary,
     Cast,
     Const,
@@ -23,7 +22,7 @@ from krn.compiler.ir import (
     Truncate,
     Var,
 )
-
+from ..dataclass import value
 from .refusal import Refusal
 
 AXES = {"x": 0, "y": 1, "z": 2}

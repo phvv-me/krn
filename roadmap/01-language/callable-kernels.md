@@ -25,13 +25,13 @@ Done (manager, 2026-11-11): kernel values and `functools.partial` arguments run 
 
 Bind functions, keyword-only callback parameters and admitted partials using Python argument rules before specialization, rejecting missing names, duplicate binding and unsupported placeholders.
 
-Admitted partials (manager, 2026-11-06, under the owner's rule to decide details while building): a `functools.partial` whose `func` is a krn kernel or device function, or another admitted partial, which is flattened first. Its positional and keyword arguments bind by Python's own rules, `functools.Placeholder` positions included (3.14). Each bound value is checked exactly as the same value passed at the call would be: a scalar or dtype bound to a `Const` parameter specializes, and a tensor stays a runtime operand. Refused with a `TypeError` that names these accepted forms: `functools.partialmethod`, a partial over any other callable, and a placeholder Python itself rejects (trailing, or given as a keyword).
+Admitted partials (manager, 2026-11-06, under the owner's rule to decide details while building): a `functools.partial` whose `func` is a krn kernel or device function, or another admitted partial, which is flattened first. Its positional and keyword arguments bind by Python's own rules, `functools.Placeholder` positions included (3.14). Each bound value is checked exactly as the same value passed at the call would be: a dtype, or a scalar that reaches a constant place and is never stored (W3), specializes, and a tensor stays a runtime operand. Refused with a `TypeError` that names these accepted forms: `functools.partialmethod`, a partial over any other callable, and a placeholder Python itself rejects (trailing, or given as a keyword).
 
 ### [x] Captured operands {#callable-captures}
 Depends: #api-capture-effects #callable-binding
 Refs: 385, 388, 408
 
-Lift read-only tensor captures and typed receiver fields into runtime operands with explicit lifetimes while specializing only callable code and declared Const values.
+Lift read-only tensor captures and typed receiver fields into runtime operands with explicit lifetimes while specializing only callable code and constant values (W3).
 
 ### [x] Effect admission {#callable-effects}
 Depends: #error-policy #callable-signature

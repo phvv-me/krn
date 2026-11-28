@@ -28,7 +28,7 @@ LAUNCH = Blocks(5, threads=64)
 def tile_sums(x: Vector[T.i32], out: Vector[T.i32]) -> None:
     tile = cg.tiled_partition(cg.this_thread_block(), 8)
     i = grid.thread_rank()
-    total = tile.reduce(x[i] if i < x.shape[0] else T.i32(0), cg.plus)
+    total = tile.reduce(x[i] if i < x.shape[0] else 0, cg.plus)
     if i < x.shape[0]:
         out[i] = total
 
@@ -37,7 +37,7 @@ def tile_sums(x: Vector[T.i32], out: Vector[T.i32]) -> None:
 def block_scan(x: Vector[T.i32], out: Vector[T.i32]) -> None:
     group = cg.this_thread_block()
     i = grid.thread_rank()
-    scan = group.inclusive_scan(x[i] if i < x.shape[0] else T.i32(0), cg.plus)
+    scan = group.inclusive_scan(x[i] if i < x.shape[0] else 0, cg.plus)
     if i < x.shape[0]:
         out[i] = scan
 

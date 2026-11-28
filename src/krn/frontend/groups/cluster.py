@@ -5,8 +5,7 @@ distributed shared memory (`map_shared_rank`) needs a pointer value the language
 `Feature.CLUSTERS` refuses these calls at capture, and a cluster needs a cluster launch. Capture lowers every call here
 at its call site, so each body refuses the host call by name."""
 
-from krn.types.numbers.integer import u32
-
+from ...types.numbers.integer import u32
 from ..declarations import intercepted_by_capture
 from ..scopes import Dim3
 

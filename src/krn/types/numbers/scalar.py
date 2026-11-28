@@ -50,6 +50,11 @@ class Scalar:
     def __hash__(self) -> int:
         return hash(self.value)
 
+    def __repr__(self) -> str:
+        """Its type and value, `f32(1.5)`: two equal boxes print alike, which a launch's memo keys a struct by, and the
+        value's own text keeps -0.0 apart from 0.0."""
+        return f"{self.short_name}({self.value!r})"
+
     def __int__(self) -> int:
         return int(self.value)
 

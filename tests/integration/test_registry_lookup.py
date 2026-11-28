@@ -5,7 +5,7 @@ from dataclasses import replace
 
 import pytest
 
-from krn.errors import DeviceLookupError
+from krn._devices import DeviceLookupError
 from krn.hw.enums import DeviceKind, Vendor
 from krn.runtime.api import device_session
 

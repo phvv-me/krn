@@ -1,0 +1,63 @@
+# Correctness folder N4: the approximate reciprocal square root, fast.rsqrt, over float32 values in [0.5, 1000]. Each device
+# that prints an approximate form must stay within the ULP bound that the form states for itself (Approximation.ulp in the
+# krn source). A target with no approximate form refuses fast.rsqrt by name: that item is skipped as unsupported.
+title = "Approximate reciprocal square root: within the bound its form states, per device; refused where no form exists"
+topics = ["fast math", "accuracy", "ulp", "approximate forms"]
+seed = 20261113
+
+[sizes.kb]
+n = 1048576
+
+[sizes.mid]
+n = 65536
+
+[sizes.small]
+n = 4096
+
+[check]
+batch = "n"
+
+[inputs.x]
+dtype = "float32"
+shape = ["n"]
+distribution = "uniform"
+low = 0.5
+high = 1000.0
+
+# The bound is per device, asserted in _krn.py from the stated ULP. rtol 2.4e-7 is 2 float32 ULP at the bottom of a
+# binade and 4 at its top; `ulp` marks a row `loose` past 4 ULP at the reference's magnitude, the loosest bound stated.
+[tolerance]
+rtol = 0.00000024
+atol = 0.0
+ulp = 4
+
+[work]
+unit = "op"
+ops = "n"
+bytes = "8 * n"
+
+[provenance.krn]
+source = "krn.fast.math.rsqrt: the approximate form each device prints, with its stated bound"
+
+[provenance.numpy]
+source = "numpy float32 1 / sqrt(x), against the float64 reference of common.py"
+
+[provenance.torch]
+source = "written for this folder: torch.rsqrt, torch's one reciprocal square root (CUDA's rsqrtf), which stands in for an opt-in approximate form since torch has none (torch 2.15)"
+strictness = "float32; checked within the folder's manifest tolerance"
+
+[provenance.triton]
+source = "https://github.com/triton-lang/triton"
+path = "python/tutorials/01-vector-add.py"
+revision = "v3.9.0"
+license = "MIT"
+adapted = "the elementwise kernel with a 1024-lane block, its int64 offsets and mask; the body is tl.rsqrt, libdevice's __nv_rsqrtf, PTX rsqrt.approx.ftz.f32 (inputs in [0.5, 1000] are normal); no autotuning"
+strictness = "float32; checked within the folder's manifest tolerance"
+
+[provenance.helion]
+source = "https://github.com/pytorch/helion"
+path = "examples/add.py"
+revision = "v1.6.0"
+license = "BSD-3-Clause"
+adapted = "the elementwise tile loop of add.py, one hl.tile over the flat input, torch.rsqrt as the body, which Helion lowers to libdevice's __nv_rsqrtf; a fixed Config of 512-element tiles and 8 warps (E1_exp's); no autotuning"
+strictness = "_triton_config_enable_fp_fusion False through hl.register_tunable and the Config; float32"

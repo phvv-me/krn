@@ -1,0 +1,71 @@
+# Correctness folder F4: every float32 subnormal of both signs (0x00000001 to 0x007FFFFF and its negatives, `codes`),
+# copied and multiplied by two, a multiply by one being foldable. A target that flushes subnormals fails.
+title = "float32 subnormals: copy and multiply by two, every subnormal pattern, both signs"
+topics = ["subnormals", "flush to zero", "exhaustive"]
+seed = 20261113
+
+[sizes.kb]
+codes = 8388607
+
+[sizes.mid]
+codes = 8388607
+
+[sizes.small]
+codes = 8388607
+
+# Every row is checked at every size class: the whole subnormal range of both signs.
+[check]
+batch = "codes"
+samples = 8388607
+
+[inputs.positive]
+dtype = "uint32"
+shape = ["codes"]
+distribution = "codes"
+code_range = [1, 8388607]
+low = 0.0
+high = 1.0
+
+[inputs.negative]
+dtype = "uint32"
+shape = ["codes"]
+distribution = "codes"
+code_range = [2147483649, 2155872255]
+low = 0.0
+high = 1.0
+
+# A subnormal is mantissa * 2^-149, exact in float64, so the expected values are exact: no tolerance.
+[tolerance]
+rtol = 0.0
+atol = 0.0
+
+[work]
+unit = "op"
+ops = "2 * codes"
+bytes = "16 * codes"
+
+[provenance.krn]
+source = "written for krn: one item per pattern, a copy and a multiply by 2.0 of float32 items"
+
+[provenance.numpy]
+source = "numpy float32 views of the patterns; copy and multiply by two (numpy keeps subnormals)"
+
+[provenance.torch]
+source = "written for this folder: torch.stack of each subnormal and its product with two, the krn version's multiplier (torch 2.15)"
+strictness = "float32 throughout; torch keeps subnormals on CUDA, so the product is exact IEEE"
+
+[provenance.triton]
+source = "https://github.com/triton-lang/triton"
+path = "python/tutorials/01-vector-add.py"
+revision = "v3.9.0"
+license = "MIT"
+adapted = "the elementwise kernel with a 1024-lane block, its int64 offsets and mask; the body stores each load and its product with two, four columns a row; no autotuning"
+strictness = "float32 throughout; Triton's mul.f32 keeps subnormals, so the product is exact IEEE"
+
+[provenance.helion]
+source = "https://github.com/pytorch/helion"
+path = "examples/add.py"
+revision = "v1.6.0"
+license = "BSD-3-Clause"
+adapted = "the elementwise tile loop of add.py, one hl.tile over the flat input, the copy and the product with two as the body, four columns a row; a fixed Config of 512-element tiles and 8 warps (E1_exp's); no autotuning"
+strictness = "_triton_config_enable_fp_fusion False through hl.register_tunable and the Config; float32 throughout, exact IEEE"

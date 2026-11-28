@@ -7,7 +7,8 @@ import pytest
 import krn
 from krn.debug import capture
 from krn.errors import CaptureError
-from tests.kernels import participant_masks as kernels
+
+from ..kernels import participant_masks as kernels
 
 
 def test_a_participant_mask_that_reads_the_lane_index_is_refused_by_name_on_every_device() -> None:

@@ -12,7 +12,8 @@ import krn
 from krn import Items, Vector, items, kernel, math
 from krn import types as T
 from krn.errors import KernelErrorGroup
-from tests.helpers.named_refusals import ran
+
+from ..helpers.named_refusals import ran
 
 
 @kernel

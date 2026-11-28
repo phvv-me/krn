@@ -3,8 +3,7 @@
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from krn._internals.dataclass import value
-
+from .._internals.dataclass import value
 from .devices.base import Adapter, Sensors
 from .enums import DeviceKind, Severity, Vendor
 from .libraries import Libraries, LibraryNotFound

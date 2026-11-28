@@ -6,11 +6,10 @@ import numpy as np
 import pytest
 
 import krn
-from krn import Items, Matrix, Vector, block, items, kernel, math
+from krn import Items, Kernel, Matrix, Vector, block, items, kernel, math
 from krn import types as T
 from krn.errors import KernelErrorGroup
-from krn.frontend.kernel import Kernel
-from krn.runtime.api import Device
+from krn.runtime.host import Device
 
 
 @kernel

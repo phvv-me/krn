@@ -5,10 +5,10 @@ that the route cannot confirm is refused by name
 A matrix product with no precision keyword runs in EXACT, the routine's own omitted-control arithmetic, and STRICT asks
 for the full input precision and the accumulator the dtypes name; neither reduces precision, so neither warns. Only a
 reduced mode such as TF32 warns, once per call site. The plan of a product reports a native guarantee and, where the
-route does not state its arithmetic, leaves every effective field unknown. A request for an accumulator that this route
-cannot confirm is refused with the field named, and never assumed satisfied. Not shown: the cuBLASLt routine map
-(COMPUTE_32F against COMPUTE_32F_PEDANTIC), the NVIDIA environment variables that override it, and the effective record
-they fill in, since those routes run only on silo.
+route does not state its arithmetic, leaves every effective field unknown. cuBLASLt states its accumulator and the
+environment variables it ran under. A request for an accumulator that this route cannot confirm is refused with the
+field named, and never assumed satisfied; cuBLASLt confirms an F32 accumulator. Not shown: the cuBLASLt routine map
+(COMPUTE_32F against COMPUTE_32F_PEDANTIC) and the NVIDIA environment variables that override it.
 
 Milestone: 2
 Topics: omitted precision control, STRICT, PrecisionWarning, effective arithmetic, unverifiable requests
@@ -57,25 +57,29 @@ def check(device: krn.host.Device) -> None:
     plan = lib.explain_matmul(x, x)
     assert plan.guarantee is krn.Reproducibility.NATIVE, plan
     assert plan.effective is not None, plan
-    assert plan.effective.accumulate is None and plan.effective.environment is None, plan.effective
+    if plan.algorithm == "ours":  # ours states no arithmetic, so every field is unknown
+        assert plan.effective.accumulate is None and plan.effective.environment is None, plan.effective
+    else:  # cuBLASLt states its accumulator, and the variables it ran under (an empty tuple when none is set)
+        assert plan.effective.accumulate is Format.F32 and plan.effective.environment is not None, plan.effective
     log.info(
-        "%s the plan runs %s with a %s guarantee and leaves its arithmetic unknown",
+        "%s the plan runs %s with a %s guarantee, accumulate %s and environment %s",
         level,
         plan.algorithm,
         plan.guarantee,
+        plan.effective.accumulate,
+        plan.effective.environment,
     )
 
+    request = OperationRequirement(arithmetic=ArithmeticSpec(family=Family.MATRIX, accumulate=Format.F32))
     try:
-        lib.explain_matmul(
-            x,
-            x,
-            requirement=OperationRequirement(arithmetic=ArithmeticSpec(family=Family.MATRIX, accumulate=Format.F32)),
-        )
+        confirmed = lib.explain_matmul(x, x, requirement=request)
     except TargetError as error:
         assert "accumulate" in str(error) and "does not confirm" in str(error), str(error)
         log.info("%s an accumulator the route cannot confirm is refused: %s", level, error)
     else:
-        raise AssertionError("an unverifiable accumulator request was accepted")
+        assert confirmed.algorithm == plan.algorithm, confirmed
+        assert confirmed.effective is not None and confirmed.effective.accumulate is Format.F32, confirmed
+        log.info("%s %s confirms the F32 accumulator it states", level, confirmed.algorithm)
 
 
 if __name__ == "__main__":

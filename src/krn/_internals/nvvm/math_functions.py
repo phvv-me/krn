@@ -5,13 +5,12 @@ overflow check is needed."""
 
 import math
 
-from krn._internals.operation import register_lowers, register_spelling
-from krn.compiler.dtypes import F32, F64, Dtype, Kind
-from krn.compiler.ir import COMPLEX_FUNCTIONS, LIBM_PREFIX, Fn
-from krn.errors import Span, TargetError
-from krn.facts.catalog import HOST_LIBM, METAL_LIBM
-from krn.facts.targets import Target
-
+from ...compiler.dtypes import F32, F64, Dtype, Kind
+from ...compiler.ir import COMPLEX_FUNCTIONS, LIBM_PREFIX, Fn
+from ...errors import Span, TargetError
+from ...facts.catalog import HOST_LIBM, METAL_LIBM
+from ...facts.targets import Target
+from ..operation import register_lowers, register_spelling
 from . import header_calls, nv_half
 from .dialect import AIR, HOST, NVVM, Dialect, dialect_for
 from .function import Function

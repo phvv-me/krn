@@ -11,9 +11,8 @@ from collections.abc import Iterator, Mapping
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from krn._internals import operation
-from krn._internals.dataclass import value
-
+from .._internals import operation
+from .._internals.dataclass import value
 from . import binding
 from .blocks import DeclaredTile, tile_annotation
 from .dtypes import Dtype

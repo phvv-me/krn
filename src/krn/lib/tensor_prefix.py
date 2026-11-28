@@ -12,9 +12,9 @@ elements by the identity so they add nothing but still take their running value,
 in their own type, so a float result differs from the serial one by the rounding of the block order.
 """
 
-from krn import Blocks, Tensor, Vector, cg, grid, kernel
-from krn import types as T
-from krn.frontend.records import Const
+from .. import Blocks, Tensor, Vector, cg, grid, kernel
+from .. import types as T
+from ..frontend.records import Const
 
 BLOCK = 1024  # the threads of one chunk's block, and the largest block the group scans take
 

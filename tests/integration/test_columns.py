@@ -7,7 +7,8 @@ import numpy as np
 import krn
 from krn import Items
 from krn.data import columns as C
-from tests.helpers.placed import placed
+
+from ..helpers.placed import placed
 
 ROWS = 77
 

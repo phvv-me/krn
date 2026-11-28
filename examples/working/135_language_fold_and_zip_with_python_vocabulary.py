@@ -31,8 +31,8 @@ def row_stats(x: T.mf32, stats: T.mf32, votes: T.mu32) -> None:
         stats[r, 0] = max(abs(x[r, c]) for c in range(x.shape[1]))
         stats[r, 1] = min(x[r, c] for c in range(x.shape[1]))
         stats[r, 2] = sum(x[r, c] for c in range(x.shape[1]) if x[r, c] > 0.0)
-        votes[r, 0] = T.u32(any(x[r, c] < 0.0 for c in range(x.shape[1])))
-        votes[r, 1] = T.u32(all(x[r, c] < 3.0 for c in range(x.shape[1])))
+        votes[r, 0] = any(x[r, c] < 0.0 for c in range(x.shape[1]))
+        votes[r, 1] = all(x[r, c] < 3.0 for c in range(x.shape[1]))
 
 
 @kernel
@@ -46,8 +46,8 @@ def pair_products(x: T.vf32, out: T.vf32) -> None:
 def horner(coeff: T.vf32, x: T.vf32, up: T.vf32, down: T.vf32) -> None:
     """Horner's rule from the highest coefficient down, written both ways: `reversed(range(n))` and a negative step."""
     for i in items(x.shape[0]):
-        high = T.f32(0.0)
-        low = T.f32(0.0)
+        high = 0.0
+        low = 0.0
         for c in reversed(range(coeff.shape[0])):
             high = high * x[i] + coeff[c]
         for c in range(coeff.shape[0] - 1, -1, -1):

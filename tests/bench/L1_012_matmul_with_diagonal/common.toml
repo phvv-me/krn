@@ -1,0 +1,67 @@
+# KernelBench level 1, problem 12: C = diag(A) @ B, where A is the diagonal of an N x N matrix and B is N x M, float32, at
+# KernelBench's N = M = 4096. The diagonal product is a row scaling, so no dot product is taken. KernelBench draws
+# torch.rand (0 to 1); this folder draws -1 to 1.
+title = "Matrix multiplication with a diagonal matrix"
+kernelbench_level = 1
+kernelbench_id = 12
+topics = ["matrix multiplication", "elementwise"]
+seed = 20261111
+
+[sizes.kb]
+n = 4096
+m = 4096
+
+# Mid takes an eighth of N, the rows of B that scale the output rows, and keeps M.
+[sizes.mid]
+n = 512
+m = 4096
+
+# Small is ragged on both axes.
+[sizes.small]
+n = 50
+m = 38
+
+# Mid and kb check 8 rows of the leading axis N, the first and the last always, drawn with the seed. A and B both lead
+# with N, so both are sampled. Small checks every entry.
+[check]
+batch = "n"
+
+[inputs.a]
+dtype = "float32"
+shape = ["n"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[inputs.b]
+dtype = "float32"
+shape = ["n", "m"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[tolerance]
+rtol = 0.0001
+atol = 0.000001
+
+# One multiply per output element; A is read once, B is read once, C is written once, at four bytes per element.
+[work]
+unit = "FLOP"
+ops = "n * m"
+bytes = "4 * (n + 2 * n * m)"
+
+[provenance.triton]
+source = "https://github.com/triton-lang/triton"
+path = "python/tutorials/01-vector-add.py"
+revision = "v3.9.0"
+license = "MIT"
+adapted = "the elementwise kernel with a 1024-lane block over the flattened output, int64 offsets and the mask; each lane loads its row's scale A[offset // m], with m a tl.constexpr so the division by the row length compiles to a multiply and shift (one kernel per shape), and the body is scale * b; no autotuning"
+strictness = "float32 throughout, one rounding per entry; no fast-math switch"
+
+[provenance.helion]
+source = "https://github.com/pytorch/helion"
+path = "examples/add.py, with the tile.index gather of examples/gather_gemv.py"
+revision = "v1.6.0"
+license = "BSD-3-Clause"
+adapted = "the 1-D elementwise form of add.py over B viewed flat, each element's scale gathered as a[tile.index // m]; a fixed Config of 16384-element tiles and 8 warps; no autotuning"
+strictness = "_triton_config_enable_fp_fusion False through hl.register_tunable and the Config; fast_math off by default; float32 throughout"

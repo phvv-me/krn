@@ -16,11 +16,10 @@ block is laid out per 16-row block, row group g and slot, with the words of ever
 whole runs of it. Every instruction is an `llvm.nvvm` intrinsic that libNVVM compiles, so no inline PTX is written.
 """
 
-from krn._internals.dataclass import value
-from krn.compiler.dtypes import BF16, F16, F32, U8, Dtype, from_sketch, sint
-from krn.errors import TargetError
-from krn.types import f8e4m3fn, f8e5m2
-
+from ...compiler.dtypes import BF16, F16, F32, U8, Dtype, from_sketch, sint
+from ...errors import TargetError
+from ...types import f8e4m3fn, f8e5m2
+from ..dataclass import value
 from .llvm_type import TARGET
 from .shared_arrays import DYNAMIC
 

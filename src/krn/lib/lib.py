@@ -1,11 +1,11 @@
 """One call reaches the best implementation on the machine: a vendor library or one of our kernels.
 
-The root `lib` names this dispatch module; the dense and sparse algebra it routes to is the package `krn.linalg`.
+The root `lib` names this dispatch module; the dense and sparse algebra it routes to is the package `krn.la`.
 
     lib.matmul(a, b, epilogue=Epilogue.BIAS_GELU, bias=bias)
     lib.spmv(csr, x)
 
-A sparse matrix is a struct of dense tensors (`krn.linalg.sparse`), and a vendor sparse library is one more candidate
+A sparse matrix is a struct of dense tensors (`krn.la.sparse`), and a vendor sparse library is one more candidate
 next to our kernels, which run every format.
 
 Candidates are classes in vendor adapter modules (`lib_cublaslt`, `lib_cusparse`, `lib_mps`, `lib_ours`), imported by
@@ -31,24 +31,24 @@ from math import prod
 from threading import Thread
 from typing import TYPE_CHECKING, overload
 
-from krn._devices.access import require_stream_owner
-from krn._internals.dataclass import node
-from krn.cache.tuning import TuningDb as TuningDb
-from krn.compiler.arithmetic_spec import ArithmeticSpec
-from krn.compiler.contract import NumericContract, Reproducibility
-from krn.compiler.envelope import Envelope
-from krn.compiler.performance import warn_once
-from krn.compiler.resolve import OperationRequirement, Realized, resolve
-from krn.errors import PrecisionWarning, Span, TargetError
-from krn.facts.targets import Target, all_targets
-from krn.frontend.memory import Matrix, Tensor, Vector
-from krn.hw.system import System
-from krn.runtime.api import Device, Stream, current_stream, default_device, place
-from krn.runtime.settings import Settings, current_settings, retained
-from krn.types.numbers.floating import FloatingPoint, f32, f64, fp, name_of, product_type
+from .._devices.access import require_stream_owner
+from .._internals.dataclass import node
+from ..cache.tuning import TuningDb as TuningDb
+from ..compiler.arithmetic_spec import ArithmeticSpec
+from ..compiler.contract import NumericContract, Reproducibility
+from ..compiler.envelope import Envelope
+from ..compiler.performance import warn_once
+from ..compiler.resolve import OperationRequirement, Realized, resolve
+from ..errors import PrecisionWarning, Span, TargetError
+from ..facts.targets import Target, all_targets
+from ..frontend.memory import Matrix, Tensor, Vector
+from ..hw.system import System
+from ..runtime.api import Device, Stream, current_stream, default_device, place
+from ..runtime.settings import Settings, current_settings, retained
+from ..types.numbers.floating import FloatingPoint, f32, f64, fp, name_of, product_type
 
 if TYPE_CHECKING:
-    from krn.linalg.sparse import N2M4, NM, Coo, Rows
+    from ..la.sparse import N2M4, NM, Coo, Rows
 
 from . import lib_cublaslt, lib_cusparse, lib_mps, lib_ours
 from .candidates import (
@@ -57,6 +57,7 @@ from .candidates import (
     Compute,
     Declined,
     Epilogue,
+    LayoutDeclined,
     LibOptions,
     LibraryTargetError,
     MatmulCandidate,
@@ -138,6 +139,16 @@ class Dispatcher:
             self.failed = None
             raise failure
         problem = self.resolved(problem)
+        layout: list[str] = []
+        try:
+            self._launch(kind, problem, operands, stream, layout)
+        finally:
+            for name in layout:  # a decline for these operands' layout does not hold for the next call's
+                self.declined.get((kind, problem), {}).pop(name, None)
+
+    def _launch[O: OperationOperands](
+        self, kind: type[Candidate[O]], problem: Problem, operands: O, stream: Stream, layout: list[str]
+    ) -> None:
         while True:
             candidate = self.choose(kind, problem, capturing=stream.capturing, operands=operands)
             streams = len(self.streams | {stream})
@@ -147,6 +158,8 @@ class Dispatcher:
             try:
                 candidate.run(problem, operands, stream)
             except Declined as reason:
+                if isinstance(reason, LayoutDeclined):
+                    layout.append(candidate.name)
                 self.declined.setdefault((kind, problem), {})[candidate.name] = str(reason)
                 self.choices.pop((kind, problem), None)
                 log.info("lib: %s declined %s: %s", candidate.name, problem.op, reason)

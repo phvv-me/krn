@@ -7,17 +7,16 @@ from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
-from krn._internals.dataclass import value
-from krn.compiler.dtypes import U1, Kind
-
+from ...compiler.dtypes import U1, Kind
+from ..dataclass import value
 from .argument_block import ArgumentBlock
 from .dialect import Dialect
 from .names import llvm_name
 from .parameter import AirArgument, Parameter
 
 if TYPE_CHECKING:
-    from krn.compiler.dtypes import Dtype
-    from krn.errors import Span
+    from ...compiler.dtypes import Dtype
+    from ...errors import Span
 
 ENTRY = "krn.entry"  # the first block, named with a dot as every block is, so no parameter takes its name
 # The NVVM spec's `emissionKind` for line information alone (value 3); `FullDebug` (value 1) needs libNVVM's -g.

@@ -1,0 +1,65 @@
+# Correctness folder R1: the inclusive and exclusive cumulative sums of a 65536-element int32 vector, which wraps. The input is the
+# 65536 uint32 patterns of kbench's `codes` distribution, 0 to 65535. Each pattern k becomes the int32 word of k times the odd
+# constant 2654435761 modulo 2^32, a bijection, so the values are distinct and look random, and every partial sum wraps in
+# int32 the way NumPy's int32 scan does. The scan has no public sort, argsort, top-k or compaction in krn; this folder checks
+# only Tensor.cumsum, which is public, on the one length the shared sizes name for this family.
+title = "Inclusive and exclusive int32 cumulative sums of 65536 values, which wrap"
+topics = ["scans", "prefix sums", "integer wrap", "exact"]
+seed = 20261113
+
+[sizes.kb]
+length = 65536
+
+[sizes.mid]
+length = 65536
+
+[sizes.small]
+length = 65536
+
+# Every element is checked at every size class: the 65536 values are the whole input of this folder.
+[check]
+batch = "length"
+samples = 65536
+
+[inputs.codes]
+dtype = "uint32"
+shape = ["length"]
+distribution = "codes"
+low = 0.0
+high = 65535.0
+code_range = [0, 65535]
+
+# Integer scans are exact: the wrapped sums are integers in int32, so the check is bit exact.
+[tolerance]
+rtol = 0.0
+atol = 0.0
+
+[work]
+unit = "op"
+ops = "2 * length"
+bytes = "12 * length"
+
+[provenance.krn]
+source = "written for krn: Tensor.cumsum(axis=0) and Tensor.cumsum(axis=0, exclusive=True) on the device int32 vector"
+
+[provenance.numpy]
+source = "NumPy: np.cumsum with dtype int32, whose partial sums wrap; the exclusive sum is the inclusive sum less the value"
+
+[provenance.torch]
+source = "PyTorch: torch.cumsum(x, dim=0, dtype=torch.int32), whose partial sums wrap; the exclusive sum is the inclusive sum less the value, stacked beside it"
+
+[provenance.triton]
+source = "https://github.com/triton-lang/triton"
+path = "python/tutorials/02-fused-softmax.py"
+revision = "v3.9.0"
+license = "MIT"
+adapted = "L1_089's row scan over the one int32 vector in one program: 4096-element blocks with eight warps, each scanned by tl.cumsum plus the sum of the earlier blocks, the inclusive and the exclusive sum (inclusive less the element) stored interleaved; no autotuning"
+strictness = "int32 throughout; Triton's integer adds wrap as two's complement, so the result is exact whatever the order"
+
+[provenance.helion]
+source = "https://github.com/pytorch/helion"
+path = "helion/language/scan_ops.py"
+revision = "v1.6.0"
+license = "BSD-3-Clause"
+adapted = "L1_089's Helion row scan over the vector viewed as one row: torch.cumsum (lowered to hl.cumsum) per 4096-column tile plus an int32 running carry, the carry pattern of examples/softmax.py, the inclusive and exclusive sums written into the last axis of an (n, 2) output; a fixed Config of 1 row by 4096 columns and 8 warps; no autotuning"
+strictness = "int32 throughout, cast back to int32 after each add; integer adds wrap as two's complement, so the result is exact whatever the order"

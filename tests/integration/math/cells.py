@@ -28,8 +28,8 @@ from krn import types as T
 from krn._internals.forms import underlying
 from krn._internals.operation import methods, registered, selection_of
 from krn.backends import Lowered
+from krn.compiler.api import Kernel
 from krn.compiler.artifacts import lowered
-from krn.compiler.ir import Kernel
 from krn.debug import capture
 from krn.errors import CaptureError, MethodNotImplemented, TargetError
 

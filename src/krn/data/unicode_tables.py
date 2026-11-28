@@ -8,7 +8,7 @@ holds 0 (unchanged), the one replacement code point, or MULTIPLE | n << 24 | sta
 
 import base64
 import zlib
-from enum import IntFlag
+from enum import IntFlag, auto
 
 import numpy as np
 
@@ -23,13 +23,13 @@ class CharacterType(IntFlag):
     CASED is cased and not case-ignorable, which is what CPython's final sigma rule counts as cased.
     """
 
-    ALPHA = 1
-    DECIMAL = 2
-    DIGIT = 4
-    NUMERIC = 8
-    SPACE = 16
-    CASED = 32
-    CASE_IGNORABLE = 64
+    ALPHA = auto()
+    DECIMAL = auto()
+    DIGIT = auto()
+    NUMERIC = auto()
+    SPACE = auto()
+    CASED = auto()
+    CASE_IGNORABLE = auto()
     ALNUM = ALPHA | DECIMAL | DIGIT | NUMERIC
 
 

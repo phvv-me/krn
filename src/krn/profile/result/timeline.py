@@ -3,8 +3,7 @@ from itertools import pairwise
 
 from rich.table import Table
 
-from krn._internals.dataclass import value
-
+from ..._internals.dataclass import value
 from .._constants import NANOSECONDS_PER_MILLISECOND
 from ..trace import ClockFit, KernelTrace, MemcpyTrace, MemsetTrace, busy_runs, common_clock, on_host
 

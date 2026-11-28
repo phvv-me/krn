@@ -45,9 +45,9 @@ from kbench.protocol import Protocol
 
 import krn
 from krn.errors import CaptureError
-from tests.helpers import byte_types
-from tests.helpers.exact_grid import step
 
+from ...helpers import byte_types
+from ...helpers.exact_grid import step
 from .cells import (
     CALLED_FROM,
     Cell,

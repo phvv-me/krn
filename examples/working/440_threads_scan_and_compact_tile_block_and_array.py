@@ -36,7 +36,7 @@ N = 301
 def tile_scan(x: Vector[T.i32], out: Vector[T.i32]) -> None:
     tile = cg.tiled_partition(cg.this_thread_block(), 2)
     i = grid.thread_rank()
-    scan = tile.inclusive_scan(x[i] if i < x.shape[0] else T.i32(0), cg.plus)  # every lane takes part
+    scan = tile.inclusive_scan(x[i] if i < x.shape[0] else 0, cg.plus)  # every lane takes part
     if i < x.shape[0]:
         out[i] = scan
 
@@ -45,11 +45,11 @@ def tile_scan(x: Vector[T.i32], out: Vector[T.i32]) -> None:
 def block_scan(x: Vector[T.i32], inclusive: Vector[T.i32], exclusive: Vector[T.i32]) -> None:
     group = cg.this_thread_block()
     i = grid.thread_rank()
-    value = T.i32(0)
+    value = 0
     if i < x.shape[0]:
         value = x[i]
     scan = group.inclusive_scan(value, cg.plus)
-    before = group.exclusive_scan(value, cg.plus, T.i32(0))
+    before = group.exclusive_scan(value, cg.plus, 0)
     if i < x.shape[0]:
         inclusive[i] = scan
         exclusive[i] = before
@@ -59,7 +59,7 @@ def block_scan(x: Vector[T.i32], inclusive: Vector[T.i32], exclusive: Vector[T.i
 def scan_groups(x: Vector[T.i32], out: Vector[T.i32], totals: Vector[T.i32]) -> None:
     group = cg.this_thread_block()
     i = grid.thread_rank()
-    value = T.i32(0)
+    value = 0
     if i < x.shape[0]:
         value = x[i]
     scan = group.inclusive_scan(value, cg.plus)
@@ -82,10 +82,10 @@ def compact(x: Vector[T.i32], keep: Vector[T.u1], out: Vector[T.i32], count: Vec
     group = cg.this_thread_block()
     i = grid.thread_rank()
     chosen = i < x.shape[0] and keep[i]
-    flag = T.i32(0)
+    flag = 0
     if chosen:
-        flag = T.i32(1)
-    slot = group.exclusive_scan(flag, cg.plus, T.i32(0))
+        flag = 1
+    slot = group.exclusive_scan(flag, cg.plus, 0)
     if chosen:
         out[slot] = x[i]
     if i == x.shape[0] - 1:

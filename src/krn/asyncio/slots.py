@@ -6,8 +6,7 @@ from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from functools import partial
 
-from krn._internals.dataclass import value
-
+from .._internals.dataclass import value
 from ..runtime.api import Device, Stream
 
 log = logging.getLogger(__name__)

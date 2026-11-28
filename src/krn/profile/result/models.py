@@ -2,7 +2,7 @@ from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import field
 
-from krn._internals.dataclass import value
+from ..._internals.dataclass import value
 
 
 def known_mean(values: Iterable[float | None]) -> float | None:

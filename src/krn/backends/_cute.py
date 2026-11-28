@@ -13,26 +13,25 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from krn._internals.cute.bounds import Shapes
-from krn._internals.cute.kernel_text import CuTeKernel
-from krn._internals.cute.printed import Printed
-from krn._internals.cute.refusal import Refusal
-from krn._internals.cute.stack import CuteStack, Function
-from krn._internals.passes import PASSES
-from krn.backends.backend import Backend, refuse_cluster_launch, refuse_other_arch
-from krn.backends.lowered import Lowered
-from krn.backends.tile_launch import Argument, cuda_stream, launch_arguments, refuse_breakpoints
-from krn.compiler import boundary
-from krn.compiler.plan import plan
-from krn.errors import TargetError
-from krn.facts.targets import NV, Target, all_targets
-from krn.frontend.memory import Tensor
-from krn.runtime.cuda_launch import LaunchTensor
+from .._internals.cute.bounds import Shapes
+from .._internals.cute.kernel_text import CuTeKernel
+from .._internals.cute.printed import Printed
+from .._internals.cute.refusal import Refusal
+from .._internals.cute.stack import CuteStack, Function
+from .._internals.passes import PASSES
+from ..compiler import boundary
+from ..compiler.plan import plan
+from ..errors import TargetError
+from ..facts.targets import NV, Target, all_targets
+from ..frontend.memory import Tensor
+from ..runtime.cuda_launch import LaunchTensor
+from .backend import Backend, refuse_cluster_launch, refuse_other_arch
+from .lowered import Lowered
+from .tile_launch import Argument, cuda_stream, launch_arguments, refuse_breakpoints
 
 if TYPE_CHECKING:
-    from krn.compiler.ir import Kernel as IrKernel
-    from krn.frontend.geometry import Geometry
-
+    from ..compiler.ir import Kernel as IrKernel
+    from ..frontend.geometry import Geometry
     from ..runtime.api import Event, HostArgument, Stream
 
 MEASURED_SM = frozenset({86, 89})

@@ -14,19 +14,19 @@ from typing import overload
 
 import numpy as np
 
-from krn._devices.allocation import Route
-from krn.compiler.dtypes import from_sketch, to_sketch
-from krn.errors import TargetError, require_aligned
-from krn.frontend.memory import HOST_FACTORIES, DeviceArg, SupportsDLPack, Tensor
-from krn.frontend.tile import Rank
-from krn.hw.enums import DeviceKind
-from krn.runtime import api
-from krn.runtime.api import Device
-from krn.runtime.arguments import card_dtype, require_dims
-from krn.runtime.interop import ArrayExport, Nested, Request, Source, host_array, read_export
-from krn.types.numbers.floating import Selector, f32
-from krn.types.numbers.integer import i64, u1
-from krn.types.numbers.scalar import Scalar
+from .._devices.allocation import Route
+from ..compiler.dtypes import from_sketch, to_sketch
+from ..errors import TargetError, require_aligned
+from ..frontend.memory import HOST_FACTORIES, DeviceArg, SupportsDLPack, Tensor
+from ..frontend.tile import Rank
+from ..hw.enums import DeviceKind
+from ..types.numbers.floating import Selector, f32
+from ..types.numbers.integer import i64, u1
+from ..types.numbers.scalar import Scalar
+from . import api
+from .api import Device
+from .arguments import card_dtype, require_dims
+from .interop import ArrayExport, Nested, Request, Source, host_array, read_export
 
 type ArrayLike = Tensor | np.ndarray | Nested  # what the *_like forms read their shape and dtype from
 type Element = type[Scalar] | Selector  # an element type, or a selector the target resolves

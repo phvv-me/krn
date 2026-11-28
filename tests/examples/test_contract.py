@@ -7,8 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.conftest import EXAMPLE_ROOT
-
+from ..conftest import EXAMPLE_ROOT
 from .contract import scan, source_of
 
 EXAMPLES = [*sorted(EXAMPLE_ROOT.glob("[0-9][0-9][0-9]_*.py")), *sorted(EXAMPLE_ROOT.glob("[0-9][0-9][0-9]_*.ipynb"))]

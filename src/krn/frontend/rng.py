@@ -12,13 +12,12 @@ draws it. `rng.keep_threshold(p)` gives `keep_below` for a drop probability p.
 
 from typing import overload
 
-from krn._internals.operation import operation, refuse
-from krn.compiler.dtypes import INTEGERS, U32
-from krn.facts.targets import Target
-from krn.frontend.tile import Rank, Tile
-from krn.types import f32, f64, u32, u64
-
+from .._internals.operation import operation, refuse
+from ..compiler.dtypes import INTEGERS, U32
+from ..facts.targets import Target
+from ..types import f32, f64, u32, u64
 from ..types.numbers.floating import fp
+from .tile import Rank, Tile
 
 
 @overload

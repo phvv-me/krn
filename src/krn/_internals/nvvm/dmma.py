@@ -6,9 +6,8 @@ compiles to that instruction for sm_80 (checked on the Mac); ptxas acceptance an
 /tmp/krn/lanes2/tile/dmma_probe.py.
 """
 
-from krn.compiler.dtypes import F64, Dtype
-from krn.errors import Span, TargetError
-
+from ...compiler.dtypes import F64, Dtype
+from ...errors import Span, TargetError
 from .address import SHARED_SPACE, TileAddress
 from .function import Function
 from .llvm_type import TARGET

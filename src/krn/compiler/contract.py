@@ -4,12 +4,11 @@ from dataclasses import field
 from enum import STRICT, Flag, StrEnum, auto
 from typing import TYPE_CHECKING, Self
 
-from krn._internals.dataclass import value
-
+from .._internals.dataclass import value
 from ..errors import CaptureError
 
 if TYPE_CHECKING:
-    from krn.runtime.settings import Numerics
+    from ..runtime.settings import Numerics
 
 
 class Reproducibility(StrEnum):

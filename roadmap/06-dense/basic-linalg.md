@@ -1,4 +1,4 @@
-## [~] krn.linalg {#basic-linalg}
+## [~] krn.la {#basic-linalg}
 Refs: 110, 114, 115, 122, 123
 
 ### [ ] Dense building blocks {#la-basic}

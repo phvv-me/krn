@@ -1,6 +1,6 @@
 from ... import math
 from ..._internals.forms import Rounded
-from ..._internals.operation import FLOAT32_64, Services, compose, native, operation, specialize
+from ..._internals.operation import FLOAT32_64, Services, add_row, compose, native, operation
 from ...compiler.dtypes import BF16, F16, F32, F128
 from ...compiler.ir import Expr, Fn, Math
 from ...errors import Span
@@ -45,12 +45,12 @@ def sqrt[F: fp](x: F) -> F:
     intercepted_by_capture("math.sqrt")
 
 
-@specialize(sqrt, AMD, Intel, operands=frozenset({F32}))
+@add_row(sqrt, AMD, Intel, operands=frozenset({F32}))
 def _sqrt_composed_row[F: fp](x: F) -> F:
     return sqrt_composed(x)
 
 
-@sqrt.specialize
+@sqrt.on
 def _(x: f16 | bf16):
     """The square root of a half through f32, rounded once, where its device has no half function of its own.
 
@@ -86,7 +86,7 @@ def _from_parts[C: cfp](x: C) -> C:
     return zero if largest == 0.0 else special
 
 
-@sqrt.specialize
+@sqrt.on
 def _[C: (c64, c128)](x: C):
     """The principal square root of a complex value, from its parts. A `c32` computes in `c64` and rounds once."""
     return _from_parts(x)
@@ -108,13 +108,13 @@ def _ordinary[C: cfp](x: C) -> C:
     return _from_parts(x)
 
 
-@sqrt.specialize(scalar=True)
+@sqrt.on(scalar=True)
 def _[C: (c64, c128)](x: C):
     """The principal root of one complex value: the row for any operand, with the ordinary range computed alone."""
     return _ordinary(x)
 
 
-@sqrt.specialize
+@sqrt.on
 def _[I: Integer](x: I):
     """The square root of an integer, rounded to the nearest integer of its type; a negative x raises ValueError.
 
@@ -133,7 +133,7 @@ def _[I: Integer](x: I):
     return (stepped + above - below).to(x.dtype)
 
 
-@sqrt.specialize
+@sqrt.on
 def _[Q: frac](x: Q):
     """The square root of a fraction, as a fraction of its type: the float value on a power-of-two denominator.
 

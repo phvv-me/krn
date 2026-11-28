@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from math import prod
 
-from krn._internals.arithmetic import ceildiv
+from .._internals.arithmetic import ceildiv
 
 MAX_CLUSTER = 8  # the largest portable cluster: blocks per axis, and blocks in all
 

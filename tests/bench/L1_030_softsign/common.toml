@@ -1,0 +1,70 @@
+# KernelBench level 1, problem 30: x over one plus the absolute value of x, of float32 input of 4096 x 393216. KernelBench draws torch.rand (0 to 1);
+# this folder draws -1 to 1, so the negative branch of the activation is exercised.
+title = "Softsign"
+kernelbench_level = 1
+kernelbench_id = 30
+topics = ["elementwise", "activation"]
+seed = 20261111
+
+[sizes.kb]
+batch = 4096
+dim = 393216
+
+# One eighth of kb's bytes: the same rows of 393216, an eighth of the batch.
+[sizes.mid]
+batch = 512
+dim = 393216
+
+[sizes.small]
+batch = 3
+dim = 70
+
+# There is no reduction axis, so the batch axis is the sampled one at mid and kb (8 rows, the first and the last always).
+[check]
+batch = "batch"
+
+[inputs.x]
+dtype = "float32"
+shape = ["batch", "dim"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[tolerance]
+rtol = 0.0001
+atol = 0.000001
+
+[work]
+unit = "FLOP"
+ops = "3 * batch * dim"
+bytes = "8 * batch * dim"
+
+[provenance.torch]
+source = "https://github.com/ScalingIntelligence/KernelBench"
+path = "KernelBench/level1/30_Softsign.py"
+revision = "423217d9fda91e0c2d67e4a43bf62f96f6d104f1"
+license = "MIT"
+adapted = "Model.forward's x / (1 + torch.abs(x)) as the whole version, on CUDA or MPS through best_device(); the folder's input draw is its own (see the header)"
+strictness = "float32 throughout; torch's own kernel"
+
+[provenance.triton]
+source = "https://github.com/triton-lang/triton"
+path = "python/tutorials/01-vector-add.py"
+revision = "v3.9.0"
+license = "MIT"
+adapted = "the elementwise kernel with a 1024-lane block over the flattened tensor, int64 offsets and the mask, with the Softsign body tl.div_rn(x, 1.0 + tl.abs(x)); no autotuning"
+strictness = "float32 throughout, an IEEE division (tl.div_rn); no fast-math switch"
+
+[provenance.helion]
+source = "https://github.com/pytorch/helion"
+path = "examples/add.py"
+revision = "v1.6.0"
+license = "BSD-3-Clause"
+adapted = "the 1-D elementwise form of add.py over the input viewed flat, the body v / (1.0 + v.abs()); a fixed Config of 512-element tiles and 8 warps, the fastest at the timed size of a sweep of 512 to 16384 elements and 4 or 8 warps on the RTX 5080 (E1_exp at kb, 2^26 elements, and L1_019 at mid, 512 by 393216; Helion 1.6.0, 2026-11-24; all twelve within 1.6% at the timed size, and the small sizes launch-bound), a tie within 1% going to the smaller block, which wastes fewer lanes on short inputs; the input is tiled flat, so no row length leaves lanes idle; no autotuning"
+strictness = "_triton_config_enable_fp_fusion False through hl.register_tunable and the Config; fast_math off by default; float32 throughout"
+
+# The number types this example also runs at, beside its inputs' own, and the languages whose version is written
+# once for every one of them.
+[types]
+names = ["float16", "bfloat16", "float8_e4m3fn", "float4_e2m1fn"]
+languages = ["krn", "torch", "torch_compile"]

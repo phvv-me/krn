@@ -7,9 +7,8 @@ the Mac by /tmp/krn/lanes2/tile/imma_try.py); the lane tables are checked on a c
 /tmp/krn/lanes2/tile/s8_probe.py.
 """
 
-from krn.compiler.dtypes import Dtype, sint
-from krn.errors import Span, TargetError
-
+from ...compiler.dtypes import Dtype, sint
+from ...errors import Span, TargetError
 from .address import SHARED_SPACE, TileAddress
 from .function import Function
 from .llvm_type import TARGET

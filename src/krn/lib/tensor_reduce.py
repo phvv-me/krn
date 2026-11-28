@@ -11,12 +11,11 @@ so a float64 sums in f64 and an integer wraps in its own type. A partial keeps t
 every-axis reduction, and one cast converts the result to the operand's type. A max or min is exact in the operand type.
 """
 
-from krn import Tensor, Tiles, block, kernel, math, pipelined, zeros
-from krn import types as T
-from krn.compiler.dtypes import F32, I32, Dtype, from_sketch, to_sketch
-from krn.types.numbers.scalar import Ordered
-
+from .. import Tensor, Tiles, block, kernel, math, pipelined, zeros
+from .. import types as T
+from ..compiler.dtypes import F32, I32, Dtype, from_sketch, to_sketch
 from ..frontend.tensor import Reduction
+from ..types.numbers.scalar import Ordered
 
 ARGUMENTS = ("argmax", "argmin")
 

@@ -35,19 +35,19 @@ def bump_value(counter: Vector[T.u32], v: T.f32):
 @kernel
 def all_counted(x: Vector[T.f32], counter: Vector[T.u32], out: Vector[T.u32]) -> None:
     for i in items(out.shape[0]):
-        out[i] = T.u32(all(bump_test(counter, x[j]) for j in range(x.shape[0])))
+        out[i] = all(bump_test(counter, x[j]) for j in range(x.shape[0]))
 
 
 @kernel
 def not_counted(x: Vector[T.f32], counter: Vector[T.u32], out: Vector[T.u32]) -> None:
     for i in items(out.shape[0]):
-        out[i] = T.u32(1) if not bump_test(counter, x[i]) else T.u32(0)
+        out[i] = not bump_test(counter, x[i])
 
 
 @kernel
 def chain_counted(x: Vector[T.f32], counter: Vector[T.u32], out: Vector[T.u32]) -> None:
     for i in items(out.shape[0]):
-        out[i] = T.u32(1) if 0.0 < bump_value(counter, x[i]) < 2.0 else T.u32(0)
+        out[i] = 0.0 < bump_value(counter, x[i]) < 2.0
 
 
 def run(kernel_fn, values: list[float], device: krn.host.Device) -> tuple[int, int]:

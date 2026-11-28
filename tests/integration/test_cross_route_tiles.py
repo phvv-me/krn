@@ -16,7 +16,7 @@ import krn
 from krn import Matrix, Tiles, block, configure, kernel, pipelined, zeros
 from krn import types as T
 from krn.backends import Route, routes
-from krn.runtime.api import Device
+from krn.runtime.host import Device
 
 ROUTE_NAMES = tuple(route.name for route in routes())
 TILE = 16

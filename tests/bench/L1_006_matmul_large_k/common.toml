@@ -1,0 +1,72 @@
+# KernelBench level 1, problem 6: the product C = A @ B with a large inner dimension, float32, at KernelBench's M = N = 256
+# and K = 524288. The output is small, and the sum runs over half a million terms, so accumulation order is the risk.
+# KernelBench draws torch.rand (0 to 1); this folder draws -1 to 1, so the terms cancel and the check is relative.
+title = "Matrix multiplication with a large K dimension"
+kernelbench_level = 1
+kernelbench_id = 6
+topics = ["matrix multiplication", "tiles", "reduction"]
+seed = 20261111
+
+[sizes.kb]
+m = 256
+k = 524288
+n = 256
+
+# Mid takes an eighth of M, the rows of A and C, and keeps K and N.
+[sizes.mid]
+m = 32
+k = 524288
+n = 256
+
+# Small keeps a ragged K and N, so the last K step and the edge tiles are part of the product.
+[sizes.small]
+m = 5
+k = 1000
+n = 37
+
+[check]
+batch = "m"
+
+[inputs.a]
+dtype = "float32"
+shape = ["m", "k"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[inputs.b]
+dtype = "float32"
+shape = ["k", "n"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+# A float32 dot product of K terms against a float64 oracle: each addition rounds at the running sum's magnitude,
+# which grows to about sqrt(K) / 3 for these signed terms, so the error grows near K eps / 4 (1.5e-4 for cuBLAS at
+# K = 8192, RTX 4090, 2026-11-24). atol is 4 K 2^-24 at the largest K, rounded up to one digit, so correctly rounded
+# float32 accumulation passes and a TF32 product (sqrt(K) 2^-11 / 4) fails wherever K is below about 2^17.
+[tolerance]
+rtol = 0.001
+atol = 0.2
+
+# Two FLOP per multiply-add over m k n. A and B are read once and C is written once, at four bytes per element.
+[work]
+unit = "FLOP"
+ops = "2 * m * k * n"
+bytes = "4 * (m * k + k * n + m * n)"
+
+[provenance.triton]
+source = "https://github.com/triton-lang/triton"
+path = "python/tutorials/03-matrix-multiplication.py (partial products) and python/tutorials/01-vector-add.py (the slice sum)"
+revision = "v3.9.0"
+license = "MIT"
+adapted = "split-K in two kernels: matmul_kernel over one of 64 K slices per 128 by 128 output tile (the output tiles of one slice adjacent in launch order, so they share its A and B in L2), each slice's float32 partial product stored, then a flat 1024-lane kernel summing the partials in slice order; 8 warps; the autotuner, grouped order and fp8 paths removed"
+strictness = "input_precision ieee on tl.dot (the default TF32 rounds inputs to 10 bits); float32 accumulator; no fast-math switch"
+
+[provenance.helion]
+source = "https://github.com/pytorch/helion"
+path = "examples/split_k_barrier.py"
+revision = "v1.6.0"
+license = "BSD-3-Clause"
+adapted = "the two stages as two kernels in place of hl.barrier (its persistent launch ran 1.6 times slower): 64 K slices of a 128 by 128 by 32 tile writing float32 partials, then a flat 1024-element tile summing them with torch.sum over the slice axis, a tree reduction in the compiler's order (deterministic for the fixed Config, not slice order); 8 warps and 3 stages for the product"
+strictness = "dot_precision 'ieee' (the default is tf32); _triton_config_enable_fp_fusion False through hl.register_tunable and the Config; fast_math off by default"

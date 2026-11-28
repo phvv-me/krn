@@ -1,13 +1,14 @@
 """krn's host for the benchmark harness: the facts of its device that every row names, the device timer every language
-shares on it, the thermal guard its samples wait on, and the device clock that times krn's own launches. `default_host`
-is registered under the `kbench.hosts` entry point group, so kbench times every language on this device."""
+shares on it, and the device clock that times krn's own launches. `default_host` is registered under the `kbench.hosts`
+entry point group, so kbench times every language on this device."""
 
 import os
 from collections.abc import Callable
-from functools import cached_property
+from contextlib import suppress
+from functools import cache, cached_property
 from pathlib import Path
 
-from kbench.callee import Callee, Guard
+from kbench.callee import Callee
 from kbench.host import NV, Host, Machine, cpu_name, gpu_name
 from kbench.languages import Clock, get
 from kbench.placement import Call, Probe, RanOn
@@ -24,8 +25,13 @@ from ..enums import Activity
 from ..profiler import Profiler
 from ..trace import busy_ns
 from .callee import InProcess
-from .thermal import ThermalGuard
+from .cpu_timer import CPUTimer
+from .cuda_timer import CUDATimer
+from .metal_timer import MetalTimer
 from .timers import Timer
+
+# the timers a host chooses among, the first that accepts its device
+TIMERS: tuple[type[Timer], ...] = (CUDATimer, MetalTimer, CPUTimer)
 
 
 class KrnHost(Host):
@@ -54,15 +60,11 @@ class KrnHost(Host):
 
     @property
     def timer(self) -> Timer:
-        return Timer.for_device(self._device)
-
-    @property
-    def guard(self) -> Guard | None:
-        return ThermalGuard.for_device(self._device)
+        return timer_of(self._device)
 
     def callee(self, language: str, timed: Callable[[], None]) -> Callee[None]:
         if get(language).clock is Clock.KRN:
-            return InProcess(timed, self._device)
+            return InProcess(timed, self.timer, self.guard)
         return super().callee(language, timed)
 
     def probe(self, language: str) -> Probe:
@@ -116,6 +118,12 @@ class KrnProbe(Probe):
         return RanOn.UNKNOWN if device is None else RanOn.of_kind(device.kind)
 
 
+@cache
+def timer_of(device: Device) -> Timer:
+    """The timer of `device`, the first of `TIMERS` that accepts it, built once for that device."""
+    return next(kind for kind in TIMERS if kind.accepts(device))(device)
+
+
 def default_host() -> Host:
     """The host of the default device, which kernels launch on."""
     return KrnHost(default_device())
@@ -123,10 +131,9 @@ def default_host() -> Host:
 
 def _tensor_device(tensor: Tensor) -> Device | None:
     """The device a device tensor lives on, None for a host tensor, which names no device."""
-    try:
+    with suppress(TypeError):
         return tensor.device
-    except TypeError:
-        return None
+    return None
 
 
 def _memory_bytes(device: Device) -> int:

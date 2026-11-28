@@ -17,7 +17,8 @@ from krn import types as T
 from krn._devices.allocation import Provider
 from krn.errors import OwnershipError, TargetError
 from krn.facts.targets import CPU, Apple
-from tests.helpers.dlpack import import_dlpack
+
+from ..helpers.dlpack import import_dlpack
 
 
 class DLDevice(ctypes.Structure):

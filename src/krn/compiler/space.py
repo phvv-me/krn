@@ -15,13 +15,12 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from krn import Tensor
-from krn._internals.arithmetic import ceildiv
-from krn.frontend.geometry import Blocks, Items, Tiles
-from krn.frontend.memory import Space
-from krn.types.numbers.scalar import Scalar
-
+from .. import Tensor
+from .._internals.arithmetic import ceildiv
 from ..errors import Span
+from ..frontend.geometry import Blocks, Items, Tiles
+from ..frontend.memory import Space
+from ..types.numbers.scalar import Scalar
 from .dtypes import PY_INT
 from .ir import (
     Assign,
@@ -222,12 +221,12 @@ def geometry(kernel: Kernel, values: Sequence[Operand], threads: int) -> Items |
     `threads` threads along x that cover the second, each thread walking the axis's `run` consecutive second
     indices, which is the launch its threads recognize. A second count below one block of runs keeps `Items`, since a
     grid row would be mostly idle threads. Tiles give one block
-    for each tile along the grid axis they follow, rounded up. A body that reduces a whole tensor and has no loop is
-    one block. A launch always has one block at least.
+    for each tile along the grid axis they follow, rounded up. A body that reduces a whole tensor, or slices a
+    tensor whole with no `block.tile`, and has no loop is one block. A launch always has one block at least.
     """
     strided = [axis for axis in kernel.space if axis.strided]
     tiled = [axis for axis in kernel.space if not axis.strided]
-    if not kernel.space and kernel.single_block is not None:
+    if not kernel.space and (kernel.single_block is not None or next(tile_uses(kernel.body), None) is not None):
         return Blocks(1)
     if not kernel.space:
         raise LaunchError(kernel, "its body has no `items(n)` loop and slices no tensor with `block.tile`")

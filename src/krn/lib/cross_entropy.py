@@ -8,8 +8,8 @@ counted rows, and a mean over no counted row raises ZeroDivisionError, as the ro
 
 from typing import Literal, overload
 
-from krn import Items, Matrix, Tensor, Vector, grid, kernel, math
-from krn import types as T
+from .. import Items, Matrix, Tensor, Vector, grid, kernel, math
+from .. import types as T
 
 
 @kernel
@@ -30,13 +30,13 @@ def xent_rows(
         top = logits[n, 0]
         for c in range(logits.shape[1]):
             top = math.max(top, logits[n, c])
-        total = T.f32(0.0)
+        total = 0.0
         for c in range(logits.shape[1]):
             total += math.exp(logits[n, c] - top)
         loss = math.log(total) + top - logits[n, safe]
-        losses[n] = loss if kept else T.f32(0.0)
-        counted[n] = T.i32(1) if kept else T.i32(0)
-        invalid[n] = T.i32(1) if kept and not in_range else T.i32(0)
+        losses[n] = loss if kept else 0.0
+        counted[n] = 1 if kept else 0
+        invalid[n] = 1 if kept and not in_range else 0
 
 
 @overload

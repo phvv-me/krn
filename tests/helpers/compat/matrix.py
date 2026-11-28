@@ -2,9 +2,9 @@
 SIMD function and every number and packed type, analyzed for every target. A catalog row is judged by its spelling
 until the cuda-python family cases are rebuilt; the C-route family cases this matrix compiled are gone."""
 
+from krn import catalog
 from krn._internals.compat import Matrix
 from krn._internals.compat.analyze import Probe, analyze, catalog_feature, catalog_judge, function_probes, type_probes
-from krn.facts import catalog
 from krn.facts.targets import all_targets
 
 

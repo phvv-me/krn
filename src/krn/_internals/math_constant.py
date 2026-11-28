@@ -3,8 +3,8 @@
 from fractions import Fraction
 from typing import Self
 
-from krn.compiler.dtypes import Dtype, as_dtype
-from krn.types.numbers.floating import FloatingPoint
+from ..compiler.dtypes import Dtype, as_dtype
+from ..types.numbers.floating import FloatingPoint
 
 
 class MathConstant(float):

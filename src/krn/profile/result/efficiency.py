@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from rich.table import Table
 
-from krn._internals.dataclass import value
+from ..._internals.dataclass import value
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

@@ -10,8 +10,9 @@ import pytest
 import krn
 from krn import Items, Kernel, Vector, atomic, grid, kernel
 from krn import types as T
-from krn.runtime.api import Device
-from tests.helpers.named_refusals import ran
+from krn.runtime.host import Device
+
+from ..helpers.named_refusals import ran
 
 THREADS = 65536
 CELLS = 8  # a literal in each kernel: a kernel reads no module-level name

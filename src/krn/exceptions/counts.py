@@ -2,8 +2,7 @@
 
 from typing import Self
 
-from krn._internals.dataclass import value
-
+from .._internals.dataclass import value
 from .transport import COUNTER_MAX, FLAG_SATURATED
 
 

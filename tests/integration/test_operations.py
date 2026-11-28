@@ -14,8 +14,9 @@ from krn._internals import operation
 from krn.debug import capture
 from krn.errors import CaptureError
 from krn.facts.targets import AMD, CPU, NV, Apple, Intel
-from tests.kernels import operation_bodies as bodies
-from tests.kernels import operation_callers as callers
+
+from ..kernels import operation_bodies as bodies
+from ..kernels import operation_callers as callers
 
 
 def test_a_refusal_inside_an_expansion_names_the_caller() -> None:
@@ -34,20 +35,26 @@ def test_a_recursive_body_is_refused_on_every_device() -> None:
 def test_an_edited_body_is_refused_before_capture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     body_file = tmp_path / "edited_body.py"
     body_file.write_text(
-        "from krn import types as T\n"
-        "from krn._internals.operation import operation\n\n\n"
-        "@operation\n"
-        "def body(x: T.f32) -> T.f32:\n"
-        "    return x * 2.0\n"
+        """from krn import types as T
+from krn._internals.operation import operation
+
+
+@operation
+def body(x: T.f32) -> T.f32:
+    return x * 2.0
+"""
     )
     caller_file = tmp_path / "edited_caller.py"
     caller_file.write_text(
-        "from krn import Vector, kernel\n"
-        "from krn import types as T\n"
-        "from edited_body import body\n\n\n"
-        "@kernel\n"
-        "def entry(x: Vector[T.f32], out: Vector[T.f32]) -> None:\n"
-        "    out[0] = body(x[0])\n"
+        """from krn import Vector, kernel
+from krn import types as T
+from edited_body import body
+
+
+@kernel
+def entry(x: Vector[T.f32], out: Vector[T.f32]) -> None:
+    out[0] = body(x[0])
+"""
     )
     monkeypatch.syspath_prepend(str(tmp_path))
     caller = importlib.import_module("edited_caller")
@@ -68,7 +75,7 @@ def test_a_late_registration_reaches_an_already_launched_kernel() -> None:
         callers.entry_scaled[device](x, out, launch=Items(1))
         assert out[0] == np.float32(6.0), (device, out)
     for vendor in (NV, Apple, AMD, CPU, Intel):
-        operation.specialize(bodies.scale, vendor)(bodies.scaled_ten)
+        operation.add_row(bodies.scale, vendor)(bodies.scaled_ten)
     for device in devices:
         out = np.zeros(1, np.float32)
         callers.entry_scaled[device](x, out, launch=Items(1))

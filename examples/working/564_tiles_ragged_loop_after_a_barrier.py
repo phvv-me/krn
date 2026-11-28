@@ -31,7 +31,7 @@ def reverse_groups(x: Vector[T.i32], out: Vector[T.i32], width: Const[int]) -> N
     t = thread.index().x
     for step in range(-(-x.shape[0] // width)):
         i = step * width + t
-        value = T.i32(0)
+        value = 0
         if i < x.shape[0]:
             value = x[i]
         staged[t] = value

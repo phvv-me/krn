@@ -2,8 +2,7 @@ import time
 from collections.abc import Callable, Mapping
 from statistics import fmean, median
 
-from krn._internals.dataclass import value
-
+from .._internals.dataclass import value
 from ._logging import logger
 
 _MICROSECONDS_PER_SECOND = 1e6

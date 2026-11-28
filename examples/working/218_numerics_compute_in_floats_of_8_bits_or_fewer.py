@@ -6,7 +6,8 @@ its result for every code, built when the kernel is captured from the exact resu
 rounding is the one a conversion to the type makes: to nearest with a tie to the even code, and the largest finite
 value past the range. So 7 / 3 in `f8e4m3fn` is 2.25, the neighbor of 2.333 on a grid whose step there is 0.25, and
 3 - 0.5 in `f4e2m1`, which lies midway between 2 and 3, is 2. A function with no table, such as `j0`, computes in
-float32 and rounds once to the type, and the kernel is warned when it is compiled that the type is emulated.
+float32 and rounds once to the type, and the kernel is warned when it is compiled that the function has no form
+for the type.
 
 Milestone: 2
 Topics: narrow floats, constant tables, emulated types, rounding
@@ -84,7 +85,7 @@ def _check_emulated(device: krn.host.Device, level: str) -> None:
         bessel[device](a, out)
     # j0(1) is 0.7652, and the grid of f8e4m3fn steps by 0.0625 there
     assert out.astype(np.float64).tolist() == [0.75, 0.75], out
-    told = [str(warning.message) for warning in caught if "is emulated" in str(warning.message)]
+    told = [str(warning.message) for warning in caught if "form on" in str(warning.message)]
     assert told, [str(warning.message) for warning in caught]
     log.info("%s j0(1) in f8e4m3fn is %s, with the warning: %s", level, float(out[0]), told[0])
 

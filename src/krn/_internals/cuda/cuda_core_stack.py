@@ -59,6 +59,9 @@ class CUDACoreStack(CoreStack):
 
     @classmethod
     def stream(cls, handle: int) -> NativeStream:
+        """The stream krn created with this handle, or the wrapper of a foreign one."""
+        if (owned := CoreStream.owned(handle)) is not None:
+            return owned
         return _foreign_stream(handle)
 
 

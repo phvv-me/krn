@@ -1,0 +1,67 @@
+# Correctness folder P1: Philox-4x32-10, all four output words of 65536 counter blocks. The input is the 65536 uint32 patterns
+# of kbench's `codes` distribution, 0 to 65535. Each pattern k gives a counter of four words and a key of two words, each word
+# a fixed affine map of k modulo 2^32, so the blocks differ in every word. The reference is Python integers written from the
+# Random123 definition (Salmon, Moraes, Dror and Shaw, SC11), and it first reproduces the three Random123 known-answer blocks
+# at 10 rounds, so a wrong reference fails before any device is compared. A refusal of a counter of another width is not
+# here; it is a case of its own in tests/integration/test_philox_words.py.
+title = "Philox-4x32-10 of 65536 counter blocks, all four words, against the Random123 definition"
+topics = ["random numbers", "counter-based", "known answers", "bit exact"]
+seed = 20261113
+
+[sizes.kb]
+blocks = 65536
+
+[sizes.mid]
+blocks = 65536
+
+[sizes.small]
+blocks = 65536
+
+# Every block is checked at every size class: the 65536 blocks are the whole input of this folder.
+[check]
+batch = "blocks"
+samples = 65536
+
+[inputs.codes]
+dtype = "uint32"
+shape = ["blocks"]
+distribution = "codes"
+low = 0.0
+high = 65535.0
+code_range = [0, 65535]
+
+# Integer words are exact: the check is bit exact.
+[tolerance]
+rtol = 0.0
+atol = 0.0
+
+[work]
+unit = "op"
+ops = "40 * blocks"
+bytes = "24 * blocks"
+
+[provenance.krn]
+source = "written for krn: krn.rng.philox4x32 of each block, one item per block, one word per launch argument"
+
+[provenance.numpy]
+source = "NumPy uint64 products of the 32-bit words, the same ten rounds on whole vectors"
+
+[provenance.torch]
+source = "written for this folder: the ten Philox-4x32 rounds of common.py on whole int64 tensors; torch's own Philox (its CUDA generator) takes a seed and an offset, not a caller's counter and key words, so the rounds are written out, each word held below 2^32 in int64 and a product's high word (p >> 32) & M32 (the product keeps its bit pattern when it wraps int64); the counters and keys built on the host, as the krn version builds them"
+strictness = "bit exact: integer arithmetic only"
+
+[provenance.triton]
+source = "https://github.com/triton-lang/triton"
+path = "python/triton/language/random.py (tl.philox_impl); python/tutorials/01-vector-add.py"
+revision = "v3.9.0"
+license = "MIT"
+adapted = "one block per lane in the flat grid of the tutorial; tl.philox_impl, the Philox-4x32-10 rounds under tl.randint4x, on the caller's four counter words and two key words (umulhi for the high words, the key bumped after every round); tl.randint4x itself fixes counter words two and three at zero and one key per launch, so it cannot reach the folder's blocks; counters and keys built on the host, as the krn version builds them; no autotuning"
+strictness = "bit exact: uint32 arithmetic only"
+
+[provenance.helion]
+source = "https://github.com/pytorch/helion"
+path = "examples/add.py; helion/language/random_ops.py"
+revision = "v1.6.0"
+license = "BSD-3-Clause"
+adapted = "the 1-D tile loop of add.py over the blocks, the ten rounds in torch ops on int64 words, as the torch version, unrolled by hl.static_range with the key bumped after every round; hl.rand and hl.randint draw from a seed and the tile's offsets, not a caller's counter and key words, so they cannot reach the folder's blocks; counters and keys built on the host; a fixed Config of 1024-block tiles and 4 warps; no autotuning"
+strictness = "bit exact: integer arithmetic only"

@@ -34,7 +34,7 @@ def double(x: Vector[T.f32], out: Vector[T.f32]) -> None:
 @kernel
 def row_sums_and_peaks(x: Matrix[T.f32], sums: Vector[T.f32], peaks: Vector[T.f32]) -> None:
     for r in items(x.shape[0]):
-        total = T.f32(0)
+        total = 0.0
         for c in range(x.shape[1]):
             total += x[r, c]
         sums[r] = total

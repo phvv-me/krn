@@ -3,17 +3,19 @@ krn code: positive power series on [0, 8], Cephes' Chebyshev fits of the scaled 
 value rebuilt by e**|x|. Each keeps scipy's special cases."""
 
 from ... import math
-from ..._internals.forms import Unary
+from ..._internals.forms import RealVersioned
 from ..._internals.operation import operation
-from ...types.numbers.floating import fp
+from ...facts.targets import Apple
+from ...types.numbers.floating import f32, fp
 from ._i0_series import _i0_series
 from ._i0e_above_8 import _i0e_above_8
+from .constants import BESSEL_I_EDGE, I0_FAR_TERMS, I0_NEAR_TERMS
 
 
-@Unary
+@RealVersioned
 @operation
 def i0e[F: fp](x: F) -> F:
-    """The modified Bessel function of order 0, scaled by e**-|x|: even, one at zero, zero at infinity (scipy i0e).
+    """e**-|x| I0(x), the scaled Bessel function (scipy i0e): even, one at zero, zero at infinity.
 
     Approximate, measured on apple_m4 over the float32 study sample: 4.0 ulp (neon 2.5).
     """
@@ -22,3 +24,15 @@ def i0e[F: fp](x: F) -> F:
     large = _i0e_above_8(ax)
     value = math.where(ax <= 8.0, small, large)
     return math.where(ax == math.inf, 0.0, value)
+
+
+@i0e.on(Apple, method="approx")
+def _(x: f32):
+    """The approximate e**-|x| I0(x) of an f32 on an Apple GPU: two series fitted here, split at 8.
+
+    Within 4e-7 of the value in a float32 simulation; even in x."""
+    size = math.abs(x)
+    near = math.exp(-size) * math.polyval(size * size, I0_NEAR_TERMS)
+    held = math.fmax(size, BESSEL_I_EDGE)
+    far = math.chebval(16.0 / held - 1.0, I0_FAR_TERMS) / math.sqrt(held)
+    return near if size <= BESSEL_I_EDGE else (far if size == size else size)

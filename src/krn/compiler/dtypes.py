@@ -3,17 +3,19 @@ type, and a mix is implicit only when it is lossless between standard widths."""
 
 import math
 import sys
-from enum import StrEnum, auto
+from enum import Enum, StrEnum, auto
 from functools import cache
 from types import BuiltinFunctionType, FunctionType, ModuleType
 from typing import Literal, TypeGuard, get_args, get_origin
 
-from krn._internals.dataclass import node
-from krn.frontend.records import Auto
-from krn.quantization import Special
-from krn.types.numbers import floating, integer, rational, scalar
+from .._internals.dataclass import node
+from ..frontend.records import Auto
+from ..quantization import Special
+from ..types.numbers import floating, integer, rational, scalar
 
-type Sketch = ModuleType | FunctionType | BuiltinFunctionType | floating.Selector | type | int | float | str | Auto
+type Sketch = (
+    ModuleType | FunctionType | BuiltinFunctionType | floating.Selector | type | int | float | str | Auto | Enum
+)
 
 
 class Kind(StrEnum):
@@ -334,12 +336,15 @@ PACKED_DTYPES: dict[type, Dtype] = {
 def is_sketch_type[V](found: Sketch | V | None) -> TypeGuard[type[scalar.Scalar]]:
     """Whether a `krn` value is a number type krn has: `T.f16`, `T.u8`, `T.uint[T.L[3]]`, `T.u8x4`."""
     origins = (integer.uint, integer.sint, floating.fp, floating.cfp, rational.frac)
-    return get_origin(found) in origins or found in floating.PACKED
+    # by identity: each packed type is one object, and `in` would compare an array argument element by element
+    return get_origin(found) in origins or any(found is packed for packed in floating.PACKED)
 
 
+@cache
 def from_sketch[S: scalar.Scalar](sketch: type[S]) -> Dtype:
     """The dtype of a type of `krn.T`: `T.f32` is `fp[L[8], L[23], ieee]`. Of the float conventions only FNUZ is kept,
-    as a dtype of its own; the other conventions are the OCP format of their widths."""
+    as a dtype of its own; the other conventions are the OCP format of their widths. Found once a type: every tensor
+    a call makes asks for its element's."""
     if sketch is bool:
         raise TypeError("bool is not a krn type: write T.u1, the one-bit type, for a comparison result or a flag")
     if sketch in floating.PACKED:

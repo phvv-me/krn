@@ -12,7 +12,6 @@ recorded after the allocation, and it returns to the pool on its allocation stre
 import ctypes
 import logging
 import math
-import operator
 import threading
 import weakref
 from collections.abc import Callable, Iterable, Iterator, Mapping
@@ -24,30 +23,10 @@ from typing import NoReturn, Self, cast, overload
 
 import numpy as np
 
-from krn import Tensor, debug
-from krn._devices.access import require_stream_owner
-from krn._devices.allocation import Allocation, Provider, Route
-from krn._devices.owner import DLDevice, negotiate_stream
-from krn.backends import cuda_python
-from krn.backends._cuda_python import ContextDevice, Program, core_stack
-from krn.compiler.dtypes import Dtype, from_sketch, to_sketch
-from krn.errors import Span, TargetError
-from krn.exceptions import ExpectedLaunches, PendingLaunch
-from krn.exceptions.device_trap import breakpoint_fault
-from krn.facts.targets import NV
-from krn.frontend.ein import Op
-from krn.frontend.memory import SupportsDLPack
-from krn.frontend.tile import Rank
-from krn.hw.devices.base import Adapter
-from krn.layout import Layout, layout_of
-from krn.lib.tensor_copy import dense_copy
-from krn.lib.tensor_ein import ein
-from krn.lib.tensor_elementwise import HostElementwise
-from krn.lib.tensor_reduce import reduce
-from krn.lib.tensor_scan import cumprod, cumsum, softmax
-from krn.types.numbers.floating import FloatingPoint, Selector
-from krn.types.numbers.scalar import Scalar
-
+from .. import Tensor, debug
+from .._devices.access import require_stream_owner
+from .._devices.allocation import Allocation, Provider, Route
+from .._devices.owner import DLDevice, negotiate_stream
 from .._internals.cuda.buffer import DeviceBuffer
 from .._internals.cuda.dlpack import KDL_CUDA, dense_byte_strides, is_dense, take
 from .._internals.cuda.graph import CUDAGraph
@@ -59,26 +38,41 @@ from .._internals.cuda.native_stream import NativeStream
 from .._internals.cuda.toolchain import installed_toolchain
 from .._internals.driver import CUDAError
 from .._internals.layout import ViewDescriptor
-from ..frontend.tensor import Reduction
+from ..backends import cuda_python
+from ..backends._cuda_python import ContextDevice, Program, core_stack
+from ..compiler.dtypes import from_sketch, to_sketch
+from ..errors import Span, TargetError
+from ..exceptions import ExpectedLaunches, PendingLaunch
+from ..exceptions.device_trap import breakpoint_fault
+from ..facts.targets import NV
+from ..frontend.memory import SupportsDLPack
+from ..frontend.tile import Rank
+from ..hw.devices.base import Adapter
+from ..lib.host_tensor import HostTensor
 from ..profile.enums import SpanKind
 from ..profile.launches import marked
-from ..types.numbers.integer import u1
+from ..types.numbers.floating import FloatingPoint, Selector
+from ..types.numbers.scalar import Scalar
 from .api import require_byte_range
 from .arguments import (
     CARD_NUMPY,
     Argument,
     _layout,
+    dtype_name,
     host_element,
     numpy_dtype,
     packed_image,
     refuse_sub_byte,
     require_dims,
 )
-from .completion import Completion, Held, Joined, Keeper, Waiter
+from .completion import Completion, Held, Joined, Keeper, Passed, Waiter, outcome
+from .constants import LAYOUTS_KEPT
 from .cuda_context import ThreadContext
-from .cuda_launch import LaunchTensor, Value, device_view
+from .cuda_launch import Value, device_view
 from .host import Device, Event, Graph, Stream, current_stream
 from .permission import Permission
+from .recorded_graph import RecordedGraph
+from .storage import TensorStorage
 
 log = logging.getLogger(__name__)
 
@@ -180,8 +174,7 @@ class CUDAStream(Stream):
 
     def keep_launch(self, name: str, arguments: tuple[Held, ...]) -> None:
         """Hold a launch's arguments until a marker after it has completed; the device reads them until then."""
-        self._keeper.keep(name, arguments)
-        if self._keeper.full and not self.capturing:
+        if self._keeper.keep(name, arguments) and not self.capturing:
             self.record()
 
     def release(self) -> None:
@@ -212,6 +205,21 @@ class CUDAStream(Stream):
         a tensor it wrote. The stream holds it until then, so a failure is never dropped with an unwaited event."""
         self._expected.expect(launch)
 
+    def seal(self) -> tuple[Passed, int]:
+        """Mark the launches queued so far for a wait on the whole device the caller makes next.
+
+        Their holds wait on the marker, and the number is the newest launch whose error buffer the wait covers, so a
+        launch another thread queues after the seal is neither released nor settled by it."""
+        marker = Passed()
+        self._keeper.mark(marker)
+        return marker, self._expected.cover()
+
+    def passed(self, marker: Passed, covered: int) -> Exception | None:
+        """Release and settle what `seal` marked, once the wait on the device has returned."""
+        marker.resolve()
+        self._keeper.release()
+        return self._expected.settle(covered)
+
     def record(self) -> CUDAEvent:
         self.device.activate()
         event = CUDAEvent(
@@ -239,8 +247,12 @@ class CUDAStream(Stream):
         """Make this stream the producer of every tensor the arguments pass, since a launch may write them.
 
         An argument that passes no tensor is skipped, so the caller may pass every argument of a launch."""
-        for tensor in (tensor for argument in arguments for tensor in _tensors_of(argument)):
-            tensor.producer = self
+        for argument in arguments:  # a tensor is marked directly: a launch passes mostly tensors
+            if isinstance(argument, CUDATensor):
+                argument.producer = self
+            else:
+                for tensor in _tensors_of(argument):
+                    tensor.producer = self
 
     def sync(self) -> None:
         try:
@@ -249,112 +261,23 @@ class CUDAStream(Stream):
             self.release()
 
 
-class _Storage:
+class _Storage(TensorStorage):
     """The record that a tensor and each view of it share: the stream whose queued work last wrote the buffer, so a
     write through any view is seen by every read of it."""
 
     def __init__(self, allocation: Allocation, permission: Permission | None = None) -> None:
-        self.allocation = allocation
+        super().__init__(allocation, permission)
         self.producer: CUDAStream | None = None
-        self.permission = Permission() if permission is None else permission
 
 
-class CUDATensor[T: Scalar, R: Rank = Rank](HostElementwise, LaunchTensor, Tensor[T, R]):
+class CUDATensor[T: Scalar, R: Rank = Rank](HostTensor[T, R, _Storage]):
     """Device memory with its element type and the view that addresses it: dense for memory the device allocates, and
     the strides of the host array for one uploaded from a strided view. Strides are in bytes, as numpy's are. A
     transpose is a view over the same buffer."""
 
-    def __init__[D: Scalar](
-        self,
-        device: CUDADevice,
-        buffer: NativeBuffer,
-        dtype: type[D],
-        view: ViewDescriptor,
-        storage: _Storage | None = None,
-    ) -> None:
-        self._device, self.buffer, self.shape, self._view = device, buffer, view.shape, view
-        # the element type is the type argument the caller promised, as in a CPUTensor
-        self.dtype = cast(type[T], dtype)
-        self._element, self._host_dtype = from_sketch(dtype), numpy_dtype(dtype, CARD_NUMPY)
-        self._storage = _Storage(Allocation(provider=Provider.POOL, pool=device.token)) if storage is None else storage
-
     @property
-    def allocation(self) -> Allocation:
-        """Who allocated these bytes, which pool owns them, and the exporter for an import."""
-        return self._storage.allocation
-
-    @property
-    def permission(self) -> Permission:
-        """What a kernel may do with this memory, from the record its import or its allocation made."""
-        return self._storage.permission
-
-    @property
-    def producer(self) -> CUDAStream | None:
-        """The stream whose queued work last wrote this storage, which every view of it shares."""
-        return self._storage.producer
-
-    @producer.setter
-    def producer(self, stream: CUDAStream | None) -> None:
-        self._storage.producer = stream
-
-    @property
-    def layout(self) -> Layout:
-        return layout_of(self)
-
-    def transpose(self, *axes: int) -> Self:
-        """The axes permuted, reversed by default, over the same buffer: a view, so no bytes move and a write through
-        either tensor lands in both."""
-        return type(self)(self._device, self.buffer, self.dtype, self._view.transpose(axes or None), self._storage)
-
-    def ein(self, expr: str, *others: Tensor, op: Op | None = None) -> Tensor[T]:
-        return ein(self, expr, others, op)
-
-    def copy(self) -> Tensor[T]:
-        """A dense copy in new card memory, made by the copy kernel, so the copy owns its bytes."""
-        return dense_copy(self)
-
-    def cumprod(self, axis: int = -1) -> Tensor[T]:
-        return cumprod(self, axis)
-
-    def cumsum(
-        self, axis: int = -1, *, exclusive: bool = False, reverse: bool = False, where: Tensor[u1] | None = None
-    ) -> Tensor[T]:
-        return cumsum(self, axis, exclusive=exclusive, reverse=reverse, where=where)
-
-    def softmax(self, axis: int = -1) -> Tensor[T]:
-        return softmax(self, axis)
-
-    def _reduce(self, op: Reduction, axis: int | None, keepdims: bool) -> Tensor:
-        return reduce(self, op, axis, keepdims)
-
-    def _reshape(self, shape: tuple[int, ...]) -> CUDATensor[T]:
-        return CUDATensor(self._device, self.buffer, self.dtype, self._view.reshape(shape), self._storage)
-
-    @property
-    def pointer(self) -> int:
-        return self.buffer.handle
-
-    @property
-    def element(self) -> Dtype:
-        return self._element
-
-    @property
-    def view(self) -> ViewDescriptor:
-        return self._view
-
-    @property
-    def device(self) -> CUDADevice:
-        """The CUDA device whose memory this is."""
-        return self._device
-
-    @property
-    def nbytes(self) -> int:
-        """The bytes of storage the view reaches, which is what a copy or a dependency must cover."""
-        return self._view.span_bytes
-
-    @property
-    def strides(self) -> tuple[int, ...]:
-        return self._view.byte_strides
+    def __array_interface__(self) -> NoReturn:
+        raise self._host_refusal("__array_interface__")
 
     @property
     def __cuda_array_interface__(self) -> ArrayInterface:
@@ -365,6 +288,30 @@ class CUDATensor[T: Scalar, R: Rank = Rank](HostElementwise, LaunchTensor, Tenso
             "data": (self.pointer + self._view.byte_offset, not self._view.writable),
             "strides": self.strides,
         }
+
+    @property
+    def device(self) -> CUDADevice:
+        """The CUDA device whose memory this is."""
+        return self._device
+
+    @property
+    def pointer(self) -> int:
+        return self.buffer.handle
+
+    @property
+    def producer(self) -> CUDAStream | None:
+        """The stream whose queued work last wrote this storage, which every view of it shares."""
+        return self._storage.producer
+
+    @producer.setter
+    def producer(self, stream: CUDAStream | None) -> None:
+        self._storage.producer = stream
+
+    def __array__(self, dtype: np.dtype | None = None, copy: bool | None = None) -> NoReturn:
+        raise self._host_refusal("numpy array")
+
+    def __buffer__(self, flags: int) -> NoReturn:
+        raise self._host_refusal("the buffer protocol")
 
     def __dlpack__(
         self,
@@ -392,6 +339,23 @@ class CUDATensor[T: Scalar, R: Rank = Rank](HostElementwise, LaunchTensor, Tenso
     def __dlpack_device__(self) -> tuple[int, int]:
         return KDL_CUDA, self.device.ordinal
 
+    def __init__[D: Scalar](
+        self,
+        device: CUDADevice,
+        buffer: NativeBuffer,
+        dtype: type[D],
+        view: ViewDescriptor,
+        storage: _Storage | None = None,
+    ) -> None:
+        self._device, self.buffer, self.shape, self._view = device, buffer, view.shape, view
+        # the element type is the type argument the caller promised, as in a CPUTensor
+        self.dtype = cast(type[T], dtype)
+        self._element, self._host_dtype = from_sketch(dtype), numpy_dtype(dtype, CARD_NUMPY)
+        self._storage = _Storage(Allocation(provider=Provider.POOL, pool=device.token)) if storage is None else storage
+
+    def __repr__(self) -> str:
+        return f"CUDATensor({self._host_dtype}{list(self.shape)} at {self.pointer:#x})"
+
     def _host_refusal(self, protocol: str) -> TargetError:
         """The named refusal of a host protocol on card memory, which the host cannot map."""
         return TargetError(
@@ -401,15 +365,8 @@ class CUDATensor[T: Scalar, R: Rank = Rank](HostElementwise, LaunchTensor, Tenso
             "copy it with numpy(), which waits for the work that produced it, or export it through __dlpack__",
         )
 
-    def __array__(self, dtype: np.dtype | None = None, copy: bool | None = None) -> NoReturn:
-        raise self._host_refusal("numpy array")
-
-    @property
-    def __array_interface__(self) -> NoReturn:
-        raise self._host_refusal("__array_interface__")
-
-    def __buffer__(self, flags: int) -> NoReturn:
-        raise self._host_refusal("the buffer protocol")
+    def _reshape(self, shape: tuple[int, ...]) -> CUDATensor[T]:
+        return CUDATensor(self._device, self.buffer, self.dtype, self._view.reshape(shape), self._storage)
 
     def numpy(self, stream: CUDAStream | None = None) -> np.ndarray:
         """Copy to a new numpy array in the view's strides, after the work that produced this tensor and the work queued
@@ -431,8 +388,10 @@ class CUDATensor[T: Scalar, R: Rank = Rank](HostElementwise, LaunchTensor, Tenso
             self.shape, self._host_dtype, buffer=span, offset=view.byte_offset - view.start, strides=self.strides
         )
 
-    def __repr__(self) -> str:
-        return f"CUDATensor({self._host_dtype}{list(self.shape)} at {self.pointer:#x})"
+    def transpose(self, *axes: int) -> Self:
+        """The axes permuted, reversed by default, over the same buffer: a view, so no bytes move and a write through
+        either tensor lands in both."""
+        return type(self)(self._device, self.buffer, self.dtype, self._view.transpose(axes or None), self._storage)
 
 
 def native(argument: Argument | Value) -> Value:
@@ -479,36 +438,21 @@ def _free_pinned(device: CUDADevice, address: int) -> None:
     device.native.free_pinned(address)
 
 
-class CUDAReplay[**P](Graph[P]):
-    """A captured CUDA graph with the arguments it was recorded with. A replay queues the graph on the launch stream
-    of its device and holds it there until the device passes the replay, so the graph lives as long as the work."""
+class CUDAReplay[**P](RecordedGraph[P]):
+    """A captured CUDA graph with the arguments it was recorded with, replayed on its device's launch stream."""
+
+    kind = "CUDA"
 
     def __init__(self, device: CUDADevice, graph: CUDAGraph, *args: P.args, **kwargs: P.kwargs) -> None:
+        super().__init__(device.target.arch, *args, **kwargs)
         self.device, self.graph = device, graph
-        self._recorded = (args, kwargs)
 
-    def __call__(self, *args: P.args, **kwargs: P.kwargs) -> None:
-        self.submit(*args, **kwargs)
-
-    def submit(self, *args: P.args, **kwargs: P.kwargs) -> Event:
-        recorded_args, recorded_kwargs = self._recorded
-        if (
-            len(args) != len(recorded_args)
-            or any(map(operator.is_not, args, recorded_args, strict=True))
-            or kwargs.keys() != recorded_kwargs.keys()
-            or any(kwargs[name] is not recorded_kwargs[name] for name in kwargs)
-        ):
-            raise TargetError(
-                "rebinding the arguments of a CUDA graph",
-                self.device.target.arch,
-                "a CUDA graph replays the arguments it was recorded with",
-                "record a new graph for the new arguments with device.graph(fn, *args)",
-            )
+    def _queue(self, *args: P.args, **kwargs: P.kwargs) -> CUDAStream:
         stream = self.device.launch_stream()
         self.graph.launch(stream.core)
         stream.keep_launch("graph", (self.graph,))
         stream.produced((*args, *kwargs.values()))
-        return stream.record()
+        return stream
 
 
 class CUDADevice(Device, ContextDevice):
@@ -525,6 +469,7 @@ class CUDADevice(Device, ContextDevice):
         self._stack = core_stack()
         self._stack.initialize()
         self._native = self._stack.device(ordinal)
+        self._layouts: dict[tuple[int, tuple[int, ...]], tuple[ViewDescriptor, int]] = {}
         self._context = ThreadContext(self._native.set_current, self._stack.current_context)
         self._programs: dict[str, NativeKernel] = {}  # the kernels loaded into this context, by program key
         self._opted_in: set[str] = set()  # the programs whose dynamic shared limit this card has raised
@@ -705,14 +650,16 @@ class CUDADevice(Device, ContextDevice):
         self, dtype: type[T] | Selector, shape: tuple[int, ...], stream: CUDAStream
     ) -> CUDATensor[T, L[2]]:
         resolved = dtype.resolve(self.target) if isinstance(dtype, Selector) else dtype
-        refuse_sub_byte(from_sketch(resolved), self.target.arch, "allocate")
-        element = numpy_dtype(resolved, CARD_NUMPY)
-        view = ViewDescriptor.contiguous(
-            shape, itemsize=element.itemsize, dtype=str(element), owner="cuda memory", device="cuda"
-        )
-        provider = Provider.GRAPH if stream.capturing else Provider.POOL
-        storage = _Storage(Allocation(provider=provider, pool=self.token))
-        return CUDATensor(self, self._memory(max(view.span_bytes, 1), stream), resolved, view, storage)
+        view, nbytes = self._layout(resolved, shape)
+        if stream.capturing:  # a graph's memory lives as long as the graph, so it is never pooled
+            storage = _Storage(Allocation(provider=Provider.GRAPH, pool=self.token))
+            return CUDATensor(self, self.native.allocate_graph(nbytes, stream.core), resolved, view, storage)
+        storage = _Storage(Allocation(provider=Provider.POOL, pool=self.token))
+        memory = self._pooled(nbytes, stream)  # the capture check above bound the context
+        # the storage outlives every view and every launch that reads it, so its memory is idle once it has gone; its
+        # free is ordered on the stream it came from, back into the driver's pool, which the next allocation reuses
+        weakref.finalize(storage, memory.free, stream.core)
+        return CUDATensor(self, memory, resolved, view, storage)
 
     def _import_dlpack[E: Scalar](
         self, source: SupportsDLPack, dtype: type[E], *, write: bool = False, copy: bool = False
@@ -782,12 +729,48 @@ class CUDADevice(Device, ContextDevice):
             )
         return TargetError("from_dlpack", self.target.arch, reason, "copy it with krn.tensor(x)")
 
+    def _layout(self, resolved: type[Scalar], shape: tuple[int, ...]) -> tuple[ViewDescriptor, int]:
+        """The contiguous view of `shape` in `resolved` and its bytes, built and checked once for each pair.
+
+        The key is the type's identity, since types are module-level singletons whose typing hash is slow."""
+        key = (id(resolved), shape)
+        try:
+            return self._layouts[key]
+        except KeyError:
+            refuse_sub_byte(from_sketch(resolved), self.target.arch, "allocate")
+            element = numpy_dtype(resolved, CARD_NUMPY)
+            view = ViewDescriptor.contiguous(
+                shape, itemsize=element.itemsize, dtype=dtype_name(element), owner="cuda memory", device="cuda"
+            )
+            if len(self._layouts) >= LAYOUTS_KEPT:
+                self._layouts.clear()
+            found = self._layouts[key] = (view, max(view.span_bytes, 1))
+            return found
+
+    def _pooled(self, nbytes: int, stream: CUDAStream) -> NativeBuffer:
+        """Device memory from the driver's pool, ordered on `stream`.
+
+        The caller has bound the context. An allocation the pool cannot serve waits for the queued launches, whose
+        tensors then free their memory, and tries once more."""
+        try:
+            return self._native.allocate(nbytes, stream.core)
+        except MemoryError:
+            self.sync()
+            return self.native.allocate(nbytes, stream.core)
+
     def _memory(self, nbytes: int, stream: CUDAStream) -> NativeBuffer:
         """Device memory ordered on `stream`. A stream that captures a graph takes it from the graph's resource, since
-        the device's default pool refuses a capturing stream."""
+        the device's default pool refuses a capturing stream. An allocation the pool cannot serve waits for the queued
+        launches, whose tensors then free their memory, and tries once more."""
         if stream.capturing:
             return self.native.allocate_graph(nbytes, stream.core)
-        return self.native.allocate(nbytes, stream.core)
+        try:
+            return self.native.allocate(nbytes, stream.core)
+        except MemoryError:
+            # the launches queued before hold their arguments until the device has run them (`keep_launch`); once it
+            # has, the tensors their callers dropped free their memory into the pool
+            self.sync()
+            return self.native.allocate(nbytes, stream.core)
 
     def record(self) -> Event:
         """A marker after the work queued so far on every stream of the device, joined into one awaitable event."""
@@ -795,14 +778,17 @@ class CUDADevice(Device, ContextDevice):
 
     def sync(self) -> None:
         """Block until the work queued so far on every stream of the device has run, then raise the failures of all of
-        them, and release the holds of the launches it finished. The device's own context waits first, so a fault that
-        the stream markers would not name is reported."""
+        them, and release the holds of the launches it finished.
+
+        Each stream seals its launches before the context waits, and the wait covers every stream, so the seals are
+        settled on this thread with no driver event. A fault quarantines the streams in the wait, and their sealed holds
+        stay held, since the device may still read them."""
+        streams = self._every_stream()
+        sealed = [stream.seal() for stream in streams]
         self._sync_native()
-        try:
-            super().sync()
-        finally:
-            for stream in self._every_stream():
-                stream.release()
+        failures = [stream.passed(*seal) for stream, seal in zip(streams, sealed, strict=True)]
+        if (failure := outcome(failures)) is not None:
+            raise failure
 
     def trapped(self, names: Iterable[str]) -> tuple[Span, ...]:
         """The breakpoint sites of the launches named, in launch order."""

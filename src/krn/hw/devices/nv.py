@@ -205,6 +205,7 @@ def _device(index: int, management: ManagementDevice, cuda: tuple[int, CoreDevic
             compute_units=props.multiprocessor_count,
             subgroup_size=props.warp_size,
             max_threads_per_block=props.max_threads_per_block,
+            max_grid=(props.max_grid_dim_x, props.max_grid_dim_y, props.max_grid_dim_z),
             shared_memory_per_block=props.max_shared_memory_per_block,
             registers_per_block=props.max_registers_per_block,
             max_clock_mhz=props.clock_rate / 1000,

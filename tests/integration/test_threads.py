@@ -5,10 +5,9 @@ import numpy as np
 import pytest
 
 import krn
-from krn import Blocks, Vector, block, cg, grid, kernel, shared_array, thread
+from krn import Blocks, Vector, block, catalog, cg, grid, kernel, shared_array, thread
 from krn import types as T
 from krn.errors import CaptureError, TargetError
-from krn.facts import catalog
 
 SUM_THREADS = 256
 SUM_LAUNCH = Blocks(3, threads=SUM_THREADS)

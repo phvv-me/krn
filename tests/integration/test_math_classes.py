@@ -21,7 +21,8 @@ import krn
 from krn import atomic, block, math
 from krn import types as T
 from krn.errors import CaptureError, TargetError
-from tests.helpers.exact_grid import toward
+
+from ..helpers.exact_grid import toward
 
 pytestmark = pytest.mark.hardware
 

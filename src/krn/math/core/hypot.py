@@ -1,5 +1,5 @@
 from ..._internals.forms import Binary
-from ..._internals.operation import operation, specialize
+from ..._internals.operation import add_row, operation
 from ...compiler.dtypes import F32
 from ...facts.targets import Apple
 from ...frontend.declarations import intercepted_by_capture
@@ -23,7 +23,7 @@ def hypot[F: fp](x: F, y: F) -> F:
     intercepted_by_capture("math.hypot")
 
 
-@specialize(hypot, Apple, operands=frozenset({F32}))
+@add_row(hypot, Apple, operands=frozenset({F32}))
 def _hypot_apple[F: fp](x: F, y: F) -> F:
     a = copysign(x, 1.0)
     b = copysign(y, 1.0)

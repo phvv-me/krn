@@ -11,8 +11,7 @@ from operator import attrgetter
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, get_args, get_origin
 
-from krn._internals.dataclass import value
-
+from .._internals.dataclass import value
 from ..errors import CaptureError
 from ..frontend.blocks import BLOCK_TEMPLATES, BlockKind
 from ..types.numbers.floating import FloatingPoint

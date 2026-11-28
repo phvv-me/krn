@@ -5,9 +5,9 @@ from collections.abc import Callable, Sequence
 from dataclasses import replace
 from typing import TypeGuard
 
-from krn.compiler.dtypes import U1, Dtype, Kind
-from krn.compiler.ir import Binary, Cast, Const, Expr, Intrinsic, Math, Op, Select, Unary, ValueType
-from krn.compiler.validity import children
+from .dtypes import U1, Dtype, Kind
+from .ir import Binary, Cast, Const, Expr, Intrinsic, Math, Op, Select, Unary, ValueType
+from .validity import children
 
 _FOLDS: dict[Op, Callable[..., int | bool]] = {
     Op.ADD: operator.add,

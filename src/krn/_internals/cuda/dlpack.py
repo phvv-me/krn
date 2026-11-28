@@ -2,10 +2,11 @@
 
 An export keeps its buffer alive in a registry until a consumer runs the managed tensor's deleter. A consumer takes the
 capsule's tensor as a lease, and the lease runs the deleter when it is collected. A capsule nobody took releases its
-export with its own destructor.
+export at a later export, once nothing holds the capsule, since a capsule's own destructor cannot run Python.
 """
 
 import ctypes
+import sys
 from types import CapsuleType
 from typing import TYPE_CHECKING
 
@@ -20,12 +21,12 @@ KDL_CUDA = 2  # the DLPack device type of CUDA device memory
 _NAME, _TAKEN = b"dltensor", b"used_dltensor"
 _KINDS = {"i": 0, "u": 1, "f": 2, "b": 6}  # kDLInt, kDLUInt, kDLFloat, kDLBool
 _CODES = {code: kind for kind, code in _KINDS.items()}
-_DESTRUCTOR = ctypes.CFUNCTYPE(None, ctypes.c_void_p)
+_UNHELD = 2  # references to a capsule held by its export alone: the export's attribute, and the argument of getrefcount
 
 # taken by item, so each is a function object of krn's own (see `krn.runtime.interop`)
 _api = ctypes.pythonapi
 _new_capsule = _api["PyCapsule_New"]
-_new_capsule.restype, _new_capsule.argtypes = ctypes.c_void_p, [ctypes.c_void_p, ctypes.c_char_p, _DESTRUCTOR]
+_new_capsule.restype, _new_capsule.argtypes = ctypes.c_void_p, [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_void_p]
 _capsule_is_valid = _api["PyCapsule_IsValid"]
 _capsule_is_valid.restype, _capsule_is_valid.argtypes = ctypes.c_int, [ctypes.c_void_p, ctypes.c_char_p]
 _capsule_pointer = _api["PyCapsule_GetPointer"]
@@ -83,7 +84,8 @@ class Lease:
 
 
 class _Export:
-    """The buffer an exported tensor reads and the DLPack records describing it, alive until the deleter runs."""
+    """The buffer an exported tensor reads, the DLPack records describing it, and the capsule offering them. The export
+    is alive until its deleter runs, or until `_release_unheld` finds the capsule untaken and unheld."""
 
     def __init__(self, buffer: DeviceBuffer) -> None:
         self.buffer = buffer
@@ -100,6 +102,7 @@ class _Export:
             byte_offset=0,
         )
         self.managed = DLManagedTensor(dl_tensor=tensor, manager_ctx=None, deleter=_forget)
+        self.capsule = _capsule(ctypes.addressof(self.managed))
 
 
 @DELETER
@@ -110,21 +113,22 @@ def _forget(managed: int | None) -> None:
         _EXPORTS.pop(managed, None)
 
 
-@_DESTRUCTOR
-def _release(capsule: int | None) -> None:
-    """The capsule's destructor: a tensor no consumer took is deleted with its capsule."""
-    if _capsule_is_valid(capsule, _NAME):
-        managed = _capsule_pointer(capsule, _NAME)
-        _managed_at(managed).deleter(managed)
+def _release_unheld() -> None:
+    """Runs the deleter of each untaken export that nothing else holds. A consumer that refuses a capsule drops it with
+    its exception pending, and a ctypes callback cannot run under a pending exception, so the export waits here, where
+    none is pending. A capsule a consumer took is renamed, and that consumer runs the deleter."""
+    for address, record in list(_EXPORTS.items()):
+        if sys.getrefcount(record.capsule) == _UNHELD and _capsule_is_valid(id(record.capsule), _NAME):
+            _managed_at(address).deleter(address)
 
 
 def export(buffer: DeviceBuffer) -> CapsuleType:
-    """The DLPack capsule of `buffer`. The buffer stays alive until a consumer releases the tensor, or the capsule is
-    collected untaken."""
+    """The DLPack capsule of `buffer`. The buffer stays alive until a consumer runs the tensor's deleter, or until a
+    later export releases it untaken."""
+    _release_unheld()
     record = _Export(buffer)
-    address = ctypes.addressof(record.managed)
-    _EXPORTS[address] = record
-    return _capsule(address)
+    _EXPORTS[ctypes.addressof(record.managed)] = record
+    return record.capsule
 
 
 def take(capsule: CapsuleType) -> Lease:
@@ -138,8 +142,9 @@ def take(capsule: CapsuleType) -> Lease:
 
 
 def _capsule(address: int) -> CapsuleType:
-    """A new capsule over `address`. The reference the C call returns is dropped once Python holds its own."""
-    pointer = _new_capsule(address, _NAME, _release)
+    """A new capsule over `address`, with no destructor: `_release_unheld` releases its export. The reference the C call
+    returns is dropped once Python holds its own."""
+    pointer = _new_capsule(address, _NAME, None)
     capsule = ctypes.cast(ctypes.c_void_p(pointer), ctypes.py_object).value
     _decref(pointer)
     return capsule

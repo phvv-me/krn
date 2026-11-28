@@ -1,0 +1,116 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "kbench"
+version = "0.0.1"
+description = "The benchmark harness of the kernel languages: one timing protocol, one record format and one pytest plugin, with no krn import"
+requires-python = ">=3.14,<3.15"
+license = "Apache-2.0"
+authors = [{ name = "Pedro Valois", email = "contact@phvv.me" }]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Developers",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.14",
+  "Topic :: Software Development :: Testing",
+]
+# The harness imports no kernel language: torch, cuda-core, PyObjC Metal and the tokenizers are read when they are
+# present, so every environment that runs a language can carry kbench beside its own stack.
+dependencies = [
+  # The floor is NumPy 2.4, not krn's 2.5: the `bench` environment holds numpy below 2.5 for numba-cuda, and kbench
+  # uses nothing newer than that.
+  # the narrow float types of the checked inputs (`kbench.data`)
+  "ml_dtypes>=0.6,<1",
+  "numpy>=2.4,<3",
+  "pytest>=9.2,<10",
+]
+
+[project.optional-dependencies]
+# The size of a version file: the DeepSeek and Kimi tokenizers, read from the Hugging Face cache and never the network.
+tokens = [
+  "huggingface-hub>=2.2.0,<3",
+  "tiktoken>=0.14.0,<0.15",
+  "tokenizers>=0.23.3,<0.24",
+]
+# The maintenance CLI that writes the benchmark pages from the lake.
+report = ["cyclopts>=5.3.2,<6"]
+# The Bayesian comparison of `kbench.report best`, which the workspace's default environment carries.
+best = ["arviz>=1.3,<2", "nutpie>=0.16.11,<0.17", "pymc>=6.4,<7"]
+# The generic Metal timer, for a Mac environment without krn.
+apple = ["pyobjc-framework-Metal>=13,<14; sys_platform == 'darwin'"]
+# The generic CUDA timer, for a Linux environment without krn; cuda-core brings cuda-bindings.
+nvidia = ["cuda-core>=1.2,<2; sys_platform == 'linux'"]
+# The Julia versions run in a child process on the Julia that juliacall's juliapkg installs (`juliapkg.executable()`).
+julia = ["juliacall>=0.9.37,<0.10"]
+
+[project.entry-points.pytest11]
+kbench = "kbench.plugin"
+
+[project.urls]
+Repository = "https://github.com/phvv-me/krn"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/kbench"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py314"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "T20", "ANN401", "PGH", "BLE", "RUF", "TID"]
+ignore = [
+  "TID252", # relative imports are the house style (CLAUDE.md: prefer relative imports), so TID selects only the bans
+]
+
+# Typing is PEP 695 only: the bans keep the old spellings out, so a new Generic or TypeVar fails the gate.
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"typing.Generic" = { msg = "use PEP 695 class parameters, `class C[E]:`, not Generic" }
+"typing.TypeVar" = { msg = "use PEP 695 parameters, `def f[T](...)` or `class C[T]:`, not TypeVar" }
+"typing.TypeVarTuple" = { msg = "use a PEP 695 pack, `class C[*S]:` or `def f[*S](...)`, not TypeVarTuple" }
+"typing.ParamSpec" = { msg = "use a PEP 695 parameter spec, `def f[**P](...)`, not ParamSpec" }
+"typing.TypeAlias" = { msg = "use a `type X = ...` statement, not TypeAlias" }
+"typing.NewType" = { msg = "use `class X(int)` only when X needs its own members, otherwise a `type X = ...` alias" }
+"typing.Optional" = { msg = "write `X | None`" }
+"typing.Union" = { msg = "write `X | Y`" }
+"typing.List" = { msg = "use the builtin `list[X]`" }
+"typing.Dict" = { msg = "use the builtin `dict[K, V]`" }
+"typing.Set" = { msg = "use the builtin `set[X]`" }
+"typing.FrozenSet" = { msg = "use the builtin `frozenset[X]`" }
+"typing.Tuple" = { msg = "use the builtin `tuple[X, ...]`" }
+"typing.Type" = { msg = "use the builtin `type[X]`" }
+"typing.Callable" = { msg = "import Callable from collections.abc" }
+"typing.Iterable" = { msg = "import Iterable from collections.abc" }
+"typing.Iterator" = { msg = "import Iterator from collections.abc" }
+"typing.Sequence" = { msg = "import Sequence from collections.abc" }
+"typing.Mapping" = { msg = "import Mapping from collections.abc" }
+"typing.get_type_hints" = { msg = "read annotations with annotationlib.get_annotations(format=Format.FORWARDREF)" }
+"typing.ForwardRef" = { msg = "use annotationlib.ForwardRef" }
+"__future__.annotations" = { msg = "deferred annotations are the 3.14 default" }
+
+[tool.pyrefly]
+project-includes = ["src"]
+search-path = ["src", "."]
+# The optional stacks are absent from the gate's environment, so their imports are missing there rather than wrong.
+ignore-missing-imports = [
+  "torch", "cuda", "cuda.bindings", "cuda.core", "Metal", "Foundation", "huggingface_hub", "tiktoken", "tokenizers",
+  "juliapkg", "jax", "jax.extend.backend", "mainboard", "mainboard.profile",
+]
+python-version = "3.14"
+# PyMC ships no py.typed marker, so its inline annotations promise nothing: its Model's __exit__ is annotated to take
+# None only, which would refuse every `with pymc.Model():`.
+replace-imports-with-any = ["pymc", "pymc.*"]
+
+[tool.ty.environment]
+python-version = "3.14"
+root = ["src"]
+
+[tool.ty.src]
+include = ["src"]
+
+[[tool.ty.overrides]]
+include = ["src/kbench/timers.py", "src/kbench/host.py", "src/kbench/tokens.py", "src/kbench/host_julia.py", "src/kbench/languages.py", "src/kbench/profile.py"]
+
+[tool.ty.overrides.rules]
+import-not-found = "ignore"

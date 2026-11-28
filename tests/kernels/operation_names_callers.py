@@ -4,7 +4,8 @@ operation itself."""
 
 from krn import Vector, kernel
 from krn import types as T
-from tests.kernels.operation_names import fma, printed_fam, shadowed
+
+from .operation_names import fma, printed_fam, shadowed
 
 
 @kernel

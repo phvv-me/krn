@@ -22,15 +22,13 @@ from pathlib import Path
 from types import FunctionType, ModuleType
 from typing import Literal, TypeAliasType, cast, get_args, get_origin
 
-from krn._internals.dataclass import node
-from krn._internals.forms import Form
-from krn.frontend.kernel import Kernel
-from krn.frontend.records import STRUCT_FILE
-from krn.types.numbers.floating import cfp, fp
-from krn.types.numbers.integer import Integer
-
-from .._internals.budget import BoundedMap
+from .._internals.dataclass import node
+from .._internals.forms import Form
 from ..errors import CaptureError, Span, UnknownName
+from ..frontend.kernel import Kernel
+from ..frontend.records import STRUCT_FILE, declared_struct
+from ..types.numbers.floating import cfp, fp
+from ..types.numbers.integer import Integer
 from .dtypes import (
     COMPLEX,
     PY_BOOL,
@@ -144,7 +142,8 @@ def source_closure(path: Path) -> tuple[tuple[str, str], ...]:
             found[str(current)] = "missing"
             continue
         found[str(current)] = module.digest
-        pending.extend(sibling for sibling, _ in module.imports.values())
+        # a package's `__init__.py` is read for the names it re-exports, not walked: inside krn it imports the package
+        pending.extend(sibling for sibling, _ in module.imports.values() if sibling.name != "__init__.py")
         pending.extend(_absolute_sources(module))
     return tuple(sorted(found.items()))
 
@@ -332,7 +331,8 @@ def slice_args(subscript: ast.expr) -> list[ast.expr]:
     return subscript.elts if isinstance(subscript, ast.Tuple) else [subscript]
 
 
-PARSED: BoundedMap[tuple[Path, str], Module] = BoundedMap()
+# every text parsed, unbounded: a bound below krn's own closure re-parsed it at each declaration (24 s imports)
+PARSED: dict[tuple[Path, str], Module] = {}
 
 
 def _text(path: Path) -> tuple[Path, str] | None:
@@ -400,6 +400,7 @@ class Module:
         }
         self.bound: dict[str, Sketch] = {}  # the values of the kernel's namespace that this text uses, by name (`bind`)
         self.bound_files: tuple[str, ...] = ()  # the user files those values come from, for a capture's key
+        self.namespace: Mapping[str, Sketch] = {}  # the kernel's namespace as `bind` saw it, naming this text's kernels
         # Module state a kernel cannot read: it is captured from source, so a value here is not part of its cache key
         self.variables = frozenset(name for n in self.tree.body for name in _assigned(n))
         self.constants = self._constants()  # the exception: names bound once to number literals
@@ -458,9 +459,24 @@ class Module:
                 found[names[0]] = value
         return found
 
+    def imported_constant(self, name: str) -> ast.expr | None:
+        """The literal of a constant this file imports from a sibling module, or None.
+
+        It is read from that module's text; the sibling is in the source closure a capture is keyed by, so an edit to
+        it recompiles."""
+        if name not in self.imports:
+            return None
+        file, original = self.imports[name]
+        if (sibling := Module.find(file)) is None:
+            return None
+        return sibling.constants.get(original) or sibling.imported_constant(original)
+
     def _sibling(self, node: ast.ImportFrom) -> Path:
+        """The file a relative import reads: the module's own file, or its package's `__init__.py`."""
         base = self.path.parent.joinpath(*[".."] * (node.level - 1))
-        return base.joinpath(*(node.module or "").split(".")).with_suffix(".py")
+        named = base.joinpath(*(node.module or "").split("."))
+        # `from . import x` names the package itself, whose `__init__.py` would read its own imports again
+        return named / "__init__.py" if node.module and named.is_dir() else named.with_suffix(".py")
 
     def _package_names(self, statements: Iterable[ast.stmt]) -> dict[str, Sketch]:
         """Resolve `krn` imports and itertools' chain spelling. Missing package names stay undefined."""
@@ -531,7 +547,7 @@ class Module:
             file, original = self.imports[name]
             sibling = Module.find(file)
             return sibling.lookup(original) if sibling is not None else None
-        value = self.known(name)
+        value = self.known(name) or declared_struct(name)  # a struct argument whose class this file never names
         if isinstance(value, FunctionType):
             file = _source_file(value)
             module = Module.find(Path(file)) if file is not None else None
@@ -560,15 +576,22 @@ class Module:
 
     def kernel(self, name: str) -> ast.FunctionDef:
         module, fn = self.method(name) if "." in name else (self.lookup(name) or (self, None))
+        return module.kernel_definition(fn, name)
+
+    def kernel_definition(self, fn: ast.AST | None, name: str, *, specialized: bool = False) -> ast.FunctionDef:
+        """The checked definition `fn` of the kernel `name`, which this module holds.
+
+        A node of `.on` carries `@x.on`, the one decorator it adds to the kernel decorators."""
         if isinstance(fn, ast.FunctionDef | ast.AsyncFunctionDef):
-            module.check_decorators(fn)
+            self.check_decorators(fn)
         if isinstance(fn, ast.AsyncFunctionDef):
-            raise CaptureError(module.span(fn), "async kernels are not lowered in this slice")
-        if not isinstance(fn, ast.FunctionDef) or not KERNEL_DECORATORS & set(decorators(fn)):
+            raise CaptureError(self.span(fn), "async kernels are not lowered in this slice")
+        allowed = KERNEL_DECORATORS | {"on"} if specialized else KERNEL_DECORATORS
+        if not isinstance(fn, ast.FunctionDef) or not allowed & set(decorators(fn)):
             raise CaptureError(Span(self.file, 1, 1), f"no @kernel function named `{name}`")
         if "fused" in decorators(fn):
             raise CaptureError(
-                module.span(fn),
+                self.span(fn),
                 f"@fused marks a helper that joins its caller's expression, and `{name}` is launched: drop @fused",
             )
         return fn
@@ -631,7 +654,7 @@ class Module:
                     "struct declares each field once, and a subclass adds fields rather than redeclaring them",
                 )
             declared.add(field.name)
-        own = tuple(n for n in node.body if isinstance(n, ast.FunctionDef))
+        own = tuple(n for n in node.body if isinstance(n, ast.FunctionDef) and "overload" not in decorators(n))
         for method in own:
             self.check_decorators(method)
             for decorator in method.decorator_list:
@@ -670,7 +693,7 @@ class Module:
         A bind runs for each function a capture looks up, so it must not walk a large module's tree each time."""
         return frozenset(node.id for node in ast.walk(self.tree) if isinstance(node, ast.Name))
 
-    def bind(self, namespace: Mapping[str, object]) -> None:
+    def bind(self, namespace: Mapping[str, Sketch]) -> None:
         """Name, by value from the namespace of the kernel that reads this text, the krn objects, structs and kernels
         that the text uses but neither defines nor imports. A notebook's cells share one namespace, so a struct defined
         in an earlier cell is found here, and a redefinition is found on the next capture. A plain module value is
@@ -678,9 +701,8 @@ class Module:
         used = self.read_names
         own = self.defs.keys() | self.imports.keys() | self.names.keys() | self.aliases.keys() | self._type_only.keys()
         # a value `_binds` admits is a krn object, a struct or a kernel, the same kinds the names table holds
-        bound = {
-            name: cast(Sketch, namespace[name]) for name in used - own if name in namespace and _binds(namespace[name])
-        }
+        bound = {name: namespace[name] for name in used - own if name in namespace and _binds(namespace[name])}
+        self.namespace = namespace
         self.bound = bound
         self.bound_files = tuple(sorted({file for value in self.bound.values() if (file := _user_file(value))}))
 

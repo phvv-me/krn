@@ -8,30 +8,30 @@ The target is the host's own row (`System.cpu_target`), and its capability recei
 import ctypes
 import os
 import threading
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from typing import TYPE_CHECKING
 
-from krn import debug
-from krn._internals import jit
-from krn._internals.nvvm.kernel_printer import KernelPrinter
-from krn._internals.nvvm.module import GRID
-from krn._internals.passes import PASSES
-from krn.compiler import boundary
-from krn.compiler.admission import target_refusal
-from krn.compiler.ir import Breakpoint, slots
-from krn.compiler.numerics import check as check_numerics
-from krn.compiler.plan import plan
-from krn.compiler.validity import walk
-from krn.errors import HardwareError, TargetError
-from krn.facts.targets import CPU, Target
-from krn.hw.system import System
-from krn.runtime.compile_options import Opt
-from krn.runtime.cuda_launch import FORMATS, flatten
-from krn.runtime.launcher import current_origin
-from krn.runtime.settings import current_settings
-
+from .. import debug
+from .._internals import jit
+from .._internals.launch import il_path
+from .._internals.nvvm.kernel_printer import KernelPrinter
+from .._internals.nvvm.module import GRID
+from .._internals.passes import PASSES
+from ..compiler import boundary
+from ..compiler.admission import target_refusal
+from ..compiler.ir import Breakpoint, slots
+from ..compiler.numerics import check as check_numerics
+from ..compiler.plan import plan
+from ..compiler.validity import walk
+from ..errors import HardwareError, TargetError
 from ..exceptions.program import PendingLaunch, ProgramErrors
+from ..facts.targets import CPU, Target
+from ..hw.system import System
+from ..runtime.compile_options import Opt
+from ..runtime.cuda_launch import FORMATS, flatten
+from ..runtime.launcher import current_origin
+from ..runtime.settings import current_settings
 from .backend import Backend, refuse_cluster_launch, refuse_compile_setting, refuse_other_arch
 from .lanes import admit_lanes, value_of
 from .lowered import Lowered, launch_digest
@@ -39,10 +39,12 @@ from .lowered import Lowered, launch_digest
 if TYPE_CHECKING:
     from llvmlite.binding import ExecutionEngine
 
-    from krn.compiler.ir import Kernel as IrKernel
-    from krn.compiler.ir import ParamType, Slot
-    from krn.frontend.geometry import Geometry
-    from krn.runtime.api import Event, HostArgument, Stream
+    from .._internals.il import Kernel as IlKernel
+    from .._internals.nvvm.module import Module
+    from ..compiler.ir import Kernel as IrKernel
+    from ..compiler.ir import ParamType, Slot
+    from ..frontend.geometry import Geometry
+    from ..runtime.api import Event, HostArgument, Stream
 
 # The C type of one slot of a kernel's entry: a scalar's format, a pointer, or an int64 for a shape, stride or offset.
 type CType = type[
@@ -86,9 +88,13 @@ def _run_blocks(program: Program, natives: list[int | float], geometry: tuple[in
     """Run every block of the grid, each block once, and wait for all of them. The blocks split into chunks over the
     pool, and each chunk's call allocates its own block-shared arrays, so no two chunks share one. Blocks write only the
     elements of their own threads, and every shared element goes through an atomic. A chunk reads the arguments until it
-    ends, so the call returns or raises only after every chunk it started has ended."""
+    ends, so the call returns or raises only after every chunk it started has ended. A grid of one block runs on
+    the calling thread: a pool thread cost 51 of the 68 microseconds of such a launch on the M4 Pro (2026-11-21)."""
     x, y, z, threads = geometry
     blocks = x * y * z
+    if blocks == 1:
+        program.entry(*natives, x, y, z, threads, 1, 1, 0, 1)
+        return
     step = -(-blocks // (WORKERS * CHUNKS_PER_WORKER))
     futures: list[Future[None]] = []
     try:
@@ -163,15 +169,27 @@ class CPUBackend(Backend):
         admit_lanes(kernel, threads, target)
         _refuse_breakpoints(kernel, target)
         _argument_types(kernel)
-        KernelPrinter.module(kernel, threads)  # the printer refuses what it does not print yet, before compilation
 
     def lower(self, kernel: IrKernel, target: Target, geometry: Geometry) -> Lowered:
+        # the line tables, as the cuda and Metal backends ask
+        return self._lowered(
+            kernel, target, geometry, lambda threads: KernelPrinter.module(kernel, threads, lineinfo=True)
+        )
+
+    def lower_legal(self, legal: IlKernel, kernel: IrKernel, target: Target, geometry: Geometry) -> Lowered:
+        return self._lowered(
+            kernel, target, geometry, lambda threads: il_path.printed(legal, target, threads, lineinfo=True)
+        )
+
+    def _lowered(
+        self, kernel: IrKernel, target: Target, geometry: Geometry, printed: Callable[[int], Module]
+    ) -> Lowered:
+        """The lowered kernel of the module `printed` gives for the threads of this launch."""
         refuse_other_arch(kernel, target)
         level = _level(target)
         _refuse_std_and_march(target)
         threads = plan(kernel, geometry, target).threads
-        # the line tables, as the cuda and Metal backends ask
-        module = KernelPrinter.module(kernel, threads, lineinfo=True)
+        module = printed(threads)
         if module.dynamic_shared:
             raise TargetError(
                 f"{module.dynamic_shared} bytes of dynamic shared memory for {kernel.name}",
@@ -189,8 +207,7 @@ class CPUBackend(Backend):
             decisions=module.decisions,
         )
 
-    def decisions(self, kernel: IrKernel, target: Target, geometry: Geometry) -> tuple[tuple[str, str, str], ...]:
-        lowered = self.lower(kernel, target, geometry)
+    def decisions(self, lowered: Lowered) -> tuple[tuple[str, str, str], ...]:
         return (
             ("route", "llvmlite", "the host LLVM IR is JIT-compiled in process and called through ctypes"),
             ("threads", str(lowered.threads), "threads per block, run one after another on the calling thread"),

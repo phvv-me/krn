@@ -16,18 +16,18 @@ from collections.abc import Iterator
 from importlib import import_module
 from typing import TYPE_CHECKING
 
-from krn._internals.dataclass import value
-from krn.backends.backend import Backend
-from krn.backends.lowered import Lowered
-from krn.errors import SettingError, TargetError
-from krn.facts.targets import Target
+from .._internals.dataclass import value
+from ..errors import SettingError, TargetError
+from ..facts.targets import Target
+from .backend import Backend
+from .lowered import Lowered
 
 if TYPE_CHECKING:
-    from krn.backends._cpu import cpu
-    from krn.backends._cuda_python import cuda_python
-    from krn.backends._cute import cute
-    from krn.backends._cutile import cutile
-    from krn.backends._metal import metal
+    from ._cpu import cpu
+    from ._cuda_python import cuda_python
+    from ._cute import cute
+    from ._cutile import cutile
+    from ._metal import metal
 
 # The builtins in rank order: the first that admits a target serves it, so a tile backend is never the default, and the
 # host CPU ranks after the GPUs.

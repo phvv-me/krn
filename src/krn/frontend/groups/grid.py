@@ -4,8 +4,7 @@ Ranks are linear over x, y and z with x varying fastest (`grid_group::thread_ran
 `grid.thread_rank()` is the index of one item per thread whatever the launch shape. Capture lowers every call here at
 its call site, so each body refuses the host call by name."""
 
-from krn.types.numbers.integer import u32, u64
-
+from ...types.numbers.integer import u32, u64
 from ..declarations import intercepted_by_capture
 from ..scopes import Dim3
 

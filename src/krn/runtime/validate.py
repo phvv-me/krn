@@ -9,14 +9,14 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from krn.compiler.dtypes import F4E2M1, F4E2M1X2, U32, Dtype, Kind
-from krn.compiler.heuristics import Extent
-from krn.errors import TargetError
-from krn.frontend.memory import Tensor
+from ..compiler.dtypes import F4E2M1, F4E2M1X2, U32, Dtype, Kind
+from ..compiler.heuristics import Extent
+from ..errors import TargetError
+from ..frontend.memory import Tensor
 
 if TYPE_CHECKING:
-    from krn.compiler.ir import TensorType
-    from krn.runtime.api import HostArgument
+    from ..compiler.ir import TensorType
+    from .api import HostArgument
 
 
 def stores_as(declared: Dtype, element: Dtype, host: bool = False) -> bool:

@@ -11,11 +11,10 @@ import numpy as np
 import pytest
 
 import krn
-from krn import Blocks, Items, Vector, debug, empty, grid, items, kernel, math
+from krn import Blocks, Items, Vector, block, debug, empty, grid, items, kernel, math
 from krn import types as T
 from krn._internals.jit import exports, host
 from krn.errors import TargetError
-from krn.frontend.groups import block
 
 
 @kernel

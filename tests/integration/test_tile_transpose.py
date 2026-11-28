@@ -13,6 +13,8 @@ from krn import Matrix, Tensor, block, kernel
 from krn import types as T
 from krn.errors import CaptureError
 
+REFUSES: dict[str, str] = {}  # the arch of each target that cannot take a case yet, with the name its refusal gives
+
 
 @kernel
 def transpose_loaded(a: Matrix[T.f32], out: Matrix[T.f32]) -> None:
@@ -103,8 +105,8 @@ def test_transpose_then_scan_along_the_new_row_axis_equals_numpy_on_every_device
     for device in krn.devices():
         out = krn.empty((a.shape[1], a.shape[0]), dtype=T.f32, device=device)
         launch = krn.Blocks(3, 2, threads=32)
-        if device.target.warp_size != 32:
-            with pytest.raises(CaptureError, match="one-lane warp"):
+        if (refusal := REFUSES.get(device.target.arch)) is not None:
+            with pytest.raises(CaptureError, match=refusal):
                 function[device](krn.tensor(a, device=device), out, launch=launch)
             continue
         function[device](krn.tensor(a, device=device), out, launch=launch)

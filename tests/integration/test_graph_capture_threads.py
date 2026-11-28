@@ -15,7 +15,7 @@ from krn import types as T
 from krn._devices.allocation import Provider
 from krn.errors import TargetError
 from krn.facts.targets import CPU
-from krn.runtime.api import Device, Graph
+from krn.runtime.host import Device, Graph
 
 N = 1 << 20  # 4 MiB of float32 per tensor
 

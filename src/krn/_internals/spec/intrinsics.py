@@ -6,7 +6,7 @@ table and the catalog cannot disagree; `missing` names any entry the text lacks 
 from collections.abc import Iterable
 from pathlib import Path
 
-from krn.facts.catalog import ENTRIES, Entry
+from ...facts.catalog import ENTRIES, Entry
 
 ROOT = Path(__file__).resolve().parents[4]  # the krn.py repository
 DOC = ROOT / "docs" / "intrinsics.md"

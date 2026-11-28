@@ -5,12 +5,11 @@ exactly. Every collective names its lanes by the 32-bit mask, which the catalog 
 
 from typing import TYPE_CHECKING
 
-from krn._internals.operation import register_lowers
-from krn.compiler.dtypes import U1, Dtype, Kind
-from krn.compiler.fold import fold
-from krn.compiler.ir import Const, Expr, Intrinsic
-from krn.errors import TargetError
-
+from ...compiler.dtypes import U1, Dtype, Kind
+from ...compiler.fold import fold
+from ...compiler.ir import Const, Expr, Intrinsic
+from ...errors import TargetError
+from ..operation import register_lowers
 from .coordinates import warp_lanes, warp_shift
 from .dialect import AIR, NVVM, THREADGROUP_SPACE
 from .function import Function

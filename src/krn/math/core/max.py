@@ -17,20 +17,20 @@ def max[S: Ordered | Packed, D: Rank](a: Tile[S, D], b: Tile[S, D], *more: Tile[
 
 
 @overload
-def max[S: Ordered | Packed, D: Rank](a: Tile[S, D], b: S, *more: S) -> Tile[S, D]: ...
+def max[S: Ordered | Packed, D: Rank](a: Tile[S, D], b: S | float, *more: S | float) -> Tile[S, D]: ...
 
 
 @overload
-def max[S: Ordered | Packed, D: Rank](a: S, b: Tile[S, D], *more: Tile[S, D]) -> Tile[S, D]: ...
+def max[S: Ordered | Packed, D: Rank](a: S | float, b: Tile[S, D], *more: Tile[S, D]) -> Tile[S, D]: ...
 
 
 @overload
-def max[S: Ordered | Packed](a: S, b: S, *more: S) -> S: ...
+def max[S: Ordered | Packed](a: S | float, b: S | float, *more: S | float) -> S: ...
 
 
 @compose(_extremum("max"), Target, operands=NUMBERS | HALF)
 @operation
-def max[S: Ordered | Packed](a: S | Tile[S], b: S | Tile[S], *more: S | Tile[S]) -> S | Tile[S]:
+def max[S: Ordered | Packed](a: S | Tile[S] | float, b: S | Tile[S] | float, *more: S | Tile[S] | float) -> S | Tile[S]:
     """Largest of two or more operands, elementwise on tiles: per lane for packed words, NaN-propagating for floats.
     Invalid lanes (outside the tensor) stay invalid and never win. Inside a kernel the builtin `max` is the same
     operation; outside one it is Python's `max`. For two zeros of different sign the sign of the result is unspecified.

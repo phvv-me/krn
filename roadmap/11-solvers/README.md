@@ -9,10 +9,10 @@ Proposed work: [Lie groups, frames, subspaces and flags](manifold-algebra.md).
 ## Features
 
 1. [Mixed precision](solver-precision.md)
-2. [krn.linalg — Dense sparse and mixed precision](linalg.md)
+2. [krn.la — Dense sparse and mixed precision](linalg.md)
 3. [Selected spectra](low-rank.md)
 4. [Forward parity](linalg-parity.md)
 5. [Translated references](translations-8.md)
-6. [krn.linalg.contour — Sakurai–Sugiura](contour-solvers.md)
+6. [krn.la.contour — Sakurai–Sugiura](contour-solvers.md)
 7. [Examples](examples-8.md)
 8. [Milestone review](review-m-solvers.md)

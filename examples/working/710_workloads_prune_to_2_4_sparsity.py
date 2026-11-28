@@ -63,7 +63,7 @@ def prune_24(weights: Matrix[T.f32], packed: Packed24) -> None:
 @kernel
 def spmv_24(packed: Packed24, x: Vector[T.f32], y: Vector[T.f32]) -> None:
     for i in items(y.shape[0]):
-        total = T.f32(0)
+        total = 0.0
         for k in range(packed.values.shape[1]):
             total = math.fma(packed.values[i, k], x[k // 2 * 4 + T.u32(packed.where[i, k])], total)
         y[i] = total

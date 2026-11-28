@@ -9,10 +9,9 @@ effective arithmetic empty until the routes that fill them report them.
 import json
 from dataclasses import asdict, field, replace
 
-from krn._internals.dataclass import value
-from krn.runtime.settings import Numerics
-
+from .._internals.dataclass import value
 from ..errors import SettingError
+from ..runtime.settings import Numerics
 from .arithmetic_spec import ArithmeticSpec
 from .contract import Invariance, NumericContract, Reproducibility
 from .envelope import Envelope

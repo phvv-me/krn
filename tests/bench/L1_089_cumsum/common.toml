@@ -1,0 +1,214 @@
+# KernelBench level 1, problem 89: the cumulative sum along dimension 1 of a float32 batch of 32768 rows, 32768 long.
+title = "Cumulative sum along a row"
+kernelbench_level = 1
+kernelbench_id = 89
+topics = ["scans", "prefix sums", "blocks", "carry across chunks"]
+seed = 20261111
+
+[sizes.kb]
+batch = 32768
+length = 32768
+
+# One eighth of kb's bytes: the same rows of 32768, an eighth of the batch.
+[sizes.mid]
+batch = 4096
+length = 32768
+
+[sizes.small]
+batch = 3
+length = 1000
+
+# Mid and kb check 8 rows of the batch axis, the first and the last always, drawn with the seed; small checks every row.
+[check]
+batch = "batch"
+
+[inputs.x]
+dtype = "float32"
+shape = ["batch", "length"]
+distribution = "uniform"
+low = 0.0
+high = 1.0
+
+# Prefixes reach about 16384, and a float32 scan rounds about (length / 256 + 8) times per element, a relative error near
+# 1e-5 at the kb size against the float64 oracle. KernelBench's own check is 1e-4 in both (per the owner's note), so this
+# is the same bound, and atol only guards the first small prefixes.
+[tolerance]
+rtol = 0.0001
+atol = 0.00001
+# Agreement: versions inside `ulp` spacings of float32 from the float64 reference differ from each other by at
+# most twice it, and a version outside is `loose`. Eight times the smallest error any version reached at mid on
+# the M4 Pro and the RTX 4090 (2.27, cupy on NVIDIA GeForce RTX 4090, 2026-11-15), raised to a power of two, and at least 8.
+ulp = 32
+
+# One add per element; the row is read once and the prefix written once, at four bytes each.
+[work]
+unit = "FLOP"
+ops = "batch * length"
+bytes = "8 * batch * length"
+
+[provenance.torch]
+source = "KernelBench level1/89_cumsum.py, Model.forward: torch.cumsum along dim 1"
+
+[provenance.krn]
+source = "written for krn: one block per row, a block inclusive scan per 256-lane chunk, the chunk total carried forward"
+
+[provenance.triton]
+source = "https://github.com/triton-lang/triton"
+path = "python/tutorials/02-fused-softmax.py"
+revision = "58c0b9ae2f888da313b3124b5d4ddfe13823922e"
+license = "MIT"
+adapted = "the blocked loop of the row kernel with the running state a sum: one program per row, each row scanned in blocks sized to the row up to 1024 elements with tl.cumsum and the block total carried forward; int64 offsets; fp32, no autotuning"
+
+[provenance.mlx]
+source = "https://github.com/ml-explore/mlx"
+path = "python/src/ops.cpp"
+revision = "fc344c986c4169d99f76b5d95ae6b4a58a359a63"
+license = "MIT"
+adapted = "mx.cumsum over axis 1, inclusive, one library call and one mx.eval"
+strictness = "float32; inclusive scan as the default"
+
+[provenance.taichi]
+source = "https://github.com/taichi-dev/taichi"
+path = "tests/python/test_ndarray.py"
+revision = "ba0e81dce559fb63a5958bf82feb1d00c55c02fe"
+license = "Apache-2.0"
+adapted = "chunked prefix sum in two kernels: per (row, chunk) totals over CHUNK 256, then each (row, chunk) adds the carry of the earlier chunks and writes its in-chunk prefix"
+strictness = "ti.init(fast_math=False); f32 sums"
+
+[provenance.warp]
+source = "https://github.com/NVIDIA/warp"
+path = "warp/tests/test_launch.py"
+revision = "fef20ee6eddb6bd3b51f36845def738bf876b177"
+license = "Apache-2.0"
+adapted = "Warp's tile model (docs/modules/tiles.rst, warp 1.19): one block of 256 threads per row walks 1024-value tiles, wp.tile_load, wp.tile_scan_inclusive (CUB's BlockScan on CUDA), the row's carry added, wp.tile_store, the tile's last prefix carried; no synchronize in the call"
+strictness = 'wp.set_module_options({"fast_math": False}); f32 sums'
+
+[provenance.cuda]
+source = "https://github.com/NVIDIA/numba-cuda"
+path = "numba_cuda/numba/cuda/tests/doc_examples/test_reduction.py"
+revision = "a665c187a9c09c50470e6b15a4948cfb288be740"
+license = "BSD-2-Clause"
+adapted = "one block of 256 threads per row in 1024-value chunks: four consecutive values per thread scanned in registers, thread totals scanned up each warp with shfl_up_sync, one barrier per chunk publishing the warp totals into two alternating shared slots, the warp-scan block scan of CUB's BlockScanWarpScans (cub/block/specializations/block_scan_warp_scans.cuh); the output kept between calls of one shape; no synchronize in the call"
+strictness = "fastmath off; float32 throughout; each chunk's scan is a log-step tree with a sequential carry, so its rounding order differs from the reference; a pure sum, so no fused multiply-add applies"
+
+[provenance.numba]
+source = "https://github.com/numba/numba"
+path = "docs/source/user/parallel.rst"
+revision = "cdfb64df2388e1eedceb9e212e2843ea6edb263c"
+license = "BSD-2-Clause"
+adapted = "prange over rows, the running total kept in float32 along each row and each prefix written as it is reached; the row loop of the study's 520 _numba.py"
+strictness = "fastmath=False; float32 running total in ascending column order; a pure sum, so no fused multiply-add applies"
+
+[provenance.helion]
+source = "https://github.com/pytorch/helion"
+path = "helion/language/scan_ops.py"
+revision = "bfa02d4f2fbca70758b57ab3825c164dff8bce5a"
+license = "BSD-3-Clause"
+adapted = "torch.cumsum (lowered to hl.cumsum) on 1024-column tiles with a running carry per row, the carry pattern of the online state in examples/softmax.py; a fixed Config of 4 rows by 1024 columns and 4 warps; no autotuning"
+strictness = "_triton_config_enable_fp_fusion False through hl.register_tunable and the Config; the scan order is the compiler's"
+
+[provenance.tilelang]
+source = "written from the TileLang documentation"
+path = "docs/programming_guides/instructions.md"
+revision = "348e8072a824e217caf6d09c70272a8a5661c25f"
+license = "MIT"
+adapted = "on CUDA one block per row walks tiles as wide as the row up to the block cap, each staged in shared memory, scanned by T.cumsum (tilelang/language/scan_op.py), offset by the carry and written; on Metal, which has no tile scans, one thread per row with a one-element running sum"
+strictness = "no pass_configs set; one float32 add per element in row order"
+
+[provenance.cute]
+source = "https://github.com/NVIDIA/cccl"
+path = "cub/cub/block/specializations/block_scan_warp_scans.cuh"
+revision = "8edbbfbe764980b733c46fd04515719aff273513"
+license = "Apache-2.0 WITH LLVM-exception"
+adapted = "the warp-scans form of CUB's BlockScan in CuTe DSL: eight contiguous values per thread loaded by the 128-bit tiled copy of the elementwise_add example (CUTLASS b2f249acd), scanned in registers, thread totals scanned up the warp by shuffles, one warp total per warp in shared memory alternating between two arrays so one barrier serves each chunk, plus the running carry; one block per row, one warp to 256 threads; 64-bit row offsets; the prefix-sum notebook the earlier version cited does not exist at that CUTLASS revision"
+strictness = "exact float32 adds in order; the loop has no multiply, so no fma is formed"
+
+[provenance.cutile]
+source = "https://github.com/NVIDIA/cutile-python"
+path = "src/cuda/tile/_stub.py"
+revision = "5fe1aef19a12a74978590f13c96efe9a09133c43"
+license = "Apache-2.0"
+adapted = "no upstream sample applies: ct.cumsum over each chunk of a row, the tile as wide as the row up to 1024, with the chunk total carried in a (1, 1) tile; one row per block; written from the API reference"
+strictness = "exact float32: ct.cumsum at its default rounding and float32 carry adds; not checked on a device"
+
+[provenance.jax]
+source = "https://github.com/jax-ml/jax, tag jax-v0.12.0.1"
+path = "jax/_src/numpy/reductions.py"
+revision = "dc4af684446e65ee98eee8090e1ff6f8211473fb"
+license = "Apache-2.0"
+adapted = "jnp.cumsum over axis 1 inside a jax.jit function"
+strictness = "float32 scan; XLA chooses the scan algorithm and its rounding pattern"
+
+[provenance.cupy]
+source = "https://github.com/cupy/cupy, tag v14.2.0"
+path = "cupy/_math/sumprod.py"
+revision = "dc1552a32f5489bdf6a5a721dfd952a92d47d934"
+license = "MIT"
+adapted = "cp.cumsum over axis 1; no synchronize in the call"
+strictness = "float32 scan in CuPy's implementation; the order is CuPy's"
+
+[provenance.pallas]
+source = "https://github.com/jax-ml/jax, tag jax-v0.12.0.1"
+path = "jax/_src/pallas/triton/lowering.py"
+revision = "dc4af684446e65ee98eee8090e1ff6f8211473fb"
+license = "Apache-2.0"
+adapted = "the row scan in 1024-element blocks addressed with pl.ds: jnp.cumsum of each block plus a vector carry holding the running total in every lane, one program per row through jax.vmap; lax.cumsum lowers through the Triton associative scan (_cumsum_lowering_rule); no block_until_ready in the call"
+strictness = "float32; the scan is Triton's associative scan and each block adds one carry; the Triton backend is deprecated at jax 0.12.0.1"
+
+[provenance.mojo]
+source = "https://github.com/modular/modular"
+path = "max/examples/gpu-functions/reduction.mojo"
+revision = "c0bfec57fa8aca77ff5ba47dbdc1940d5ce0ad47"
+license = "Apache-2.0 with LLVM exceptions"
+adapted = "one block of 256 threads per row in 1024-value chunks: four consecutive values per thread scanned in registers, the library's warp.prefix_sum across each warp, one barrier per chunk publishing the warp totals into two alternating shared slots, the warp-scan block scan of CUB's BlockScanWarpScans (cub/block/specializations/block_scan_warp_scans.cuh)"
+strictness = "--fp-mode contract=off at build time: exact two-rounding float32"
+
+[provenance.julia]
+source = "https://github.com/JuliaGPU/Metal.jl and https://github.com/JuliaGPU/CUDA.jl"
+path = "examples/vadd.jl (launch form only)"
+revision = "Metal.jl 8699d19edef679e35a96eca58bdc7e0305eeec97; CUDA.jl 3d6a3523d01d0e8c227e5cea499d27a3ea04c342"
+license = "MIT"
+adapted = "written for this version: one threadgroup of 256 threads per row in 1024-value chunks of four coalesced 256-value slices, a SIMD-group shuffle scan per slice and warp, one barrier per chunk publishing the warp totals into two alternating slots, the warp-scan block scan of CUB's BlockScanWarpScans (cub/block/specializations/block_scan_warp_scans.cuh); the backend shim as in L1_001"
+strictness = "no @fastmath; Metal and CUDA may contract a multiply-add, not switched off"
+
+[unsupported]
+taichi = "unsupported: taichi 1.7.4 has no Python 3.14 wheel or sdist (cp39 to cp313 only), so it cannot install in bench-metal"
+
+[provenance.torch_compile]
+source = "https://github.com/pytorch/pytorch, torch 2.15.0+cu132 as locked in the bench environment"
+path = "torch.compile(mode='max-autotune-no-cudagraphs', dynamic=False) of this folder's _torch.py program"
+revision = "2.15.0+cu132"
+license = "BSD-3-Clause"
+adapted = "the eager torch.cumsum compiled once per size class outside the timed call; the body's first call compiles, the protocol's warmup then times the compiled graph; CUDA graphs off"
+strictness = "float32 scan; Inductor keeps float32 math with no fast-math switch and chooses the scan order"
+tuning = "max-autotune searches GEMM templates only, so this program has no template to search: Inductor's own heuristics build the scan in the first call, and no config search is claimed"
+
+[provenance.triton_autotune]
+source = "https://github.com/triton-lang/triton"
+path = "python/tutorials/02-fused-softmax.py (the blocked row loop, with a sum as the running state)"
+revision = "58c0b9ae2f888da313b3124b5d4ddfe13823922e"
+license = "MIT"
+adapted = "the untuned chunked row scan with @triton.autotune over rows per program, chunk width, warp count and pipeline depth when the rows fill the card; with too few rows each row is cut into at most 256 chunks, a chunk-sum kernel then a kernel scanning each chunk from the sum of the earlier ones (reduce-then-scan, Merrill and Garland NVR-2016-002 without the look-back)"
+strictness = "fp32 throughout as the untuned version; tl.cumsum within a chunk and a sequential carry between chunks; no fast-math switch"
+tuning = "the row scan tunes ROWS 1, 2, 4 and 8 by BLOCK 256 to 4096 by num_warps 4 and 8 by num_stages 1, 2 and 3, keyed by row length and the tensor dtypes; the split kernels tune BLOCK 1024, 2048 and 4096 by num_warps 4 and 8, keyed by row and chunk length; the chunk count is chosen on the host; tuned once per number type and length in the first call, outside timing"
+
+[provenance.helion_autotune]
+source = "https://github.com/pytorch/helion"
+path = "helion/language/scan_ops.py"
+revision = "bfa02d4f2fbca70758b57ab3825c164dff8bce5a"
+license = "BSD-3-Clause"
+adapted = "the untuned row cumsum with its fixed Config removed, so the default autotuner searches the tile sizes on the first call; autotune_effort quick"
+strictness = "_triton_config_enable_fp_fusion is registered with EnumFragment((False,)), so the search has one value and cannot enable FMA contraction; the scan order is the compiler's"
+tuning = "Helion 1.5.2 (bench environment), default autotuner LFBOTreeSearch at autotune_effort quick, with the quick profile's caps in helion/autotuner/effort_profile.py and no time budget; Helion's local cache keeps the chosen config per shape and hardware, so a rerun on the same host reuses it; candidates are benchmarked in-process (autotune_benchmark_subprocess False), since the per-candidate subprocess copies the kb input and ran out of memory on the 24 GB card"
+
+# The scaling grid (`--bench-grid`): rows by row length, from one row of 256 to 65536 rows and rows of a million, every combination that fits the device memory, so each
+# language's time is read over both the shape and the bytes.
+[grid]
+batch = [1, 16, 256, 4096, 65536]
+length = [256, 4096, 65536, 1048576]
+
+# The number types this example also runs at, beside its inputs' own, and the languages whose version is written
+# once for every one of them.
+[types]
+names = ["float16", "bfloat16", "float8_e4m3fn", "float4_e2m1fn"]
+languages = ["krn", "krn_library", "torch", "torch_compile", "triton", "triton_autotune", "helion", "helion_autotune"]

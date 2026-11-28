@@ -1,8 +1,7 @@
 from collections.abc import Callable
 from dataclasses import field
 
-from krn._internals.dataclass import value
-
+from ...._internals.dataclass import value
 from .samples import BoundedSamples
 
 _MAXLEN = 4096

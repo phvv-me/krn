@@ -5,11 +5,10 @@ its element offset. Bool elements and tensors nested in a struct wait for their 
 
 from typing import TYPE_CHECKING
 
-from krn.compiler.dtypes import U1, Dtype, Kind
-from krn.compiler.ir import Const, Dim, Expr, Intrinsic, Load, TensorRef, qualified
-from krn.errors import Span, TargetError
-from krn.frontend.memory import Space
-
+from ...compiler.dtypes import U1, Dtype, Kind
+from ...compiler.ir import Const, Dim, Expr, Intrinsic, Load, TensorRef, qualified
+from ...errors import Span, TargetError
+from ...frontend.memory import Space
 from .function import Function
 from .literal import Literal
 from .llvm_type import TARGET, ScalarType

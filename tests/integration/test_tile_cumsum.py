@@ -3,8 +3,9 @@
 A row that fits a warp register (a power of two up to 32 that divides it) is one tile scan of its lanes; a row of 32k
 elements spans k registers and carries its sum across them. Integers are exact; floats match within a bound, and under
 reproducibility=portable a float sum is admitted where its add row holds and refused by name elsewhere. A target whose
-warp has fewer than 32 lanes refuses the scan by name, since its one-lane warp has no register row. Ranks other than
-two, axes other than 0 and 1, and rows that do not align to the register layout are refused by name at capture.
+warp has fewer than 32 lanes computes it as well, and so do rows that do not align to a register layout; a target
+that cannot take a case yet is listed in `REFUSES` with the name of its refusal. Ranks other than two and axes other
+than 0 and 1 are refused by name at capture.
 """
 
 import numpy as np
@@ -16,6 +17,8 @@ from krn import types as T
 from krn.compiler.capture import canonical_refusal
 from krn.compiler.dtypes import F32
 from krn.errors import CaptureError, TargetError
+
+REFUSES: dict[str, str] = {}  # the arch of each target that cannot take a case yet, with the name its refusal gives
 
 
 @kernel
@@ -184,21 +187,18 @@ def test_cumsum_matches_numpy_on_every_device(
 ) -> None:
     rng = np.random.default_rng(481)
     for device in krn.devices():
-        if device.target.warp_size != 32:
-            with pytest.raises((CaptureError, TargetError), match="not available on a one-lane warp target"):
-                function[device](
-                    krn.tensor(np.zeros(shape, np.int32 if dtype is T.i32 else np.float32), device=device),
-                    krn.empty(shape, dtype=dtype, device=device),
-                    launch=krn.Blocks(1, threads=tile[0] * tile[1]),
-                )
-            continue
         if dtype is T.i32:
             values = rng.integers(-50, 50, shape).astype(np.int32)
         else:
             values = (rng.standard_normal(shape) * 10).astype(np.float32)
         out = krn.empty(shape, dtype=dtype, device=device)
         blocks = (-(-shape[1] // tile[1]), -(-shape[0] // tile[0]))
-        function[device](krn.tensor(values, device=device), out, launch=krn.Blocks(*blocks, threads=32))
+        launch = krn.Blocks(*blocks, threads=32)
+        if (refusal := REFUSES.get(device.target.arch)) is not None:
+            with pytest.raises((CaptureError, TargetError), match=refusal):
+                function[device](krn.tensor(values, device=device), out, launch=launch)
+            continue
+        function[device](krn.tensor(values, device=device), out, launch=launch)
         want = reference(values, axis, exclusive)
         if dtype is T.i32:
             np.testing.assert_array_equal(out.numpy(), want, err_msg=f"{function.name} on {device}")
@@ -241,8 +241,8 @@ def test_a_column_scan_under_portable_is_admitted_where_the_add_row_holds_and_re
     rng = np.random.default_rng(483)
     values = (rng.standard_normal((16, 8)) * 10).astype(np.float32)
     for device in krn.devices():
-        if device.target.warp_size != 32:
-            with pytest.raises((CaptureError, TargetError), match="not available on a one-lane warp target"):
+        if (refusal := REFUSES.get(device.target.arch)) is not None:
+            with pytest.raises((CaptureError, TargetError), match=refusal):
                 function[device](
                     krn.tensor(values, device=device),
                     krn.empty((16, 8), dtype=T.f32, device=device),
@@ -271,16 +271,25 @@ def test_a_column_scan_under_portable_is_admitted_where_the_add_row_holds_and_re
         )
 
 
-def test_unaligned_rows_and_other_ranks_or_axes_are_refused_by_name() -> None:
+def test_a_row_that_does_not_align_to_a_register_layout_matches_numpy_on_every_device() -> None:
+    rng = np.random.default_rng(484)
+    values = (rng.standard_normal((3, 13)) * 10).astype(np.float32)
     for device in krn.devices():
-        shape = (3, 13)
-        if device.target.warp_size == 32:
-            with pytest.raises((CaptureError, TargetError), match="not aligned to the warp layout"):
-                f32_w13[device](
-                    krn.tensor(np.zeros(shape, np.float32), device=device),
-                    krn.empty(shape, dtype=T.f32, device=device),
-                    launch=krn.Blocks(1, threads=39),
-                )
+        out = krn.empty(values.shape, dtype=T.f32, device=device)
+        launch = krn.Blocks(1, threads=39)
+        if (refusal := REFUSES.get(device.target.arch)) is not None:
+            with pytest.raises((CaptureError, TargetError), match=refusal):
+                f32_w13[device](krn.tensor(values, device=device), out, launch=launch)
+            continue
+        f32_w13[device](krn.tensor(values, device=device), out, launch=launch)
+        bound = 1e-5 * np.max(np.abs(np.cumsum(np.abs(values), axis=1)))
+        np.testing.assert_allclose(
+            out.numpy(), np.cumsum(values, axis=1), rtol=1e-5, atol=bound, err_msg=f"{f32_w13.name} on {device}"
+        )
+
+
+def test_other_ranks_and_axes_are_refused_by_name() -> None:
+    for device in krn.devices():
         with pytest.raises((CaptureError, TargetError), match="rank-2"):
             f32_rank_three[device](
                 krn.tensor(np.zeros((8, 8, 2), np.float32), device=device),

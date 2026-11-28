@@ -6,7 +6,7 @@ A launch that did not run is never reported as a pass: this summary is where tho
 
 from _pytest.terminal import TerminalReporter
 
-from tests.helpers.named_refusals import OUTCOMES
+from .named_refusals import OUTCOMES
 
 
 def pytest_terminal_summary(terminalreporter: TerminalReporter) -> None:

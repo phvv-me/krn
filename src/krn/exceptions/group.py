@@ -9,9 +9,9 @@ from collections.abc import Sequence
 from itertools import islice
 from types import CodeType
 
-from krn._internals.dataclass import value
-from krn._internals.records.attributes import LAUNCH
-from krn.errors import LAUNCHED, DiagnosticsLostError, KernelErrorGroup, LaunchOrigin
+from .._internals.dataclass import value
+from .._internals.records.attributes import LAUNCH
+from ..errors import LAUNCHED, DiagnosticsLostError, KernelErrorGroup, LaunchOrigin
 
 
 def origin_at(code: CodeType, offset: int, kernel: str, target: str, geometry: str) -> LaunchOrigin:

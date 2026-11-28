@@ -7,20 +7,25 @@ takes its error buffer after its slots. The metallib is built once per lowered k
 on first use. The module imports on any machine: PyObjC's Metal is read only where it is installed.
 """
 
+import itertools
 import struct
 import tempfile
 import threading
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import replace
+from functools import cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
 
 from .. import debug
+from .._devices.allocation import Allocation
 from .._internals.air.toolchain import AssemblyError, metallib, route
 from .._internals.artifacts import ArtifactIdentity, ArtifactStore
 from .._internals.dataclass import value
+from .._internals.launch import il_path
 from .._internals.nvvm.argument_block import BIND_LIMIT, BOUND, WORD
 from .._internals.nvvm.kernel_printer import KernelPrinter
 from .._internals.nvvm.printing import prints
@@ -34,14 +39,20 @@ from ..compiler.validity import walk
 from ..errors import CompileFailure, TargetError, first_message
 from ..exceptions.program import PendingLaunch, ProgramErrors
 from ..facts.targets import Apple, Target, all_targets
+from ..frontend.memory import SupportsDLPack
+from ..profile import launches
 from ..profile.launches import marked
 from ..runtime.cuda_launch import FORMATS, LaunchTensor, Number, Value, flatten
 from ..runtime.launcher import current_origin
+from ..runtime.permission import Permission
 from ..runtime.settings import current_settings
+from ..runtime.shared_pool import SharedBufferPool
+from ..runtime.storage import TensorStorage
 from ..runtime.validate import mismatched_kind, stores_as
 from .backend import Backend, refuse_cluster_launch, refuse_compile_level, refuse_compile_setting, refuse_other_arch
 from .lanes import admit_lanes, value_of
 from .lowered import Lowered, launch_digest
+from .prepared import Prepared
 from .staged import Staged
 
 try:
@@ -50,8 +61,10 @@ except ImportError:  # the apple extra is not installed: the backend reports it 
     Metal = None
 
 if TYPE_CHECKING:
-    from Metal import MTLBuffer, MTLCommandBuffer, MTLComputePipelineState, MTLLogState
+    from Metal import MTLBuffer, MTLCommandBuffer, MTLComputePipelineState, MTLLogState, MTLSize
 
+    from .._internals.il import Kernel as IlKernel
+    from .._internals.nvvm.module import Module
     from ..compiler.ir import Kernel as IrKernel
     from ..frontend.geometry import Geometry
     from ..runtime.api import Device, Event, Graph, HostArgument, Stream
@@ -109,6 +122,12 @@ class Dispatch:
     shared_bytes: int
     sink: PrintSink | None
 
+    @cached_property
+    def sizes(self) -> tuple[MTLSize, MTLSize]:
+        """The grid of threadgroups and the threads of each, as the encoder's dispatch takes them."""
+        assert Metal is not None  # a dispatch is made only where Metal is installed
+        return Metal.MTLSizeMake(*self.grid), Metal.MTLSizeMake(self.threads, 1, 1)
+
 
 class MetalDevice(ABC):
     """An Apple GPU that a Metal launch runs on: its shared-storage buffers and the pipelines of its programs."""
@@ -128,6 +147,11 @@ class MetalDevice(ABC):
     @abstractmethod
     def capture[**P](self, fn: Callable[P, None], *args: P.args, **kwargs: P.kwargs) -> Graph[P]:
         """The graph of the launches `fn` makes on this device: they are recorded once and replayed as one command."""
+
+    @cached_property
+    def error_buffers(self) -> SharedBufferPool[MTLBuffer]:
+        """The idle error buffers of this device's launches, by size, so a launch that can fail allocates none."""
+        return SharedBufferPool(self.buffer)
 
 
 class MetalStream(ABC):
@@ -152,16 +176,47 @@ class MetalStream(ABC):
         """Queue the flush of a launch's printed lines, which runs when a marker after the launch settles."""
 
 
-class MetalTensor(LaunchTensor, ABC):
-    """A device tensor whose storage is one buffer. A launch binds the buffer to the tensor's pointer slot, and
-    `producer` is the stream whose queued work last wrote it."""
+_TOKENS = itertools.count(1)  # the pointer token of each tensor, which a launch record names its storage by
 
-    producer: MetalStream | None
+
+class MetalStorage(TensorStorage):
+    """The record that a tensor and each view of it share: the pointer token that names the buffer in a launch record,
+    the stream whose queued work last wrote it, and for an imported array the producer and its array, which keep the
+    memory a no-copy buffer shares alive."""
+
+    def __init__(self, allocation: Allocation, permission: Permission | None = None) -> None:
+        super().__init__(allocation, permission)
+        self.token = next(_TOKENS)
+        self.producer: MetalStream | None = None
+        self.held: tuple[SupportsDLPack, np.ndarray] | None = None
+
+
+class MetalTensor(LaunchTensor):
+    """A device tensor whose storage is one shared-storage buffer, `_buffer`, which a launch binds to the tensor's
+    pointer slot, and whose `_storage` record every view of it shares."""
+
+    _buffer: MTLBuffer
+    _storage: MetalStorage
 
     @property
-    @abstractmethod
     def buffer(self) -> MTLBuffer:
-        """The shared-storage buffer that holds the tensor's storage."""
+        return self._buffer
+
+    @property
+    def pointer(self) -> int:
+        """A token that names this tensor's storage in a launch record.
+
+        The kernel reads the buffer itself, bound to the pointer slot, so no address is needed."""
+        return self._storage.token
+
+    @property
+    def producer(self) -> MetalStream | None:
+        """The stream whose queued work last wrote this storage, which every view of it shares."""
+        return self._storage.producer
+
+    @producer.setter
+    def producer(self, stream: MetalStream | None) -> None:
+        self._storage.producer = stream
 
 
 class ErrorReadback:
@@ -171,7 +226,8 @@ class ErrorReadback:
     def __init__(self, device: MetalDevice, errors: ProgramErrors) -> None:
         self.errors = errors
         self.layout = errors.buffer(current_settings().errors.capacity)
-        self.buffer = device.buffer(self.layout.nbytes)
+        self.pool = device.error_buffers
+        self.buffer = self.pool.lease(self.layout.nbytes)
         self.memory = contents(self.buffer, self.layout.nbytes)
         self.memory[:] = self.layout.zeros()
 
@@ -180,20 +236,24 @@ class ErrorReadback:
         return PendingLaunch(errors=self.errors, memory=self.memory, origin=current_origin(), release=self.close)
 
     def close(self) -> None:
-        """Let go of the buffer once its launch has settled."""
+        """Give the buffer back to the pool once its launch has settled."""
+        self.pool.give(self.layout.nbytes, self.buffer)
         del self.buffer
 
 
 @value
 class Encoded(Staged):
     """One launch as Metal takes it: its dispatch, None for an empty grid that queues no work, the positions of the
-    arguments the kernel writes, and the error buffer read back after it, if the kernel can fail."""
+    arguments the kernel writes, and the errors of a kernel that can fail, whose each start binds a fresh error buffer
+    in place of the one the dispatch was encoded with."""
 
     name: str
     arch: str
     dispatch: Dispatch | None
     written: tuple[int, ...]
-    readback: ErrorReadback | None = None
+    device: MetalDevice | None = None  # the GPU whose buffers the dispatch binds, which a rebound launch binds again
+    abi: tuple[tuple[str, ParamType], ...] = ()  # the parameters, which a rebound launch encodes again
+    errors: ProgramErrors | None = None
 
     def _queue(self, stream: Stream, arguments: Sequence[HostArgument]) -> MTLCommandBuffer | None:
         """Commit the dispatch and hold the arguments.
@@ -202,12 +262,15 @@ class Encoded(Staged):
         command = None
         if (dispatch := self.dispatch) is not None:
             queue = _metal_stream(stream)
+            readback = None if self.errors is None or self.device is None else ErrorReadback(self.device, self.errors)
+            if readback is not None:
+                dispatch = self._reading(dispatch, readback.buffer, arguments)
             with marked(self.name, self.arch, id(stream), lambda: 0):
                 command = queue.submit(dispatch)
             if dispatch.sink is not None:
                 queue.defer_print(dispatch.sink.flush)
-            if self.readback is not None:
-                stream.expect(self.readback.pending())
+            if readback is not None:
+                stream.expect(readback.pending())
         stream.produced(arguments[index] for index in self.written)
         stream.keep_launch(self.name, tuple(arguments))
         return command
@@ -218,6 +281,93 @@ class Encoded(Staged):
     def submit(self, stream: Stream, arguments: Sequence[HostArgument]) -> Event:
         command = self._queue(stream, arguments)
         return _metal_stream(stream).launched(command)
+
+    def prepare(self) -> Prepared:
+        return PreparedDispatch(self)
+
+    def rebound(self, arguments: Sequence[HostArgument]) -> Encoded:
+        """The launch encoded for `arguments`, tensors of the views it was encoded for: their records are the same
+        words, so a dispatch whose every buffer is bound directly takes the new tensors' buffers in their place."""
+        if self.dispatch is None or self.device is None:  # an empty grid binds nothing
+            return self
+        dispatch = self.dispatch
+        held = [argument.buffer for argument in arguments if isinstance(argument, MetalTensor)]
+        kept = dispatch.buffers[len(held) :]  # the error buffer and the print counter, which each start replaces
+        if not dispatch.reached and len(kept) == (self.errors is not None) + (dispatch.sink is not None):
+            return replace(self, dispatch=replace(dispatch, buffers=(*held, *kept)))
+        read = _placeholder(self.device, self.errors)
+        bound, block, reached = Bindings(self.abi, arguments).addressed(self.device, read)
+        return replace(self, dispatch=replace(self.dispatch, buffers=bound, block=block, reached=reached))
+
+    def _reading(self, dispatch: Dispatch, buffer: MTLBuffer, arguments: Sequence[HostArgument]) -> Dispatch:
+        """The dispatch with `buffer` as its error buffer: the last buffer it binds, or the last address of its inline
+        block. A block too long to pass inline is a buffer every start of the launch shares, and a kernel that prints
+        binds its counter after the error buffer, so either is addressed anew."""
+        if dispatch.sink is None and not dispatch.reached:
+            return replace(dispatch, buffers=(*dispatch.buffers[:-1], buffer))
+        if dispatch.sink is None and dispatch.block:
+            address = struct.pack("<Q", buffer.gpuAddress())
+            return replace(
+                dispatch, block=dispatch.block[: -len(address)] + address, reached=(*dispatch.reached[:-1], buffer)
+            )
+        assert self.device is not None  # a dispatch is encoded on a device
+        read = [buffer] if dispatch.sink is None else [buffer, dispatch.sink.counter]
+        bound, block, reached = Bindings(self.abi, arguments).addressed(self.device, read)
+        return replace(dispatch, buffers=bound, block=block, reached=reached)
+
+
+class PreparedDispatch(Prepared):
+    """A Metal launch queued for other tensors of the same views by binding their buffers in place of the encoded ones,
+    which a command buffer takes by value, so the launch it was prepared from is never written."""
+
+    def __init__(self, encoded: Encoded) -> None:
+        super().__init__(encoded.errors)
+        self._encoded = encoded
+
+    def pin(self, stream: Stream, arguments: Sequence[HostArgument]) -> PinnedDispatch | None:
+        """The launch held to `arguments` on `stream`: its dispatch bound to their buffers once.
+
+        None for a launch that takes a fresh error buffer each start, prints or queues no work."""
+        encoded = self._encoded.rebound(arguments)
+        if encoded.errors is not None or (dispatch := encoded.dispatch) is None or dispatch.sink is not None:
+            return None
+        return PinnedDispatch(dispatch, stream, encoded, self)
+
+    def start(self, stream: Stream, arguments: Sequence[HostArgument]) -> None:
+        self._encoded.rebound(arguments).start(stream, arguments)
+
+
+class PinnedDispatch:
+    """A prepared Metal launch held to one call's tensors on one stream (`PreparedDispatch.pin`).
+
+    Each call appends its one dispatch to the stream's work, makes the stream the producer of what the kernel writes
+    and holds the tensors until the launch completes, as a start does. While a profiling session collects launches it
+    starts the prepared launch instead, in its span."""
+
+    __slots__ = ("_dispatch", "_name", "_prepared", "_stream", "_written")
+
+    def __call__(self, arguments: tuple[HostArgument, ...]) -> None:
+        if launches.session is not None:
+            self._prepared.start(self._stream, arguments)
+            return
+        _metal_stream(self._stream).submit(self._dispatch)
+        self._stream.produced(map(arguments.__getitem__, self._written))
+        self._stream.keep_launch(self._name, arguments)
+
+    def __init__(self, dispatch: Dispatch, stream: Stream, encoded: Encoded, prepared: Prepared) -> None:
+        self._dispatch, self._stream, self._prepared = dispatch, stream, prepared
+        self._name, self._written = encoded.name, encoded.written
+
+
+def _placeholder(device: MetalDevice, errors: ProgramErrors | None) -> list[MTLBuffer]:
+    """The error buffer a launch that can fail is encoded with, which each start replaces by its own: one of the
+    pool's, given back at once."""
+    if errors is None:
+        return []
+    nbytes = errors.buffer(current_settings().errors.capacity).nbytes
+    buffer = device.error_buffers.lease(nbytes)
+    device.error_buffers.give(nbytes, buffer)
+    return [buffer]
 
 
 class MetalBackend(Backend):
@@ -250,12 +400,24 @@ class MetalBackend(Backend):
         threads = plan(kernel, geometry, target).threads
         admit_lanes(kernel, threads, target)
         _refuse_breakpoints(kernel, target)
-        KernelPrinter.module(kernel, threads)  # the printer refuses what it does not print yet, before compilation
 
     def lower(self, kernel: IrKernel, target: Target, geometry: Geometry) -> Lowered:
+        return self._lowered(
+            kernel, target, geometry, lambda threads: KernelPrinter.module(kernel, threads, lineinfo=True)
+        )
+
+    def lower_legal(self, legal: IlKernel, kernel: IrKernel, target: Target, geometry: Geometry) -> Lowered:
+        return self._lowered(
+            kernel, target, geometry, lambda threads: il_path.printed(legal, target, threads, lineinfo=True)
+        )
+
+    def _lowered(
+        self, kernel: IrKernel, target: Target, geometry: Geometry, printed: Callable[[int], Module]
+    ) -> Lowered:
+        """The lowered kernel of the module `printed` gives for the threads of this launch."""
         refuse_other_arch(kernel, target)
         threads = plan(kernel, geometry, target).threads
-        module = KernelPrinter.module(kernel, threads, lineinfo=True)
+        module = printed(threads)
         if module.dynamic_shared:
             raise TargetError(
                 f"{module.dynamic_shared} bytes of dynamic shared memory for {kernel.name}",
@@ -272,8 +434,7 @@ class MetalBackend(Backend):
             decisions=module.decisions,
         )
 
-    def decisions(self, kernel: IrKernel, target: Target, geometry: Geometry) -> tuple[tuple[str, str, str], ...]:
-        lowered = self.lower(kernel, target, geometry)
+    def decisions(self, lowered: Lowered) -> tuple[tuple[str, str, str], ...]:
         return (
             ("route", "air", "the AIR text is assembled by metal-as and linked into a metallib by metallib"),
             (
@@ -301,11 +462,10 @@ class MetalBackend(Backend):
     def stage(
         self, lowered: Lowered, arguments: Sequence[HostArgument], geometry: Geometry, stream: Stream
     ) -> Encoded | None:
-        """The encoded launch of a kernel that reads nothing back.
-
-        A kernel with an error buffer or printed lines takes a fresh buffer or sink each launch."""
+        """The encoded launch of a kernel that prints nothing: a kernel that prints takes a fresh sink each launch, and
+        one that can fail is kept encoded, each start binding its own error buffer."""
         program = self._program(lowered)
-        if program.kernel.errors is not None or program.prints:
+        if program.prints:
             return None
         return self._encoded(lowered, arguments, geometry, stream)
 
@@ -315,7 +475,7 @@ class MetalBackend(Backend):
         arguments: Sequence[HostArgument],
         geometry: Geometry,
         device: MetalDevice,
-        readback: ErrorReadback | None,
+        read: Sequence[MTLBuffer],
     ) -> Dispatch | None:
         """The dispatch of one launch: the pipeline, the buffers and the argument block, and the grid.
 
@@ -335,7 +495,7 @@ class MetalBackend(Backend):
         if 0 in (x, y, z):
             return None
         sink = device.print_sink(kernel.name) if program.prints else None
-        read = ([] if readback is None else [readback.buffer]) + ([] if sink is None else [sink.counter])
+        read = [*read, *([] if sink is None else [sink.counter])]
         bound, block, reached = Bindings(kernel.abi, arguments).addressed(device, read)
         return Dispatch(
             name=kernel.name,
@@ -365,14 +525,17 @@ class MetalBackend(Backend):
                 "settle that read",
                 "launch the kernel outside the graph, which settles its errors and prints at the next sync",
             )
-        readback = None if kernel.errors is None else ErrorReadback(stream.device, kernel.errors)
         written = {path[0] for path in kernel.written} | {handle.name for handle in kernel.outputs}
         return Encoded(
             name=kernel.name,
             arch=lowered.target.arch,
-            dispatch=self._dispatch(lowered, arguments, geometry, stream.device, readback),
+            dispatch=self._dispatch(
+                lowered, arguments, geometry, stream.device, _placeholder(stream.device, kernel.errors)
+            ),
             written=tuple(index for index, (name, _) in enumerate(kernel.abi) if name in written),
-            readback=readback,
+            device=stream.device,
+            abi=kernel.abi,
+            errors=kernel.errors,
         )
 
     def graph[**P](self, device: Device, fn: Callable[P, None], *args: P.args, **kwargs: P.kwargs) -> Graph[P]:

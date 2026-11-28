@@ -1,0 +1,54 @@
+# Correctness folder M1 (async copy pipeline): the tiles of a row-sum loop over k, written as `pipelined(K, 8)` with no
+# stage count, with `stages=2`, with `stages=3` and with `stages=AUTO`. Every variant must reproduce the same sums, so the
+# stage count never changes a result. Inputs are float32 values in [0, 1024); the host passes their integer parts as
+# int32, and every sum stays below 2^31, so the check is exact.
+title = "Pipelined tile loop with copy stages: the stage count leaves the tiles and their sums exact"
+topics = ["pipelining", "async copy", "stages", "tiles"]
+seed = 20261113
+
+[sizes.small]
+rows = 256
+cols = 1024
+
+[inputs.values]
+dtype = "float32"
+shape = ["rows", "cols"]
+distribution = "uniform"
+low = 0.0
+high = 1024.0
+
+# Each result is an integer exact in float64: the check is bit exact.
+[tolerance]
+rtol = 0.0
+atol = 0.0
+
+[work]
+unit = "op"
+ops = "2 * rows * cols"
+bytes = "8 * rows * cols"
+
+[provenance.krn]
+source = "written for krn: an 8 by 8 tile of sums over the tiles of each row, once per stage count"
+
+[provenance.numpy]
+source = "numpy reshape of each row into 8-column tiles, summed over the tiles in int64"
+
+[provenance.torch]
+source = "written for this folder: each row viewed as tiles of 8 and summed over the tiles by torch.sum in int32; torch exposes no copy pipeline or stage count, so its reduction kernel stands in for the staged tile loop; the integer parts taken on the host, as the krn version takes them"
+strictness = "bit exact: int32 sums below 2^31"
+
+[provenance.triton]
+source = "https://github.com/triton-lang/triton"
+path = "python/tutorials/03-matrix-multiplication.py; python/triton/language/core.py (tl.range)"
+revision = "v3.9.0"
+license = "MIT"
+adapted = "one program per 8 rows, the k loop of the tutorial over 128-column steps written tl.range(..., num_stages=STAGES), each 8 by 128 tile reshaped to 8 by 16 by 8 and summed over its 16 tiles of 8; Triton's software pipeline turns the loop's loads into a cp.async.cg ring with cp.async.wait (seen in the PTX on the RTX 5080, Triton 3.9.0, 2026-11-24); the 3-stage ring is timed and the 2-stage ring checked too, as the krn version checks both stage counts; 4 warps; no autotuning"
+strictness = "bit exact: int32 sums below 2^31"
+
+[provenance.helion]
+source = "https://github.com/pytorch/helion"
+path = "helion/runtime/config.py (range_num_stages); examples/sum.py"
+revision = "v1.6.0"
+license = "BSD-3-Clause"
+adapted = "the reduction loop of sum.py over each row viewed as tiles of 8, 8 rows a tile and 16 tiles of 8 a step; the Config's range_num_stages [0, 3] makes the inner loop tl.range(..., num_stages=3) in the generated Triton (seen in its output code, Helion 1.6.0, 2026-11-24), Triton's software pipeline over the loop's loads; accumulated in int64 (Helion's sum of int32 is int64) and stored as int32; 4 warps; no autotuning"
+strictness = "bit exact: integer sums"

@@ -20,10 +20,9 @@ import logging
 import numpy as np
 
 import krn
-from krn import Const, Uniform, WarpSpecialized, block, empty, kernel, pipelined, struct, zeros
+from krn import Const, Feature, Uniform, WarpSpecialized, block, empty, kernel, pipelined, struct, zeros
 from krn import types as T
 from krn.errors import TargetError
-from krn.facts.targets import Feature
 
 log = logging.getLogger("645_dense_pipeline_gemm_with_async_copies")
 
@@ -43,7 +42,7 @@ def gemm(t: Matmul, a, b):
     acc = zeros(T.f32, t.bm, t.bn)
     for ks in pipelined(a.shape[1], t.bk, stages=t.stages, schedule=Uniform()):
         acc += a[rows, ks] @ b[ks, cols]
-    c[rows, cols] = acc.to(a.dtype)
+    c[rows, cols] = acc
     return c
 
 
@@ -55,7 +54,7 @@ def gemm_plain(t: Matmul, a, b):
     acc = zeros(T.f32, t.bm, t.bn)
     for ks in pipelined(a.shape[1], t.bk, schedule=Uniform()):
         acc += a[rows, ks] @ b[ks, cols]
-    c[rows, cols] = acc.to(a.dtype)
+    c[rows, cols] = acc
     return c
 
 
@@ -71,7 +70,7 @@ def gemm_warp_specialized(t: Matmul, a, b):
     acc = zeros(T.f32, t.bm, t.bn)
     for ks in pipelined(a.shape[1], t.bk, stages=t.stages, schedule=WarpSpecialized(producers=1, consumers=2)):
         acc += a[rows, ks] @ b[ks, cols]
-    c[rows, cols] = acc.to(a.dtype)
+    c[rows, cols] = acc
     return c
 
 

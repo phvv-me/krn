@@ -6,4 +6,6 @@
 
 1. [Foundation kernels](foundation-kernels.md)
 2. [Schedule and launch: one program](schedule-and-launch.md)
-3. [Milestone review](review-m-foundation-kernels.md)
+3. [Winning patterns: simple, repeatable schedules](winning-patterns.md)
+4. [Milestone review](review-m-foundation-kernels.md)
+5. [Family batches: the live task list](family-batches.md)

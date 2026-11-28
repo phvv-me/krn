@@ -14,12 +14,11 @@ host can report the lines the log buffer dropped.
 
 from abc import ABC, abstractmethod
 
-from krn._internals.dataclass import value
-from krn.compiler.dtypes import U1, Dtype, Kind
-from krn.compiler.ir import Expr, Kernel, Print
-from krn.compiler.validity import walk
-from krn.errors import Span
-
+from ...compiler.dtypes import U1, Dtype, Kind
+from ...compiler.ir import Expr, Kernel, Print
+from ...compiler.validity import walk
+from ...errors import Span
+from ..dataclass import value
 from .dialect import CONSTANT_SPACE, DEVICE_SPACE, Dialect
 from .function import Function
 from .llvm_type import ScalarType

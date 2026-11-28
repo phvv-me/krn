@@ -4,7 +4,8 @@ equals the literal's comparison on every device `krn.devices()` lists, and equal
 import numpy as np
 
 import krn
-from tests.kernels import int_conversion as kernels
+
+from ..kernels import int_conversion as kernels
 
 
 def test_int_of_a_float_constant_inside_an_operation_equals_the_literal_on_every_device() -> None:

@@ -12,12 +12,13 @@ import numpy as np
 import pytest
 
 import krn
+from krn import Kernel
 from krn.errors import TargetError
 from krn.facts.targets import Apple
-from krn.frontend.kernel import Kernel
-from tests.integration.test_math import _assert_within_ulps, _expected, _flags
-from tests.kernels import operation_form_callers as callers
-from tests.kernels import unary_form_callers as unary
+
+from ..kernels import operation_form_callers as callers
+from ..kernels import unary_form_callers as unary
+from .test_math import _assert_within_ulps, _expected, _flags
 
 VECTOR = 1000
 MATRIX = (5, 250)

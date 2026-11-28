@@ -8,7 +8,8 @@ import numpy as np
 
 import krn
 from krn import Items, T, host
-from tests.helpers.example_kernels import saxpy
+
+from ..helpers.example_kernels import saxpy
 
 THREADS = 8
 N = 64

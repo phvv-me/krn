@@ -41,7 +41,8 @@ def k1[F: fp](x: F) -> F:
     Software License 1.0; the coefficients are those of Boost's bessel_k1.hpp, ported as literals): on (0, 1] a series
     with log(x) and 1 / x, beyond 1 exp(-x) / sqrt(x) times a rational in 1/x, split at 700 as for k0.
 
-    Approximate, measured on apple_m4 over a dense grid of float32 values: 3 ulp.
+    Approximate, measured on apple_m4 over 2**22 float32 values each on [2**-10, 1] and [1, 100], 2026-11-27: 3.1 ulp
+    and 4.3 ulp, the exponential alone 1.4 and 1 / sqrt(x) 1.5.
     """
     quarter = x * x * 0.25
     a = ((_k1_small_ratio(quarter) + 8.69547128677368164e-02) * quarter * quarter + quarter * 0.5 + 1.0) * x * 0.5

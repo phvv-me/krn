@@ -2,8 +2,9 @@
 overrides an outer scope
 
 A matrix product lists its candidates for the scope in force. A vendor library that guarantees only native bits is kept
-under NATIVE, where the Apple GPU plans it, and refused under REPEATABLE with its guarantee named, so the dispatcher
-never picks it for a repeatable request. Our kernel guarantees both, so it runs in either scope. An operation's own
+under NATIVE, where its device plans it, and refused under REPEATABLE with its guarantee named, so the dispatcher
+never picks it for a repeatable request. A vendor library that also guarantees repeatable bits is planned under
+REPEATABLE, as cuBLASLt is on NVIDIA. Our kernel guarantees both, so it runs in either scope. An operation's own
 requirement is stronger than the scope around it: inside a NATIVE scope a REPEATABLE requirement still plans a
 repeatable route, and without it the same call plans native. The algorithm the plan names is checked, not only the
 guarantee.
@@ -21,8 +22,16 @@ import krn
 from krn import Reproducibility, configure, lib
 from krn.compiler.resolve import OperationRequirement
 from krn.errors import TargetError
+from krn.lib.candidates import MatmulCandidate
+from krn.lib.lib_cublaslt import CANDIDATES as CUBLASLT
+from krn.lib.lib_mps import CANDIDATES as MPS
 
 log = logging.getLogger("216_numerics_requirements_filter_candidates_by_guarantee")
+
+
+def vendor_candidate(device: krn.host.Device) -> MatmulCandidate | None:
+    """The vendor matmul that the device's target names: MPS on Apple, cuBLASLt on NVIDIA, none on a CPU here."""
+    return next((c for c in (*MPS, *CUBLASLT) if c.name in device.target.libraries), None)
 
 
 def main() -> None:
@@ -33,6 +42,7 @@ def main() -> None:
 def check(device: krn.host.Device) -> None:
     level = f"[device {device.target.arch}]"
     a = krn.tensor(np.ones((8, 8), np.float32), device=device)
+    vendor = vendor_candidate(device)
 
     with configure(lib=krn.Lib(matmul="ours"), reproducibility=Reproducibility.REPEATABLE):
         ours = lib.explain_matmul(a, a)
@@ -40,34 +50,35 @@ def check(device: krn.host.Device) -> None:
     log.info("%s our kernel plans %s with a %s guarantee under REPEATABLE", level, ours.algorithm, ours.guarantee)
 
     with configure(lib=krn.Lib(matmul="vendor")):
-        try:
-            vendor = lib.explain_matmul(a, a)
-        except TargetError as error:
-            assert device.target.arch != "apple_m4", str(error)  # the Apple GPU plans its vendor library
-            log.info("%s the vendor library is refused under NATIVE on this device: %s", level, str(error)[:120])
-        else:
-            assert device.target.arch == "apple_m4", vendor
-            assert vendor.algorithm == "mps" and vendor.guarantee is Reproducibility.NATIVE, vendor
-            log.info(
-                "%s NATIVE plans the vendor library %s with a %s guarantee", level, vendor.algorithm, vendor.guarantee
-            )
-
-    with configure(lib=krn.Lib(matmul="vendor"), reproducibility=Reproducibility.REPEATABLE):
-        try:
-            lib.explain_matmul(a, a)
-        except TargetError as error:
-            assert "mps guarantees native, not reproducibility=repeatable" in str(error), str(error)
-            log.info("%s REPEATABLE refuses the vendor library by its guarantee: %s", level, str(error)[:160])
-        else:
-            raise AssertionError("a vendor library that guarantees native was planned for a repeatable request")
+        for reproducibility in (Reproducibility.NATIVE, Reproducibility.REPEATABLE):
+            with configure(reproducibility=reproducibility):
+                try:
+                    plan = lib.explain_matmul(a, a)
+                except TargetError as error:
+                    assert vendor is None or reproducibility not in vendor.guarantees, str(error)
+                    assert vendor is None or f"{vendor.name} guarantees" in str(error), str(error)
+                    log.info("%s %s refuses the vendor library: %s", level, reproducibility, str(error)[:160])
+                else:
+                    assert vendor is not None and reproducibility in vendor.guarantees, plan
+                    assert plan.algorithm == vendor.name and plan.guarantee is reproducibility, plan
+                    log.info(
+                        "%s %s plans the vendor library %s with a %s guarantee",
+                        level,
+                        reproducibility,
+                        plan.algorithm,
+                        plan.guarantee,
+                    )
 
     with configure(reproducibility=Reproducibility.REPEATABLE), configure(reproducibility=Reproducibility.NATIVE):
         inner = lib.explain_matmul(a, a, requirement=OperationRequirement(reproducibility=Reproducibility.REPEATABLE))
         default = lib.explain_matmul(a, a)
-    assert inner.algorithm == "ours" and inner.guarantee is Reproducibility.REPEATABLE, inner
+    with configure(reproducibility=Reproducibility.REPEATABLE):
+        scoped = lib.explain_matmul(a, a)
+    assert inner.algorithm == scoped.algorithm and inner.guarantee is Reproducibility.REPEATABLE, inner
     assert default.guarantee is Reproducibility.NATIVE, default
     log.info(
-        "%s an inner REPEATABLE requirement plans %s under a NATIVE scope; the same call without it plans %s",
+        "%s an inner REPEATABLE requirement plans %s under a NATIVE scope, as a REPEATABLE scope does; the same call "
+        "without it plans %s",
         level,
         inner.algorithm,
         default.algorithm,

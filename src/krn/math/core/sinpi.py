@@ -1,5 +1,5 @@
 from ..._internals.forms import Analytic
-from ..._internals.operation import operation, specialize
+from ..._internals.operation import add_row, operation
 from ...compiler.dtypes import F32, F64
 from ...facts.targets import CPU
 from ...frontend.declarations import intercepted_by_capture
@@ -28,7 +28,7 @@ def sinpi[F: fp](x: F) -> F:
     intercepted_by_capture("math.sinpi")
 
 
-@specialize(sinpi, CPU, operands=frozenset({F32, F64}))
+@add_row(sinpi, CPU, operands=frozenset({F32, F64}))
 def _sinpi_cpu[F: fp](x: F) -> F:
     """sin(pi x) from x reduced by halves, which is exact: x = n / 2 + r with n whole and |r| at most 1/4. The rounded
     pi then multiplies r alone, so a whole x gives a zero with the sign of x, and a large x loses nothing."""

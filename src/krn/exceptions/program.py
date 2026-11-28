@@ -4,6 +4,7 @@ A backend keeps a PendingLaunch per launch until that launch's completion is obs
 settles several in launch order, so every backend raises a failure the same way.
 """
 
+import ctypes
 import hashlib
 import threading
 from collections import deque
@@ -13,8 +14,7 @@ from functools import cached_property
 
 import numpy as np
 
-from krn._internals.dataclass import value
-
+from .._internals.dataclass import value
 from ..errors import LaunchOrigin
 from .group import located
 from .host import deliver
@@ -46,8 +46,11 @@ class ProgramErrors:
     def settle(self, memory: np.ndarray, origin: Callable[[], LaunchOrigin] | None = None) -> Exception | None:
         """The exception a launch whose buffer is `memory` raises: None, its one failure, or a KernelErrorGroup.
 
-        origin is called only for a failure, so a launch that succeeds never resolves its source line.
+        origin is called only for a failure, so a launch that succeeds never resolves its source line. A launch whose
+        counter and flags are both zero claimed no record and raised nothing, so it is settled from its header alone.
         """
+        if not memory[:8].view(np.uint32).any():
+            return None
         buffer = ErrorBuffer.of(memory, self.slots)
         events, counts = buffer.read(memory, self.sites)
         failure = deliver(self.classes, events, counts, kernel=self.kernel, capacity=buffer.capacity, tiled=self.tiled)
@@ -66,12 +69,15 @@ class PendingLaunch:
     origin: Callable[[], LaunchOrigin] | None = None
     on_failure: list[Callable[[Exception], None]] = field(default_factory=list)
     release: Callable[[], None] | None = None
+    # the buffer's counter and flags as one word, when the backend reads it in place: zero settles the launch at once
+    header: ctypes.c_uint64 | None = None
 
     def settle(self) -> Exception | None:
         """This launch's exception, after each `on_failure` callback has been given it. The buffer is released once it
         has been read, whatever the outcome."""
+        quiet = self.header is not None and not self.header.value
         try:
-            failure = self.errors.settle(self.memory, self.origin)
+            failure = None if quiet else self.errors.settle(self.memory, self.origin)
         finally:
             if self.release is not None:
                 self.release()

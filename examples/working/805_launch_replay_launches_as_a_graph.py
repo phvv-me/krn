@@ -21,6 +21,8 @@ from krn import Const, Matrix, Vector, block, kernel, pipelined, struct, zeros
 from krn import types as T
 from krn.errors import TargetError
 
+SIGMOID_SCALE = 1.702  # gelu(x) is close to x * sigmoid(1.702 x)
+
 log = logging.getLogger("805_launch_replay_launches_as_a_graph")
 REPLAYS = 3
 
@@ -45,7 +47,7 @@ def gemm(t: Tiling, a: Matrix[T.f16], b: Matrix[T.f16], c: Matrix[T.f32]) -> Non
 def bias_gelu(t: Tiling, h: Matrix[T.f32], bias: Vector[T.f32], y: Matrix[T.f16]) -> None:
     rows, cols = block.tile(t.bm, t.bn)
     v = h[rows, cols].add(bias[cols])
-    y[rows, cols] = v.div(v.mul(-1.702).exp().add(1.0)).to(T.f16)
+    y[rows, cols] = v.div(v.mul(-SIGMOID_SCALE).exp().add(1.0))
 
 
 def layer(x: Matrix[T.f16], w: Matrix[T.f16], h: Matrix[T.f32], y: Matrix[T.f16], bias: Vector[T.f32]) -> None:
@@ -89,7 +91,7 @@ def main() -> None:
             raise AssertionError("a replay accepted arguments it was not recorded with")
 
     pre = x_host.astype(np.float32) @ w_host.astype(np.float32) + bias_host
-    want = pre / (1 + np.exp(-1.702 * pre))
+    want = pre / (1 + np.exp(-SIGMOID_SCALE * pre))
     np.testing.assert_allclose(y.numpy().astype(np.float32), want, rtol=2**-10, atol=1e-3)
     log.info("%s one recording, %d replays, GELU of a 128 by 64 product agrees with numpy", level, REPLAYS)
 

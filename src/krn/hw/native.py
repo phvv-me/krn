@@ -1,21 +1,20 @@
 """Linux kernel files not covered by the host libraries."""
 
+from contextlib import suppress
 from pathlib import Path
 
 
 def read_text(path: str | Path) -> str | None:
-    try:
+    with suppress(OSError):
         return Path(path).read_text().strip()
-    except OSError:
-        return None
+    return None
 
 
 def read_int(path: str | Path) -> int | None:
     text = read_text(path)
-    try:
+    with suppress(ValueError):
         return int(text, 0) if text is not None else None
-    except ValueError:
-        return None
+    return None
 
 
 def cpu_caches(root: str | Path = "/sys/devices/system/cpu/cpu0/cache") -> tuple[tuple[str, int], ...]:

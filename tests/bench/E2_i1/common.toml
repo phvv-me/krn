@@ -1,0 +1,63 @@
+# Special function folder E2, i1: modified Bessel function of order 1 of float32 values in [-20.0, 20.0], one library call
+# per language. The folder compares krn.math.i1 with the same function of SciPy, PyTorch, JAX and CuPy on one device and
+# one input.
+title = "i1"
+topics = ["elementwise", "special", "i1"]
+seed = 20261117
+
+[sizes.kb]
+n = 67108864
+
+# One sixteenth of kb's bytes.
+[sizes.mid]
+n = 4194304
+
+[sizes.small]
+n = 4096
+
+[check]
+batch = "n"
+
+[inputs.x]
+dtype = "float32"
+shape = ["n"]
+distribution = "uniform"
+low = -20.0
+high = 20.0
+
+# The results change sign at 0 and grow to 4e7 at the ends, so this folder checks a relative error and no absolute one.
+[tolerance]
+rtol = 0.000005
+atol = 0.0
+
+# One i1 an element. Bytes are one read and one write of each four-byte element.
+[work]
+unit = "op"
+ops = "n"
+bytes = "8 * n"
+
+[provenance.torch]
+source = "written for this folder: the library call torch.special.i1(x), the folder's own definition (common.toml and the float64 reference in common.py)"
+strictness = "float32 throughout; torch's own kernel on CUDA or MPS"
+
+[provenance.triton]
+source = "https://github.com/triton-lang/triton"
+path = "python/tutorials/01-vector-add.py"
+revision = "v3.9.0"
+license = "MIT"
+adapted = "the elementwise kernel with a 1024-lane block, its int64 offsets and mask, with the body libdevice's cyl_bessel_i1f; no autotuning"
+strictness = "float32 throughout; libdevice cyl_bessel_i1f; Triton's default FMA contraction left on"
+
+[provenance.helion]
+source = "https://github.com/pytorch/helion"
+path = "examples/add.py"
+revision = "v1.6.0"
+license = "BSD-3-Clause"
+adapted = "the 1-D elementwise form of examples/add.py over the flat input, the body torch.special.i1; a fixed Config of 1024-element tiles and 4 warps, the fastest of 512 to 16384 on the RTX 3090; no autotuning"
+strictness = "_triton_config_enable_fp_fusion False through hl.register_tunable and the Config; fast_math off by default; float32 throughout"
+
+# The number types this example also runs at, beside its inputs' own, and the languages whose version is written
+# once for every one of them.
+[types]
+names = ["bfloat16"]
+languages = ["krn", "torch", "torch_compile"]

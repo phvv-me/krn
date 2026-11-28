@@ -15,7 +15,7 @@ from krn import types as T
 from krn.compiler import capture
 from krn.compiler.dtypes import F32
 from krn.errors import CaptureError, TargetError
-from krn.runtime.api import Device
+from krn.runtime.host import Device
 from krn.runtime.settings import Configuration
 
 

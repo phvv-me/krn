@@ -16,7 +16,7 @@ from krn import types as T
 from krn.debug import capture
 from krn.errors import TargetError
 from krn.facts.targets import CPU, NV, all_targets
-from krn.runtime.api import Device
+from krn.runtime.host import Device
 
 f32 = np.float32
 MAX = f32(np.finfo(np.float32).max)

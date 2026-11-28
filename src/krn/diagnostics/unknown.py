@@ -1,4 +1,4 @@
-from krn._internals.dataclass import value
+from .._internals.dataclass import value
 
 
 @value

@@ -10,13 +10,13 @@ import numpy as np
 import pytest
 
 import krn
-from krn import Items
+from krn import Items, Kernel
 from krn import types as T
 from krn.debug import capture
 from krn.errors import CaptureError, TargetError
-from krn.frontend.kernel import Kernel
 from krn.profile import Profiler, span
-from tests.kernels import apple_debug as kernels
+
+from ..kernels import apple_debug as kernels
 
 SOURCE = Path(kernels.__file__)
 # The decorator returns an unannotated kernel as its plain function, which the checker cannot tell from a Kernel; at

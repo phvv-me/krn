@@ -8,23 +8,32 @@ barriers, with its later stores and atomics suppressed, and leaves at the end. E
 which passes the record to `_krn_report` when the flag is set.
 
 A masked raise (a tile check) never branches. Each element it fails is reported at once, with the values of that
-element, and the lane is failed from then on through its MASKED flag, which holds back every later raise, store, load
-and atomic of the lane. The scalar record, which the return block reports, is therefore never written after a masked
-element, so no record is reported twice.
+element, and the element is failed from then on through the MASKED flag, which holds back every later raise, store,
+load and atomic of the lane while it works on that element. A lane that owns several elements of a tile keeps one bit
+for each, in an array of its registers, which the entry block clears for the frame of every masked raise of the kernel
+(`masked_raise_frames`): the loop over such a frame (`in_element`) loads the element's bit into MASKED on entering the
+element, and stores it back on leaving, so the elements that did not fail go on, in every statement that deals the
+same tile out to the lanes the same way, wherever it stands in the kernel. Any other statement, and the code between
+element loops, holds the lane back as a whole, through the same flag, which then holds ANY: that an element of the
+lane failed. The scalar record, which the return block reports, is never written after a masked element, so no record
+is reported twice.
 """
 
 from collections.abc import Callable, Sequence
+from functools import partial
 from typing import TYPE_CHECKING
 
-from krn._internals.dataclass import value
-from krn._internals.records import Tag
-from krn._internals.records.envelope import CAUSE_TRUNCATED, EXPLICIT_CAUSE, HAS_CAUSE, HAS_CLASS, SUPPRESS_CONTEXT
-from krn.compiler.dtypes import Dtype
-from krn.compiler.ir import Chain, Raise, Var
-from krn.errors import Span
-
+from ...compiler.dtypes import Dtype
+from ...compiler.ir import Chain, Kernel, Raise, TileType, Var
+from ...compiler.lanes import Layout, lane_map
+from ...compiler.validity import walk
+from ...errors import Span
+from ..dataclass import value
+from ..records import Tag
+from ..records.envelope import CAUSE_TRUNCATED, EXPLICIT_CAUSE, HAS_CAUSE, HAS_CLASS, SUPPRESS_CONTEXT
 from .coordinates import Coordinates
 from .dialect import Dialect
+from .distribute import distributed_vars, in_place
 from .function import Function
 from .llvm_type import ScalarType
 from .parameter import AirArgument, Parameter
@@ -45,7 +54,8 @@ def buffer_parameter(dialect: Dialect) -> Parameter:
 
 
 FLAG = "krn.failed"  # the i1 that a failed lane sets when its scalar record is written, which the return block reports
-MASKED = "krn.masked"  # the i1 that a masked raise sets once one of its elements has failed and been reported
+MASKED = "krn.masked"  # the i1 that holds back the work the lane is at: the element it works on, else the lane
+ANY = "krn.masked.any"  # the i1 that says some element of a masked raise has failed and been reported in this lane
 RECORD = "krn.record"  # the lane's own record, built before it is reported
 RETURN = "return"
 NO_ITEM = -1  # the item of a record outside every `items` loop
@@ -61,27 +71,82 @@ class Link:
     explicit: bool = False
 
 
+def masked_raise_frames(kernel: Kernel, lanes: int, sequential: bool) -> tuple[Layout | None, ...]:
+    """The frame each masked raise of `kernel` runs the elements of its condition in, in the order of the raises: the
+    layout that deals them to `lanes` lanes, or None for a condition that every lane computes whole. It is the frame the
+    tile printer looks for (`Tiles._frame`), so the failed bits of every frame are declared before any statement reads
+    them. `sequential` is the dialect's, as `distributed_vars` takes it."""
+    distributed = distributed_vars(kernel.body, lanes, sequential)
+    frames: list[Layout | None] = []
+    for stmt in walk(kernel.body):
+        if isinstance(stmt, Raise) and stmt.cond is not None:
+            tile = stmt.cond.type
+            assert isinstance(tile, TileType), "a masked raise has a tile condition"
+            frames.append(lane_map(tile.layout, tile.shape, lanes) if in_place(stmt.cond, distributed) else None)
+    return tuple(frames)
+
+
 class Failure:
     """The failure state of one kernel, whose record holds `slots` argument words, and whose deferred checks are the
-    raise sites `deferred` names. Creating it declares the lane's record and flags, and clears them in the
-    entry block."""
+    raise sites `deferred` names. `frames` are those of its masked raises (`masked_raise_frames`), each of which gets
+    an array of failed bits. Creating it declares the lane's record, flags and arrays, and clears them in the entry
+    block."""
 
-    def __init__(self, function: Function, slots: int, deferred: frozenset[int]) -> None:
+    def __init__(
+        self, function: Function, slots: int, deferred: frozenset[int], frames: Sequence[Layout | None] = ()
+    ) -> None:
         self.function = function
         self.record = ErrorRecord(slots, function.dialect)
         self.deferred = deferred
+        self.masked_raises = bool(frames)  # whether the kernel has a masked raise, wherever it stands
         function.local(RECORD, TYPE)
         function.struct_bytes[TYPE] = self.record.size  # a host frame holds the record, so it needs its size
         function.local(FLAG, "i1")
         function.local(MASKED, "i1")
+        function.local(ANY, "i1")
         function.store(FLAG, "false")
         function.store(MASKED, "false")
+        function.store(ANY, "false")
+        layouts = dict.fromkeys(frame for frame in frames if frame is not None)
+        self._arrays = {frame: number for number, frame in enumerate(layouts)}
+        self._scopes = 0  # the element loops of those frames the code being printed is inside of
+        for frame in self._arrays:
+            function.array(self._array(frame), "i1", frame.registers)
+            function.counted(frame.registers, partial(self._set, frame, flag="false"))
 
     def failed(self) -> str:
         """Whether the lane has failed, by a scalar record of its own or by an element of a masked raise: from then on
-        its stores, atomics, loads and raises are held back. A try region and a masked raise read it on entry, so a lane
-        that failed before them keeps its record, its handlers never match it, and its later raises record nothing."""
+        its stores, atomics, loads and raises are held back, for the element that failed when the lane works on one, and
+        for the lane otherwise. A try region reads it on entry, so a lane that failed before it keeps its record, its
+        handlers never match it, and its later raises record nothing."""
         return self.function.compute(f"or i1 {self.function.load(FLAG)}, {self.function.load(MASKED)}")
+
+    def keeps(self, frame: Layout) -> bool:
+        """Whether the lane keeps a failed bit for each element of `frame`, which a masked raise over it fills."""
+        return frame in self._arrays
+
+    def in_element(self, frame: Layout, register: str, body: Callable[[], None]) -> None:
+        """Runs `body` for the element that `register` holds in `frame`, failed or held back as that element alone: the
+        lane's flag takes the element's bit while `body` runs, and gives it the flag's value after, so a failure of the
+        element is the element's. A frame that no masked raise runs over runs `body` as it is."""
+        if not self.keeps(frame):
+            body()
+            return
+        f, outer = self.function, self.function.load(MASKED)
+        f.store(MASKED, f.compute(f"load i1, {f.element(self._array(frame), 'i1', register)}, align 1"))
+        self._scopes += 1
+        body()
+        self._scopes -= 1
+        self._set(frame, register, f.load(MASKED))
+        f.store(MASKED, outer if self._scopes else f.load(ANY))
+
+    def _array(self, frame: Layout) -> str:
+        return f"krn.masked.{self._arrays[frame]}"
+
+    def _set(self, frame: Layout, register: str, flag: str) -> None:
+        """Stores the i1 `flag` as the failed bit of the element that `register` holds in `frame`."""
+        f = self.function
+        f.emit(f"store i1 {flag}, {f.element(self._array(frame), 'i1', register)}, align 1")
 
     def flagged(self) -> str:
         """Whether the lane's scalar record is pending. A masked element is reported already and is not pending, so a
@@ -125,6 +190,7 @@ class Failure:
             f"i32 {thread})"
         )
         self.function.store(MASKED, "true")
+        self.function.store(ANY, "true")
 
     def skip_if_failed(self, write: Callable[[], None]) -> None:
         """Runs `write` only in a lane that has not failed: a store, which a failed lane suppresses."""

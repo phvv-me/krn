@@ -10,11 +10,10 @@ import pytest
 from ml_dtypes import bfloat16
 
 import krn
-from krn import Const, Items, Matrix, Vector, bitcast, block, items, kernel
+from krn import Const, Feature, Items, Matrix, Vector, bitcast, block, items, kernel
 from krn import types as T
 from krn.debug import capture
 from krn.errors import CaptureError, TargetError
-from krn.facts.targets import Feature
 
 
 @kernel

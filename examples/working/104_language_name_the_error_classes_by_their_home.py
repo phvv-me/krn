@@ -129,10 +129,13 @@ def main() -> None:
 
     for device in krn.devices():
         level = f"[device {device.target.arch}]"
-        error = refused_on(device)
-        check_refusal(error, device.target.arch)
-        assert isinstance(error, CaptureError) and type(error).__module__ == "krn.errors"
-        log.info("%s refused by name, before any device work: %s", level, str(error).splitlines()[0])
+        if targets.Feature.CLUSTERS in device.target.features:
+            log.info("%s has thread block clusters, so cluster.sync is not refused there", level)
+        else:
+            error = refused_on(device)
+            check_refusal(error, device.target.arch)
+            assert isinstance(error, CaptureError) and type(error).__module__ == "krn.errors"
+            log.info("%s refused by name, before any device work: %s", level, str(error).splitlines()[0])
 
         x = krn.tensor(np.arange(4, dtype=np.float32), device=device)
         out = krn.zeros(4, dtype=T.f32, device=device)

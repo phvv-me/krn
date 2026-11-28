@@ -11,8 +11,8 @@ import pytest
 from scipy import special as sp
 
 import krn
+from krn import Feature
 from krn.errors import TargetError
-from krn.facts.targets import Feature
 from krn.math import mathieu_a, mathieu_b, mathieu_cem, mathieu_sem
 
 QS = np.array([0.1, 1.0, 3.0, 5.0, 10.0, 20.0, 40.0, 80.0])

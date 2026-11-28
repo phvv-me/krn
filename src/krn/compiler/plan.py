@@ -3,12 +3,11 @@
 import os
 from dataclasses import replace
 
-from krn._internals.arithmetic import ceildiv
-from krn._internals.dataclass import value
-from krn.facts.targets import Target
-from krn.frontend.geometry import Blocks, Geometry, Items, Tiles
-from krn.runtime.settings import Settings, current_settings
-
+from .._internals.arithmetic import ceildiv
+from .._internals.dataclass import value
+from ..facts.targets import Target
+from ..frontend.geometry import Blocks, Geometry, Items, Tiles
+from ..runtime.settings import Settings, current_settings
 from .heuristics import DEFAULTS, admit_whole_warps
 from .heuristics import threads as default_threads
 from .ir import Kernel

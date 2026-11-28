@@ -4,7 +4,8 @@ method, a whole-Tensor method in place, and a reduction property."""
 import numpy as np
 
 import krn
-from tests.kernels import derived_delegation_callers as callers
+
+from ..kernels import derived_delegation_callers as callers
 
 
 def _matrix(low: float, high: float) -> np.ndarray:

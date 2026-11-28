@@ -1,0 +1,78 @@
+# KernelBench level 1, problem 87: a pointwise 2D convolution, a 1 by 1 kernel with stride 1, padding 0 and one group, no bias,
+# of a float32 input of 16 x 64 x 1024 x 1024 with 128 output channels. KernelBench keeps the weights as module state; this
+# folder draws them as an input of shape out x in x 1 x 1, uniform -1 to 1. KernelBench draws torch.rand (0 to 1) for the
+# input; this folder draws -1 to 1. Each image is independent, so a sampled check over the batch axis is exact.
+title = "Pointwise 2D convolution, a 1 by 1 kernel"
+kernelbench_level = 1
+kernelbench_id = 87
+topics = ["convolution", "pointwise"]
+seed = 20261111
+
+[sizes.kb]
+batch = 16
+in_channels = 64
+out_channels = 128
+point = 1
+height = 1024
+width = 1024
+
+# One eighth of kb's batch: the same channels and planes.
+[sizes.mid]
+batch = 2
+in_channels = 64
+out_channels = 128
+point = 1
+height = 1024
+width = 1024
+
+[sizes.small]
+batch = 2
+in_channels = 3
+out_channels = 4
+point = 1
+height = 9
+width = 11
+
+[check]
+batch = "batch"
+
+[inputs.x]
+dtype = "float32"
+shape = ["batch", "in_channels", "height", "width"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[inputs.w]
+dtype = "float32"
+shape = ["out_channels", "in_channels", "point", "point"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+# Each output sums in_channels products of magnitude about one-third: up to 64 terms, in float32.
+[tolerance]
+rtol = 0.001
+atol = 0.0001
+
+# Two FLOP per multiply-add: each input pixel meets every output channel once.
+[work]
+unit = "FLOP"
+ops = "2 * batch * out_channels * height * width * in_channels"
+bytes = "4 * (batch * in_channels * height * width + out_channels * in_channels + batch * out_channels * height * width)"
+
+[provenance.triton]
+source = "https://github.com/triton-lang/triton"
+path = "python/tutorials/03-matrix-multiplication.py"
+revision = "58c0b9ae2f888da313b3124b5d4ddfe13823922e"
+license = "MIT"
+adapted = "matmul_kernel as a GEMM over channels at every pixel, y[n] = w @ x[n] with the weights shared by every sample: one fixed 128 by 128 by 32 tile, GROUP_SIZE_M 8, 8 warps and 2 stages, K masked at its edge, the sample as the grid's second axis with int64 sample offsets; the autotuner, activation and fp8 paths removed"
+strictness = "input_precision=\"ieee\" on tl.dot (the default TF32 rounds inputs to 10 bits); float32 accumulator"
+
+[provenance.helion]
+source = "https://github.com/pytorch/helion"
+path = "examples/matmul.py"
+revision = "bfa02d4f2fbca70758b57ab3825c164dff8bce5a"
+license = "BSD-3-Clause"
+adapted = "matmul with the sample as a third tile axis: hl.tile over samples, output channels and pixels, torch.addmm(acc, w tile, x[sample] tile) over input-channel tiles; a fixed Config of 128 by 128 by 32 tiles, 8 warps and 2 stages; int64 indices, since the output holds more than 2^31 elements at kb; no autotuning"
+strictness = "dot_precision 'ieee' (the default is tf32); _triton_config_enable_fp_fusion False through hl.register_tunable and the Config; fast_math off by default"

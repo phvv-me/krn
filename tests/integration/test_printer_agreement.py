@@ -6,7 +6,8 @@ import numpy as np
 
 import krn
 from krn import Items
-from tests.kernels import printer_kernels as kernels
+
+from ..kernels import printer_kernels as kernels
 
 N = 512
 

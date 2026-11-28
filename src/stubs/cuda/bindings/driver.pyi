@@ -1,23 +1,23 @@
 """The subset of `cuda.bindings.driver` (cuda-bindings 13.4) that the CUDA backend calls. Every call returns the status
 first and then its results."""
 
-from enum import IntEnum
+from enum import IntEnum, auto
 
 class CUresult(IntEnum):
     CUDA_SUCCESS = 0
-    CUDA_ERROR_INVALID_VALUE = 1
+    CUDA_ERROR_INVALID_VALUE = auto()
     CUDA_ERROR_NO_DEVICE = 100
     CUDA_ERROR_COOPERATIVE_LAUNCH_TOO_LARGE = 720
 
 class CUstreamCaptureStatus(IntEnum):
     CU_STREAM_CAPTURE_STATUS_NONE = 0
-    CU_STREAM_CAPTURE_STATUS_ACTIVE = 1
-    CU_STREAM_CAPTURE_STATUS_INVALIDATED = 2
+    CU_STREAM_CAPTURE_STATUS_ACTIVE = auto()
+    CU_STREAM_CAPTURE_STATUS_INVALIDATED = auto()
 
 class CUstreamCaptureMode(IntEnum):
     CU_STREAM_CAPTURE_MODE_GLOBAL = 0
-    CU_STREAM_CAPTURE_MODE_THREAD_LOCAL = 1
-    CU_STREAM_CAPTURE_MODE_RELAXED = 2
+    CU_STREAM_CAPTURE_MODE_THREAD_LOCAL = auto()
+    CU_STREAM_CAPTURE_MODE_RELAXED = auto()
 
 class CUfunction_attribute(IntEnum):
     CU_FUNC_ATTRIBUTE_LOCAL_SIZE_BYTES = 3
@@ -25,7 +25,10 @@ class CUfunction_attribute(IntEnum):
 
 class CUdevice_attribute(IntEnum):
     CU_DEVICE_ATTRIBUTE_L2_CACHE_SIZE = 38
-    CU_DEVICE_ATTRIBUTE_MAX_THREADS_PER_MULTIPROCESSOR = 39
+    CU_DEVICE_ATTRIBUTE_MAX_THREADS_PER_MULTIPROCESSOR = auto()
+
+CU_MEMHOSTALLOC_PORTABLE: int
+CU_MEMHOSTALLOC_DEVICEMAP: int
 
 class CUstream:
     def __init__(self, handle: int) -> None: ...
@@ -46,6 +49,7 @@ def cuMemcpyHtoDAsync(dst: int, src: int, size: int, stream: CUstream) -> tuple[
 def cuMemcpyDtoHAsync(dst: int, src: int, size: int, stream: CUstream) -> tuple[CUresult]: ...
 def cuMemcpyDtoDAsync(dst: int, src: int, size: int, stream: CUstream) -> tuple[CUresult]: ...
 def cuMemHostAlloc(bytesize: int, Flags: int) -> tuple[CUresult, int]: ...
+def cuMemHostGetDevicePointer(p: int, Flags: int) -> tuple[CUresult, int]: ...
 def cuMemFreeHost(p: int) -> tuple[CUresult]: ...
 def cuMemAllocAsync(bytesize: int, hStream: CUstream) -> tuple[CUresult, int]: ...
 def cuMemFreeAsync(dptr: int, hStream: CUstream) -> tuple[CUresult]: ...

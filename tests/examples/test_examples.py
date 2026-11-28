@@ -19,8 +19,9 @@ from pathlib import Path
 import pytest
 
 import krn
-from tests.conftest import EXAMPLE_ROOT
-from tests.helpers.notebook_run import read_notebook
+
+from ..conftest import EXAMPLE_ROOT
+from ..helpers.notebook_run import read_notebook
 
 WORKING = EXAMPLE_ROOT
 PLANNED = EXAMPLE_ROOT.parent / "planned"
@@ -36,12 +37,14 @@ GROUPS = (
     "launch",
     "debugging",
 )
-CAPTURE_ONLY = frozenset(
-    {
-        "305_diagnostics_read_compile_errors.py",
-        "315_diagnostics_render_errors_with_rich.py",
-    }
-)
+HOST_ONLY = {  # the examples that run no kernel on a device, by the tag their report holds instead
+    "008_baseline_import_krn_in_a_fresh_interpreter.py": "[inspect]",
+    "022_baseline_catalog_spellings_and_float_selectors.py": "[inspect]",
+    "027_baseline_family_audit_picks_and_refuses_ties.py": "[inspect]",
+    "305_diagnostics_read_compile_errors.py": "[capture]",
+    "315_diagnostics_render_errors_with_rich.py": "[capture]",
+    "808_launch_import_surface_in_a_fresh_interpreter.py": "[inspect]",
+}
 TIMEOUT = 840  # seconds per example, under the row's pytest timeout
 NAME = re.compile(r"(\d{3})_([a-z]+)_[a-z0-9_]+\.(py|ipynb|md)")
 FIELD = re.compile(r"^(Milestone|Topics|Needs): (.+)$", re.MULTILINE)
@@ -119,7 +122,7 @@ def test_the_example_runs_on_a_card(example: Path, tmp_path: Path) -> None:
     )
     output = done.stdout + done.stderr
     assert done.returncode == 0, output[-2500:]
-    assert DEVICE_LINE.search(output) or (example.name in CAPTURE_ONLY and "[capture]" in output), output[-2500:]
+    assert DEVICE_LINE.search(output) or HOST_ONLY.get(example.name, "[device ") in output, output[-2500:]
 
 
 CAPSTONES = [path for path in RUNNABLE if path.name[:3] in {"000", "005", "010", "015", "300"}]

@@ -6,8 +6,7 @@ from dataclasses import dataclass
 from functools import cached_property
 from typing import Self
 
-from krn._internals.dataclass import value
-
+from .._internals.dataclass import value
 from .._internals.records import JSON, Message, Scalar, Site, SiteTable, Tag
 from .._internals.records.jsonio import json_int, json_list, json_text
 

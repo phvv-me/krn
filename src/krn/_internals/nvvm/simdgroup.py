@@ -7,10 +7,9 @@ operands of a load and a store follows Apple's call sites and is checked by the 
 Operands are float16 blocks, or float32 blocks under reproducibility=native (the planner keeps other modes on the fold).
 """
 
-from krn.compiler.dtypes import F16, F32, Dtype
-from krn.errors import Span
-
+from ...compiler.dtypes import F16, F32, Dtype
 from ...compiler.matrix import MMA_COLS, MMA_ROWS
+from ...errors import Span
 from .address import SHARED_SPACE, TileAddress
 from .distribute import Fragment, block_origin
 from .function import Function

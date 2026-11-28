@@ -1,0 +1,53 @@
+# GPU MODE problem 3, Histogram: counts of n integer codes in [0, 256), out[b] = number of codes equal to b. kb is 2^24,
+# mid 2^21, small 1000 (ragged). kernelbench_level = 0 means "not a KernelBench level": GPU MODE problems carry it so the
+# folder layout and the harness stay the same. Counts are integers, so the tolerance admits no difference.
+title = "Histogram of byte codes"
+kernelbench_level = 0
+kernelbench_id = 3
+topics = ["atomics", "histogram"]
+seed = 20261111
+
+[sizes.kb]
+n = 16777216
+
+[sizes.mid]
+n = 2097152
+
+[sizes.small]
+n = 1000
+
+# No [check] table: the output is the 256 bins, not a row per code, so no sampled row of the codes has an oracle;
+# the whole output is checked at every size (its float64 copy is 268 MB at kb).
+
+# The codes are float32 values in [0, 256), truncated to their byte code in every version, so each bin is one integer.
+[inputs.codes]
+dtype = "float32"
+shape = ["n"]
+distribution = "uniform"
+low = 0.0
+high = 256.0
+
+[tolerance]
+rtol = 0.0
+atol = 0.5
+
+[work]
+unit = "OP"
+ops = "n"
+bytes = "8 * n"
+
+[provenance.triton]
+source = "https://github.com/triton-lang/triton"
+path = "python/tutorials/01-vector-add.py (the flat grid, int64 offsets and tail mask); tl.histogram from triton/language/core.py"
+revision = "v3.9.0"
+license = "MIT"
+adapted = "one program per 16 blocks of 1024 codes truncates each block to int32 and sums its tl.histogram (256 bins, the tail excluded by its mask) in registers, then one relaxed tl.atomic_add per bin into int32 counts, never one per element; BLOCK, STEPS and 8 warps are the fastest of BLOCK 1024 to 8192, STEPS 1, 4 or 16 and 4 or 8 warps at 2^24 codes on the RTX 4090, ties within 1% to the smaller span, then the smaller block; no autotuning"
+strictness = "exact integer counts; int32 additions commute, so the order of the atomics does not change the result"
+
+[provenance.helion]
+source = "https://github.com/pytorch/helion"
+path = "examples/sum.py (no histogram example and no histogram op at this revision; its tiled reduction shape)"
+revision = "v1.6.0"
+license = "BSD-3-Clause"
+adapted = "hl.tile over groups of 2048 codes and the 256 bins; each program sums the one-hot match of 128-code tiles against the bin indices into a block-local int64 histogram, then one hl.atomic_add per bin into int32 counts; the fastest of SPAN 1024 to 16384, code tiles of 16 to 512 and 2, 4 or 8 warps at 2^24 codes on the RTX 4090, ties within 1% to the smaller span; one hl.atomic_add per code took 3.6 ms there and is not used; no autotuning"
+strictness = "exact integer counts; the one-hot form costs 256 compares a code, which bounds its speed"

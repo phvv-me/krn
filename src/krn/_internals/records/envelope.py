@@ -13,7 +13,7 @@ from typing import Self
 
 import numpy as np
 
-from krn._internals.dataclass import value
+from ..dataclass import value
 
 VERSION = 2
 HAS_CLASS = 1

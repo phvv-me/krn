@@ -6,7 +6,8 @@ import pytest
 import krn
 from krn.debug import capture
 from krn.errors import CaptureError
-from tests.kernels import decorated_callers as callers
+
+from ..kernels import decorated_callers as callers
 
 
 def test_a_decorated_helper_is_refused_by_name_with_the_kernel_advice_on_every_device() -> None:

@@ -9,14 +9,13 @@ application reads.
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Self
 
-from krn._internals.dataclass import value
-from krn.types.numbers.integer import u8
-
+from ...types.numbers.integer import u8
+from ..dataclass import value
 from .replay import Replay
 
 if TYPE_CHECKING:
-    from krn.frontend.memory import Tensor
-    from krn.runtime.api import Device, Event
+    from ...frontend.memory import Tensor
+    from ...runtime.api import Device, Event
 
 
 @value

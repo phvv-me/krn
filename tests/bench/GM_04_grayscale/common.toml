@@ -1,0 +1,59 @@
+# GPU MODE problem 4, Grayscale: the luma of n RGB pixels, gray = 0.299 r + 0.587 g + 0.114 b, of float32 values in
+# [0, 1) laid out as n rows of three channels. kb is 2^22 pixels, mid 2^19, small 37 (ragged).
+# kernelbench_level = 0 means "not a KernelBench level": GPU MODE problems carry it so the layout and harness stay the same.
+title = "RGB to grayscale"
+kernelbench_level = 0
+kernelbench_id = 4
+topics = ["elementwise", "image", "channels"]
+seed = 20261111
+
+[sizes.kb]
+n = 4194304
+c = 3
+
+[sizes.mid]
+n = 524288
+c = 3
+
+[sizes.small]
+n = 37
+c = 3
+
+[check]
+batch = "n"
+
+[inputs.rgb]
+dtype = "float32"
+shape = ["n", "c"]
+distribution = "uniform"
+low = 0.0
+high = 1.0
+
+[tolerance]
+rtol = 0.0001
+atol = 0.000001
+
+[work]
+unit = "FLOP"
+ops = "5 * n"
+bytes = "16 * n"
+
+[provenance.torch]
+source = "written for this folder: rgb @ weights, a matrix-vector product with the BT.601 weights (0.299, 0.587, 0.114) built in float32 on the device once, outside the timed call; the folder's own definition of GPU MODE problem 4 (common.toml and the float64 reference in common.py)"
+strictness = "float32 throughout; torch's own kernel on CUDA or MPS"
+
+[provenance.triton]
+source = "https://github.com/triton-lang/triton"
+path = "python/tutorials/01-vector-add.py"
+revision = "v3.9.0"
+license = "MIT"
+adapted = "the elementwise kernel with a 1024-pixel block, its int64 offsets and mask, with three strided channel loads and the BT.601 weighted sum; no autotuning"
+strictness = "float32 throughout with float32 weights; Triton's default FMA contraction left on"
+
+[provenance.helion]
+source = "https://github.com/pytorch/helion"
+path = "examples/add.py"
+revision = "v1.6.0"
+license = "BSD-3-Clause"
+adapted = "the 1-D elementwise form of examples/add.py over the pixels, one indexed load per channel and the BT.601 weighted sum; a fixed Config of 1024-pixel tiles and 4 warps, the fastest of 512 to 16384 on the RTX 3090; no autotuning"
+strictness = "_triton_config_enable_fp_fusion False through hl.register_tunable and the Config; float32 throughout"

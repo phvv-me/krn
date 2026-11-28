@@ -8,14 +8,14 @@ import numpy as np
 import pytest
 
 import krn
-from krn import Items, Vector, items, kernel, math
+from krn import Items, Kernel, Vector, items, kernel, math
 from krn import types as T
 from krn.debug import capture
 from krn.errors import CaptureError, PrecisionWarning
 from krn.facts.targets import NV, Apple, Flush
-from krn.frontend.kernel import Kernel
-from krn.runtime.api import Device
-from tests.kernels import math_callers as callers
+from krn.runtime.host import Device
+
+from ..kernels import math_callers as callers
 
 
 def test_the_package_attribute_and_the_from_import_compute_exp_on_every_device() -> None:

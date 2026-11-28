@@ -5,8 +5,9 @@ The buffer protocol (`bytes`, `array.array`, a `memoryview`) and `__array_interf
 device. A NumPy array and a torch tensor reach the CPU through DLPack: `krn.asarray` views them with no copy and
 `krn.tensor` copies them, and a read-only array is viewed read-only. A producer from before `max_version` gets the call
 it understands. An element type that DLPack cannot describe, such as bfloat16 in NumPy, is copied by `krn.asarray` and
-refused by name under `copy=False`; a torch float8 tensor is copied in its float8 type, and a float8 type krn stores no
-element for is refused by name. Each read is checked against NumPy on every device.
+refused by name under `copy=False`; a torch float8 tensor is copied in its float8 type, and the float8 types krn stores
+no element for, `float8_e4m3` and `float8_e4m3b11fnuz` in ml_dtypes, are refused by name. Each read is checked against
+NumPy on every device.
 
 Milestone: 8
 Topics: host tensors, buffer protocol, DLPack versions, read-only imports, element types, refusals
@@ -24,7 +25,7 @@ import krn
 from krn import types as T
 from krn.errors import TargetError
 from krn.facts.targets import CPU
-from krn.runtime.api import Device
+from krn.runtime.host import Device
 
 try:
     import torch
@@ -128,8 +129,12 @@ def main(device: Device) -> None:
         bf16 = np.array([0.5, 1.0, -2.0], dtype=ml_dtypes.bfloat16)
         check(level, "bfloat16 NumPy array", krn.tensor(bf16, device=device), bf16, "dlpack")
         cannot = refused(lambda: krn.tensor(bf16, device=device, copy=False), TargetError)
-        assert "cannot share its memory" in cannot, cannot
+        assert "copy=None or copy=True" in cannot, cannot  # each backend words the reason; all name the remedy
         log.info("%s bfloat16 with copy=False: %s", level, cannot)
+        unknown = np.zeros(2, ml_dtypes.float8_e4m3b11fnuz)
+        unstored = refused(lambda: krn.tensor(unknown, device=device), TargetError)
+        assert "float8_e4m3b11fnuz" in unstored, unstored
+        log.info("%s float8_e4m3b11fnuz, which krn stores no element for: %s", level, unstored)
 
     if torch is not None:
         f8 = torch.tensor([0.5, 1.0, -2.0]).to(torch.float8_e4m3fn)
@@ -138,10 +143,10 @@ def main(device: Device) -> None:
         np.testing.assert_array_equal(float8.numpy().astype(np.float32), f8.float().numpy())
         assert float8.allocation.route == "dlpack", float8.allocation.route
         log.info("%s torch float8_e4m3fn: %s", level, float8.numpy().dtype)
-        fnuz = torch.zeros(2).to(torch.float8_e4m3fnuz)
-        unstored = refused(lambda: krn.tensor(fnuz, device=device), TargetError)
-        assert "float8_e4m3fnuz" in unstored, unstored
-        log.info("%s torch float8_e4m3fnuz: %s", level, unstored)
+        fnuz = krn.tensor(torch.tensor([0.5, -2.0]).to(torch.float8_e4m3fnuz), device=device)
+        assert fnuz.dtype == T.f8e4m3fnuz, fnuz.dtype
+        np.testing.assert_array_equal(fnuz.numpy().astype(np.float32), np.array([0.5, -2.0], np.float32))
+        log.info("%s torch float8_e4m3fnuz is stored too: %s", level, fnuz.numpy().dtype)
 
 
 if __name__ == "__main__":

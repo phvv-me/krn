@@ -34,6 +34,21 @@ Fusion rule:
 4. `@fused` turns any boundary inside the helper into a refusal naming the step. Naming a step in the caller is the explicit boundary.
 5. Fusion never reassociates, contracts or drops a checked operation. Each step keeps its span and its failure site.
 
+Narrowing of rule 3, accepted by the owner on 2026-11-26 ("I approve the rest"): a binding read by more than one
+statement, a matrix-product operand or a layout change is a region boundary. A binding read once, in place, by an
+elementwise step of the same block joins its reader. Rule 4's "naming a step in the caller is the explicit boundary"
+holds only for bindings read more than once.
+- Why: krn now specializes the smallest unit, a small multi-statement helper per target, and every local of such a
+  helper was a named binding. `math.erf` on Apple has five, so gelu in a tile kernel lowered to 23 regions with 23
+  per-lane arrays of 32 and scalar stores.
+- Evidence (the fold pass, `compiler/elementwise.py` in the IL copy, checked by an independent critic): gelu f32 at
+  512 x 393216 on apple_m4 goes from 45.2 to 15.8 ms (medians of 30 synchronized calls, alternated), with one region,
+  no arrays, and vector loads and stores. Of 28 placement cases on apple_m4 and neon, the fold changes nothing but two
+  cases that expose an older Apple defect: a failing checked lane writes its wrapped value and drops neighbours in the
+  wide store, with or without a binding. That defect is being fixed first.
+- The built pass is stricter than the sentence: a name bound twice in the kernel, a value that loads a tensor and
+  crosses a store, and a binding inside `try` stay boundaries.
+
 ```python
 @kernel
 def leaky[*S](v: Tile[T.f32, *S]) -> Tile[T.f32, *S]:

@@ -30,7 +30,7 @@ def exp10[F: fp](x: F) -> F:
     return exp2(x * 3.321928094887362)
 
 
-@exp10.specialize
+@exp10.on
 def _(x: f16 | bf16):
     """10**x of a half on a device with no function for the type, on the integers of its bits.
 
@@ -38,7 +38,7 @@ def _(x: f16 | bf16):
     return _half_exp2_scaled(x, u64(cte.log2_10.scaled(51)), i32(51))
 
 
-@exp10.specialize(target=CPU)
+@exp10.on(CPU)
 def _(x: f16 | bf16):
     """10**x of a half on a CPU, exact on every code.
 
@@ -47,7 +47,7 @@ def _(x: f16 | bf16):
     return fast.to(x.dtype) if _half_settled(fast, x) else exp10(x.to(f64)).to(x.dtype)
 
 
-@exp10.specialize(target=Apple)
+@exp10.on(Apple)
 def _(x: bf16):
     """10**x of a bf16 on an Apple GPU, which has no f64.
 

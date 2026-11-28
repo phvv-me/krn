@@ -28,9 +28,8 @@ from enum import StrEnum, auto
 from types import MappingProxyType
 from typing import Final
 
-from krn._internals.dataclass import value
-from krn.facts.targets import Feature, Target
-
+from .._internals.dataclass import value
+from ..facts.targets import Feature, Target
 from .contract import Contraction, ReductionOrder
 from .dtypes import Dtype
 from .ir import Accumulate, Cast, Kernel, Reduce

@@ -6,8 +6,8 @@ from enum import StrEnum, auto
 from math import isfinite
 from types import MappingProxyType
 
-from krn._internals.dataclass import value
-from krn.facts.peaks import DEVICE_RATES, MEMORY_BANDWIDTH_GBS, RATES
+from .._internals.dataclass import value
+from ..facts.peaks import DEVICE_RATES, MEMORY_BANDWIDTH_GBS, RATES
 
 
 class PeakSource(StrEnum):

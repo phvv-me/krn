@@ -8,7 +8,8 @@ import pytest
 import krn
 import krn.types
 from krn.errors import CaptureError
-from tests.kernels import exports as kernels
+
+from ..kernels import exports as kernels
 
 
 @pytest.mark.parametrize("size", [1, 4, 10, 37])

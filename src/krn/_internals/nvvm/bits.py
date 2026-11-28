@@ -6,10 +6,9 @@ used, so a printed row also runs on the host.
 
 from typing import TYPE_CHECKING
 
-from krn.compiler.dtypes import Dtype, Kind
-from krn.compiler.ir import Const, Expr, Intrinsic
-from krn.errors import Span, TargetError
-
+from ...compiler.dtypes import Dtype, Kind
+from ...compiler.ir import Const, Expr, Intrinsic
+from ...errors import Span, TargetError
 from .function import Function
 from .llvm_type import TARGET, ScalarType
 

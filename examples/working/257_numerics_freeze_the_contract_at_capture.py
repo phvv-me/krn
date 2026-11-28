@@ -19,12 +19,11 @@ import logging
 import numpy as np
 
 import krn
-from krn import Reproducibility, block, kernel, zeros
+from krn import Numerics, Reproducibility, block, kernel, zeros
 from krn import types as T
 from krn.compiler.contract import Contraction, NumericContract, ReductionOrder
 from krn.compiler.resolve import OperationRequirement, resolve
 from krn.errors import CaptureError, SettingError
-from krn.runtime.settings import Numerics
 
 log = logging.getLogger("257_numerics_freeze_the_contract_at_capture")
 

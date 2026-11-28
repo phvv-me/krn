@@ -8,10 +8,9 @@ from collections.abc import Sequence
 
 import numpy as np
 
-from krn._internals.dataclass import value
-from krn.errors import SettingError
-
+from .._internals.dataclass import value
 from .._internals.records import Envelope, RecordFormatError, RecordKind, Scalar, envelope_dtype, slot_value, slot_word
+from ..errors import SettingError
 from .sites import LogSite, SiteTable
 
 

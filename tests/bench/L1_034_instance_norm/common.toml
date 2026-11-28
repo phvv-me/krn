@@ -1,0 +1,69 @@
+# KernelBench level 1, problem 34: instance normalization of a float32 input of 112 x 64 x 512 x 512, with the default unit scale,
+# zero shift, eps 1e-5 and the biased variance. KernelBench's batch of 112 is 7.5 GB per tensor, more than a card holds beside
+# its output, so kb takes a quarter of the batch (28) and mid half of kb's. KernelBench draws torch.rand (0 to 1); this folder
+# draws -1 to 1. Each (sample, channel) plane is normalized on its own, so a sampled check over the batch axis is exact.
+title = "Instance normalization"
+kernelbench_level = 1
+kernelbench_id = 34
+topics = ["normalization", "reduction"]
+seed = 20261111
+
+[sizes.kb]
+batch = 28
+features = 64
+dim1 = 512
+dim2 = 512
+
+[sizes.mid]
+batch = 14
+features = 64
+dim1 = 512
+dim2 = 512
+
+[sizes.small]
+batch = 3
+features = 2
+dim1 = 5
+dim2 = 7
+
+[check]
+batch = "batch"
+
+[inputs.x]
+dtype = "float32"
+shape = ["batch", "features", "dim1", "dim2"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[tolerance]
+rtol = 0.0001
+atol = 0.000001
+
+# Two passes of one add and a square per element for the statistics, and one subtract, multiply and store for the output.
+[work]
+unit = "FLOP"
+ops = "5 * batch * features * dim1 * dim2"
+bytes = "8 * batch * features * dim1 * dim2"
+
+[provenance.triton]
+source = "https://github.com/triton-lang/triton"
+path = "python/tutorials/05-layer-norm.py"
+revision = "v3.9.0"
+license = "MIT"
+adapted = "the split path of this suite's L1_040 _triton.py, each (sample, channel) plane one row with its own statistic, cut into at most 64 chunks chosen on the host: the first kernel sums each chunk's values and squares shifted by the row's first value, the second joins a row's chunk sums and normalizes its chunk walking the programs backwards for L2 reuse; two reads and one write; a flat grid; int64 offsets; unit weight and zero bias, so no affine step; no autotuning"
+strictness = "float32 statistics from shifted sums (not Welford), the biased variance, eps 1e-5, tl.sqrt_rn; Triton's default FP fusion left on"
+
+[provenance.helion]
+source = "https://github.com/pytorch/helion"
+path = "examples/layer_norm.py"
+revision = "v1.6.0"
+license = "BSD-3-Clause"
+adapted = "the chunked two-kernel split of this suite's L1_040 _helion.py, each (sample, channel) plane one row with its own statistic, viewed as (rows, chunks, chunk) with the chunk count the largest power of two up to 64 dividing it; a stats kernel on a (rows, chunks) grid shifted by the row's first value and a normalize kernel; unit weight and zero bias, so no affine step; fixed Configs; no autotuning"
+strictness = "_triton_config_enable_fp_fusion False through hl.register_tunable and the Configs; fast_math off by default; float32 statistics from shifted sums"
+
+# The number types this example also runs at, beside its inputs' own, and the languages whose version is written
+# once for every one of them.
+[types]
+names = ["float16", "bfloat16", "float8_e4m3fn"]
+languages = ["krn", "torch", "torch_compile"]

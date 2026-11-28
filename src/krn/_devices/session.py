@@ -4,10 +4,9 @@ token. A session is handed the devices it holds, so this module imports no runti
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from krn._internals.dataclass import value
-from krn.hw.enums import DeviceKind, Vendor
-
+from .._internals.dataclass import value
 from ..errors import DeviceLookupError
+from ..hw.enums import DeviceKind, Vendor
 
 if TYPE_CHECKING:
     from ..hw.devices.base import Adapter

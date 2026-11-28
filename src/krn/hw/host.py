@@ -5,7 +5,7 @@ import platform
 import sys
 import sysconfig
 
-from krn._internals.dataclass import value
+from .._internals.dataclass import value
 
 try:
     import psutil

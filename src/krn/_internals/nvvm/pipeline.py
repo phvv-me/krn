@@ -3,9 +3,8 @@ shared buffer while earlier stages are computed. Each iteration commits one grou
 S-2 groups are in flight, so its own group has landed, and one barrier then publishes every lane's copies. The loop
 printer in statements.py orders these calls, and tiles.py prints the chunks of each copy."""
 
-from krn._internals.dataclass import value
-from krn.compiler.ir import TensorRef
-
+from ...compiler.ir import TensorRef
+from ..dataclass import value
 from .function import Function
 from .memory import GLOBAL_SPACE, SHARED_SPACE
 from .pointer import bare

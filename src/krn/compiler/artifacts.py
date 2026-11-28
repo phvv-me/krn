@@ -11,23 +11,24 @@ import dataclasses
 import logging
 from dataclasses import is_dataclass
 
-from krn.backends import Backend, serving
-from krn.backends.lowered import Lowered
-from krn.debug import Artifact, Debug, Inspection
-from krn.facts.targets import Target
-from krn.frontend.geometry import Items
-from krn.runtime.settings import configure, current_settings, retained
-
+from .._internals.launch import il_path
+from ..backends import Backend, serving
+from ..backends.lowered import Lowered
+from ..debug import Artifact, Debug, Inspection
 from ..errors import SettingError, TargetError
+from ..facts.targets import Target
+from ..frontend.geometry import Items
+from ..runtime.settings import configure, current_settings, retained
 from .dtypes import Dtype
 from .ir import Kernel, Node
+from .plan import plan
 
 log = logging.getLogger(__name__)
 
 
 @retained
 def emit(kernel: Kernel, target: Target) -> str:
-    """The text of `lowered`."""
+    """The text of `lowered`, which is the text a launch compiles: the IL path's where every piece takes the kernel."""
     return lowered(kernel, target).text
 
 
@@ -38,7 +39,7 @@ def lowered(kernel: Kernel, target: Target) -> Lowered:
     backend = _launched_backend(target)
     geometry = Items(1)
     backend.admit(kernel, target, geometry)
-    return backend.lower(kernel, target, geometry)
+    return il_path.lowered(kernel, backend, target, geometry, plan(kernel, geometry, target).threads)[0]
 
 
 def format_ir[V](value: V, depth: int = 0) -> str:
@@ -68,7 +69,8 @@ def inspect_kernel(
     geometry = Items(1)
     with configure(debug=settings):
         backend.admit(kernel, target, geometry)
-        return _inspection(kernel, backend, backend.lower(kernel, target, geometry), asked, settings)
+        lowered, _ = il_path.lowered(kernel, backend, target, geometry, plan(kernel, geometry, target).threads)
+        return _inspection(kernel, backend, lowered, asked, settings)
 
 
 def keep_launch(backend: Backend, lowered: Lowered) -> None:

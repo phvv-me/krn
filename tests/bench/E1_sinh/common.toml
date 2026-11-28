@@ -1,0 +1,65 @@
+# Elementary function folder E1, sinh: hyperbolic sine of float32 values in [-20.0, 20.0], one library call per language.
+# The folder compares krn.math.sinh with the same function of NumPy, PyTorch, MLX, JAX and CuPy on one device and one input.
+title = "sinh"
+topics = ["elementwise", "libm", "sinh"]
+seed = 20261117
+
+[sizes.kb]
+n = 67108864
+
+# One sixteenth of kb's bytes.
+[sizes.mid]
+n = 4194304
+
+[sizes.small]
+n = 4096
+
+[check]
+batch = "n"
+
+[inputs.x]
+dtype = "float32"
+shape = ["n"]
+distribution = "uniform"
+low = -20.0
+high = 20.0
+
+# Four units of the last place of float32 relative to the result, which every device's own sinh stays within: the
+# accuracy of each implementation in units is the math table's (tests/integration/math), not this folder's.
+# JAX's sinh on the CPU is about 8.5 units off near the ends of this range, so this folder allows four times the
+# default relative error; JAX's max_ulp is recorded in the bench output.
+[tolerance]
+rtol = 0.000002
+atol = 0.0
+
+# One sinh an element. Bytes are one read and one write of each four-byte element.
+[work]
+unit = "op"
+ops = "n"
+bytes = "8 * n"
+
+[provenance.torch]
+source = "written for this folder: the library call torch.sinh(x), the folder's own definition (common.toml and the float64 reference in common.py)"
+strictness = "float32 throughout; torch's own kernel on CUDA or MPS"
+
+[provenance.triton]
+source = "https://github.com/triton-lang/triton"
+path = "python/tutorials/01-vector-add.py"
+revision = "v3.9.0"
+license = "MIT"
+adapted = "the elementwise kernel with a 1024-lane block, its int64 offsets and mask; the body is libdevice's sinhf, since tl has no sinh; no autotuning"
+strictness = "float32 throughout; Triton's default FP fusion left on, as in the tutorial"
+
+[provenance.helion]
+source = "https://github.com/pytorch/helion"
+path = "examples/add.py"
+revision = "v1.6.0"
+license = "BSD-3-Clause"
+adapted = "the elementwise tile loop of add.py, one hl.tile over the flat input with torch.sinh as the body; a fixed Config of 512-element tiles and 8 warps, the fastest at the timed size of a sweep of 512 to 16384 elements and 4 or 8 warps on the RTX 5080 (E1_exp at kb, 2^26 elements, and L1_019 at mid, 512 by 393216; Helion 1.6.0, 2026-11-24; all twelve within 1.6% at the timed size, and the small sizes launch-bound), a tie within 1% going to the smaller block, which wastes fewer lanes on short inputs; no autotuning"
+strictness = "_triton_config_enable_fp_fusion False through hl.register_tunable and the Config; fast_math off by default"
+
+# The number types this example also runs at, beside its inputs' own, and the languages whose version is written
+# once for every one of them.
+[types]
+names = ["bfloat16"]
+languages = ["krn", "torch", "torch_compile"]

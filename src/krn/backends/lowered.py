@@ -4,11 +4,21 @@ from functools import cached_property
 from hashlib import sha256
 from typing import TYPE_CHECKING
 
-from krn._internals.dataclass import value
-from krn.facts.targets import Target
+from .._internals.dataclass import value
+from ..facts.targets import Target
 
 if TYPE_CHECKING:
-    from krn.compiler.ir import Kernel
+    from .._internals.il import Kernel as IlKernel
+    from ..compiler.ir import Kernel
+
+
+@value
+class Phase:
+    """One launch of a plan that holds several: the lowered kernel, and the legal IL kernel whose launch extents and
+    workspace sizes the host evaluates on each call, since they depend on the arguments."""
+
+    lowered: Lowered
+    il: IlKernel
 
 
 @value
@@ -22,7 +32,11 @@ class Lowered:
     architecture, so two targets never share a key even when their text is equal. `bound` holds the names the text binds
     at load, such as the exception classes its handlers use. `dynamic_shared` is the extern shared bytes a launch
     requests beyond the static arrays the text declares. `decisions` are the (what, value, why) rows of the choices the
-    printer made for the text, such as each dot's route; they describe the text and do not key it."""
+    printer made for the text, such as each dot's route; they describe the text and do not key it. A plan of several
+    launches (`phases`, in launch order) is keyed by all of them: its own `text` and `kernel` are the first launch's
+    and the declared signature, and each phase is compiled and launched on its own. `launch` is the legal IL kernel of
+    a plan of one launch, whose grid and block the host evaluates on each call: the plan, not the caller's geometry,
+    says how many blocks a rows loop takes."""
 
     kernel: Kernel
     target: Target
@@ -34,6 +48,8 @@ class Lowered:
     digest: str = ""
     dynamic_shared: int = 0
     decisions: tuple[tuple[str, str, str], ...] = ()
+    phases: tuple[Phase, ...] = ()
+    launch: IlKernel | None = None
 
     @cached_property
     def key(self) -> str:
@@ -45,6 +61,7 @@ class Lowered:
             self.threads,
             self.digest,
             self.dynamic_shared,
+            tuple(phase.lowered.key for phase in self.phases),
         )
         return sha256(repr(identity).encode()).hexdigest()
 

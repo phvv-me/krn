@@ -14,7 +14,7 @@ import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from tests.helpers.sticky import STICKY_EXIT
+from .sticky import STICKY_EXIT
 
 LOG = logging.getLogger(__name__)
 type Runner = Callable[[list[str]], int]

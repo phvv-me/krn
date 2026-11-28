@@ -1,0 +1,376 @@
+"""The vendor nodes of the legal stage, one class an instruction a target spells.
+
+Each node is one call: its operands already have the types its spelling takes, because the rows of `nv`, `apple` and
+`host` split wide values into 32-bit words and build clamps, strides and masks as planned arithmetic. The attribute
+values are the spellings the printer reads (`shfl.sync.bfly`, `redux.sync.umin`), so a StrEnum member is its text. The
+dotted names are the ones `krn.lang.nv` and `krn.lang.apple` expose. `/tmp/krn/il/legal-nodes.txt` gives each node's
+LLVM spelling.
+"""
+
+from enum import StrEnum, auto
+from typing import ClassVar
+
+from ...dataclass import node
+from ..ops import CombineOp, ShuffleMode, VendorOp
+from ..values import Value
+
+
+class NVShuffle(StrEnum):
+    IDX = auto()
+    UP = auto()
+    DOWN = auto()
+    BFLY = auto()  # the xor of CUDA's own name
+
+
+class NVVote(StrEnum):
+    BALLOT = auto()
+    ALL = auto()
+    ANY = auto()
+    UNI = auto()  # every lane of the mask agrees
+
+
+class NVRedux(StrEnum):
+    ADD = auto()
+    MIN = auto()
+    MAX = auto()
+    UMIN = auto()
+    UMAX = auto()
+    AND = auto()
+    OR = auto()
+    XOR = auto()
+
+    @classmethod
+    def of(cls, op: CombineOp, *, unsigned: bool) -> NVRedux:
+        """The instruction's op: an unsigned minimum or maximum is its own."""
+        name = op.value
+        return cls(f"u{name}" if unsigned and name in ("min", "max") else name)
+
+
+class BarrierCountOp(StrEnum):
+    POPC = auto()
+    AND = auto()
+    OR = auto()
+
+
+class MmaShape(StrEnum):
+    M16N8K16 = auto()
+    M16N8K32 = auto()
+    M8N8K4 = auto()
+
+
+class MmaOperand(StrEnum):
+    F16 = auto()
+    BF16 = auto()
+    S8 = auto()
+    F64 = auto()
+
+
+class NarrowFormat(StrEnum):
+    E4M3FN = auto()
+    E5M2 = auto()
+    E2M3 = auto()
+    E3M2 = auto()
+    E2M1 = auto()
+
+
+class Rounding(StrEnum):
+    RM = auto()  # toward minus infinity
+    RP = auto()  # toward plus infinity
+    RZ = auto()  # toward zero
+
+
+class RoundedOp(StrEnum):
+    ADD = auto()
+    MUL = auto()
+    DIV = auto()
+    FMA = auto()
+    SQRT = auto()
+    RCP = auto()
+
+
+class MatrixElement(StrEnum):
+    F16 = auto()
+    F32 = auto()
+
+
+@node
+class NVShflSync(VendorOp):
+    """`shfl.sync`: lane `lane` of the lanes in `mask` reads the 32-bit word `x` of another lane, as `mode` and `clamp`
+    (CUDA's encoding of the segment) say."""
+
+    mnemonic: ClassVar[str] = "nv.shfl_sync"
+
+    mode: NVShuffle
+    mask: Value
+    x: Value
+    lane: Value
+    clamp: Value
+
+
+@node
+class NVVoteSync(VendorOp):
+    """`vote.sync`: `ballot` is the i32 mask of the lanes of `mask` whose flag is set, and the others are an i1."""
+
+    mnemonic: ClassVar[str] = "nv.vote_sync"
+
+    mode: NVVote
+    mask: Value
+    pred: Value
+
+
+@node
+class NVReduxSync(VendorOp):
+    """`redux.sync` (sm_80): the 32-bit integer `x` combined over the lanes of `mask`, in each of them."""
+
+    mnemonic: ClassVar[str] = "nv.redux_sync"
+
+    op: NVRedux
+    x: Value
+    mask: Value
+
+
+@node
+class NVActiveMask(VendorOp):
+    """The lanes executing this instruction now, as an i32."""
+
+    mnemonic: ClassVar[str] = "nv.activemask"
+
+
+@node
+class NVBarWarpSync(VendorOp):
+    """`bar.warp.sync`: waits for the lanes of `mask`."""
+
+    mnemonic: ClassVar[str] = "nv.bar_warp_sync"
+
+    mask: Value
+
+
+@node
+class NVBarrierCount(VendorOp):
+    """`barrier0.popc`, `.and` and `.or`: a block barrier that returns the count, the conjunction or the disjunction of
+    the i32 flags of its threads."""
+
+    mnemonic: ClassVar[str] = "nv.barrier_count"
+
+    op: BarrierCountOp
+    flag: Value
+
+
+@node
+class NVLdMatrix(VendorOp):
+    """`ldmatrix`: `count` 8x8 b16 blocks from the shared pointer `src` (the block's first element) as `count` words."""
+
+    mnemonic: ClassVar[str] = "nv.ldmatrix"
+
+    count: int
+    trans: bool
+    src: Value
+
+
+@node
+class NVMmaSync(VendorOp):
+    """`mma.sync.aligned`: `a @ b + c` of one warp, over the registers `a`, `b` and `c` hold. `ab` is the operand
+    type of the product and `shape` its block."""
+
+    mnemonic: ClassVar[str] = "nv.mma_sync"
+
+    shape: MmaShape
+    ab: MmaOperand
+    a: Value
+    b: Value
+    c: Value
+
+
+@node
+class NVCpAsync(VendorOp):
+    """`cp.async`: `nbytes` (4, 8 or 16) from global `src` to shared `dst`, of which only the first `src_bytes` are read
+    and the rest are zero-filled."""
+
+    mnemonic: ClassVar[str] = "nv.cp_async"
+
+    nbytes: int
+    dst: Value
+    src: Value
+    src_bytes: Value
+
+
+@node
+class NVCpAsyncCommit(VendorOp):
+    mnemonic: ClassVar[str] = "nv.cp_async_commit"
+
+
+@node
+class NVCpAsyncWait(VendorOp):
+    """Waits until at most `pending` committed groups are in flight."""
+
+    mnemonic: ClassVar[str] = "nv.cp_async_wait"
+
+    pending: Value
+
+
+@node
+class NVCpAsyncWaitAll(VendorOp):
+    mnemonic: ClassVar[str] = "nv.cp_async_wait_all"
+
+
+@node
+class NVCvtToNarrow(VendorOp):
+    """`cvt.rn.satfinite.<format>x2.f32`: the two f32 `hi` and `lo` as the two codes of a narrow float, packed in a u16
+    with `lo` in the low byte."""
+
+    mnemonic: ClassVar[str] = "nv.cvt_to_narrow"
+
+    format: NarrowFormat
+    hi: Value
+    lo: Value
+
+
+@node
+class NVCvtFromNarrow(VendorOp):
+    """`cvt.rn.f16x2.<format>x2`: the two codes of a narrow float packed in the u16 `x`, as the two f16 of a u32."""
+
+    mnemonic: ClassVar[str] = "nv.cvt_from_narrow"
+
+    format: NarrowFormat
+    x: Value
+
+
+@node
+class NVFast(VendorOp):
+    """A fast row of `krn.math` on f32: NVIDIA's approximate instruction or libdevice's `__nv_fast_*` form."""
+
+    mnemonic: ClassVar[str] = "nv.fast"
+
+    function: str
+    args: tuple[Value, ...]
+
+
+@node
+class NVLibdevice(VendorOp):
+    """A libm function of a float by libdevice, `__nv_<function>f` or `__nv_<function>`."""
+
+    mnemonic: ClassVar[str] = "nv.libdevice"
+
+    function: str
+    args: tuple[Value, ...]
+
+
+@node
+class NVRounded(VendorOp):
+    """A binary32 operation rounded in a named direction, `llvm.nvvm.<op>.<mode>.f`."""
+
+    mnemonic: ClassVar[str] = "nv.rounded"
+
+    op: RoundedOp
+    mode: Rounding
+    args: tuple[Value, ...]
+
+
+@node
+class AppleSimdShuffle(VendorOp):
+    """`simd_shuffle`, `_up`, `_down` and `_xor` on a 32-bit word; `lane` is an i16 that Metal reads as one value for
+    the delta forms."""
+
+    mnemonic: ClassVar[str] = "apple.simd_shuffle"
+
+    mode: ShuffleMode
+    x: Value
+    lane: Value
+
+
+@node
+class AppleSimdBallot(VendorOp):
+    """`simd_ballot`: the 64-bit mask of the lanes whose flag is set."""
+
+    mnemonic: ClassVar[str] = "apple.simd_ballot"
+
+    pred: Value
+
+
+@node
+class AppleSimdSum(VendorOp):
+    """`simd_sum`: the total of `x` over the lanes of the simdgroup, in each. The suffix of the symbol is the dtype of
+    `x`: an integer of 8, 16 or 32 bits, or an f16 or f32."""
+
+    mnemonic: ClassVar[str] = "apple.simd_sum"
+
+    x: Value
+
+
+@node
+class AppleSimdPrefixExclusiveSum(VendorOp):
+    """`simd_prefix_exclusive_sum`: lane `i` takes the sum of the lanes below it, and lane 0 takes 0."""
+
+    mnemonic: ClassVar[str] = "apple.simd_prefix_exclusive_sum"
+
+    x: Value
+
+
+@node
+class AppleSimdgroupBarrier(VendorOp):
+    """`simdgroup_barrier`: waits for every lane of the simdgroup, with the device and threadgroup memory flags."""
+
+    mnemonic: ClassVar[str] = "apple.simdgroup_barrier"
+
+
+@node
+class AppleSimdgroupLoad(VendorOp):
+    """An 8x8 block of `elem`s from `src`, a pointer to the block's first element, rows `stride` elements apart."""
+
+    mnemonic: ClassVar[str] = "apple.simdgroup_load"
+
+    elem: MatrixElement
+    src: Value
+    stride: Value
+
+
+@node
+class AppleSimdgroupMultiplyAccumulate(VendorOp):
+    """`a @ b + c` of 8x8 blocks, into an f32 block."""
+
+    mnemonic: ClassVar[str] = "apple.simdgroup_multiply_accumulate"
+
+    a: Value
+    b: Value
+    c: Value
+
+
+@node
+class AppleSimdgroupStore(VendorOp):
+    """The f32 block `value` stored at `dst`, a pointer to the block's first element, rows `stride` elements apart."""
+
+    mnemonic: ClassVar[str] = "apple.simdgroup_store"
+
+    value: Value
+    dst: Value
+    stride: Value
+
+
+@node
+class AppleFast(VendorOp):
+    """A fast row of `krn.math` on f32 that Metal has: exp, exp2, log2, sin, cos and rsqrt (`air.fast_*.f32`)."""
+
+    mnemonic: ClassVar[str] = "apple.fast"
+
+    function: str
+    args: tuple[Value, ...]
+
+
+@node
+class AppleMath(VendorOp):
+    """A libm function of a float by Metal's precise `air.<function>.f32` (`.f16` for a half)."""
+
+    mnemonic: ClassVar[str] = "apple.math"
+
+    function: str
+    args: tuple[Value, ...]
+
+
+@node
+class HostLibm(VendorOp):
+    """A libm function of a float by the host's C library, `<function>f` or `<function>`."""
+
+    mnemonic: ClassVar[str] = "host.libm"
+
+    function: str
+    args: tuple[Value, ...]

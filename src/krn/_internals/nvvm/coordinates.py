@@ -4,8 +4,7 @@ and axes, and the clocks. An axis is one
 `llvm.nvvm.read.ptx.sreg.*` register. Ranks are linear over the axes, x fastest; a 64-bit name widens its 32-bit parts
 before it multiplies."""
 
-from krn.errors import Span, TargetError
-
+from ...errors import Span, TargetError
 from .function import Function
 from .llvm_type import TARGET
 

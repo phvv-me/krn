@@ -14,23 +14,22 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from krn._internals.cutile.kernel_text import CuTileKernel
-from krn._internals.cutile.refusal import Refusal
-from krn._internals.cutile.stack import CuTileStack, Function
-from krn._internals.passes import PASSES
-from krn.backends.backend import Backend, refuse_cluster_launch, refuse_other_arch
-from krn.backends.lowered import Lowered
-from krn.backends.tile_launch import cuda_stream, launch_arguments, refuse_breakpoints
-from krn.compiler import boundary
-from krn.compiler.plan import plan
-from krn.errors import TargetError
-from krn.facts.targets import NV, Target, all_targets
-from krn.frontend.memory import Tensor
+from .._internals.cutile.kernel_text import CuTileKernel
+from .._internals.cutile.refusal import Refusal
+from .._internals.cutile.stack import CuTileStack, Function
+from .._internals.passes import PASSES
+from ..compiler import boundary
+from ..compiler.plan import plan
+from ..errors import TargetError
+from ..facts.targets import NV, Target, all_targets
+from ..frontend.memory import Tensor
+from .backend import Backend, refuse_cluster_launch, refuse_other_arch
+from .lowered import Lowered
+from .tile_launch import cuda_stream, launch_arguments, refuse_breakpoints
 
 if TYPE_CHECKING:
-    from krn.compiler.ir import Kernel as IrKernel
-    from krn.frontend.geometry import Geometry
-
+    from ..compiler.ir import Kernel as IrKernel
+    from ..frontend.geometry import Geometry
     from ..runtime.api import Event, HostArgument, Stream
 
 HOPPER = 90

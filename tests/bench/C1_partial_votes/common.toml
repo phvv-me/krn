@@ -1,0 +1,56 @@
+# Correctness folder C1 (partial votes): ballot, all and any under a partial member mask, over every 16-bit code. Each code
+# is one warp of 32 lanes (65536 warps, 2097152 threads): lanes 16 to 31 always take part, and bit j of the code decides
+# lane j below 16, so every partial member mask of the lower half occurs once. The predicate is bit (j + 5) mod 16.
+# A device refuses a vote under a partial member mask by name (apple_m4, Metal's simdgroup votes): that item is skipped as
+# unsupported, never a pass; the NumPy version carries the closed form on every thread.
+title = "Ballot, all and any under every partial member mask of a 32-lane warp, against the closed form"
+topics = ["collectives", "partial masks", "votes", "exhaustive"]
+seed = 20261113
+
+[sizes.small]
+warps = 65536
+threads = 2097152
+
+# Every row is checked: the whole output is compared at the one size class, with no sampling.
+[inputs.codes]
+dtype = "uint16"
+shape = ["warps"]
+distribution = "codes"
+low = 0.0
+high = 65535.0
+
+# Each result is an integer exact in float64 (a 32-bit ballot at most): the check is bit exact.
+[tolerance]
+rtol = 0.0
+atol = 0.0
+
+[work]
+unit = "op"
+ops = "4 * threads"
+bytes = "16 * threads"
+
+[provenance.krn]
+source = "written for krn: a full-warp ballot of participation, then ballot, all and any over the member mask"
+
+[provenance.numpy]
+source = "numpy boolean member rows, bit weights summed for the ballot, and reductions over the members"
+
+[provenance.torch]
+source = "written for this folder: each warp's member lanes and predicates as boolean rows of 32 lanes, the ballot a sum of bit weights over the members whose predicate holds, all and any reductions over the members, repeated for the warp's 32 threads; torch has no warp vote, so the reductions over a row of lanes stand in for it"
+strictness = "bit exact: integer arithmetic only"
+
+[provenance.triton]
+source = "https://github.com/triton-lang/triton"
+path = "python/triton/language/core.py (tl.inline_asm_elementwise); python/tutorials/01-vector-add.py"
+revision = "v3.9.0"
+license = "MIT"
+adapted = "PTX vote.sync.ballot.b32 through tl.inline_asm_elementwise, since Triton has no warp vote; 128 lanes a program in 4 warps, one thread a lane, on the tutorial's flat grid; the member mask is the full-warp ballot of participation, as in the krn version, and the ballot under it the full-warp ballot of the predicate and-ed with the mask (what vote.sync under that mask returns to each member), received by every lane as the reference has; all is the ballot equal to the mask, any the ballot nonzero; no autotuning"
+strictness = "bit exact: integer arithmetic only"
+
+[provenance.helion]
+source = "https://github.com/pytorch/helion"
+path = "examples/add.py"
+revision = "v1.6.0"
+license = "BSD-3-Clause"
+adapted = "a tile loop over warps, each tile 32 warps by their 32 lanes (hl.arange), the ballot a sum of bit weights over the members whose predicate holds, all and any counts over the members, written to each of the warp's 32 threads; Helion has no warp vote, and its hl.inline_asm_elementwise leaves which lane holds which element to the compiler, so the reduction over a row of lanes stands in for the vote, as in the torch version; a fixed Config of 32-warp tiles and 4 warps; no autotuning"
+strictness = "bit exact: integer arithmetic only"

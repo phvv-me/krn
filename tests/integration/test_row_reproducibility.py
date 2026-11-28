@@ -10,7 +10,7 @@ import numpy as np
 import krn
 from krn import Items, Portable, Reproducibility, Vector, configure, grid, kernel
 from krn import types as T
-from krn._internals.operation import operation, specialize
+from krn._internals.operation import add_row, operation
 
 ONLY_NATIVE = frozenset({Reproducibility.NATIVE})
 
@@ -24,7 +24,7 @@ def bump_native(x: T.i32) -> T.i32:
     return x + 2
 
 
-specialize(bump, reproducibility=ONLY_NATIVE)(bump_native)  # no target: applies on every device, ranked above the body
+add_row(bump, reproducibility=ONLY_NATIVE)(bump_native)  # no target: applies on every device, ranked above the body
 
 
 @kernel

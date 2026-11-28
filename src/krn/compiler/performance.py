@@ -3,10 +3,9 @@
 import warnings
 from threading import RLock
 
-from krn._internals.dataclass import value
-from krn.runtime.settings import Warn
-
+from .._internals.dataclass import value
 from ..errors import PerformanceWarning, Span
+from ..runtime.settings import Warn
 from .ir import Kernel
 
 

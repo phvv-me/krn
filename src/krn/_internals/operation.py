@@ -1,7 +1,7 @@
 """The operation core: one table per operation function, resolved from a full signature key.
 
 An operation is a function with a generic body (`@operation`) or with none (`@declaration`). Rows refine it:
-`specialize` gives a typed body for targets, a minimum, requirements, operand types, a result or a reproducibility
+`add_row` gives a typed body for targets, a minimum, requirements, operand types, a result or a reproducibility
 mode; `refuse` gives an explicit refusal with its way out; `native` gives a printed name per dialect and operand types;
 `only` makes a table vendor-only. The directives `missing`, `numerics`, `work` and `Family` state facts of the table.
 
@@ -48,25 +48,23 @@ from contextvars import ContextVar
 from dataclasses import replace
 from enum import Enum, StrEnum, auto
 from functools import cache
-from types import FunctionType, GenericAlias, UnionType
-from typing import cast, get_args, get_origin
+from types import FunctionType, GenericAlias, MappingProxyType, UnionType
+from typing import Literal, TypeAliasType, cast, get_args, get_origin
 
-from krn._internals import annotations, forms
-from krn._internals.dataclass import value
-from krn._internals.operation_source import closure_digest
-from krn.backends import choose, routes
-from krn.compiler.contract import Reproducibility
-from krn.compiler.ir import LIBM_PREFIX, Expr, Fn, Op, Reduction, Serves
-from krn.compiler.source import Location, location_of
-from krn.errors import CaptureError, Span, TargetError
-from krn.facts.catalog import BY_NAME, HOST_LIBM, LIBDEVICE_LACKS, METAL_LIBM
-from krn.facts.catalog import Entry as CatalogEntry
-from krn.facts.targets import AMD, NV, Apple, Feature, Target, all_targets
-
+from ..backends import choose, routes
+from ..compiler.contract import Reproducibility
 from ..compiler.dtypes import BF16, F16, F32, F64, F128, HALF, SKETCH, Dtype, from_sketch, is_sketch_type, to_sketch
-from ..facts.catalog import METAL_HALF, NV_HALF, NV_QUAD
+from ..compiler.ir import LIBM_PREFIX, Expr, Fn, Op, Reduction, Serves
+from ..compiler.source import Location, location_of
+from ..errors import CaptureError, Span, TargetError
+from ..facts.catalog import BY_NAME, HOST_LIBM, LIBDEVICE_LACKS, METAL_HALF, METAL_LIBM, NV_HALF, NV_QUAD
+from ..facts.catalog import Entry as CatalogEntry
+from ..facts.targets import AMD, NV, Apple, Condition, Feature, Level, Target, Vendor, all_targets
+from . import annotations, forms
+from .dataclass import value
+from .operation_source import closure_digest
 
-type Entry = type[Target] | Target | Minimum
+type Entry = type[Target] | Target | Level
 type Concrete = int | float | bool
 type Lowering = Body | Built | Aligned | Native | Refused
 type Builder = Callable[[Services, tuple[Expr, ...], tuple[int, ...] | None, Span], Expr | tuple[Expr, ...]]
@@ -129,20 +127,6 @@ class ShapeError(ValueError):
     """A declaration, row, directive or call does not match what the operation declares."""
 
 
-@value
-class Minimum:
-    """An arch minimum read from a vendor's catalog: `NV.table()` rows with `sm` at least this value.
-
-    `suffixed` marks an `a` arch, whose instructions a later arch of the same number may lack."""
-
-    vendor: type[NV]
-    sm: int
-    suffixed: bool = False
-
-    def matches(self, target: Target) -> bool:
-        return target.level is not None and target.level >= self.sm
-
-
 class Container(StrEnum):
     """The container of a call's operands: a scalar, a Tensor (whole-array storage) or a Tile (a block of lanes). A row
     restricted to some kinds never answers for the others, so a composed body can serve scalars and tensors while a
@@ -162,10 +146,11 @@ class Rule:
 
     targets: tuple[type[Target], ...] = ()
     archs: frozenset[str] = frozenset()  # the architectures of those targets it applies to, such as `neon`
-    minimum: Minimum | None = None
+    minimum: Level | None = None
     requires: frozenset[Feature] = frozenset()
     operands: frozenset[Dtype] | None = None
     binds: tuple[tuple[str, frozenset[Dtype]], ...] = ()
+    ranks: tuple[tuple[str, int], ...] = ()  # the literal rank a node's annotation names for a parameter
     result: frozenset[Dtype] | None = None
     reproducibility: frozenset[Reproducibility] | None = None
     kinds: frozenset[Container] | None = None
@@ -290,6 +275,7 @@ class Key:
     reproducibility: Reproducibility
     generation: int
     selectors: tuple[int, ...] = ()
+    ranks: tuple[tuple[str, int], ...] = ()  # the rank of each array argument of a kernel call, by parameter name
     kind: Container = Container.SCALAR
     route: str | None = None
 
@@ -311,8 +297,9 @@ class Table:
     """The rows and facts of one operation. Its state changes only through the methods below, each of which ends in
     `_changed`, so the version a capture records is the version of every change."""
 
-    def __init__(self, function: FunctionType) -> None:
+    def __init__(self, function: FunctionType, *, kernel: bool = False) -> None:
         self.function = function
+        self.kernel = kernel  # a `@kernel` with `.on` nodes: a kernel's call is not an operation's
         self.name = function.__qualname__  # the name a message gives; a family names its members by their printed name
         self.version = 0
         self.specs: list[Specialization] = []
@@ -536,8 +523,9 @@ def _table(function: FunctionType) -> Table:
 
 
 def registered(function: FunctionType) -> bool:
-    """Whether a function is an operation. A call to any other function takes krn's own path."""
-    return function in _TABLES
+    """Whether a function is an operation. A call to any other function takes krn's own path, and a kernel's rows
+    (`kernel=True`) live in the same registry without making its calls operations."""
+    return (table := _TABLES.get(function)) is not None and not table.kernel
 
 
 def has_row_for(function: FunctionType, dtype: Dtype, family: type[Target]) -> bool:
@@ -621,7 +609,8 @@ def replay(stamp: Stamp) -> None:
 
 def current(stamp: Stamp) -> bool:
     """Whether every table of a stamp is at the version it had when the stamp was taken."""
-    return all(table.version == version for table, version in stamp)
+    # every launch asks, mostly of an empty stamp, for which a generator would cost more than the test
+    return not stamp or all(table.version == version for table, version in stamp)
 
 
 def declares(name: str) -> bool:
@@ -722,9 +711,7 @@ def _classes(targets: tuple[type[Target], ...]) -> tuple[type[Target], ...]:
     """Rules name target classes. An arch is a minimum read from the catalog, never an instance (E5)."""
     for target in targets:
         if not (isinstance(target, type) and issubclass(target, Target)):
-            raise ShapeError(
-                f"{target!r} is not a target class; name the class and use minimum=at_least(...) for an arch"
-            )
+            raise ShapeError(f"{target!r} is not a target class; name the class and use minimum=NV[80] for an arch")
     return targets
 
 
@@ -747,16 +734,6 @@ def _modes(values: frozenset[Reproducibility] | None) -> frozenset[Reproducibili
     return None if values == frozenset(Reproducibility) else values
 
 
-def _instruction_features(minimum: Minimum | None, features: frozenset[Feature]) -> frozenset[Feature]:
-    """The features of a row that names an instruction. An `a` arch minimum admits later arches of its number, which may
-    lack the instruction (`at_least(NV, "sm_90a")` admits sm_100a and sm_121a), so such a row names its feature."""
-    if minimum is not None and minimum.suffixed and not features:
-        raise ShapeError(
-            f"a row for {minimum.vendor.__name__} sm_{minimum.sm}a needs requires=: the minimum admits later arches"
-        )
-    return features
-
-
 def _binds(bound: Mapping[str, frozenset[Dtype]] | None) -> tuple[tuple[str, frozenset[Dtype]], ...]:
     return tuple(sorted((bound or {}).items()))
 
@@ -769,8 +746,9 @@ def _check_binds(function: FunctionType, bound: Mapping[str, frozenset[Dtype]] |
         raise ShapeError(f"{function.__qualname__} has no type parameter {', '.join(unknown)} to bind")
 
 
-def _rank(spec: Specialization) -> tuple[int, int, int, int, int, int, int, int]:
-    """The order of rows that answer one call, the last one first.
+def rank(rule: Rule, *, written: bool = True) -> tuple[int, ...]:
+    """The order of rows that answer one call, the last one first. `written` is False for a printed row, which counts
+    one level of depth when it names no target.
 
     First the MRO depth of the most derived class, then a row written for named architectures of it, then
     the required features, then the arch minimum by value, then the bound type parameters, then a mode
@@ -780,13 +758,29 @@ def _rank(spec: Specialization) -> tuple[int, int, int, int, int, int, int, int]
     element before it ties, and no row without a restriction changes its order: a body with a branch, which takes
     one value, is chosen over the body for any operand, which a tile keeps. Last of all, a body is chosen over a
     printed name: a function's file that writes a body for a family of devices replaces the vendor's function
-    there, with no architecture named."""
-    rule = spec.rule
-    depth = max((len(cls.__mro__) - 1 for cls in rule.targets), default=int(isinstance(spec.lowering, Printed)))
-    minimum = rule.minimum.sm if rule.minimum is not None else 0
+    there, with no architecture named. The two final terms prefer a concrete dtype to a union of dtypes, and a row
+    that names fewer operands to one that names more; they change no order that the terms before them settle."""
+    depth = max((len(cls.__mro__) - 1 for cls in rule.targets), default=int(not written))
+    minimum = (rule.minimum.number or 0) if rule.minimum is not None else 0
     named, moded = int(bool(rule.archs)), int(rule.reproducibility is not None)
-    written = int(not isinstance(spec.lowering, Printed))
-    return (depth, named, len(rule.requires), minimum, len(rule.binds), moded, int(rule.kinds is not None), written)
+    allowed = -sum(len(dtypes) for _, dtypes in rule.binds)
+    operands = -(len(rule.operands) if rule.operands is not None else 1 << 16)
+    return (
+        depth,
+        named,
+        len(rule.requires),
+        minimum,
+        len(rule.binds) + len(rule.ranks),
+        moded,
+        int(rule.kinds is not None),
+        int(written),
+        allowed,
+        operands,
+    )
+
+
+def _rank(spec: Specialization) -> tuple[int, ...]:
+    return rank(spec.rule, written=not isinstance(spec.lowering, Printed))
 
 
 def _printed_keys(spec: Specialization) -> frozenset[tuple[str, tuple[Dtype, ...]]] | None:
@@ -814,22 +808,28 @@ def _modes_overlap(a: frozenset[Reproducibility] | None, b: frozenset[Reproducib
     return a is None or b is None or bool(a & b)
 
 
-def _overlaps(a: Specialization, b: Specialization) -> bool:
-    """Whether one signature could match both rows. Conservative: an unknown overlap counts as an overlap."""
+def overlaps(a: Rule, b: Rule, *, operands: bool = True) -> bool:
+    """Whether one signature could match both rules. Conservative: an unknown overlap counts as an overlap. `operands`
+    checks the operand dtypes the rules name; a caller whose rows name exact operand keys decides that part itself."""
     classes = (
-        not a.rule.targets
-        or not b.rule.targets
-        or any(issubclass(x, y) or issubclass(y, x) for x in a.rule.targets for y in b.rule.targets)
+        not a.targets
+        or not b.targets
+        or any(issubclass(x, y) or issubclass(y, x) for x in a.targets for y in b.targets)
     )
-    bound = all(
-        allowed & other for name, allowed in a.rule.binds for other_name, other in b.rule.binds if name == other_name
-    )
-    results = a.rule.result is None or b.rule.result is None or bool(a.rule.result & b.rule.result)  # MJ1, R3
-    modes = _modes_overlap(a.rule.reproducibility, b.rule.reproducibility)
-    kinds = a.rule.kinds is None or b.rule.kinds is None or bool(a.rule.kinds & b.rule.kinds)
-    archs = not a.rule.archs or not b.rule.archs or bool(a.rule.archs & b.rule.archs)
-    routes = a.rule.route == b.rule.route  # no call takes rows of 2 versions
-    return classes and archs and routes and bound and results and modes and kinds and _operands_overlap(a, b)
+    bound = all(allowed & other for name, allowed in a.binds for other_name, other in b.binds if name == other_name)
+    results = a.result is None or b.result is None or bool(a.result & b.result)  # MJ1, R3
+    modes = _modes_overlap(a.reproducibility, b.reproducibility)
+    kinds = a.kinds is None or b.kinds is None or bool(a.kinds & b.kinds)
+    archs = not a.archs or not b.archs or bool(a.archs & b.archs)
+    routes = a.route == b.route  # no call takes rows of 2 versions
+    ranked = all(x == y for name, x in a.ranks for other, y in b.ranks if name == other)  # two ranks are disjoint
+    shared = not operands or a.operands is None or b.operands is None or bool(a.operands & b.operands)
+    return classes and archs and routes and bound and ranked and results and modes and kinds and shared
+
+
+def _overlaps(a: Specialization, b: Specialization) -> bool:
+    """Whether one signature could match both rows; printed rows compare their exact operand keys."""
+    return overlaps(a.rule, b.rule, operands=False) and _operands_overlap(a, b)
 
 
 def _add(table: Table, spec: Specialization) -> None:
@@ -841,7 +841,13 @@ def _add(table: Table, spec: Specialization) -> None:
         raise ShapeError(f"{table.name} has two generic bodies")
     for other in table.specs:
         if _rank(other) == _rank(spec) and _overlaps(other, spec) and other.lowering != spec.lowering:
-            raise AmbiguousLowering(f"{table.name}: two rows tie at rank {_rank(spec)} on one signature")
+            names = ", ".join(cls.__name__ for cls in spec.rule.targets) or "any target"
+            raise AmbiguousLowering(
+                f"{table.name}: two rows for {names} tie on target, minimum, operands, dtypes and modes, so neither is "
+                "more specific, and a call on that signature would pick one by accident. Instead: write the node that "
+                "settles them, which holds where both do (their meet: the levels and dtypes of both), give one a "
+                "level the other lacks, name fewer dtypes in its annotation, or remove one of the rows"
+            )
     if isinstance(spec.lowering, Printed):
         _index(table, spec.lowering)
     table.specs.append(spec)
@@ -1144,9 +1150,6 @@ def only(*entries: Entry, instead: str, requires: frozenset[Feature] = frozenset
     if not instead:
         raise ValueError("only(...) needs the instead text: the way out the refusal names")
     features = _features(requires)
-    for entry in entries:
-        if isinstance(entry, Minimum):
-            _instruction_features(entry, features)
     return Directive(lambda table: table.set_only(entries, features, instead))
 
 
@@ -1187,7 +1190,7 @@ def _printed(
 
 def native(
     *targets: type[Target],
-    minimum: Minimum | None = None,
+    minimum: Level | None = None,
     requires: Iterable[Feature] = (),
     collective: bool | None = None,
     impure: bool | None = None,
@@ -1196,7 +1199,7 @@ def native(
     **by_dialect: Mapping[Dtype | tuple[Dtype, ...], str],
 ) -> Directive:
     """Printed names keyed by dialect keyword and then operand dtypes; a bare Dtype is a one-operand key. The rule takes
-    the same `minimum`, `requires` and `reproducibility` as `specialize`, and an `a` arch minimum needs its `requires`.
+    the same `minimum`, `requires` and `reproducibility` as `add_row`, and an `a` arch minimum needs its `requires`.
     `collective` and `impure` state the effects of every name the row prints; a flag left out falls to the catalog row
     of the name, and a stated flag must agree with that row. `results` gives the result dtype of an operand key whose
     result is not the first operand's, such as a count of bits that is u32."""
@@ -1205,7 +1208,7 @@ def native(
     rule = Rule(
         targets=classes,
         minimum=minimum,
-        requires=_instruction_features(minimum, _features(requires)),
+        requires=_features(requires),
         reproducibility=_modes(reproducibility),
     )
     return Directive(lambda table: _add(table, Specialization(rule=rule, lowering=printed)))
@@ -1213,7 +1216,7 @@ def native(
 
 def _rule(
     targets: tuple[type[Target], ...],
-    minimum: Minimum | None,
+    minimum: Level | None,
     requires: Iterable[Feature],
     operands: frozenset[Dtype] | None,
     binds: Mapping[str, frozenset[Dtype]] | None,
@@ -1225,7 +1228,7 @@ def _rule(
     return Rule(
         targets=_classes(targets),
         minimum=minimum,
-        requires=_instruction_features(minimum, _features(requires)),
+        requires=_features(requires),
         operands=operands,
         binds=_binds(binds),
         result=result,
@@ -1237,7 +1240,7 @@ def _rule(
 def compose(
     build: Builder,
     *targets: type[Target],
-    minimum: Minimum | None = None,
+    minimum: Level | None = None,
     requires: frozenset[Feature] = frozenset(),
     operands: frozenset[Dtype] | None = None,
     binds: Mapping[str, frozenset[Dtype]] | None = None,
@@ -1245,7 +1248,7 @@ def compose(
     reproducibility: frozenset[Reproducibility] | None = None,
 ) -> Directive:
     """Lower the operation on the targets by building its IR: `build` returns the expression, and the row's rule is that
-    of `specialize`, so a row for each operand type or target composes without a second table."""
+    of `add_row`, so a row for each operand type or target composes without a second table."""
     rule = _rule(targets, minimum, requires, operands, binds, result, reproducibility)
     return Directive(lambda table: _add(table, Specialization(rule=rule, lowering=Built(build=build))))
 
@@ -1253,7 +1256,7 @@ def compose(
 def compose_aligned(
     build: AlignedBuilder,
     *targets: type[Target],
-    minimum: Minimum | None = None,
+    minimum: Level | None = None,
     requires: frozenset[Feature] = frozenset(),
     operands: frozenset[Dtype] | None = None,
     binds: Mapping[str, frozenset[Dtype]] | None = None,
@@ -1266,22 +1269,38 @@ def compose_aligned(
     return Directive(lambda table: _add(table, Specialization(rule=rule, lowering=Aligned(build=build))))
 
 
-def at_least(vendor: type[NV], arch: str) -> Minimum:
-    """The minimum of a catalog row: `at_least(NV, "sm_90")` or `"sm_90a"`. The number must name a row of the
-    vendor's catalog, so a typo raises at declaration (K13)."""
-    try:
-        number = int(arch.removeprefix("sm_").removesuffix("a"))
-    except ValueError as error:
-        raise ValueError(f"{arch!r} is not an arch name such as sm_90 or sm_90a") from error
-    if not any(isinstance(row, NV) and row.sm == number for row in vendor.table().values()):
-        raise ValueError(f"{arch!r} names no {vendor.__name__} catalog row")
-    return Minimum(vendor=vendor, sm=number, suffixed=arch.endswith("a"))
+def alternatives(
+    conditions: Sequence[Level | Condition | UnionType | Vendor],
+) -> tuple[tuple[tuple[type[Target], ...], Level | None], ...]:
+    """The rows a node of `.on` stands for: the `(targets, minimum)` of each alternative of its condition, and one row
+    for every target when it has none. Several conditions are refused: `|` joins them as alternatives, `&` as one."""
+    if not conditions:
+        return (((), None),)
+    if len(conditions) > 1:
+        raise ShapeError("`.on` takes one condition: join several with `|` (either holds) or `&` (both hold)")
+    rows: list[tuple[tuple[type[Target], ...], Level | None]] = []
+    never: list[str] = []
+    for term in Condition.of(conditions[0]).terms:
+        vendors = {level.vendor for level in term}
+        if len(vendors) != 1:  # an alternative that joins two vendors never holds: it is dropped, not refused
+            never.append(" & ".join(map(str, term)))
+            continue
+        # a Vendor is the metaclass of the Target classes, which the checkers do not follow to `type[Target]`
+        (vendor,) = cast("set[type[Target]]", vendors)
+        strongest = max(
+            (level for level in term if level.number is not None), key=lambda each: each.number or 0, default=None
+        )
+        rows.append(((vendor,), strongest))
+    if not rows:
+        joined = ", ".join(f"`{each}`" for each in never)
+        raise ShapeError(f"{joined} join levels of two vendors, so no target meets them: use `|` for either")
+    return tuple(rows)
 
 
-def specialize[R, S](
+def add_row[R, S](
     op: Callable[..., R],
     *targets: type[Target],
-    minimum: Minimum | None = None,
+    minimum: Level | None = None,
     requires: frozenset[Feature] = frozenset(),
     operands: frozenset[Dtype] | None = None,
     binds: Mapping[str, frozenset[Dtype]] | None = None,
@@ -1310,14 +1329,209 @@ def specialize[R, S](
     return register
 
 
+_IMPLS: dict[Location, FunctionType] = {}  # the function of each registered body, by the site its definition starts at
+
+
+def kernel_parameter_type(base: FunctionType, annotation: Hashable) -> str | None:
+    """The type parameter of the kernel that an annotation names: `E` for `x: E`, and `Tile[E]` for `x: Tile[E]`."""
+    params = base.__type_params__
+    if named := [param.__name__ for param in params if param == annotation]:
+        return named[0]
+    return next((param.__name__ for arg in get_args(annotation) for param in params if param == arg), None)
+
+
+def annotated_binds(
+    base: FunctionType, impl: FunctionType, inherited: Mapping[str, frozenset[Dtype]] = MappingProxyType({})
+) -> dict[str, frozenset[Dtype]]:
+    """The dtypes a body of `@kernel.on` admits for each type parameter of the kernel.
+
+    A parameter the kernel annotates with a type parameter (`x: E`, `x: Tile[E]`) takes the number types the body names
+    for it. A body that names a type outside the bound of that type parameter is refused at registration."""
+    binds: dict[str, frozenset[Dtype]] = {}
+    for base_p, impl_p in zip(
+        annotations.signature(base).parameters.values(), annotations.signature(impl).parameters.values(), strict=True
+    ):
+        if (name := kernel_parameter_type(base, base_p.annotation)) is None or impl_p.annotation is impl_p.empty:
+            continue  # a parameter the body leaves unannotated keeps what its parent node says of it
+        spelled = impl_p.annotation
+        if base_p.annotation not in base.__type_params__:
+            spelled = get_args(spelled)[0]  # the body spells the container, as the kernel does: `Tile[T.f16]`
+        members = _named_types(spelled)
+        if not (bounded := _bounded(spelled)) and not all(is_sketch_type(member) for member in members):
+            raise ShapeError(f"a body of {base.__qualname__}.on names number types for {name}: {spelled!r}")
+        dtypes = bounded or frozenset(from_sketch(member) for member in members)  # a bound names every type of it
+        binds[name] = binds[name] & dtypes if name in binds else dtypes
+    for name, dtypes in inherited.items():
+        binds[name] = binds[name] & dtypes if name in binds else dtypes
+    for name, dtypes in binds.items():
+        bounded = _bounded(next(p for p in base.__type_params__ if p.__name__ == name))
+        if bounded and not dtypes <= bounded:
+            raise ShapeError(
+                f"a body of {base.__qualname__}.on takes {name} outside its bound: {sorted(map(str, dtypes))}"
+            )
+    return binds
+
+
+def _annotated_rank[A: Hashable](annotation: A) -> int | None:
+    """The literal rank an annotation names: `Matrix[E]` is 2, `Vector[E]` is 1, and `Tensor[E, L[3]]` or
+    `Tile[E, L[1]]` their literal; any other annotation, such as a `Tile[E]` of a rank the call decides, names none."""
+    if isinstance(origin := get_origin(annotation), TypeAliasType):
+        annotation = origin.__value__
+    args = get_args(annotation)
+    if len(args) == 2 and get_origin(args[1]) is Literal:
+        return get_args(args[1])[0]
+    return None
+
+
+def annotated_ranks(base: FunctionType, impl: FunctionType, inherited: Mapping[str, int] | None) -> dict[str, int]:
+    """The rank a node of `base` names for each parameter: its own annotation's literal rank, else its parent's. The
+    kernel's own annotations are the default of a node that is a child of the root."""
+    ranks = {
+        name: found for name, found in (inherited if inherited is not None else annotated_ranks(base, base, {})).items()
+    }
+    for parameter in annotations.signature(impl).parameters.values():
+        if parameter.annotation is not parameter.empty and (found := _annotated_rank(parameter.annotation)) is not None:
+            ranks[parameter.name] = found
+    return ranks
+
+
+def _check_kernel_shape(base: FunctionType, impl: FunctionType) -> None:
+    """A body of `@kernel.on` takes the parameters of the kernel: the same names, kinds and defaults."""
+    names = [
+        (p.name, p.kind, p.default is inspect.Parameter.empty) for p in annotations.signature(base).parameters.values()
+    ]
+    if names != [
+        (p.name, p.kind, p.default is inspect.Parameter.empty) for p in annotations.signature(impl).parameters.values()
+    ]:
+        raise ShapeError(f"a body of {base.__qualname__}.on takes the parameters of {base.__qualname__}: {names}")
+
+
+def add_node(
+    base: FunctionType,
+    impl: FunctionType,
+    *,
+    key: Condition | None,
+    requires: frozenset[Feature],
+    inherited: Mapping[str, frozenset[Dtype]] = MappingProxyType({}),
+    inherited_ranks: Mapping[str, int] | None = None,
+) -> tuple[dict[str, frozenset[Dtype]], dict[str, int]]:
+    """Register `impl` as a node of the kernel `base`: one row for each alternative of its key, for the dtypes and the
+    ranks its annotations name and its parent's. Both are returned, which its own children inherit."""
+    _check_kernel_shape(base, impl)
+    binds = annotated_binds(base, impl, inherited)
+    ranks = annotated_ranks(base, impl, inherited_ranks)
+    body = _body(impl)
+    with _LOCK:
+        if (table := _TABLES.get(base)) is None:
+            table = _TABLES[base] = Table(base, kernel=True)
+        for targets, minimum in alternatives(() if key is None else (key,)):
+            rule = replace(
+                _rule(targets, minimum, requires, None, binds, None, None, None), ranks=tuple(sorted(ranks.items()))
+            )
+            _add(table, Specialization(rule=rule, lowering=body))
+        _IMPLS[body.site] = impl
+    _bump()
+    return binds, ranks
+
+
+def routed(function: FunctionType) -> bool:
+    """Whether a kernel has a registered specialization, so a call of it is routed to one."""
+    return (table := _TABLES.get(function)) is not None and table.kernel
+
+
+def function_of[**P, R](fn: Callable[P, R]) -> FunctionType:
+    """The plain function a kernel or a body wraps, which the routes and the rows are keyed by."""
+    return _function(fn)
+
+
+def specialization_function(body: Body) -> FunctionType:
+    """The function of a registered specialization body, by the site its definition starts at."""
+    return _IMPLS[body.site]
+
+
+def kernel_route(
+    base: FunctionType,
+    target: Target,
+    binds: Mapping[str, Dtype],
+    reproducibility: Reproducibility,
+    ranks: Mapping[str, int] = MappingProxyType({}),
+) -> Body | None:
+    """The body a call of the kernel `base` runs on `target` with these bound dtypes: the best row that applies, or None
+    for the kernel's own body.
+
+    When no row applies, the kernel's own body is the route, so the call must be one its annotations admit: a dtype
+    outside its bound is refused by name with the pair, which is the coverage check of each caller."""
+    table = _TABLES.get(base)
+    if table is None:
+        return None
+    key = Key(
+        table=table,
+        target=target,
+        operands=(),
+        binds=tuple(sorted(binds.items(), key=lambda item: item[0])),
+        result=None,
+        reproducibility=reproducibility,
+        generation=generation(),
+        ranks=tuple(sorted(ranks.items())),
+    )
+    if (consulted := _RECORDER.get()) is not None:
+        consulted.setdefault(table, table.version)
+    if matches := [spec for spec in table.specs if _matches(spec, key)]:
+        best = max(matches, key=_rank).lowering
+        if isinstance(best, Body):  # a kernel's rows are bodies only, registered by `add_node`
+            return best
+        raise ShapeError(f"{base.__qualname__} has a row that is not a body, which only `.on` registers")
+    if misfit := [(n, r) for n, r in annotated_ranks(base, base, {}).items() if n in ranks and ranks[n] != r]:
+        name, expected = misfit[0]
+        variants = ", ".join(
+            f"{name} of rank {rank}" for spec in table.specs for pname, rank in spec.rule.ranks if pname == name
+        )
+        raise TargetError(
+            base.__qualname__,
+            target.arch,
+            f"`{name}` has rank {ranks[name]}, which no node of {base.__name__} takes ({variants or 'none'}) and its "
+            f"own annotation does not either (rank {expected})",
+            f"add a node, `@{base.__name__}.on` over a body that annotates `{name}` with the rank",
+        )
+    if _is_stub(base):  # no body of its own: a pair no row takes has no route, so it is refused by name
+        pairs = ", ".join(f"{name}={dtype}" for name, dtype in key.binds) or "no dtype"
+        raise TargetError(
+            base.__qualname__,
+            target.arch,
+            f"no specialization of {base.__name__} takes {pairs} on {target.arch}, and its own body is `...`",
+            f"add a `@{base.__name__}.on(<target>)` for this pair, or give the kernel a body",
+        )
+    return None  # the kernel's own body runs: it is the generic implementation, so specializing quietly is correct
+
+
+@cache
+def _is_stub(base: FunctionType) -> bool:
+    """Whether a kernel's body is only `...`, after an optional docstring: a declaration with no body of its own, which
+    a call can run only through a specialization. Read from the source, so the body is what the text says."""
+    tree = ast.parse(textwrap.dedent(inspect.getsource(base)))
+    fn = next(node for node in tree.body if isinstance(node, ast.FunctionDef))
+    statements = [
+        s
+        for s in fn.body
+        if not (isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant) and isinstance(s.value.value, str))
+    ]
+    return (
+        len(statements) == 1
+        and isinstance(statements[0], ast.Expr)
+        and isinstance(statements[0].value, ast.Constant)
+        and statements[0].value.value is Ellipsis
+    )
+
+
 def overload[R, S](
     op: Callable[..., R],
     *targets: type[Target],
+    minimum: Level | None = None,
     archs: Iterable[str] = (),
     scalar: bool = False,
     method: str | None = None,
 ) -> Callable[[Callable[..., S]], Callable[..., S]]:
-    """Register a body for the types its parameters are annotated with: what `@exp.specialize` does.
+    """Register a body for the types its parameters are annotated with: what `@exp.on` does.
 
     `def _(x: T.f16 | T.bf16)` is the form of the operation for those 2 types, on `targets` or on every target, and
     on the architectures `archs` names of them where the route is the fastest on some only. A row
@@ -1332,9 +1546,9 @@ def overload[R, S](
         implementation = _function(impl)
         operands = annotated_operands(operation_function, implementation)
         kinds = frozenset({Container.SCALAR}) if scalar or _branches(implementation) else None
-        general = _rule(targets or (Target,), None, frozenset(), operands, None, None, None, kinds)
+        general = _rule(targets or (Target,), minimum, frozenset(), operands, None, None, None, kinds)
         rule = replace(general, archs=frozenset(archs), route=method)
-        with _LOCK:  # a refusal of the same types on the same target gives way to the body, as in `specialize`
+        with _LOCK:  # a refusal of the same types on the same target gives way to the body, as in `add_row`
             table = _table(operation_function)
             table.specs[:] = [s for s in table.specs if not (isinstance(s.lowering, Refused) and s.rule == rule)]
             _add(table, Specialization(rule=rule, lowering=_body(implementation)))
@@ -1356,7 +1570,7 @@ def _branches(implementation: FunctionType) -> bool:
 
 
 def _named_types[A](annotation: A) -> tuple[A, ...]:
-    """The types one annotation of a body of `@op.specialize` names: the members of a union, the constraints of a
+    """The types one annotation of a body of `@op.on` names: the members of a union, the constraints of a
     type parameter, or the annotation itself."""
     if isinstance(annotation, UnionType):
         return get_args(annotation)
@@ -1372,7 +1586,7 @@ def _bounded[A](annotation: A) -> frozenset[Dtype]:
 
 
 def annotated_operands(op: FunctionType, impl: FunctionType) -> frozenset[Dtype]:
-    """The number types the parameters of a body of `@op.specialize` are annotated with.
+    """The number types the parameters of a body of `@op.on` are annotated with.
 
     Each annotation is a number type of `krn.types`, a union of them, a type parameter constrained to them
     (`def _[C: (c64, c128)](x: C)`, which keeps the operand's type for a checker where a union mixes its members),
@@ -1380,14 +1594,12 @@ def annotated_operands(op: FunctionType, impl: FunctionType) -> frozenset[Dtype]
     The parameters are named and ordered as the operation's are."""
     declared = [parameter[:2] for parameter in _shape(op).parameters]
     if declared != [parameter[:2] for parameter in _shape(impl).parameters]:
-        raise ShapeError(
-            f"a body of {op.__qualname__}.specialize takes the parameters of {op.__qualname__}: {declared}"
-        )
+        raise ShapeError(f"a body of {op.__qualname__}.on takes the parameters of {op.__qualname__}: {declared}")
     named = [parameter.annotation for parameter in annotations.signature(impl).parameters.values()]
     admitted = frozenset().union(*(_bounded(annotation) for annotation in named))
     members = [member for annotation in named if not _bounded(annotation) for member in _named_types(annotation)]
     if not (members or admitted) or not all(is_sketch_type(member) for member in members):
-        raise ShapeError(f"a body of {op.__qualname__}.specialize annotates each parameter with number types: {named}")
+        raise ShapeError(f"a body of {op.__qualname__}.on annotates each parameter with number types: {named}")
     return admitted | frozenset(from_sketch(member) for member in members if is_sketch_type(member))
 
 
@@ -1396,7 +1608,7 @@ def refuse[R](
     *targets: type[Target],
     reason: str,
     instead: str,
-    minimum: Minimum | None = None,
+    minimum: Level | None = None,
     operands: frozenset[Dtype] | None = None,
     binds: Mapping[str, frozenset[Dtype]] | None = None,
     result: frozenset[Dtype] | None = None,
@@ -1603,7 +1815,7 @@ def _type_parameter(annotation: GenericAlias | UnionType | type) -> str:
 
 
 def _admits(entry: Entry, target: Target) -> bool:
-    if isinstance(entry, Minimum):
+    if isinstance(entry, Level):
         return entry.matches(target)
     if isinstance(entry, type):
         return isinstance(target, entry)
@@ -1612,7 +1824,7 @@ def _admits(entry: Entry, target: Target) -> bool:
 
 def _entry_names(entries: tuple[Entry, ...]) -> str:
     return " or ".join(
-        f"{e.vendor.__name__} >= {e.sm}" if isinstance(e, Minimum) else e.__name__ if isinstance(e, type) else e.arch
+        f"{e.vendor.__name__} >= {e.number}" if isinstance(e, Level) else e.__name__ if isinstance(e, type) else e.arch
         for e in entries
     )
 
@@ -1707,6 +1919,9 @@ def _matches(spec: Specialization, key: Key, *, with_result: bool = True) -> boo
         return False
     bound = dict(key.binds)
     if any(bound.get(name) not in allowed for name, allowed in rule.binds):
+        return False
+    known = dict(key.ranks)  # a rank the call does not state is no reason to refuse the row
+    if any(name in known and known[name] != rank for name, rank in rule.ranks):
         return False
     if with_result and rule.result is not None and key.result not in rule.result:
         return False
@@ -1843,6 +2058,8 @@ def lowering_kind(key: Key) -> str:
 def seal[**P, R](op: Callable[P, R]) -> None:
     """The import check that a table can always say why it refuses: no generic body needs an instead text."""
     table = _table(_function(op))
+    if table.kernel:
+        return  # a kernel's own body is its generic route; a `...` body refuses in `kernel_route`, with its own instead
     if table.selection is not None and table.selection.default is None:
         return  # every call selects another operation, whose table says why it refuses
     if not any(_is_generic(spec) for spec in table.specs) and not table.instead:

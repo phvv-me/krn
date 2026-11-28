@@ -5,8 +5,7 @@ from dataclasses import asdict, fields
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from krn._internals.dataclass import value
-
+from ..._internals.dataclass import value
 from ...hw.peaks import PeakRates, PeakSource
 from .._constants import BYTES_PER_KIBIBYTE, NANOSECONDS_PER_MILLISECOND
 from ..enums import SpanKind

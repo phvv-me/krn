@@ -11,9 +11,8 @@ On AIR the same record and the same function are printed with typed pointers: th
 access bitcasts to the word it reads or writes, and the record is reached through a typed pointer to its struct.
 """
 
-from krn._internals.records.envelope import VERSION, RecordKind, envelope_size
-from krn.exceptions.transport import COUNTER_MAX, FLAG_SATURATED, HEADER_BYTES
-
+from ...exceptions.transport import COUNTER_MAX, FLAG_SATURATED, HEADER_BYTES
+from ..records.envelope import VERSION, RecordKind, envelope_size
 from .dialect import Dialect
 from .function import Function
 

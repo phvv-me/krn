@@ -8,9 +8,8 @@ from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from typing import ClassVar
 
-from krn.compiler.ir import Stmt
-from krn.errors import TargetError
-
+from ...compiler.ir import Stmt
+from ...errors import TargetError
 from .refusal import TileRefusal
 
 INDENT = "    "

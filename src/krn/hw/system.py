@@ -10,11 +10,10 @@ from typing import TYPE_CHECKING
 
 from patos import value_dispatch
 
-from krn._internals.dataclass import value
-from krn.facts.targets import Target
-from krn.runtime.settings import current_settings
-
+from .._internals.dataclass import value
 from ..errors import HardwareError, ProbeError
+from ..facts.targets import Target
+from ..runtime.settings import current_settings
 from .devices.base import Adapter, DeviceMemory, Probe, ReadingAdapter, Sensors, descriptor_match, same_adapter
 from .enums import DeviceKind, Vendor
 from .host import CPU, OS, Limits, Memory, PythonRuntime, Volume, psutil

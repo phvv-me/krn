@@ -5,17 +5,17 @@ Set insert and lookup may share a launch. Map payloads are published in a later
 launch; readers must follow that launch. There are no inter-workgroup waits.
 """
 
-from enum import IntEnum
+from enum import IntEnum, auto
 
-from krn import Vector, atomic, items, kernel
-from krn.hashlib import splitmix64
-from krn.types import Scalar, i32, i64, u1, u32, u64
+from .. import Vector, atomic, items, kernel
+from ..hashlib import splitmix64
+from ..types import Scalar, i32, i64, u1, u32, u64
 
 
 class InsertResult(IntEnum):
     INSERTED = 0
-    EXISTING = 1
-    FULL = 2
+    EXISTING = auto()
+    FULL = auto()
 
 
 @kernel

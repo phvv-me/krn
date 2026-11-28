@@ -4,8 +4,8 @@ A fact is written only where a documented page states it. A target the documents
 cell says nothing about the machine it needs.
 """
 
-from krn._internals.dataclass import value
-from krn.facts.targets import AMD, CPU, NV, Apple, Target
+from ...facts.targets import AMD, CPU, NV, Apple, Target
+from ..dataclass import value
 
 PTX_NOTES = "https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#release-notes"
 TOOLKIT_DRIVERS = "https://docs.nvidia.com/cuda/cuda-toolkit-release-notes/index.html"

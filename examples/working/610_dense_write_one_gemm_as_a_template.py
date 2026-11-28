@@ -40,7 +40,7 @@ def gemm[F: T.fp, A: T.fp](t: Tiling, a: Matrix[F], b: Matrix[F], c: Matrix[A]) 
     acc = zeros(T.acc(a.dtype), t.bm, t.bn)
     for ks in pipelined(a.shape[1], t.bk):
         acc += a[rows, ks] @ b[ks, cols]
-    c[rows, cols] = acc.to(c.dtype)
+    c[rows, cols] = acc
 
 
 def main() -> None:

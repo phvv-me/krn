@@ -20,9 +20,9 @@ import numpy as np
 import krn
 from krn import Items, Lib, configure, lib
 from krn.errors import TargetError
-from krn.linalg.sparse import sddmm, spmv_vector
-from krn.linalg.sparse_build import bsr, coo, csr, ell, floats
-from krn.linalg.sparse_build import dense as dense_layout
+from krn.la.sparse import sddmm, spmv_vector
+from krn.la.sparse_build import bsr, coo, csr, ell, floats
+from krn.la.sparse_build import dense as dense_layout
 
 log = logging.getLogger("700_workloads_multiply_sparse_formats")
 ROUTES = {"krn kernels": Lib(mode="ours"), "vendor library": Lib(mode="vendor")}

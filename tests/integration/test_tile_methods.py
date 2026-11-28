@@ -11,8 +11,9 @@ import krn
 from krn import Blocks, Matrix, block, kernel
 from krn import types as T
 from krn.errors import CaptureError, TargetError
-from tests.kernels import reduction_callers as reductions
-from tests.kernels import tile_method_callers as callers
+
+from ..kernels import reduction_callers as reductions
+from ..kernels import tile_method_callers as callers
 
 GENERAL = (-3.0, 3.0)
 POSITIVE = (0.5, 4.0)
@@ -1198,11 +1199,10 @@ def test_cumsum_along_each_row_matches_numpy_on_every_device() -> None:
     kernel_of, reference, domain = GROUP4_CUMSUM
     x = _wide(domain)
     want = reference(x.astype(np.float64))
+    bound = 1e-6 + 1e-5 * np.cumsum(np.abs(x.astype(np.float64)), axis=1)  # the error of a sum scales with what it sums
     for device in krn.devices():
         out = np.zeros_like(x)
-        try:
-            kernel_of[device](x, out, launch=Blocks(1, 5, threads=32))  # one warp per row, five rows
-        except CaptureError as error:  # a one-lane warp has no 32-lane row to scan: refused by name, never silent
-            assert "one-lane warp" in str(error) and "Instead:" in str(error), (device, str(error))
-            continue
-        _check(out, want, f"cumsum on {device}")
+        kernel_of[device](x, out, launch=Blocks(1, 5, threads=32))  # one warp per row, five rows
+        error = np.abs(out.astype(np.float64) - want)
+        worst = np.unravel_index(np.argmax(error - bound), error.shape)
+        assert (error <= bound).all(), f"cumsum on {device}: {error[worst]} at {worst}, bound {bound[worst]}"

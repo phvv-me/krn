@@ -23,7 +23,7 @@ from krn import Const, block, empty, kernel, pipelined, struct, zeros
 from krn import types as T
 from krn.errors import CaptureError
 from krn.facts.targets import NV, Dtype
-from krn.runtime.api import Device
+from krn.runtime.host import Device
 
 HOST = {Dtype.F16: np.float16, Dtype.BF16: ml_dtypes.bfloat16, Dtype.F32: np.float32}
 REALIZED = (Dtype.F16, Dtype.BF16, Dtype.F32)

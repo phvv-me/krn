@@ -18,23 +18,18 @@ import weakref
 from collections import OrderedDict
 from contextlib import ExitStack
 from functools import cache
+from importlib import import_module
+from types import ModuleType
 from typing import ClassVar
 
-from krn._internals.dataclass import node
-
-try:
-    from nvmath.bindings import cusparse
-except ImportError, OSError:
-    cusparse = None
-
-from krn.compiler.contract import Reproducibility
-from krn.facts.targets import Target
-from krn.frontend.memory import Vector
-from krn.linalg.sparse import NM, Bsr, Coo, Csr, Rows
-from krn.runtime.api import Device, Stream
-from krn.types.numbers.floating import FloatingPoint, bf16, f16, f32, f64, name_of
-from krn.types.numbers.integer import u8
-
+from .._internals.dataclass import node
+from ..compiler.contract import Reproducibility
+from ..facts.targets import Target
+from ..frontend.memory import Vector
+from ..la.sparse import NM, Bsr, Coo, Csr, Rows
+from ..runtime.api import Device, Stream
+from ..types.numbers.floating import FloatingPoint, bf16, f16, f32, f64, name_of
+from ..types.numbers.integer import u8
 from . import lib_nv as nv
 from .candidates import (
     Declined,
@@ -59,9 +54,18 @@ SPMV_PAIRS = {**PAIRS, (f32, f64, f64): f64}
 
 
 def bindings():
-    if cusparse is None:
+    if (found := _binding("nvmath.bindings.cusparse")) is None:
         raise ImportError("nvmath-python[cu13] is unavailable")
-    return cusparse
+    return found
+
+
+@cache
+def _binding(module: str) -> ModuleType | None:
+    """The binding module `module`, imported on first use so that importing krn loads no CUDA package."""
+    try:
+        return import_module(module)
+    except ImportError, OSError:
+        return None
 
 
 def version() -> int:

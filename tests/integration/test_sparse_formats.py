@@ -20,11 +20,12 @@ import pytest
 
 import krn
 from krn import types as T
-from krn.linalg.sparse import Coo, Csr, spmv, spmv_coo
-from krn.linalg.sparse_build import coo, csr, csr_from_triples, floats, indices
-from krn.runtime.api import Device
+from krn.la.sparse import Coo, Csr, spmv, spmv_coo
+from krn.la.sparse_build import coo, csr, csr_from_triples, floats, indices
+from krn.runtime.host import Device
 from krn.types import u32
-from tests.helpers.named_refusals import ran
+
+from ..helpers.named_refusals import ran
 
 SIZES = (1, 15, 16, 17)
 

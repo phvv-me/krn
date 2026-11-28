@@ -17,8 +17,7 @@ from cuda.bindings import nvjitlink
 from cuda.core import Linker, LinkerOptions, ObjectCode, Program, ProgramOptions
 from cuda.pathfinder import find_nvidia_header_directory
 
-from krn.errors import CompileFailure, first_message
-
+from ...errors import CompileFailure, first_message
 from ..nvvm import header_calls
 from ..nvvm.header_calls import SYMBOL
 
@@ -95,10 +94,12 @@ def marked(text: str) -> str:
 def wrapper(functions: Functions) -> str:
     """The C++ source of one header's symbols, each a call of the header's function and nothing else. One header a
     source, so that a name 2 headers share, as `hexp` of a half and of a bfloat16, is one function in each."""
-    lines = []
-    for bits, symbol in functions:
-        header, kind, function = header_calls.named(symbol)
-        lines.append(WRAPPER.format(carrier=CARRIERS[bits], symbol=symbol, kind=kind, function=function))
+    named = [(bits, symbol, *header_calls.named(symbol)) for bits, symbol in functions]
+    (header,) = {header for _, _, header, _, _ in named}  # one header a source, which an empty list lacks
+    lines = (
+        WRAPPER.format(carrier=CARRIERS[bits], symbol=symbol, kind=kind, function=function)
+        for bits, symbol, _, kind, function in named
+    )
     return f"#include <{header}.h>\n" + "".join(lines)
 
 

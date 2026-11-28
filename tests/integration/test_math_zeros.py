@@ -12,9 +12,9 @@ import pytest
 from scipy import special as sp
 
 import krn
+from krn import Feature
 from krn import math as Z
 from krn.errors import TargetError
-from krn.facts.targets import Feature
 from krn.frontend.tensor import Tensor
 
 SIZES = (1, 2, 3, 5, 10, 20, 40)

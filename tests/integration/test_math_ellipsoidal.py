@@ -9,8 +9,8 @@ import pytest
 import scipy.special as sp
 
 import krn
+from krn import Feature
 from krn.errors import TargetError
-from krn.facts.targets import Feature
 from krn.math import ellip_harm, ellip_harm_2, ellip_normal
 
 HARM_SHAPES = ((5.0, 8.0), (1.5, 7.0), (1.0, 1.01), (1.0, 2.0), (0.5, 5.0), (1.0, 10.0), (0.01, 100.0))

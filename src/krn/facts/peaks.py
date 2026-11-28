@@ -8,7 +8,7 @@ An absent dtype is unknown, not zero or an assertion of lack of support.
 from collections.abc import Mapping
 from types import MappingProxyType
 
-from krn._internals.dataclass import value
+from .._internals.dataclass import value
 
 
 @value

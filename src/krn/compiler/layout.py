@@ -11,7 +11,7 @@ import math
 from collections import Counter
 from collections.abc import Iterator, Sequence
 
-from krn._internals.dataclass import value
+from .._internals.dataclass import value
 
 BANKS = 32
 WORD_BYTES = 4

@@ -4,12 +4,11 @@ from math import isfinite
 
 import numpy as np
 
-from krn import Items, Tensor, Vector, host
-from krn._internals.arithmetic import ceildiv
-from krn._internals.dataclass import value
-from krn.runtime.arguments import numpy_dtype
-from krn.types import i32, i64, u1, u32, u64
-
+from .. import Items, Tensor, Vector, host
+from .._internals.arithmetic import ceildiv
+from .._internals.dataclass import value
+from ..runtime.arguments import numpy_dtype
+from ..types import i32, i64, u1, u32, u64
 from . import engine
 from .exceptions import CapacityError
 

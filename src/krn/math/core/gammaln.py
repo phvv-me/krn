@@ -3,10 +3,19 @@ over the strict primitives of `krn.math`. Each keeps scipy's special cases: a do
 at zero and infinity are those of the regularized functions. Each docstring states its measured error on the device."""
 
 from ... import math
+from ..._internals.forms import RealVersioned
 from ..._internals.operation import operation
-from ...types.numbers.floating import fp
+from ...facts.targets import Apple
+from ...types.numbers.floating import f32, fp
 from ._loggamma_one_to_two import _loggamma_one_to_two
 from ._stirling_series import _stirling_series
+
+# the approximate f32 version: SHIFTS steps up to LIMIT, then Stirling's series 1 / (12 y) - 1 / (360 y**3) + ...
+SHIFTS = 8
+LIMIT = 8.0
+HALF_LOG_TWO_PI = 0.9189385332046727
+LOG_PI = 1.1447298858494002
+STIRLING = (0.08333333333333333, -0.002777777777777778, 0.0007936507936507937)
 
 
 @operation
@@ -25,6 +34,7 @@ def _lgamma_from_one[F: fp](z: F) -> F:
     return math.where(z < 10.0, shifted, stirling)
 
 
+@RealVersioned
 @operation
 def gammaln[F: fp](x: F) -> F:
     """log(|gamma(x)|): for x >= 1 the fit and Stirling series of _lgamma_from_one; for 0 < x < 1 the recurrence
@@ -41,3 +51,24 @@ def gammaln[F: fp](x: F) -> F:
     value = math.where(x < 0.0, reflected, math.where(x < 1.0, direct - math.log(x), direct))
     value = math.where(x == -math.inf, x + x, value)  # scipy's gammaln(-inf) is -inf, although gamma(-inf) is NaN
     return math.where(x == math.inf, x, value)
+
+
+@gammaln.on(Apple, method="approx")
+def _(x: f32):
+    """The approximate log|gamma(x)| of an f32 on an Apple GPU: SHIFTS steps up to LIMIT, then Stirling's series.
+
+    From 1/2 up the steps multiply in the factors they pass and three Stirling terms at the shifted argument carry the
+    value; below 1/2 the reflection log(pi / |sin(pi x)|) - log|gamma(1 - x)|; an infinite x gives itself."""
+    z = x if x >= 0.5 else 1.0 - x
+    y = z
+    product = z * 0.0 + 1.0
+    for _ in range(SHIFTS):
+        low = y < LIMIT
+        product = product * y if low else product
+        y = y + 1.0 if low else y
+    inverse = 1.0 / y
+    series = inverse * math.polyval(inverse * inverse, STIRLING)
+    direct = (y - 0.5) * math.log(y) - y + HALF_LOG_TWO_PI + series - math.log(product)
+    reflected = LOG_PI - math.log(math.abs(math.sinpi(x - math.rint(x)))) - direct
+    value = direct if x >= 0.5 else reflected
+    return x if math.abs(x) == math.inf else value

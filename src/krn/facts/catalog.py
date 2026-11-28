@@ -16,9 +16,8 @@ from fractions import Fraction
 from functools import partial, reduce
 from operator import and_, or_, xor
 
-from krn._internals.dataclass import node
-from krn.frontend.atomic import OPERANDS, AtomicOp
-
+from .._internals.dataclass import node
+from ..frontend.atomic import OPERANDS, AtomicOp
 from .targets import Feature, Target, all_targets
 
 type Number = int | float | bool

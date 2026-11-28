@@ -11,7 +11,8 @@ import numpy as np
 import krn
 from krn import Blocks
 from krn.facts.targets import Apple
-from tests.helpers.warp_kernels import (
+
+from ..helpers.warp_kernels import (
     CASES,
     FULL,
     _warp_totals,

@@ -1,35 +1,38 @@
 """What krn's protocol run times on its own device. `InProcess` times a Python callable on its device's clock, under
-the device's thermal guard. The protocol and the callees that need no device live in kbench, so every language shares
-them."""
+the guard its host gives every language. The protocol and the callees that need no device live in kbench, so every
+language shares them."""
 
 import time
 from collections import deque
 from collections.abc import Callable
-from typing import TYPE_CHECKING
 
-from kbench.callee import Callee, Timing
+from kbench.callee import Callee, Guard, Timing
 from kbench.protocol import Flush
 
-from .thermal import ThermalGuard
 from .timers import Timer
-
-if TYPE_CHECKING:
-    from krn.runtime.api import Device
 
 
 class InProcess[Out](Callee[Out]):
     """A Python callable timed on its device: host time from the device timer's synchronized clock, and device time
     from a profiled window around the same call."""
 
-    def __init__(self, fn: Callable[[], Out], device: Device) -> None:
-        super().__init__(ThermalGuard.for_device(device))
+    def __init__(self, fn: Callable[[], Out], timer: Timer, guard: Guard | None = None) -> None:
+        super().__init__(guard)
         self._fn = fn
-        self._timer = Timer.for_device(device)
+        self._timer = timer
         self._last: deque[Out] = deque(maxlen=1)
+
+    @property
+    def clock(self) -> tuple[Timer, Callable[[], None]] | None:
+        return self._timer, self._timer.synchronize
 
     @property
     def device_timed(self) -> bool:
         return self._timer.device_timed
+
+    @property
+    def flush_bytes(self) -> int | None:
+        return self._timer.flush_bytes
 
     @property
     def flush_kind(self) -> Flush:
@@ -37,6 +40,16 @@ class InProcess[Out](Callee[Out]):
 
     def flush(self) -> None:
         self._timer.flush()
+
+    def batch(self, calls: int) -> int:
+        fn, timer = self._fn, self._timer
+        timer.synchronize()
+        began = time.perf_counter_ns()
+        for _ in range(calls - 1):
+            fn()
+        self._run()  # the last call's outputs are the ones a check reads
+        timer.synchronize()
+        return time.perf_counter_ns() - began
 
     def call(self, *, device: bool) -> Timing:
         self._timer.synchronize()

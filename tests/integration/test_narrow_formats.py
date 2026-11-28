@@ -18,9 +18,8 @@ import numpy as np
 import pytest
 
 import krn
-from krn import Items, items, kernel
+from krn import Items, PerformanceWarning, items, kernel
 from krn import types as T
-from krn.errors import PerformanceWarning
 from krn.facts.targets import NV, Target
 from krn.quantization import dequantize, dequantize_nvfp4, quantize, quantize_nvfp4
 

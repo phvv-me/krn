@@ -2,8 +2,7 @@
 
 import math
 
-from krn._internals.dataclass import value
-
+from .._internals.dataclass import value
 from .contract import ReductionOrder
 from .dtypes import BF16, F16, F32, Dtype, fp
 from .ir import Accumulate, Expr, Fill, RingRead, Stmt, TileAssign, TileStore, TileType, Var, mentions

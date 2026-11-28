@@ -2,13 +2,13 @@
 type `Idx`, and the packed words of 8-bit and 16-bit lanes."""
 
 import numbers
-from typing import TYPE_CHECKING, ClassVar, Self, get_args, get_origin
+from typing import TYPE_CHECKING, ClassVar, Self, get_args, get_origin, overload
 
 from ...frontend.declarations import intercepted_by_capture
 from .scalar import L, Ordered, Scalar, host_arithmetic
 
 if TYPE_CHECKING:
-    from .floating import FloatingPoint
+    from .floating import FloatingPoint, f32
 
 
 class Integer(Ordered):
@@ -23,22 +23,52 @@ class Integer(Ordered):
     def __index__(self) -> int:
         return int(self.value)
 
-    def __add__(self, other: Self | int) -> Self:
+    @overload
+    def __add__(self, other: Self | int) -> Self: ...
+    @overload
+    def __add__(self, other: float) -> f32: ...
+    def __add__(self, other: Self | float) -> Self | f32:
         return host_arithmetic(self)
 
-    def __radd__(self, other: int) -> Self:
+    @overload
+    def __radd__(self, other: int) -> Self: ...
+    @overload
+    def __radd__(self, other: float) -> f32: ...
+    def __radd__(self, other: float) -> Self | f32:
         return host_arithmetic(self)
 
-    def __sub__(self, other: Self | int) -> Self:
+    @overload
+    def __sub__(self, other: Self | int) -> Self: ...
+    @overload
+    def __sub__(self, other: float) -> f32: ...
+    def __sub__(self, other: Self | float) -> Self | f32:
         return host_arithmetic(self)
 
-    def __rsub__(self, other: int) -> Self:
+    @overload
+    def __rsub__(self, other: int) -> Self: ...
+    @overload
+    def __rsub__(self, other: float) -> f32: ...
+    def __rsub__(self, other: float) -> Self | f32:
         return host_arithmetic(self)
 
-    def __mul__(self, other: Self | int) -> Self:
+    @overload
+    def __mul__(self, other: Self | int) -> Self: ...
+    @overload
+    def __mul__(self, other: float) -> f32: ...
+    def __mul__(self, other: Self | float) -> Self | f32:
         return host_arithmetic(self)
 
-    def __rmul__(self, other: int) -> Self:
+    @overload
+    def __rmul__(self, other: int) -> Self: ...
+    @overload
+    def __rmul__(self, other: float) -> f32: ...
+    def __rmul__(self, other: float) -> Self | f32:
+        return host_arithmetic(self)
+
+    def __truediv__(self, other: float) -> f32:
+        return host_arithmetic(self)
+
+    def __rtruediv__(self, other: float) -> f32:
         return host_arithmetic(self)
 
     def __floordiv__(self, other: Self | int) -> Self:

@@ -44,34 +44,35 @@ from typing import Literal as L
 
 import numpy as np
 
-from krn._devices.allocation import Route
-from krn._devices.facts import Telemetry
-from krn._devices.placement import Placement, Selection, select, startup_default
-from krn._devices.session import DeviceSession
-from krn.backends import Backend
-from krn.compiler.dtypes import from_sketch
-from krn.debug import Described
-from krn.errors import BackendUnavailable, DeviceError, ProbeError, Span, StaleDeviceError, TargetError
-from krn.facts.targets import Dtype, Feature, Target
-from krn.frontend.geometry import Blocks, Items, Tiles
-from krn.frontend.memory import SupportsDLPack, Tensor, Vector
-from krn.frontend.tile import Rank
-from krn.hw.devices.base import Adapter
-from krn.hw.enums import DeviceKind, Vendor
-from krn.hw.system import System
-from krn.types.numbers.floating import FloatingPoint, Selector
-from krn.types.numbers.scalar import Scalar
-
+from .._devices.allocation import Route
+from .._devices.facts import Telemetry
+from .._devices.placement import Placement, Selection, select, startup_default
+from .._devices.session import DeviceSession
+from ..backends import Backend
 from ..compiler.dtypes import Dtype as ElementDtype
+from ..compiler.dtypes import from_sketch
+from ..debug import Described
+from ..errors import BackendUnavailable, DeviceError, ProbeError, Span, StaleDeviceError, TargetError
+from ..facts.targets import Dtype, Feature, Target
+from ..frontend.geometry import Blocks, Items, Tiles
+from ..frontend.memory import SupportsDLPack, Tensor, Vector
+from ..frontend.tile import Rank
+from ..hw.devices.base import Adapter
+from ..hw.enums import DeviceKind, Vendor
+from ..hw.system import System
+from ..types.numbers.floating import FloatingPoint, Selector
+from ..types.numbers.scalar import Scalar
 from .settings import Settings, current_settings, retained
+
+COUNT_MAX = 2**31 - 1  # the most blocks along a grid axis, so a block index fits a signed 32-bit integer
 
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance
 
-    from krn.exceptions import PendingLaunch
-    from krn.frontend.kernel import Kernel
-    from krn.frontend.pipeline import Lane
-    from krn.runtime.launcher import Launcher
+    from ..exceptions import PendingLaunch
+    from ..frontend.kernel import Kernel
+    from ..frontend.pipeline import Lane
+    from .launcher import Launcher
 
 type Launch = Items | Blocks | Tiles
 type HostArgument = Tensor | np.ndarray | np.generic | Scalar | int | float | complex | Fraction | DataclassInstance
@@ -383,6 +384,21 @@ class Device(ABC):
             f"{self.adapter.name} runs at most {limit} threads per block",
             f"launch with a block of at most {limit} threads, and cover the rest with more blocks",
         )
+
+    def require_grid(self, kernel: str, grid: tuple[int, int, int]) -> None:
+        """Raise TargetError for a grid with more blocks along an axis than the device's maximum.
+
+        No axis takes more than 2**31 - 1 blocks on any device, so a block index fits the signed 32-bit integer it may
+        meet in a kernel without a cast. The refusal names the axis and its limit."""
+        limits = tuple(min(limit, COUNT_MAX) for limit in self.adapter.limits.max_grid or (COUNT_MAX,) * 3)
+        for axis, blocks, limit in zip("xyz", grid, limits, strict=True):
+            if blocks > limit:
+                raise TargetError(
+                    f"a grid of {blocks} blocks along {axis} for `{kernel}`",
+                    self.target.arch,
+                    f"{self.adapter.name} launches at most {limit} blocks along {axis}",
+                    f"put the longer extent on x, which takes {limits[0]}, or cover it with a loop in each block",
+                )
 
     @cached_property
     def _facts_digest(self) -> str:

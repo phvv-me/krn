@@ -7,7 +7,8 @@ import pytest
 
 import krn
 from krn.frontend.kernel import TileShape
-from tests.kernels import tile_shape as kernels
+
+from ..kernels import tile_shape as kernels
 
 
 def test_a_tile_shape_and_the_defaults_give_numpy_on_every_device() -> None:

@@ -4,8 +4,8 @@ target name and reasons, and its own refusals beside them."""
 
 from typing import ClassVar
 
-from krn.compiler.ir import Expr, Intrinsic, Stmt
-from krn.errors import Span, TargetError
+from ...compiler.ir import Expr, Intrinsic, Stmt
+from ...errors import Span, TargetError
 
 CUDA_PYTHON_INSTEAD = 'run the kernel with krn.configure(backend="cuda-python")'
 

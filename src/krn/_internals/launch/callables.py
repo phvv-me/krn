@@ -6,19 +6,19 @@ its parameter and slot and passed after the entry's own parameters.
 
 import inspect
 from collections.abc import Hashable, Mapping
-from functools import Placeholder, partial, partialmethod
+from functools import Placeholder, cache, partial, partialmethod
 from pathlib import Path
-from types import MethodType
+from types import FunctionType, MethodType
 
 import numpy as np
 
-from krn.compiler.capture import BoundArgument, BoundScalar, BoundTensor, Callee
-from krn.compiler.dtypes import PY_BOOL, PY_FLOAT, PY_INT, from_sketch
-from krn.compiler.ir import Kernel as IrKernel
-from krn.frontend.kernel import Kernel
-from krn.frontend.memory import Tensor
-from krn.runtime.api import HostArgument
-from krn.types.numbers.scalar import Scalar
+from ...compiler.capture import BoundArgument, BoundScalar, BoundTensor, Callee
+from ...compiler.dtypes import PY_BOOL, PY_FLOAT, PY_INT, from_sketch
+from ...compiler.ir import Kernel as IrKernel
+from ...frontend.kernel import Kernel
+from ...frontend.memory import Tensor
+from ...runtime.api import HostArgument
+from ...types.numbers.scalar import Scalar
 
 ACCEPTED = (
     "a kernel, or a functools.partial over a kernel that binds Python numbers, NumPy arrays or device tensors, with a "
@@ -68,11 +68,17 @@ def callee(param: str, argument: KernelArgument) -> Callee:
         )
     return Callee(
         param=param,
-        path=Path(inspect.getsourcefile(kernel.fn) or inspect.getfile(kernel.fn)),
+        path=_source(kernel.fn),
         name=name,
         args=tuple(None if item is Placeholder else _bound(f"{param}.{i}", item) for i, item in enumerate(bound)),
         keywords=tuple((key, _bound(f"{param}.{key}", item)) for key, item in keywords.items()),
     )
+
+
+@cache
+def _source(fn: FunctionType) -> Path:
+    """The file a kernel's function is read from, found once a function: every call that passes the kernel asks."""
+    return Path(inspect.getsourcefile(fn) or inspect.getfile(fn))
 
 
 def _bound(name: str, value: HostArgument) -> BoundArgument:

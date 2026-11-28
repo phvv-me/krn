@@ -12,8 +12,9 @@ from krn.compiler.boundary import BoundaryError
 from krn.debug import capture
 from krn.errors import CaptureError
 from krn.facts.targets import Apple
-from tests.kernels import math_callers
-from tests.kernels import operation_core_callers as callers
+
+from ..kernels import math_callers
+from ..kernels import operation_core_callers as callers
 
 
 def _lanes() -> np.ndarray:

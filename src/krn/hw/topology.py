@@ -1,6 +1,6 @@
 """Frozen hwloc topology snapshots; no native handles escape detection."""
 
-from krn._internals.dataclass import value
+from .._internals.dataclass import value
 
 try:
     import pyhwloc

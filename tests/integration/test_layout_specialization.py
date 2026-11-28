@@ -1,6 +1,7 @@
 """The layout class of an array argument on every device `krn.devices()` lists: a transposed view, a strided slice and a
-broadcast view each get their own specialization, arrays that differ only in extents, base alignment or divisibility
-share one (the key holds what code generation reads, see `Layout.specialization`), every class computes what NumPy
+broadcast view each get their own specialization, arrays that differ only in extents of one size class, base alignment
+or divisibility share one (the key holds what code generation reads, see `Layout.specialization`, and the size class of
+each extent, never the extent), an extent that crosses a size class is planned again, every class computes what NumPy
 computes, and a declared `RowMajor`, `ColMajor` or `Aligned[N]` that the argument does not meet is refused by name at
 launch, with the explicit way out."""
 
@@ -132,7 +133,7 @@ def test_each_structural_layout_class_has_its_own_specialization_on_every_device
     for device in krn.devices():
         digests = {name: specialization(device, array) for name, array in arrays.items()}
         assert len({digests[name] for name in STRUCTURAL}) == len(STRUCTURAL), digests
-        for name in arrays.keys() - set(STRUCTURAL):
+        for name in arrays.keys() - set(STRUCTURAL) - {"row-major 3x16"}:  # a longer row may be another size class
             assert digests[name] == digests["row-major 3x4"], f"{name} differs only in alignment or divisibility"
 
 
@@ -144,10 +145,23 @@ def test_every_layout_class_computes_what_numpy_computes_on_every_device() -> No
             np.testing.assert_array_equal(out.numpy(), array, err_msg=name)
 
 
-def test_arrays_of_one_structural_class_share_one_specialization_on_every_device() -> None:
-    same = [np.zeros(shape, np.float32) for shape in ((3, 4), (5, 8), (7, 12), (3, 16), (3, 5))]
+def test_arrays_of_one_structural_class_and_one_size_class_share_one_specialization_on_every_device() -> None:
+    """The size class is part of the key and the extent is not (SPEC ruling 11): sizes of one class share one plan."""
+    few = [np.zeros(shape, np.float32) for shape in ((3, 4), (5, 8), (7, 2), (3, 5), (6, 6))]  # a thread's work
+    group = [np.zeros(shape, np.float32) for shape in ((3, 16), (5, 100), (2, 64))]  # the work of a group's lanes
     for device in krn.devices():
-        assert len({specialization(device, array) for array in same}) == 1, "extents and divisibility are not keyed"
+        assert len({specialization(device, array) for array in few}) == 1, "extents and divisibility are not keyed"
+        if device.target.group_width > 1:
+            assert len({specialization(device, array) for array in group}) == 1, "the extents of a class are not keyed"
+
+
+def test_a_size_that_crosses_a_class_boundary_gets_a_new_specialization_on_every_device() -> None:
+    """A row of a few elements is one thread's work, a longer one a group's, and one of thousands a block's: a target
+    whose group is wider than a lane plans each class apart, and a one-lane group has only a thread's work."""
+    sizes = [np.zeros(shape, np.float32) for shape in ((3, 4), (3, 16), (3, 4096))]
+    for device in krn.devices():
+        digests = [specialization(device, array) for array in sizes]
+        assert len(set(digests)) == (3 if device.target.group_width > 1 else 1), digests
 
 
 def test_row_major_refuses_a_transposed_view_by_name_and_accepts_the_copy_the_message_names() -> None:

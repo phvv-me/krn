@@ -5,6 +5,7 @@ type (its struct layout, Const values, element types and copies)."""
 import operator
 import sys
 from collections.abc import Buffer, Callable, Mapping, Sequence
+from contextlib import suppress
 from dataclasses import fields, is_dataclass, replace
 from functools import cache
 from math import prod
@@ -13,10 +14,11 @@ from typing import TYPE_CHECKING, get_origin
 import numpy as np
 from numpy.lib.array_utils import byte_bounds
 
-from krn._internals.floats import float_if_exact
-from krn._internals.layout import Lowering, PackedDescriptor, ViewDescriptor
-from krn.compiler.capture import ConstValue
-from krn.compiler.dtypes import (
+from .._internals.annotations import evaluated
+from .._internals.floats import float_if_exact
+from .._internals.layout import Lowering, PackedDescriptor, ViewDescriptor
+from ..compiler.capture import ConstValue
+from ..compiler.dtypes import (
     BF16,
     BF16X2,
     C8,
@@ -47,19 +49,18 @@ from krn.compiler.dtypes import (
     Kind,
     fp,
     from_sketch,
+    is_sketch_type,
     sint,
     uint,
 )
-from krn.compiler.heuristics import Extent
-from krn.compiler.ir import Kernel as IrKernel
-from krn.compiler.ir import StructType, TensorType
-from krn.compiler.narrow import FORMATS
-from krn.errors import TargetError, require_aligned
-from krn.frontend.memory import Tensor
-from krn.frontend.records import Const
-from krn.types.numbers.floating import name_of
-
-from .._internals.annotations import evaluated
+from ..compiler.heuristics import Extent
+from ..compiler.ir import Kernel as IrKernel
+from ..compiler.ir import StructType, TensorType
+from ..compiler.narrow import FORMATS
+from ..errors import TargetError, require_aligned
+from ..frontend.memory import Tensor
+from ..frontend.records import Const
+from ..types.numbers.floating import name_of
 from .api import HostArgument
 
 try:
@@ -70,7 +71,7 @@ except ImportError:  # numpy has no bfloat16: its host type is ml_dtypes, an opt
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance
 
-    from krn.types.numbers.scalar import Scalar
+    from ..types.numbers.scalar import Scalar
 
 type Argument = HostArgument
 type Value = int | float | np.ndarray | Mapping[str, Value]
@@ -146,9 +147,27 @@ CARD_DTYPES = {dtype: proto for proto, dtype in CARD_NUMPY.items() if proto.kind
 INT64 = range(-(1 << 63), 1 << 63)  # a `Const` int is emitted as an int64 literal, so no larger value can be a constant
 
 
+@cache
+def dtype_name(element: np.dtype) -> str:
+    """A numpy dtype's name, as a view records it: found once a dtype, since every tensor the device makes asks."""
+    return str(element)
+
+
+_FOUND: dict[tuple[type[Scalar], int], np.dtype] = {}  # each scalar type's numpy dtype, by the table that holds it
+
+
 def numpy_dtype[S: Scalar](dtype: type[S], table: Mapping[Dtype, np.dtype] = NUMPY) -> np.dtype:
     """The numpy dtype of a krn scalar type (`T.f32` is `fp[L[8], L[23], ieee]`), in the host's `table` or a card's. A
-    packed float has the dtype of the code it holds, so `f4e2m1x2` is float4_e2m1fn, one code a byte."""
+    packed float has the dtype of the code it holds, so `f4e2m1x2` is float4_e2m1fn, one code a byte.
+
+    Each pair is found once, since every tensor a device makes asks; the tables are module constants, so a table is
+    keyed by its identity."""
+    if (found := _FOUND.get((dtype, id(table)))) is None:
+        found = _FOUND[dtype, id(table)] = _numpy_dtype(dtype, table)
+    return found
+
+
+def _numpy_dtype[S: Scalar](dtype: type[S], table: Mapping[Dtype, np.dtype]) -> np.dtype:
     try:
         element = from_sketch(dtype)
         return table[element.widened if element.packed else element]
@@ -206,10 +225,9 @@ def host_view(array: np.ndarray, lowering: Lowering = Lowering.CPU) -> ViewDescr
 def _buffer_bytes(base: Buffer) -> int | None:
     """The size of the memory a base exposes through the buffer protocol, or None when it exposes none, as a DLPack
     capsule does: the producer owns that memory, and the array's reach into it is the producer's to keep in bounds."""
-    try:
+    with suppress(TypeError):
         return memoryview(base).nbytes
-    except TypeError:
-        return None
+    return None
 
 
 @cache
@@ -236,10 +254,14 @@ def _consts(argument: DataclassInstance) -> dict[str, ConstValue]:
     }
 
 
-def _fold(kernel: str, name: str, kind: type, value: Argument) -> int | float:
+def _fold(kernel: str, name: str, kind: type, value: Argument) -> int | float | type:
     """A `Const` call value as the body folds it: a `Const[float]` folds to a float, refusing an int that a float cannot
     hold exactly, and any other value must be of the declared kind (a bool is not an int here). Anything else is refused
-    before capture, naming the parameter."""
+    before capture, naming the parameter. A `type[X]` parameter takes a number type, `T.f32`."""
+    if kind is type:
+        if not is_sketch_type(value):
+            raise TypeError(f"{kernel}(): `{name}` takes a number type such as T.f32, got {value!r}")
+        return value
     if not isinstance(value, int | float):
         got = type(value).__name__
         raise TypeError(f"{kernel}(): `Const` parameter `{name}` takes an int, float or bool, got {got}")

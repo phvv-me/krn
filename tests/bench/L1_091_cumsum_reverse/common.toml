@@ -1,0 +1,57 @@
+# KernelBench level 1, problem 91: the reverse cumulative sum along dimension 1 of a float32 batch of 32768 rows of 32768,
+# so output i is the sum of inputs i through the end of the row. KernelBench draws torch.rand (0 to 1); this folder keeps
+# that draw, so the prefix sums grow monotonically and the check is relative.
+title = "Reverse cumulative sum along a row"
+kernelbench_level = 1
+kernelbench_id = 91
+topics = ["scans", "prefix sums", "reverse"]
+seed = 20261111
+
+[sizes.kb]
+batch = 32768
+length = 32768
+
+[sizes.mid]
+batch = 4096
+length = 32768
+
+[sizes.small]
+batch = 3
+length = 70
+
+[check]
+batch = "batch"
+
+[inputs.x]
+dtype = "float32"
+shape = ["batch", "length"]
+distribution = "uniform"
+low = 0.0
+high = 1.0
+
+# The same bound as the forward cumsum (problem 89): sums near length over two, with float32 rounding of the running sum.
+[tolerance]
+rtol = 0.0001
+atol = 0.00001
+
+# One add per element; the row is read once and the suffix sums are written once, at four bytes each.
+[work]
+unit = "FLOP"
+ops = "batch * length"
+bytes = "8 * batch * length"
+
+[provenance.triton]
+source = "https://github.com/triton-lang/triton"
+path = "python/tutorials/02-fused-softmax.py"
+revision = "v3.9.0"
+license = "MIT"
+adapted = "L1_089's row scan walked from the end of the row: one program per row, blocks sized to the row up to 1024 taken from the last column back, each scanned by tl.cumsum(reverse=True), the sum of the later blocks added and the block total carried to the block before it; int64 offsets; no autotuning"
+strictness = "float32 throughout; tl.cumsum within a block and a sequential carry between blocks; no fast-math switch"
+
+[provenance.helion]
+source = "https://github.com/pytorch/helion"
+path = "helion/language/scan_ops.py"
+revision = "v1.6.0"
+license = "BSD-3-Clause"
+adapted = "L1_089's Helion row scan over mirrored column indices (column n - 1 - j for tile index j), so 1024-column tiles run from the end of the row and read their columns last first, the load and the store masked explicitly by hl.load and hl.store with extra_mask where the mirrored index of a ragged lane goes negative; torch.cumsum (lowered to hl.cumsum) per tile plus a running carry per row, the carry pattern of examples/softmax.py; a fixed Config of 4 rows by 1024 columns and 4 warps; no autotuning"
+strictness = "_triton_config_enable_fp_fusion False through hl.register_tunable and the Config; float32; the scan order is the compiler's"

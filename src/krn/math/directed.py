@@ -11,10 +11,10 @@ stepped result is scaled back by the same power of two, exactly. The open range 
 lane there is claimed exact.
 """
 
-from krn import math
-from krn.frontend.kernel import kernel
-from krn.math.core.sqrt_composed import _sign_carrier
-from krn.types.numbers.floating import fp
+from .. import math
+from ..frontend.kernel import kernel
+from ..types.numbers.floating import fp
+from .core.sqrt_composed import _sign_carrier
 
 
 @kernel

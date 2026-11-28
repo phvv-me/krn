@@ -8,8 +8,8 @@ kernel may store to the bytes (`write`), whether the caller allowed a read-only 
 
 import numpy as np
 
-from krn._internals.dataclass import value
-from krn.errors import TargetError
+from .._internals.dataclass import value
+from ..errors import TargetError
 
 
 @value

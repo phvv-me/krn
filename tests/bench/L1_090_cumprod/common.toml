@@ -1,0 +1,62 @@
+# KernelBench level 1, problem 90: the cumulative product along dimension 1 of a float32 batch of 32768 rows of 32768.
+# KernelBench draws torch.rand (0 to 1), whose product underflows to zero within about 150 terms, so every output after
+# that is a meaningless zero. This folder draws 0.99 to 1.01, so the log of the running product is a random walk with a
+# standard deviation of 0.0058 sqrt(i) and a drift of -1.7e-5 i after i terms: at the end of a row of 32768 its log has a
+# standard deviation of about 1.0 and a mean of about -0.5, so 95% of the last products lie between 0.08 and 4.2 (2048
+# simulated rows; the lowest product anywhere in them 0.017, the highest 27), far from float32's underflow and overflow.
+title = "Cumulative product along a row"
+kernelbench_level = 1
+kernelbench_id = 90
+topics = ["scans", "products"]
+seed = 20261111
+
+[sizes.kb]
+batch = 32768
+length = 32768
+
+[sizes.mid]
+batch = 4096
+length = 32768
+
+[sizes.small]
+batch = 3
+length = 70
+
+[check]
+batch = "batch"
+
+[inputs.x]
+dtype = "float32"
+shape = ["batch", "length"]
+distribution = "uniform"
+low = 0.99
+high = 1.01
+
+# A running float32 product rounds once per term: about sqrt(length) eps typically and length eps in the worst case, so the
+# kb row of 32768 is near 1e-5 typical. The absolute floor of 1e-6 sits far below the smallest products (about 0.01), so the
+# relative bound decides.
+[tolerance]
+rtol = 0.001
+atol = 0.000001
+
+# One multiply per element; the row is read once and the prefix products are written once, at four bytes each.
+[work]
+unit = "FLOP"
+ops = "batch * length"
+bytes = "8 * batch * length"
+
+[provenance.triton]
+source = "https://github.com/triton-lang/triton"
+path = "python/tutorials/02-fused-softmax.py"
+revision = "v3.9.0"
+license = "MIT"
+adapted = "L1_089's row scan with the running state a product: one program per row, blocks sized to the row up to 1024, each scanned by tl.associative_scan with a multiply, scaled by the product of the earlier blocks (tl.reduce with a multiply) and that product carried on; masked lanes load one; int64 offsets; no autotuning"
+strictness = "float32 throughout; the block scan is Triton's tree order and the carry a sequential product; no fast-math switch"
+
+[provenance.helion]
+source = "https://github.com/pytorch/helion"
+path = "helion/language/scan_ops.py"
+revision = "v1.6.0"
+license = "BSD-3-Clause"
+adapted = "L1_089's Helion row scan with torch.cumprod (lowered to hl.cumprod) on 1024-column tiles, times a running product per row kept by torch.prod of each tile, the carry pattern of examples/softmax.py; a fixed Config of 4 rows by 1024 columns and 4 warps; only the last tile of a row is ragged and its carried product is never read; no autotuning"
+strictness = "_triton_config_enable_fp_fusion False through hl.register_tunable and the Config; float32; the scan order is the compiler's"

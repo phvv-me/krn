@@ -17,17 +17,17 @@ from collections.abc import Mapping
 from functools import cached_property
 from operator import itemgetter
 from pathlib import Path
+from types import FunctionType
 
-from krn._internals import operation
-from krn._internals.budget import BoundedMap, Stripes
-from krn._internals.dataclass import value
-from krn.facts.targets import Target
-from krn.runtime.settings import Settings, snapshot_scope
-
+from .._internals import operation
+from .._internals.budget import BoundedMap, Stripes
+from .._internals.dataclass import value
+from ..facts.targets import Target
+from ..runtime.settings import Settings, snapshot_scope
 from .capture import Callee, ConstValues, Number, capture
 from .dtypes import Arithmetic, Dtype
 from .ir import Kernel
-from .source import bound_closure, source_closure
+from .source import Location, bound_closure, source_closure
 
 COMPOSED: BoundedMap[str, Composed] = BoundedMap()
 BUILDS = Stripes()
@@ -64,8 +64,10 @@ class Composition:
     values: Mapping[str, Number]
     classes: Mapping[str, type[BaseException]]
     callees: Mapping[str, Callee]  # the kernel arguments by parameter name, each keyed by the source of its function
+    operations: Mapping[str, FunctionType]  # the krn.math functions passed as arguments, by parameter name
     breakpoints: str | None  # PYTHONBREAKPOINT as capture reads it: `0` drops every breakpoint() of the kernel
     type_arguments: Mapping[str, Dtype]  # the type parameters the call names by keyword, such as `A=T.f16`
+    site: Location | None = None  # the specialization body this capture reads, by its definition's file and line
 
     @cached_property
     def key(self) -> str:
@@ -87,8 +89,10 @@ class Composition:
                     _items(self.values),
                     tuple((name, cls.__module__, cls.__qualname__) for name, cls in _items(self.classes)),
                     tuple((name, source_closure(callee.path), repr(callee)) for name, callee in _items(self.callees)),
+                    tuple((name, op.__module__, op.__qualname__) for name, op in _items(self.operations)),
                     self.breakpoints,
                     _items(self.type_arguments),
+                    self.site,
                 )
             ).encode()
         ).hexdigest()
@@ -107,7 +111,9 @@ class Composition:
                 arithmetic=self.arithmetic,
                 classes=self.classes,
                 callees=self.callees,
+                operations=self.operations,
                 type_arguments=self.type_arguments,
+                site=self.site,
             )
 
 

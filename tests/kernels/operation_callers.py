@@ -3,7 +3,8 @@ expansion, a recursion, and a late registration."""
 
 from krn import Vector, kernel
 from krn import types as T
-from tests.kernels.operation_bodies import bad_body, loop, scale
+
+from .operation_bodies import bad_body, loop, scale
 
 
 @kernel

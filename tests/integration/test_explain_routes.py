@@ -8,7 +8,7 @@ import krn
 from krn import Items, Vector, items, kernel, math
 from krn import types as T
 from krn.facts.targets import CPU, Apple
-from krn.runtime.api import Device
+from krn.runtime.host import Device
 
 
 @kernel

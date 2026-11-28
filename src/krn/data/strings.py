@@ -13,12 +13,11 @@ from enum import IntEnum, auto
 
 import numpy as np
 
-from krn import Vector, items, kernel, struct, tensor
-from krn.hashlib import xxh64_bytes
-from krn.types import i32, i64, u1, u8, u16, u32, u64
-
+from .. import Vector, items, kernel, struct, tensor
 from ..cache import Resident
+from ..hashlib import xxh64_bytes
 from ..runtime.api import Device
+from ..types import i32, i64, u1, u8, u16, u32, u64
 from ..types.string import Documents, OtherStrings, Strings
 from .columns import Argument as Argument
 from .columns import Launch as Launch

@@ -1,10 +1,12 @@
-"""Value forms a kernel cannot hold yet are refused by name, and a bounded list comprehension is accepted
+"""A slice with no upper bound computes, value forms a kernel cannot hold yet are refused by name, and a bounded list
+comprehension is accepted
 
-A row of a matrix written with a slice and no upper bound, `x[i, :]`, is refused, and so is `reshape` of a tensor. A
-list built from a runtime length has no length known at capture and is refused, with the pointer to the forms that work:
-a Vector, a generator, or a bounded comprehension. A comprehension over a constant range is accepted and holds its
-values. `x.T` inside a kernel has no attribute `T`: the transposed view is taken on the host and read by a kernel as its
-argument (example 125). Each refusal is checked by its message on every device.
+A row of a matrix written with a slice and no upper bound, `x[i, :]`, is the whole row: its sum equals NumPy's on every
+device. `reshape` of a tensor is refused. A list built from a runtime length has no length known at capture and is
+refused, with the pointer to the forms that work: a Vector, a generator, or a bounded comprehension. A comprehension
+over a constant range is accepted and holds its values. `x.T` inside a kernel has no attribute `T`: the transposed
+view is taken on the host and read by a kernel as its argument (example 125). Each refusal is checked by its message on
+every device.
 
 Milestone: 1
 Topics: slices without a bound, reshape refusal, runtime-length lists, bounded comprehensions, transposed views
@@ -28,7 +30,7 @@ log = logging.getLogger("151_language_refuse_partial_slices_reshapes_and_runtime
 def row_without_bound(x: Matrix[T.f32], out: Vector[T.f32]) -> None:
     for i in items(out.shape[0]):
         row = x[i, :]
-        out[i] = row[0]
+        out[i] = row.sum()
 
 
 @kernel
@@ -78,12 +80,10 @@ def check(device: krn.host.Device) -> None:
     vector = np.array([1, 2, 3, 4, 5], np.float32)
     level = f"[device {device.target.arch}]"
     x = krn.tensor(matrix, device=device)
-    refused(
-        level,
-        "x[i, :] without an upper bound",
-        "a slice needs an upper bound",
-        lambda: row_without_bound[device](x, krn.zeros(2, dtype=T.f32, device=device)),
-    )
+    sums = krn.zeros(2, dtype=T.f32, device=device)
+    row_without_bound[device](x, sums)
+    np.testing.assert_array_equal(sums.numpy(), matrix.sum(axis=1))
+    log.info("%s x[i, :] without an upper bound is the whole row, summed: %s", level, sums.numpy())
     refused(
         level,
         "x.reshape(-1)",

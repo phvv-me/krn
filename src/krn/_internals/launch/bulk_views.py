@@ -4,14 +4,14 @@ strides of a launch view, so the names are read once per plan and the views are 
 
 from collections.abc import Mapping
 
-from krn._internals.layout.view import LayoutError, ViewDescriptor
-from krn.compiler.capture import BULK_ALIGNMENT, BULK_COPIES
-from krn.compiler.ir import Intrinsic, Kernel, Load
-from krn.compiler.numerics import expressions
-from krn.errors import UnalignedArrayError
-from krn.frontend.memory import Space
-from krn.runtime.api import HostArgument
-from krn.runtime.cuda_launch import LaunchTensor
+from ...compiler.capture import BULK_ALIGNMENT, BULK_COPIES
+from ...compiler.ir import Intrinsic, Kernel, Load
+from ...compiler.numerics import expressions
+from ...errors import UnalignedArrayError
+from ...frontend.memory import Space
+from ...runtime.api import HostArgument
+from ...runtime.cuda_launch import LaunchTensor
+from ..layout.view import LayoutError, ViewDescriptor
 
 
 def bulk_tensors(kernel: Kernel) -> tuple[str, ...]:

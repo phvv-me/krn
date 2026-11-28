@@ -7,7 +7,7 @@ from collections.abc import Callable
 from enum import StrEnum, auto
 from types import FunctionType
 
-from krn._internals.dataclass import value
+from .._internals.dataclass import value
 
 
 class BlockKind(StrEnum):

@@ -6,7 +6,8 @@ import numpy as np
 import krn
 from krn import Items, Vector, grid, kernel
 from krn import types as T
-from tests.kernels import literal_callers as callers
+
+from ..kernels import literal_callers as callers
 
 
 def double_it(a, b):

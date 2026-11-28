@@ -5,8 +5,7 @@ to 30, so the buffers past the first 30 are entries too, each the buffer's GPU a
 under its parameter's own name, so the body reads it as it reads an argument. The host fills the block and makes the
 buffers it reaches resident (`krn.backends._metal`)."""
 
-from krn._internals.dataclass import value
-
+from ..dataclass import value
 from .dialect import CONSTANT_SPACE, Dialect
 from .names import llvm_name
 from .parameter import AirArgument, Parameter

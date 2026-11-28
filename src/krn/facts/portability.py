@@ -6,11 +6,10 @@ a signed zero is exact."""
 from collections.abc import Mapping
 from types import MappingProxyType
 
-from krn._internals.dataclass import value
-from krn.compiler.dtypes import BF16, F16, F32, F64, Dtype, from_sketch, sint, uint
-from krn.errors import SettingError
-from krn.types.numbers.floating import FloatingPoint
-
+from .._internals.dataclass import value
+from ..compiler.dtypes import BF16, F16, F32, F64, Dtype, from_sketch, sint, uint
+from ..errors import SettingError
+from ..types.numbers.floating import FloatingPoint
 from .targets import Target
 
 # bfloat16 is portable for the elementwise entries. Portable sums admit f16, f32 and f64 only: a bfloat16 sum would

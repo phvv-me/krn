@@ -6,8 +6,7 @@ and the bulk copies in each direction."""
 
 from typing import TYPE_CHECKING
 
-from krn.compiler.ir import Const, Expr, Intrinsic, Load
-
+from ...compiler.ir import Const, Expr, Intrinsic, Load
 from .function import Function
 from .memory import GLOBAL_SPACE, SHARED_SPACE
 from .pipeline import CopyRing

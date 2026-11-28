@@ -10,12 +10,11 @@ import numpy as np
 import pytest
 
 import krn
-from krn import Items, Vector, items, kernel, math
+from krn import Feature, Items, Vector, items, kernel, math
 from krn import types as T
 from krn.errors import TargetError
-from krn.facts.targets import Feature
 from krn.math import frexp, modf, sincos
-from krn.types.numbers.floating import fp
+from krn.types import fp
 
 EDGES = {
     np.float32: [0.0, -0.0, 1.0, -1.0, 0.5, -2.5, 3.5, 6.0, 1e-30, -1e-30, 1e30, 3.4028235e38, -3.4028235e38],

@@ -14,7 +14,7 @@ import ml_dtypes
 import mpmath
 import numpy as np
 
-from krn.facts.targets import Feature
+from krn import Feature
 from krn.runtime.host import Device
 
 from ..kernels.elementary_callers import EACH

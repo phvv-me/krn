@@ -16,7 +16,8 @@ import pytest
 
 import krn
 from krn.facts.targets import NV
-from tests.integration.test_route_differential import CASES, integer_product
+
+from .test_route_differential import CASES, integer_product
 
 
 @pytest.mark.parametrize("case", tuple(CASES))

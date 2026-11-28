@@ -18,6 +18,10 @@ import pytest
 
 import krn
 
+# a named skip where the workspace's private benchmark harness is absent, such as the public CI: the table's timing
+# protocol is kbench's
+pytest.importorskip("kbench")
+
 from .cells import Cell, Table
 from .ledger import Ledger
 from .measure import Measurement, Sample, stale
@@ -40,8 +44,10 @@ def kernels(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 @pytest.fixture(scope="session")
 def changed(request: pytest.FixtureRequest) -> frozenset[tuple[str, str, str]] | None:
-    """The function, type and target of each cell whose key is not the ledger's, among the functions this session
-    selected: found once, in several processes. None with `--all-cells`, which measures every cell."""
+    """The function, type and target of each cell whose key is not the ledger's.
+
+    Among the functions this session selected, found once, in several processes. None with `--all-cells`, which
+    measures every cell."""
     if request.config.getoption("--all-cells"):
         return None
     selected = (getattr(item, "callspec", None) for item in request.session.items)

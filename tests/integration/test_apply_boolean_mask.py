@@ -9,10 +9,11 @@ import pytest
 
 import krn
 from krn import Items
+from krn._devices import PlacementError
 from krn.data import columns as C
-from krn.errors import PlacementError
-from krn.runtime.api import Device
-from tests.helpers.placed import placed
+from krn.runtime.host import Device
+
+from ..helpers.placed import placed
 
 ROWS = 90
 

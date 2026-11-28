@@ -19,7 +19,7 @@ import krn
 from krn import Items
 from krn.data import strings as S
 from krn.data.columns import empty, offsets_array, padded, validity_words
-from krn.runtime.api import Device
+from krn.runtime.host import Device
 from krn.types import u32
 
 NONE = 0xFFFFFFFF

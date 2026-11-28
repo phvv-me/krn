@@ -18,9 +18,8 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from krn._internals import operation
-from krn._internals.dataclass import value
-
+from .._internals import operation
+from .._internals.dataclass import value
 from ..errors import CaptureError, Span
 from .blocks import KRN_PACKAGE
 from .ir import (
@@ -135,6 +134,14 @@ def check_exits(kernel: Kernel, joins: Sequence[Join] = ()) -> None:
         raise CaptureError(first.site, JOIN_REFUSAL.format(name=first.name, place=GUARD_PLACE))
     _check_participant_masks(kernel, definitions)
     _raise_first(_walk(kernel).failures)
+
+
+def check_tile_collectives(kernel: Kernel) -> None:
+    """Raise CaptureError at the first tile collective that sits under a path some lanes of its block do not take. It
+    is a limit of today's lowering, which stages every tile collective through barriers and needs block-uniform paths,
+    so only that lowering asks (`compiler.inline.for_lowering`): the IL path places a reduction per thread, group or
+    block by the size class of its extent, and its planned verifier owns the uniformity there."""
+    _raise_first(_walk(kernel).tiles)
 
 
 # The participant mask of a warp operation: the fourth argument of the shuffles (the lane mask or delta is the second,
@@ -306,6 +313,7 @@ class _Exits:
         self.warp_size = warp_size
         self.failures: list[tuple[Span, str]] = []  # the exits and `try` regions that strand a barrier
         self.collectives: list[tuple[Span, str]] = []  # the collectives some threads of their group do not reach
+        self.tiles: list[tuple[Span, str]] = []  # the tile collectives under a path some lanes of the block skip
         self.deferred: set[int] = set()  # the raise sites of generated checks that run deferred, Rule 5
         self.barriers: dict[int, bool] = {}  # whether each statement is a barrier, by its identity
 
@@ -360,12 +368,12 @@ class _Exits:
 
     def tile_join(self, statement: Stmt, path: _Path) -> None:
         """A tile collective (see `tile_collective`) synchronizes the lanes of its block on NVIDIA, so every lane must
-        reach it. It is refused under a path that some lanes of the block do not take, at capture, whatever the target,
-        since every target captures the same kernel. Tiled kernels are not exempt, since every thread computes the
-        tiles."""
+        reach it. It is recorded under a path that some lanes of the block do not take, whatever the target, for the
+        lowering that stages it (`check_tile_collectives`). Tiled kernels are not exempt, since every thread computes
+        the tiles."""
         if path.guard is None or (name := tile_collective(statement)) is None:
             return
-        self.failures.append((statement.span, TILE_REFUSAL.format(name=name, line=path.guard.line)))
+        self.tiles.append((statement.span, TILE_REFUSAL.format(name=name, line=path.guard.line)))
 
     def join(self, statement: Stmt, path: _Path) -> None:
         """A collective needs every thread of its group to reach it: a warp operation every thread of the warp, a block

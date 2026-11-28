@@ -1,0 +1,56 @@
+# GPU MODE problem 2, PrefixSum: the inclusive prefix sum of n float32 values, out[i] = x[0] + ... + x[i]. kb is 2^24,
+# mid 2^21, small 1000 (ragged). kernelbench_level = 0 means "not a KernelBench level": GPU MODE problems carry it so the
+# folder layout and the harness stay the same. The prefix sums reach about 8e6 at kb, so the tolerance is relative.
+title = "Inclusive prefix sum"
+kernelbench_level = 0
+kernelbench_id = 2
+topics = ["scan", "vector", "library call"]
+seed = 20261111
+
+[sizes.kb]
+n = 16777216
+
+[sizes.mid]
+n = 2097152
+
+[sizes.small]
+n = 1000
+
+# No `[check]` table: each output element sums every element before it, so a sample of the elements has no oracle.
+# The small size checks the whole output, and the larger sizes check it too where it fits kbench's memory budget.
+
+[inputs.x]
+dtype = "float32"
+shape = ["n"]
+distribution = "uniform"
+low = 0.0
+high = 1.0
+
+[tolerance]
+rtol = 0.0001
+atol = 0.001
+# Agreement: versions inside `ulp` spacings of float32 from the float64 reference differ from each other by at
+# most twice it, and a version outside is `loose`. Eight times the smallest error any version reached at mid on
+# the M4 Pro and the RTX 4090 (3.57, torch on Apple M4 Pro, 2026-11-15), raised to a power of two, and at least 8.
+ulp = 32
+
+[work]
+unit = "FLOP"
+ops = "n"
+bytes = "8 * n"
+
+[provenance.triton]
+source = "https://github.com/triton-lang/triton"
+path = "python/tutorials/02-fused-softmax.py"
+revision = "v3.9.0"
+license = "MIT"
+adapted = "the reduce-then-scan split of L1_089's _triton_autotune.py (Merrill and Garland, NVR-2016-002, without the look-back) in three launches: one program per 4096-element chunk sums it, one program scans the chunk sums in 1024-element blocks with tl.cumsum and a carry, and one program per chunk scans it in 1024-element blocks from the inclusive sum of the chunks before it; int64 offsets; no autotuning"
+strictness = "float32 throughout; tree sums within blocks and sequential carries across at most four blocks per chunk and across the chunk sums; no fast-math switch"
+
+[provenance.helion]
+source = "https://github.com/pytorch/helion"
+path = "helion/language/scan_ops.py"
+revision = "v1.6.0"
+license = "BSD-3-Clause"
+adapted = "the reduce-then-scan split of L1_089's _triton_autotune.py in three kernels over the vector viewed as rows of chunks, the chunk the largest power of two up to 4096 dividing the length, as the Triton version: one kernel sums each chunk, one program scans the chunk sums once into their inclusive prefix, and the third starts each chunk from the prefix of the chunk before it (hl.load masked off for the first chunk) and runs L1_089's row scan, torch.cumsum (lowered to hl.cumsum) per 1024-column tile plus the running carry; fixed Configs (8 by 1024 for the sums, 1 by 1024 for the scan of the sums, 4 by 1024 for the chunks, 4 warps); no autotuning. The chunk sums get their own scan kernel: one kernel scanning both the chunk sums and the chunks alternated two specializations, which cost about 190 us of dispatch a call on the RTX 5080 (Helion 1.5.2, 2026-11-24)"
+strictness = "_triton_config_enable_fp_fusion False through hl.register_tunable and the Configs; float32; the scan and sum orders are the compiler's"

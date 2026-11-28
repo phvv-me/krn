@@ -3,7 +3,8 @@ operation that a test swaps in for `exec_op`."""
 
 from krn import Vector, kernel
 from krn import types as T
-from tests.kernels.operation_review import no_op, ok_op
+
+from .operation_review import no_op, ok_op
 
 
 @kernel

@@ -19,17 +19,17 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from krn.frontend.geometry import Blocks, Items
-from krn.frontend.groups import block, thread
-from krn.frontend.iteration import items
-from krn.frontend.kernel import kernel
-from krn.frontend.memory import Vector
-from krn.frontend.records import Const
-from krn.frontend.scopes import shared_array
-from krn.types.numbers.integer import i32, u32
+from ..types.numbers.integer import i32, u32
+from .geometry import Blocks, Items
+from .groups import block, thread
+from .iteration import items
+from .kernel import kernel
+from .memory import Vector
+from .records import Const
+from .scopes import shared_array
 
 if TYPE_CHECKING:
-    from krn.runtime.api import Device
+    from ..runtime.api import Device
 
 BLOCK = 1024  # the keys of one block, and the threads that sort them: the kernel's literal 1024, 10 and 0xFFFFFFFF
 

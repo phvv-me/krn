@@ -19,7 +19,7 @@ import cyclopts
 from kbench.report.lake import query
 from kbench.report.markdown import NOT_RUN, table
 
-from krn._internals.dataclass import value
+from ..dataclass import value
 
 ROOT = Path(__file__).resolve().parents[4]
 WORKSPACE = ROOT.parents[1]

@@ -13,8 +13,7 @@ from cuda.bindings import nvvm
 from cuda.core import Device, Program, ProgramOptions
 from cuda.pathfinder import find_bitcode_lib
 
-from krn.errors import CompileFailure, first_message
-
+from ...errors import CompileFailure, first_message
 from . import header_link
 from .native_compiler import Build, NativeCompiler
 

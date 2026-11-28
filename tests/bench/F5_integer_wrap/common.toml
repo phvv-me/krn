@@ -1,0 +1,64 @@
+# Correctness folder F5: wrapping add, subtract and multiply over every pair of int8 values. The input is the 65536 uint16
+# patterns of kbench's `codes` distribution: the high byte is the first operand and the low byte the second, read as
+# int8, so the input space is every pair of int8 values. Plain operators wrap (CONTRIBUTING rule 12).
+# Division is not in this folder: its zero divisor is a checked refusal by name, a case of its own.
+title = "Wrapping int8 add, subtract and multiply over every pair"
+topics = ["integer overflow", "wrapping arithmetic", "exhaustive"]
+seed = 20261113
+
+[sizes.kb]
+codes = 65536
+
+[sizes.mid]
+codes = 65536
+
+[sizes.small]
+codes = 65536
+
+# Every row is checked at every size class: the 65536 pairs are the whole input space.
+[check]
+batch = "codes"
+samples = 65536
+
+[inputs.codes]
+dtype = "uint16"
+shape = ["codes"]
+distribution = "codes"
+low = 0.0
+high = 65535.0
+
+# Integer results are exact: the wrapped value is an integer in int8, so the check is bit exact.
+[tolerance]
+rtol = 0.0
+atol = 0.0
+
+[work]
+unit = "op"
+ops = "3 * codes"
+bytes = "5 * codes"
+
+[provenance.krn]
+source = "written for krn: one item per pair, the three plain operators on int8 tiles"
+
+[provenance.numpy]
+source = "numpy int8 arrays from the two bytes of each pattern; the operators wrap in int8 arithmetic"
+
+[provenance.torch]
+source = "written for this folder: +, - and * on int8 tensors, which wrap (torch 2.15)"
+strictness = "exact: every row compared bit for bit with common.py"
+
+[provenance.triton]
+source = "https://github.com/triton-lang/triton"
+path = "python/tutorials/01-vector-add.py"
+revision = "v3.9.0"
+license = "MIT"
+adapted = "the elementwise kernel with a 1024-lane block, its int64 offsets and mask; the body is +, - and * on the int8 loads, stored as int8, three columns a row; no autotuning"
+strictness = "exact: every row compared bit for bit with common.py"
+
+[provenance.helion]
+source = "https://github.com/pytorch/helion"
+path = "examples/add.py"
+revision = "v1.6.0"
+license = "BSD-3-Clause"
+adapted = "the elementwise tile loop of add.py, one hl.tile over the flat input, +, - and * on int8 tiles as the body; a fixed Config of 512-element tiles and 8 warps (E1_exp's); no autotuning"
+strictness = "_triton_config_enable_fp_fusion False through hl.register_tunable and the Config; exact: every row compared bit for bit with common.py"

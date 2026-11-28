@@ -10,26 +10,26 @@ The root holds the kernel language itself. Everything else is grouped:
     catalog    every intrinsic per vendor            catalog.BY_NAME["warp.ballot"].lowers(target)
     targets    the hardware tables                   targets.NV, targets.Target.of("sm_100a")
     quantization block-scaled number formats         quantization.NVFP4(), QMatrix
-    linalg     dense and sparse linear algebra       linalg.tril_half_diagonal(tile), linalg.sparse
+    la         linear algebra: norms, normalize      la.norm(tile), la.normalize(x, center=math.mean), la.sparse
     lib        vendor libraries behind plain calls   lib.matmul(a, b)
     log        kernel logging and its levels         log.get("saxpy")
 """
 
-from krn import debug, linalg, log, simd
-from krn import types as T
-from krn._internals.operation import seal_all as _seal_operations
-from krn.compiler.contract import Invariance, Reproducibility
-from krn.errors import PerformanceWarning, PrecisionWarning
-from krn.facts import catalog, targets
-from krn.facts.portability import Portable
-from krn.facts.targets import Feature
-from krn.frontend import rng
-from krn.frontend.atomic import atomic
-from krn.frontend.blocks import block_op
-from krn.frontend.geometry import Blocks, Geometry, Items, Tiles
-from krn.frontend.groups import block, cg, cluster, grid, thread, warp
-from krn.frontend.iteration import items
-from krn.frontend.kernel import (
+from . import debug, log, simd
+from . import types as T
+from ._internals.operation import seal_all as _seal_operations
+from .compiler.contract import Invariance, Reproducibility
+from .errors import PerformanceWarning, PrecisionWarning
+from .facts import catalog, targets
+from .facts.portability import Portable
+from .facts.targets import Feature, MatrixUnit
+from .frontend import rng
+from .frontend.atomic import atomic
+from .frontend.blocks import block_op
+from .frontend.geometry import Blocks, Geometry, Items, Tiles
+from .frontend.groups import block, cg, cluster, grid, thread, warp
+from .frontend.iteration import items
+from .frontend.kernel import (
     OUT,
     Kernel,
     kernel,
@@ -38,7 +38,7 @@ from krn.frontend.kernel import (
     static_warn,
     target,
 )
-from krn.frontend.memory import (
+from .frontend.memory import (
     Matrix,
     PingPong,
     QMatrix,
@@ -62,22 +62,22 @@ from krn.frontend.memory import (
     pipelined,
     zeros,
 )
-from krn.frontend.records import AUTO, Auto, Const, struct
-from krn.frontend.scopes import (
+from .frontend.records import AUTO, Auto, Const, struct
+from .frontend.scopes import (
     Mask,
     shared_array,
     sleep,
 )
-from krn.frontend.tensor import ein
-from krn.frontend.variants import AmbiguousVariant, Family, family
-from krn.layout import Aligned, ColMajor, Layout, RowMajor
-from krn.lib import lib
-from krn.lib.autodiff import Differentiable, differentiable
-from krn.math import bitcast
-from krn.runtime import host
-from krn.runtime.api import device, devices
-from krn.runtime.factories import asarray, full_like, ones, ones_like, tensor, zeros_like
-from krn.runtime.settings import (
+from .frontend.tensor import ein
+from .frontend.variants import AmbiguousVariant, Family, family
+from .layout import Aligned, ColMajor, Layout, RowMajor
+from .lib import lib
+from .lib.autodiff import Differentiable, differentiable
+from .math import bitcast
+from .runtime import host
+from .runtime.api import device, devices
+from .runtime.factories import asarray, full_like, ones, ones_like, tensor, zeros_like
+from .runtime.settings import (
     BackendCompile,
     Cache,
     Compile,
@@ -92,6 +92,10 @@ from krn.runtime.settings import (
     config,
     configure,
 )
+
+# isort: split
+# `la` holds `normalize`, whose reductions are krn.math kernels: it loads the compiler, which reads the names above
+from . import la
 
 __version__ = "0.0.1"
 
@@ -122,6 +126,7 @@ __all__ = [
     "Log",
     "Mask",
     "Matrix",
+    "MatrixUnit",
     "Numerics",
     "PerformanceWarning",
     "PingPong",
@@ -174,8 +179,8 @@ __all__ = [
     "host",
     "items",
     "kernel",
+    "la",
     "lib",
-    "linalg",
     "log",
     "ones",
     "ones_like",

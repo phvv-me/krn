@@ -11,14 +11,14 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from krn._internals.tile_dsl.stack import TileStack, load_text
-from krn.backends.tile_launch import Argument
-from krn.runtime.cuda_launch import LaunchTensor
+from ...backends.tile_launch import Argument
+from ...runtime.cuda_launch import LaunchTensor
+from ..tile_dsl.stack import TileStack, load_text
 
 if TYPE_CHECKING:
     from cutlass.cute import Tensor
 
-    from krn.backends._cuda_python import CudaStream
+    from ...backends._cuda_python import CudaStream
 
 type Function = Callable[..., None]
 

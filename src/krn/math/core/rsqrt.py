@@ -50,7 +50,7 @@ def rsqrt[F: fp](x: F) -> F:
     return where((estimate - estimate == 0.0) and (estimate != 0.0), refined, estimate)
 
 
-@rsqrt.specialize(target=Apple)
+@rsqrt.on(Apple)
 def _(x: bf16):
     """The reciprocal root of a bf16 on an Apple GPU: the f32 function, rounded once.
 

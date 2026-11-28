@@ -178,13 +178,20 @@ class Tile[E: Scalar, R: Rank = Rank]:
     @overload
     def __matmul__[F: fp](self: Tile[F, L[2]], other: Tile[F, L[2]]) -> Tile[fp, L[2]]: ...
 
-    def __matmul__(self, other: Tile[E, L[2]]) -> Tile:
+    @overload
+    def __matmul__[F: fp](self: Tile[F], other: Tile[F]) -> Tile[fp, L[2]]: ...  # a slice of any rank; capture checks 2
+
+    def __matmul__(self, other: Tile[E]) -> Tile:
         """Product with the default accumulator: float32 for fp8, f16, bf16 and f32, and float64 for f64.
 
         `acc += a @ b` compiles to one multiply-accumulate on the matrix unit of the target. A bare `a @ b` is the same
         product into a fresh float32 tile, so `s = q @ k.transpose()` needs no zeros.
         """
         intercepted_by_capture("Tile.__matmul__")
+
+    def __iadd__[F: FloatingPoint](self, other: Tile[E] | Tile[F] | E | float) -> Tile[E, R]:
+        """`acc += value`, a narrower float widened to the accumulator first (CONTRIBUTING rule 52)."""
+        intercepted_by_capture("Tile.__iadd__")
 
     def __neg__(self) -> Tile[E, R]:
         intercepted_by_capture("Tile.__neg__")
@@ -518,14 +525,20 @@ class Tile[E: Scalar, R: Rank = Rank]:
         lane goes through shared memory, between barriers the relayout places itself."""
         intercepted_by_capture("Tile.relayout")
 
+    @property
+    def reshape(self) -> Reshaping[E]:
+        """`x.reshape[rows, cols, ...]()`: the same elements in row-major order under a new shape of the same size."""
+        intercepted_by_capture("Tile.reshape")
+
     def fragment(self) -> list[E]:
         """`x.fragment()`: the element that this lane holds in each register, in register order, so thread code works on
         its own elements. The inverse of `from_fragment`."""
         intercepted_by_capture("Tile.fragment")
 
-    def from_fragment(self, values: Sequence[E]) -> Tile[E, R]:
-        """`x.from_fragment(values)`: the tile of `x`'s shape and layout whose element in each lane's register is
-        `values[register]`, one value per register, the inverse of `fragment()`."""
+    def from_fragment(self, values: Sequence[E | float]) -> Tile[E, R]:
+        """The tile of `x`'s shape and layout holding `values[register]` in each lane's register.
+
+        One value per register, it is the inverse of `fragment()`."""
         intercepted_by_capture("Tile.from_fragment")
 
     @overload
@@ -814,6 +827,19 @@ class Tile[E: Scalar, R: Rank = Rank]:
         one-lane warp target. A kernel construct: capture reads `x.cumsum(axis=1)` in a @kernel function."""
         intercepted_by_capture("Tile.cumsum")
 
+    def cumprod(self: Tile[E, L[2]], axis: int = -1, *, exclusive: bool = False) -> Tile[E, L[2]]:
+        """The running product along `axis` (1 for each row, 0 for each column) of a rank-2 tile, inclusive unless
+        `exclusive=True`, which starts each row at one. Floats of at most 32 bits accumulate in f32, and an integer
+        wraps in its own type. It takes the rows `cumsum` takes, and a target whose warp has one lane refuses it by
+        name, as `cumsum` does. A kernel construct: capture reads `x.cumprod(axis=1)` in a @kernel function."""
+        intercepted_by_capture("Tile.cumprod")
+
+    def flip(self: Tile[E, L[2]], axis: int) -> Tile[E, L[2]]:
+        """The elements of a rank-2 tile in reverse order along `axis` (torch's `flip`): axis 1 reverses each row,
+        axis 0 reverses each column. Every target runs it, since it moves values and combines none. A kernel construct:
+        capture reads `x.flip(1)` in a @kernel function."""
+        intercepted_by_capture("Tile.flip")
+
     @overload
     def ein(self: Tile[E, L[2]], expr: str, other: Tile[E, L[2]]) -> Tile[f32, L[2]]: ...
 
@@ -903,6 +929,26 @@ class Padding[E: Scalar, R: Rank = Rank]:
         intercepted_by_capture("Padding.__getitem__")
 
 
+class Reshaping[E: Scalar]:
+    """The `reshape` step of a tile: subscripted with the new extents, then called with nothing. The new rank is the
+    number of extents."""
+
+    @overload
+    def __getitem__(self, extents: int) -> Callable[[], Tile[E, L[1]]]: ...
+
+    @overload
+    def __getitem__(self, extents: tuple[int, int]) -> Callable[[], Tile[E, L[2]]]: ...
+
+    @overload
+    def __getitem__(self, extents: tuple[int, int, int]) -> Callable[[], Tile[E, L[3]]]: ...
+
+    @overload
+    def __getitem__(self, extents: Sequence[int]) -> Callable[[], Tile[E]]: ...
+
+    def __getitem__(self, extents: int | Sequence[int]) -> Callable[[], Tile[E]]:
+        intercepted_by_capture("Reshaping.__getitem__")
+
+
 class Convolution[E: Scalar, R: Rank = Rank]:
     """The `conv` step of a tile: subscripted with the window sizes, then called with the weight tile of that window.
     The window has the rank of its operand, and the result keeps that rank with runtime extents, as `pad` does."""
@@ -940,6 +986,29 @@ class ArithmeticReduction[E: Scalar, R: Rank = Rank]:
     def __call__[F: Scalar, A: Scalar, D: Scalar](
         self: ArithmeticReduction[F, R], axis: int = -1, *, keepdims: L[True], Acc: type[A], D: type[D]
     ) -> Tile[D, R]: ...
+
+    @overload
+    def __call__[F: fp](self: ArithmeticReduction[F, L[1]], axis: int = -1, *, keepdims: L[False] = False) -> F: ...
+
+    @overload
+    def __call__[I: Integer](
+        self: ArithmeticReduction[I, L[1]], axis: int = -1, *, keepdims: L[False] = False
+    ) -> I: ...
+
+    @overload
+    def __call__[F: Scalar, A: Scalar](
+        self: ArithmeticReduction[F, L[1]], axis: int = -1, *, keepdims: L[False] = False, Acc: type[A]
+    ) -> F: ...
+
+    @overload
+    def __call__[F: Scalar, D: Scalar](
+        self: ArithmeticReduction[F, L[1]], axis: int = -1, *, keepdims: L[False] = False, D: type[D]
+    ) -> D: ...
+
+    @overload
+    def __call__[F: Scalar, A: Scalar, D: Scalar](
+        self: ArithmeticReduction[F, L[1]], axis: int = -1, *, keepdims: L[False] = False, Acc: type[A], D: type[D]
+    ) -> D: ...
 
     @overload
     def __call__[F: fp](
@@ -1006,7 +1075,7 @@ class ArithmeticReduction[E: Scalar, R: Rank = Rank]:
         keepdims: bool = False,
         Acc: type[A] | None = None,
         D: type[T] | None = None,
-    ) -> Tile[T]:
+    ) -> Tile[T] | T:
         intercepted_by_capture("ArithmeticReduction.__call__")
 
     @overload
@@ -1044,6 +1113,24 @@ class FloatReduction[E: Scalar, R: Rank = Rank]:
     def __call__[F: fp, A: Scalar, D: Scalar](
         self: FloatReduction[F, R], axis: int = -1, *, keepdims: L[True], Acc: type[A], D: type[D]
     ) -> Tile[D, R]: ...
+
+    @overload
+    def __call__[F: fp](self: FloatReduction[F, L[1]], axis: int = -1, *, keepdims: L[False] = False) -> F: ...
+
+    @overload
+    def __call__[F: Scalar, A: Scalar](
+        self: FloatReduction[F, L[1]], axis: int = -1, *, keepdims: L[False] = False, Acc: type[A]
+    ) -> F: ...
+
+    @overload
+    def __call__[F: Scalar, D: Scalar](
+        self: FloatReduction[F, L[1]], axis: int = -1, *, keepdims: L[False] = False, D: type[D]
+    ) -> D: ...
+
+    @overload
+    def __call__[F: Scalar, A: Scalar, D: Scalar](
+        self: FloatReduction[F, L[1]], axis: int = -1, *, keepdims: L[False] = False, Acc: type[A], D: type[D]
+    ) -> D: ...
 
     @overload
     def __call__[F: fp](
@@ -1100,7 +1187,7 @@ class FloatReduction[E: Scalar, R: Rank = Rank]:
         keepdims: bool = False,
         Acc: type[A] | None = None,
         D: type[T] | None = None,
-    ) -> Tile[T]:
+    ) -> Tile[T] | T:
         intercepted_by_capture("FloatReduction.__call__")
 
     def __getitem__[F: fp](self: FloatReduction[F, R], blocks: _Blocks) -> BlockCall[F, R]:
@@ -1117,12 +1204,15 @@ class Extremum[E: Scalar, R: Rank = Rank]:
     def __call__(self, axis: int = -1, *, keepdims: L[True]) -> Tile[E, R]: ...
 
     @overload
+    def __call__(self: Extremum[E, L[1]], axis: int = -1, *, keepdims: L[False] = False) -> E: ...
+
+    @overload
     def __call__(self: Extremum[E, L[2]], axis: int = -1, *, keepdims: L[False] = False) -> Tile[E, L[1]]: ...
 
     @overload
     def __call__(self, axis: int = -1, *, keepdims: L[False] = False) -> Tile[E]: ...
 
-    def __call__(self, axis: int = -1, *, keepdims: bool = False) -> Tile[E]:
+    def __call__(self, axis: int = -1, *, keepdims: bool = False) -> Tile[E] | E:
         intercepted_by_capture("Extremum.__call__")
 
     def __getitem__(self, blocks: _Blocks) -> BlockCall[E, R]:

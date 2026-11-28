@@ -12,10 +12,9 @@ is written.
 
 from typing import TYPE_CHECKING
 
-from krn.compiler.dtypes import BF16, F16, Dtype, Kind
-from krn.compiler.ir import Expr, Intrinsic
-from krn.errors import TargetError
-
+from ...compiler.dtypes import BF16, F16, Dtype, Kind
+from ...compiler.ir import Expr, Intrinsic
+from ...errors import TargetError
 from .function import Function
 from .llvm_type import TARGET, ScalarType
 from .math_functions import MathFunctions

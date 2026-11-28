@@ -12,16 +12,15 @@ the numeric scope allows. Each operation's row is its one definition: the policy
 
 from types import FunctionType
 
-from krn._internals.operation import AlignedBuilder, Services, compose_aligned, operation
-from krn.compiler.dtypes import F32, I32, Dtype
-from krn.compiler.ir import Arange, Const, Expr, Fn, Op, Reduction, Select, Serves, TileType
-from krn.errors import CaptureError, Span
-from krn.facts.targets import Target
-from krn.frontend.tile import Tile
-from krn.types.numbers.integer import i32
-from krn.types.numbers.scalar import Scalar
-
+from .._internals.operation import AlignedBuilder, Services, compose_aligned, operation
+from ..compiler.dtypes import F32, I32, Dtype
+from ..compiler.ir import Arange, Const, Expr, Fn, Op, Reduction, Select, Serves, TileType
+from ..errors import CaptureError, Span
+from ..facts.targets import Target
+from ..types.numbers.integer import i32
+from ..types.numbers.scalar import Scalar
 from .declarations import intercepted_by_capture
+from .tile import Tile
 
 type Shape = tuple[int, ...] | None
 type Args = tuple[Expr | None, ...]

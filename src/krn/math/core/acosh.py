@@ -22,7 +22,7 @@ def acosh[F: fp](x: F) -> F:
     intercepted_by_capture("math.acosh")
 
 
-@acosh.specialize(target=CPU)
+@acosh.on(CPU)
 def _(x: f16 | bf16):
     """The inverse hyperbolic cosine of a half on a CPU, exact on every code.
 
@@ -31,7 +31,7 @@ def _(x: f16 | bf16):
     return fast.to(x.dtype) if _half_settled(fast, x) else acosh(x.to(f64)).to(x.dtype)
 
 
-@acosh.specialize(target=NV)
+@acosh.on(NV)
 def _(x: f16):
     """The inverse hyperbolic cosine of an f16 on an NVIDIA GPU, exact on every code.
 

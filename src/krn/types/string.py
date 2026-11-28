@@ -8,9 +8,9 @@ not one of these units: `graphemes` is refused at capture until the boundary tab
 
 from collections.abc import Iterator
 
-from krn import Vector, static_assert, struct
-from krn.frontend.declarations import intercepted_by_capture
-from krn.types import i32, u1, u8, u32
+from .. import Vector, static_assert, struct
+from ..frontend.declarations import intercepted_by_capture
+from . import i32, u1, u8, u32
 
 
 @struct

@@ -11,6 +11,7 @@ import inspect
 import math
 import warnings
 from collections.abc import Callable, Iterator
+from contextlib import suppress
 from dataclasses import dataclass
 from fractions import Fraction
 from functools import cache, cached_property
@@ -21,9 +22,8 @@ import mpmath.libmp
 import numpy as np
 import scipy.special
 
-from tests.helpers import narrow_grid
-from tests.helpers.exact_grid import ceil_to, floor_to, step
-
+from ...helpers import narrow_grid
+from ...helpers.exact_grid import ceil_to, floor_to, step
 from . import builders
 from .cells import paired
 from .constants import FLOATS, NARROW, PARTS, RATIONALS, VERSION
@@ -556,10 +556,9 @@ def _fractions(function: Callable[..., Fraction | None]) -> Callable[..., tuple[
     divides by zero."""
 
     def one(*arguments: Fraction) -> Fraction | None:
-        try:
+        with suppress(ZeroDivisionError):
             return function(*arguments)
-        except ZeroDivisionError:
-            return None
+        return None
 
     def evaluated(*operands: np.ndarray) -> tuple[np.ndarray, ...]:
         columns = [

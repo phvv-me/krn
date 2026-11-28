@@ -2,7 +2,8 @@
 
 from krn import Vector, items, kernel
 from krn import types as T
-from tests.kernels.literal_helpers import fused_plus
+
+from .literal_helpers import fused_plus
 
 
 def fused_here(a, b, c):

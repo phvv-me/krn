@@ -23,8 +23,7 @@ from collections import deque
 from collections.abc import Callable, Sequence
 from queue import SimpleQueue
 
-from krn.errors import QuarantinedError
-
+from ..errors import QuarantinedError
 from .api import Event, HostArgument
 from .retained import Retained
 
@@ -112,9 +111,22 @@ class Completion(Event):
         that reaches it resolves itself, such as a joined event, waits on its own resolution instead."""
 
 
-class Joined(Completion):
+class HostResolved(Completion):
+    """A completion the host thread that reaches it resolves itself, with no driver event of its own: a settle waits
+    for that resolution."""
+
+    def _finish(self) -> None:
+        self.wait()
+
+
+class Joined(HostResolved):
     """The work queued so far on several streams: it resolves once each stream's marker has, and fails with their
     failures together."""
+
+    @property
+    def members(self) -> tuple[Event, ...]:
+        """The marker of each stream this join covers, in the order they were joined."""
+        return self._markers
 
     def __init__(self, markers: Sequence[Event]) -> None:
         super().__init__()
@@ -125,14 +137,6 @@ class Joined(Completion):
             if marker.subscribe(self._arrived):
                 self._arrived()
 
-    @property
-    def members(self) -> tuple[Event, ...]:
-        """The marker of each stream this join covers, in the order they were joined."""
-        return self._markers
-
-    def _finish(self) -> None:
-        self.wait()
-
     def _arrived(self) -> None:
         with self._lock:
             self._left -= 1
@@ -142,6 +146,14 @@ class Joined(Completion):
 
     def elapsed_since(self, earlier: Event) -> float:
         raise TypeError("a joined event covers several streams, which have no clock: time the events of one stream")
+
+
+class Passed(HostResolved):
+    """A marker the host resolves itself once it has waited for the whole device: no driver event, since the device
+    has passed every launch queued before the wait."""
+
+    def elapsed_since(self, earlier: Event) -> float:
+        raise TypeError("a host marker has no clock: time the events of one stream")
 
 
 class Waiter:
@@ -182,11 +194,6 @@ class Keeper:
         self._refused: list[tuple[Held, ...]] = []
         self._fault: BaseException | None = None
 
-    @property
-    def full(self) -> bool:
-        with self._lock:
-            return len(self._open) >= KEEP_LIMIT
-
     def quarantine(self, cause: BaseException) -> None:
         """Refuse every later launch and release nothing again. A later fault replaces the one recorded as the cause."""
         with self._lock:
@@ -198,11 +205,14 @@ class Keeper:
         with self._lock:
             self._refuse_if_quarantined(name, arguments)
 
-    def keep(self, name: str, arguments: tuple[Held, ...]) -> None:
-        """Hold a launch's arguments until a marker after it completes."""
+    def keep(self, name: str, arguments: tuple[Held, ...]) -> bool:
+        """Hold a launch's arguments until a marker after it completes, and say whether a marker is due.
+
+        A marker is due once the holds no marker covers reach `KEEP_LIMIT`."""
         with self._lock:
             self._refuse_if_quarantined(name, arguments)
             self._open.append((name, arguments))
+            return len(self._open) >= KEEP_LIMIT
 
     def release(self) -> None:
         """Release the holds of every marker the device has passed, oldest first. A sync or a drain calls it after its

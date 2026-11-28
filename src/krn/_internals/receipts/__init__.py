@@ -1,1 +1,1 @@
-"""Receipts published to the documentation site: the schema they validate against, and the tool that exports them."""
+"""The schema that receipts published to the documentation site validate against."""

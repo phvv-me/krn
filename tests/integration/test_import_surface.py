@@ -11,7 +11,7 @@ import sys
 import pytest
 
 import krn
-from krn.errors import DeviceLookupError
+from krn._devices import DeviceLookupError
 
 VENDOR_PACKAGES = frozenset({"cuda", "objc", "Metal", "AppKit", "Foundation", "rubicon", "wgpu", "torch"})
 

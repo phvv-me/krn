@@ -8,11 +8,10 @@ import numpy as np
 import pytest
 
 import krn
-from krn import Blocks, Vector, grid, kernel, warp
+from krn import Blocks, Vector, catalog, grid, kernel, warp
 from krn import types as T
 from krn.debug import capture
 from krn.errors import CaptureError, TargetError
-from krn.facts import catalog
 
 
 @kernel

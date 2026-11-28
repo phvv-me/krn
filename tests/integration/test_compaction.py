@@ -10,8 +10,9 @@ import pytest
 import krn
 from krn import Items, Matrix, Tensor, Vector, items, kernel
 from krn import types as T
-from krn.runtime.api import Device
-from tests.integration.test_scan_layouts import LAYOUTS, SIZES, laid_out
+from krn.runtime.host import Device
+
+from .test_scan_layouts import LAYOUTS, SIZES, laid_out
 
 
 @kernel

@@ -2,9 +2,9 @@
 construct the translator does not print yet names the item that adds it; a launch whose tiles would run past their
 tensor names the tile, the tensor and its size."""
 
-from krn._internals.tile_dsl.refusal import TileRefusal
-from krn.compiler.ir import Expr, Stmt
-from krn.errors import TargetError
+from ...compiler.ir import Expr, Stmt
+from ...errors import TargetError
+from ..tile_dsl.refusal import TileRefusal
 
 EXCHANGE_REASON = (
     "reading a register tile at other coordinates needs a shared-memory exchange, which CuTe translation does not print"

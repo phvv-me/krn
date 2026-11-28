@@ -60,7 +60,7 @@ def tan[F: fp](x: F) -> F:
     intercepted_by_capture("math.tan")
 
 
-@tan.specialize(target=CPU)
+@tan.on(CPU)
 def _(x: f16 | bf16):
     """The tangent of a half on a CPU, exact on every code.
 
@@ -69,7 +69,7 @@ def _(x: f16 | bf16):
     return fast.to(x.dtype) if _half_settled(fast, x) else tan(x.to(f64)).to(x.dtype)
 
 
-@tan.specialize(target=Apple)
+@tan.on(Apple)
 def _(x: bf16):
     """The tangent of a bf16 on an Apple GPU: the f32 function, rounded once.
 
@@ -81,7 +81,7 @@ def _(x: bf16):
     return result
 
 
-@tan.specialize(target=Apple)
+@tan.on(Apple)
 def _(x: f16):
     """The tangent of an f16 on an Apple GPU: the f32 function, rounded once.
 
@@ -89,7 +89,7 @@ def _(x: f16):
     return tan(x.to(f32)).to(x.dtype)
 
 
-@tan.specialize(target=NV)
+@tan.on(NV)
 def _(x: f16):
     """The tangent of an f16 on an NVIDIA GPU, exact on every code.
 

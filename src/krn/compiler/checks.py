@@ -14,9 +14,9 @@ import math
 from dataclasses import dataclass
 from functools import reduce
 
-from krn._internals.records import Message
-from krn.compiler.dtypes import F32, F64, I32, I64, PY_INT, U1, Dtype, Kind, sint, uint
-from krn.compiler.ir import (
+from .._internals.records import Message
+from .dtypes import F32, F64, I32, I64, PY_INT, U1, Dtype, Kind, sint, uint
+from .ir import (
     Binary,
     Bitcast,
     Cast,
@@ -31,7 +31,6 @@ from krn.compiler.ir import (
     Unary,
     Var,
 )
-
 from .validity import can_be_invalid, children
 
 INTEGER = (Kind.SINT, Kind.UINT)
@@ -73,11 +72,12 @@ def precision(number: int) -> int:
     return (magnitude >> ((magnitude & -magnitude).bit_length() - 1)).bit_length() if magnitude else 0
 
 
-def may_be_empty(operand: Expr) -> bool:
-    """Whether a tile operand can hold an invalid lane, so that a mean over it can find a row with no valid
-    element. Every
-    tile variable it reads is taken as masked, which is the conservative answer."""
-    return can_be_invalid(operand, frozenset(_tile_variables(operand)))
+def has_invalid_lane(operand: Expr, whole: frozenset[str] = frozenset()) -> bool:
+    """Whether a tile operand can hold an invalid lane, so that a reduction over it can find an empty row.
+
+    Every tile variable it reads is taken as masked, the conservative answer, but those `whole` names: variables
+    assigned only values with no invalid lane."""
+    return can_be_invalid(operand, frozenset(_tile_variables(operand)) - whole)
 
 
 def _tile_variables(e: Expr) -> set[str]:
@@ -88,12 +88,14 @@ def _tile_variables(e: Expr) -> set[str]:
 class Checks:
     """The checks of one scalar or tile operation or conversion, whose operands are variables or constants, so each may
     be read more than once. The operation's type is `expr`'s: a tile of its shape gives tile conditions. `explicit` adds
-    the overflow failures of `checked_*`, which plain operators do not have."""
+    the overflow failures of `checked_*`, which plain operators do not have. `whole` names the tile variables that hold
+    no invalid lane, so that a reduction over one has no empty row."""
 
-    def __init__(self, expr: Expr, explicit: bool = False) -> None:
+    def __init__(self, expr: Expr, *, explicit: bool = False, whole: frozenset[str] = frozenset()) -> None:
         self.expr = expr
         self.span = expr.span
         self.explicit = explicit
+        self.whole = whole
 
     def conditions(self) -> tuple[Check, ...]:
         match self.expr:
@@ -105,9 +107,9 @@ class Checks:
                 return (Check(self.equal(a, self.low), OverflowError, f"{self.dtype} negation overflows"),)
             case Cast(operand=x):
                 return self.convert(x)
-            case Reduce(op=Reduction.COUNT, serves=Serves.MEAN) as count if may_be_empty(count.operand):
+            case Reduce(op=Reduction.COUNT, serves=Serves.MEAN) as count if has_invalid_lane(count.operand, self.whole):
                 return (Check(self.equal(count, 0), ZeroDivisionError, EMPTY_MEAN),)
-            case Reduce(op=Reduction.MAX | Reduction.MIN) as extreme if may_be_empty(extreme.operand):
+            case Reduce(op=Reduction.MAX | Reduction.MIN) as extreme if has_invalid_lane(extreme.operand, self.whole):
                 count = Reduce(
                     self.typed(I32),
                     Reduction.COUNT,
@@ -144,8 +146,10 @@ class Checks:
         match op:
             case Op.DIV:
                 return self.divide(a, b)
-            case Op.MOD:
+            case Op.MOD if not isinstance(b, Const) or b.value == 0:  # a nonzero constant divisor never fails
                 return (Check(self.equal(b, 0), ZeroDivisionError, DIVISION_BY_ZERO),)
+            case Op.MOD:
+                return ()
         if not self.explicit:
             return ()
         match op:
@@ -186,8 +190,12 @@ class Checks:
         return (Check(self.compare(Op.MUL_OVERFLOWS, a, b), OverflowError, message),)  # the multiply's overflow flag
 
     def divide(self, a: Expr, b: Expr) -> tuple[Check, ...]:
-        checks = [Check(self.equal(b, 0), ZeroDivisionError, DIVISION_BY_ZERO)]
-        if self.signed:
+        """A division fails on a zero divisor, and a signed one on the lowest value over -1. A constant divisor
+        decides both when the kernel is captured, so it takes no check that could never fire: one fewer failure state,
+        and a launch with none needs no error buffer."""
+        constant = b.value if isinstance(b, Const) else None
+        checks = [] if constant not in (None, 0) else [Check(self.equal(b, 0), ZeroDivisionError, DIVISION_BY_ZERO)]
+        if self.signed and constant in (None, -1):
             minimum = self.compare(Op.LAND, self.equal(a, self.low), self.equal(b, -1))
             checks.append(Check(minimum, OverflowError, f"{self.dtype} division overflows"))
         return tuple(checks)

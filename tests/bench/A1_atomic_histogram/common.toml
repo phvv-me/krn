@@ -1,0 +1,67 @@
+# Correctness folder A1: an atomic histogram over every uint16 pattern (65536 items, kbench's `codes` distribution), binned by
+# the low byte into 256 bins. Each item adds one to its bin with an atomic add; the patterns come in order, so each
+# block's consecutive patterns reach every bin and all blocks collide on every bin (the high byte kept each bin's
+# patterns inside one block, so no add crossed blocks; changed 2026-11-24). Each bin receives exactly 256 items, so the
+# counts are exact in u32 and in float16 and bfloat16 (integers up to 256 are exact in both), and the check is exact.
+title = "Atomic histogram over every 16-bit pattern: u32, float16 and bfloat16 bins, colliding across blocks"
+topics = ["atomics", "contention", "histogram", "exhaustive"]
+seed = 20261113
+
+[sizes.kb]
+codes = 65536
+bins = 256
+
+[sizes.mid]
+codes = 65536
+bins = 256
+
+[sizes.small]
+codes = 65536
+bins = 256
+
+# Every bin is checked at every size class: the batch is the bins, and the inputs are not sampled.
+[check]
+batch = "bins"
+samples = 256
+
+[inputs.codes]
+dtype = "uint16"
+shape = ["codes"]
+distribution = "codes"
+low = 0.0
+high = 65535.0
+
+[tolerance]
+rtol = 0.0
+atol = 0.0
+
+[work]
+unit = "op"
+ops = "codes"
+bytes = "2 * codes + 12 * bins"
+
+[provenance.krn]
+source = "written for krn: one item per pattern, atomic.add of one into the bin of its low byte, for u32, f16 and bf16 bins"
+
+[provenance.numpy]
+source = "numpy bincount of the low bytes, in int64, for each bin column"
+
+[provenance.torch]
+source = "written for this folder: torch.bincount of the low bytes, torch's histogram call (atomic adds into the bins on CUDA), one count cast into the u32, float16 and bfloat16 bins"
+strictness = "exact integer counts; every count (256) is exact in float16 and bfloat16"
+
+[provenance.triton]
+source = "https://github.com/triton-lang/triton"
+path = "python/tutorials/01-vector-add.py; python/triton/language/core.py (tl.histogram, tl.atomic_add)"
+revision = "v3.9.0"
+license = "MIT"
+adapted = "the flat grid of 1024-pattern programs and the mask of the tutorial; each program bins its patterns' low bytes with tl.histogram and adds its 256 counts into the u32, float16 and bfloat16 bins with tl.atomic_add, so the 64 programs collide on every bin; no autotuning"
+strictness = "exact: a program's counts and every bin's total are integers exact in float16 and bfloat16"
+
+[provenance.helion]
+source = "https://github.com/pytorch/helion"
+path = "helion/language/atomic_ops.py (hl.atomic_add); examples/add.py; examples/embedding.py"
+revision = "v1.6.0"
+license = "BSD-3-Clause"
+adapted = "the 1-D tile loop of add.py over the patterns, one hl.atomic_add of one an item into the u32, float16 and bfloat16 bins, indexed by the tensor of low bytes as embedding.py gathers; a fixed Config of 1024-pattern tiles and 4 warps; no autotuning. The float16 and bfloat16 scatter adds are each about 1.4 ms of the call on the RTX 5080 (u32 and float32 about 19 us; Helion 1.6.0, 2026-11-24), measured one bin type at a time with the earlier high-byte bins: the 16-bit adds of one item each into 256 contended bins are the slow part"
+strictness = "exact: one is added per item, and every bin's total (256) is exact in float16 and bfloat16"

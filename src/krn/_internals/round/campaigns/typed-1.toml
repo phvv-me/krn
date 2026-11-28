@@ -1,0 +1,71 @@
+# The typed round (kbench.campaign): the 57 folders that run at narrow types, krn against torch and torch_compile, the
+# languages whose versions are written for every type, at the mid size; the board round holds every other language's
+# rows of them. Plans and state: roadmap/05-profiling/board-campaigns.md.
+name = "typed-1"
+seed = 1
+replicates = 2
+languages = ["krn", "torch", "torch_compile"]
+examples = [
+    "E1_acos",
+    "E1_asin",
+    "E1_atan",
+    "E1_cos",
+    "E1_cosh",
+    "E1_erf",
+    "E1_exp",
+    "E1_exp2",
+    "E1_expm1",
+    "E1_floor",
+    "E1_log",
+    "E1_log1p",
+    "E1_log2",
+    "E1_sin",
+    "E1_sinh",
+    "E1_sqrt",
+    "E1_tan",
+    "E2_digamma",
+    "E2_erfc",
+    "E2_erfinv",
+    "E2_expit",
+    "E2_gamma",
+    "E2_gammaln",
+    "E2_i0",
+    "E2_i0e",
+    "E2_i1",
+    "E2_j0",
+    "E2_j1",
+    "E2_ndtr",
+    "L1_001_square_matmul",
+    "L1_019_relu",
+    "L1_020_leaky_relu",
+    "L1_021_sigmoid",
+    "L1_022_tanh",
+    "L1_023_softmax",
+    "L1_024_log_softmax",
+    "L1_025_swish",
+    "L1_026_gelu",
+    "L1_027_selu",
+    "L1_028_hard_sigmoid",
+    "L1_029_softplus",
+    "L1_030_softsign",
+    "L1_031_elu",
+    "L1_032_hardtanh",
+    "L1_034_instance_norm",
+    "L1_035_group_norm",
+    "L1_036_rms_norm",
+    "L1_037_frobenius_norm",
+    "L1_038_l1_norm",
+    "L1_039_l2_norm",
+    "L1_040_layernorm",
+    "L1_089_cumsum",
+    "L1_094_mse_loss",
+    "L1_095_cross_entropy_loss",
+    "L1_096_huber_loss",
+    "L1_099_triplet_margin_loss",
+    "L1_100_hinge_loss",
+]
+arguments = ["--bench-size", "mid", "-W", "ignore"]
+timeout = 3600
+test_timeout = 600
+prime_timeout = 3600
+prime_compile_seconds = 600

@@ -2,8 +2,7 @@
 
 from typing import Self
 
-from krn._internals.dataclass import value
-
+from .._internals.dataclass import value
 from .._internals.records import JSON, Message, Site
 from .._internals.records import SiteTable as RecordSiteTable
 from .._internals.records.jsonio import json_int, json_list, json_object, json_text

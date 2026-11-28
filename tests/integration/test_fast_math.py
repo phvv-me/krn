@@ -12,15 +12,14 @@ import numpy as np
 import pytest
 
 import krn
-from krn import Items, Vector, items, kernel
+from krn import Items, Kernel, Vector, items, kernel
 from krn import types as T
 from krn._internals.dataclass import value
 from krn.debug import capture
 from krn.errors import CaptureError
 from krn.facts.targets import NV, Apple
 from krn.fast import math as fast
-from krn.frontend.kernel import Kernel
-from krn.runtime.api import Device
+from krn.runtime.host import Device
 
 N = 4096
 SEED = 2026

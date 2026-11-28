@@ -23,8 +23,9 @@ import krn
 from krn import Kernel, Matrix, Portable, Reproducibility, Tiles, Vector, block, configure, items, kernel, zeros
 from krn import types as T
 from krn.errors import TargetError
-from krn.runtime.api import Device
-from tests.helpers.named_refusals import checked, not_run, ran
+from krn.runtime.host import Device
+
+from ..helpers.named_refusals import checked, not_run, ran
 
 COLUMNS = 32
 ROWS = 64

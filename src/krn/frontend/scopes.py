@@ -3,7 +3,7 @@
 Execution functions live in `groups`; `Mask` covers both 32-lane and 64-lane warps.
 """
 
-from krn._internals.operation import (
+from .._internals.operation import (
     Builder,
     Libm,
     Services,
@@ -13,13 +13,12 @@ from krn._internals.operation import (
     missing,
     refuse,
 )
-from krn.compiler.dtypes import INTEGERS, U32, Dtype
-from krn.compiler.ir import Expr, Intrinsic
-from krn.errors import CaptureError, Span
-from krn.facts.targets import AMD, CPU, NV, Apple, Target
-from krn.types.numbers.integer import Integer, u32, u64
-from krn.types.numbers.scalar import Scalar
-
+from ..compiler.dtypes import INTEGERS, U32, Dtype
+from ..compiler.ir import Expr, Intrinsic
+from ..errors import CaptureError, Span
+from ..facts.targets import AMD, CPU, NV, Apple, Target
+from ..types.numbers.integer import Integer, u32, u64
+from ..types.numbers.scalar import Scalar
 from .declarations import intercepted_by_capture
 from .memory import Vector
 
@@ -41,9 +40,13 @@ def _bits(name: str, result: Dtype | None) -> Builder:
 
 
 class Dim3:
-    x: u32
-    y: u32
-    z: u32
+    """A launch count along x, y and z, non-negative and below 2**31.
+
+    It takes the integer type it meets in a kernel (CONTRIBUTING rule 52)."""
+
+    x: int
+    y: int
+    z: int
 
 
 @compose(_bits("popcount", U32), Target, operands=INTEGERS)

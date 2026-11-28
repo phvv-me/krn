@@ -10,9 +10,10 @@ import pytest
 
 import krn
 from krn import Items, T, host
-from krn.backends.lowered import Lowered
+from krn.backends import Lowered
 from krn.profile import Profiler
-from tests.helpers.example_kernels import saxpy
+
+from ..helpers.example_kernels import saxpy
 
 THREADS = 8
 REFUSAL = "only one Profiler may be active in a process"

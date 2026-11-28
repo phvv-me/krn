@@ -16,8 +16,7 @@ from typing import ClassVar
 import jsonschema
 from jsonschema.protocols import Validator
 
-from krn._internals.dataclass import value
-
+from ..dataclass import value
 from .model import Evidence, Level, Reproducibility, Result, Scope, Status, legal
 
 SCHEMA_FILE = Path(__file__).parents[1] / "receipts" / "schema.json"

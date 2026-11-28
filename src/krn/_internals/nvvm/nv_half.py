@@ -12,9 +12,8 @@ function of `krn.math` on an NVIDIA device is NVIDIA's own definition. The `f32`
 
 import struct
 
-from krn._internals.dataclass import value
-from krn.compiler.dtypes import BF16, F16, F32, Dtype
-
+from ...compiler.dtypes import BF16, F16, F32, Dtype
+from ..dataclass import value
 from .function import Function
 from .literal import Literal
 

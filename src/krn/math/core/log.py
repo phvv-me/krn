@@ -46,13 +46,13 @@ def log[F: fp](x: F) -> F:
     return log2(x) * 0.6931471805599453
 
 
-@log.specialize(target=NV, method="approx")
+@log.on(NV, method="approx")
 def _(x: f32):
     """The approximate natural logarithm of an f32 on an NVIDIA GPU: `lg2.approx.f32` times ln 2."""
     return fast.log(x)
 
 
-@log.specialize
+@log.on
 def _(x: f16 | bf16):
     """The natural logarithm of a half through f32, rounded once, where its device has no half function of its own.
 
@@ -61,7 +61,7 @@ def _(x: f16 | bf16):
     return log(x.to(f32)).to(x.dtype)
 
 
-@log.specialize(target=CPU)
+@log.on(CPU)
 def _(x: f32):
     """The natural logarithm of an f32 on a CPU: the branch-free kernel, which runs in SIMD lanes.
 
@@ -70,7 +70,7 @@ def _(x: f32):
     return _log_lanes(x)
 
 
-@log.specialize(target=CPU)
+@log.on(CPU)
 def _(x: f16 | bf16):
     """The natural logarithm of a half on a CPU: a branch-free f32 kernel that runs in SIMD lanes, rounded once."""
     return _log_lanes(x.to(f32)).to(x.dtype)
@@ -96,7 +96,7 @@ def _from_parts[C: cfp](x: C) -> C:
     return x.dtype(near_one if size > 0.5 and size < 2.0 else far, math.atan2(imag, real))
 
 
-@log.specialize
+@log.on
 def _[C: (c64, c128)](x: C):
     """The logarithm of a complex value, from its parts. A `c32` computes in `c64` and rounds once."""
     return _from_parts(x)
@@ -123,13 +123,13 @@ def _ordinary[C: cfp](x: C) -> C:
     return _from_parts(x)
 
 
-@log.specialize(scalar=True)
+@log.on(scalar=True)
 def _[C: (c64, c128)](x: C):
     """The logarithm of one complex value: the row for any operand, with the ordinary range computed alone."""
     return _ordinary(x)
 
 
-@log.specialize(target=CPU)
+@log.on(CPU)
 def _(x: c64):
     """The logarithm of a `c64` on a CPU, its real part computed in f64 and rounded once.
 
@@ -146,7 +146,7 @@ def _(x: c64):
     return _from_parts(x)
 
 
-@log.specialize(target=CPU)
+@log.on(CPU)
 def _(x: c128):
     """The logarithm of one `c128` on a CPU: the row for one value with its angle from the f64 kernel.
 
@@ -164,7 +164,7 @@ def _(x: c128):
     return _from_parts(x)
 
 
-@log.specialize
+@log.on
 def _[I: Integer](x: I):
     """The logarithm of an integer, rounded to the nearest integer of its type: a count of constants, with no float.
 
@@ -178,7 +178,7 @@ def _[I: Integer](x: I):
     return _log_whole(x)
 
 
-@log.specialize
+@log.on
 def _[Q: frac](x: Q):
     """The logarithm of a fraction, as a fraction of its type: the float value on a power-of-two denominator.
 
