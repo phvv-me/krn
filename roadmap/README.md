@@ -38,28 +38,49 @@ The dated sections this page held until 2026-11-18, the log of `krn.math` it hel
     has no table to leave out.
   - silo (RTX 5080): its board parts 3 and 4 were cancelled with the owner's word, and it runs the same suite and
     every example on the committed base.
-- **The program from here** (owner, 2026-11-28: "reorganize the code and ensure that everything is kept simple
-  and neat", "I don't want any lost features", "the goal here is to reduce the number of tokens"), in order:
-  1. Dead code out. Done: 41.7k tokens of modules nothing imports; the math table (44k tokens of code, a 3.4 MB
-     ledger and 9,936 generated cells) replaced by `tests/integration/test_math_functions.py`, 166 lines that read
-     the functions from `krn.math` and check them at f4, f6, f8, f16, bf16 and f32 (owner: "loops through everything
-     that is implemented in current math, using Python inspection"; the special functions run with `--math`); the
-     leaderboard harness from 121k tokens to 54k.
-  2. The old printer path out (`backend.lower` of the CUDA, Metal and CPU backends and what only it reaches: about
-     75k tokens of `_internals/nvvm` that the IL never imports, more inside the shared modules). On the M4 Pro, 92 of
-     2,897 builds of the suite still take it, for these forms, which then raise a `NotImplementedError` that says the
-     form comes later, until each is built on the IL: exception regions (`Try`, 30 builds), block templates
-     (`Blocked`, 16, the pooling kernels), `tile.reshape` (12, matvec and vecmat), an element packed below a byte
-     (6), a collective under a run-time lane mask (5), cache hints (8), a block-scope atomic (4), a constant in a
-     tile (4), `print` in a kernel (3), `async_copy` (2), a complex lane exchange (2).
-  3. Fewer tokens. Measured on 2026-11-28 (bytes / 4): docstrings and comments are 420k of 1,507k (28%), imports 80k
-     (31k of them in `krn.math`, one function a file), `compiler/capture.py` is one file of about 9,700 lines.
-     Shorter names, fewer imports, comprehensions, third-party libraries where they replace our code.
-  4. The leaderboard ([#leaderboard-pytest](05-profiling/leaderboard-pytest.md)): the environments installed from
-     `tests/bench/harness` and `packages/kbench` removed, the folders under topics, the 6 narrow types, one round
-     on every device into the lake, the site's first page from it.
-  5. A second NVIDIA backend that writes CUDA-Python source beside the NVVM one, and types read from a checker
-     (pyrefly or ty) where the compiler now needs casts.
+- **The owner's tasks of 2026-11-28, in order** ("reorganize the code and ensure that everything is kept simple and
+  neat", "I don't want any lost features", "the goal here is to reduce the number of tokens", "ensure that you are
+  aware of all the tasks that I've given you"). Marks: `[x]` done, `[~]` in progress, `[ ]` not started.
+  1. `[x]` The state on GitHub and PyPI read; `main` holds the work, committed locally.
+  2. `[x]` Modules nothing imports deleted (41.7k tokens).
+  3. `[x]` The math table replaced by `tests/integration/test_math_functions.py`: the functions read from `krn.math`
+     by inspection, the common ones by default, `--math`, `--math-types`, `--math-devices` for the rest; types f4, f6,
+     f8, f16, bf16, f32 ("I don't think we need F64 or 128 by now").
+  4. `[~]` The old printer path out. Done: its entry points (`backend.lower` of the CUDA, Metal and CPU backends, the
+     kernel printer's `module`, the forced old path), so a form the IL does not take raises `FormNotImplemented`, a
+     `NotImplementedError` that says it comes later. Open: the gate on the M4 Pro and silo; the tests and examples of
+     the forms below marked as waiting, and their leaderboard versions removed ("you can remove the things that are
+     not implemented from the benchmark"); then the printer code nothing runs any more deleted by coverage of both
+     gates (about 75k tokens of `_internals/nvvm`; a prune by names was tried and is too coarse). The forms, by
+     builds on the M4 Pro (92 of 2,897): exception regions (`Try`, 30), block templates (`Blocked`, 16, pooling),
+     `tile.reshape` (12, matvec and vecmat), cache hints (8), an element packed below a byte (6), a collective under
+     a run-time lane mask (5), a block-scope atomic (4), a constant in a tile (4), `print` in a kernel (3),
+     `async_copy` (2), a complex lane exchange (2). Each is a task of its own under milestone 3, ported in that order.
+  5. `[ ]` The 5 hardware tests still failing on the M4 Pro (listed above).
+  6. `[ ]` Comments out of the code: only `TODO` and `FIXME` comments stay (and tool directives such as `# noqa`);
+     no module docstrings; docstrings on functions and classes only, and short. Measured: comments 42k tokens,
+     docstrings 378k of 1,507k.
+  7. `[ ]` Shorter names, close to PyTorch, CUDA and NumPy: `async_copy` becomes `copy`; the functions ending in
+     `val` lose it (`polyval` becomes `poly`); a census of the public names first, then one rename a commit.
+  8. `[ ]` Fewer tokens by structure: imports (80k, 31k of them in `krn.math`), `compiler/capture.py` (one file of
+     about 9,700 lines), third-party libraries in place of our code (Hypothesis and pytest plugins in the tests
+     first).
+  9. `[~]` The leaderboard ([#leaderboard-pytest](05-profiling/leaderboard-pytest.md)). Done: pytest alone, the
+     harness from 121k tokens to 54k. Open: the environments installed from `tests/bench/harness` and
+     `packages/kbench` removed; the folders under topics; the 6 narrow types; first-call and warm-up times kept
+     beside the run time, each measured several times; a Bayesian comparison with plots (PyMC or a small library,
+     outside the harness); easy to point at a new host or a new type through mainboard.
+  10. `[ ]` The history of the leaderboard: small files (one a release or a round, medians only) that the site
+      downloads and parses, in the repository if they stay small, else a data branch; a page of the tool's
+      evolution.
+  11. `[ ]` The PORTABLE drive holds the lake only: the other folders (about 195 GB) go once the owner confirms the
+      list.
+  12. `[ ]` The roadmap itself: milestones broken down and reordered so nothing to do is lost; this list moves
+      there.
+  13. `[ ]` Push `main` once the gates pass, without publishing: the version stays at the released 0.0.1 until the
+      owner names the deliverable of the next release.
+  14. `[ ]` Later: a second NVIDIA backend that writes CUDA-Python source beside the NVVM one; types read from a
+      checker (pyrefly or ty) where the compiler now needs casts.
 - **Working in the 0.0.2 copy** (2026-11-28): ruff, format, pyrefly and ty clean; the device-free tests pass.
   - The two leaderboard failures are correct at every type on the M4 Pro. N2_rounding_modes was a krn bug: Metal's
     round gives +0 for a negative x that rounds to zero, so Apple's `round_away` takes the composite. E2_erfinv's fp8
