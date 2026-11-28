@@ -1,6 +1,4 @@
 from ..._internals.forms import RealVersioned
-from ..._internals.operation import Container, add_row
-from ...compiler.dtypes import F32
 from ._base import Apple, _libm, f32, fp, i32, intercepted_by_capture, kernel, math, operation
 from ._erf_middle import _erf_middle
 from ._erf_near import _erf_near
@@ -154,8 +152,8 @@ def erfc[F: fp](x: F) -> F:
     intercepted_by_capture("math.erfc")
 
 
-@add_row(erfc, Apple, operands=frozenset({F32}), kinds=frozenset({Container.TILE}))
-def _erfc_apple[F: fp](x: F) -> F:
+@erfc.on(Apple, tile=True)
+def _erfc_apple(x: f32):
     ax = copysign(x, 1.0)
     small = _erf_near(ax)
     near = (ax * (1.0 + small) - 1.0) * -1.0 if ax < 0.25 else (ax * small + (ax - 0.5) - 0.5) * -1.0
@@ -165,8 +163,8 @@ def _erfc_apple[F: fp](x: F) -> F:
     return x if x != x else value if x >= 0.0 else (value - 2.0) * -1.0
 
 
-@add_row(erfc, Apple, operands=frozenset({F32}), kinds=frozenset({Container.SCALAR, Container.TENSOR}))
-def _erfc_apple_dd[F: fp](x: F) -> F:
+@erfc.on(Apple, tile=False)
+def _erfc_apple_dd(x: f32):
     ax = copysign(x, 1.0)
     small = _erf_near(ax)
     near = (ax * (1.0 + small) - 1.0) * -1.0 if ax < 0.25 else (ax * small + (ax - 0.5) - 0.5) * -1.0

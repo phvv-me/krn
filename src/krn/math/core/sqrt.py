@@ -1,6 +1,6 @@
 from ..._internals.forms import Rounded
-from ..._internals.operation import FLOAT32_64, add_row
-from ...compiler.dtypes import BF16, F32, F128
+from ..._internals.operation import FLOAT32_64
+from ...compiler.dtypes import BF16, F128
 from ...compiler.ir import Fn, Math
 from ...facts.targets import AMD, Feature, Intel
 from ...types.numbers.floating import c64, c128, cfp
@@ -50,8 +50,8 @@ def sqrt[F: fp](x: F) -> F:
     intercepted_by_capture("math.sqrt")
 
 
-@add_row(sqrt, AMD, Intel, operands=frozenset({F32}))
-def _sqrt_composed_row[F: fp](x: F) -> F:
+@sqrt.on(AMD | Intel)
+def _sqrt_composed_row(x: f32):
     return sqrt_composed(x)
 
 

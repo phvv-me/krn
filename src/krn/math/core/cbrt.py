@@ -1,5 +1,3 @@
-from ..._internals.operation import add_row
-from ...compiler.dtypes import F32
 from ._base import CPU, NV, Apple, Unary, _libm, bf16, f16, f32, f64, fp, intercepted_by_capture, operation, u16
 from ._half_settled import _half_settled
 from .bitcast import bitcast
@@ -17,8 +15,8 @@ def cbrt[F: fp](x: F) -> F:
     intercepted_by_capture("math.cbrt")
 
 
-@add_row(cbrt, Apple, operands=frozenset({F32}))
-def _cbrt_apple[F: fp](x: F) -> F:
+@cbrt.on(Apple)
+def _cbrt_apple(x: f32):
     a = copysign(x, 1.0)
     y = exp(log(a) / 3.0)
     y = y + (a / (y * y) - y) / 3.0

@@ -1,6 +1,4 @@
 from ..._internals.forms import RealVersioned
-from ..._internals.operation import add_row
-from ...compiler.dtypes import F32
 from ._base import CPU, NV, Apple, _libm, bf16, f16, f32, f64, fp, intercepted_by_capture, math, operation
 from ._erf_middle import _erf_middle
 from ._erf_near import _erf_near
@@ -46,8 +44,8 @@ def _(x: f32):
     return far if size >= ERF_NEAR else near
 
 
-@add_row(erf, Apple, operands=frozenset({F32}))
-def _erf_apple[F: fp](x: F) -> F:
+@erf.on(Apple)
+def _erf_apple(x: f32):
     ax = copysign(x, 1.0)
     small = ax * (1.0 + _erf_near(ax))
     middle = _erf_middle(ax) + 8.45062911510467529297e-01

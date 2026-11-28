@@ -1,7 +1,5 @@
 from ..._internals.forms import Analytic
-from ..._internals.operation import add_row
-from ...compiler.dtypes import F32, F64
-from ._base import CPU, _libm, fp, intercepted_by_capture, operation
+from ._base import CPU, _libm, f32, f64, fp, intercepted_by_capture, operation
 from .abs import abs
 from .cos import cos
 from .floor import floor
@@ -18,8 +16,8 @@ def cospi[F: fp](x: F) -> F:
     intercepted_by_capture("math.cospi")
 
 
-@add_row(cospi, CPU, operands=frozenset({F32, F64}))
-def _cospi_cpu[F: fp](x: F) -> F:
+@cospi.on(CPU)
+def _cospi_cpu[F: (f32, f64)](x: F) -> F:
     """cos(pi x) from x reduced by halves, as `_sinpi_cpu` reduces it: a half integer gives +0."""
     even = abs(x) >= 9007199254740992.0
     held = x * 0.0 if even else x

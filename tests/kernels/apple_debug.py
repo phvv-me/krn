@@ -23,12 +23,12 @@ def none_returns_array(x: Vector[T.f32]) -> None:
     out = empty_like(x)
     for i in items(x.shape[0]):
         out[i] = x[i]
-    return out
+    return out  # NONE-RETURN
 
 
 @kernel
 def breaks(x: Vector[T.f32], out: Vector[T.f32]) -> None:
     i = grid.thread_rank()
     if i < x.shape[0]:
-        breakpoint()
+        breakpoint()  # BREAK-LINE
         out[i] = x[i]

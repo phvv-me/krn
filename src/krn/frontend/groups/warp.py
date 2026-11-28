@@ -2,18 +2,18 @@ from ..._internals.operation import (
     NO_SHUFFLE,
     NO_SHUFFLE_INSTEAD,
     Group,
-    add_row,
     collective,
     declaration,
     missing,
     native,
     operation,
+    overload,
     refuse,
 )
 from ...compiler.contract import Reproducibility
 from ...compiler.dtypes import BF16, F16, F32, F64, I32, INTEGERS, U1, U8, U16, U32, Dtype, sint
 from ...facts.targets import AMD, CPU, NV, Apple, Intel
-from ...types.numbers.integer import Integer, u1, u32
+from ...types.numbers.integer import Integer, i32, u1, u32
 from ...types.numbers.scalar import Scalar
 from ..declarations import intercepted_by_capture, native_only
 from ..scopes import Mask
@@ -169,16 +169,16 @@ def _redux_add[T: Scalar](x: T, mask: u32) -> T:
     native_only("warp._redux_add")
 
 
-@add_row(sum, NV, minimum=NV[80], operands=frozenset({I32}))
-def _sum_nv_signed[T: Scalar](x: T) -> T:
+@overload(sum, NV, minimum=NV[80])
+def _sum_nv_signed(x: i32):
     """The lanes executing the call, so a partial warp names its own lanes and not the ones it lacks: a full mask names
     lanes that never execute, which PTX leaves undefined."""
     together = cg.coalesced_threads()
     return _redux_add(x, u32(together.members))
 
 
-@add_row(sum, NV, minimum=NV[80], operands=frozenset({U32}))
-def _sum_nv_unsigned[T: Scalar](x: T) -> T:
+@overload(sum, NV, minimum=NV[80])
+def _sum_nv_unsigned(x: u32):
     together = cg.coalesced_threads()
     return _redux_add(x, u32(together.members))
 

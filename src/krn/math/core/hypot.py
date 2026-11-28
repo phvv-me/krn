@@ -1,6 +1,4 @@
-from ..._internals.operation import add_row
-from ...compiler.dtypes import F32
-from ._base import Apple, Binary, _libm, fp, intercepted_by_capture, operation
+from ._base import Apple, Binary, _libm, f32, fp, intercepted_by_capture, operation
 from .copysign import copysign
 from .fma import fma
 from .isfinite import isfinite
@@ -16,8 +14,8 @@ def hypot[F: fp](x: F, y: F) -> F:
     intercepted_by_capture("math.hypot")
 
 
-@add_row(hypot, Apple, operands=frozenset({F32}))
-def _hypot_apple[F: fp](x: F, y: F) -> F:
+@hypot.on(Apple)
+def _hypot_apple(x: f32, y: f32):
     a = copysign(x, 1.0)
     b = copysign(y, 1.0)
     big = a if a >= b else b

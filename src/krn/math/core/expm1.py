@@ -1,5 +1,3 @@
-from ..._internals.operation import Container, add_row
-from ...compiler.dtypes import F32
 from ._base import (
     CPU,
     NV,
@@ -46,8 +44,8 @@ def expm1[F: fp](x: F) -> F:
     intercepted_by_capture("math.expm1")
 
 
-@add_row(expm1, Apple, operands=frozenset({F32}), kinds=frozenset({Container.SCALAR, Container.TENSOR}))
-def _expm1_apple_fdlibm[F: fp](x: F) -> F:
+@expm1.on(Apple, tile=False)
+def _expm1_apple_fdlibm(x: f32):
     z = where(isfinite(x), where(x < -40.0, -40.0, where(x >= 88.72283935546875, 88.0, x)), 0.0)
     ax = abs(z)
     mid = ax > 0.3465735912322998
@@ -99,8 +97,8 @@ def _expm1_apple_fdlibm[F: fp](x: F) -> F:
     return where(x < -40.0, -1.0, out)
 
 
-@add_row(expm1, Apple, operands=frozenset({F32}), kinds=frozenset({Container.TILE}))
-def _expm1_apple[F: fp](x: F) -> F:
+@expm1.on(Apple, tile=True)
+def _expm1_apple(x: f32):
     u = exp(x)
     scaled = (u - 1.0) / log(u) * x
     value = u - 1.0 if x >= 1.0 or u == 0.0 else scaled

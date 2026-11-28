@@ -1,7 +1,5 @@
 from ..._internals.forms import Analytic
-from ..._internals.operation import add_row
-from ...compiler.dtypes import F32, F64
-from ._base import CPU, _libm, fp, intercepted_by_capture, operation
+from ._base import CPU, _libm, f32, f64, fp, intercepted_by_capture, operation
 from .abs import abs
 from .copysign import copysign
 from .cos import cos
@@ -18,8 +16,8 @@ def sinpi[F: fp](x: F) -> F:
     intercepted_by_capture("math.sinpi")
 
 
-@add_row(sinpi, CPU, operands=frozenset({F32, F64}))
-def _sinpi_cpu[F: fp](x: F) -> F:
+@sinpi.on(CPU)
+def _sinpi_cpu[F: (f32, f64)](x: F) -> F:
     """sin(pi x) from x reduced by halves, which is exact: x = n / 2 + r with n whole and |r| at most 1/4. The rounded
     pi then multiplies r alone, so a whole x gives a zero with the sign of x, and a large x loses nothing."""
     even = abs(x) >= 9007199254740992.0
