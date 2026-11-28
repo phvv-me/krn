@@ -206,6 +206,10 @@ class MethodNotImplemented(CaptureError, NotImplementedError):
     """A version of a function, named with `method=`, that the type of the operand has no path for on the target."""
 
 
+class FormNotImplemented(CaptureError, NotImplementedError):
+    """A form of the language that the compiler does not build yet. It is planned, and the message names it."""
+
+
 class SettingError(ValueError):
     """An override cannot be interpreted as the setting it names."""
 

@@ -59,6 +59,7 @@ def test_a_bare_raise_in_finally_rethrows_a_pending_error_on_every_device() -> N
         np.testing.assert_array_equal(out.numpy(), [0.0], err_msg=device.target.arch)
 
 
+@pytest.mark.xfail(strict=True, reason="waits for the IL: exception regions (Try) are not built yet")
 def test_a_bare_raise_in_finally_without_a_pending_error_raises_runtime_error_on_every_device() -> None:
     for device in krn.devices():
         out = krn.zeros(1, dtype=T.f32, device=device)

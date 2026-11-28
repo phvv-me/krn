@@ -35,7 +35,6 @@ from .._internals.cuda.toolchain import route
 from .._internals.dataclass import value
 from .._internals.launch import il_path
 from .._internals.nvvm.flags import DEBUG_INFO, LINEINFO, NO_OPTIMIZATION, libnvvm_flags
-from .._internals.nvvm.kernel_printer import KernelPrinter
 from .._internals.passes import PASSES
 from ..compiler import boundary
 from ..compiler.admission import target_refusal
@@ -349,9 +348,6 @@ class CudaPythonBackend(Backend):
         threads = plan(kernel, geometry, target).threads
         admit_lanes(kernel, threads, target)
 
-    def lower(self, kernel: IrKernel, target: Target, geometry: Geometry) -> Lowered:
-        return self._lowered(kernel, target, geometry, lambda threads: self._module(kernel, threads))
-
     def lower_legal(self, legal: IlKernel, kernel: IrKernel, target: Target, geometry: Geometry) -> Lowered:
         return self._lowered(
             kernel,
@@ -521,16 +517,6 @@ class CudaPythonBackend(Backend):
             origin=current_origin(),
         )
 
-    def _module(self, kernel: IrKernel, threads: int) -> Module:
-        """The module of `_printed`, held for the kernel of the last call in this context: admission and lowering of one
-        plan share it, so a plan prints once."""
-        held = self._held_module.get()
-        if held is not None and held[0] is kernel and held[1] == threads:
-            return held[2]
-        module = _printed(kernel, threads)
-        self._held_module.set((kernel, threads, module))
-        return module
-
     def _resident(
         self,
         native: NativeKernel,
@@ -668,11 +654,6 @@ class CudaPythonBackend(Backend):
                 cubins.save(identity, build)
         _remember(key, build)
         return build
-
-
-def _printed(kernel: IrKernel, threads: int) -> Module:
-    """The module the backend compiles: its line tables, and the device debug form when the kernel has a breakpoint."""
-    return KernelPrinter.module(kernel, threads, lineinfo=True, debug=_debug_build(kernel))
 
 
 def breakpoint_sites(kernel: IrKernel) -> tuple[Span, ...]:

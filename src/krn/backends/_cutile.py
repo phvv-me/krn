@@ -40,6 +40,7 @@ class CuTileBackend(Backend):
     """Compiles each printed kernel once per key and launches it through cuda.tile."""
 
     name = "cutile"
+    own_source = True
     allocates_returns = False
 
     def __init__(self) -> None:

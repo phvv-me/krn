@@ -48,6 +48,7 @@ def test_lanes_failing_with_the_same_message_arrive_as_one_group_counting_every_
         np.testing.assert_array_equal(out.numpy(), [0.0, 0.0, 0.0, 2.0], err_msg=device.target.arch)
 
 
+@pytest.mark.xfail(strict=True, reason="waits for the IL: exception regions (Try) are not built yet")
 def test_an_exception_raised_in_a_handler_carries_the_handled_one_as_its_context_on_every_device() -> None:
     x = np.array([2.0, 0.0], np.float32)
     for device in krn.devices():

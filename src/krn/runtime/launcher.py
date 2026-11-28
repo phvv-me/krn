@@ -678,7 +678,6 @@ class Launcher[**P]:
         constants = self._constants
         return (
             self.snapshot.key,
-            il_path.signature(),  # the pieces of the IL path a plan was built with
             os.environ.get("PYTHONBREAKPOINT"),
             repr(self.launch),
             self._sizes(arguments),

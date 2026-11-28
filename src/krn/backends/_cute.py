@@ -43,6 +43,7 @@ class CuteBackend(Backend):
     through CuTe DSL."""
 
     name = "cute"
+    own_source = True
     allocates_returns = False
 
     def __init__(self) -> None:

@@ -9,7 +9,6 @@ from collections.abc import Iterator
 from ...compiler.admission import target_refusal
 from ...compiler.contract import ReductionOrder
 from ...compiler.dtypes import Kind
-from ...compiler.exits import deferred_checks
 from ...compiler.ir import (
     BlockBody,
     Blocked,
@@ -24,28 +23,21 @@ from ...compiler.ir import (
     qualified,
     slots,
 )
-from ...compiler.layout import RING_NAME, SHARED_ALIGNMENT
-from ...compiler.matrix import plan_products
 from ...compiler.numerics import ORDER_SENSITIVE_REDUCTIONS, expressions
-from ...compiler.validity import children, masked_tiles
+from ...compiler.validity import children
 from ...errors import Span, TargetError
 from ...facts.targets import Target
-from .argument_block import split
-from .collectives import BLOCK_COUNT, BLOCK_VOTES, block_warps
-from .dialect import CONSTANT_SPACE, DEVICE_SPACE, Dialect, dialect_for, named_for
-from .distribute import TREE_DTYPES, distributed_vars
-from .failure import Failure, buffer_parameter, masked_raise_frames
+from .collectives import BLOCK_VOTES
+from .dialect import CONSTANT_SPACE, DEVICE_SPACE, Dialect
+from .distribute import TREE_DTYPES
 from .function import Function
 from .llvm_type import TARGET, ScalarType
-from .memory import GLOBAL_SPACE, Memory
-from .module import Module
+from .memory import GLOBAL_SPACE
 from .names import llvm_name
 from .parameter import AirArgument, Parameter
 from .pointer import Pointer
-from .printing import lines_parameter, prints
-from .reduce_tree import PARTIAL, PARTIAL_COUNT, LaneTree, on_tree
-from .statements import Statements
-from .synchronization import GRID_PARAMETER
+from .printing import prints
+from .reduce_tree import on_tree
 
 CAPTURES_OPEN = (
     "the NVVM printer has no launch slot for a tensor that a callable captures outside the kernel's parameters"
@@ -131,98 +123,6 @@ def _printed(order: ReductionOrder, found: Expr) -> bool:
 
 class KernelPrinter:
     """Prints checked kernels as NVVM modules."""
-
-    @classmethod
-    def module(cls, kernel: Kernel, lanes: int, *, lineinfo: bool = False, debug: bool = False) -> Module:
-        """The module of `kernel`, with each refusal of the shared printer named for the dialect of its target."""
-        try:
-            return cls._module(kernel, lanes, lineinfo=lineinfo, debug=debug)
-        except TargetError as error:
-            raise named_for(dialect_for(Target.of(kernel.arch)), error) from error
-
-    @classmethod
-    def _module(cls, kernel: Kernel, lanes: int, *, lineinfo: bool = False, debug: bool = False) -> Module:
-        """The module whose one kernel is `kernel`, launched with `lanes` threads per block. The order of a float
-        reduction's lane tree depends on `lanes`, so the printed text does too. `lineinfo` adds the line tables of the
-        kernel's source file, which the cuda-python backend always asks for; without it the text carries no debug
-        metadata. `debug` adds the variable records of the named scalars on top. A breakpoint is a trap either way."""
-        cls._refuse_open_parts(kernel)
-        cls._refuse_unavailable(kernel)
-        module = Module(kernel.arch)
-        module.block(lanes)
-        if lineinfo or debug:
-            module.line_tables(kernel.span.file, debug=debug)
-        for ref in kernel.shared:
-            dtype = Memory.element(ref, kernel.span)
-            align = SHARED_ALIGNMENT if ref.path[-1].startswith(RING_NAME) else dtype.storage_bytes
-            module.shared(Memory.symbol(ref), ScalarType.of(dtype, kernel.span), ref.extent, align, dtype.storage_bytes)
-        if _uses_lane_tree(kernel) and (warps := LaneTree(lanes, module.dialect.target.reduction_warp).warps) > 1:
-            module.shared(PARTIAL, "float", warps, 4, 4)
-            module.shared(PARTIAL_COUNT, "i32", warps, 4, 4)
-        if not module.dialect.counting_barrier and _counts_blocks(kernel):
-            module.shared(BLOCK_COUNT, "i32", block_warps(lanes, module.dialect.target.warp_size), 4, 4)
-        dialect = module.dialect
-        if dialect.grid_loops:
-            cls._refuse_host(kernel, dialect)
-        parameters = tuple(p for name, kind in kernel.abi for p in cls._parameters(name, kind, kernel, dialect))
-        if kernel.errors is not None:
-            parameters += (buffer_parameter(dialect),)
-        if dialect.typed and prints(kernel):
-            parameters += (lines_parameter(dialect),)
-        if kernel.cooperative:
-            if dialect.typed:
-                raise dialect.refuse(
-                    f"the cooperative kernel {kernel.name}",
-                    "a grid barrier needs NVIDIA's cooperative launch, which Metal has no spelling for",
-                    "launch the kernel without a grid barrier, or on an NVIDIA device",
-                    span=kernel.span,
-                )
-            parameters += (GRID_PARAMETER,)
-        parameters, block = split(parameters, dialect)
-        function = module.function(kernel.name, parameters, kernel.span, block)
-        if debug:
-            cls._name_scalars(function, kernel)
-        failure = (
-            None
-            if kernel.errors is None
-            else Failure(
-                function,
-                kernel.errors.slots,
-                deferred_checks(kernel),
-                masked_raise_frames(kernel, lanes, dialect.shared_arguments),
-            )
-        )
-        if failure is not None:
-            module.report(failure.record)
-        classes = None if kernel.errors is None else kernel.errors.classes
-        distributed = distributed_vars(kernel.body, lanes, dialect.shared_arguments)
-        target = Target.of(kernel.arch)
-        products = plan_products(
-            kernel.body,
-            lanes=lanes,
-            order=kernel.contract.reduction_order,
-            budget=target.shared_bytes - module.arrays.total,
-            distributed=distributed,
-            matrix_dtypes=dialect.matrix_dtypes(),
-            matrix_fragments=dialect.matrix_fragments,
-            fragment_tile=dialect.simdgroup_matrix,
-        )
-        for what, route, why in products.decisions:
-            module.decide(what, route, why)
-        Statements(
-            function,
-            failure,
-            lanes,
-            target,
-            classes,
-            module.arrays,
-            distributed,
-            masked_tiles(kernel),
-            products=products,
-        ).run(kernel.body)
-        if failure is not None:
-            failure.finish()
-        return module
 
     @staticmethod
     def _refuse_host(kernel: Kernel, dialect: Dialect) -> None:

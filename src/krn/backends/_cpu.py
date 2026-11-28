@@ -15,7 +15,6 @@ from typing import TYPE_CHECKING
 from .. import debug
 from .._internals import jit
 from .._internals.launch import il_path
-from .._internals.nvvm.kernel_printer import KernelPrinter
 from .._internals.nvvm.module import GRID
 from .._internals.passes import PASSES
 from ..compiler import boundary
@@ -169,12 +168,6 @@ class CPUBackend(Backend):
         admit_lanes(kernel, threads, target)
         _refuse_breakpoints(kernel, target)
         _argument_types(kernel)
-
-    def lower(self, kernel: IrKernel, target: Target, geometry: Geometry) -> Lowered:
-        # the line tables, as the cuda and Metal backends ask
-        return self._lowered(
-            kernel, target, geometry, lambda threads: KernelPrinter.module(kernel, threads, lineinfo=True)
-        )
 
     def lower_legal(self, legal: IlKernel, kernel: IrKernel, target: Target, geometry: Geometry) -> Lowered:
         return self._lowered(

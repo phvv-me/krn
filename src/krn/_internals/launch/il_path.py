@@ -12,9 +12,7 @@ planned text.
 """
 
 import logging
-from collections.abc import Generator, Mapping
-from contextlib import contextmanager
-from contextvars import ContextVar
+from collections.abc import Mapping
 from dataclasses import replace
 from enum import StrEnum, auto
 from typing import TYPE_CHECKING
@@ -22,7 +20,7 @@ from typing import TYPE_CHECKING
 from ...backends.lowered import Phase
 from ...compiler.inline import after_refusal, for_lowering
 from ...compiler.ir import TensorType
-from ...errors import CaptureError
+from ...errors import CaptureError, FormNotImplemented
 from ...facts.targets import Target
 from .. import il
 from ..dataclass import value
@@ -46,8 +44,6 @@ if TYPE_CHECKING:
     from ..nvvm.module import Module
 
 log = logging.getLogger(__name__)
-
-_FORCED_OLD: ContextVar[bool] = ContextVar("krn_il_forced_old", default=False)
 
 
 class Path(StrEnum):
@@ -91,23 +87,6 @@ class Trace:
         return "" if self.planned is None else il.format_kernel(self.planned)
 
 
-def signature() -> str:
-    """What the IL path adds to the launcher's cache key: whether a script forced today's printer. The pieces are one
-    source tree, so the rest of what the path depends on is in the kernel, its arguments and the settings."""
-    return "old" if _FORCED_OLD.get() else "il"
-
-
-@contextmanager
-def old_path() -> Generator[None]:
-    """Build every kernel in this scope on today's printer, so a script can compare the two paths text for text. This
-    is a tool of the integration scripts, not a setting: no launch of a user reaches it."""
-    token = _FORCED_OLD.set(True)
-    try:
-        yield
-    finally:
-        _FORCED_OLD.reset(token)
-
-
 def printed(legal: il.Kernel, target: Target, lanes: int, *, lineinfo: bool = False, debug: bool = False) -> Module:
     """The module of the legal kernel `legal` launched with `lanes` threads per block, which a backend's `lower_legal`
     turns into its `Lowered`. The line tables and the debug form are the backend's to ask for, as of `KernelPrinter`."""
@@ -132,9 +111,12 @@ def lowered(
     with no arguments (an emission) has none, and plans the rows as few, the chunk pass's own default. The trace says
     which path ran, and why not the IL one."""
     trace = _run(ir, backend, target, geometry, threads, values or {}, pins, scalars)
-    # the IL path reads a scan as it is; today's printers read each scan as its fallback, or refuse one that has none
     if trace.lowered is not None:
         return trace.lowered, trace
+    if not backend.own_source:
+        raise FormNotImplemented(
+            None, f"{ir.name} on {target.arch}: {trace.reason}. krn does not build this form yet; it comes later."
+        )
     try:
         return backend.lower(for_lowering(ir), target, geometry), trace
     except CaptureError as error:  # today's path refused as well: the refusal that came first is named first
@@ -153,8 +135,6 @@ def _run(
 ) -> Trace:
     """Run the IL path on `ir`. The trace holds the lowered kernel when every piece took it, and the refusal that sends
     the build to `backend.lower` otherwise."""
-    if _FORCED_OLD.get():
-        return Trace(path=Path.FALLBACK, reason="forced by a script, for a text comparison")
     context = il.Context(target=target, geometry=geometry, threads=threads)
     planned = None
     try:

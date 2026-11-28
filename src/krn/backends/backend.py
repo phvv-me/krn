@@ -79,6 +79,7 @@ class Backend(ABC):
     `krn.backends.register` are what `resolve` finds by name and `serving` picks for a target."""
 
     name: ClassVar[str]
+    own_source: ClassVar[bool] = False  # True for a backend that prints a source of its own in `lower`
     allocates_returns: ClassVar[bool] = True  # False: a launch cannot allocate the array a kernel returns yet
     makes: ClassVar[frozenset[debug.Artifact]] = frozenset({debug.Artifact.IR, debug.Artifact.SOURCE})
     source_suffix: ClassVar[str] = "py"  # the extension of the SOURCE text: Python here, `ll` for NVVM IR
@@ -108,9 +109,9 @@ class Backend(ABC):
         """Raise the explained error of the first feature the target lacks; return None when it admits the kernel. The
         geometry is the launch the kernel runs with, which fixes the threads per block a backend may print into it."""
 
-    @abstractmethod
     def lower(self, kernel: IrKernel, target: Target, geometry: Geometry) -> Lowered:
-        """The text this backend compiles the checked kernel to, for the launch `geometry`."""
+        """The source a backend that prints its own (`own_source`) compiles the checked kernel to."""
+        raise NotImplementedError(f"the {self.name} backend prints the legal IL, not a source of its own")
 
     def lower_legal(self, legal: IlKernel, kernel: IrKernel, target: Target, geometry: Geometry) -> Lowered:
         """The text this backend compiles the legal IL kernel `legal` to, for the launch `geometry`. `kernel` is the

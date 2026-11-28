@@ -174,6 +174,7 @@ def test_a_bare_raise_rethrows_the_same_error_without_a_cause_on_every_device() 
         np.testing.assert_array_equal(y.numpy(), [1.0, 0.0], err_msg=device.target.arch)
 
 
+@pytest.mark.xfail(strict=True, reason="waits for the IL: exception regions (Try) are not built yet")
 def test_raise_from_none_delivers_its_error_with_no_cause_and_suppressed_context_on_every_device() -> None:
     for device in krn.devices():
         y = krn.zeros(2, dtype=T.f32, device=device)

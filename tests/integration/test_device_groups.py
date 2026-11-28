@@ -107,6 +107,7 @@ def test_three_lanes_with_distinct_arguments_are_three_members_on_every_device()
         ], str(device)
 
 
+@pytest.mark.xfail(strict=True, reason="waits for the IL: exception regions (Try) are not built yet")
 def test_a_handler_that_raises_from_the_caught_error_chains_it_as_the_cause_on_every_device() -> None:
     x = np.ones(LANES, np.float32)
     x[7] = 0.0

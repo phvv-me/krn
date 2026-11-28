@@ -27,7 +27,6 @@ from .._internals.artifacts import ArtifactIdentity, ArtifactStore
 from .._internals.dataclass import value
 from .._internals.launch import il_path
 from .._internals.nvvm.argument_block import BIND_LIMIT, BOUND, WORD
-from .._internals.nvvm.kernel_printer import KernelPrinter
 from .._internals.nvvm.printing import prints
 from .._internals.passes import PASSES
 from ..compiler import boundary
@@ -400,11 +399,6 @@ class MetalBackend(Backend):
         threads = plan(kernel, geometry, target).threads
         admit_lanes(kernel, threads, target)
         _refuse_breakpoints(kernel, target)
-
-    def lower(self, kernel: IrKernel, target: Target, geometry: Geometry) -> Lowered:
-        return self._lowered(
-            kernel, target, geometry, lambda threads: KernelPrinter.module(kernel, threads, lineinfo=True)
-        )
 
     def lower_legal(self, legal: IlKernel, kernel: IrKernel, target: Target, geometry: Geometry) -> Lowered:
         return self._lowered(

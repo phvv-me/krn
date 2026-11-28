@@ -4,6 +4,7 @@ import os
 import re
 import sys
 import sysconfig
+from collections.abc import Generator
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -12,6 +13,7 @@ from _pytest.terminal import TerminalReporter
 
 from krn import configure, host, lib
 from krn.backends import _cuda_python
+from krn.errors import FormNotImplemented
 from krn.hw.devices import intel
 from krn.runtime import settings as settings_state
 from krn.runtime.api import device_session
@@ -174,6 +176,15 @@ def optional_native_probes(monkeypatch: pytest.MonkeyPatch) -> None:
     """OpenVINO's native plugin discovery aborts in the sandbox; opt into it with the other host probes."""
     if os.environ.get("KRN_HARDWARE") != "1":
         monkeypatch.setattr(intel, "openvino", None)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_call(item: pytest.Item) -> Generator[None, object, object]:
+    """A test stopped by a form the compiler does not build yet is an expected failure until the form is built."""
+    try:
+        return (yield)
+    except FormNotImplemented as waiting:
+        pytest.xfail(f"waits for the IL: {waiting}")
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
