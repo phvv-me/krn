@@ -13,6 +13,7 @@ import inspect
 import logging
 import os
 import pkgutil
+import re
 import signal
 import sys
 import threading
@@ -489,8 +490,18 @@ def pytest_pycollect_makeitem(collector: pytest.Collector, name: str) -> list[py
             item.stash[LANGUAGE] = language
             if kind is not None:
                 item.stash[TYPE] = kind
+            for word in (language, size, kind or "native", *common.topics):
+                item.add_marker(mark(collector.config, word))
             items.append(item)
     return items
+
+
+def mark(config: pytest.Config, word: str) -> pytest.MarkDecorator:
+    """The mark named `word`, registered on first use, so `-m "krn and softmax and mid"` selects by language, topic,
+    size and type."""
+    name = re.sub(r"\W", "_", word)
+    config.addinivalue_line("markers", f"{name}: a benchmark item's language, size, type, topic or device")
+    return getattr(pytest.mark, name)
 
 
 def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[None]) -> None:

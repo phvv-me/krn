@@ -57,9 +57,12 @@ The site reads an export of `SELECT ... FROM read_parquet(...)` per problem: tim
 and competitor, as a plot or a table.
 
 ## Order {#leaderboard-order}
-0. Open, found 2026-11-28: with `kbench.toml` gone a plain `pytest tests/bench` makes one item a device, and a version
-   written for a GPU fails on the CPU device ("ran on cpu, expected gpu"); the default must be the accelerators,
-   with `--bench-places` to name others.
+0. By pytest's own means (owner, 2026-11-28: "we can use proper pytest fixtures, plugins and marks to organize the
+   benchmark correctly"). Done: every item carries marks for its language, size, type (`native` for the inputs' own),
+   topics, `gpu` or `cpu` and its arch, so `pytest tests/bench -m "krn and softmax and small"` selects (6 items of
+   5,075 on the M4 Pro); a session that names no CPU runs the accelerators alone. Open: the items built by
+   `pytest_generate_tests` with real parameters and `size`, `dtype`, `device` and `language` fixtures in place of the
+   hand-made `pytest.Function` objects and the stash; `--bench-languages` and `--bench-size` then give way to `-m`.
 1. Done 2026-11-28 (`1612a86`): the CLI, campaign and report layers deleted, 121k tokens to 54k; vector add and
    softmax run by plain pytest on the M4 Pro with the slimmed harness first on the path.
 2. The environments install the harness from `tests/bench/harness` (the workspace's `mb.toml`, a re-lock, each host's
