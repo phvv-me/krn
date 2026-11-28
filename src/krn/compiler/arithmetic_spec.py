@@ -53,9 +53,7 @@ instruction decides its rounding, which no route promises."""
 
 @value
 class ArithmeticSpec:
-    """A request or an effective record; `None` means unspecified in a request and unknown in a record. The last three
-    fields describe the route of an effective record only: the routine that runs, the workspace ceiling its heuristic
-    may use, and the environment variables that changed its arithmetic (an empty tuple when none was set)."""
+    """A request or an effective record; `None` means unspecified in a request and unknown in a record."""
 
     family: Family
     storage: Format | None = None

@@ -1,15 +1,10 @@
-"""A kernel with more buffer parameters than Metal binds to one kernel, on every device `krn.devices()` lists: forty
-vectors are summed elementwise and checked against NumPy. On an Apple GPU the parameters past the bind limit reach the
-kernel through the GPU address table, so the case runs that path there, and on NVIDIA the same parameters are
-arguments."""
-
 import numpy as np
 
 import krn
 from krn import Items, Vector, items, kernel
 from krn import types as T
 
-N = 4099  # not a multiple of the threadgroup width, so the last threadgroup is partly idle
+N = 4099
 
 
 @kernel

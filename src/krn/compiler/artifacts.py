@@ -51,9 +51,7 @@ def inspect_kernel(
     kernel: Kernel, target: Target, *, debug: Debug | None = None, artifacts: frozenset[Artifact] | None = None
 ) -> Inspection:
     """Build the artifacts of `kernel` for `target`: `artifacts` when given, else those `debug.keep` names. The lowering
-    runs under `debug`, so the artifacts match a launch under the same settings. The build is the default block size's
-    (`Items(1)`); a launch with another block size compiles its own. Saves them to `debug.dump_dir` when `debug.keep`
-    names any."""
+    runs under `debug`, so the artifacts match a launch under the same settings."""
     settings = debug or current_settings().debug
     backend = _launched_backend(target)
     asked = _asked(settings, backend, artifacts)
@@ -66,8 +64,7 @@ def inspect_kernel(
 
 def keep_launch(backend: Backend, lowered: Lowered) -> None:
     """Save the artifacts a launch under `KRN_DEBUG_KEEP` names, from the build the launch compiles: `backend.inspect`
-    reads the same memoized build, so the saved PTX and cubin are the ones the launch loads. Nothing is saved when
-    `KRN_DEBUG_KEEP` names nothing."""
+    reads the same memoized build, so the saved PTX and cubin are the ones the launch loads."""
     settings = current_settings().debug
     if settings.keep is not None and not settings.keep:
         return
@@ -78,8 +75,7 @@ def _inspection(
     kernel: Kernel, backend: Backend, lowered: Lowered, asked: frozenset[Artifact], settings: Debug
 ) -> Inspection:
     """The artifacts `asked` names, each from the lowering of `kernel` and the build `backend` keeps for it, saved to
-    `settings.dump_dir` when `settings.keep` names any. SASS is built last: its refusal, such as a missing disassembler,
-    is raised only after the other artifacts are saved."""
+    `settings.dump_dir` when `settings.keep` names any."""
     made: dict[Artifact, str | bytes] = {}
     if Artifact.IR in asked:
         made[Artifact.IR] = format_ir(kernel.body)
@@ -104,8 +100,7 @@ def _inspection(
 
 def _asked(settings: Debug, backend: Backend, artifacts: frozenset[Artifact] | None) -> frozenset[Artifact]:
     """The artifacts to build: those given, else those `debug.keep` names, where `all` is every one the backend makes.
-    Nothing named by `debug.keep` means the IR and the text. An empty set given explicitly asks for nothing, which is
-    refused, and so is an artifact the backend does not make, for an inspection and a launch alike."""
+    Nothing named by `debug.keep` means the IR and the text."""
     if artifacts is not None:
         if not artifacts:
             raise SettingError("artifacts", "frozenset()", ", ".join(Artifact))
@@ -142,8 +137,7 @@ def refuse_unadmitted(backend: Backend, target: Target) -> None:
 
 def _launched_backend(target: Target) -> Backend:
     """The backend `emit` and `inspect_kernel` build `target` with: the configured one, which refuses a target it does
-    not admit as a launch does, else the default native one, which `serving` names. The build memo is process-wide, so
-    this instance and the device's share the compile."""
+    not admit as a launch does, else the default native one, which `serving` names."""
     if (configured := current_settings().backend) is None:
         return serving(target)
     refuse_unadmitted(configured, target)

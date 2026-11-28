@@ -1,9 +1,3 @@
-"""Scans over a tile and over a thread block, in the kernel, on every device `krn.devices()` lists, against a serial
-oracle: cumprod, the exclusive scan with identity 1, the masked scan (a masked-out lane adds nothing and still takes
-the running sum), and the reverse scan. The tile is the device's warp, so each device checks its own warp width. The
-block lengths cover ragged last warps: one lane short of a warp, a full warp, one over, and three warps with a partial
-last one. Products and sums wrap at 32 bits in the oracle as in the kernel, so every case is exact."""
-
 import numpy as np
 
 import krn

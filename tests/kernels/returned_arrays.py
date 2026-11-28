@@ -1,12 +1,9 @@
-"""Kernels that return arrays and take unannotated parameters: the forms the device tests launch, and the shapes that
-the return grammar refuses. Each refused kernel is launched by a test that names the rule it breaks."""
-
 from types import SimpleNamespace
 
 from krn import Const, atomic, block, empty, empty_like, full, grid, items, kernel, pipelined, struct
 from krn import types as T
 
-memory = SimpleNamespace(empty=empty)  # the retired spelling: the grammar refuses `memory.empty` before any call
+memory = SimpleNamespace(empty=empty)
 
 
 @struct

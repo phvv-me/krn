@@ -1,9 +1,3 @@
-"""The import surface, measured in fresh interpreters: `import krn` loads no CUDA, PyObjC, Metal or wgpu package and
-opens no device session, so a CPU-only install imports nothing vendor-specific. Discovery opens the session, which is
-the positive control that the observation sees an open device. `__all__` holds public names that all resolve, and a
-device selector past the end of `krn.devices()` is refused by name with the devices that exist. Discovery loads the
-Apple GPU's packages only where that GPU is listed, which the Mac shows and a CPU-only machine does not."""
-
 import json
 import subprocess
 import sys

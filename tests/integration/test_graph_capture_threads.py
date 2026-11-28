@@ -1,9 +1,3 @@
-"""A graph captured on one thread while another thread launches on its own stream, on every device `krn.devices()`
-lists. The replay of the graph and the other thread's launch each match NumPy, and on CUDA the buffers the capture
-allocates come from the graph's own memory resource, while the tensor the other thread allocates does not. The two
-threads run at the same time but are not forced to overlap at the device, so the claim is that neither sees the other's
-results. The CPU backend records no graph and refuses by name, as `test_graphs.py` asserts."""
-
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
@@ -17,7 +11,7 @@ from krn.errors import TargetError
 from krn.facts.targets import CPU
 from krn.runtime.host import Device, Graph
 
-N = 1 << 20  # 4 MiB of float32 per tensor
+N = 1 << 20
 
 
 @kernel
@@ -66,11 +60,11 @@ def test_graph_capture_on_one_thread_and_a_launch_on_another_each_match_numpy_on
         with ThreadPoolExecutor(max_workers=2) as pool:
             capturing = pool.submit(_capture, device, x, z)
             launching = pool.submit(_launch_on_own_stream, device, launch, other_in, other_out)
-            graph, held = capturing.result(timeout=120)  # a failure in either thread is raised here, never lost
+            graph, held = capturing.result(timeout=120)
             launching.result(timeout=120)
         np.testing.assert_allclose(other_out.numpy(), 2.0 * host_other + 1.0, rtol=1e-5, err_msg=str(device))
         assert other_out.allocation.provider is not Provider.GRAPH, device
         graph(x, z)
         np.testing.assert_allclose(z.numpy(), (2.0 * host_x + 1.0) ** 2, rtol=1e-5, err_msg=str(device))
-        if str(device.target.arch).startswith("sm_"):  # CUDA: the captured buffers come from the graph's resource
+        if str(device.target.arch).startswith("sm_"):
             assert held[0].allocation.provider is Provider.GRAPH, device

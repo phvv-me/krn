@@ -28,8 +28,5 @@ def _e1_fraction[F: fp](x: F) -> F:
 @operation
 def exp1[F: fp](x: F) -> F:
     """The exponential integral E1, the integral of e**-t / t from x to infinity: NaN below zero, infinity at zero, zero
-    at infinity (scipy exp1).
-
-    Precise, measured on apple_m4 over a dense grid of float32 values: 3 ulp.
-    """
+    at infinity (scipy exp1)."""
     return _e1_fraction(x) if x > 0.5 else _e1_series(x) if x > 0.0 else math.where(x == 0.0, math.inf, math.nan)

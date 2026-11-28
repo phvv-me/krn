@@ -29,11 +29,7 @@ OPEN_INSTEAD = "multiply NM.to_dense() with a dense product, which runs on any t
 
 @value
 class Instruction:
-    """One `mma.sp` shape. `element` is the bytes of an A or B element. Register `r` of A holds rows g (even r) or g+8
-    (odd r) at the words of its slot, and register `r` of B holds `b_span` rows of column g from row `b_reg_rows * r +
-    b_lane_rows * t`. `slots` metadata words per row group and K step: thread `t & (slots - 1)` supplies one. `metadata`
-    names the word layout: `pair` (f16, bf16: rows g and g+8 share a word, four chunks of each), `quad` (tf32: one word
-    per quad, rows g and g+8 with four 2-wide chunks of each) or `row` (8-bit: one row of a half step per word)."""
+    """One `mma.sp` shape. `element` is the bytes of an A or B element."""
 
     name: str
     k: int
@@ -217,11 +213,7 @@ def instruction(dtype: Dtype, n: int, m: int, target: str = TARGET) -> Instructi
 @value
 class Tiling:
     """How one block computes its `block_m` by `block_n` tile of C: `warps_m` by `warps_n` warps, each owning the
-    fragments of its warp tile. A stage holds `stage_steps` instruction steps of K. `stages` buffers hold the stages:
-    one is a synchronous copy, two or more a cp.async ring that keeps `stages - 1` stages in flight. `fragments` is
-    `ldmatrix`, which reads A by ldmatrix for every element and B by it for 16-bit elements (the B words of the other
-    elements gather one element from each of four or more rows, which no 16-bit ldmatrix does), or `scalar`, which
-    reads every word by a scalar load and is the reference the ldmatrix path is checked against."""
+    fragments of its warp tile. A stage holds `stage_steps` instruction steps of K."""
 
     block_m: int
     block_n: int
@@ -354,10 +346,7 @@ def _chunk(row_bytes: int) -> int:
 
 
 class _Geometry:
-    """The shared-memory layout of one stage of a tiling, and the chunks its copies move. A stage holds the A rows
-    (compressed values, `a_row` bytes each, for `steps` instruction steps), the B rows (`b_row` bytes each) and the
-    metadata of the block, `m_chunks` runs of `m_chunk` bytes, one per 16-row block, row group and slot. The buffers of
-    a ring follow one another, so buffer `b` starts at `b * stage` bytes of the dynamic shared array."""
+    """The shared-memory layout of one stage of a tiling, and the chunks its copies move."""
 
     def __init__(self, ins: Instruction, tile: Tiling) -> None:
         self.steps = tile.stage_steps
@@ -414,9 +403,8 @@ class _Body:
 
 
 class _Kernel:
-    """The one function of a kernel: the lane and block values, the prologue, the K loop and the epilogue. A
-    synchronous loop copies each stage into its one buffer between two barriers. A cp.async loop waits until the stage
-    it computes has landed, barriers, issues the copy of the stage `stages - 1` ahead, and then computes its own."""
+    """The one function of a kernel: the lane and block values, the prologue, the K loop and the epilogue. A synchronous
+    loop copies each stage into its one buffer between two barriers."""
 
     def __init__(self, ins: Instruction, tile: Tiling, geometry: _Geometry) -> None:
         self.ins = ins
@@ -643,8 +631,7 @@ class _Kernel:
 
     def _copy(self, target: str, source: str, nbytes: int, cond: str | None) -> None:
         """One copy of `nbytes` from global `source` into the dynamic shared array at byte `target`, both pointers as
-        i64 offsets into their array. A copy under `cond` runs in a branch on it, so a chunk or a stage that is not
-        there is never touched: a cp.async of size zero would still zero its destination, a real chunk's bytes."""
+        i64 offsets into their array."""
         body = self.body
         shared = body.op("sh", f"getelementptr i8, ptr addrspace(3) {DYNAMIC}, i64 {target}")
         if cond is None:

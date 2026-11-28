@@ -1,10 +1,3 @@
-"""The exact failure set of the public API on every device `krn.devices()` lists: each misuse below raises its own named
-error, with the class and the named parts the contract requires (rule 14: the target, the feature, why, and what to do
-instead; a dtype mismatch names the argument and both types). A bool `warp.sum`, which the catalog refuses by name on
-every target, is the row no device may run quietly. The launch-limit and placement rows are in test_launch_limits.py
-(runtime's, moved there by the manager's ruling, 2026-11-13). A device that does neither fails its row; no row is
-skipped."""
-
 import numpy as np
 import pytest
 

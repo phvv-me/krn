@@ -11,12 +11,7 @@ DEEP = 4096
 
 @value
 class Passes:
-    """The loop passes one thread of a launch runs in sequence.
-
-    count: the passes of its loops, nested loops multiplied and loops in a row added. A tile operation is one pass
-        whatever it does inside, and a body with no loop is one pass.
-    open: a loop whose trips the arguments do not give was counted as one pass, so `count` is a lower bound.
-    """
+    """The loop passes one thread of a launch runs in sequence."""
 
     count: int
     open: bool
@@ -38,8 +33,7 @@ class Passes:
 
 class _Counter:
     """The walk of one kernel's body with its arguments bound. `strided` is the trips of an `items` loop in one thread:
-    the loop's count over the threads the launch starts, since the threads share its items. `definitions` are the
-    locals the body gives one value, which a loop bound may read a dimension through."""
+    the loop's count over the threads the launch starts, since the threads share its items."""
 
     def __init__(self, arguments: Mapping[str, Operand], strided: int, definitions: Mapping[str, Expr]) -> None:
         self.arguments = arguments

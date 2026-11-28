@@ -18,8 +18,5 @@ def _series_0f1[F: fp](b: F, z: F) -> F:
 @operation
 def hyp0f1[F: fp](b: F, z: F) -> F:
     """The confluent hypergeometric limit function 0F1(; b; z) = sum over n of z**n / ((b)_n n!), for b that is not a
-    non-positive integer, and infinity where the sum overflows the type. The series has no cancellation for z >= 0; for
-    a large negative z the alternating terms cancel and no accuracy is claimed below about -20. Measured on apple_m4 in
-    float32 against scipy float64 over b in [0.5, 10] and z in [-8, 8]: relative error 5.7e-5; the test bound is
-    relative 1e-4 with an absolute floor of 1e-6."""
+    non-positive integer, and infinity where the sum overflows the type."""
     return _series_0f1(b, z)

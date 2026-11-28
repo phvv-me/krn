@@ -23,11 +23,7 @@ from .transport import CAPACITY, FLAGS, HEADER_BYTES, OBSERVED, buffer_bytes, re
 
 @value
 class ErrorEvent:
-    """One decoded record: the raise site, the class id, the thread's coordinates and values, and what it chained.
-
-    item is the logical index of the innermost strided loop, None outside one. flags holds the chain bits of the
-    envelope. cause is the exception this one was raised from, when it chains one.
-    """
+    """One decoded record: the raise site, the class id, the thread's coordinates and values, and what it chained."""
 
     site: RaiseSite
     class_id: int
@@ -50,10 +46,8 @@ def encode_error(
     cause: ErrorEvent | None = None,
     flags: int = 0,
 ) -> np.ndarray:
-    """A one-record array of the error site raised in block and thread with these values, chaining `cause` when given.
-
-    The cause's own cause is not stored: the record sets CAUSE_TRUNCATED instead.
-    """
+    """A one-record array of the error site raised in block and thread with these values, chaining `cause` when
+    given."""
     words = _words(site, values)
     if cause is not None:
         words += _words(cause.site, cause.values)
@@ -107,10 +101,7 @@ def decode_error(record: np.void, sites: ErrorSiteTable) -> ErrorEvent:
 
 @value
 class ErrorBuffer:
-    """The device buffer of one launch: the transport header, then `capacity` records of `slots` argument words.
-
-    The device counts every failure. A count past capacity is kept as the number dropped, never silently lost.
-    """
+    """The device buffer of one launch: the transport header, then `capacity` records of `slots` argument words."""
 
     capacity: int
     slots: int

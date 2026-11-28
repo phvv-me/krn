@@ -487,8 +487,7 @@ class Builder:
     ) -> tuple[Value, ...]:
         """The statistics `kinds[k]` of the operand tile `xs[k]` over `axes`, in one pass: the results in the order of
         `kinds` (one for a scalar kind, two for SOFTMAX, MOMENTS, ARGMAX and ARGMIN), each a scalar of its operand's
-        dtype, or a tile with the axes dropped (kept at extent 1 with `keepdims`). A COUNT is an i32; an index has the
-        dtype `index`."""
+        dtype, or a tile with the axes dropped (kept at extent 1 with `keepdims`)."""
         results: list[Value] = []
         for kind, x in zip(kinds, xs, strict=True):
             tile = x.type

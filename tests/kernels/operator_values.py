@@ -1,6 +1,3 @@
-"""Device functions and operators as values: a conditional whose test is a capture-time constant selects one, and a
-runtime test that would select between two device functions is refused by name."""
-
 from krn import Vector, cg, grid, kernel
 from krn import types as T
 

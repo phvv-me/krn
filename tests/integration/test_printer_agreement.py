@@ -1,7 +1,3 @@
-"""The fast division, the signed packed average and the 16-bit packed lanes agree with an oracle on every device
-`krn.devices()` lists. Each device check is read against an oracle of Python integers or NumPy, never against krn
-itself."""
-
 import numpy as np
 
 import krn

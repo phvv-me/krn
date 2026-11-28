@@ -1,6 +1,3 @@
-"""Kernels that call `krn.math` functions through the package attribute and through a from-import, which must capture to
-one IR, and a kernel that calls `cbrt`, which Apple refuses by name."""
-
 import krn
 from krn import Vector, kernel
 from krn import types as T

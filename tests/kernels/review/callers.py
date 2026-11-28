@@ -1,5 +1,3 @@
-"""A kernel that reaches a refused operation through a relative import."""
-
 from krn import Vector, kernel
 from krn import types as T
 

@@ -17,9 +17,7 @@ GROUP = [f"{combine_op.value}.group" for combine_op in CombineOp]
 
 
 def _width(op: ops.Reduce | ops.Scan, site: Site) -> int:
-    """The lanes of one segment: the width a collective names, never wider than the target's group. A lane tree wider
-    than the group (the 32 lanes of a pinned tree on a one-lane CPU warp) is a software tree today's printer builds, so
-    the IL does not take it yet."""
+    """The lanes of one segment: the width a collective names, never wider than the target's group."""
     warp = site.target.warp_size
     if (width := op.width or warp) > warp:
         raise Refusal(
@@ -51,7 +49,7 @@ def _states(op: ops.Reduce) -> list[tuple[Value, ...]]:
 def _butterfly(b: Builder, op: ops.Reduce, site: Site) -> tuple[Value, ...]:
     """Every lane merges its own state with the state of the lane `offset` away, for `offset` of half the width down to
     1, so each lane ends holding the total of its segment: one xor shuffle for each value and one merge for each
-    statistic in a round. A one-lane warp has no round."""
+    statistic in a round."""
     width = _width(op, site)
     states, offset = _states(op), width // 2
     while offset:
@@ -65,8 +63,7 @@ def _butterfly(b: Builder, op: ops.Reduce, site: Site) -> tuple[Value, ...]:
 @row(ops.Scan, "shuffle_ladder", Target, variants=GROUP, note="log2(width) rounds of up shuffles, Hillis-Steele")
 def _ladder(b: Builder, op: ops.Scan, site: Site) -> tuple[Value, ...]:
     """The inclusive scan of a segment: in the round of `offset`, a lane at least `offset` into its segment combines the
-    value of the lane `offset` below it in front of its own. The exclusive scan shifts that by one lane and gives the
-    segment's first lane the identity."""
+    value of the lane `offset` below it in front of its own."""
     width = _width(op, site)
     lane = b.binary(Arith.AND, b.index(IndexKind.LANE_ID), b.const(width - 1, I32))
     total, offset = op.x, 1

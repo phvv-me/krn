@@ -69,8 +69,7 @@ class ArtifactStore:
 
     def load(self, identity: ArtifactIdentity) -> Stored | None:
         """The stored payload of `identity`, or None when there is none. A payload whose record is missing or differs is
-        rejected with a warning, so the caller builds it again. The bytes are read under the lock, so no eviction can
-        remove the payload between the check and the read; a payload that cannot be read raises OSError."""
+        rejected with a warning, so the caller builds it again."""
         if not self.root.is_dir():
             return None
         with self._locked():

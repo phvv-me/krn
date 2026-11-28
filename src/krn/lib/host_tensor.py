@@ -72,10 +72,7 @@ class HostTensor[E: T.Scalar, R: Rank = Rank, S: TensorStorage = TensorStorage](
         where: Tensor[u1] | None = None,
         dtype: type[D] | None = None,
     ) -> Tensor[E | D]:
-        """Each option is one scan of its own, so the options are not combined.
-
-        The result is of the source's type unless `dtype` names another, as a float8 sum that outgrows its type
-        needs."""
+        """Each option is one scan of its own, so the options are not combined."""
         if exclusive and reverse:
             raise TypeError("an exclusive reverse cumsum is not built: take exclusive=True or reverse=True")
         if where is not None and (exclusive or reverse):

@@ -45,12 +45,5 @@ def pack(a: u16, b: u16) -> u16x2: ...
 @compose(_pack, Target, operands=SIXTEEN_BIT)
 @operation
 def pack(a: Integer, b: Integer, c: Integer | None = None, d: Integer | None = None) -> Packed:
-    """Four 8-bit lanes, or two 16-bit lanes, into one word, the first lane lowest.
-
-    Supported on (generated):
-        Native on every target
-    Requires: NVIDIA from sm_80: CUDA 11.0, driver 450.80.02, PTX ISA 7.0; Apple from apple_m1: Apple7; AMD from
-        gfx942: gfx942; CPU from avx2: AVX2.
-
-    """
+    """Four 8-bit lanes, or two 16-bit lanes, into one word, the first lane lowest."""
     intercepted_by_capture("math.pack")

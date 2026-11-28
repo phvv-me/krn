@@ -198,10 +198,7 @@ def cast_scan[A: T.Scalar, E: T.Scalar](partial: Tensor[A, T.L[3]], out: Tensor[
 
 
 def softmax[E: T.Scalar](source: Tensor[E], axis: int) -> Tensor[E]:
-    """The softmax of a device float tensor over `axis`, in a new device tensor of its shape and type.
-
-    A line along another axis takes three passes over the middle axis of its rank-3 view: the peak, the sum of
-    exponentials and the write."""
+    """The softmax of a device float tensor over `axis`, in a new device tensor of its shape and type."""
     if not (element := from_sketch(source.dtype)).is_float:
         raise TypeError(f"softmax takes a float tensor, and this tensor is {element}")
     if len(source.shape) == 2 and axis in (1, -1):
@@ -230,9 +227,7 @@ def _softmax_rows(rows: Tensor) -> Tensor:
 
 
 def row_cumsum[R: T.Scalar](source: Tensor, result: type[R]) -> Tensor[R]:
-    """The cumsum of each row of a matrix, or of a vector as one row, in `result`.
-
-    It is the block scan of `scan_rows`."""
+    """The cumsum of each row of a matrix, or of a vector as one row, in `result`."""
     rows = source if len(source.shape) == 2 else source.reshape(1, source.shape[0])
     outer, n = rows.shape
     acc, (scan, chunks) = (
@@ -261,10 +256,7 @@ def _scan_plan(outer: int, n: int, element: Dtype) -> tuple[Scan, int]:
 def running(
     source: Tensor, axis: int, scan: Callable[..., None], result: type[T.Scalar], keep: Tensor | None = None
 ) -> Tensor:
-    """`scan` over the rank-3 view of `source` along `axis`, then one cast to `result`.
-
-    The scan folds in the working type. A `keep` mask is read through the same view, so its elements line up with the
-    scanned ones."""
+    """`scan` over the rank-3 view of `source` along `axis`, then one cast to `result`."""
     x, order, launch = _scanned(source, axis)
     shape, work = tuple(source.shape[a] for a in order), _working(from_sketch(source.dtype))
     partial = empty(shape, dtype=to_sketch(work), device=source.device)

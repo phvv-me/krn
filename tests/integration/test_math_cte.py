@@ -1,8 +1,3 @@
-"""`krn.math.cte` gives a constant at the precision of the type that asks: rounded once to a float type, on the
-host and as a constant of a kernel, where it takes the type of the operand beside it as a literal does, and times a
-power of two as an integer. mpmath at 200 bits is the reference,
-placed on the grid of each type by comparing fractions (tests/helpers/exact_grid.py)."""
-
 from collections.abc import Callable
 
 import ml_dtypes

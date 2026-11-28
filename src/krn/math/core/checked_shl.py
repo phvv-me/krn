@@ -42,6 +42,5 @@ def checked_shl[I: Integer, J: Integer, D: Rank](a: Tile[I, D], count: J | int) 
 @operation
 def checked_shl[I: Integer, J: Integer](a: I | Tile[I], count: J | int | Tile[J]) -> I | Tile[I]:
     """`a << count` raising OverflowError when a count of the width or more shifts a nonzero value, or when a set bit
-    leaves the type. A negative count is read as its unsigned value, so it counts as the width or more. The explicit
-    form of `<<`, which gives zero for such a count and wraps modulo 2**bits. Elementwise on tiles."""
+    leaves the type. A negative count is read as its unsigned value, so it counts as the width or more."""
     intercepted_by_capture("math.checked_shl")

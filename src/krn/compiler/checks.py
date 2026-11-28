@@ -56,10 +56,7 @@ def precision(number: int) -> int:
 
 
 def has_invalid_lane(operand: Expr, whole: frozenset[str] = frozenset()) -> bool:
-    """Whether a tile operand can hold an invalid lane, so that a reduction over it can find an empty row.
-
-    Every tile variable it reads is taken as masked, the conservative answer, but those `whole` names: variables
-    assigned only values with no invalid lane."""
+    """Whether a tile operand can hold an invalid lane, so that a reduction over it can find an empty row."""
     return can_be_invalid(operand, frozenset(_tile_variables(operand)) - whole)
 
 
@@ -70,9 +67,7 @@ def _tile_variables(e: Expr) -> set[str]:
 
 class Checks:
     """The checks of one scalar or tile operation or conversion, whose operands are variables or constants, so each may
-    be read more than once. The operation's type is `expr`'s: a tile of its shape gives tile conditions. `explicit` adds
-    the overflow failures of `checked_*`, which plain operators do not have. `whole` names the tile variables that hold
-    no invalid lane, so that a reduction over one has no empty row."""
+    be read more than once. The operation's type is `expr`'s: a tile of its shape gives tile conditions."""
 
     def __init__(self, expr: Expr, *, explicit: bool = False, whole: frozenset[str] = frozenset()) -> None:
         self.expr = expr
@@ -173,9 +168,7 @@ class Checks:
         return (Check(self.compare(Op.MUL_OVERFLOWS, a, b), OverflowError, message),)
 
     def divide(self, a: Expr, b: Expr) -> tuple[Check, ...]:
-        """A division fails on a zero divisor, and a signed one on the lowest value over -1. A constant divisor
-        decides both when the kernel is captured, so it takes no check that could never fire: one fewer failure state,
-        and a launch with none needs no error buffer."""
+        """A division fails on a zero divisor, and a signed one on the lowest value over -1."""
         constant = b.value if isinstance(b, Const) else None
         checks = [] if constant not in (None, 0) else [Check(self.equal(b, 0), ZeroDivisionError, DIVISION_BY_ZERO)]
         if self.signed and constant in (None, -1):

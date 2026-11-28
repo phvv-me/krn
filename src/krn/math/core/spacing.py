@@ -5,8 +5,8 @@ from ._base import Unary, fp, math, operation
 @operation
 def spacing[F: fp](x: F) -> F:
     """The gap from |x| to the next float away from zero, negated when x < 0 (so -0.0 counts as non-negative, as in
-    NumPy's spacing): the largest finite x gives infinity, since its next float is one. An infinite or NaN x gives
-    NaN. A subnormal result is flushed to zero where the target flushes float32 subnormals (Apple)."""
+    NumPy's spacing): the largest finite x gives infinity, since its next float is one. An infinite or NaN x gives NaN.
+    """
     magnitude = math.abs(x)
     gap = math.nextafter(magnitude, math.inf) - magnitude
     return (-gap if x < 0.0 else gap) if x - x == 0.0 else x - x

@@ -5,21 +5,14 @@ from ..types.numbers.integer import i32
 
 
 def log1p_kahan[F: fp](x: F) -> F:
-    """log(1 + x) by Kahan's correction, the row of a tile.
-
-    It is log(total) / (total - 1) * x with total = 1 + x, and x itself where total rounds to one: 3.92 ulp on normal
-    float32 inputs on apple_m4."""
+    """log(1 + x) by Kahan's correction, the row of a tile."""
     total = 1.0 + x
     value = math.log(total) / (total - 1.0) * x
     return x if total == 1.0 else value if (math.isfinite(total) or x < 0.0) else x
 
 
 def log1p_fdlibm[F: fp](x: F) -> F:
-    """log(1 + x) by fdlibm's log1pf, in float32 arithmetic.
-
-    1 + x is reduced to 2**k m with m in [sqrt(2)/2, sqrt(2)), and log(m) is 2 atanh(ratio) with ratio = rest /
-    (2 + rest) and rest = m - 1 (`_log1p_reduced`). Over a sixteenth of the float32 inputs the largest error on
-    apple_m4 is 0.55 ulp."""
+    """log(1 + x) by fdlibm's log1pf, in float32 arithmetic."""
     exponent, rest, carry = _log1p_reduced(x)
     ratio = rest / (2.0 + rest)
     square = ratio * ratio

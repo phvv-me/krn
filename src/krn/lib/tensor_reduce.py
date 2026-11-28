@@ -90,9 +90,7 @@ _KERNELS = {
 
 def reduce(source: Tensor, op: Reduction, axis: int | None, keepdims: bool) -> Tensor:
     """The `op` of a device tensor over `axis`, or over every axis when it is None, in a new device tensor of the
-    operand's type. Each reduced axis stays at extent one with `keepdims` and is dropped without it. A mean of an
-    integer is refused, since its quotient is not an integer.
-    """
+    operand's type. Each reduced axis stays at extent one with `keepdims` and is dropped without it."""
     element = from_sketch(source.dtype)
     if op == "mean" and element.is_int:
         raise TypeError(

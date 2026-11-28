@@ -20,16 +20,7 @@ def profile[T, S](
     sync: Callable[[], S] | None = None,
     kinds: Activity | None = None,
 ) -> ProfileReport:
-    """Run zero-arg `fn` `iters` times in one traced pass, after `warmup` untimed runs.
-
-    gpu: overrides the session's own device discovery. Bandwidth is scored against whichever
-        device the session settled on, so a report never loses its peak for want of this.
-    sync: a device barrier after each run (e.g. `torch.cuda.synchronize`) so async GPU work
-        is captured rather than just the launch.
-    kinds: None asks for the device activity the host's native collector gathers; a host without one reports it
-        unavailable with its reason and still times the spans. Explicit kinds the host lacks raise TargetError, and
-        so does a missing vendor extra, since foreign library kernels (Torch, CuPy) must not be timed silently.
-    """
+    """Run zero-arg `fn` `iters` times in one traced pass, after `warmup` untimed runs."""
     session = _run(fn, iters=iters, warmup=warmup, sync=sync, kinds=kinds, gpu=gpu)
     scored = session.sampler.gpu
     return ProfileReport.from_profile(
@@ -74,10 +65,7 @@ def gpu_busy(
     util_threshold: int = 10,
     memory_threshold_pct: float = 90.0,
 ) -> bool:
-    """Whether `gpu` is under load, its compute or memory percent over the threshold.
-
-    A CPU-only host (None) always reads as idle.
-    """
+    """Whether `gpu` is under load, its compute or memory percent over the threshold."""
     if gpu is None:
         return False
     reading = gpu.snapshot()

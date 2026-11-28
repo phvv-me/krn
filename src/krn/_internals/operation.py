@@ -90,9 +90,7 @@ class ShapeError(ValueError):
 
 
 class Container(StrEnum):
-    """The container of a call's operands: a scalar, a Tensor (whole-array storage) or a Tile (a block of lanes). A row
-    restricted to some kinds never answers for the others, so a composed body can serve scalars and tensors while a
-    tile call takes the native row."""
+    """The container of a call's operands: a scalar, a Tensor (whole-array storage) or a Tile (a block of lanes)."""
 
     SCALAR = auto()
     TENSOR = auto()
@@ -101,10 +99,7 @@ class Container(StrEnum):
 
 @value
 class Rule:
-    """Where a row applies. Empty fields do not restrict. `binds` names type parameters and their allowed dtypes,
-    `reproducibility` the modes a call is captured under for the row to apply (None: every mode), and `kinds` the
-    containers of the operands (None: every kind). `route` is the version the row belongs to, `method="approx"`: a
-    row with none is of the precise version, which every type on every target has."""
+    """Where a row applies. Empty fields do not restrict."""
 
     targets: tuple[type[Target], ...] = ()
     archs: frozenset[str] = frozenset()
@@ -132,8 +127,7 @@ class Body:
 @value
 class Effects:
     """What the printed name of a row does to its group, as the operation that prints it declares: a collective makes
-    every lane of the group join, and an impure name changes state that a second evaluation would repeat. None means
-    the operation does not state the flag, so the catalog row of the name decides it."""
+    every lane of the group join, and an impure name changes state that a second evaluation would repeat."""
 
     collective: bool | None
     impure: bool | None
@@ -151,8 +145,7 @@ class Collective:
 @value
 class Printed:
     """Printer names keyed by (dialect, operand dtypes). A key the dialect has no name for does not match. Every name of
-    the row carries the same `Effects`, where None leaves a flag to the catalog. `results` declares the result dtype of
-    the operand keys whose result is not the first operand's."""
+    the row carries the same `Effects`, where None leaves a flag to the catalog."""
 
     names: Mapping[tuple[str, tuple[Dtype, ...]], str]
     collective: bool | None = None
@@ -210,8 +203,7 @@ class Specialization:
 @value
 class Selection:
     """A mode of an operation: an argument capture reads as a constant of `kind`, written after the operation's own
-    operands or by the keyword `parameter`. `choose` gives the operation a value selects, None for the operation
-    itself, and the integer constants that operation takes by keyword. `default` is the value of a call without it."""
+    operands or by the keyword `parameter`."""
 
     parameter: str
     kind: type[Enum]
@@ -222,12 +214,7 @@ class Selection:
 @value
 class Key:
     """The full signature of one call: what `resolve` is a function of. It holds the operation's table, whose identity
-    is the operation's identity; `function` names the function object the table belongs to. `reproducibility` is the
-    mode the call is captured under, so a row restricted to other modes never answers for it. `selectors` names the
-    operand positions that are a plain `int` parameter given a Python integer: a selector is not a dtype, so no row's
-    operand set has to name PY_INT for it. `kind` is the container of the operands (a tile call and a tensor call of one
-    dtype are different calls). `route` is the version the call takes by `method=`, and None for the precise
-    one, the rows with no version name."""
+    is the operation's identity; `function` names the function object the table belongs to."""
 
     table: Table
     target: Target
@@ -463,9 +450,7 @@ _RECORDER: ContextVar[dict[Table, int] | None] = ContextVar("operation_recorder"
 
 
 def _function[**P, R](fn: Callable[P, R]) -> FunctionType:
-    """The function object behind an operation, which a Unary or Binary form wraps. A Callable type does not carry
-    `__qualname__`, `__code__` or `__type_params__`, which the registry reads, so this cast states that every other
-    operation is a function object."""
+    """The function object behind an operation, which a Unary or Binary form wraps."""
     return fn.function if isinstance(fn, forms.Form) else cast(FunctionType, fn)
 
 
@@ -603,8 +588,7 @@ def is_collective(name: str) -> bool:
 
 def is_impure(name: str) -> bool:
     """Whether a call of the printed name changes state that a second evaluation would repeat: the flag its operation
-    states, else the catalog row's. The only consumer is single evaluation of index operands, which holds an impure
-    operand once so it runs once; no optimizer reorders or repeats the others, so nothing else reads the flag."""
+    states, else the catalog row's."""
     if (declared := _EFFECTS.get(name)) is not None and declared.impure is not None:
         return declared.impure
     return (row := BY_NAME.get(name)) is not None and row.impure
@@ -808,7 +792,7 @@ def _agrees(effects: Effects, row: CatalogEntry) -> bool:
 def _index(table: Table, printed: Printed) -> None:
     """Index the names a printed row declares with the flags it states. Two operations that print one name must state
     the same flags, and a stated flag must agree with the catalog row of that name, since the passes read one flag per
-    name. Every check runs before the first name is recorded, so a refused row records nothing."""
+    name."""
     effects = Effects(collective=printed.collective, impure=printed.impure)
     names = set(printed.names.values())
     for name in names:
@@ -870,9 +854,7 @@ class Directive:
 
 
 class Family(Directive):
-    """A set of operations sharing one printing rule. Above a declaration it writes its defaults where the table has
-    none (M13), requires a generic signature (K5), refuses a work model that conflicts with an explicit directive
-    (MJ7), and prints its names for `targets` when it is given them (M-8)."""
+    """A set of operations sharing one printing rule."""
 
     def __init__(
         self,
@@ -924,10 +906,7 @@ class FloatFamily(Family):
 
 class Libm(FloatFamily):
     """The libm functions: each member prints `libm.<its name>` on every target, and the dialect spells it (libdevice on
-    NVIDIA; the precise Metal function on Apple). A member Metal has no precise form of, as `METAL_LIBM` lists them,
-    prints nothing on Apple, so the family's way out names the target instead. A vendor's own function of another
-    type comes from that vendor's catalog, so no member names it: Metal's function of a half, and NVIDIA's header
-    function of each half and of a binary128."""
+    NVIDIA; the precise Metal function on Apple)."""
 
     @staticmethod
     def _vendor_rows(name: str) -> list[Directive]:
@@ -983,11 +962,7 @@ def approximation(name: str, target: Target) -> Approximation | None:
 
 class Fast(Family):
     """The fast form of a float function. NVIDIA and Apple print an approximate name and state its accuracy in their own
-    definitions. A CPU has no approximate native form, so its call is the exact implementation: the body, which is the
-    strict function of the same name, with the accuracy measured for it on the CPU. A half-precision or double operand
-    has no row on a target that states an accuracy, so each refuses it by name with its way out (rule 14). AMD refuses
-    every fast name, since no HIP lowering of an approximate function is verified; a target that states no accuracy
-    takes the body."""
+    definitions."""
 
     def __init__(self, *, nv: Approximation, apple: Approximation, cpu: Approximation) -> None:
         self.approximations = {"nv": nv, "apple": apple, "cpu": cpu}
@@ -1130,10 +1105,7 @@ def native(
     **by_dialect: Mapping[Dtype | tuple[Dtype, ...], str],
 ) -> Directive:
     """Printed names keyed by dialect keyword and then operand dtypes; a bare Dtype is a one-operand key. The rule takes
-    the same `minimum`, `requires` and `reproducibility` as `add_row`, and an `a` arch minimum needs its `requires`.
-    `collective` and `impure` state the effects of every name the row prints; a flag left out falls to the catalog row
-    of the name, and a stated flag must agree with that row. `results` gives the result dtype of an operand key whose
-    result is not the first operand's, such as a count of bits that is u32."""
+    the same `minimum`, `requires` and `reproducibility` as `add_row`, and an `a` arch minimum needs its `requires`."""
     classes = _classes(targets)
     printed = _printed(classes, by_dialect, collective=collective, impure=impure, results=results)
     rule = Rule(
@@ -1239,9 +1211,7 @@ def add_row[R, S](
     kinds: frozenset[Container] | None = None,
 ) -> Callable[[Callable[..., S]], Callable[..., S]]:
     """Register a typed body for `op` on the targets, which applies under the `reproducibility` modes it names (every
-    mode when it names none) and to the operand containers in `kinds` (every kind when it names none). The body must
-    match the operation's shape, checked at import. A body registered for the very rule of a refusal takes its place:
-    a family refuses a type on each of its targets, and the member that has a form in that type says so with a row."""
+    mode when it names none) and to the operand containers in `kinds` (every kind when it names none)."""
     operation_function = _function(op)
     _check_binds(operation_function, binds)
     rule = _rule(targets, minimum, requires, operands, binds, result, reproducibility, kinds)
@@ -1539,8 +1509,7 @@ def refuse[R](
 
 def _bound_admits(param: Hashable, operands: frozenset[Dtype] | None) -> bool:
     """Whether the bound or the constraints of a body's type parameter admit every operand dtype of its row. A row that
-    admits every dtype (`operands` None) is admitted by no narrowing bound. A complex operand is admitted by a bound on
-    its own type and by a bound on the float type of its parts, which a body spells `x: cfp[F]`."""
+    admits every dtype (`operands` None) is admitted by no narrowing bound."""
     if operands is None:
         return False
     bound = getattr(param, "__bound__", None)
@@ -1609,10 +1578,7 @@ _CONTAINERS = ("krn.frontend.tile.Tile[", "krn.frontend.tensor.Tensor[")
 
 
 def _same_shape(expected: Shape, actual: Shape) -> bool:
-    """Whether a body's shape is the operation's. Where the operation spells an elementwise union of a type parameter,
-    its Tile and its Tensor, with or without a literal beside them, the body may spell the scalar members alone, or
-    the bare type parameter, which a literal operand has taken by then; every other spelling must be equal, and so
-    must the names, kinds, defaults and type parameters."""
+    """Whether a body's shape is the operation's."""
 
     def admits(spelled: str, written: str) -> bool:
         members = spelled.split(" | ")
@@ -1674,11 +1640,7 @@ def signature[R](
     **keywords: Dtype,
 ) -> Key:
     """The key of a call under the mode `reproducibility` it is captured under. A keyword whose parameter is annotated
-    `type[X]` binds the type parameter X to its dtype, so `Acc=F64` binds `A` in `sum(x, *, Acc: type[A] | None)`.
-    `binds` maps parameter names to dtypes the same way, for a caller that binds them from its arguments. `inferred`
-    maps a type parameter to the dtype of the operand annotated with it, so a row can name the type of that one
-    operand; a type argument wins over it. `selectors` lists the operand positions that are plain `int` selectors
-    (see Key)."""
+    `type[X]` binds the type parameter X to its dtype, so `Acc=F64` binds `A` in `sum(x, *, Acc: type[A] | None)`."""
     function = _function(op)
     named = {**(binds or {}), **keywords}
     bound: dict[str, Dtype] = dict(inferred or {})

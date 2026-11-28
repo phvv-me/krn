@@ -64,7 +64,7 @@ REFUSED = (ops.Reshape, ops.Pad, ops.Unfold, ops.Dot, ops.LocalGet, ops.LocalSet
 def halving[T](leaves: list[T], join: Callable[[T, T], T]) -> T:
     """The leaves joined in a balanced tree that pairs leaf i with leaf i + n/2 first, n the leaves rounded up to a
     power of two (a missing partner passes the leaf on): the order of the pinned xor butterfly of a warp that holds the
-    leaves in its first lanes. The rounding error of n floats is log2(n) steps, not n - 1, with as many joins."""
+    leaves in its first lanes."""
     size = 1
     while size < len(leaves):
         size *= 2
@@ -120,10 +120,8 @@ class _Fold:
 
 @node
 class Distribution:
-    """The elements one lane holds of a tile of `shape`: `registers` of them, the lane's `r`th at the row-major
-    position `r * lanes + lane` (cyclic) or `lane * registers + r` (blocked). A position past the last element is
-    padding when the lanes do not divide the elements. A block of more threads than `lanes` runs identical copies of
-    the tile, one in each run of `lanes` threads, so every thread holds all of it."""
+    """The elements one lane holds of a tile of `shape`: `registers` of them, the lane's `r`th at the row-major position
+    `r * lanes + lane` (cyclic) or `lane * registers + r` (blocked)."""
 
     shape: tuple[int, ...]
     lanes: int
@@ -612,9 +610,7 @@ class Plan:
         return Verdict(roots_, False, in_place, many, gather, home, fence, invalid)
 
     def recomputes(self, site: Site, value: Value, in_place: bool) -> bool:
-        """Whether `value`, which several loops read, is computed again in each, not kept. A map of few elementwise
-        operations costs less to compute again than to stage, so it is kept only while every reader takes it in
-        place and a thread's share fits its registers; a row too long to hold (a chunk, a long line) is recomputed."""
+        """Whether `value`, which several loops read, is computed again in each, not kept."""
         if in_place and self.dist(value).registers <= MAX_REGISTERS:
             return False
         return isinstance(site.op, ELEMENTWISE) and self.cost(value) <= RECOMPUTE_OPS
@@ -650,9 +646,7 @@ class Plan:
         return any(self.invalid.get(v.id, False) for v in op.operands() if _is_tile(v))
 
     def _load_safe(self, site: Site, roots: set[int], in_place: bool) -> tuple[bool, bool]:
-        """Whether the load at `site` can be read where its readers are, and whether a barrier must follow it if not.
-        No write between it and a reader may change what it reads (a loop's writes are all between), and a store that
-        is its reader must be at the same window, read in place."""
+        """Whether the load at `site` can be read where its readers are, and whether a barrier must follow it if not."""
         load = site.op
         assert isinstance(load, ops.TileLoad)
         base = self.base(load.view)
@@ -742,8 +736,7 @@ class Lowering(Rewriter):
 
     def raise_element(self, op: ops.TileRaise, coords: tuple[Value, ...]) -> None:
         """The check of one element: where its flag is true and its lane is valid, it fails with the values of the
-        element, and holds back what the lane does for that element after. A tile of a small class is held in identical
-        copies, and only the first copy reports, so one failing element is one failure."""
+        element, and holds back what the lane does for that element after."""
         flag = self.element(op.cond, coords)
         first = self.first_copy(self.plan.dist(op.cond, op))
         with self.builder.at(op.span), self.when(self.conjoin(flag.value, flag.valid, first)):
@@ -811,8 +804,7 @@ class Lowering(Rewriter):
     def vector_width(self, op: ops.TileStore, dist: Distribution, loads: tuple[ops.TileLoad, ...]) -> int:
         """The elements of a row one vector access of the store moves, 1 for one at a time: the most that fit the
         target's widest access of the widest element and divide the row, in a tile every lane of the block shares, over
-        whole-byte numbers. A shared stage of elements up to four bytes takes `STAGE_RUN`, on a target that moves
-        wide."""
+        whole-byte numbers."""
         tile = _tile(op.value)
         if dist.lanes < self.threads or tile.layout is not TileLayout.CYCLIC:
             return 1
@@ -827,10 +819,7 @@ class Lowering(Rewriter):
         return width
 
     def vector_store(self, op: ops.TileStore, dist: Distribution, width: int, loads: tuple[ops.TileLoad, ...]) -> None:
-        """The store as runs of `width` consecutive elements of a row, one vector access each. A run that lies whole
-        inside every tensor, along a last axis of stride 1 and at an address a vector holds, is read and written as
-        vectors; any other run, at an edge or misaligned, moves its elements one at a time. The value is computed once
-        for each element either way."""
+        """The store as runs of `width` consecutive elements of a row, one vector access each."""
         b, tile = self.builder, _tile(op.value)
         runs = Distribution((*tile.shape[:-1], tile.shape[-1] // width), dist.lanes, tile.layout)
 
@@ -1050,8 +1039,7 @@ class Lowering(Rewriter):
 
     def online(self, op: ops.TileOnline) -> None:
         """Two dependent reductions in one pass over the row: each lane folds its elements with the one-element step of
-        the pair (the maximum and the sum of exp(x - maximum), or Welford's mean and spread), and the lanes join.
-        The results are kept as the reductions they replace are: a table, or the scalars themselves."""
+        the pair (the maximum and the sum of exp(x - maximum), or Welford's mean and spread), and the lanes join."""
         tiles = [r for r in op.results if _is_tile(r)]
         if tiles and not any(self.plan.verdicts[r.id].roots for r in tiles):
             return
@@ -1073,9 +1061,7 @@ class Lowering(Rewriter):
                 self.homes[result.id] = home
 
     def online_fold(self, op: ops.TileOnline, out: tuple[Value, ...]) -> tuple[Value, Value]:
-        """The pair of the output element at `out`, each rounded once to the dtype of its result. A lane holds the pair
-        of each element it folds and joins them in balanced trees of `TREE_ROUNDS` leaves, the pair of the trees so far
-        carried across the rest of its rounds; the lanes then join over the block or their group."""
+        """The pair of the output element at `out`, each rounded once to the dtype of its result."""
         b, tile = self.builder, _tile(op.x)
         extent, skip = tile.shape[op.axis], 1 if len(out) == len(tile.shape) else 0
         lanes, tree = self.plan.fold_lanes(op), self.plan.tree(op)
@@ -1166,8 +1152,7 @@ class Lowering(Rewriter):
 
     def in_rows(self, op: Op, value: Value, verdict: Verdict) -> None:
         """The outputs of a reduction shared out over its workers, a row at a time each, then published through shared
-        memory: a tall tile of short rows costs each thread its share of the rows, not all of them. A worker past the
-        last row folds the last one again and writes nothing, so the collective inside the fold is reached alike."""
+        memory: a tall tile of short rows costs each thread its share of the rows, not all of them."""
         assert isinstance(op, ops.TileReduce)
         b, tile = self.builder, _tile(value)
         count, lanes = prod(tile.shape), self.plan.fold_lanes(op)
@@ -1415,9 +1400,8 @@ class Lowering(Rewriter):
     def cells(
         self, made: ops.MakeView, op: ops.TileLoad | ops.TileStore, coords: tuple[Value, ...], skip: int | None = None
     ) -> tuple[Value, list[Value]]:
-        """The linear element index of the tile's element at `coords`, and the conditions under which it lies inside
-        the tensor: every cell below its extent, and below the stop of a bounded slice. The axis `skip` of the view
-        is not bounded (the row a count reports on exists whatever its length)."""
+        """The linear element index of the tile's element at `coords`, and the conditions under which it lies inside the
+        tensor: every cell below its extent, and below the stop of a bounded slice."""
         extents = iter(range(len(coords)))
         where = self.index64(made.offset)
         inside: list[Value] = []
@@ -1468,9 +1452,7 @@ class Lowering(Rewriter):
         self.serial(prod(out), row)
 
     def logical_valid(self, op: ops.TileReduce, out: tuple[Value, ...]) -> Value | None:
-        """Whether the output element at `out` is a row of the tensor. A row that reaches past the tensor reports
-        nothing (no count of zero, no maximum of minus infinity), so an output is valid only where the bounds of the
-        loads under `x` hold on every axis but the reduced one."""
+        """Whether the output element at `out` is a row of the tensor."""
         skip = 1 if op.keepdims else 0
         return self.row_valid(op.x, (*out[: op.axis], self.const(0, INDEX), *out[op.axis + skip :]), op.axis)
 

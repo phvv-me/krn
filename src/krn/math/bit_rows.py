@@ -56,8 +56,7 @@ def upward[H: fp](x: H) -> H:
 @kernel
 def parted[H: fp](x: H) -> tuple[H, i32]:
     """The mantissa and the exponent of x, as (m, e) with x = m * 2**e and 0.5 <= |m| < 1, as C's frexp: a zero, an
-    infinity and a NaN are themselves with exponent 0. A subnormal x is shifted until its first bit is the hidden one,
-    by the count of its leading zeros, so every finite value is split exactly."""
+    infinity and a NaN are themselves with exponent 0."""
     bits = math.bitcast(x, u16)
     unit = int(1.0 / x.dtype.eps)
     bias = 16384 // unit - 1

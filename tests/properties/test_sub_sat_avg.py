@@ -1,7 +1,3 @@
-"""Saturating add and subtract and the rounded-half-up average of 8- and 16-bit integers on every device `krn.devices()`
-lists. Hypothesis draws the lanes over each type's full range, and the reference is Python's integers, which clamp and
-round by the documented contracts: `saturating_*` clamps to the type, and `avg` is floor((a + b + 1) / 2)."""
-
 import numpy as np
 from hypothesis import given, settings
 from hypothesis import strategies as st

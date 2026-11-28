@@ -4,12 +4,7 @@ from enum import Flag, auto
 
 
 class Class(Flag):
-    """The 10 classes IEEE 754 sorts a float into; a test names any union of them.
-
-    The members are joined with `|`, met with `&` and complemented with `~`, so `~T.nan` is every number. A minus
-    sign gives the classes of the negated values: `T.inf` is plus infinity, `-T.inf` minus infinity and
-    `T.inf | -T.inf` either. An integer is zero or normal. A test reads the bits of the value, never its arithmetic,
-    so a subnormal is one on a device whose arithmetic reads it as zero."""
+    """The 10 classes IEEE 754 sorts a float into; a test names any union of them."""
 
     SIGNALING_NAN = auto()
     QUIET_NAN = auto()

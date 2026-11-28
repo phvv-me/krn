@@ -176,21 +176,14 @@ type Index = Integer | int | tuple[Integer | int, ...]
 
 
 class AtomicScope:
-    """The eleven operations, called as `atomic.add(...)`. Each returns the element as it was before the update. The
-    names that say how they lower are public on the scope too: `atomic.plan(op, dtype, target)` gives the Plan, and
-    `atomic.AtomicOp` and `atomic.Strategy` name its operations and strategies."""
+    """The eleven operations, called as `atomic.add(...)`. Each returns the element as it was before the update."""
 
     AtomicOp = AtomicOp
     Strategy = Strategy
     plan = staticmethod(plan)
 
     def add[T: Scalar, D: Rank](self, tensor: Tensor[T, D], index: Index, value: T | float) -> T:
-        """Atomically add, returning the old value.
-
-        Floating-point contenders arrive in nondeterministic order, so the rounded sum
-        may differ between runs. A deterministic alternative is a fixed-order sum with
-        one writer; sparse products can select Reproducibility.REPEATABLE and a row layout.
-        """
+        """Atomically add, returning the old value."""
         intercepted_by_capture("atomic.add")
 
     def sub[T: Scalar, D: Rank](self, tensor: Tensor[T, D], index: Index, value: T | float) -> T:

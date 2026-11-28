@@ -1,7 +1,3 @@
-"""Tile and tensor methods that delegate to `krn.math`, on every device `krn.devices()` lists, each against NumPy: the
-method on a tile of a ragged 5 by 250 matrix, its in-place form on the whole tensor, `**` on a scalar and a chain. A
-scalar has none of these methods, so its refusal is checked by name."""
-
 import math
 
 import numpy as np
@@ -176,7 +172,6 @@ def test_a_scalar_method_is_refused_by_name_with_its_function_form_on_every_devi
             callers.scalar_exp_method[device](x, np.zeros_like(x))
 
 
-# The in-place tile form of each unary method in REFERENCE: a step on the tile, stored back into the matrix.
 @kernel
 def tile_inplace_exp(x: Matrix[T.f32]) -> None:
     rows, cols = block.tile(4, 250)
@@ -361,8 +356,6 @@ def test_each_in_place_tile_method_matches_numpy_on_every_device() -> None:
             _check(stored, reference(x.astype(np.float64)), f"tile {name}_ on {device}")
 
 
-# Group 1, activations and rounding: the tile form and the in-place tile form of each, against NumPy float64. The
-# definitions follow tile.py: gelu is the exact x * Phi(x), round ties to even and round_away ties away from zero.
 _ERF = np.vectorize(math.erf, otypes=[np.float64])
 REFERENCE_MORE = {
     "abs": (np.abs, GENERAL),
@@ -373,15 +366,12 @@ REFERENCE_MORE = {
     "gelu": (lambda v: 0.5 * v * (1.0 + _ERF(v / np.sqrt(2.0))), GENERAL),
     "round": (np.round, GENERAL),
     "round_away": (lambda v: np.sign(v) * np.floor(np.abs(v) + 0.5), GENERAL),
-    # Group 2, binary ops with a scalar operand (the tile form takes a float as `other`, pow a float exponent).
     "add": (lambda v: v + 1.5, GENERAL),
     "sub": (lambda v: v - 1.5, GENERAL),
     "mul": (lambda v: v * 1.5, GENERAL),
     "div": (lambda v: v / 1.5, GENERAL),
     "pow": (lambda v: np.power(v, 2.5), POSITIVE),
     "fma": (lambda v: v * 2.0 + 0.5, GENERAL),
-    # Group 3, replace_* against a zero threshold on integer-valued data, and replace_nan on data with NaNs. The
-    # replaced value is 9.0 wherever the comparison holds; a NaN is replaced where the NaN predicate holds.
     "replace_eq": (lambda v: np.where(v == 0.0, 9.0, v), INTEGERS),
     "replace_ne": (lambda v: np.where(v != 0.0, 9.0, v), INTEGERS),
     "replace_lt": (lambda v: np.where(v < 0.0, 9.0, v), INTEGERS),
@@ -547,7 +537,6 @@ def test_each_later_group_in_place_tile_method_matches_numpy_on_every_device() -
             _check(stored, reference(x.astype(np.float64)), f"tile {name}_ on {device}")
 
 
-# Group 2, binary ops with scalar operands: the tile form and the in-place tile form, against NumPy float64.
 @kernel
 def tile_add(x: Matrix[T.f32], out: Matrix[T.f32]) -> None:
     rows, cols = block.tile(4, 250)
@@ -645,7 +634,6 @@ TILE_INPLACE.update(
 )
 
 
-# Group 3, replace_* and clip: the tile form and the in-place tile form, against NumPy float64.
 @kernel
 def tile_replace_eq(x: Matrix[T.f32], out: Matrix[T.f32]) -> None:
     rows, cols = block.tile(4, 250)
@@ -784,8 +772,6 @@ TILE_INPLACE.update(
 )
 
 
-# Group 4, reductions over the row axis of a ragged 5 by 250 matrix. The row reductions and argmax and argmin are the
-# house callers in tests/kernels/reduction_callers.py, run here on every device against NumPy; cumsum is written here.
 GROUP4_ROWS = {
     "sum": (reductions.row_sum, lambda x: x.sum(axis=1, keepdims=True), GENERAL),
     "prod": (reductions.row_prod, lambda x: x.prod(axis=1, keepdims=True), (0.99, 1.01)),
@@ -831,8 +817,6 @@ def test_argmax_and_argmin_of_each_row_match_numpy_on_every_device() -> None:
             np.testing.assert_array_equal(out.ravel(), reference(x, axis=1), err_msg=f"{name} on {device}")
 
 
-# Group 5, the softmax family on the 5 by 256 matrix, one warp per row: the axis forms along each row, and the in-place
-# block forms over blocks of one row by eight columns, as the house test writes them (x[rows, cols].softmax_[1, 8]()).
 @kernel
 def tile_softmax(x: Matrix[T.f32], out: Matrix[T.f32]) -> None:
     rows, cols = block.tile(1, 256)
@@ -897,8 +881,6 @@ def test_group5_softmax_family_matches_numpy_on_every_device() -> None:
         _check(stored, _log_softmax_blocks(x.astype(np.float64)), f"log_softmax_ blocks on {device}")
 
 
-# Group 6, structural ops. Each runner takes a device, runs the method, asserts the result against NumPy (or the named
-# refusal) and returns "executed" or "refused"; the table classifies each cell from that return value.
 _WIDE_LAUNCH = Blocks(1, 5, threads=32)
 _SQUARE_LAUNCH = Blocks(1, 1, threads=32)
 
@@ -1060,7 +1042,7 @@ def _g6_fragment(device) -> str:
     x = _wide_values()
     try:
         out = _run_wide_out(g6_fragment, device, np.float32)
-    except TargetError as error:  # a one-lane warp holds no 32-lane fragment: refused by name, never silent
+    except TargetError as error:
         assert "layout" in str(error) and "Instead:" in str(error), (device, str(error))
         return "refused"
     np.testing.assert_array_equal(out, x, err_msg=f"fragment round trip on {device}")
@@ -1199,10 +1181,10 @@ def test_cumsum_along_each_row_matches_numpy_on_every_device() -> None:
     kernel_of, reference, domain = GROUP4_CUMSUM
     x = _wide(domain)
     want = reference(x.astype(np.float64))
-    bound = 1e-6 + 1e-5 * np.cumsum(np.abs(x.astype(np.float64)), axis=1)  # the error of a sum scales with what it sums
+    bound = 1e-6 + 1e-5 * np.cumsum(np.abs(x.astype(np.float64)), axis=1)
     for device in krn.devices():
         out = np.zeros_like(x)
-        kernel_of[device](x, out, launch=Blocks(1, 5, threads=32))  # one warp per row, five rows
+        kernel_of[device](x, out, launch=Blocks(1, 5, threads=32))
         error = np.abs(out.astype(np.float64) - want)
         worst = np.unravel_index(np.argmax(error - bound), error.shape)
         assert (error <= bound).all(), f"cumsum on {device}: {error[worst]} at {worst}, bound {bound[worst]}"

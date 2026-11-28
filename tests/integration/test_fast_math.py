@@ -1,11 +1,3 @@
-"""`krn.fast.math` on every device `krn.devices()` lists: each fast function against NumPy within the accuracy its
-definition states, and a half or double operand refused by name.
-
-A composition with no documented bound takes the worst error measured on the device, with margin. NVIDIA states no bound
-for `tan` and `pow`, and none is measured yet, so those two are unmeasured on NVIDIA and are not checked there. Each
-function's test domain is the `Domain` of its group below (Apple tanh is checked on [-10, 10]). The special values each
-Apple row states are checked exactly, by `test_special_values_match_the_measured_apple_values_on_every_device`."""
-
 from collections.abc import Callable
 
 import numpy as np
@@ -280,7 +272,6 @@ CASES = (
         kernel=log2_each,
         reference=np.log2,
         groups=(
-            # the CUDA bound fails at x = 0.264 (C1 card round), so NVIDIA's bound outside [0.5, 2] is unmeasured
             Group(
                 domains=(BELOW_ONE,),
                 bounds={"apple": Bound(kind="ulp", number=2), "nv": Bound(kind="unmeasured")},
@@ -447,8 +438,6 @@ def test_each_fast_function_is_within_its_stated_accuracy_on_every_device() -> N
                 _check(case, group, device, vendor)
 
 
-# The values apple_m4 returns at the special inputs, measured on 2026-11-09 and stated in the Apple rows of
-# `krn.fast.math`: (kernel, first operand, second operand or None, expected results).
 APPLE_SPECIALS = (
     (tanh_each, [np.inf, -np.inf, 1000.0, -0.0, np.nan], None, [1.0, -1.0, 1.0, -0.0, np.nan]),
     (sin_each, [np.inf, -np.inf, np.nan, -0.0], None, [0.0, 0.0, 0.0, -0.0]),
@@ -489,8 +478,6 @@ def _apple_run(kernel_fn: Kernel, device: Device, values: np.ndarray) -> np.ndar
     return out
 
 
-# The Apple forms whose stated domain is finite-output everywhere it is stated: their results on the domain are finite,
-# so a NaN or an inf there is a failure of the form, not of the accuracy bound.
 APPLE_DOMAINS = (
     (sin_each, np.linspace(-2.0, 2.0, 4001, dtype=np.float32)),
     (cos_each, np.linspace(-2.0, 2.0, 4001, dtype=np.float32)),
@@ -510,8 +497,6 @@ def test_apple_fast_forms_return_finite_results_on_their_stated_domains() -> Non
 
 
 def test_apple_fast_sin_and_cos_outside_their_stated_domain_are_documented_not_bounded() -> None:
-    # Outside |x| < 2 the stated accuracy does not hold (the error near the zeros is unbounded, see the Apple rows of
-    # `krn.fast.math`), so only the output is checked here: it is finite, and the accuracy is left unasserted.
     far = np.array([1e5, 1e9, -1e9, 1e30], dtype=np.float32)
     for device in krn.devices():
         if _vendor(device) != "apple":

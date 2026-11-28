@@ -1,8 +1,3 @@
-"""The tile methods no test called by name before this file, each on every device `krn.devices()` lists, against NumPy
-in float64: `log_softmax` (axis and block forms), its in-place block form, the in-place block form of `softmax`, and
-`to_`, whose refusal of any other dtype is named. The other public tile methods are executed by the files that call
-them by name (`tests/kernels/tile_method_callers.py`, `reduction_callers.py`, `tile_softmax_callers.py`)."""
-
 import numpy as np
 import pytest
 

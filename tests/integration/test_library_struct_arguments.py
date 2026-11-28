@@ -1,6 +1,3 @@
-"""A library struct imported by its absolute name is a kernel argument, as a struct of the user's own file is. The row
-lengths of `Strings` are read on every device `krn.devices()` lists and compared with the lengths of the Python rows."""
-
 import numpy as np
 
 import krn

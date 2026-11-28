@@ -1,9 +1,3 @@
-"""remainder and remquo on every device `krn.devices()` lists, against exact references: Python's math.remainder for
-the IEEE remainder, and the quotient from fractions.Fraction rounded half to even. Both are exact operations, so the
-comparison is bit for bit (signed zeros included). The samples are seeded random pairs over a wide range of
-magnitudes, exact half-way cases (x = (k + 1/2) y), huge quotients and the special values. Float32 runs everywhere;
-float64 runs where the target has FLOAT64, and a target without it refuses the name by name, which the test asserts."""
-
 import math as pymath
 from fractions import Fraction
 

@@ -1,7 +1,3 @@
-"""`math.cdiv` against exact ceiling division on every device `krn.devices()` lists. Hypothesis draws the lanes over the
-full 32-bit range of each signedness; the reference is Python's integers, which share no code with the kernel. The one
-quotient outside the type, the signed minimum divided by -1, raises OverflowError and is not drawn."""
-
 import numpy as np
 from hypothesis import given, settings
 from hypothesis import strategies as st

@@ -1,6 +1,3 @@
-"""A system-scope atomic reaches host memory coherently, and no target row lists that capability yet, so every device
-refuses the kernel by name at capture, before any submission, and the refusal names the way out."""
-
 import numpy as np
 import pytest
 

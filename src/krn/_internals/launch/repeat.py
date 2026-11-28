@@ -62,8 +62,7 @@ def _is_same(held: Held, given: HostArgument) -> bool:
 def layout_key(arguments: Sequence[HostArgument]) -> tuple[Hashable, ...] | None:
     """What an encoded launch depends on in a call's arguments besides each tensor's storage, so that later tensors of
     the same layouts take it encoded again: each tensor's type and view but for its owner, and each other value as
-    `Repeat` holds it. None for two tensors of one storage, which only a launch's full checks admit, and for a value
-    no launch is kept encoded for."""
+    `Repeat` holds it."""
     storages: set[int] = set()
     key: list[Hashable] = []
     for argument in arguments:

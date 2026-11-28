@@ -23,8 +23,6 @@ def _below[H: fp](x: H) -> H:
 
 
 def following[H: fp](x: H, y: H) -> H:
-    """The next value of the operand's type after x toward y.
-
-    It is y where the two are equal, and a NaN where either is one."""
+    """The next value of the operand's type after x toward y."""
     step = _above(x) if y > x else _below(x)
     return x + y if x != x or y != y else y if x == y else step

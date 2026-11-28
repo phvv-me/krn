@@ -12,12 +12,7 @@ class Provenance(StrEnum):
 
 @value
 class OpaqueBehavior:
-    """One compute whose internal rounding or summation order is not portable.
-
-    `operation` names the compute a lowering emits, and `compute` is the capability of the targets that run it: a
-    target lists it in its `opaque` field. `portable_equal` claims the bits equal the portable arithmetic, which only
-    recovered evidence can support.
-    """
+    """One compute whose internal rounding or summation order is not portable."""
 
     name: str
     operation: str

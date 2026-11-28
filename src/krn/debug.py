@@ -341,12 +341,7 @@ os.replace({part!r}, {result!r})
 
 
 def attach(pid: int, *, timeout: float = 10.0) -> Snapshot:
-    """Run `snapshot()` inside the Python process `pid` and return what it found.
-
-    Needs the OS permission that a native debugger needs (ptrace), an interpreter of the same version and the same
-    build kind (free-threaded or not) as this one, and a target that reaches a safe evaluation point in `timeout`
-    seconds; a process stuck in a native call does not, and the `TimeoutError` says to use `install()`'s signal.
-    """
+    """Run `snapshot()` inside the Python process `pid` and return what it found."""
     with tempfile.TemporaryDirectory(prefix="krn-attach-") as folder:
         script, result = Path(folder, "snapshot.py"), Path(folder, "snapshot.json")
         script.write_text(_SCRIPT.format(part=str(result) + ".part", result=str(result)))
@@ -379,10 +374,8 @@ class Location:
 
 
 def pending(breakpoints: Sequence[Location]) -> list[str]:
-    """The kernel's module loads after the debugger starts, so a Python-line breakpoint must be allowed to wait for it.
-
-    Without this a batch session answers the debugger's question "make breakpoint pending?" with no and sets nothing.
-    """
+    """The kernel's module loads after the debugger starts, so a Python-line breakpoint must be allowed to wait for
+    it."""
     return ["set breakpoint pending on"] if breakpoints else []
 
 
@@ -443,9 +436,7 @@ INVALID_ACCESS = re.compile(r"^Invalid Metal usage: Invalid (?:load|store) in '(
 @node
 class SanitizerReport:
     """What one launch rerun under a sanitizer reported: the child's exit code, the number of errors the tool counted
-    and the whole text the child wrote. Metal's validation layer names the kind of access, the address space, the byte
-    offset, the kernel, and the length and GPU address of the buffer. It names no thread, block, access size or source
-    line, so the report carries none of them, and the text keeps everything Metal wrote."""
+    and the whole text the child wrote."""
 
     exit_code: int
     errors: int
@@ -489,10 +480,7 @@ class ComputeSanitizer(SanitizerTool):
 
 @node
 class ShaderValidation(SanitizerTool):
-    """Metal's shader validation layer, the sanitizer of an Apple GPU. The layer checks each access a shader makes to a
-    device or constant buffer against the buffer's length, and with the report-to-stderr variable it writes every
-    invalid access as an `Invalid Metal usage` line. The variables must be set before the process creates its Metal
-    device, which the child process does, since it starts with them."""
+    """Metal's shader validation layer, the sanitizer of an Apple GPU."""
 
     def argv(self, script: Path, *args: str) -> tuple[str, ...]:
         return (sys.executable, str(script), *args)
@@ -506,11 +494,7 @@ class ShaderValidation(SanitizerTool):
 
 @node
 class Failure:
-    """A kernel failure read back to its source: the raise and its line, the logical item, the lane and the launch.
-
-    expression is the source line of the raise, None when its file cannot be read. launch is None when no launch
-    delivered the failure, and otherwise names the launch line and the target's name.
-    """
+    """A kernel failure read back to its source: the raise and its line, the logical item, the lane and the launch."""
 
     kernel: str
     file: str
@@ -529,11 +513,7 @@ class Failure:
         consts: ConstValues | None = None,
         dtypes: Mapping[str, Dtype | Sketch] | None = None,
     ) -> str:
-        """The typed IR of the kernel as capture gives it for `target`, re-captured from its file, `(line N)` marked.
-
-        target is the one the kernel ran on: launch.target names only the family. consts and dtypes are the ones the
-        launch used, when the kernel takes them.
-        """
+        """The typed IR of the kernel as capture gives it for `target`, re-captured from its file, `(line N)` marked."""
         from krn.compiler import api
         from krn.compiler.artifacts import format_ir
 
@@ -542,11 +522,7 @@ class Failure:
 
 
 def locate(error: BaseException) -> Failure:
-    """The source of a kernel failure: its raise, its logical item, its lane and the launch that ran it.
-
-    error is a failure a launch delivered, or one member of its KernelErrorGroup. Any other exception is a TypeError,
-    because no kernel raised it.
-    """
+    """The source of a kernel failure: its raise, its logical item, its lane and the launch that ran it."""
     try:
         raised: Raised = getattr(error, RAISED)
     except AttributeError:
@@ -575,14 +551,8 @@ def capture[R](
     ranks: Mapping[str, int] | None = None,
     target: Target | Device | None = None,
 ) -> Kernel:
-    """The IR of `kernel` for `target`: a device stands for its target, and None takes the device launches use. The
-    file and the name come from the kernel itself. It is the IR a launch lowers and `explain` describes, with each
-    elementwise binding folded into its reader.
-
-    sample: one argument per parameter, as a launch takes them, whose type and rank bind an unannotated kernel exactly
-        as the launch binds it. Without samples, `dtypes` gives each array parameter's element type and `ranks` its
-        rank, by parameter name.
-    """
+    """The IR of `kernel` for `target`: a device stands for its target, and None takes the device launches use. The file
+    and the name come from the kernel itself."""
     from krn._internals.launch.capture import capture_kernel
     from krn.compiler import api
     from krn.runtime.api import Device as DeviceBase

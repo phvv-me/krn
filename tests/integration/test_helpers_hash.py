@@ -1,8 +1,3 @@
-"""The hashes of `krn.hashlib` added for the helpers: the MurmurHash3 finalizers fmix32 and fmix64, FNV-1a over a 32-bit
-and a 64-bit word, and CRC-32 over a byte range, on every device `krn.devices()` lists. Each result must equal an
-independent Python implementation bit for bit. CRC-32 is also checked against zlib and against the published check
-value of "123456789". A hash has no tolerance: the bound is zero."""
-
 import zlib
 
 import numpy as np

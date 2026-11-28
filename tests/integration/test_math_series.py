@@ -1,10 +1,3 @@
-"""`math.poly` and `math.cheb` on every device, in every float type the device has.
-
-The reference is independent of krn: mpmath evaluates the same sum at 40 digits, the polynomial from its powers and the
-Chebyshev series from cos(k acos(x)), so neither Horner's rule nor Clenshaw's recurrence is its method. A result is
-held to the rounding of the method the docstrings name: a few units of the last place of the sum of the absolute terms.
-"""
-
 from collections.abc import Callable, Sequence
 from functools import partial
 
@@ -78,9 +71,7 @@ def _exact_powers(x: float) -> tuple[mpmath.mpf, mpmath.mpf]:
 
 
 def _exact_series(x: float, coefficients: Sequence[float]) -> tuple[mpmath.mpf, mpmath.mpf]:
-    """The Chebyshev series at x and the sum of its absolute coefficients.
-
-    x is in [-1, 1], and each T(k) is cos(k acos(x))."""
+    """The Chebyshev series at x and the sum of its absolute coefficients."""
     angle = mpmath.acos(mpmath.mpf(x))
     terms = [mpmath.mpf(c) * mpmath.cos(k * angle) for k, c in enumerate(coefficients)]
     return mpmath.fsum(terms), mpmath.fsum(abs(mpmath.mpf(c)) for c in coefficients)

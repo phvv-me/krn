@@ -1,7 +1,3 @@
-"""Tile reductions on every device `krn.devices()` lists, exact against NumPy on integers. A tensor reduction is a tile
-kernel: its lanes combine partial sums through shared memory and warp shuffles, so this file is a target of the CPU
-phase split. Each case is refused by name until the host runs those phases."""
-
 import numpy as np
 
 import krn

@@ -1,10 +1,3 @@
-"""The invariance flags a request may ask for, on every device `krn.devices()` lists.
-
-An elementwise float32 add claims every flag, so it runs under `invariance=TILING | BATCH` and its bits equal NumPy's
-float32 addition. A float32 sum claims none, so it runs when no flag is requested and is refused by name under
-`invariance=TILING`; a kernel that mixes the add with the sum is refused at the sum, not at the add.
-"""
-
 import numpy as np
 import pytest
 

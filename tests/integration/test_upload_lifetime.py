@@ -1,7 +1,3 @@
-"""The upload temporary of a host view on every device `krn.devices()` lists. A strided view uploaded by `krn.tensor` is
-read exactly after the host array that held it is dropped and the device is synchronised: the device owns the bytes it
-was given until the work that reads them completes."""
-
 import gc
 
 import numpy as np

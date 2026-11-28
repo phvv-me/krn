@@ -1,8 +1,3 @@
-"""The precise functions Metal wires on Apple, run on every device `krn.devices()` lists: sinh, cosh, asinh, acosh and
-atanh; sinpi, cospi and tanpi (sin, cos and tan of pi times x); and sincos as a pair. Each value is checked against
-NumPy's float64 result of the same function. The tolerance, 2**-19 relative and 2**-22 absolute, is wider than the
-2 to 4 float32 ulp measured on 1M samples, and a wrong Metal name fails here as a launch error rather than a value."""
-
 import numpy as np
 
 import krn

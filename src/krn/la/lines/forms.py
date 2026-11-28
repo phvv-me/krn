@@ -26,9 +26,7 @@ type Statistic = Callable[..., Tile | T.Scalar]
 
 
 def chunk_forms(center: Statistic, scale: Statistic) -> tuple[int, Scale]:
-    """The code of a center and the chunk form of a scale.
-
-    The pair that one read of a line cannot give is refused."""
+    """The code of a center and the chunk form of a scale."""
     middle = _listed(center, CENTERS)
     base, keywords = _keywords(scale)
     spread = _listed(base, SCALES)(**keywords)

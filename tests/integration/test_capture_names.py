@@ -1,8 +1,3 @@
-"""Names an annotation resolves at capture, on every device `krn.devices()` lists: a type alias defined after its kernel
-launches, a name imported only under `TYPE_CHECKING` resolves, and a string annotation naming an undefined name is
-reported at capture with its file and line. A type alias cycle is refused by name, and an unknown configuration setting
-is refused with the choices it accepts."""
-
 import typing
 
 import numpy as np

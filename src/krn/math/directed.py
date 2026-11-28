@@ -141,9 +141,7 @@ def _sum_toward_zero[F: fp](a: F, b: F) -> F:
 @kernel
 def _operand_scale[F: fp](a: F, p: F) -> tuple[F, F]:
     """The power of two that scales the operand a for the exact product with an operand b, where p = a * b, and its
-    reciprocal. Both operands go up by 2**32 when the product is tiny (below 2**-60) or an operand is below 2**-100, so
-    the partial products and the error of the product stay normal; an operand above 2**90 goes down by 2**32, so that
-    Veltkamp's split cannot overflow."""
+    reciprocal."""
     magnitude = -a if a < 0.0 else a
     tiny = (-p if p < 0.0 else p) < 8.673617379884035e-19
     up = tiny or magnitude < 7.888609052210118e-31
@@ -240,8 +238,7 @@ def _quotient_remainder[F: fp](x: F, y: F, quotient: F) -> F:
 @kernel
 def _pair_scale[F: fp](a: F, b: F) -> tuple[F, F]:
     """The power of two both operands of a quotient are multiplied by, so their partial products stay normal: up by
-    2**32 when an operand is below 2**-100 and none is above 2**90, down by 2**32 when one is above 2**90. A common
-    factor leaves the quotient unchanged. The inverse of the factor is returned as well."""
+    2**32 when an operand is below 2**-100 and none is above 2**90, down by 2**32 when one is above 2**90."""
     small = (-a if a < 0.0 else a) < 7.888609052210118e-31 or (-b if b < 0.0 else b) < 7.888609052210118e-31
     large = (-a if a < 0.0 else a) > 1.2379400392853803e27 or (-b if b < 0.0 else b) > 1.2379400392853803e27
     up = small and not large
@@ -254,7 +251,7 @@ def _pair_scale[F: fp](a: F, b: F) -> tuple[F, F]:
 def _scaled_quotient[F: fp](a: F, b: F) -> tuple[F, F, F]:
     """The dividend and the divisor scaled by a common power of two (_pair_scale), so the partial products of the
     residual stay normal, and the quotient scaled by a further power of two where it is small or large, so its own
-    spacing stays normal. The third value scales the quotient back."""
+    spacing stays normal."""
     q = a / b
     pair, _ = _pair_scale(a, b)
     scale_q, unscale = _operand_scale(q, q)
@@ -329,10 +326,7 @@ def _root_remainder[F: fp](x: F, r: F) -> F:
 @kernel
 def _root_down[F: fp](x: F, r: F) -> F:
     """sqrt(x) rounded toward minus infinity, from a root r that is the float nearest sqrt(x) or one beside it, as
-    measured on Apple. The float above r is taken where its square does not pass x, and where the square of r passes
-    x the float below it is taken, or the one below that: a float above the nearest one may lie 2 floats above the
-    result. Zero, infinity and NaN take r. A root that is subnormal is the open range, not yet handled. The
-    toward-zero rounding of a root is this one: a root is never negative."""
+    measured on Apple."""
     xs, rs, unscale = _scaled_root(x, r)
     above, below = _next_up(rs), _next_down(rs)
     regular = x - x == 0.0 and x > 0.0
@@ -346,8 +340,7 @@ def _root_down[F: fp](x: F, r: F) -> F:
 def _root_up[F: fp](x: F, r: F) -> F:
     """sqrt(x) rounded toward plus infinity, from a root r that is the float nearest sqrt(x) or one beside it, as
     `_root_down` takes it: the float below r is taken where its square is not below x, and where the square of r is
-    below x the float above it is taken, or the one above that. Zero, infinity and NaN take r. A root that is
-    subnormal is the open range, not yet handled."""
+    below x the float above it is taken, or the one above that."""
     xs, rs, unscale = _scaled_root(x, r)
     above, below = _next_up(rs), _next_down(rs)
     regular = x - x == 0.0 and x > 0.0
@@ -360,10 +353,7 @@ def _root_up[F: fp](x: F, r: F) -> F:
 @kernel
 def _fma_nearest[F: fp](a: F, b: F, c: F) -> tuple[F, F, F, F, F, F]:
     """The float nearest the exact a * b + c, its two neighbours, and the sign of the exact value minus each of the
-    three. An operand above 2**115 overflows the split of the product's error, which is part of the open range. The
-    product's rounding p and its exact error pl, with uh + ul the exact p + c, make the exact value
-    uh + ul + pl; each sign is that of the exact three-term sum (uh - candidate, ul, pl), where uh - candidate is exact
-    next to uh."""
+    three. An operand above 2**115 overflows the split of the product's error, which is part of the open range."""
     p = a * b
     pl = _product_error(a, b, p)
     uh = p + c

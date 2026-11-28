@@ -7,12 +7,7 @@ from .unknown import Unknown
 
 @value
 class Rule:
-    """A compile-time performance diagnostic judged only from facts a caller measured for the target.
-
-    facts: the names the verdict reads. An absent or None fact makes the verdict unknown, never clear.
-    judge: the message stating the measured numbers when the facts fire the rule, None when they do not.
-    reproducer: the file under tests/diagnostics/reproducers/ whose `reproducer` kernel exhibits the pattern.
-    """
+    """A compile-time performance diagnostic judged only from facts a caller measured for the target."""
 
     id: str
     severity: Severity

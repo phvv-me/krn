@@ -1,9 +1,3 @@
-"""The Legendre functions of the second kind on the cut, lqn and lqmn, as scipy.special's, on every device
-`krn.devices()` lists. Values and derivatives are bounded relative to max(|x|, 1): float32 within 2e-5 (measured 6.3e-6
-at order 20 and z = -0.9, from the forward recurrence in float32), float64 within 1e-11 (measured 1.8e-13 on neon).
-lqmn returns row-major flat arrays, so its results are reshaped to scipy's (m + 1, n + 1) before the comparison. A
-target without FLOAT64 refuses float64 by name, with its remedy."""
-
 import numpy as np
 import pytest
 from scipy import special as sp

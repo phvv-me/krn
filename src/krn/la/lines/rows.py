@@ -56,16 +56,7 @@ def _normalized(line, center, by, reduce, then):
 
 @kernel
 def normalize_rows[E: T.fp, A: T.fp](x: Matrix[E], y: Matrix[E], acc: type[A], *, center, by, reduce, then) -> None:
-    """Each row of `x` in `y`, moved by `center`, mapped by `by`, reduced by `reduce` and written by `then`.
-
-    The four parts are keyword-only: a launch names them, or a kernel passes its own on.
-
-    center: a reduction of a row, `f(row)`, such as `math.mean`, `math.amax` or `la.lines.origin`.
-    by: a function of the moved row, `f(moved)`, such as `math.exp` or `partial(power, p=3)`.
-    reduce: a reduction of the mapped row, `f(mapped)`, such as `total`, `math.mean` or `math.amax`.
-    then: the value written, `f(moved, mapped, reduced)`, such as `quotient` or `partial(over_root, p=2)`.
-    acc: the type the row is held and reduced in.
-    """
+    """Each row of `x` in `y`, moved by `center`, mapped by `by`, reduced by `reduce` and written by `then`."""
     for r in items(x.shape[0]):
         y[r, :] = _normalized(x[r, :].to(acc), center, by, reduce, then).to(y.dtype)
 

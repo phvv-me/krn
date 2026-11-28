@@ -3,10 +3,7 @@ from ._base import fp, math, operation
 
 @operation
 def _pi_trig[F: fp](r: F) -> tuple[F, F, F, F]:
-    """sin, cos, tan and cot of pi r / 180 for r in [-90, 90] degrees. Beyond 45 degrees each comes from the
-    complementary angle, (90 - |r|) / 180, whose numerator is exact, so the function that is small there keeps its
-    relative accuracy (dividing by 180 first would round the distance to a pole, and with it the digits of the small
-    value)."""
+    """sin, cos, tan and cot of pi r / 180 for r in [-90, 90] degrees."""
     a = math.abs(r)
     near = a > 45.0
     v = (90.0 - a) / 180.0 if near else a / 180.0

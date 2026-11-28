@@ -280,9 +280,7 @@ class N1M2(Pattern):
 @struct
 class NM[E: Scalar, P: Pattern]:
     """An N:M structured sparse matrix: the kept entries of each row, `n` for every `m` columns, and the metadata words
-    that locate them inside their groups in the layout the sparse instruction of `E` reads. Build it with `NM.prune`,
-    which keeps the largest entries, or `NM.from_dense`, which refuses a matrix that breaks the pattern; `to_dense` is
-    the explicit way back. `pattern` is the class the matrix was built with, which the layout depends on."""
+    that locate them inside their groups in the layout the sparse instruction of `E` reads."""
 
     values: Matrix[E]
     meta: Vector[u32]
@@ -380,11 +378,7 @@ def _pruned(dense: np.ndarray, pattern: type[Pattern]) -> np.ndarray:
 def _placement(
     rows: int, chunks: int, instruction: sparse_mma.Instruction, pattern: type[Pattern]
 ) -> tuple[np.ndarray, np.ndarray]:
-    """The metadata word and bit shift of every (row, group). Word `((rb * 8 + g) * slots + slot) * steps + step` of the
-    16-row block `rb`, row group `g`, slot and K step is read by lane `4g + (t & (slots - 1))`, so the steps of one run
-    are adjacent words and a stage copies its run as one chunk. In `pair` layout (f16, bf16) the word holds rows g and
-    g+8 for four groups each; in `quad` (tf32) it holds rows g and g+8 for four 2-wide groups; in `row` (8-bit) it
-    holds one row's groups of a half step, eight of them."""
+    """The metadata word and bit shift of every (row, group)."""
     per_step = instruction.k // pattern.m
     steps = chunks // per_step
     r = np.arange(rows)[:, None]

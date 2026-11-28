@@ -1,11 +1,3 @@
-"""The functions of `krn.math` that are closed over the integers, on integer operands of every width, on every device
-`krn.devices()` lists, each against NumPy.
-
-A rounding leaves an integer as it is, an extremum picks an operand, a test of a float's special values has one answer,
-and `fmod` is C's truncated remainder, all in the operand's own type: no value is converted to a float on the way. A
-float function of an integer operand converts it to the float type the rule gives it (checked for 64 bits), and is
-refused by name where the device has no such float."""
-
 import importlib.util
 import sys
 from pathlib import Path
@@ -85,10 +77,7 @@ def whole_arithmetic[I: T.Integer](x: Vector[I], y: Vector[I], out: Matrix[I]) -
 
 
 def power_of(label: str, result: str, directory: Path) -> ModuleType:
-    """The module of a kernel `out[i] = math.pow(base[i], exponent[i])` over the integer type `label`, into `result`.
-
-    The kernel is written as source and loaded, as the math class tests load theirs: a float function of an integer
-    operand is a call the static type checkers cannot type, so the kernel stays out of the checked sources."""
+    """The module of a kernel `out[i] = math.pow(base[i], exponent[i])` over the integer type `label`, into `result`."""
     text = (
         "from krn import Vector, items, kernel, math\n"
         "from krn import types as T\n"
@@ -114,7 +103,6 @@ def operands(dtype: type[np.integer]) -> tuple[np.ndarray, np.ndarray]:
     """The ends of the type, zero and a seeded sample, with divisors of both signs that are never zero."""
     info = np.iinfo(dtype)
     rng = np.random.default_rng(2026)
-    # each part is built in the type itself: a list that holds 2**64 - 1 beside int64 values would pass through float64
     sample = rng.integers(info.min // 2, info.max // 2, 400, dtype=dtype)
     x = np.concatenate([np.array([0, 1, info.min, info.max, 7], dtype), sample])
     y = np.concatenate([np.array([3, 1, 2, info.max, 2], dtype), rng.integers(1, 100, 400, dtype=dtype)])
@@ -206,7 +194,6 @@ def test_a_difference_a_sign_and_a_product_with_a_sum_stay_whole_on_every_device
 @pytest.mark.parametrize("dtype", [np.float16, np.float32], ids=["f16", "f32"])
 def test_the_average_and_the_held_sum_of_floats_stay_inside_the_type_on_every_device(dtype: type[np.floating]) -> None:
     top, least, normal = np.finfo(dtype).max, np.finfo(dtype).smallest_subnormal, np.finfo(dtype).tiny
-    # the average of 2 equal values is that value down to the smallest normal float, whose halves are below the type
     a = np.array([top, -top, 1.5, np.inf, np.nan, top, 3.0, -top, normal, -normal, normal, 1.0], dtype)
     b = np.array([top, -top, 2.5, 1.0, 1.0, -top, -1.0, top, normal, -normal, 3 * normal, normal], dtype)
     low = np.array([least, 3 * least, -least, least], dtype), np.array([least, least, -3 * least, 1.0], dtype)
@@ -224,7 +211,7 @@ def test_the_average_and_the_held_sum_of_floats_stay_inside_the_type_on_every_de
             ("avg", "saturating_add", "saturating_sub"), got, (mean, total, difference), strict=True
         ):
             assert np.array_equal(value, want, equal_nan=True), (device.target.arch, name, value, want)
-        if device.target.denormal_flushes:  # a target that flushes subnormals is not asked for one
+        if device.target.denormal_flushes:
             continue
         got = [np.zeros_like(low[0]) for _ in range(3)]
         held[device](*low, *got)

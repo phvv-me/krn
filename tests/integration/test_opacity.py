@@ -1,7 +1,3 @@
-"""The opaque-instruction table: every entry names its documented behavior and source, none claims portable equality,
-each device runs the opaque compute its own target names for accumulation (the Apple GPU its simdgroup matrices, a CPU
-none), and an entry cannot claim portable equality without recovered evidence."""
-
 import pytest
 
 import krn

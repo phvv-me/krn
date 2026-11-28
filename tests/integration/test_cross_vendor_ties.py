@@ -1,16 +1,3 @@
-"""Cross-vendor ties (X1): the X2 cases on every device `krn.devices()` lists, each through its default route.
-
-The cases and kernels are X2's, so the same source runs everywhere. Every device's result must lie within the same
-derived band of the Python reference, and so every pair of devices agrees within twice the band (`_tie` asserts both).
-Exact where the arithmetic is exact: the affine map, the integer prefix sum and product, and float32 sums of integer
-values. A float32 band elsewhere, for random values: `float32_band` in X2, which cites Higham's bound for a recursive
-sum and an inner product. On this machine the devices are apple_m4 (metal route) and neon (cpu route).
-
-The NVIDIA rows run the same cases on every NVIDIA device listed. None is listed here, so they skip by name; the card
-round runs them on silo RTX 5080, pedro-cvlab RTX 4090 and crimson RTX 3090 GPU 1 (GPU 1 only). The integer tile product
-accumulates in int32 and is checked against its exact value on every device, so it is not a float tie.
-"""
-
 import numpy as np
 import pytest
 

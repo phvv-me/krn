@@ -59,12 +59,8 @@ def _gamma_below_ten[F: fp](z: F) -> F:
 @operation
 def gamma[F: fp](x: F) -> F:
     """The gamma function, as scipy.special.gamma: gamma(x) for every real x. The poles at the non-positive integers
-    give NaN (scipy's convention), gamma(+0) = +inf and gamma(-0) = -inf, gamma(+inf) = +inf, and NaN where x is NaN
-    or -inf. Below 10 the fit and recurrence of _gamma_below_ten; from 10 up the Stirling series with the power
-    pow(z, z/2 - 1/4) exp(-z/2), taken twice, so it overflows only where gamma does. The negative axis is the
-    reflection gamma(x) = pi / (sin(pi x) (-x) gamma(-x)): -x is exact where 1 - x would round, and the nearest integer
-    is removed from the sine exactly. Measured against mpmath at 40 digits, in ulp of the result, on random samples:
-    float64 on neon (0, 171) 5 ulp, (-171, 0) 7 ulp; float32 on apple_m4 and neon (0, 35) 7 ulp, (-35, 0) 7 ulp."""
+    give NaN (scipy's convention), gamma(+0) = +inf and gamma(-0) = -inf, gamma(+inf) = +inf, and NaN where x is NaN or
+    -inf."""
     arg = x if x > 0.0 else -x
     small = _gamma_below_ten(arg)
     capped = math.where(arg < 172.0, arg, 172.0)

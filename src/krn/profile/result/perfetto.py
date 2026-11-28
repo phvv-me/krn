@@ -76,8 +76,7 @@ def _origins(records: Iterable[_Span]) -> dict[str, int]:
 
 def write_trace(profile: Profile, path: str | PathLike[str]) -> None:
     """Normalize each clock independently; under the session's fit, device records join the host clock and share its
-    origin, so no host/device synchronization is implied without one. Each launch span gets its own track, and an arrow
-    joins it to the kernel or copy of its external id where the two share a clock."""
+    origin, so no host/device synchronization is implied without one."""
     fit = profile.clock_fit
     windows = [_on_host(window, fit) for window in profile.windows]
     kernels = [_on_host(kernel, fit) for kernel in profile.kernels if kernel.positioned]

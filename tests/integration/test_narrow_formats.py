@@ -1,16 +1,3 @@
-"""Narrow formats on every device `krn.devices()` lists, against two references built from the specifications.
-
-Element conversions (F1): every code of fp8, fp6, fp4 and e8m0 decodes to float32 as ml_dtypes decodes it, and float32
-values encode as ml_dtypes encodes them after saturation. The inputs cover ties (midpoints of neighbouring codes and
-their float32 neighbours), saturation, zeros, infinities, NaN and float32 subnormals. A NaN in a format with no NaN code
-becomes its largest positive value, the convention of `krn._internals.nvvm.narrow_floats`, where ml_dtypes gives -0.
-
-Block formats (F2): `krn.quantization.quantize` and `dequantize` give the codes and scales of OCP MX v1.0 (MXFP8,
-MXFP6 and MXFP4, one e8m0 scale per 32 values) and NVIDIA's NVFP4 (one E4M3 scale per 16 values under a float32 tensor
-scale). Their codes and scales equal the NumPy references bit for bit, and the dequantized values equal the references
-exactly. A composed conversion warns on every device, since no target lowers its native instruction yet.
-"""
-
 import warnings
 
 import ml_dtypes
@@ -80,7 +67,7 @@ def encode(x, codes) -> None:
 
 
 @kernel
-def convert_once(x, codes) -> None:  # its own source line, so its warnings are not shared with `encode`
+def convert_once(x, codes) -> None:
     for i in items(x.shape[0]):
         codes[i] = x[i].to(codes.dtype)
 
@@ -156,10 +143,7 @@ def test_every_float32_value_encodes_as_ml_dtypes_after_saturation_on_every_devi
 
 
 def _mx_reference(x: np.ndarray, fmt: type[np.generic], block: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """The OCP MX v1.0 shared-scale quantization of `x`, one e8m0 scale per `block` values. The scale is
-    2^(floor(log2 amax) - emax), with emax the largest exponent of the element format; a block of zeros has scale 1,
-    and a block holding a NaN has the NaN scale 0xFF. Elements are x / scale, rounded to nearest even and saturated.
-    Returns the element values, the scale codes and the scale values."""
+    """The OCP MX v1.0 shared-scale quantization of `x`, one e8m0 scale per `block` values."""
     blocks = x.reshape(-1, block)
     amax = np.max(np.abs(blocks), axis=1)
     nan = np.isnan(amax)
@@ -205,8 +189,7 @@ def test_mx_quantize_and_dequantize_match_the_ocp_reference_on_every_device(requ
 
 def _nvfp4_reference(x: np.ndarray, tensor_scale: np.float32) -> tuple[np.ndarray, np.ndarray]:
     """NVFP4 (NVIDIA): each block of 16 has the E4M3 scale amax / 6 / tensor_scale, rounded to nearest even and
-    saturated, and its elements are x / (scale * tensor_scale) in e2m1, with a zero element where the scale is zero.
-    Returns the element values and the decoded block scale of each block."""
+    saturated, and its elements are x / (scale * tensor_scale) in e2m1, with a zero element where the scale is zero."""
     blocks = x.reshape(-1, 16)
     amax = np.max(np.abs(blocks), axis=1)
     stored = _encoded(((amax / np.float32(6)) / tensor_scale).astype(np.float32), ml_dtypes.float8_e4m3fn)

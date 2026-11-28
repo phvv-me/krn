@@ -1,10 +1,3 @@
-"""Exception regions inside a kernel on every device `krn.devices()` lists.
-
-A `try` with `except`, `else` and `finally` captures and runs, and `finally` runs last. Each form outside that shape is
-refused at capture by name: a bare `except:`, `except*`, a host exception class, a handler's exception used as a value,
-nesting deeper than four, and a user class that holds a property a device cannot carry.
-"""
-
 import re
 
 import numpy as np

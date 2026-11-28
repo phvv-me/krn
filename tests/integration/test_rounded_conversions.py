@@ -1,12 +1,3 @@
-"""`x.to(T, mode)`: a conversion that must round, rounded toward the side its mode names, on every device.
-
-A conversion rounds where a float becomes an integer, where a float becomes a float that does not hold it, and where an
-integer becomes a float with fewer bits. Each is checked for the 4 modes (`T.rn`, `T.rd`, `T.ru`, `T.rz`) against the
-exact value as a fraction, placed on the grid of the result by comparing fractions (`tests/helpers/exact_grid.py`). A
-float operand of an integer conversion is kept inside the integer's range, since a conversion out of range has no
-defined result. A pair that needs `f64` is refused by name where the target has no 64-bit float, and a conversion that
-does not round is refused with a mode."""
-
 import math
 from fractions import Fraction
 
@@ -23,7 +14,7 @@ from ..helpers.exact_grid import ceil_to, floor_to, mismatches, nearest
 
 MODES = ("rn", "rd", "ru", "rz")
 BF16 = ml_dtypes.bfloat16
-type Pair = tuple[type[np.generic], type[np.generic]]  # the type a conversion reads, then the type it gives
+type Pair = tuple[type[np.generic], type[np.generic]]
 TO_INTEGER: list[Pair] = [
     (np.float32, np.int32), (np.float32, np.uint8), (np.float16, np.int16), (BF16, np.int32), (np.float64, np.int64),
 ]  # fmt: skip
@@ -66,9 +57,7 @@ def named(pair: Pair) -> str:
 
 
 def launched(device: krn.host.Device, operands: np.ndarray, target: type[np.generic]) -> np.ndarray | None:
-    """The 4 rows of `converted` on a device, of dtype `target` and shape (4, n) for the n operands.
-
-    It is None where the pair needs `f64` and the target refuses it by name."""
+    """The 4 rows of `converted` on a device, of dtype `target` and shape (4, n) for the n operands."""
     out = np.zeros((len(MODES), operands.size), target)
     if np.float64 in (operands.dtype.type, target) and Feature.FLOAT64 not in device.target.features:
         with pytest.raises(TargetError, match=NO_FLOAT64):
@@ -99,7 +88,6 @@ def test_a_float_becomes_the_integer_on_the_side_its_mode_names_on_every_device(
     special = np.array([0.0, -0.0, 0.5, -0.5, 1.5, 2.5, -2.5, 3.5, 0.75, -0.75, 7.0, 100.25], np.float64)
     operands = np.concatenate([special, rng.uniform(low, high, 500), rng.uniform(-4, 4, 500)])
     operands = np.clip(operands, low, high).astype(source)
-    # the 2 ends of the integer type, where the source type holds them: its largest value not above the top
     ends = [floor_to(Fraction(int(info.max)), source), ceil_to(Fraction(int(info.min)), source)]
     operands = np.concatenate([operands, np.array([end for end in ends if np.isfinite(end)], source)])
     sides = {"rn": round, "rd": math.floor, "ru": math.ceil, "rz": math.trunc}
@@ -147,7 +135,6 @@ def test_an_integer_becomes_the_float_on_the_side_its_mode_names_on_every_device
     info = np.iinfo(source)
     rng = np.random.default_rng(7)
     edges = [0, 1, 5, info.max, info.max - 1, info.min, 2**24 + 1, 2**25 + 3, 2**11 + 1, 65519, 65520, 2**53 + 1]
-    # beside a tie of bf16 that a float32 lands on: 2**30 + 2**22 is the tie, and its neighbors are not
     edges += [2**30 + 2**22 + 1, 2**30 + 2**22, 2**30 + 2**22 - 1, 3 * 2**22 + 1]
     special = np.array([value for value in edges if info.min <= value <= info.max], source)
     mirrored = np.array([-int(value) for value in special if info.min <= -int(value) <= info.max], source)

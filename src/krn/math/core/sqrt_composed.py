@@ -40,15 +40,7 @@ def _sqrt_candidate[F: fp](m: F) -> F:
 
 @kernel
 def sqrt_composed[F: fp](x: F) -> F:
-    """The square root of x, correctly rounded, as a composition of the candidate above.
-
-    A positive finite x is scaled by powers of four into [1, 4) with an exact power-of-two factor, so the candidate
-    decides the result for every binade: sqrt(x) = sqrt(m) * 2**k exactly. A negative x returns NaN, zero, infinity
-    and NaN return themselves. The float operations of a flushing target read a subnormal x as zero, as its native
-    square root does. Measured while the CPU still used this route: exhaustive over all 2**32 float32 patterns on the
-    CPU host with subnormals compared (no flush); on apple_m4 exhaustive over zero and normal inputs only, because
-    Apple flushes the subnormal lanes. The CPU host now prints the native root, which gives the same bits (see the
-    handoff)."""
+    """The square root of x, correctly rounded, as a composition of the candidate above."""
     small = x < 5.421010862427522e-20
     t = x * 1.8446744073709552e19 if small else x
     one = x * 0.0 + 1.0

@@ -1,7 +1,3 @@
-"""Normalization over rows that hold positive infinities, and over an empty query batch, on every device: a row whose
-maximum is +inf raises ValueError (the shift inf - inf executes), and a batch of zero rows returns an empty array. The
-NaN, all -inf and finite-with-(-inf) rows are in test_tile_softmax_edges.py."""
-
 import numpy as np
 import pytest
 

@@ -1,8 +1,3 @@
-"""The portable table, against each device's measured denormal behavior: float32 add is portable where the target has
-measured its subnormals and does not flush them, so a measured CPU has it and the Apple GPU (which flushes subnormal
-adds) and the unmeasured NVIDIA and AMD targets do not. Integer arithmetic has no subnormals and is portable everywhere.
-The transcendental functions, rsqrt and the other non-portable operations are absent from the table."""
-
 import krn
 from krn.compiler.dtypes import F32, sint
 from krn.facts.portability import PORTABLE

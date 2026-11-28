@@ -201,8 +201,7 @@ class Dialect(ABC):
         index_type: str = "i64",
     ) -> str:
         """The operand of the pointer to element `linear` of the array at `base` in `space`, whose elements are
-        `element` and `nbytes` long, computed as instructions of `function`. `base` is the operand of the array's
-        pointer, and `linear` an operand of `index_type`."""
+        `element` and `nbytes` long, computed as instructions of `function`."""
 
     @abstractmethod
     def barrier(self, function: Function) -> None:
@@ -245,8 +244,7 @@ class Dialect(ABC):
         self, function: Function, mode: str, mask: str, value: str, lane: str, clamp: str, uniform: bool
     ) -> str:
         """One 32-bit shuffle of `value` by `mode` (idx, up, down or bfly) from `lane`, under the member `mask` and the
-        `clamp` operand, both i32 operands as CUDA's shuffle takes them. Returns the shuffled i32. `uniform` says the
-        lane operand is the same in every lane, which a target whose delta forms need that may rely on."""
+        `clamp` operand, both i32 operands as CUDA's shuffle takes them. Returns the shuffled i32."""
 
     @abstractmethod
     def vote(self, function: Function, mode: str, mask: str, flag: str) -> str:
@@ -292,8 +290,7 @@ class NVVM(Dialect):
 
     def matrix_dtypes(self) -> frozenset[Dtype]:
         """The operand dtypes the m16n8k16 product takes here: those of `MATRIX_DTYPES` whose f32 accumulating pair the
-        target's tensor cores multiply (`Target.tensor_core`). Below sm_80 the printer has no m16n8k16, and Turing's f16
-        tensor cores take m16n8k8, which no printer forms yet, so the fma fold computes those dots."""
+        target's tensor cores multiply (`Target.tensor_core`)."""
         target = self.target
         if not isinstance(target, NV) or target.sm < 80:
             return frozenset()
@@ -395,9 +392,7 @@ class NVVM(Dialect):
 
     def _butterfly_segment(self, function: Function, moved: str, value: str, lane: str, clamp: str) -> str:
         """The butterfly's `moved` value when its partner `laneid ^ lane` lies in the calling lane's segment, else the
-        lane's own `value`. The hardware checks a butterfly's partner against the segment's last lane only, so a partner
-        below the segment's first lane is read in full: the first lane is checked here. The segment's bits are the
-        clamp's bits 8 to 12, and its last lane sets the bits the segment does not take."""
+        lane's own `value`."""
         own = function.call("llvm.nvvm.read.ptx.sreg.laneid", "i32", ())
         segment = function.compute(f"and i32 {function.compute(f'lshr i32 {clamp}, 8')}, 31")
         first = function.compute(f"and i32 {own}, {segment}")
@@ -422,8 +417,7 @@ class NVVM(Dialect):
 
 class AIR(Dialect):
     """Apple's AIR: LLVM IR with typed pointers in the Metal address spaces (1 device, 2 constant, 3 threadgroup), no
-    `contract` flags, the thread coordinates as kernel arguments and the `air.*` intrinsics. The Metal driver rejects
-    opaque pointers, so each access is a byte offset from an `i8` base, bitcast to the element's pointer type."""
+    `contract` flags, the thread coordinates as kernel arguments and the `air.*` intrinsics."""
 
     name = "air"
     triple = AIR_TRIPLE
@@ -448,8 +442,7 @@ class AIR(Dialect):
 
     def matrix_dtypes(self) -> frozenset[Dtype]:
         """The operand dtypes the simdgroup printer forms blocks of: float16 and float32 (bfloat16 has no verified block
-        load). Each must be a pair the target's matrix unit multiplies into float32 (`Target.tensor_core`). The planner
-        takes the float32 blocks only under reproducibility=native, where the unit sums in its own order."""
+        load). Each must be a pair the target's matrix unit multiplies into float32 (`Target.tensor_core`)."""
         pairs = self.target.tensor_core
         return frozenset(a for a in {F16, F32} if (Token(str(a)), Token(str(a)), Token(str(F32))) in pairs)
 
@@ -498,8 +491,7 @@ class AIR(Dialect):
 
     def libm(self, name: str, bits: int) -> str:
         """The precise `air.*` function of `name` in single precision, or its half form at 16 bits: the same name with
-        `.f16`. A fast row names the same function: Metal's `air.fast_*` forms are never used, so `fast_` is dropped. A
-        double precision function, and one Metal has no precise form of, are refused by name with the way out."""
+        `.f16`. A fast row names the same function: Metal's `air.fast_*` forms are never used, so `fast_` is dropped."""
         name = name.removeprefix("fast_")
         if bits == 64:
             raise self.refuse(
@@ -609,14 +601,7 @@ class AIR(Dialect):
     def shuffle(
         self, function: Function, mode: str, mask: str, value: str, lane: str, clamp: str, uniform: bool
     ) -> str:
-        """Metal's simd shuffles reach every lane of the 32-lane simdgroup, so a whole-warp shuffle is one of them. A
-        narrower segment is emulated: the source lane is computed as CUDA computes it from the clamp's spare bits, and a
-        lane whose source falls outside its segment keeps its own value. The member mask is not checked: CUDA leaves a
-        read of an inactive source lane undefined, so the simdgroup-wide read agrees with every defined program. A
-        source lane past the warp is taken modulo 32, as CUDA takes it, since Metal leaves such an index undefined.
-        `uniform`
-        says the lane operand is the same in every lane. Metal's delta forms (up, down, xor) take a delta that it reads
-        as uniform, so a per-lane operand goes through the index form with each lane's own source lane instead."""
+        """Metal's simd shuffles reach every lane of the 32-lane simdgroup, so a whole-warp shuffle is one of them."""
         last = self.target.warp_size - 1
         if uniform and clamp == ("0" if mode == "up" else str(last)):
             index = function.compute(f"and i32 {lane}, {last}") if mode == "idx" else lane
@@ -670,8 +655,7 @@ class AIR(Dialect):
 
     def vote(self, function: Function, mode: str, mask: str, flag: str) -> str:
         """Metal's simdgroup ballot returns the 64-bit mask of the 32 lanes, so it is truncated to the i32 a warp ballot
-        takes. `all` is the ballot of the negated flags being empty, and `any` the ballot of the flags being non-empty,
-        which is exact for the whole warp, the only mask a simdgroup vote covers."""
+        takes."""
         if mask != "-1":
             raise self.refuse(
                 f"a warp {mode} under a partial member mask",
@@ -699,11 +683,7 @@ HOST_COORDINATES = ("tid", "ctaid", "ntid", "nctaid")
 
 class HOST(Dialect):
     """The host CPU's LLVM IR, which llvmlite JIT-compiles for this machine. Pointers are opaque, the kernel is a plain
-    function, and its C library calls are the host's own. Each thread is a call of the kernel's per-thread function,
-    which a loop nest over the grid makes (`grid_loops`): a thread's coordinates are its arguments, and each
-    block-shared array is a pointer argument that the loop allocates for its chunk of blocks, so chunks run in parallel
-    without sharing
-    one. A device print has no CPU form yet, so it is refused by name."""
+    function, and its C library calls are the host's own."""
 
     name = "host"
     local_space = 0
@@ -728,9 +708,7 @@ class HOST(Dialect):
 
     @property
     def bfloat_by_bits(self) -> bool:
-        """An x86 CPU before AVX512-BF16 has no f32 to bfloat instruction: LLVM calls `__truncsfbf2` a value there.
-        Over 67 million values on a host of 32 cores with AVX2 that call took 0.30 ns a value, where the same
-        conversion to an f16, an instruction, took 0.14."""
+        """An x86 CPU before AVX512-BF16 has no f32 to bfloat instruction: LLVM calls `__truncsfbf2` a value there."""
         return self.target.arch in ("avx2", "avx512")
 
     @property
@@ -859,8 +837,7 @@ class HOST(Dialect):
 
     def vote(self, function: Function, mode: str, mask: str, flag: str) -> str:
         """A CPU warp is one lane, so a vote is the own predicate: a ballot is its bit, and every other vote is the
-        flag. A member mask names lanes of the warp, and the one-lane warp has only the default mask, the constant 1,
-        so any other mask is refused by name rather than voted over one lane."""
+        flag."""
         if self.target.warp_size != 1:
             raise self.refuse(
                 f"a warp vote ({mode})",

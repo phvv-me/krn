@@ -15,8 +15,7 @@ def _incomplete_reduced[F: fp](phi: F, m: F) -> F:
 @operation
 def ellipkinc[F: fp](phi: F, m: F) -> F:
     """The incomplete elliptic integral of the first kind F(phi | m) = integral of dt / sqrt(1 - m sin(t)**2) from 0 to
-    phi, for m <= 1; any larger m gives NaN. The period pi is reduced first, so any finite phi works, and F(0 | m) is
-    zero even at m = 1, where K is infinite; a NaN gives NaN."""
+    phi, for m <= 1; any larger m gives NaN."""
     periods = math.floor(phi / 3.141592653589793 + 0.5)
     reduced = phi - periods * 3.141592653589793
     value = _incomplete_reduced(reduced, m) + (phi * 0.0 if periods == 0.0 else 2.0 * periods * ellipk(m))

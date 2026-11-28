@@ -1,6 +1,3 @@
-"""A decorated helper is refused by name on every device `krn.devices()` lists, whether the kernel calls it from its own
-module or imports it: a decorator returns another function, so krn never expands the undecorated body."""
-
 import pytest
 
 import krn

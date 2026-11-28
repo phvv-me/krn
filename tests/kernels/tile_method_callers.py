@@ -1,7 +1,3 @@
-"""Methods that delegate to `krn.math`, called on a tile and on a whole tensor in place, each a kernel of one call so
-that a failure names its method. Also the `**` operator on a scalar, and a scalar method that is refused. The matrices
-are 5 by 250, so the block of four rows and the 250 columns are both ragged."""
-
 from krn import Matrix, block, items, kernel
 from krn import types as T
 

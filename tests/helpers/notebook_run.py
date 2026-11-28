@@ -1,15 +1,3 @@
-"""Run one example notebook in a fresh kernel and print the report the harness reads, as `example_launch` prints it
-for a script.
-
-nbclient starts an ipykernel, and the notebook's cells run in it unchanged, in order. The runner adds two cells
-around them: a prelude that configures krn and starts the level count (and the card's device scope on a cuda-python
-row), and a trailer that prints the `observed:` line and, on a card row, the `mirror:` line. Then the runner prints the
-stream outputs of every cell, stdout and stderr in order, which is the text a script's report is read from. A cell
-that raises fails the run: the message names its position among the code cells, numbered from 1 in execution order,
-with its first line and its error, and carries its traceback without the terminal colors. The cells after it run as
-they do in a notebook.
-"""
-
 import os
 import re
 import sys

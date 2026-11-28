@@ -20,8 +20,7 @@ IR_GRAMMAR_VERSION = 27
 
 class Op(StrEnum):
     """Integer `DIV` is floor division, as Python's `//`; on floats it is true division. Integer `+`, `-`, `*`, negation
-    and `<<` wrap modulo 2**bits, and a shift count at or past the width gives zero (the sign for a signed `>>`). `MOD`
-    takes the sign of the divisor."""
+    and `<<` wrap modulo 2**bits, and a shift count at or past the width gives zero (the sign for a signed `>>`)."""
 
     ADD = "+"
     SUB = "-"
@@ -96,8 +95,7 @@ class Serves(StrEnum):
 @node
 class TileType:
     """A tile of `dtype` and `shape`, and `layout`, the lane distribution of its elements in a block: cyclic unless a
-    relayout or a fragment names another. The kind is symbolic, so capture needs no block size; the printer resolves it
-    with the block's lanes (`compiler.lanes.lane_map`). Equality ignores the kind, which type checks do not compare."""
+    relayout or a fragment names another."""
 
     dtype: Dtype
     shape: tuple[int, ...]
@@ -217,9 +215,7 @@ class Intrinsic(Expr):
 
 @node
 class Atomic(Expr):
-    """`atomic.<op>(tensor, index, value)`: the value of the element before the update. `compare` is the expected value
-    of a compare-and-swap; `scope` is the frozen contract of `frontend.atomic`, carried on every node so that each
-    lowering reads it and none can omit it."""
+    """`atomic.<op>(tensor, index, value)`: the value of the element before the update."""
 
     op: AtomicOp
     tensor: TensorRef
@@ -249,8 +245,7 @@ class Math(Expr):
 def is_elementwise(e: Expr) -> bool:
     """Whether `e` computes each element from its own lane's values: an arithmetic node, a local, a math function, or a
     named function of one value (an `Intrinsic` whose printed name is one of `LANEWISE`, which lanes evaluate as `Math`
-    does). A match over several of these classes and `Intrinsic` takes the guard for all of them, so every class listed
-    here must hold."""
+    does)."""
     return isinstance(e, Unary | Binary | Truncate | Cast | Bitcast | Select | Local | Math) or (
         isinstance(e, Intrinsic) and e.name.startswith(LANEWISE)
     )
@@ -307,8 +302,7 @@ class ScanOp(StrEnum):
 class Scan(Expr):
     """The running combination `op` of `operand` along `axis` of a rank-2 tile: element i of the result combines
     elements 0 to i of the operand, and with `exclusive` elements 0 to i-1, starting from the identity of `op` (0 for
-    add, 1 for mul). A float `add` or `mul` of 32 bits or fewer accumulates in float32, as `reductions.accumulation`
-    says, and the result has the operand's dtype."""
+    add, 1 for mul)."""
 
     operand: Expr
     axis: int
@@ -348,10 +342,7 @@ class Arange(Expr):
 @node
 class SliceExpr(Expr):
     """The half-open range [start, start + extent) of one axis. A squeezed axis is one scalar index: it addresses the
-    tensor but is not an axis of the tile, so its extent is 1 and the tile type leaves it out. A bounded slice has a
-    runtime `stop` before its end: the lanes at or past `stop` are invalid, so its valid extent is `stop - start`. An
-    `inside` slice never leaves its axis: it is the whole axis (`:`, whose extent the launch keyed, so it is positive)
-    or a scalar index that is an item of the loop over that axis, so its lanes are all valid."""
+    tensor but is not an axis of the tile, so its extent is 1 and the tile type leaves it out."""
 
     start: Expr
     squeeze: bool = False
@@ -374,8 +365,7 @@ class TileLoad(Expr):
 @node
 class RingRead(TileLoad):
     """The tile of a `TileLoad` that a staged loop reads from its ring: the copy into stage `stage` of `buffer` for
-    generation `generation`, which the copy statement with that key brought in. Its elements and validity are those of
-    the load it replaces, recomputed from its coordinates."""
+    generation `generation`, which the copy statement with that key brought in."""
 
     buffer: TensorRef
     stage: int
@@ -395,8 +385,7 @@ class Fill(Expr):
 @node
 class Reduce(Expr):
     """A reduction of `operand` along `axis`, folded in `acc`, whose result has the node's type: the fold is rounded to
-    that dtype once. Capture types the operand in `acc`; `count` folds int32 and ignores the operand's type. Only a
-    `count` has `serves`: the mean it divides by."""
+    that dtype once. Capture types the operand in `acc`; `count` folds int32 and ignores the operand's type."""
 
     op: Reduction
     operand: Expr
@@ -424,8 +413,8 @@ class BlockBody:
 @node
 class Blocked(Expr):
     """A block template (`frontend/blocks.py`) applied to each block of `operand`. `block`, `step` and `dilation` hold
-    one integer per axis. The type is one element per block for a reduction, and the operand's shape for a template
-    that keeps it. A `map` carries its `body` and keeps the operand's shape."""
+    one integer per axis. The type is one element per block for a reduction, and the operand's shape for a template that
+    keeps it."""
 
     template: str
     operand: Expr
@@ -484,9 +473,8 @@ class Conv(Expr):
 
 @node
 class FragmentRead(Expr):
-    """Register `register` of the fragment of `tile` under `layout`: each lane reads the element that `layout` places
-    at its own (lane, register). The element is not in general the one the enclosing expression is evaluated at, so
-    the read is a boundary of elementwise regions, as a reduction is."""
+    """Register `register` of the fragment of `tile` under `layout`: each lane reads the element that `layout` places at
+    its own (lane, register)."""
 
     tile: Expr
     register: int
@@ -515,8 +503,7 @@ class Relayout(Expr):
 @node
 class Local(Expr):
     """A helper's tile argument used more than once, read as `Var(name)` in `body`. `value` is evaluated once for each
-    element, where the body reads it, so no buffer or barrier stages it. The reads are elementwise (see
-    `reads_elementwise`), which is why the expression can be declared per element."""
+    element, where the body reads it, so no buffer or barrier stages it."""
 
     name: str
     value: Expr
@@ -667,17 +654,7 @@ class Chain(StrEnum):
 
 @node
 class Raise(Node):
-    """`raise C(args)` in the kernel body: the site it names, and one value per scalar slot of the site, in order.
-
-    The lane writes the site's record and ends at the kernel's exit, or jumps to the handler that encloses it. `cause`
-    is the nesting depth of the handler whose binding follows `from`, and only `Chain.CAUSE` takes one. `generated`
-    marks a check the compiler wrote for a checked operation, which exits.py may defer (Rule 5 of #error-barriers); a
-    user's `raise` and `assert` are never generated.
-
-    `cond` makes a masked raise: a bool tile whose true elements fail, each one a separate failure with its own values
-    (a scalar value applies to every element). Each lane reports the failing elements it owns, and never ends early, so
-    it is always deferred and takes no `from`.
-    """
+    """`raise C(args)` in the kernel body: the site it names, and one value per scalar slot of the site, in order."""
 
     site: RaiseSite
     values: tuple[Expr, ...]
@@ -727,11 +704,7 @@ class Try(Node):
 
 @node
 class Reraise(Node):
-    """A bare `raise`, or `raise e` of a handler's own name: the error of the handler `depth` levels out, unchanged.
-
-    A bare `raise` directly in a finally block re-raises the error pending there, else the handled error (`depth`), else
-    `empty`, the RuntimeError Python raises with no active exception. `depth` is None only when no handler surrounds it.
-    """
+    """A bare `raise`, or `raise e` of a handler's own name: the error of the handler `depth` levels out, unchanged."""
 
     depth: int | None
     empty: Raise | None = None
@@ -771,18 +744,7 @@ class Slot:
 
 @node
 class Axis:
-    """One axis of the work a kernel does, read from its body: `items(n)` loops and `block.tile(...)` slices.
-
-    A grid-stride `items` loop (`strided`) is covered by any number of threads. Its extents are its count, first, and
-    the global tensors its variable indexes whole, each of which must be at least that long. A block tile is covered by
-    one block for each `tile` elements along grid axis `grid`, and its extents are the tensors the kernel stores with
-    this tile, else the ones it loads, which must agree at launch. `extents` are integer expressions over parameters and
-    tensor dimensions, closed so a launcher can evaluate them from the arguments. An `exact` loop is a whole-array
-    return (#api-whole-array-returns): each tensor it indexes must be exactly its count long, so a longer one is
-    refused. `counts` are the two counts of an `items(n, m)` loop whose threads can read their pair from the grid
-    (`Target.grid_items`), closed like the extents, and empty for any other loop; `run` is how many consecutive second
-    indices one thread of that grid walks, which the body was captured for and the launch must cover.
-    """
+    """One axis of the work a kernel does, read from its body: `items(n)` loops and `block.tile(...)` slices."""
 
     grid: str
     tile: int
@@ -796,16 +758,7 @@ class Axis:
 @value
 class Handle:
     """A launch-planned global array that the kernel returns. The host allocates it once per launch and the body fills
-    it, so `name` and each alias in `aliases` name one storage: a read of any of them reads the output.
-
-    shape: one extent per axis, each an expression over parameters and tensor dimensions that the host evaluates before
-    the launch. dtype: concrete and byte-addressable, since packed and sub-byte stores wait for their physical store.
-    fill: the Python number the host writes into every element before the launch, so the body may write part of the
-    array or accumulate into it; None for an uninitialized array, whose every element the body writes once.
-    space: always global, the one space whose storage outlives the launch; the host plans the allocation in it.
-    simt: whether one thread per element writes it under a `grid.thread_rank()` guard, so the launch takes one item per
-    element of the extent, rather than an `items(n)` loop that covers it.
-    """
+    it, so `name` and each alias in `aliases` name one storage: a read of any of them reads the output."""
 
     name: str
     dtype: Dtype
@@ -848,9 +801,7 @@ class Access(StrEnum):
 @node
 class Capture:
     """A tensor that a local function, lambda or struct method reaches without being passed it: a name of its enclosing
-    scope, or a tensor field of a struct it reads. It is the kernel operand at `path`, bound by the launch and shared by
-    every call of the callable, so it lives exactly as long as the launch. Specialization keys the callable's code and
-    the `Const` values, never the operand's contents."""
+    scope, or a tensor field of a struct it reads."""
 
     path: tuple[str, ...]
     type: TensorType
@@ -870,7 +821,7 @@ class Step:
 class Route:
     """One operation call as the lowering table routes it on this target: `native` when a printed name is emitted,
     `built` when a row builds IR for the printer to spell, `composed` when a body of krn code is expanded, and `widened`
-    when a half precision call is computed in f32 and rounded once. `text` is the table's own account of the call."""
+    when a half precision call is computed in f32 and rounded once."""
 
     name: str
     kind: str
@@ -890,9 +841,7 @@ class WholeWarps:
 @node
 class SingleBlock:
     """A whole-tensor reduction of the body: its threads fold every element of the tensor, so one block must cover it.
-    `size` is the element count, read at launch; a max or min of no elements has no value, so a launch refuses it.
-    `canonical` says the fold is the canonical 32-lane tree, which needs whole warps: a launch of fewer threads, or a
-    partial warp of them, is refused."""
+    `size` is the element count, read at launch; a max or min of no elements has no value, so a launch refuses it."""
 
     reduction: str
     size: Expr
@@ -904,9 +853,7 @@ class SingleBlock:
 @node
 class Fallback:
     """The old-path lowering of a `Scan`, built at capture from today's warp form: `statements` hold its temporaries in
-    order, `result` is the value of the scan, and `locals` and `tiles` are the variables those statements declare.
-    Scaffolding for the fallback path: inline.py splices it in before today's lowering, and the IL bridge never reads
-    it."""
+    order, `result` is the value of the scan, and `locals` and `tiles` are the variables those statements declare."""
 
     statements: tuple[Stmt, ...]
     result: Expr
@@ -917,8 +864,7 @@ class Fallback:
 @node
 class Function:
     """An operation body or `@kernel` helper, captured once for each route it is called with. It has its own scope: its
-    parameters and locals are its variables, so no caller's name reaches it. `name` is unique in the kernel and is the
-    key a `Call` names; `result` is the value the body returns, or None when it returns nothing."""
+    parameters and locals are its variables, so no caller's name reaches it."""
 
     name: str
     params: tuple[Var, ...]
@@ -956,11 +902,7 @@ class Kernel:
 
     @property
     def abi(self) -> tuple[tuple[str, ParamType], ...]:
-        """The parameters the compiled function takes.
-
-        These are the declared ones, then one trailing array per returned array, which the host allocates before the
-        launch and the body writes.
-        """
+        """The parameters the compiled function takes."""
         return (*self.params, *((handle.name, TensorType(handle.dtype, len(handle.shape))) for handle in self.outputs))
 
     @property

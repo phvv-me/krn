@@ -1,6 +1,3 @@
-"""`int()` of a float constant inside an operation body is the integer the constant names, so a comparison against it
-equals the literal's comparison on every device `krn.devices()` lists, and equals NumPy."""
-
 import numpy as np
 
 import krn

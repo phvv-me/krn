@@ -1,5 +1,3 @@
-"""Kernels that unpack a module-qualified call which returns a tuple, as `a, b = math.frexp(x)`."""
-
 from krn import Vector, items, kernel, math
 from krn import types as T
 

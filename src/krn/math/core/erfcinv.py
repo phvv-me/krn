@@ -7,12 +7,7 @@ from ._giles import _giles
 @operation
 def erfcinv[F: fp](y: F) -> F:
     """The inverse complementary error function: the x with erfc(x) = y, for 0 <= y <= 2; y = 0 gives infinity, y = 2
-    gives minus infinity, and any other argument gives NaN. The estimate's tail variable -log(y (2 - y)) keeps it
-    accurate as y approaches zero, and four Newton steps refine it: between one half and three halves it is
-    erfinv(1 - y), refined on erf; outside it is erfc of the exact complement min(y, 2 - y), refined on log erfc.
-    Measured against scipy float64 for y in [1e-6, 1.9]: max relative error 1.1e-7 in float32 on apple_m4 and 9e-8 on
-    neon, and 7e-16 in float64 on neon (the test bound is 1e-6). Below about 1e-17 the estimate is too far off for four
-    steps to recover full digits."""
+    gives minus infinity, and any other argument gives NaN."""
     central = _giles(-math.log(y * (2.0 - y)), 1.0 - y)
     outer = math.abs(central)
     complement = y if y < 1.0 else 2.0 - y

@@ -34,24 +34,7 @@ type Reduction = L["sum", "max", "min", "mean", "argmax", "argmin"]
 
 
 class Tensor[E: Scalar, R: Rank = Rank]:
-    """A strided view of global memory. Scalar indices are the SIMT path, slices are the tile path.
-
-    The array contract, one clause per line; the test named on each line checks it, and an xfail names the task that
-    will enforce it.
-
-        dtype       fixed at creation, checked at launch on every lane (tests/frontend/test_array_meaning.py: dtype row)
-        shape       a tuple of non-negative ints, rank checked at launch on every lane (test_array_meaning: rank row)
-        layout      C order; a strided view is accepted today (xfail, #api-views)
-        space       Global for host handles, Registers for tiles, Shared through shared_array
-        aliasing    a written argument may not overlap another argument (tests/runtime/test_launch_validation.py)
-        mutability  an argument a kernel stores to must be writable (test_array_meaning: mutability row, CPU lane)
-        ownership   a host handle owns its storage until the launches that use it complete (#return-lifetime)
-
-    Indices: a scalar index is unmasked, so one past its axis' extent raises IndexError naming the axis (the device
-    lanes wait for #error-transport-design), and a negative index never wraps. A tile slice past the edge reads zero
-    there, but those lanes are invalid: a store leaves them alone and a reduction skips them
-    (tests/compiler/test_validity.py, tests/frontend/test_framework_cases.py).
-    """
+    """A strided view of global memory. Scalar indices are the SIMT path, slices are the tile path."""
 
     shape: tuple[int, ...]
 
@@ -223,8 +206,7 @@ class Tensor[E: Scalar, R: Rank = Rank]:
         """An index-string expression over this tensor and `others`, every axis named: `x.ein("b c -> c b")` is a view,
         `x.ein("a [b] -> a", op="sum")` reduces the bracketed axes with sum, mean, max or min, `a.ein("m n, n m -> m n",
         b, op="multiply")` combines two tensors elementwise with subtract or multiply, and `a.ein("m k, k n -> m n", b)`
-        is the matrix product. A group `(a b)` in the output flattens two axes, and an unbracketed axis stays in the
-        output. Ellipses, digits, split groups, diagonals and other ops are refused by name (krn.frontend.ein)."""
+        is the matrix product."""
         raise TypeError(f"{type(self).__name__} names no device, so it has no storage to reduce or view")
 
     def _reduce(self, op: Reduction, axis: int | None, keepdims: bool) -> Tensor:
@@ -232,9 +214,7 @@ class Tensor[E: Scalar, R: Rank = Rank]:
         raise TypeError(f"{type(self).__name__} names no device, so it has no storage to reduce")
 
     def reshape(self, *shape: int) -> Tensor[E]:
-        """The same storage seen with another shape of as many elements.
-
-        One extent may be -1, inferred from the others."""
+        """The same storage seen with another shape of as many elements."""
         known = prod(extent for extent in shape if extent != -1)
         return self._reshape(tuple(prod(self.shape) // known if extent == -1 else extent for extent in shape))
 
@@ -498,8 +478,7 @@ class Tensor[E: Scalar, R: Rank = Rank]:
 
     def log_softmax(self, axis: int = -1) -> Tensor[E, R]:
         """X - logsumexp(x) over an axis, computed stably; the shape is unchanged. Floats of at most 32 bits fold the
-        sum in f32 and return their type. A row with a NaN or +inf score raises ValueError, and a row whose every score
-        is -inf or that has no valid element raises ZeroDivisionError."""
+        sum in f32 and return their type."""
         intercepted_by_capture("Tensor.log_softmax")
 
     @overload
@@ -702,17 +681,13 @@ class Tensor[E: Scalar, R: Rank = Rank]:
         where: Tensor[u1] | None = None,
         dtype: type[D] | None = None,
     ) -> Tensor[E | D]:
-        """The running sum along an axis, in a new device tensor of the same shape, and of its type unless `dtype`
-        names another.
-
-        Floats of at most 32 bits accumulate in f32, and an integer wraps in its own type. `exclusive` sums the elements
-        before each position, `reverse` sums from the end, and `where` adds only the elements it holds."""
+        """The running sum along an axis, in a new device tensor of the same shape, and of its type unless `dtype` names
+        another."""
         raise TypeError(f"{type(self).__name__} names no device, so it has no storage to scan")
 
     def softmax(self, axis: int = -1) -> Tensor[E]:
-        """E^x / sum(e^x) over an axis, computed stably, in a new device tensor of the same shape and type. Floats
-        of at most 32 bits sum in f32. Narrowed from the host contract: no error is raised on the device, so a line
-        with a NaN or +inf score, or of only -inf scores, is NaN, and a -inf score beside a finite one weighs 0."""
+        """E^x / sum(e^x) over an axis, computed stably, in a new device tensor of the same shape and type. Floats of at
+        most 32 bits sum in f32."""
         raise TypeError(f"{type(self).__name__} names no device, so it has no storage to scan")
 
     def softplus[F: fp, D: Rank](self: Tensor[F, D]) -> Tensor[F, D]:

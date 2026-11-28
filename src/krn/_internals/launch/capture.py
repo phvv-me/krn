@@ -71,8 +71,7 @@ def _bound_dtypes[**P, R, S, **Q](function: Kernel[P, R, S, Q], composition: Com
 @value
 class Captured:
     """A capture and the entry ints it folded: `keyed` holds each plain int entry argument whose value a constant place
-    of the kernel needed (a range step, a tile extent), by name with the value it took. A launch keys its plan by
-    exactly these, so an int used only as a bound or in arithmetic never recompiles (W3)."""
+    of the kernel needed (a range step, a tile extent), by name with the value it took."""
 
     kernel: IrKernel
     keyed: tuple[tuple[str, int], ...] = ()
@@ -86,9 +85,8 @@ def capture_kernel[R](
     keyed: Mapping[str, int] | None = None,
 ) -> Captured:
     """The checked IR of `function` on `target`, shared by every launcher that captures the same inputs, folded as the
-    capture folds it, so a launch, `explain` and `krn.debug.capture` all take their IR from here and what an
-    explanation or an emission shows is what runs. The type arguments are the type parameters the call names by
-    keyword, such as `A=T.f16`."""
+    capture folds it, so a launch, `explain` and `krn.debug.capture` all take their IR from here and what an explanation
+    or an emission shows is what runs."""
     supplied = dict(keyed or {})
     while True:
         try:
@@ -222,8 +220,7 @@ def _composition[R](
     keyed: Mapping[str, int],
 ) -> Composition:
     """What one capture of `function` on `target` reads from its host arguments. The tensors that kernel arguments bind
-    are operands of the entry, named by their callee, so they have element types and ranks like the parameters do. The
-    entry ints in `keyed` are capture-time values beside the `Const` arguments."""
+    are operands of the entry, named by their callee, so they have element types and ranks like the parameters do."""
     names = tuple(signature(function.fn).parameters)
     constant = constant_parameters(function)
     typed = type_parameters(function)

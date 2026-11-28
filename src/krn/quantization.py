@@ -160,13 +160,7 @@ class Plain32(Plain):
 
 class BlockFormat(Format):
     """Element format, scale format and block shape: one scale per `block` values along the last axis, held in a second
-    tensor beside the codes. `block=(1, 32)` scales 32 values along K.
-
-    A block of 32 or fewer is applied inside the matrix unit (SWIZZLED). The unit reads its scales in 128 x 4 tiles of
-    512 bytes laid out as 32 x 4 x 4, so the scale of row m and block k sits at (m % 32) * 16 + (m // 32) * 4 + k in its
-    tile (the SFA layout of CUTLASS's block-scaled GEMM). A wider block, such as the float32 scale per 1 x 128 of the
-    DeepSeek recipe, is applied to the partial sums outside the unit (PARTIAL_SUMS).
-    """
+    tensor beside the codes. `block=(1, 32)` scales 32 values along K."""
 
     scale: FloatFormat
     block: tuple[int, int]

@@ -28,10 +28,7 @@ def _comb[F: fp](top: F, k: F) -> F:
 @operation
 def comb[F: fp](n: F, k: F, repetition=False) -> F:
     """The binomial coefficient C(n, k), as scipy.special.comb: zero when n or k is negative or k exceeds n, and the
-    generalized value for a real n. With repetition, C(n + k - 1, k): the multisets of k items from n kinds, where
-    comb(n, 0, repetition=True) is 1. Measured in float32 against scipy float64 on apple_m4 and neon: an integer k of at
-    most 170 is an exact product, 2 ulp on the integer grid; a fractional k with n at most 34 is the gamma ratio, 4 ulp
-    on the fractional grid; beyond n = 34 the value is exp of gammaln differences, 2.8e-5 relative at n near 60."""
+    generalized value for a real n."""
     if repetition:
         top = n + k - 1.0
         integer = (k == math.floor(k)) and (k <= 170.0)

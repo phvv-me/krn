@@ -1,7 +1,3 @@
-"""Integer arithmetic on every device `krn.devices()` lists, on scalars and on tiles. The plain operators wrap modulo
-2**bits and match NumPy's wrapping results, and each `checked_*` form returns the same exact value in range and raises
-OverflowError where its value leaves the type."""
-
 import numpy as np
 import pytest
 
@@ -98,8 +94,6 @@ def _in_range() -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     return a, b, k, s
 
 
-# Each overflow sets the first lane's operands so that one checked form leaves its type. The other forms stay in range
-# on that lane, so the launch fails only on the form named here.
 OVERFLOWS: dict[str, tuple[int, int, int, int]] = {
     "add": (2**31 - 1, 1, 0, 7),
     "sub": (2**31 - 1, -1, 0, 7),

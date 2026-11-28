@@ -1,12 +1,3 @@
-"""Floating scans under reproducibility=portable on every device `krn.devices()` lists.
-
-A 16-bit and a bfloat16 block scan are refused by name on every device, and so is a float32 affine pair scan, whose
-partial results compose in launch order and so have no canonical tree. A tile scan of floats (a tile of one warp) folds
-in the Hillis-Steele order of its lanes, admitted where the canonical sum is (the same admission function,
-`capture.canonical_refusal`); there the bits equal a NumPy run of that order, and elsewhere the refusal is named. A
-float32 block scan is admitted by that function as well, and its bits are checked in test_portable_block_order.py. Each
-case names the portable spec of its own dtype, so the refusal is the scan's, not a missing setting."""
-
 import numpy as np
 import pytest
 
@@ -95,7 +86,7 @@ def tile_hillis_steele(x: np.ndarray, width: int) -> np.ndarray:
 def test_a_tile_float_scan_is_admitted_where_the_canonical_sum_is_and_refused_by_name_elsewhere() -> None:
     x = (np.random.default_rng(461).standard_normal(64) * 10).astype(np.float32)
     for device in krn.devices():
-        width = device.target.warp_size  # the tile is one warp, a capture-time constant of the target
+        width = device.target.warp_size
         portable = Portable(targets=(device.target.arch,), dtypes=(T.f32,))
         if capture.canonical_refusal(device.target, F32, "cg.plus") is not None:
             with (

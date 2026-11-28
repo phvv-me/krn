@@ -1,15 +1,3 @@
-"""`lib.matmul` under each precision, on every device `krn.devices()` lists, against a NumPy reference.
-
-`exact` is each routine's own arithmetic: float64 products are native FP64 where the device has it. `emulated` on
-float64 is cuBLASLt's fixed-point FP64 emulation, which runs on NVIDIA Ampere and newer; its dynamic mantissa control
-meets rtol 1e-12 on uniform and wide-range operands, and so does a fixed count of 48 bits. A device without FP64 (Apple)
-and an NVIDIA device before Ampere refuse `emulated` by name, and so does a mantissa count that no emulated multiply
-reads. Two float8_e4m3fn operands multiply in cuBLASLt's FP8 product on an NVIDIA card of sm_89 or later, with b in
-the TN layout (the transposed view of an (n, k) matrix) and a bf16 or f32 result; b held dense is declined with that
-fix, and any other device refuses FP8 by name. The bound is normwise, max |C - R| <= rtol * max |R|, so cancellation
-along one row does not set the bar.
-"""
-
 import ml_dtypes
 import numpy as np
 import pytest
@@ -26,16 +14,16 @@ from krn.runtime.host import Device
 RTOL_F64 = 1e-12
 RTOL_F32 = 1e-5
 RTOL_TF32 = 1e-2
-RTOL_BF16 = 2.0**-6  # a few spacings of the bf16 result at the scale of the product
-RTOL_FP8_F32 = 2.0**-10  # the FP8 tensor core's accumulation: 2.7e-4 of the scale at 1024**3 on the RTX 4090
-FP8_SHAPES = [(64, 128, 32), (256, 512, 128)]  # multiples of 16, as cuBLASLt's FP8 kernels need
-SHAPES = [(50, 70, 38), (256, 300, 129)]  # ragged on every axis, as the edge tiles of the kernelbench folders are
+RTOL_BF16 = 2.0**-6
+RTOL_FP8_F32 = 2.0**-10
+FP8_SHAPES = [(64, 128, 32), (256, 512, 128)]
+SHAPES = [(50, 70, 38), (256, 300, 129)]
 REFUSAL = "FP64 emulation needs an NVIDIA tensor-core device"
 
 
 def _operands(shape: tuple[int, int, int], kind: str) -> tuple[np.ndarray, np.ndarray]:
     m, k, n = shape
-    rng = np.random.default_rng(0)  # seed 0
+    rng = np.random.default_rng(0)
     a, b = rng.standard_normal((m, k)), rng.standard_normal((k, n))
     if kind == "wide":
         a *= 2.0 ** rng.integers(-10, 11, size=a.shape)

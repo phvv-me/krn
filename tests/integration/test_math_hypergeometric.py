@@ -1,8 +1,3 @@
-"""The confluent and Gauss hypergeometric functions on every device `krn.devices()` lists, each against scipy.special in
-float64 over a seeded grid inside each function's stated domain. Each assertion is relative error at most rtol with an
-absolute floor of 1e-6. Float32 runs wherever the target has a route; a target without one refuses the name by name,
-which the test asserts."""
-
 import numpy as np
 from scipy import special as sp
 

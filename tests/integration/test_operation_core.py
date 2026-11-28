@@ -1,8 +1,3 @@
-"""The operation core's abilities for the group migration, each on a small operation of `operation_core`: a printed row
-takes the default each target gives an omitted parameter, a builder decides what an omitted argument means, a printed
-name is accepted without a catalog row, the collectives pass reads the flag the operation declares, and a plain body
-holds a bounded loop and a while loop. A bitcast between f32 and u32 is not in krn, so it has no case."""
-
 import numpy as np
 import pytest
 

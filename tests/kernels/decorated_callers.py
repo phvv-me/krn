@@ -1,5 +1,3 @@
-"""Kernels that call a decorated helper: one of the helper's own module, and one that imports it."""
-
 from krn import Vector, items, kernel
 from krn import types as T
 

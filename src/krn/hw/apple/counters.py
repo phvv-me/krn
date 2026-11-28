@@ -71,10 +71,7 @@ def _calls(library: LibraryHandle, signatures: Mapping[str, Signature]) -> dict[
 
 
 class GPUCounters:
-    """One subscription to the GPU's energy and performance-state channels, held for the life of the process.
-
-    Building it raises `OSError`, `LibraryNotFound`, `AttributeError` or `ValueError` where the host has no IOReport or
-    no such channels, which a caller answers by giving no reading."""
+    """One subscription to the GPU's energy and performance-state channels, held for the life of the process."""
 
     def __init__(self) -> None:
         self._cf = _calls(Libraries.load("corefoundation").handle, _CF)
@@ -164,12 +161,7 @@ class GPUCounters:
         return self._handle(create(None, energy, ctypes.addressof(self._subscribed), 0, None))
 
     def during(self, work: Callable[[], None], every: float | None = None) -> tuple[GPUActivity, ...]:
-        """Run `work` and return what the GPU did meanwhile, in slices of `every` seconds when given.
-
-        A second thread takes the samples between the slices while this one runs `work`. One sample takes about
-        3.5 ms in the kernel (M4 Pro, 2026-11-14), so a slice is no shorter than that whatever the period, and the
-        energy channel moves about every 10 ms. On a free-threaded build the two threads never wait for each other;
-        with the GIL a sample can wait for the thread that holds it."""
+        """Run `work` and return what the GPU did meanwhile, in slices of `every` seconds when given."""
         marks: list[tuple[int, float]] = []
         finished = threading.Event()
         with ExitStack() as owned:

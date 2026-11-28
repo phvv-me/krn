@@ -8,13 +8,7 @@ from .bitcast import bitcast
 @operation
 def atan[F: fp](x: F) -> F:
     """Inverse tangent of x in radians, in (-pi/2, pi/2); an infinite argument gives plus or minus pi/2, and a NaN
-    argument gives NaN.
-
-    Accuracy, vendor figures: Apple 5 ulp (Metal Shading Language, table 8.1); NVIDIA 2 ulp (CUDA programming guide,
-    mathematical functions). Measured: no sampled ULP bound yet.
-    Related: atan2, which takes the quadrant from both of its arguments.
-
-    """
+    argument gives NaN."""
     intercepted_by_capture("math.atan")
 
 

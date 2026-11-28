@@ -15,8 +15,7 @@ def _erfcx_fraction[F: fp](x: F) -> F:
 
 @operation
 def erfcx[F: fp](x: F) -> F:
-    """The scaled complementary error function exp(x**2) erfc(x): the continued fraction for x >= 2, and exp(x**2)
-    times erfc(x) below, so a large negative x overflows to infinity. A NaN gives NaN. Measured on apple_m4 in float32
-    against scipy float64: max relative error 6e-7 on x in [-3, 60] (the test bound is 2e-6)."""
+    """The scaled complementary error function exp(x**2) erfc(x): the continued fraction for x >= 2, and exp(x**2) times
+    erfc(x) below, so a large negative x overflows to infinity. A NaN gives NaN."""
     large = math.where(x == math.inf, 0.0, _erfcx_fraction(x))
     return large if x >= 2.0 else math.exp(x * x) * math.erfc(x)

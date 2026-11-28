@@ -19,8 +19,7 @@ def hints(klass: type) -> dict[str, Annotation]:
 
 def evaluated(annotation: Annotation, module: ModuleType) -> Annotation:
     """The annotation with its deferred names resolved in `module` now: a string is evaluated there, and a `ForwardRef`
-    is evaluated again, since a name defined after it was captured may exist by now. A value passes through, and a name
-    still undefined stays a `ForwardRef`."""
+    is evaluated again, since a name defined after it was captured may exist by now."""
     ref = ForwardRef(annotation) if isinstance(annotation, str) else annotation
     if isinstance(ref, ForwardRef):
         return ref.evaluate(globals=vars(module), format=Format.FORWARDREF)

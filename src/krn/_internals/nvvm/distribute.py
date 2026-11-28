@@ -134,10 +134,7 @@ def _unravel(function: Function, position: str, extents: tuple[int, ...]) -> tup
 
 
 def in_place(expr: Expr, distributed: frozenset[str]) -> bool:
-    """Whether the lane that holds an element of `expr` computes it from its own registers.
-    That is a distributed variable, an elementwise node, whose operands are read at the element's coordinates when
-    they have its shape, or a tile load, which the lane reads from the tensor at the element's coordinates. Any other
-    statement runs replicated: every lane computes every element."""
+    """Whether the lane that holds an element of `expr` computes it from its own registers."""
     match expr:
         case Var(type=TileType()):
             return expr.name in distributed
@@ -162,11 +159,7 @@ def in_place(expr: Expr, distributed: frozenset[str]) -> bool:
 
 
 def reads_in_place(reduce: Reduce, lanes: int, sequential: bool) -> bool:
-    """Whether the lane tree of `reduce` reads its operand from the registers of the lane that folds it. The operand is
-    cyclic, the reduction folds its last axis, and either each row fills whole lanes (`cols % lanes == 0`) or the
-    operand is a single row, whose padding the tree folds as invalid. Then lane t holds, for row i, the registers from
-    i * ceil(cols / lanes) on: the elements t, t + lanes, ... of that row, which `LaneTree` deals it in index order. A
-    `sequential` block folds each row on its thread, so no reduction reads in place there."""
+    """Whether the lane tree of `reduce` reads its operand from the registers of the lane that folds it."""
     tile = reduce.operand.type
     tree = reduce.acc in TREE_DTYPES or reduce.op is Reduction.COUNT
     if sequential or not isinstance(tile, TileType) or tile.layout is not LayoutKind.CYCLIC or not tree:
@@ -187,8 +180,7 @@ def _fits(tile: TileType, frame: TileType | None) -> bool:
 
 def untabled(expr: Expr, local: bool = False) -> bool:
     """Whether `expr` holds a collective that a register frame would reach per element: a shape-keeping block at any
-    depth, and any block or reduction under a `Local`. The tables of `Tiles` compute every other reduction in uniform
-    loops before the frames, so only these lanes would reach their collective at different elements."""
+    depth, and any block or reduction under a `Local`."""
     match expr:
         case Blocked(template=template) if local or BLOCK_TEMPLATES[template].kind is BlockKind.KEEP:
             return True

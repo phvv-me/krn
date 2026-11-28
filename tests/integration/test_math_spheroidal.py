@@ -1,8 +1,3 @@
-"""The prolate and oblate spheroidal characteristic values and angular functions against scipy.special on every device
-`krn.devices()` lists, the closed form at c = 0 (the associated Legendre function P_n^m, from scipy's lpmv with the
-Condon-Shortley phase removed), the _cv variants, and NaN outside the validated region (module docstring). A target
-without FLOAT64 refuses float64 by name, with its remedy."""
-
 import numpy as np
 import pytest
 import scipy.special as sp

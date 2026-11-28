@@ -1,10 +1,3 @@
-"""Rows restricted to reproducibility modes: a native-only row answers under native and under no other mode, on every
-device `krn.devices()` lists, and no mode change reuses the row of another mode.
-
-The operands are i32: PORTABLE refuses a float32 add on every target that does not measure its subnormals, and integers
-are exact.
-"""
-
 import numpy as np
 
 import krn
@@ -24,7 +17,7 @@ def bump_native(x: T.i32) -> T.i32:
     return x + 2
 
 
-add_row(bump, reproducibility=ONLY_NATIVE)(bump_native)  # no target: applies on every device, ranked above the body
+add_row(bump, reproducibility=ONLY_NATIVE)(bump_native)
 
 
 @kernel
@@ -42,7 +35,7 @@ def test_a_native_row_applies_only_under_native_on_every_device() -> None:
             (Reproducibility.NATIVE, x + 2),
             (Reproducibility.REPEATABLE, x + 1),
             (Reproducibility.PORTABLE, x + 1),
-            (Reproducibility.NATIVE, x + 2),  # the earlier modes must not poison the native resolution
+            (Reproducibility.NATIVE, x + 2),
         ):
             out = np.zeros_like(x)
             with configure(reproducibility=mode, portable=portable):

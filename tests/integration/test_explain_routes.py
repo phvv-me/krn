@@ -1,7 +1,3 @@
-"""`explain` gives one route row per operation call, from the lowering table: `native` when a printed name is emitted,
-`built` when a row builds IR for the printer, `composed` when a body of krn code is expanded. Every call of the kernel
-has its row, nested calls included, on every device `krn.devices()` lists."""
-
 import numpy as np
 
 import krn
@@ -27,7 +23,7 @@ def test_every_call_has_a_route_row_on_every_device() -> None:
     for device in krn.devices():
         rows = _routes(device)
         names = [value.split(" ")[0] for value, _, _ in rows]
-        assert names[:3] == ["exp", "rsqrt", "sqrt"], rows  # capture order; a nested call follows its caller
+        assert names[:3] == ["exp", "rsqrt", "sqrt"], rows
         for value, reason, _ in rows:
             assert value.split(" ")[1] in {"(native)", "(built)", "(composed)"}, value
             assert device.target.arch in reason, reason
@@ -40,9 +36,9 @@ def test_the_route_kind_follows_the_lowering_table_on_each_device() -> None:
             assert kinds["exp"] == "(native)", kinds
             assert kinds["rsqrt"] == "(built)" and kinds["sqrt"] == "(built)", kinds
         if isinstance(device.target, CPU):
-            assert kinds["exp"] == "(native)", kinds  # the host C library's exp
-            assert kinds["sqrt"] == "(built)", kinds  # the host's llvm.sqrt, a row that builds IR for the printer
-            assert kinds["rsqrt"] == "(composed)", kinds  # 1 / sqrt(x) is a krn body
+            assert kinds["exp"] == "(native)", kinds
+            assert kinds["sqrt"] == "(built)", kinds
+            assert kinds["rsqrt"] == "(composed)", kinds
 
 
 def test_the_native_row_names_the_printed_symbol() -> None:

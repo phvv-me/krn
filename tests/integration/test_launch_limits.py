@@ -1,10 +1,3 @@
-"""The launch limits and the launch-argument placement of the public API on every device `krn.devices()` lists: a block
-of 2048 threads is refused by name where the device limits its block below 2048 and runs every thread elsewhere; `empty`
-takes its dims as positional ints and names the call for a tuple; and arguments on two devices are a named
-PlacementError. Moved out of test_refusal_set.py by the manager's ruling (2026-11-13): runtime owns these rows, cases
-owns the rest of the refusal set. A device that does neither fails its row; no row is skipped, except the two-device row
-on a machine with one device, which says so."""
-
 import numpy as np
 import pytest
 
@@ -53,6 +46,6 @@ def test_a_block_of_2048_threads_is_refused_where_the_device_limits_it_and_runs_
 def test_a_device_first_factory_call_is_refused_on_the_host_and_names_the_host_form_on_every_device() -> None:
     for device in krn.devices():
         with pytest.raises(TypeError, match=r"on the host, call `krn\.empty\(shape") as refused:
-            krn.empty(T.f32, 3, device=device)  # the device-first form of the removed method
+            krn.empty(T.f32, 3, device=device)
         assert "krn.empty(shape, dtype=..., device=...)" in str(refused.value), (device, str(refused.value))
         assert krn.empty((2, 3), dtype=T.f32, device=device).shape == (2, 3), device

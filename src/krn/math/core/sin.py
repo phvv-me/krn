@@ -51,28 +51,7 @@ def _sin_composed[F: fp](x: F) -> F:
 @_libm
 @operation
 def sin[F: fp](x: F) -> F:
-    """Sine; an infinite argument and a NaN argument give NaN.
-
-    Measured on the CPU host (neon), exhaustive over the zero and normal f32 inputs with a normal result: 0.84581 ULP
-    worst, at x = 1.5256375801806806e21 (bits 0x62a568f3). The CPU row is the host's libm sinf, so this figure is that
-    libm's, as the device behavior the CPU runs.
-    Measured on apple_m4: below 2**13 krn's f32 kernel on an M4 (1.49 ULP worst at every f32 value from 2**-2 up),
-    and the precise row on the chips before it, whose results there stay at or under 3 ULP (none above 3 ULP lies
-    below 16188.6; its worst over all |x| is 3.447 ULP, at x = 1.7807753674227712e16, bits 0x5a7d103b). From 2**13 up
-    to the largest finite f32, over both signs, the composed body: 0.980 ULP worst, at x = 1.0379352470771026e21
-    (bits 0x626110fb).
-    On apple_m4 a float32 call emits the subnormal-flush PrecisionWarning, as atan and sinpi do: the composed body's own
-    arithmetic is the reason, and its inputs above 2**13 are never subnormal.
-
-    Supported on (generated):
-        NVIDIA: sm_80+ native (bf16 refused; f16 refused)
-        Apple: apple_m1+ refused (sin needs f32 or f64, got bf16) (f32 native)
-        AMD: gfx942+ native (bf16 refused; f16 refused)
-        CPU: avx2+ native (bf16 refused; f16 refused)
-    Requires: NVIDIA from sm_80: CUDA 11.0, driver 450.80.02, PTX ISA 7.0; Apple from apple_m1: Apple7; AMD from
-        gfx942: gfx942; CPU from avx2: AVX2.
-
-    """
+    """Sine; an infinite argument and a NaN argument give NaN."""
     intercepted_by_capture("math.sin")
 
 

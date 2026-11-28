@@ -140,10 +140,7 @@ class FrameLayout:
 
 
 def _frame_layout(scalars: dict[str, str], arrays: dict[str, tuple[str, str]], structs: dict[str, int]) -> FrameLayout:
-    """The offsets of the scalar locals and the arrays in a thread's frame, after the resume word. A scalar, or a
-    struct of the printer's record, is aligned to its own size, which is what a load or store of its type needs; an
-    array starts
-    on an 8-byte boundary."""
+    """The offsets of the scalar locals and the arrays in a thread's frame, after the resume word."""
     offsets: dict[str, int] = {}
     cursor = RESUME_BYTES
     for name, llvm_type in scalars.items():
@@ -169,9 +166,7 @@ def _llvm_bytes(llvm_type: str) -> int:
 
 class Function:
     """A `void` kernel of basic blocks. Instructions go to the open block, `open` starts the next one, and `fresh` and
-    `label` name each value and block once so that no two share a name. Each scalar local is a stack slot that the entry
-    block allocates, so a local that a branch writes is read back from memory wherever it is used. With `lines` and the
-    `span` of its def, the function names its DISubprogram, and each instruction names the line of its statement."""
+    `label` name each value and block once so that no two share a name."""
 
     def __init__(
         self,
@@ -216,9 +211,7 @@ class Function:
     @contextmanager
     def located(self, span: Span) -> Generator[None]:
         """Gives each instruction emitted inside the line of `span`, the statement it lowers, and restores the line of
-        the statement around it afterwards. A branch that closes an arm or a loop body takes the line of the body's last
-        statement, or the `if` line of an empty arm, so one `next` from the last line of a body reaches the header only
-        when the next pass starts."""
+        the statement around it afterwards."""
         outer = self._at
         self._at = self._place(span)
         try:
@@ -228,9 +221,7 @@ class Function:
 
     @contextmanager
     def located_artificial(self) -> Generator[None]:
-        """Gives the instructions emitted inside it DILocation line 0, which LLVM reserves for compiler-made code. A
-        join that no statement owns wraps only its branch, such as the branch that closes an arm whose last statement
-        is a nested `if`, so a debugger steps over it instead of stopping on a line that is not its own."""
+        """Gives the instructions emitted inside it DILocation line 0, which LLVM reserves for compiler-made code."""
         outer = self._at
         self._at = self._unowned_place()
         try:
@@ -346,9 +337,7 @@ class Function:
 
     def suspend(self) -> None:
         """Ends this thread's phase at a block barrier. The resume id is stored in the frame and the function returns
-        it, so the grid loop runs every thread of the block to this barrier before any thread passes it. The
-        continuation is the block the dispatch reaches by the same id, and the statement after the barrier starts
-        there."""
+        it, so the grid loop runs every thread of the block to this barrier before any thread passes it."""
         point = len(self._phases) + 1
         label = self.label(f"resume.{point}")
         self._phases.append((point, label))
@@ -496,10 +485,7 @@ class Function:
         return "\n".join([header, *body])
 
     def _resumable_text(self, parameters: tuple[str, ...]) -> str:
-        """The function of a thread that waits at block barriers, on a host dialect. Its locals and arrays live at fixed
-        offsets in the thread's frame, which the grid loop passes as the first argument, so a call that starts from a
-        resume id continues where the previous call stopped. The dispatch block, which is the function's first block,
-        loads the resume word and switches to the continuation of that barrier; -1 marks a thread that finished."""
+        """The function of a thread that waits at block barriers, on a host dialect."""
         layout = _frame_layout(self._slots, self._arrays, self.struct_bytes)
         self.frame_bytes = layout.frame
         dispatch = [

@@ -1,13 +1,3 @@
-"""Run a hardware selection in fresh processes, so a sticky CUDA error costs one test and the tests after it run next.
-
-`python -m tests.helpers.hardware_run OUT -- PYTEST_ARGS...` runs pytest over the selection in segments. A segment
-that stops at a sticky error (`sticky.STICKY_EXIT`) has named its fault, and the next segment runs exactly the tests it
-did not reach, until none remain. Segment N writes `OUT/segment-NN.xml`, its receipts under `OUT/segment-NN/`, and its
-fault and remaining ids beside them; `OUT/faults.txt` lists every fault. The driver exits 1 when a test failed or a
-fault was seen, and with the code of any segment that ended otherwise. It holds no card lease: each segment takes and
-releases its own at its test loop, so the next one can take it.
-"""
-
 import logging
 import subprocess
 import sys

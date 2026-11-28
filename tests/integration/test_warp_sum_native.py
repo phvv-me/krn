@@ -1,11 +1,3 @@
-"""`warp.sum` on every device `krn.devices()` lists, at each integer width: the total of each warp is exact against
-NumPy at the type's width, every lane of the warp holds it, and a branch that a whole warp takes around the call is
-accepted.
-A warp is `device.target.warp_size` lanes, so the expected totals are computed at that width: a one-lane warp (the CPU
-backend) sums its own lane. A partial simdgroup sums its active lanes, which is checked on Apple, where the shuffle
-reads an absent lane as zero. A device without warp shuffles refuses the collective before any launch, and each test
-asserts that named refusal on it rather than skipping."""
-
 import numpy as np
 
 import krn
@@ -22,7 +14,7 @@ from ..helpers.warp_kernels import (
     sum_under_warp_branch,
 )
 
-PARTIAL = 40  # one full simdgroup and one with eight lanes
+PARTIAL = 40
 
 
 def test_warp_sum_is_exact_at_each_integer_width_on_every_device() -> None:

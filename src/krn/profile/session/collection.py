@@ -5,15 +5,7 @@ from .enums import Feature
 
 @value
 class Collection:
-    """Collection policy retained beside profiling evidence.
-
-    features: independently enabled collectors.
-    activities: CUPTI kinds retained when ACTIVITY is enabled.
-    device_index: selected entry in the profiler's GPU sequence.
-    sample_interval_ms: device telemetry polling interval.
-    max_spans: retained span and window limit; excess records are counted.
-    auto: modules whose functions receive automatic annotations.
-    """
+    """Collection policy retained beside profiling evidence."""
 
     features: Feature = Feature.DEFAULT
     activities: Activity = Activity.DEFAULT

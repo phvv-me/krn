@@ -7,10 +7,7 @@ from .api import Event, Graph, Stream
 
 
 class RecordedGraph[**P](Graph[P]):
-    """Recorded launches that replay only the arguments they were recorded with, on their device's launch stream.
-
-    A call queues the replay and holds the graph until the device passes it. `submit` also records the marker it
-    returns, which a plain call does not pay for."""
+    """Recorded launches that replay only the arguments they were recorded with, on their device's launch stream."""
 
     kind: ClassVar[str]
 

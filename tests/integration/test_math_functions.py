@@ -160,11 +160,7 @@ def _plain(name: str, label: str, device: Device) -> bool:
 
 
 def _scaled(name: str, label: str, device: Device) -> bool:
-    """Check the function over an MX vector: blocks of 32 codes, each under one power-of-two scale.
-
-    Every other block is positive, for the functions of positive values alone. The vector is quantized on the device
-    and the function maps it block by block. Each result must sit within `ULPS` codes of the float64 reference on the
-    scale its block took, a scale within one binade of the reference's."""
+    """Check the function over an MX vector: blocks of 32 codes, each under one power-of-two scale."""
     dtype = SCALED[label]
     random = np.random.default_rng(20261128)
     values = random.standard_normal((BLOCKS, BLOCK)) * np.exp2(random.uniform(-3, 3, (BLOCKS, 1)))
@@ -199,11 +195,7 @@ def _scaled(name: str, label: str, device: Device) -> bool:
 def test_a_function_of_one_value_matches_its_reference_on_every_device(
     name: str, label: str, request: pytest.FixtureRequest
 ) -> None:
-    """Every function of one value in `krn.math` against NumPy's or SciPy's of the same name, in float64.
-
-    The functions are read from the module. A session checks the common ones; `--math exp,j0` or `--math all` names
-    others, `--math-types` the types (mx4, mx6, mx8, f16, bf16, f32) and `--math-devices` words of a vendor or an arch.
-    The types below 16 bits are the block-scaled ones, checked on vectors of whole blocks."""
+    """Every function of one value in `krn.math` against NumPy's or SciPy's of the same name, in float64."""
     check = _scaled if label in SCALED else _plain
     ran = 0
     for device in _devices(request.config):

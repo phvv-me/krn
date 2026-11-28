@@ -29,10 +29,7 @@ class Copy:
 @value
 class Replay:
     """How one call of a tunable kernel repeats: the producer calls it waits for, the copies its writes need, the
-    read-only tensors it reads in place, and the seed of its private random stream. `after` is the set `dependencies`
-    gives, and the copies are taken only once those calls have finished. `seed` is None while the kernel draws no random
-    values, which holds for every kernel today: capture refuses randomness, so the replay never shares one with the
-    application."""
+    read-only tensors it reads in place, and the seed of its private random stream."""
 
     after: frozenset[int]
     copies: tuple[Copy, ...]

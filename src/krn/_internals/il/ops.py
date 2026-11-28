@@ -486,10 +486,8 @@ class Atomic(Op):
 
 @node
 class Reduce(Op):
-    """Merges the states `xs` over the lanes of a group, or the threads of a block, into every one of them, in one
-    tree and one barrier phase. `kinds` says what each run of values is (a scalar kind takes one value, SOFTMAX and the
-    argmax kinds two, MOMENTS three: `sum(k.inputs)` is `len(xs)`); the results are the merged states, one per value,
-    of the same types, uniform at the scope. `Reduce.of(op, x, scope)` builds the one-value form."""
+    """Merges the states `xs` over the lanes of a group, or the threads of a block, into every one of them, in one tree
+    and one barrier phase."""
 
     mnemonic: ClassVar[str] = "reduce"
     stages: ClassVar[frozenset[Stage]] = UP_TO_PLANNED
@@ -799,9 +797,7 @@ class TileStore(Op):
 class TileRaise(Op):
     """Each element of the boolean tile `cond` that is true fails at failure site `site` carrying the matching element
     of each `values` tile (a scalar value is the same for every element), and stores nothing after; every other element
-    goes on (ruling 7). It ends nothing: the region continues. `deferred` is the `Raise` meaning (exits Rule 5) per
-    element. The tiles pass lowers it into the elements loop as a per-element masked `Raise`; the planned verifier
-    refuses it."""
+    goes on (ruling 7)."""
 
     mnemonic: ClassVar[str] = "tile.raise"
     stages: ClassVar[frozenset[Stage]] = PORTABLE_ONLY
@@ -922,9 +918,7 @@ class TileScan(Op):
 @node
 class TileOnline(Op):
     """Two dependent reductions of the tile `x` along `axis`, folded in one pass (what the pairs pass writes where it
-    finds a maximum then a sum of exp(x - maximum), or a mean then a sum of squared deviations). The two results are the
-    pair of the kind, typed as the reductions they replace: a scalar of `x`'s dtype, or a tile of that dtype with the
-    axis dropped (extent 1 on it with keepdims)."""
+    finds a maximum then a sum of exp(x - maximum), or a mean then a sum of squared deviations)."""
 
     mnemonic: ClassVar[str] = "tile.online"
     stages: ClassVar[frozenset[Stage]] = PORTABLE_ONLY
@@ -936,10 +930,7 @@ class TileOnline(Op):
 
 @node
 class TileFold(Op):
-    """Several statistics of tiles folded over `axes` in one pass: `kinds[k]` of the operand `xs[k]`. Each operand is
-    an elementwise map of the one tile that was loaded (ordinary operations written before the fold; the same value
-    may serve several kinds), so the lowering reads that tile once for every statistic. The operands share one shape
-    of rank 1 to 3, `axes` are 1 to rank distinct axes of it, and no kind repeats for one operand."""
+    """Several statistics of tiles folded over `axes` in one pass: `kinds[k]` of the operand `xs[k]`."""
 
     mnemonic: ClassVar[str] = "tile.fold"
     stages: ClassVar[frozenset[Stage]] = PORTABLE_ONLY

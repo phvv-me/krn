@@ -1,8 +1,3 @@
-"""The collectives of `warp` and `block` on every device `krn.devices()` lists. A collective under a branch that some
-threads of its group skip is refused at capture, by its own name, and the same collective under a branch that a whole
-warp takes is accepted and exact. A device without warp shuffles refuses each collective before any launch, and the
-test asserts that named refusal on that device rather than skipping it."""
-
 import re
 
 import numpy as np

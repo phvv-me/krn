@@ -1,10 +1,3 @@
-"""Handlers inside a kernel on every device `krn.devices()` lists: a `try` matches only its own classes and their
-subclasses, an `else` runs only when the body does not raise and its own error is not caught by the same `try`, a bare
-`raise` rethrows the same error, and `raise ... from None` suppresses the context.
-
-Each case uses two lanes, the second failing, so the other lane's write shows that the failure stops only its own lane.
-"""
-
 import re
 
 import numpy as np

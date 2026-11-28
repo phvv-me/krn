@@ -50,8 +50,7 @@ EXTENTS = ("krn.nctaid.x", "krn.nctaid.y", "krn.nctaid.z", "krn.ntid.x", "krn.nt
 
 def _chunk_arrays(chunks: tuple[tuple[int, int], ...]) -> tuple[list[str], list[str]]:
     """The stack arrays a grid loop allocates for one chunk of blocks, each cast to the shared space, and the operands
-    that pass them to the thread. A chunk runs its blocks one after another, so its arrays serve each of them in turn,
-    and two chunks never share one."""
+    that pass them to the thread."""
     allocas: list[str] = []
     operands: list[str] = []
     for index, (size, align) in enumerate(chunks):
@@ -66,7 +65,7 @@ def _chunk_arrays(chunks: tuple[tuple[int, int], ...]) -> tuple[list[str], list[
 def _grid_entry(thread: Function, chunks: tuple[tuple[int, int], ...]) -> str:
     """The kernel as the launch calls it on a host dialect: a loop over the blocks of the grid, and inside it a loop
     over the threads of each block, which calls the per-thread function with the thread's coordinates and the extents.
-    Blocks and threads run one after another, so the loops keep the order of a launch that has no barrier."""
+    """
     name = thread.name.removesuffix(THREAD) + GRID
     parameters = [f"{p.type} %{llvm_name(p.name)}" for p in thread.parameters]
     parameters += [f"i32 %{extent}" for extent in EXTENTS] + ["i64 %krn.lo", "i64 %krn.hi"]
@@ -128,11 +127,7 @@ def _grid_entry(thread: Function, chunks: tuple[tuple[int, int], ...]) -> str:
 
 
 def _resumable_grid_entry(thread: Function, chunks: tuple[tuple[int, int], ...]) -> str:
-    """The kernel of a thread that waits at block barriers, as the launch calls it on a host dialect. The threads of a
-    block run in rounds: a round calls each thread, and a call runs its thread to the next barrier or to its end, so the
-    threads of a block reach each barrier together. Rounds repeat while a thread is still running. Each thread's locals
-    live in its own frame, in one heap buffer per call that the block zeroes before it runs: a block of many threads
-    with a large frame needs more bytes than a thread's stack holds."""
+    """The kernel of a thread that waits at block barriers, as the launch calls it on a host dialect."""
     name = thread.name.removesuffix(THREAD) + GRID
     frame = thread.frame_bytes
     parameters = [f"{p.type} %{llvm_name(p.name)}" for p in thread.parameters]
@@ -212,8 +207,7 @@ def _resumable_grid_entry(thread: Function, chunks: tuple[tuple[int, int], ...])
 
 class Module:
     """The kernels of one module, each a `ptx_kernel` function that libNVVM compiles as an entry point, and the
-    block-shared arrays they use, each a global in address space 3. The text does not name its architecture, so `arch`
-    is the one libNVVM compiles it for."""
+    block-shared arrays they use, each a global in address space 3."""
 
     def __init__(self, arch: str = "sm_89") -> None:
         self.arch = arch
@@ -274,8 +268,7 @@ class Module:
 
     def line_tables(self, file: str, *, debug: bool = False) -> None:
         """Keeps line tables for the kernels, whose source is `file`: each instruction names the line of the statement
-        that lowers it, so libNVVM and the cubin carry the Python lines. `debug` adds the variable records of the named
-        scalars, under full debug emission. Kernels are declared after this call."""
+        that lowers it, so libNVVM and the cubin carry the Python lines."""
         self._lines = Lines(self._metadata, file, debug=debug)
 
     def shared(self, symbol: str, element: str, count: int, align: int, width: int) -> None:
@@ -362,8 +355,7 @@ class Module:
 
     def _bounds(self) -> tuple[list[str], list[str]]:
         """The `!nvvm.annotations` line of every kernel, which bounds its block to the threads of the launch, and the
-        bodies of the kernel nodes it names. The nodes take the numbers after the module's own, and are printed without
-        being stored, so the text does not change between calls."""
+        bodies of the kernel nodes it names."""
         if not self._threads:
             return [], []
         first = self._metadata.next_number

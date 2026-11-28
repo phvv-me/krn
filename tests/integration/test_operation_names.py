@@ -1,7 +1,3 @@
-"""Names in a kernel: a local that binds an operation's name runs its own value (N1), a plain function named like a
-builtin is never that builtin (N2), an operation whose printed name nothing lowers is refused by name (M-8), and a
-registered body that moved a line is reported as edited (m-6)."""
-
 import importlib
 import sys
 from pathlib import Path

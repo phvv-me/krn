@@ -1,20 +1,3 @@
-"""The same krn source through every route the registry lists, on the devices each route admits (X2).
-
-Five kernels are written once: an affine map, an integer prefix sum, a float32 tile product, a float32 row sum, and an
-int32 tile product of int32 operands. Each case runs them with `configure(backend=route.name)` on the
-devices `Route.admits` accepts (the registry's answer, read from `routes()`, never a list kept here). A route that is
-installed here but does not admit a device is not run on it: `configure` refuses that device by name, and the refusal
-case asserts the name. A route whose package is absent skips by name with the registry's reason. A route that admits no
-device listed here skips by name too, since the card round runs it.
-
-Every result must equal the Python reference, exactly where the arithmetic is exact (the affine map, integer scans and
-products, and float32 sums of integer values whose partial sums stay below 2**24), and within `float32_band` where
-random float32 values round. Two devices or two routes agree when each lies within the band of the reference, so their
-gap is at most twice the band. On this machine each device has one installed route (metal on apple_m4, cpu on neon),
-so the route-to-route comparison has no second route and skips by name. The card round runs it, where the NVIDIA routes
-overlap: sm_86 is built by all three.
-"""
-
 import itertools
 from collections.abc import Callable
 
@@ -87,9 +70,7 @@ def row_sum(x: Matrix[T.f32]):
 
 def float32_band(terms: int, magnitude: np.ndarray) -> np.ndarray:
     """The bound on a float32 sum of `terms` terms whose absolute values add to `magnitude`, with u = 2**-24: Higham's
-    recursive summation error is gamma_(terms - 1), at most terms * u while terms * (terms - 1) * u <= 1. A dot product
-    also rounds each product, so it takes terms + 1: gamma_terms is at most (terms + 1) * u while
-    terms * (terms + 1) * u <= 1 (Higham 2002, Theorems 3.1 and 4.2)."""
+    recursive summation error is gamma_(terms - 1), at most terms * u while terms * (terms - 1) * u <= 1."""
     return terms * 2.0**-24 * magnitude
 
 
@@ -108,7 +89,7 @@ def _tie(runs: list[tuple[Device, np.ndarray]], exact: np.ndarray, band: np.ndar
 
 def _affine(devices: list[Device], route: str | None) -> None:
     x = np.random.default_rng(301).standard_normal(257).astype(np.float32)
-    want = x * np.float32(2.0) + np.float32(1.0)  # IEEE: the doubling is exact, the addition rounds once
+    want = x * np.float32(2.0) + np.float32(1.0)
     runs = [(device, affine_each[device](krn.tensor(x, device=device)).numpy()) for device in devices]
     _tie(runs, want.astype(np.float64), np.zeros(257), f"affine on {route or 'default'}")
 
@@ -118,7 +99,7 @@ def _prefix_sum(devices: list[Device], route: str | None) -> None:
     for n in (1, 17, 33, 257):
         values = rng.integers(-(2**31), 2**31, n, dtype=np.int64).astype(np.int32)
         runs = [(device, prefix_sum[device](krn.tensor(values, device=device)).numpy()) for device in devices]
-        want = np.cumsum(values, dtype=np.int32)  # two's complement wrap, as the device wraps
+        want = np.cumsum(values, dtype=np.int32)
         _tie(runs, want.astype(np.float64), np.zeros(n), f"prefix sum of {n} on {route or 'default'}")
 
 
@@ -131,7 +112,7 @@ def _product_integers(devices: list[Device], route: str | None) -> None:
             (device, product[device](krn.tensor(a, device=device), krn.tensor(b, device=device)).numpy())
             for device in devices
         ]
-        exact = a.astype(np.float64) @ b.astype(np.float64)  # every partial sum is below 2**24: exact in float32
+        exact = a.astype(np.float64) @ b.astype(np.float64)
         _tie(runs, exact, np.zeros_like(exact), f"{n}x{n} integer product on {route or 'default'}")
 
 

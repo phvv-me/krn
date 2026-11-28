@@ -24,8 +24,7 @@ def _laguerre_weight[F: fp](n: i32 | int, alpha: F, x: F) -> F:
 @operation
 def _laguerre_zeros_below[F: fp](n: i32 | int, alpha: F, x: F) -> F:
     """The number of zeros of L_n^(alpha) less than x, as the sign changes along p_0(x), ..., p_n(x): a Sturm sequence
-    for the orthogonal polynomials, since their three-term recurrence has positive off-diagonal coefficients. Every p_k
-    is positive below the zeros, so the count starts at zero."""
+    for the orthogonal polynomials, since their three-term recurrence has positive off-diagonal coefficients."""
     previous = x * 0.0
     current = _laguerre_start(alpha, x)
     total = x * 0.0

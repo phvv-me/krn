@@ -1,6 +1,3 @@
-"""Device memory on every device `krn.devices()` lists: tensors of each dtype and rank round-trip through the device,
-`zeros` and `empty` allocate with their shape, and queued launches run in order and publish on one `sync`."""
-
 import numpy as np
 
 import krn

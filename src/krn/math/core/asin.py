@@ -7,13 +7,8 @@ from .bitcast import bitcast
 @_libm
 @operation
 def asin[F: fp](x: F) -> F:
-    """Inverse sine of x in radians, for x in [-1, 1]; an argument outside it gives NaN, and a NaN argument gives NaN.
-
-    Accuracy, vendor figures: Apple 4 ulp (Metal Shading Language, table 8.1); NVIDIA 2 ulp (CUDA programming guide,
-    mathematical functions). Measured: no sampled ULP bound yet.
-    Related: sin, the inverse of asin on [-pi/2, pi/2].
-
-    """
+    """Inverse sine of x in radians, for x in [-1, 1]; an argument outside it gives NaN, and a NaN argument gives
+    NaN."""
     intercepted_by_capture("math.asin")
 
 

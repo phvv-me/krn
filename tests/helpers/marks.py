@@ -1,10 +1,3 @@
-"""Classify each test by the devices it needs, admit it against what the machine has, and refuse undeclared devices.
-
-A test declares a device through its signature (a device fixture), its parameters (`backend`, `runner`, `run`,
-`table_device` with the value `cuda`) or a `requires(...)` mark. Collection only reads those declarations and
-never probes hardware; the machine is probed at setup, and only for a test that declares a device.
-"""
-
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -21,7 +14,7 @@ from krn.hw import System
 
 DEVICE_FIXTURES: Mapping[str, str] = {"gpu": "cuda", "family_card": "cuda", "card_and_debugger": "cuda"}
 TESTS = Path(__file__).resolve().parents[1]
-SUITES = frozenset({"integration", "properties"})  # every test in them runs on a card, so each is `hardware`
+SUITES = frozenset({"integration", "properties"})
 BACKEND_PARAMS = ("backend", "runner", "run", "table_device")
 
 
@@ -32,7 +25,7 @@ def _suite(item: pytest.Item) -> str | None:
 
 
 MARKED_BACKENDS = ("cuda",)
-_VENDOR_BACKENDS = {"nv": "cuda", "amd": "hip"}  # a vendor without a launching backend has no lane
+_VENDOR_BACKENDS = {"nv": "cuda", "amd": "hip"}
 _BACKEND_NAMES = {"cpu": "CPU", "cuda": "CUDA", "hip": "HIP"}
 _MEMORY_FEATURES = {
     "shared": Feature.SHARED_MEMORY,

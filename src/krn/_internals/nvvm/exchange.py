@@ -33,8 +33,7 @@ class Exchange:
 
     def relayout(self, values: str, moved: str, element: str, align: int) -> None:
         """Stores each register of the local array `values` under the source map and loads the target map's registers
-        into the local array `moved`. Both arrays hold `element` values and are declared by the caller. An exchange that
-        changes lanes is bracketed by two barriers, before the stores and between them and the loads."""
+        into the local array `moved`. Both arrays hold `element` values and are declared by the caller."""
         f = self.function
         if self.staged:
             f.barrier()

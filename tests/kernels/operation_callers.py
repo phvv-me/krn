@@ -1,6 +1,3 @@
-"""Kernels that call the operations of `operation_bodies` from another module by an absolute import: a refusal inside an
-expansion, a recursion, and a late registration."""
-
 from krn import Vector, kernel
 from krn import types as T
 

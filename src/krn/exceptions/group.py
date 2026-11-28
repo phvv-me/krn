@@ -19,10 +19,7 @@ def origin_at(code: CodeType, offset: int, kernel: str, target: str, geometry: s
 
 
 def located(failure: Exception, origin: LaunchOrigin) -> Exception:
-    """The failure of a launch with the note naming where it was launched, and the origin of a group.
-
-    Each failure also carries the origin as LAUNCH, so krn.debug.locate reads the launch line without parsing notes.
-    """
+    """The failure of a launch with the note naming where it was launched, and the origin of a group."""
     failure.add_note(origin.note())
     members: Sequence[BaseException] = (failure,)
     if isinstance(failure, KernelErrorGroup):
@@ -61,14 +58,7 @@ def assemble(
     origin: LaunchOrigin | None = None,
     reason: str = "the device did not report the count of its failures",
 ) -> Exception | None:
-    """The exception a launch raises, given its distinct failures and the counts the device reported.
-
-    observed: every failure the device counted, or None when that count is unknown or only a lower bound. lost: the
-    failures not retained, or None when unknown; it is None whenever observed is None. capacity: the retention limit
-    the loss message names. reason: why the count is unknown. Returns None when nothing failed, the member's own error
-    for one failure that occurred once with no lost record (a repeat is noted on it by the caller), and a
-    KernelErrorGroup otherwise, so n failures that are equal still count n.
-    """
+    """The exception a launch raises, given its distinct failures and the counts the device reported."""
     total = sum(member.multiplicity for member in members)
     if lost is not None and lost < 0:
         raise ValueError(f"lost failures cannot be negative, not {lost}")

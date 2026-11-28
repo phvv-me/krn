@@ -3,11 +3,8 @@ from ._base import fp, kernel, math
 
 @kernel
 def _temme_gammas[F: fp](mu: F) -> tuple[F, F, F, F]:
-    """gam1, gam2, 1 / Gamma(1 + mu) and 1 / Gamma(1 - mu) for |mu| at most 1/2, as Temme defines them: gam1 =
-    (1 / Gamma(1 - mu) - 1 / Gamma(1 + mu)) / (2 mu) and gam2 = (1 / Gamma(1 - mu) + 1 / Gamma(1 + mu)) / 2. They are
-    series in mu from the Taylor coefficients g(k) of 1 / Gamma(1 + z), so gam1 has no 0 / 0 at mu = 0. The coefficients
-    are Abramowitz and Stegun 6.1.34 (c(k + 1)), derived with mpmath and checked against the table's first digits; 21
-    terms bound the error below float64 rounding for |mu| at most 1/2."""
+    """gam1, gam2, 1 / Gamma(1 + mu) and 1 / Gamma(1 - mu) for |mu| at most 1/2, as Temme defines them: gam1 = (1 /
+    Gamma(1 - mu) - 1 / Gamma(1 + mu)) / (2 mu) and gam2 = (1 / Gamma(1 - mu) + 1 / Gamma(1 + mu)) / 2."""
     m2 = mu * mu
     gam2 = math.poly(
         m2,

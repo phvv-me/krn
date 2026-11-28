@@ -1,9 +1,3 @@
-"""Fused and separate multiply-add on every device `krn.devices()` lists. A product stored in a local rounds before
-the sum, so `p = a * b; p + c` gives the separately rounded result, while `math.fma(a, b, c)` rounds once. With
-a = 1 + 2**-23, b = 1 - 2**-23 and c = -1 the two differ: the separate form gives 0.0 and the fused form gives
--2**-46. The references are NumPy's float32 arithmetic, which rounds each operation, and NumPy's float64 product,
-which holds the exact value."""
-
 import numpy as np
 
 import krn

@@ -14,10 +14,7 @@ class PermissionRefusal(TargetError):
 
 
 class FeatureUnavailable(UserWarning):
-    """A profiling feature this machine refuses to a session that would collect it; the session runs without it.
-
-    feature: the feature's name. reason: why the machine refuses it. remedy: what the user can do about it.
-    """
+    """A profiling feature this machine refuses to a session that would collect it; the session runs without it."""
 
     def __init__(self, feature: str, reason: str, remedy: str) -> None:
         super().__init__(feature, reason, remedy)

@@ -1,6 +1,3 @@
-"""Threads, blocks and groups on every device `krn.devices()` lists: a block sums through shared memory, block votes
-count and test their lanes, and cooperative groups reduce and scan, each checked against NumPy."""
-
 import numpy as np
 import pytest
 
@@ -85,7 +82,7 @@ def test_block_votes_count_and_test_their_positive_lanes_on_every_device() -> No
             block_votes[device](marks, counts, anyone, launch=SUM_LAUNCH)
             assert counts.tolist() == per_block
             assert anyone.tolist() == [int(n > 0) for n in per_block]
-        else:  # a target whose catalog row does not list block.count refuses it by name, and the launch never runs
+        else:
             with pytest.raises(TargetError, match=r"block\.count is not available on"):
                 block_votes[device](marks, counts, anyone, launch=SUM_LAUNCH)
 
@@ -96,10 +93,10 @@ def test_cooperative_tile_sums_add_each_group_of_eight_lanes_on_every_device() -
     padded[: values.size] = values
     for device in krn.devices():
         out = np.zeros_like(values)
-        if device.target.warp_size >= 8:  # a tile of eight lanes is a power of two up to the warp
+        if device.target.warp_size >= 8:
             tile_sums[device](values, out, launch=GROUP_LAUNCH)
             np.testing.assert_array_equal(out, np.repeat(padded.reshape(-1, 8).sum(1), 8)[: values.size])
-        else:  # a narrower warp cannot hold the tile, so the static assert names the warp size and stops the launch
+        else:
             with pytest.raises(CaptureError, match="power of two up to the target warp size"):
                 tile_sums[device](values, out, launch=GROUP_LAUNCH)
 

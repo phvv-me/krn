@@ -1,8 +1,3 @@
-"""Host delivery of a device exception on every device `krn.devices()` lists: lanes that fail with the same message
-arrive as one group whose total counts every lane, and an exception raised in a handler carries the handled one as
-its context without a cause.
-"""
-
 import numpy as np
 import pytest
 

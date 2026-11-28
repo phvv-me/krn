@@ -12,11 +12,7 @@ from ..result import Profile
 
 @value
 class Point(ABC):
-    """One input configuration a study visits.
-
-    A model, so its conditions travel with the measurement; what it configures is the domain's
-    business.
-    """
+    """One input configuration a study visits."""
 
     @property
     @abstractmethod
@@ -26,12 +22,7 @@ class Point(ABC):
 
 @value
 class Row[P: Point]:
-    """One point's conditions beside what was observed there.
-
-    A throughput number without its input specification is hard to reproduce and easy to
-    misattribute. Generic over the caller's point type, so a facet reading a domain field off
-    `row.point` sees that field rather than the bare `Point`.
-    """
+    """One point's conditions beside what was observed there."""
 
     label: str
     point: P
@@ -52,12 +43,7 @@ class Row[P: Point]:
 
 @value
 class Study[P: Point]:
-    """A collection policy and the points to apply it at.
-
-    collection: held once, so two points cannot silently differ in how they were measured.
-    gpus: the devices every point's `Profiler` may use (mainboard.probe is not a dependency of
-        profiling, so the caller resolves them).
-    """
+    """A collection policy and the points to apply it at."""
 
     collection: Collection = field(default_factory=Collection)
     points: tuple[P, ...] = ()
@@ -76,13 +62,7 @@ class Study[P: Point]:
     def run(self, work: Callable[[P], None], *, warm: bool = True) -> tuple[Row[P], ...]:
         """Measure `work` at every point, returning one row each.
 
-        Work and warmup exceptions propagate, since a collected span does not make failed work
-        successful; use parametrized pytest trials when points need independent failure
-        handling and durable receipts.
-
         warm: run the first point once, unmeasured, so what a target compiles or allocates on
-            its first call is not charged to that point. Without it the first row of a GPU sweep
-            read 4630 ms against its neighbours' 2.5.
         """
         rows = []
         if warm and self.points:

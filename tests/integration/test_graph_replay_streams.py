@@ -1,12 +1,3 @@
-"""Graph replays and ordered streams on every device `krn.devices()` lists, against a float64 reference and bit for bit.
-
-A replay of an unchanged graph returns the bits of the first direct launch, on every replay, and after the recorded
-input changes each replay returns the bits of a direct launch on the new contents. A device event orders a second stream
-after the first, so the second stream reads exactly what the first wrote, and a graph replayed on a stream after an
-event of another stream reads the same. A device without graph support refuses by name (the CPU backend records no
-graph yet): the case asserts that refusal, and the graph-free stream case still runs there.
-"""
-
 import numpy as np
 import pytest
 
@@ -16,7 +7,7 @@ from krn import types as T
 from krn.errors import TargetError
 from krn.facts.targets import CPU
 
-N = 1 << 16  # 256 KiB of float32 per tensor
+N = 1 << 16
 REPLAYS = 5
 
 

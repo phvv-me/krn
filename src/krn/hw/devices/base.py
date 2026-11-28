@@ -90,18 +90,7 @@ class ResidencyHint(StrEnum):
 
 @value
 class MemoryAccess:
-    """What a device reaches, one probed capability at a time. Ownership is not here: the allocator owns its buffers.
-
-    explicit: the device's own allocations are reachable, which is false when the process cannot see the device.
-    managed: pages migrate on demand between host and device.
-    system: ordinary host allocations are reachable without registration.
-    coherent: host and device share one view with no transfer.
-    concurrent: the host may touch managed memory while a kernel runs.
-    host_atomics: atomic operations on host memory are native across the link.
-    oversubscription: managed allocations may exceed device memory and page out.
-    peer: another device's memory is reachable through a measured route; each pair is still admitted by `Device.reads`.
-    None is unprobed, and every requirement refuses it as it refuses False.
-    """
+    """What a device reaches, one probed capability at a time. Ownership is not here: the allocator owns its buffers."""
 
     explicit: bool
     managed: bool | None = None
@@ -407,10 +396,7 @@ class Adapter(Record, ABC):
     def nvlinks(self) -> tuple[NVLink, ...] | None: ...
 
     def during(self, work: Callable[[], None], every: float | None = None) -> Sensors:
-        """Read telemetry over one run of `work`.
-
-        A source with counters reads them at the two ends of the run instead, and every `every` seconds between them
-        when a period is given, which fills `slices`; a source without counters has no slices."""
+        """Read telemetry over one run of `work`."""
         work()
         return self.telemetry()
 
@@ -420,11 +406,7 @@ class Adapter(Record, ABC):
         return self.telemetry()
 
     def snapshot(self) -> Sensors:
-        """One telemetry call without waiting; independently queried sensors are not atomic.
-
-        Timed energy-derived power requires sample(interval=...) instead.
-        Unknown readings stay None, with their existing field provenance.
-        """
+        """One telemetry call without waiting; independently queried sensors are not atomic."""
         return self.telemetry()
 
 
@@ -435,11 +417,7 @@ def _shared_identity(first: Adapter, second: Adapter) -> list[bool]:
 
 
 def same_adapter(first: Adapter, second: Adapter) -> bool:
-    """Whether two probe records describe one physical adapter: physical evidence agrees and nothing contradicts it.
-
-    Vendor and kind must agree, and every UUID, PCI bus id or registry id both records carry must be equal, with at
-    least one shared. A matching name or product id is not evidence, so two identical cards stay two.
-    """
+    """Whether two probe records describe one physical adapter: physical evidence agrees and nothing contradicts it."""
     if (first.vendor, first.kind) != (second.vendor, second.kind):
         return False
     agreements = _shared_identity(first, second)
@@ -447,10 +425,8 @@ def same_adapter(first: Adapter, second: Adapter) -> bool:
 
 
 def descriptor_match(first: Adapter, second: Adapter) -> bool:
-    """A candidate test only: vendor, kind and product id (else name head) agree, and no physical identity contradicts.
-
-    Nothing here proves two records are one adapter; the detector merges only what this test narrows to one match.
-    """
+    """A candidate test only: vendor, kind and product id (else name head) agree, and no physical identity
+    contradicts."""
     if (first.vendor, first.kind) != (second.vendor, second.kind) or not all(_shared_identity(first, second)):
         return False
     if first.product_id is not None and second.product_id is not None:

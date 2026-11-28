@@ -1,7 +1,3 @@
-"""Morton bit interleaving on every device `krn.devices()` lists, on scalars and on tiles. `interleave_bits` and
-`morton2` match a NumPy reference that loops over the bit positions, for every u8 pair and for random u16 and u32
-values, and `deinterleave_bits` returns the even and odd bits of every u16 and of random u32 and u64 words."""
-
 import numpy as np
 
 import krn
@@ -323,7 +319,7 @@ def test_bit_field_funnel_and_lop3_rows_match_the_bit_loop_on_every_device() -> 
     n = 512
     x, y, z = (rng.integers(0, 2**32, n, dtype=np.uint64).astype(np.uint32) for _ in range(3))
     pos = rng.integers(0, 32, n).astype(np.uint32)
-    length = (rng.random(n) * (33 - pos)).astype(np.uint32)  # pos + length <= 32
+    length = (rng.random(n) * (33 - pos)).astype(np.uint32)
     shift = rng.integers(0, 36, n).astype(np.uint32)
     selector = (rng.integers(0, 2**32, n, dtype=np.uint64) & np.uint64(0x77777777)).astype(np.uint32)
     field_mask = ((np.uint64(1) << _u64(length)) - np.uint64(1)) << _u64(pos)

@@ -30,12 +30,7 @@ def _ei_asymptotic[F: fp](x: F) -> F:
 @operation
 def expi[F: fp](x: F) -> F:
     """The exponential integral Ei, the principal value of the integral of e**t / t; -E1(-x) below zero, -infinity at
-    zero, and the sign of zero kept as scipy keeps it (scipy expi).
-
-    Approximate, measured on apple_m4 over a dense grid of float32 values: 9 ulp where the magnitude is at least 0.1,
-    and an absolute error of 1e-7 below that, near its zero at x about 0.3725, where the terms of the series cancel
-    (5.8e-8 measured on apple_m4, and 6.5e-8 on NVIDIA's sm_120a, whose rounding differs there).
-    """
+    zero, and the sign of zero kept as scipy keeps it (scipy expi)."""
     return (
         -exp1(-x)
         if x < 0.0

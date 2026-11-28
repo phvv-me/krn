@@ -34,12 +34,7 @@ def philox4x32(
     k1: u32 | Tile[u32],
     word: int = 0,
 ) -> u32 | Tile[u32]:
-    """Word `word` of the Philox-4x32-10 block of the counter (c0..c3) and the key (k0, k1); `word` is 0 to 3.
-
-    Each round multiplies c0 and c2 by the two multipliers as 64-bit products, mixes the high words with c1, c3 and the
-    key and keeps the low words, then the key steps by the two constants. Ten rounds, as Random123 specifies. The rounds
-    are written out, since a loop does not carry the counter from one round to the next in an operation body.
-    """
+    """Word `word` of the Philox-4x32-10 block of the counter (c0..c3) and the key (k0, k1); `word` is 0 to 3."""
     p0 = u64(0xD2511F53) * c0.to(u64)
     p1 = u64(0xCD9E8D57) * c2.to(u64)
     n0 = (p1 >> 32).to(u32) ^ c1 ^ k0
@@ -139,11 +134,7 @@ def dropout[F: fp, D: Rank](
 @operation
 def dropout[F: fp](x: F | Tile[F], counter: u32 | Tile[u32], seed: u32, keep_below: u32, keep: F) -> F | Tile[F]:
     """Dropout of `x` by the stream of `counter` under `seed`: an element is kept when word 0 of its counter is below
-    `keep_below`, and a kept element is divided by `keep`. A dropped element is zero.
-
-    The caller sets both from the drop probability p: `keep_below` is `keep_threshold(p)` and `keep` is `1 - p`, in the
-    element's float type. They are runtime values, so one compiled kernel serves every p.
-    """
+    `keep_below`, and a kept element is divided by `keep`. A dropped element is zero."""
     zero = counter - counter
     word = philox4x32(counter, zero, zero, zero, seed, zero, 0)
     kept = word < keep_below

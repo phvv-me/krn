@@ -1,6 +1,3 @@
-"""A tile result declared with an abstract number set, `Tile[FloatingPoint, L[2]]`, takes the element type its body
-makes when that type is a float, on every device `krn.devices()` lists, and an integer body is refused by name."""
-
 import numpy as np
 import pytest
 

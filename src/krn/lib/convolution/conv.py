@@ -8,12 +8,7 @@ type Axes = int | tuple[int, ...]
 
 @value
 class Conv:
-    """A convolution of rank 1 to 3 in PyTorch's layout and arguments, applied by calling it on `(x, w)`.
-
-    stride, padding, dilation: an int, or one per spatial axis.
-    groups: channel groups; one a channel, with one filter each, is depthwise.
-    transposed: a transposed convolution, `w` laid out (in channels, out channels / groups, *kernel).
-    """
+    """A convolution of rank 1 to 3 in PyTorch's layout and arguments, applied by calling it on `(x, w)`."""
 
     stride: Axes = 1
     padding: Axes = 0

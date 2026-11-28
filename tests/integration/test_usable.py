@@ -1,6 +1,3 @@
-"""Every device of the live session: each one `krn.devices()` lists runs a kernel, and each other GPU names the backend
-it lacks."""
-
 import re
 
 import numpy as np
@@ -20,7 +17,7 @@ def test_every_listed_device_runs_a_kernel_and_the_other_gpus_name_their_backend
     usable = {device.token for device in session.usable}
     for device in krn.devices():
         x, y = np.arange(8, dtype=np.float32), np.ones(8, dtype=np.float32)
-        dx, dy = krn.tensor(x, device=device), krn.tensor(y, device=device, copy=True)  # the launch writes dy, not y
+        dx, dy = krn.tensor(x, device=device), krn.tensor(y, device=device, copy=True)
         device.launcher(saxpy, Items(8))(T.f32(2.5), dx, dy)
         np.testing.assert_allclose(dy.numpy(), np.float32(2.5) * x + y, rtol=1e-5, atol=1e-6)
     for device in session.devices:

@@ -56,10 +56,8 @@ def stage_key(expr: Expr) -> int | str:
 
 
 def operand_stage_bytes(expr: Expr, ringed: tuple[Expr, ...] = ()) -> int:
-    """The block-shared bytes a product operand takes as a stage.
-    The stage holds its values, zero where invalid, with no validity array. A copy ring's operand is read from its ring
-    slot, and an operand of `ringed` is the one the ring will read, so neither takes a stage; neither does an empty
-    operand."""
+    """The block-shared bytes a product operand takes as a stage. The stage holds its values, zero where invalid, with
+    no validity array."""
     tile = expr.type
     if isinstance(expr, RingRead) or expr in ringed or not isinstance(tile, TileType) or 0 in tile.shape:
         return 0
@@ -68,8 +66,7 @@ def operand_stage_bytes(expr: Expr, ringed: tuple[Expr, ...] = ()) -> int:
 
 def product_staging(body: tuple[Stmt, ...], budget: int, ringed: tuple[Expr, ...]) -> int:
     """The block-shared bytes the product statements of `body` take, planned as the printer plans them on whole warps
-    under the routine order, the case the matrix unit runs. Other staged tiles are reserved at print time, and refused
-    by name when they do not fit."""
+    under the routine order, the case the matrix unit runs."""
     planned = plan_products(
         body, lanes=WARP_LANES, order=ReductionOrder.ROUTINE, budget=budget, distributed=frozenset(), ringed=ringed
     )
@@ -102,12 +99,7 @@ def plan_products(
 ) -> Products:
     """The routes and frames of the products of `body`, planned in print order against `budget` block-shared bytes. An
     accumulator keeps one frame: when any of its dots cannot take the matrix unit, every dot of it takes the fma fold.
-    An accumulator that only its own dots read keeps its elements in matrix fragments, with no product tile, where the
-    printer has such fragments (`matrix_fragments`). Any other accumulator adds each product through a product tile.
-    `matrix_dtypes` are the operand dtypes the target's printer takes on its matrix unit, empty where it has none.
-    `fragment_tile` says the unit's fragments are blocks no lane can read, as a simdgroup's are, so the fragment
-    accumulators take one scratch block per warp of block-shared memory (`scratch_shape`), through which a block that
-    cannot stay in the unit is filled or stored."""
+    """
     return _Planner(
         body, lanes, order, budget, distributed, ringed, matrix_dtypes, matrix_fragments, fragment_tile
     ).plan()
@@ -178,8 +170,7 @@ def _reads_elsewhere(stmt: Stmt, name: str) -> bool:
 
 class _Planner:
     """Plans the products of one body for `plan_products`: each dot in print order, against the block-shared bytes the
-    dots before it took. A dot that cannot take the matrix unit demotes its accumulator, whose earlier dots give back
-    their product tiles and fold instead."""
+    dots before it took."""
 
     def __init__(
         self,

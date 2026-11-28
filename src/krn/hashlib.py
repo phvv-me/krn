@@ -13,10 +13,7 @@ def splitmix64(x: u64) -> u64:
 
 @kernel
 def combine(h: u64 | int, field_hash: u64) -> u64:
-    """Chain field hashes in order. This is not an external standard and has no oracle.
-
-    Tested by determinism, order sensitivity, and collision checks on 100,000 distinct small-integer pairs.
-    """
+    """Chain field hashes in order. This is not an external standard and has no oracle."""
     mixed = field_hash + 0x9E3779B97F4A7C15 + (h << 6)
     return splitmix64(h ^ (mixed + (h >> 2)))
 

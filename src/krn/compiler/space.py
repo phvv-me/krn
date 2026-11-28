@@ -148,11 +148,7 @@ def iteration_space(
     exact: Collection[str] = (),
 ) -> tuple[Axis, ...]:
     """The axes of a captured body: one strided axis for each `items` loop, as long as its count and the parameter
-    tensors its variable indexes whole, one tile axis for each grid axis and tile size that slices a tensor. A tile
-    axis is as long as the tensors the body stores with it, else loads. A returned array's extent is its shape, which
-    the host plans from the inputs, so `shapes` gives it by name. The loops whose variable is in `exact` are whole-array
-    returns, which take tensors of exactly their count. A loop is its count, its variable, the two counts of a loop
-    that reads its pair from the grid (empty for any other loop) and the run of second indices its threads walk."""
+    tensors its variable indexes whole, one tile axis for each grid axis and tile size that slices a tensor."""
     definitions = single_assignments(body)
     indexed = item_indexes(body, parameters)
     items = dict.fromkeys(
@@ -206,16 +202,7 @@ def joins_value(expression: Expr) -> bool:
 
 
 def geometry(kernel: Kernel, values: Sequence[Operand], threads: int) -> Items | Blocks:
-    """The launch the body of `kernel` asks for, from `values`, the arguments in parameter order.
-
-    A grid-stride `items` loop is covered by `Items`, as long as the longest loop. A kernel whose one loop reads its
-    pair from the grid (`Axis.counts`) takes that grid instead: one row of blocks for each first index, and blocks of
-    `threads` threads along x that cover the second, each thread walking the axis's `run` consecutive second
-    indices, which is the launch its threads recognize. A second count below one block of runs keeps `Items`, since a
-    grid row would be mostly idle threads. Tiles give one block
-    for each tile along the grid axis they follow, rounded up. A body that reduces a whole tensor, or slices a
-    tensor whole with no `block.tile`, and has no loop is one block. A launch always has one block at least.
-    """
+    """The launch the body of `kernel` asks for, from `values`, the arguments in parameter order."""
     strided = [axis for axis in kernel.space if axis.strided]
     tiled = [axis for axis in kernel.space if not axis.strided]
     if not kernel.space and (kernel.single_block is not None or next(tile_uses(kernel.body), None) is not None):
@@ -256,9 +243,7 @@ class UnusedAxisError(ValueError):
 
 def refuse_unused_axes(kernel: Kernel, launch: Items | Blocks | Tiles) -> None:
     """Refuse a tiled kernel launched with more than one block along a grid axis its tiles and coordinates never read:
-    the blocks along it would tile the same elements and write the same output. A kernel that tiles no axis has no
-    tiling to mismatch, so its blocks run the same thread-indexed body and store the same values; an atomic accumulated
-    across such blocks is not refused here."""
+    the blocks along it would tile the same elements and write the same output."""
     if isinstance(launch, Items) or not kernel.space:
         return
     blocks = launch.blocks if isinstance(launch, Tiles) else launch
@@ -306,8 +291,7 @@ def extent(kernel: Kernel, axis: Axis, arguments: Mapping[str, Operand]) -> int:
 
 def check_empty_means(kernel: Kernel, means: Sequence[EmptyMean], values: Sequence[Operand]) -> None:
     """Raise ZeroDivisionError before launch for a reduction whose reduced axis is empty on these arguments, naming its
-    operation (count for a mean's denominator). With no logical row there is nothing to evaluate, so it raises only when
-    every row dimension is at least 1."""
+    operation (count for a mean's denominator)."""
     arguments = dict(zip((name for name, _ in kernel.params), values, strict=True))
     for mean in means:
         dims = [dim for dim in mean.reduced if evaluate(dim, arguments) == 0]

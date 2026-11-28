@@ -36,9 +36,7 @@ def _lpmv_nodes[F: fp](index: Vector[F], m: i32 | int, order: F, v: F, x_min: F,
 
 def lpmv(m: int, v: float, x, dtype: type = np.float64, device=None) -> Tensor:
     """The associated Legendre function P_v^m(x) at each x of an array, as scipy.special.lpmv(m, v, x) with the
-    Condon-Shortley phase, for integer m >= 0 and real v. Validated region: float64 for x in [-0.7, 1] and v <= 12.5,
-    float32 for x in [0.9, 1] and v <= 10 (module docstring). Outside the validated region the result is NaN, not a
-    value; x outside [-1, 1] is NaN too. scipy's values there are not reproduced."""
+    Condon-Shortley phase, for integer m >= 0 and real v."""
     if m < 0:
         raise ValueError(f"lpmv needs an order m >= 0, got m = {m}")
     values = np.asarray(x, dtype=dtype)

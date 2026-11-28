@@ -74,9 +74,7 @@ def _fused_residual[F: fp](a: F, b: F, c: F, fused: F) -> F:
 
 
 def sum_down[F: fp](a: F, b: F) -> F:
-    """a + b rounded toward minus infinity.
-
-    An exact zero sum is -0 unless both operands are +0 (IEEE 754)."""
+    """a + b rounded toward minus infinity."""
     total = a + b
     residual = _sum_error(a, b)
     finite = a - a == 0.0 and b - b == 0.0
@@ -87,9 +85,7 @@ def sum_down[F: fp](a: F, b: F) -> F:
 
 
 def sum_up[F: fp](a: F, b: F) -> F:
-    """a + b rounded toward plus infinity.
-
-    An exact zero sum is +0 unless both operands are -0 (IEEE 754)."""
+    """a + b rounded toward plus infinity."""
     total = a + b
     residual = _sum_error(a, b)
     finite = a - a == 0.0 and b - b == 0.0
@@ -100,9 +96,7 @@ def sum_up[F: fp](a: F, b: F) -> F:
 
 
 def sum_inward[F: fp](a: F, b: F) -> F:
-    """a + b rounded toward zero.
-
-    An exact zero sum is +0 unless both operands are -0 (IEEE 754)."""
+    """a + b rounded toward zero."""
     total = a + b
     residual = _sum_error(a, b)
     finite = a - a == 0.0 and b - b == 0.0
@@ -113,54 +107,42 @@ def sum_inward[F: fp](a: F, b: F) -> F:
 
 
 def product_down[F: fp](a: F, b: F) -> F:
-    """a * b rounded toward minus infinity.
-
-    A zero or non-finite operand takes the IEEE product, sign included."""
+    """a * b rounded toward minus infinity."""
     product = a * b
     plain = not (a - a == 0.0 and b - b == 0.0) or a == 0.0 or b == 0.0
     return product if plain else _lowered(product, _product_residual(a, b, product))
 
 
 def product_up[F: fp](a: F, b: F) -> F:
-    """a * b rounded toward plus infinity.
-
-    A zero or non-finite operand takes the IEEE product, sign included."""
+    """a * b rounded toward plus infinity."""
     product = a * b
     plain = not (a - a == 0.0 and b - b == 0.0) or a == 0.0 or b == 0.0
     return product if plain else _raised(product, _product_residual(a, b, product))
 
 
 def product_inward[F: fp](a: F, b: F) -> F:
-    """a * b rounded toward zero.
-
-    A zero or non-finite operand takes the IEEE product, sign included."""
+    """a * b rounded toward zero."""
     product = a * b
     plain = not (a - a == 0.0 and b - b == 0.0) or a == 0.0 or b == 0.0
     return product if plain else _inward(product, _product_residual(a, b, product))
 
 
 def quotient_down[F: fp](a: F, b: F) -> F:
-    """a / b rounded toward minus infinity.
-
-    A zero or non-finite operand takes the IEEE quotient."""
+    """a / b rounded toward minus infinity."""
     quotient = a / b
     plain = not (a - a == 0.0 and b - b == 0.0) or a == 0.0 or b == 0.0
     return quotient if plain else _lowered(quotient, _quotient_residual(a, b, quotient))
 
 
 def quotient_up[F: fp](a: F, b: F) -> F:
-    """a / b rounded toward plus infinity.
-
-    A zero or non-finite operand takes the IEEE quotient."""
+    """a / b rounded toward plus infinity."""
     quotient = a / b
     plain = not (a - a == 0.0 and b - b == 0.0) or a == 0.0 or b == 0.0
     return quotient if plain else _raised(quotient, _quotient_residual(a, b, quotient))
 
 
 def quotient_inward[F: fp](a: F, b: F) -> F:
-    """a / b rounded toward zero.
-
-    A zero or non-finite operand takes the IEEE quotient."""
+    """a / b rounded toward zero."""
     quotient = a / b
     plain = not (a - a == 0.0 and b - b == 0.0) or a == 0.0 or b == 0.0
     return quotient if plain else _inward(quotient, _quotient_residual(a, b, quotient))
@@ -182,25 +164,19 @@ def reciprocal_inward[F: fp](x: F) -> F:
 
 
 def root_down[F: fp](x: F) -> F:
-    """sqrt(x) rounded toward minus infinity, which for a root is also toward zero.
-
-    Zero, infinity, a negative x and a NaN take the IEEE root."""
+    """sqrt(x) rounded toward minus infinity, which for a root is also toward zero."""
     root = math.sqrt(x)
     return _lowered(root, _root_residual(x, root)) if x - x == 0.0 and x > 0.0 else root
 
 
 def root_up[F: fp](x: F) -> F:
-    """sqrt(x) rounded toward plus infinity.
-
-    Zero, infinity, a negative x and a NaN take the IEEE root."""
+    """sqrt(x) rounded toward plus infinity."""
     root = math.sqrt(x)
     return _raised(root, _root_residual(x, root)) if x - x == 0.0 and x > 0.0 else root
 
 
 def fused_down[F: fp](a: F, b: F, c: F) -> F:
-    """a * b + c rounded toward minus infinity.
-
-    An exact zero is -0 unless both terms are +0 (IEEE 754)."""
+    """a * b + c rounded toward minus infinity."""
     fused = math.fma(a, b, c)
     residual = _fused_residual(a, b, c, fused)
     finite = a - a == 0.0 and b - b == 0.0 and c - c == 0.0
@@ -211,9 +187,7 @@ def fused_down[F: fp](a: F, b: F, c: F) -> F:
 
 
 def fused_up[F: fp](a: F, b: F, c: F) -> F:
-    """a * b + c rounded toward plus infinity.
-
-    An exact zero is +0 unless both terms are -0 (IEEE 754)."""
+    """a * b + c rounded toward plus infinity."""
     fused = math.fma(a, b, c)
     residual = _fused_residual(a, b, c, fused)
     finite = a - a == 0.0 and b - b == 0.0 and c - c == 0.0
@@ -224,9 +198,7 @@ def fused_up[F: fp](a: F, b: F, c: F) -> F:
 
 
 def fused_inward[F: fp](a: F, b: F, c: F) -> F:
-    """a * b + c rounded toward zero.
-
-    An exact zero is +0 unless both terms are -0 (IEEE 754)."""
+    """a * b + c rounded toward zero."""
     fused = math.fma(a, b, c)
     residual = _fused_residual(a, b, c, fused)
     finite = a - a == 0.0 and b - b == 0.0 and c - c == 0.0

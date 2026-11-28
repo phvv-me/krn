@@ -4,8 +4,7 @@ from ._base import fp, math, operation
 @operation
 def ellipj[F: fp](u: F, m: F) -> tuple[F, F, F, F]:
     """The Jacobi elliptic functions (sn, cn, dn, ph) of u with parameter m, for 0 <= m <= 1: ph is the amplitude, sn is
-    sin(ph), cn is cos(ph), and dn is sqrt(1 - m sn**2). Landen's descent of the arithmetic-geometric mean, six levels,
-    which degenerates at m = 1, where the functions are tanh(u), sech(u), sech(u) and the amplitude atan(sinh(u))."""
+    sin(ph), cn is cos(ph), and dn is sqrt(1 - m sn**2)."""
     a0 = m * 0.0 + 1.0
     b0 = math.sqrt(1.0 - m)
     a1 = 0.5 * (a0 + b0)

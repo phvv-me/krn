@@ -24,9 +24,8 @@ def named(symbol: str) -> tuple[str, str, str]:
 
 
 def printed(function: Function, row: str, llvm_type: str, width: int, operand: str) -> str:
-    """The header function `row` of one value of `width` bits, an `llvm_type` value: its bits go to the symbol in
-    an integer of that width and come back. A value of more than 64 bits goes by the address of a stack slot and
-    comes back in another, since no integer of the link carries it."""
+    """The header function `row` of one value of `width` bits, an `llvm_type` value: its bits go to the symbol in an
+    integer of that width and come back."""
     if width > 64:
         function.local(OPERAND, llvm_type)
         function.local(RESULT, llvm_type)

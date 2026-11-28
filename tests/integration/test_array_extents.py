@@ -1,7 +1,3 @@
-"""A literal dimension in an array annotation is an extent the launch checks on the host, on every device
-`krn.devices()` lists: an array of that extent runs and matches NumPy, and an array of any other extent on that axis is
-refused before any device work, naming the argument, the axis, the declared extent and the shape it has."""
-
 from typing import Literal
 
 import numpy as np

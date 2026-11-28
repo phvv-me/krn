@@ -1,8 +1,3 @@
-"""A portable request names its targets, and each device refuses what its own target or a named target cannot repeat: an
-f32 add is portable where the named target measures and does not flush its subnormals (the Apple GPU flushes them, so a
-request naming it is refused), `exp` has no shared algorithm, and a portable request without a named set is refused by
-name. Each case runs on every device `krn.devices()` lists."""
-
 import numpy as np
 import pytest
 

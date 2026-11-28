@@ -65,8 +65,7 @@ def tool(name: str) -> Path:
 
 def metallib(text: str, build: Path) -> Path:
     """The metallib of the AIR module `text`: written to a fresh directory under `build`, assembled with `metal-as` into
-    bitcode and linked with `metallib`. The directory stays until `build` is removed, since the runtime loads the
-    library from its path when a device first launches the kernel."""
+    bitcode and linked with `metallib`."""
     directory = Path(tempfile.mkdtemp(prefix="krn-air-", dir=build))
     source, bitcode, library = directory / "kernel.ll", directory / "kernel.air", directory / "kernel.metallib"
     source.write_text(text)

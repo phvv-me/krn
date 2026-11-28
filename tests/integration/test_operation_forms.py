@@ -1,10 +1,3 @@
-"""The operation forms on every device `krn.devices()` lists, each against NumPy: `tanh`, `atanh` and `copysign`, which
-are `@Unary` and `@Binary` operations, and `atan2` for the same shapes. Each takes a float scalar in a loop and a Tile
-of a ragged 5 by 250 matrix, and a literal operand takes the type of the other operand. `tanh` also runs in place on a
-whole Tensor, the whole-Tensor form that capture lowers; a direct call with a whole Tensor is refused for every
-operation. Every converted `@Unary` and `@Binary` operation of `krn.math` runs on both shapes within the bound
-`test_math.py` states for it, and an Apple refusal names the operation and skips that device."""
-
 import math
 from collections.abc import Callable
 
@@ -101,10 +94,6 @@ def _erf(v: np.ndarray) -> np.ndarray:
     return np.vectorize(math.erf, otypes=[np.float64])(v)
 
 
-# name: (scalar kernel, Tile kernel, NumPy reference, domain, ulps). The bound is the one test_math.py states for the
-# function, or for the functions it does not test, the Apple figure its docstring measures, rounded up to whole ulps;
-# gelu, silu and softplus compose operations, so their bound is relative, since gelu's 1 + erf(x) cancels for x < 0;
-# exp runs its fastest version, which a GPU states to 2**-11 of the value, so its bound is relative too.
 UNARY = {
     "exp": (unary.scalar_exp, unary.tile_exp, np.exp, (-5.0, 5.0), None),
     "exp2": (unary.scalar_exp2, unary.tile_exp2, np.exp2, (-5.0, 5.0), 8),
@@ -149,7 +138,6 @@ UNARY = {
     "softplus": (unary.scalar_softplus, unary.tile_softplus, lambda v: np.logaddexp(0.0, v), (-3.0, 3.0), None),
 }
 
-# name: (scalar kernel, Tile kernel, NumPy reference, ulps). Both are exact in IEEE, as test_math.py states.
 BINARY = {
     "fmod": (unary.scalar_fmod, unary.tile_fmod, np.fmod, 0),
     "nextafter": (

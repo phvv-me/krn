@@ -101,8 +101,7 @@ def take_launch_device() -> Device | None:
 
 def _stride_rows(arguments: Mapping[str, HostArgument]) -> tuple[tuple[str, str, str], ...]:
     """One row per device tensor argument: the byte strides and offset its view is read with, so a transposed or sliced
-    view is seen as the view it is, and the layout class the specialization is keyed by. A host array is copied by the
-    launch and has no view to report."""
+    view is seen as the view it is, and the layout class the specialization is keyed by."""
     return tuple(
         (
             "strides",
@@ -193,10 +192,8 @@ type Call = tuple[tuple[HostArgument, ...], Launch | None, Mapping[str, Keyword]
 
 class Hot:
     """A call that repeats the very arguments of the call it was made from (`Launcher.hot`), in the context that call
-    ran in: the same launch stream, device scope and settings, the same discovery generation and operation tables,
-    and no graph recording. Such a call queues the pinned launch (`Prepared.pin`) with no second placement, match or
-    encoding; any other call goes the whole way. Tensors are held weakly, as `Recent` holds them, so a hot call keeps
-    no tensor alive past its own launch."""
+    ran in: the same launch stream, device scope and settings, the same discovery generation and operation tables, and
+    no graph recording."""
 
     __slots__ = (
         "_context",
@@ -282,11 +279,7 @@ def launched_from(origin: Origin) -> Generator[None]:
 
 class Launcher[**P]:
     """A kernel run by a backend on one device. `configuration` is the record the kernel's first parameter takes, which
-    every call passes first, so a configured kernel is its launcher with that record fixed. `submit` returns an event
-    that resolves once the launch and the copies back into device tensors have run; a launch with a host array waits
-    for that event before it returns. A call of a kernel that returns arrays waits for its launch and returns them.
-    `snapshot` is the settings the launcher was prepared under, which its plans and launches keep whatever scope a later
-    call runs in. `_plans` holds one captured, compiled kernel per snapshot and argument signature."""
+    every call passes first, so a configured kernel is its launcher with that record fixed."""
 
     def __init__[R, S, **Q](
         self,
@@ -336,8 +329,7 @@ class Launcher[**P]:
         """The checks every launch runs: the device is current, every tensor argument is memory this device owns or a
         verified contract admits, no argument is a kernel, no struct field is a NumPy array, each `Const` parameter
         takes the kind it declares, each array has the literal extents its annotation declares, and each array has the
-        layout its `Annotated` assertions declare. A foreign tensor, a NumPy array in a struct, a wrong kind, extent or
-        layout is refused by name before anything is captured or compiled, and a closed device refuses every launch."""
+        layout its `Annotated` assertions declare."""
         self.device.require_current()
         self.device.require_open()
         for owner in argument_owners(arguments.values()):
@@ -470,11 +462,7 @@ class Launcher[**P]:
     def replay_of(
         self, args: tuple[HostArgument, ...], kwargs: Mapping[str, HostArgument], names: tuple[str, ...]
     ) -> Replay | None:
-        """The prepared launch of the call of `args` and `kwargs`, which `replay` queues for later calls.
-
-        None when the call repeats no encoded launch, of its own tensors or of earlier ones of the same layouts, when
-        this launcher passes a configuration, when the call leaves a value it takes to its default, or when the backend
-        cannot prepare the launch."""
+        """The prepared launch of the call of `args` and `kwargs`, which `replay` queues for later calls."""
         arguments = self.arguments(*args, **kwargs)
         if self.configuration is not None or (found := self._repeated(arguments) or self._similar(arguments)) is None:
             return None
@@ -486,10 +474,7 @@ class Launcher[**P]:
         return Replay(prepared=prepared, order=order, stamp=repeat.stamp)
 
     def replay(self, replay: Replay, operands: tuple[HostArgument, ...]) -> bool:
-        """Queue `replay` on `operands`, taken by its `order` from a call that matched its own.
-
-        It returns False while a graph records, or after an operation its plan consulted has changed. The call's
-        tensors have the views and the device of the prepared call's, so every check of the arguments still holds."""
+        """Queue `replay` on `operands`, taken by its `order` from a call that matched its own."""
         if _recorder.get() is not None or not operation.current(replay.stamp):
             return False
         if not replay.prepared.fails:
@@ -503,10 +488,7 @@ class Launcher[**P]:
         return True
 
     def hot(self, replay: Replay, call: Call) -> Hot | None:
-        """The hot launch of a call `replay` serves: its prepared launch pinned to the call's own tensors.
-
-        None while a graph records, for a launch that can fail (each start takes a fresh error buffer) and where the
-        backend pins nothing."""
+        """The hot launch of a call `replay` serves: its prepared launch pinned to the call's own tensors."""
         args, _, kwargs = call
         values = (*args, *kwargs.values())
         operands = tuple([value for value in map(values.__getitem__, replay.order) if not isinstance(value, type)])
@@ -576,10 +558,7 @@ class Launcher[**P]:
         return dict(bound.arguments)
 
     def plan(self, arguments: Mapping[str, HostArgument]) -> tuple[IrKernel, Lowered]:
-        """Capture, admit, lower and compile the kernel for these arguments once per signature.
-
-        The capture runs on the device's target. The checks, the empty-mean check that reads the values, and the
-        bulk-copy views run on every call."""
+        """Capture, admit, lower and compile the kernel for these arguments once per signature."""
         found = self.planned(arguments)
         return found[0], found[1]
 
@@ -608,7 +587,7 @@ class Launcher[**P]:
     def adopt(self, ir: IrKernel, arguments: Mapping[str, HostArgument]) -> dict[str, HostArgument]:
         """The arguments with each Python number on a scalar parameter converted to that parameter's type by the
         kernel-literal rule, so `2.0` on an f32 parameter is an f32 and `300` on a u8 parameter raises OverflowError
-        naming it. Typed values and arrays pass as they are."""
+        naming it."""
         declared = dict(ir.params)
         return {name: _adopted(self.kernel.name, name, declared.get(name), value) for name, value in arguments.items()}
 
@@ -620,9 +599,7 @@ class Launcher[**P]:
 
     def _sizes(self, arguments: Mapping[str, HostArgument]) -> tuple[Hashable, ...]:
         """The size class and chunk count of each extent of each array argument (SPEC ruling 11), never the extent: the
-        IL path plans a long row as chunks, so a plan serves another size only in the same class. The block's threads
-        are the launch's when it names them, else each width a block takes by default, so a plan is shared only where
-        the classes agree for all of them; the rows are the other axes of the array."""
+        IL path plans a long row as chunks, so a plan serves another size only in the same class."""
         threads = (
             (self.launch.threads,) if isinstance(self.launch, Blocks) and self.launch.threads else (128, 256, 1024)
         )
@@ -662,23 +639,14 @@ class Launcher[**P]:
         self, ir: IrKernel, lowered: Lowered, arguments: Mapping[str, HostArgument], *, planned: bool = False
     ) -> tuple[Event, tuple[Tensor, ...]]:
         """Launch the compiled kernel of `lowered` on the arguments as they are now, after the checks. Each array the
-        kernel returns is allocated for this launch and passed after the declared arguments, so the launch fills it. A
-        zero-element array runs no kernel. Each NumPy array is read through an upload on the launch stream, and the
-        arrays the kernel writes are copied back once the launch has run. A launch with a NumPy array among its
-        arguments settles before it returns, so its failures raise at the call; a launch on device tensors alone
-        delivers them at a settle point. Returns the completion event and the arrays the kernel returns. `planned` says
-        the caller just ran `plan` on these arguments, so the checks it ran stand and are not repeated."""
+        kernel returns is allocated for this launch and passed after the declared arguments, so the launch fills it."""
         event, outputs, _ = self._run(ir, lowered, arguments, planned=planned)
         return event, outputs
 
     def staged(
         self, ir: IrKernel, lowered: Lowered, arguments: Mapping[str, HostArgument], *, planned: bool = False
     ) -> tuple[Event, Staged | None]:
-        """`run` for a launch that may be submitted again: its event and the encoded launch.
-
-        The encoded launch is None for a kernel that returns arrays, which each launch allocates, for an argument a
-        later launch may read differently (a NumPy array, a struct, a kernel), and for a launch the backend encodes
-        anew each time. Otherwise `resubmit` and `restart` queue it again."""
+        """`run` for a launch that may be submitted again: its event and the encoded launch."""
         event, _, staged = self._run(ir, lowered, arguments, planned=planned)
         return event, staged
 
@@ -776,10 +744,7 @@ class Launcher[**P]:
     def _build(
         self, arguments: Mapping[str, HostArgument], keyed: Mapping[str, int]
     ) -> tuple[IrKernel, Lowered, il_path.Trace, tuple[tuple[str, int], ...]]:
-        """Capture, admit, lower and compile the kernel, with the entry ints `keyed` folded at capture. The lowering
-        takes the IL path (bridge, passes, legalization, the backend's printer) and falls back to today's printer where
-        a piece refuses the kernel by name; the trace says which path ran. The last item is every entry int the capture
-        folded, which the plan is keyed by."""
+        """Capture, admit, lower and compile the kernel, with the entry ints `keyed` folded at capture."""
         values = tuple(arguments.values())
         target = self.device.target
         refuse_unadmitted(self.backend, target)
@@ -814,8 +779,7 @@ class Launcher[**P]:
 
     def _workspace(self, stream: Stream, lowered: Lowered, name: str, dtype: Dtype, count: int) -> Tensor:
         """The device buffer of the workspace `name` of this plan on `stream`, kept across calls at the largest count
-        asked. A call writes its partials before it reads them and a stream runs its launches in order, so a call may
-        reuse what the last one left; a larger count takes a new buffer, and the launch in flight holds the old one."""
+        asked."""
         key = (id(stream), lowered.key, name)
         with self._lock:
             held = self._buffers.get(key)
@@ -824,9 +788,7 @@ class Launcher[**P]:
         return held
 
     def _launch_phases(self, lowered: Lowered, values: tuple[HostArgument, ...], stream: Stream) -> Event:
-        """Launch the phases of a plan in order on one stream. Each workspace is one device buffer however many phases
-        share it, allocated at the largest count any phase asks for, and each phase takes the grid and block its IL
-        kernel evaluates to for these arguments, then the workspaces it names after the declared arguments."""
+        """Launch the phases of a plan in order on one stream."""
         scalars = _entry_values(lowered, values)
         buffers = {
             name: self._workspace(stream, lowered, name, dtype, count)
@@ -864,10 +826,7 @@ class Launcher[**P]:
 
 
 class Bound[**P]:
-    """A launch whose arguments are already encoded: the kernel is captured, admitted and compiled once for them. Its
-    first submit runs every check and stages the arguments, and where the backend can keep that launch encoded
-    (`staged`), each later submit is one dispatch that re-reads nothing. Any other launch stages its arguments on
-    every submit, as they are then."""
+    """A launch whose arguments are already encoded: the kernel is captured, admitted and compiled once for them."""
 
     def __init__(self, launcher: Launcher[P], arguments: dict[str, HostArgument]) -> None:
         self.launcher = launcher
@@ -880,9 +839,7 @@ class Bound[**P]:
             self.submit()
 
     def refuse_aliases(self) -> None:
-        """Refuse two arrays of this launch whose bytes overlap when one is written.
-
-        One device's launch refuses them the same way, before anything is copied."""
+        """Refuse two arrays of this launch whose bytes overlap when one is written."""
         check_aliases(tensor_extents(self.ir, tuple(operands(self.ir, self.arguments).values())))
 
     def submit(self, *, planned: bool = False) -> Event:
@@ -907,8 +864,7 @@ class Bound[**P]:
 
 def _adopted(kernel: str, name: str, declared: ParamType | None, value: HostArgument) -> HostArgument:
     """A Python number passed to a scalar parameter, as that parameter's type, and a `Fraction` passed to a rational
-    one, checked part by part. Typed values, arrays and parameters that are not scalars (a Const parameter folds into
-    the body and has no entry) pass unchanged."""
+    one, checked part by part."""
     if isinstance(declared, Dtype) and isinstance(value, bool | int | float) and not isinstance(value, np.generic):
         return declared.literal(value, f"`{name}` of {kernel}()")
     if isinstance(declared, Dtype) and declared.is_rational and isinstance(value, Fraction):
@@ -929,9 +885,7 @@ def _refuse_adopted(kernel: IrKernel, arguments: Mapping[str, HostArgument]) -> 
 
 def _refuse_dtype_mismatch(kernel: str, ir: IrKernel, dtypes: Mapping[str, Dtype], hosted: Collection[str]) -> None:
     """Refuse a tensor argument whose element type differs from the one its parameter declares, naming both and the fix.
-    A parameter typed by a type variable takes its argument's type, so only a declared element type can differ. A packed
-    word takes the 32-bit unsigned array it is stored as, and a packed float4 takes a host array (`hosted`), which the
-    launch packs; the rank is checked by the backend that launches it."""
+    A parameter typed by a type variable takes its argument's type, so only a declared element type can differ."""
     for name, declared in ir.params:
         actual = dtypes.get(name)
         if (
@@ -1004,8 +958,7 @@ def _planned_geometry(launch: IlKernel, scalars: Mapping[str, int | float]) -> B
 
 def _signature(argument: HostArgument, constant: bool, declared: type | None = None) -> Hashable:
     """What compiling depends on in one argument: an array's or a tensor's element type, rank and layout class, a
-    struct's fields by name, and a runtime number by its dtype, since the kernel reads it as data at launch. A `Const`
-    argument folds into the body, so it keys by value, read as `declared` says."""
+    struct's fields by name, and a runtime number by its dtype, since the kernel reads it as data at launch."""
     if isinstance(argument, np.ndarray):
         return argument.dtype, argument.ndim, layout_of(argument).specialization
     if isinstance(argument, Tensor):

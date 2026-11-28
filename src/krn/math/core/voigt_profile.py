@@ -69,9 +69,8 @@ def _inverse_imaginary[F: fp](tr: F, ti: F) -> F:
 
 @operation
 def _faddeeva_far[F: fp](a: F, b: F) -> F:
-    """Re w(a + ib) for b >= 0 and |a + ib| >= 16, by 8 levels of Laplace's continued fraction from the innermost
-    (see the module docstring). Measured against the exact w over 1,500 seeded points of the upper half plane
-    from |z| = 16 to 1e16: 5e-16 relative in float64."""
+    """Re w(a + ib) for b >= 0 and |a + ib| >= 16, by 8 levels of Laplace's continued fraction from the innermost (see
+    the module docstring)."""
     tr, ti = _level(a, b, a, b, 4.0)
     tr, ti = _level(a, b, tr, ti, 3.5)
     tr, ti = _level(a, b, tr, ti, 3.0)
@@ -85,16 +84,7 @@ def _faddeeva_far[F: fp](a: F, b: F) -> F:
 
 @operation
 def voigt_profile[F: fp](x: F, sigma: F, gamma: F) -> F:
-    """The Voigt profile of scipy.special: Re w(z) / (sigma sqrt(2 pi)) with z = (x + i gamma) / (sigma sqrt(2)).
-    Gamma is the Lorentzian half-width and sigma the Gaussian standard deviation; a zero sigma gives the Lorentzian
-    gamma / (pi (x**2 + gamma**2)) (infinity at x = gamma = 0), and infinite x or gamma gives zero. Measured against
-    scipy float64 on a seeded grid (x in [-12, 12], |sigma| in [0.1, 2.8], gamma in [0, 4]): float64 on neon has
-    relative error 1.9e-9 where the value exceeds 1e-6, 1.5e-11 above 1e-3 and 6.8e-14 above 0.1, with absolute error
-    7e-14; float32 on apple_m4 and neon has 4.5e-4 above 1e-6 and 1.5e-5 above 1e-3 for positive sigma, and up to
-    2.7e-3 relative for negative sigma down to -0.02 with gamma up to 5 (the grid of the test). That error is float32
-    rounding of the phase 2ab inside cos(2ab), about 1e-4 absolute where |2ab| is near 900, not overflow. The float32
-    result is infinite only where scipy's value lies beyond the float32 range. Where |x + i gamma| is 16 sigma sqrt(2)
-    or more the continued fraction takes over, and the tail is right to a few units of the type."""
+    """The Voigt profile of scipy.special: Re w(z) / (sigma sqrt(2 pi)) with z = (x + i gamma) / (sigma sqrt(2))."""
     root_two = 1.4142135623730951
     normalization = sigma * 2.5066282746310002
     a = x / (sigma * root_two)

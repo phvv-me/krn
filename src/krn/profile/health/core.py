@@ -8,15 +8,7 @@ _BYTES_PER_GIB = 2**30
 
 @value
 class Diagnosis:
-    """One-line hardware verdict for a metered trial.
-
-    near_oom: peak GPU memory came within `headroom_pct` of device capacity.
-    gpu_underutilized: compute utilization at or below `util_floor` percent.
-    host_offload: host memory grew by `host_growth_gb` or more, or other processes shared the GPU.
-    throttled: a non-benign thermal/power throttle was active.
-    unknown: the checks whose evidence was unavailable; they neither fired nor cleared.
-    reason: the most severe flag rendered, else the unavailable evidence, else `healthy`.
-    """
+    """One-line hardware verdict for a metered trial."""
 
     near_oom: bool = False
     gpu_underutilized: bool = False

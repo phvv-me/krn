@@ -1,6 +1,3 @@
-"""Returned arrays on a device: NumPy results and device tensors, the extent that sizes a SIMT launch, an explicit
-element type, rank-n covers, tuple returns, `full` reductions, and each refusal of the return grammar by its rule."""
-
 import numpy as np
 import pytest
 

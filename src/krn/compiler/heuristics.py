@@ -66,11 +66,7 @@ def admit_whole_warps(kernel: ir.Kernel, threads: int) -> None:
 
 
 def threads(kernel: ir.Kernel, settings: Settings) -> int:
-    """The inferred block before the CPU's one-thread tile default or an explicit launch.
-
-    Only tile kernels take the smaller block: their loops stride by `blockDim`, while a kernel with `shared_array` is
-    written against a block size (`shared_array(f32, 256)`), so it keeps the element default (`I`, owner rule: the
-    heuristic never changes what a kernel's own text assumes)."""
+    """The inferred block before the CPU's one-thread tile default or an explicit launch."""
     chosen = settings.schedule
     if kernel.tiled:
         return chosen.tile_threads or DEFAULTS.tile_threads

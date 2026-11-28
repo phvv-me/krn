@@ -1,17 +1,3 @@
-"""A half precision value takes the row its function has for the type, or computes through float32 once.
-
-The sum, the difference, the product and the quotient rounded toward a side are the result of the type stepped by
-the sign of its exact residual, and the fused product and `hypot` are one rounding of the exact value on the
-integers of the bits. The modes of `sqrt` and `recip` are the float32 ones rounded back toward their side. Each is
-held here on every device `krn.devices()` lists against the exact value placed on the grid of the type by comparing
-fractions (tests/helpers/half_exact.py): equal bit for bit, the sign of a zero included.
-
-A function with no row for the type on its device computes in float32 and rounds once (owner, 2026-11-18): the
-activations, most elementary functions on a CPU, and the special functions. One rounding after another can land one
-place from the exact value rounded once, so those are held within one place, and the kernel is warned that the type
-is emulated. A target that flushes subnormals is not asked for a subnormal operand or result, and a result below
-the range of a normal float32 is not asked of the float32 route."""
-
 import numpy as np
 import pytest
 from scipy import special
@@ -24,12 +10,12 @@ from ..helpers.exact_grid import Grid, mismatches
 from ..kernels import half_callers as callers
 
 TABLED = ("gelu", "sigmoid", "silu", "softplus", "sqrt_rd", "sqrt_ru", "sqrt_rz", "recip_rd", "recip_ru", "recip_rz")
-ROUNDED = 4  # the rows of `TABLED` from which the names are directed, which are exact
-SINGLE_TINY = 1.1754943508222875e-38  # the smallest normal float32: the float32 route holds no result below it
+ROUNDED = 4
+SINGLE_TINY = 1.1754943508222875e-38
 ELEMENTARY = ("exp", "log", "sin", "tanh", "atanh", "cbrt", "erf", "rsqrt")
 DIRECTED = tuple(f"{operation}_{side}" for operation in ("add", "sub", "mul", "div") for side in ("rd", "ru", "rz"))
 FUSED = ("", "rd", "ru", "rz")
-GATE = 5  # the places of its type a result of krn.math may lie from the exact value rounded once
+GATE = 5
 
 
 @pytest.mark.parametrize("grid", half_exact.GRIDS)

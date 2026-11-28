@@ -7,13 +7,7 @@ from ..._internals.dataclass import value
 
 @value
 class GPUActivity:
-    """The energy the GPU used and the time it spent at each clock, between two samples.
-
-    seconds: the host time between them.
-    joules: the energy the GPU used, None where the energy channel gave none.
-    residency: (clock in MHz, share of the time) for each performance state the GPU spent time in, slowest first; the
-        clock 0 is the GPU powered off.
-    """
+    """The energy the GPU used and the time it spent at each clock, between two samples."""
 
     seconds: float
     joules: float | None

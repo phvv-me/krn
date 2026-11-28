@@ -206,11 +206,7 @@ class _Divergence:
         return {self.tables[v] for v in op.operands() if v in self.tables}
 
     def global_writes(self, op: Op) -> frozenset[Value | Space]:
-        """The global memory `op` may write. A store through a workspace writes it, and the rest of global memory too,
-        since a pointer the analysis cannot follow (carried by a loop, say) keys on the rest; a store through a pointer
-        or view derived from a parameter writes the rest alone, as a workspace aliases nothing; a store through any
-        other pointer, a call, and an intrinsic or vendor operation that does more than compute may write every key. A
-        store into a block-shared or per-thread array writes none."""
+        """The global memory `op` may write."""
         match op:
             case ops.Store() | ops.Atomic() | ops.FragStore():
                 target = op.ptr
@@ -237,9 +233,7 @@ class _Divergence:
 
     def sweep(self, region: Region, dirty: set[Value], *, record: bool) -> set[Value]:
         """Walk `region` in program order with the shared arrays written since the last barrier of the scope
-        (`dirty`). A load reads the same words in every thread, so it is settled, when it reads a shared array that is
-        not dirty, or global memory its grid barrier segment never writes (`written`). Returns the arrays dirty after
-        the region."""
+        (`dirty`)."""
         for op in region.ops:
             match op:
                 case ops.Barrier():

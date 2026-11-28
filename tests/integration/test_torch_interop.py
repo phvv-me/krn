@@ -1,16 +1,6 @@
-"""The torch adapter, checked against torch 2.15 on every device it admits here: CPU and, where torch has it, MPS.
-
-`krn.lib.torch_ops.register` binds an operator to `torch.library.custom_op`: its schema, its admission (devices, one
-device, contiguous), its fake implementation for `torch.compile`, its write guard, and `register_autograd`. The bodies
-below are torch operations, since the adapter runs its body on fake tensors too, and what is checked is the contract:
-`torch.library.opcheck` on a fresh-output and an in-place operator, the refusals by name, a missing backward, a
-gradient checked against finite differences, a compiled forward that agrees with the eager one, and an injected failure
-that reaches the caller through `boundary` before a consumer, while a consumer that skips `boundary` reads the output
-unchecked (the adapter does not call it, by design)."""
-
 import pytest
 
-torch = pytest.importorskip("torch")  # a named skip where torch is absent, such as the card environments
+torch = pytest.importorskip("torch")
 
 from krn.lib import torch_ops  # noqa: E402 - imports torch, so it follows the named skip above
 
@@ -40,7 +30,7 @@ def checked(x: torch.Tensor, out: torch.Tensor, flag: torch.Tensor) -> None:
 
 
 def sneaky_write(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
-    b.add_(a)  # writes b, which the schema does not name: the guard must refuse it before the write
+    b.add_(a)
     return a.clone()
 
 
@@ -102,8 +92,6 @@ def test_a_missing_backward_is_refused_by_torch(device: str) -> None:
 
 @pytest.mark.parametrize("device", DEVICES)
 def test_the_registered_backward_agrees_with_finite_differences(device: str) -> None:
-    # CPU checks in float64, where gradcheck is exact. MPS has no float64, so there the same central differences run
-    # in float32 with a step and a tolerance that float32 can hold.
     if device == "cpu":
         x = torch.linspace(-1.0, 1.0, 5, dtype=torch.float64, requires_grad=True)
         assert torch.autograd.gradcheck(OP_SQUARE, (x,), eps=1e-6, atol=1e-5)
@@ -140,5 +128,5 @@ def test_a_consumer_that_skips_boundary_reads_the_output_unchecked(device: str) 
     out = torch.empty_like(x)
     flag = torch.zeros((), dtype=torch.float32, device=device)
     OP_CHECKED(x, out, flag)
-    assert float(flag) == 1.0  # the failure is recorded ...
-    assert out.sum().item() == pytest.approx(2.0)  # ... and the plain consumer reads the output without raising
+    assert float(flag) == 1.0
+    assert out.sum().item() == pytest.approx(2.0)

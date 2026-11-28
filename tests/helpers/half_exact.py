@@ -1,13 +1,3 @@
-"""What the half precision forms should give, for tests/integration/test_half_forms.py.
-
-A reference here is an exact value placed on the grid of `f16` or `bf16` by comparing fractions
-(tests/helpers/exact_grid.py), never a float computation rounded twice: the sum, the product, the quotient and the
-fused product of halves are fractions, and a function of one value is mpmath's at 120 bits, which is far past the
-middle of 2 neighbors of a grid of 11 bits. NumPy gives the result of an operand that is not finite, and IEEE 754
-the sign of an exact zero. The operands are seeded codes with the edge values of each type in front: the zeros, the
-smallest and the largest values, the ends of the subnormals, one, the infinities and a NaN.
-"""
-
 import math
 import operator
 from collections.abc import Callable, Sequence
@@ -21,7 +11,7 @@ from krn.runtime.host import Device
 
 from .exact_grid import Grid, nearest, step, toward
 
-GRIDS = (np.float16, ml_dtypes.bfloat16)  # f16 and bf16, as their host types
+GRIDS = (np.float16, ml_dtypes.bfloat16)
 EDGES = {
     "float16": (0x0000, 0x0001, 0x03FF, 0x0400, 0x3BFF, 0x3C00, 0x3C01, 0x7BFF, 0x7C00, 0x7E00),
     "bfloat16": (0x0000, 0x0001, 0x007F, 0x0080, 0x3F7F, 0x3F80, 0x3F81, 0x7F7F, 0x7F80, 0x7FC0),
@@ -37,14 +27,10 @@ ONE = mpmath.mpf(1)
 
 
 def _gelu(x: np.float64) -> np.float64:
-    """x times the standard normal distribution at x in float64, near enough to tell a zero from a tiny result.
-
-    Minus infinity times the zero of the distribution is a NaN, as the float bodies of `gelu` give."""
+    """x times the standard normal distribution at x in float64, near enough to tell a zero from a tiny result."""
     return np.float64(0.5 * x * math.erfc(-x / math.sqrt(2.0)))
 
 
-# the function of one value by its name, as mpmath computes it and as NumPy does for the operands mpmath has no
-# real value for
 FUNCTIONS: dict[str, tuple[Callable[[mpmath.mpf], mpmath.mpf], Callable[[np.float64], np.float64]]] = {
     "gelu": (lambda x: x * mpmath.ncdf(x), _gelu),
     "sigmoid": (lambda x: ONE / (ONE + mpmath.exp(-x)), lambda x: 1.0 / (1.0 + np.exp(-x))),
@@ -76,7 +62,7 @@ def pairs(grid: Grid, seed: int, count: int) -> tuple[np.ndarray, np.ndarray]:
     size, whose sums cancel. 2 arrays of the dtype `grid` and one shape (n,)."""
     edges = codes(grid, seed, 0).view(np.uint16)
     drawn = np.random.default_rng(seed).integers(0, 65536, (3, count)).astype(np.uint16)
-    near = drawn[0] ^ (drawn[2] & 0x80FF)  # the sign and the low bits of the first, changed
+    near = drawn[0] ^ (drawn[2] & 0x80FF)
     first = np.concatenate([np.repeat(edges, edges.size), drawn[0], drawn[0]])
     second = np.concatenate([np.tile(edges, edges.size), drawn[1], near])
     return first.view(grid), second.view(grid)
@@ -97,10 +83,7 @@ def triples(grid: Grid, seed: int, count: int) -> tuple[np.ndarray, np.ndarray, 
 
 
 def asked(device: Device, *values: np.ndarray) -> np.ndarray:
-    """Which elements a device is asked for: all of them, but for a subnormal value on a target that flushes them.
-
-    The first of `values` is of a half dtype, whose smallest normal value is the limit; each is an operand or a
-    float64 result of one shape (n,). The answer is bool of shape (n,)."""
+    """Which elements a device is asked for: all of them, but for a subnormal value on a target that flushes them."""
     tiny = float(ml_dtypes.finfo(values[0].dtype).tiny) if device.target.denormal_flushes else 0.0
     sizes = [np.abs(value.astype(np.float64)) for value in values]
     return ~np.any([(size > 0) & (size < tiny) for size in sizes], axis=0)
@@ -113,10 +96,7 @@ def _line(values: np.ndarray) -> np.ndarray:
 
 
 def places(got: np.ndarray, wants: Sequence[np.floating]) -> np.ndarray:
-    """How many codes of the half type each result lies from its wanted value.
-
-    got: a half dtype, shape (n,); wants: n values of that dtype. The answer is int64 of shape (n,), zero where both
-    are NaN and between zeros of either sign."""
+    """How many codes of the half type each result lies from its wanted value."""
     wanted = np.array(wants, dtype=got.dtype)
     both = np.isnan(got.astype(np.float64)) & np.isnan(wanted.astype(np.float64))
     return np.where(both, 0, np.abs(_line(got) - _line(wanted)))
@@ -140,11 +120,8 @@ def _fraction(value: mpmath.mpf) -> Fraction:
 
 
 def function(grid: Grid, name: str, operands: np.ndarray) -> list[np.floating]:
-    """The function `name` of each half of `operands`, the exact value rounded once: to nearest, or toward the side
-    a name such as `sqrt_rd` ends in.
-
-    operands: the dtype `grid`, shape (n,). mpmath gives a finite nonzero result of a finite operand, and NumPy
-    in float64 every other: an infinity, a zero with its sign, a NaN."""
+    """The function `name` of each half of `operands`, the exact value rounded once: to nearest, or toward the side a
+    name such as `sqrt_rd` ends in."""
     base, _, side = name.partition("_")
     exact, plain = FUNCTIONS[base]
     wants = []
@@ -164,10 +141,7 @@ def _zero(grid: Grid, negative: bool) -> np.floating:
 
 
 def directed(grid: Grid, name: str, first: np.ndarray, second: np.ndarray) -> list[np.floating]:
-    """The operation of `name`, such as `mul_ru`, on each pair of halves: the exact result rounded toward its side.
-
-    first, second: the dtype `grid`, shape (n,). An exact zero sum is -0 toward minus infinity unless both terms
-    are +0, and +0 otherwise unless both are -0; a zero product or quotient has the sign of its operands."""
+    """The operation of `name`, such as `mul_ru`, on each pair of halves: the exact result rounded toward its side."""
     operation, side = name.split("_")
     wants = []
     for x, y in zip(first.astype(np.float64), second.astype(np.float64), strict=True):
@@ -184,11 +158,7 @@ def directed(grid: Grid, name: str, first: np.ndarray, second: np.ndarray) -> li
 
 
 def fused(grid: Grid, side: str, operands: tuple[np.ndarray, np.ndarray, np.ndarray]) -> list[np.floating]:
-    """a * b + c of each triple of halves with one rounding: to nearest for an empty `side`, else toward it.
-
-    operands: 3 arrays of the dtype `grid` and one shape (n,). An exact zero is -0 where the product and c are
-    both negative, and where they differ toward minus infinity. An operand that is not finite gives c where the
-    product is finite, and else what float64 gives."""
+    """a * b + c of each triple of halves with one rounding: to nearest for an empty `side`, else toward it."""
     wants = []
     for x, y, z in zip(*(operand.astype(np.float64) for operand in operands), strict=True):
         if not (np.isfinite(x) and np.isfinite(y) and np.isfinite(z)):
@@ -212,7 +182,7 @@ def _root(grid: Grid, total: Fraction) -> np.floating:
     while not np.isinf(above := step(low, up=True)) and Fraction(float(above)) ** 2 <= total:
         low = above
     high = step(low, up=True)
-    past = 2 * Fraction(float(low)) - Fraction(float(step(low, up=False)))  # where the grid would go on past its end
+    past = 2 * Fraction(float(low)) - Fraction(float(step(low, up=False)))
     middle = (Fraction(float(low)) + (past if np.isinf(high) else Fraction(float(high)))) ** 2 / 4
     even = int(np.array(low).view(np.uint16)) % 2 == 0
     return low if total < middle or (total == middle and even) or Fraction(float(low)) ** 2 == total else high

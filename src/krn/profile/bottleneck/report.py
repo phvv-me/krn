@@ -11,12 +11,7 @@ from ..trace import BottleneckReport, HotKernel, KernelTrace
 
 @value
 class KernelStat:
-    """One kernel name's aggregate over the run: its share and representative shape.
-
-    The shape fields come from the last-seen launch of the name, since launches of one name
-    share a config. block_fill_pct: threads per block over the 1024-thread block cap, a launch-shape ratio that
-    is not occupancy, since the CUPTI activity record carries the launch config but no resident-warp count.
-    """
+    """One kernel name's aggregate over the run: its share and representative shape."""
 
     name: str
     calls: int
@@ -34,22 +29,7 @@ class KernelStat:
 
 @value
 class ProfileReport:
-    """Structured bottleneck verdict for one profiled callable.
-
-    dominant_kernel/dominant_share_pct: the hottest kernel and its slice of kernel time.
-    total_kernel_ns/total_memcpy_ns/device_busy_ns: summed WORK time per class and the CLOCK
-        time busy with either, as on `BottleneckReport`.
-    achieved_bandwidth_gbps/peak_bandwidth_gbps: copy bandwidth against the device peak, the
-        memory-bound signal.
-    peak_memory_bytes/avg_memory_bytes: the sampled device-memory high-water mark and mean,
-        how much HBM the work needed.
-    kernels: the per-kernel breakdown, hottest first.
-    unavailable: activity-kind labels the device could not trace.
-    activity_gap: why device activity was not collected though the default asked for it, empty when it was or was not
-        asked for.
-    device_evidence: whether device evidence was asked for and came back, so an empty verdict
-        never reads like a real one.
-    """
+    """Structured bottleneck verdict for one profiled callable."""
 
     device: str = ""
     device_evidence: DeviceEvidence = DeviceEvidence.UNSOUGHT

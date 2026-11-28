@@ -1,7 +1,3 @@
-"""Atomic updates from every thread of a launch, on every device `krn.devices()` lists, each checked against NumPy: a
-histogram counts exactly, a running maximum keeps the largest value, tickets wrap at their limit, and a lock admits
-exactly one winner."""
-
 import numpy as np
 
 import krn

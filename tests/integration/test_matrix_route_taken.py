@@ -1,14 +1,3 @@
-"""An f16 GEMM takes the matrix route where the device's matrix unit multiplies float16 blocks into float32, and its
-result agrees with NumPy float64 within the float32 accumulation bound. The route is read from `explain()`, not from
-printed text.
-
-Operand rounding: the operands are float16 values from the start, so both the kernel and the float64 reference multiply
-the same numbers; the bound k * 2**-24 * |A| |B| covers float32 accumulation and nothing else.
-
-On NVIDIA devices from sm_80 (and on Apple) the route must read `mma`. On any other device it must read `fma`, with the
-reason the explanation gives, so the fold is never taken silently.
-"""
-
 import numpy as np
 import pytest
 

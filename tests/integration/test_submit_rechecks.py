@@ -1,6 +1,3 @@
-"""A bound launch checks its arguments again at each submit: a rebind that makes a written array overlap another is
-refused by name on every device, and a rebind to distinct arrays launches again on the same bound kernel."""
-
 import numpy as np
 import pytest
 

@@ -1,19 +1,3 @@
-"""The adapter conformance suite: one compile, execute and refusal suite for every registered backend, on every device
-`krn.devices()` lists, with the compile-only rows kept apart from the device rows.
-
-The backends are `krn.backends.routes()`, and whether one admits a device is `Route.admits`, never a list kept here. For
-each backend, device and kernel (the affine, the whole-tensor reduction and the tile GEMM):
-
-- an admitted device either runs the kernel and agrees with NumPy within the contract, or refuses it by name (a
-  `TargetError` in the named form);
-- a device the backend does not admit refuses it by name when the backend is configured, with the registry's reason;
-- a backend whose package is not installed skips by name with the registry's reason, which is not evidence.
-
-`test_compile_only_*` lowers each kernel through the backend without launching it. `test_run_*` launches them. They are
-separate tests on purpose, so a row that compiles but does not run is never counted as a run. The card round runs the
-NVIDIA rows; the Mac runs the Apple and CPU rows.
-"""
-
 from collections.abc import Callable
 from pathlib import Path
 

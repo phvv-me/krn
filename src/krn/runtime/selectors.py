@@ -10,11 +10,7 @@ type Bracketed = Device | Launch | DataclassInstance | int | float | str | tuple
 
 
 def bracket_refusal(item: Bracketed) -> TypeError:
-    """The refusal of a bracket item that is no device, launch geometry or declared record.
-
-    A bare number names no device and a tuple mixes selectors, so both are refused with the form that does name one.
-    A `Const` value is never a bracket item: it is named in the call, and the refusal of a bare number says so.
-    """
+    """The refusal of a bracket item that is no device, launch geometry or declared record."""
     match item:
         case tuple():
             return TypeError(

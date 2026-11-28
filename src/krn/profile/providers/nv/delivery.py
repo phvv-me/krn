@@ -21,11 +21,7 @@ _CORRELATION_CAPACITY = 65_536
 
 @value
 class RawGeneric:
-    """Fields copied from one generic activity before deferred name resolution.
-
-    It stays apart from `ActivityRecord` because it carries what only the name resolution needs:
-    the activity kind and the callback id, resolved to a function name after the callback returns.
-    """
+    """Fields copied from one generic activity before deferred name resolution."""
 
     kind_id: int
     kind: str
@@ -43,11 +39,8 @@ type Record = KernelTrace | MemcpyTrace | MemsetTrace | RawGeneric
 
 
 class ExternalCorrelations:
-    """Which runtime call carried which krn launch span's external id, as CUPTI's external correlation records report.
-
-    A call's id is taken by the one kernel or copy it issued, so the map holds only the calls still awaiting theirs.
-    Past `_CORRELATION_CAPACITY` the oldest entries are dropped, and a record that then arrives reads as untagged.
-    """
+    """Which runtime call carried which krn launch span's external id, as CUPTI's external correlation records
+    report."""
 
     def __init__(self) -> None:
         self._spans: dict[int, int] = {}
@@ -69,13 +62,7 @@ class ExternalCorrelations:
 
 
 class Delivery:
-    """The process's one CUPTI buffer subscription, registered once and never unregistered.
-
-    active: the capturing collectors, the newest receiving every completed buffer.
-    labels: each enabled activity kind's friendly label, filled as kinds enable.
-    domains: each API activity kind's callback domain, which names a callback id's function.
-    correlation_kind: the activity kind of the external correlation records, -1 until registered.
-    """
+    """The process's one CUPTI buffer subscription, registered once and never unregistered."""
 
     active: ClassVar[list[CUPTICollector]] = []
     labels: ClassVar[dict[int, str]] = {}

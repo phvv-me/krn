@@ -1,17 +1,3 @@
-"""Block-scaled operands (MXFP4, NVFP4 and MXFP8) on every device `krn.devices()` lists, against the OCP MX v1.0
-closed form.
-
-No block-scaled product is built: the matrix unit that takes a block scale (`Target.scaled`, sm_100a, sm_103a, sm_120a,
-sm_121a, sm_107a) has no krn printer, and `QTile.mma` was removed on 2026-11-12 (roadmap #quant-products). A block scale
-is not part of an element tile's type, so a plain `@` on E2M1 or E4M3 element tiles multiplies their unscaled values, as
-the fold of the element formats does. A block-scaled product, when it is built, takes the scales as separate arguments;
-until then the `@` on element tiles never applies a scale. What runs for block-scaled operands is the composed route,
-which the public API states: `dequantize` (or `dequantize_nvfp4`) turns the codes and scales into float32 values, and a
-float32 product multiplies them. Each element is a 4-bit E2M1 code read by its closed form, each block of 32 (MX) or
-16 (NVFP4) consecutive values along K carries one power-of-two scale, and the operands are chosen so that every product
-and every partial sum is exact in float32, so the device product equals the float64 reference bit for bit.
-"""
-
 import ml_dtypes
 import numpy as np
 

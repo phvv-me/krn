@@ -1,9 +1,3 @@
-"""Loop entry and loop `else` on every device `krn.devices()` lists, against Python loops run on the same values. A
-`range` bound is read once, when the loop starts, so reassigning the bound's variable in the body does not change the
-trip count; a `while` test is evaluated again on every pass. A loop `else` runs when the loop ends without `break`,
-including a loop that runs zero times, and is skipped after a `break`. An `else` on `items(n)` runs once per thread,
-so it is refused by name at capture."""
-
 import re
 
 import numpy as np

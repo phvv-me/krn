@@ -1,9 +1,3 @@
-"""Group-uniform collectives on every device `krn.devices()` lists. A collective may sit under a branch only when every
-lane of its group takes that branch, or when the program names the participants with an explicit `mask=` whose lanes
-are computed from data. A warp collective under a lane branch is refused by name at capture. Each admitted kernel is
-checked against NumPy, with the warp of each device as the group. Coalesced groups are not here: their lowering is the
-NVIDIA-only `activemask`, so Apple refuses them by name at launch (group-metal is deferred)."""
-
 import numpy as np
 import pytest
 

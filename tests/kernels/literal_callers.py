@@ -1,5 +1,3 @@
-"""Kernels that call plain helpers with Python float literals: one helper imported from another module, one local."""
-
 from krn import Vector, items, kernel
 from krn import types as T
 

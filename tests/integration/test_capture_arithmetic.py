@@ -1,7 +1,3 @@
-"""Capture-time integer division and shifts on every device `krn.devices()` lists. A constant `//` and `%` fold with
-Python's floor semantics, signed `//` and `%` on parameters agree with Python's integers, and a constant failure is the
-capture error of the Python exception class it names: `1 // 0` is a `ZeroDivisionError`, `1 << -1` a `ValueError`."""
-
 import numpy as np
 import pytest
 

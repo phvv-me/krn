@@ -1,10 +1,3 @@
-"""Memory fences on every device `krn.devices()` lists: each fence name runs and orders a kernel's write before the
-read that follows it, a target the catalog says lacks a fence refuses it by name, and a publisher and a reader of one
-block hand a value across a device fence and a flag, with the reader's polls bounded so no run can hang.
-
-A zero count of stale reads does not prove that the fences order anything: the hardware may order these accesses
-without them. The message-passing check shows only that no run saw a flag without the value published before it."""
-
 import re
 
 import numpy as np
@@ -71,10 +64,10 @@ def publish_and_read(
         payload[pair] = value
         thread.fence_device()
         atomic.exch(flag, pair, 1)
-    if t == 32:  # a different warp or simdgroup of the block, so the reader polls while the publisher runs
+    if t == 32:
         ready = atomic.or_(flag, pair, 0)
         polls = T.u32(0)
-        while ready == 0 and polls < 4096:  # the bound: after 4096 polls the reader gives up, and sees no flag
+        while ready == 0 and polls < 4096:
             ready = atomic.or_(flag, pair, 0)
             polls += 1
         if ready != 0:
@@ -108,9 +101,8 @@ def test_each_fence_runs_and_orders_the_write_before_it_on_every_device() -> Non
 
 
 def test_a_value_published_through_a_fence_and_a_flag_is_never_read_stale_on_every_device() -> None:
-    """The reader sees the flag only after the publisher's fence and flag, and then reads the value after its own
-    fence, so a run that sees the flag must see PAYLOAD. A run that never sees the flag gives up after 4096 polls. The
-    test asserts that the runs which saw the flag all read PAYLOAD, and that some did see it."""
+    """The reader sees the flag only after the publisher's fence and flag, and then reads the value after its own fence,
+    so a run that sees the flag must see PAYLOAD. A run that never sees the flag gives up after 4096 polls."""
     pairs = 512
     for device in krn.devices():
         payload = np.zeros(pairs, np.uint32)

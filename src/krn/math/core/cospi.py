@@ -14,13 +14,7 @@ from .where import where
 @_libm
 @operation
 def cospi[F: fp](x: F) -> F:
-    """Cosine of pi * x, with x in units of pi; an infinite argument and a NaN argument give NaN.
-
-    Accuracy, vendor figures: Apple 4 ulp (Metal Shading Language, table 8.1); NVIDIA 1 ulp (CUDA programming guide,
-    mathematical functions). Measured: no sampled ULP bound yet.
-    Related: cos, which takes its argument in radians.
-
-    """
+    """Cosine of pi * x, with x in units of pi; an infinite argument and a NaN argument give NaN."""
     intercepted_by_capture("math.cospi")
 
 

@@ -43,18 +43,7 @@ __all__ = [
 
 
 class PrecisionWarning(UserWarning):
-    """krn reduces numeric precision because the user asked for it at a call site.
-
-    Emitted for approximate `fast.math.*` calls, for reduced-precision matmul accumulation, for float32
-    operations a target flushes denormals in (kind `denormal-flush:<operation>`), and later for truncating casts.
-    Separate from PerformanceWarning, which reports computed facts.
-    Kernel-level warnings go through `performance.warn_once`: once per (kernel, kind, target), keyed by the
-    kernel's line and located at the user's line. A fast.math call's kind is its operation (`fast.sqrt`), so
-    each approximate operation warns once per kernel and target. Host-side library warnings (matmul reduced
-    accumulation, kind `reduced-accumulation`) are once per (operation, kind, target, call site), so each
-    line that asks warns once. Silence or escalate with
-    `warnings.filterwarnings("ignore" | "error", category=PrecisionWarning)`.
-    """
+    """krn reduces numeric precision because the user asked for it at a call site."""
 
 
 class PerformanceWarning(UserWarning):
@@ -148,7 +137,7 @@ def first_message(log: str) -> str:
 class CompileFailure(CaptureError):
     """A toolchain refused to build a kernel that capture accepted: the kernel and the target, the toolchain's first
     message as the reason, and `log`, its whole output bounded by `_bounded_log`, with `cut` the bytes removed from it.
-    The message names the reason and the instead; the log carries the rest."""
+    """
 
     def __init__(self, feature: str, target: str, reason: str, instead: str, log: str) -> None:
         self.feature, self.target, self.reason, self.instead = feature, target, reason, instead
@@ -316,15 +305,7 @@ class DiagnosticsLostError(Exception):
 
 
 class KernelErrorGroup(ExceptionGroup):
-    """The failures of one kernel launch: each distinct failure once, with the occurrences it stands for.
-
-    multiplicities is parallel to exceptions. A DiagnosticsLostError member stands for `lost` failures, None when their
-    number is unknown: its entry is 1, and total_observed counts `lost` in its place. total_observed counts every
-    occurrence the group accounts for. unclassified is the loss member's count: failures whose payloads were not
-    retained, which no predicate over the retained members places. A subset that omits members of a group with
-    unclassified failures may be missing some of them, so it is never exact, and neither is a group whose loss is
-    unknown; then total_observed is only a bound.
-    """
+    """The failures of one kernel launch: each distinct failure once, with the occurrences it stands for."""
 
     def __new__(
         cls,
@@ -382,11 +363,7 @@ class KernelErrorGroup(ExceptionGroup):
     def derive[E: BaseException](self, excs: Sequence[E], /) -> BaseExceptionGroup[E]: ...
 
     def derive(self, excs: Sequence[BaseException], /) -> BaseExceptionGroup[BaseException]:
-        """The group of these members of this group, each keeping its multiplicity; a foreign exception is refused.
-
-        A subset that leaves out members of a group with unclassified failures is bounded, unless it holds only the loss
-        member, which states its own count.
-        """
+        """The group of these members of this group, each keeping its multiplicity; a foreign exception is refused."""
         try:
             multiplicities = [self._multiplicity[id(error)] for error in excs]
         except KeyError as foreign:
@@ -400,11 +377,7 @@ class KernelErrorGroup(ExceptionGroup):
 
 
 class KernelError(RuntimeError):
-    """An error the host could not rebuild as the class the kernel raised.
-
-    The message names the class and its arguments. kernel, site (file and line), class_name, block, thread and item say
-    where it was raised. __cause__ is the failure that prevented the rebuild, when there was one.
-    """
+    """An error the host could not rebuild as the class the kernel raised."""
 
     def __init__(
         self,

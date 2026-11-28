@@ -12,17 +12,8 @@ from .log2 import log2
 @native(NV, nvvm={F16: "libm.log10", BF16: "libm.log10"})
 @operation
 def log10[F: fp](x: F) -> F:
-    """Base-ten logarithm; zero gives minus infinity, a negative argument and NaN give NaN, and infinity gives infinity.
-
-    Supported on (generated):
-        NVIDIA: sm_80+ native (bf16 refused; f16 refused)
-        Apple: apple_m1+ refused (log10 needs f32 or f64, got bf16) (f32 native)
-        AMD: gfx942+ native (bf16 refused; f16 refused)
-        CPU: avx2+ native (bf16 refused; f16 refused)
-    Requires: NVIDIA from sm_80: CUDA 11.0, driver 450.80.02, PTX ISA 7.0; Apple from apple_m1: Apple7; AMD from
-        gfx942: gfx942; CPU from avx2: AVX2.
-
-    """
+    """Base-ten logarithm; zero gives minus infinity, a negative argument and NaN give NaN, and infinity gives
+    infinity."""
     return log2(x) * 0.3010299956639812
 
 

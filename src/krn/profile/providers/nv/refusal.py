@@ -55,13 +55,7 @@ def mapped_pathnames() -> frozenset[str]:
 
 
 def injected_tool() -> TargetError | None:
-    """The named refusal when a CUDA injection tool is loaded into this process, None when none is.
-
-    An injected tool holds the CUPTI activity API before krn subscribes. krn's buffer callbacks then abort the process
-    on the first flush (free(): invalid pointer on CUPTI's worker thread), so the request is refused before krn
-    registers anything. The variable alone is not enough: its library must be mapped, and libcuda maps it when CUDA
-    initializes, so the driver is initialized first. A stray variable does not refuse a profile.
-    """
+    """The named refusal when a CUDA injection tool is loaded into this process, None when none is."""
     if not (value := os.environ.get(INJECTION_VARIABLE)) or not bindings.has_cuda:
         return None
     bindings.driver.cuInit(0)

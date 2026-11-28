@@ -32,11 +32,7 @@ class nonan:
 
 
 class FloatingPoint[E: int, M: int, S](Ordered):
-    """Float operators shared by concrete formats and bounded dtype parameters.
-
-    Invariant format parameters reject mixed widths in both checkers; `Self` preserves the caller's bounded type.
-    A bare `FloatingPoint` bound admits any format.
-    """
+    """Float operators shared by concrete formats and bounded dtype parameters."""
 
     _format: tuple[E, M, S]
     bits: ClassVar[int]
@@ -133,12 +129,7 @@ class FloatingPoint[E: int, M: int, S](Ordered):
 
 
 class fp[E: int, M: int, S = ieee](FloatingPoint[E, M, S]):
-    """Floating point of E exponent bits, M mantissa bits and special-value convention S.
-
-    The class also holds the selectors that let a kernel be a template over "which float": `fp.emax(8)` and `fp.mmax(8)`
-    are the 8-bit float with the most exponent or the most mantissa bits (e5m2 and e4m3). They resolve against the
-    target when the kernel is first launched. The limits of a type are `T.info(...)`, not a selector.
-    """
+    """Floating point of E exponent bits, M mantissa bits and special-value convention S."""
 
     @staticmethod
     def emax(bits: int) -> Selector:
@@ -166,10 +157,7 @@ class cfp[F: FloatingPoint](Scalar):
         raise TypeError("T.cfp values are built inside a kernel: write the pair there, not on the host")
 
     def __add__(self, other: Self | F | complex) -> Self:
-        """A sum with a value of the same complex type, a real of the type of the parts or a Python number.
-
-        A real number takes a zero imaginary part, and a complex literal such as `1j` gives its 2 parts. The other
-        operators take the same operands."""
+        """A sum with a value of the same complex type, a real of the type of the parts or a Python number."""
         return host_arithmetic(self)
 
     def __radd__(self, other: F | complex) -> Self:
@@ -262,11 +250,7 @@ PACKED: tuple[type[Scalar], ...] = (i8x4, u8x4, i16x2, u16x2, f16x2, bf16x2, f4e
 
 
 class Selector(ABC):
-    """A type that the target chooses when a kernel is captured, such as `fp.emax(8)` or `acc(f16)`.
-
-    A selector may stand wherever a dtype is accepted (`zeros`, `to`, `Device.empty`, a template's configuration).
-    Statically its element type is the common base `FloatingPoint`, because the checker cannot know the target.
-    """
+    """A type that the target chooses when a kernel is captured, such as `fp.emax(8)` or `acc(f16)`."""
 
     @abstractmethod
     def resolve(self, target: Target) -> type[Scalar]: ...
@@ -304,11 +288,7 @@ def product_type(left: type[fp], right: type[fp]) -> type[fp]:
 
 
 def widens_to(source: type[Scalar], target: type[Scalar]) -> bool:
-    """Whether every source value is exactly representable in target.
-
-    IEEE floats need at least as many exponent and mantissa bits. Integers need a containing range; a float holds
-    an integer when its significand holds all of that integer's bits. Other format conventions require conversion.
-    """
+    """Whether every source value is exactly representable in target."""
     if source == target:
         return True
     floats: dict[type[Scalar], FloatInfo] = {
@@ -335,11 +315,7 @@ def widens_to(source: type[Scalar], target: type[Scalar]) -> bool:
 
 @node
 class FloatPick(Selector):
-    """The float of the target that has the most exponent or mantissa bits at a given width.
-
-    Candidates are the float formats the target holds and converts in hardware (`Target.storage`), plus float32, which
-    every target computes in. Float64 counts only where the target has it. Ties go to more mantissa bits.
-    """
+    """The float of the target that has the most exponent or mantissa bits at a given width."""
 
     by: Extreme
     bits: int | None = None

@@ -37,10 +37,5 @@ def morton2(
     y: u8 | u16 | u32 | Tile[u8] | Tile[u16] | Tile[u32],
 ) -> u16 | u32 | u64 | Tile[u16] | Tile[u32] | Tile[u64]:
     """The Morton (Z-order) key of the coordinates `x` and `y`: their bits interleaved with `x` in the even bits, so
-    keys close in 2-D stay close in memory. The same as `interleave_bits(x, y)`, which it shares its builder with.
-
-    Supported on:
-        every target: the same route as `interleave_bits`
-
-    """
+    keys close in 2-D stay close in memory. The same as `interleave_bits(x, y)`, which it shares its builder with."""
     intercepted_by_capture("math.morton2")

@@ -11,10 +11,7 @@ from .trunc import trunc
 @operation
 def round_away[F: fp](x: F) -> F:
     """Round half away from zero, keeping a float's type; an integer is already whole. Ties go away from zero, as C's
-    `round` and libdevice's round do; `round` rounds ties to even. NVIDIA uses libdevice's round, and every other
-    target computes the composite: the truncation, moved one step away from zero when it is half a unit or more from
-    x. Apple's Metal round gives +0 for a negative x that rounds to zero, so Apple takes the composite, which keeps
-    the sign."""
+    `round` and libdevice's round do; `round` rounds ties to even."""
     whole = trunc(x)
     gap = x - whole
     sign = copysign(1.0, x)

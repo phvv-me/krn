@@ -1,9 +1,3 @@
-"""The ellipsoidal harmonics ellip_harm, ellip_harm_2 and ellip_normal against scipy.special on every device
-`krn.devices()` lists (mpmath has no Lamé functions in this installation, so scipy is the independent reference), the
-closed forms
-E^1_1(s) = s and gamma^1_1 = 160 pi / 3, gamma^2_1 = 20 pi, and NaN outside the validated region (module docstring). A
-target without FLOAT64 refuses float64 by name, with its remedy."""
-
 import numpy as np
 import pytest
 import scipy.special as sp

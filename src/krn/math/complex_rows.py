@@ -85,9 +85,7 @@ def _grown_sum[F: fp](spread: F, lost: F, along: F, across: F) -> F:
 
 
 def modulus[C: cfp](x: C):
-    """|x|, the length of the two parts.
-
-    No square overflows, and an infinite part wins over a NaN."""
+    """|x|, the length of the two parts."""
     return math.hypot(x.real, x.imag)
 
 
@@ -104,10 +102,7 @@ def imaginary_part[C: cfp](x: C):
 
 
 def argument[C: cfp](x: C):
-    """The angle of x in [-pi, pi].
-
-    A signed zero imaginary part places a negative real x on either side of the negative axis: pi above it, and -pi
-    below."""
+    """The angle of x in [-pi, pi]."""
     return math.atan2(x.imag, x.real)
 
 
@@ -166,9 +161,7 @@ def product[C: cfp](x: C, y: C) -> C:
 
 
 def unit[C: cfp](x: C) -> C:
-    """x / |x|, the point of the unit circle in the direction of x, as NumPy 2 defines the sign.
-
-    Zero stays zero, one infinite part points along its own axis, and two infinite parts have no direction."""
+    """x / |x|, the point of the unit circle in the direction of x, as NumPy 2 defines the sign."""
     real, imag = x.real, x.imag
     size = math.hypot(real, imag)
     along = x.dtype(math.copysign(1.0, real), 0.0)
@@ -179,9 +172,7 @@ def unit[C: cfp](x: C) -> C:
 
 
 def exponential_minus_one[C: cfp](x: C) -> C:
-    """e**x - 1 without the cancellation near zero.
-
-    The real part is expm1(real) cos(imag) - 2 sin(imag / 2)**2."""
+    """e**x - 1 without the cancellation near zero."""
     real, imag = x.real, x.imag
     half_sine = math.sin(imag * 0.5)
     return x.dtype(
@@ -191,10 +182,7 @@ def exponential_minus_one[C: cfp](x: C) -> C:
 
 
 def two_to_the[C: cfp](x: C) -> C:
-    """2**x: 2**real turned by imag ln 2 radians.
-
-    ln 2 is a 17-bit head plus a tail, so the head's product is exact but for one rounding that a fused multiply-add
-    recovers; the angle is the rounded sum, and what the sum lost turns the cosine and the sine (`_direction`)."""
+    """2**x: 2**real turned by imag ln 2 radians."""
     real, imag = x.real, x.imag
     cosine, sine = _direction(imag, 0.693145751953125, 1.4286068203094173e-06)
     size = math.exp2(real)
@@ -216,9 +204,7 @@ def logarithm_base_ten[C: cfp](x: C) -> C:
 
 
 def logarithm_of_one_plus[C: cfp](x: C) -> C:
-    """ln(1 + x) without the rounding of 1 + x for a small x: |1 + x|**2 - 1 is real (2 + real) + imag**2.
-
-    Any other x takes the logarithm of 1 + x, which holds its length in range."""
+    """ln(1 + x) without the rounding of 1 + x for a small x: |1 + x|**2 - 1 is real (2 + real) + imag**2."""
     real, imag = x.real, x.imag
     small = math.abs(real) < 0.5 and math.abs(imag) < 0.5
     exact = 0.5 * math.log1p(real * (2.0 + real) + imag * imag)
@@ -227,11 +213,7 @@ def logarithm_of_one_plus[C: cfp](x: C) -> C:
 
 
 def hyperbolic_sine[C: cfp](x: C) -> C:
-    """sinh(real) cos(imag) + i cosh(real) sin(imag).
-
-    A real x keeps its zero imaginary part; where the angle is infinite or a NaN, a zero or an infinite real part keeps
-    itself (C99 G.6.2.5). Where sinh and cosh overflow and a part does not, half of e**|real| is applied in steps
-    (`_applied`)."""
+    """sinh(real) cos(imag) + i cosh(real) sin(imag)."""
     real, imag = x.real, x.imag
     cosine, sine = math.cos(imag), math.sin(imag)
     size = math.abs(real)
@@ -246,11 +228,7 @@ def hyperbolic_sine[C: cfp](x: C) -> C:
 
 
 def hyperbolic_cosine[C: cfp](x: C) -> C:
-    """cosh(real) cos(imag) + i sinh(real) sin(imag).
-
-    A real x has a zero imaginary part with the sign of real times imag; where the angle is infinite or a NaN, an
-    infinite real part gives an infinity and a zero one a zero imaginary part (C99 G.6.2.4). Where sinh and cosh
-    overflow and a part does not, half of e**|real| is applied in steps (`_applied`)."""
+    """cosh(real) cos(imag) + i sinh(real) sin(imag)."""
     real, imag = x.real, x.imag
     cosine, sine = math.cos(imag), math.sin(imag)
     size = math.abs(real)
@@ -277,11 +255,7 @@ def tangent[C: cfp](x: C) -> C:
 
 
 def hyperbolic_arcsine[C: cfp](x: C) -> C:
-    """Kahan's form from the roots s1 of 1 + ix and s2 of 1 - ix.
-
-    It is asinh(Im(conj(s1) s2)) + i atan2(imag, Re(s1 s2)). An infinite part gives an infinity with the sign of real
-    and the angle of the direction: a quarter of pi on the diagonals, half of pi along the imaginary axis and zero
-    along the real one (C99 G.6.2.2)."""
+    """Kahan's form from the roots s1 of 1 + ix and s2 of 1 - ix."""
     real, imag = x.real, x.imag
     below = math.sqrt(x.dtype(1.0 + imag, -real))
     above = math.sqrt(x.dtype(1.0 - imag, real))
@@ -296,10 +270,7 @@ def hyperbolic_arcsine[C: cfp](x: C) -> C:
 
 
 def hyperbolic_arccosine[C: cfp](x: C) -> C:
-    """Kahan's form from the roots of x - 1 and x + 1: asinh(Re(conj(s1) s2)) + 2i atan2(Im s1, Re s2).
-
-    An infinite part gives +inf and the angle of the direction, from zero along the positive real axis to pi along the
-    negative one (C99 G.6.2.1)."""
+    """Kahan's form from the roots of x - 1 and x + 1: asinh(Re(conj(s1) s2)) + 2i atan2(Im s1, Re s2)."""
     real, imag = x.real, x.imag
     below = math.sqrt(x.dtype(real - 1.0, imag))
     above = math.sqrt(x.dtype(real + 1.0, imag))
@@ -318,12 +289,7 @@ def hyperbolic_arccosine[C: cfp](x: C) -> C:
 
 
 def hyperbolic_arctangent[C: cfp](x: C) -> C:
-    """The inverse hyperbolic tangent from one logarithm and one angle, for a = |real| and b = imag.
-
-    The real part is a quarter of log1p(4a / ((1 - a)**2 + b**2)) with the sign of real, and the imaginary part half
-    of atan2(2b, (1 - a)(1 + a) - b**2). Where the squares overflow the real part is that of 1 / x, which is what the
-    quotient tends to, formed from halves so that a value below the smallest normal float is kept. An infinite part
-    gives a zero with the sign of real and half of pi with the sign of imag (C99 G.6.2.3)."""
+    """The inverse hyperbolic tangent from one logarithm and one angle, for a = |real| and b = imag."""
     real, imag = x.real, x.imag
     size = math.abs(real)
     gap = (1.0 - size) * (1.0 - size) + imag * imag
@@ -349,10 +315,7 @@ def arcsine[C: cfp](x: C) -> C:
 
 
 def arccosine[C: cfp](x: C) -> C:
-    """acos x from acosh x, which is i acos x on one side of the real axis and -i acos x on the other.
-
-    The real part is the angle of acosh x without its sign, and the imaginary part the size of acosh x with the sign
-    opposite to imag."""
+    """acos x from acosh x, which is i acos x on one side of the real axis and -i acos x on the other."""
     turned = math.acosh(x)
     return x.dtype(math.abs(turned.imag), math.copysign(turned.real, -x.imag))
 
@@ -364,10 +327,7 @@ def arctangent[C: cfp](x: C) -> C:
 
 
 def power[C: cfp](x: C, y: C) -> C:
-    """x**y as e**(y ln x).
-
-    A zero exponent gives 1 for every x, and a zero base gives 0 under an exponent with a positive real part and a NaN
-    under any other."""
+    """x**y as e**(y ln x)."""
     general = math.exp(y * math.log(x))
     nothing = x.dtype(0.0, 0.0) if y.real > 0.0 else x.dtype(math.nan, math.nan)
     base_zero = x.real == 0.0 and x.imag == 0.0
@@ -387,11 +347,7 @@ def ten_to_the[C: cfp](x: C) -> C:
 
 
 def sine_of_pi_times[C: cfp](x: C) -> C:
-    """sin(pi x): sinpi(real) cosh(pi imag) + i cospi(real) sinh(pi imag).
-
-    The sine and the cosine of pi times the real part are exact at its zeros (`_of_pi_times`), and pi times the
-    imaginary part keeps what its rounding lost. A real x has a zero imaginary part with the sign of cospi(real) times
-    imag."""
+    """sin(pi x): sinpi(real) cosh(pi imag) + i cospi(real) sinh(pi imag)."""
     spread, lost = _product_with(x.imag, 3.140625, 0.0009676535897932385)
     sine, cosine = _of_pi_times(x.real)
     real, imag = _grown(spread, lost, sine, cosine)
@@ -399,10 +355,7 @@ def sine_of_pi_times[C: cfp](x: C) -> C:
 
 
 def cosine_of_pi_times[C: cfp](x: C) -> C:
-    """cos(pi x), formed as `sine_of_pi_times` forms the sine.
-
-    It is cospi(real) cosh(pi imag) - i sinpi(real) sinh(pi imag). A real x has a zero imaginary part with the sign
-    opposite to sinpi(real) times imag."""
+    """cos(pi x), formed as `sine_of_pi_times` forms the sine."""
     spread, lost = _product_with(x.imag, 3.140625, 0.0009676535897932385)
     sine, cosine = _of_pi_times(x.real)
     real, imag = _grown(spread, lost, cosine, sine)
@@ -410,11 +363,7 @@ def cosine_of_pi_times[C: cfp](x: C) -> C:
 
 
 def tangent_of_pi_times[C: cfp](x: C) -> C:
-    """tan(pi x) from T = tan(pi real) and H = tanh(pi imag).
-
-    It is (T (1 - H**2) + i H (1 + T**2)) / (1 + T**2 H**2). 1 - H**2 is formed as 1 / cosh**2, so the real part
-    keeps its digits where H rounds to 1. At a half integer real part T is infinite, and the value is i / H beside a
-    zero with the sign of real. A real x gives tanpi(real) and keeps its zero imaginary part."""
+    """tan(pi x) from T = tan(pi real) and H = tanh(pi imag)."""
     spread, lost = _product_with(x.imag, 3.140625, 0.0009676535897932385)
     sine, cosine = _of_pi_times(x.real)
     along = sine / cosine
@@ -427,12 +376,7 @@ def tangent_of_pi_times[C: cfp](x: C) -> C:
 
 
 def cardinal_sine[C: cfp](x: C) -> C:
-    """sin(pi x) / (pi x), and 1 at zero.
-
-    The parts of 1 / (pi x) multiply the sine and the cosine, and the 2 terms of each part are summed before the
-    growth of the imaginary direction is applied (`_grown_sum`), so the quotient overflows only where its own value
-    does. 1 / (pi x) is 1 / x over pi, since pi x leaves the range before x does. Below 2**-16 the value is
-    1 - (pi x)**2 / 6, since 1 / x overflows beside zero."""
+    """sin(pi x) / (pi x), and 1 at zero."""
     spread, lost = _product_with(x.imag, 3.140625, 0.0009676535897932385)
     whole = math.recip(x)
     inverse = x.dtype(whole.real * 0.3183098861837907, whole.imag * 0.3183098861837907)
@@ -466,10 +410,7 @@ def reciprocal_root[C: cfp](x: C) -> C:
 
 
 def cosine_minus_one[C: cfp](x: C) -> C:
-    """cos x - 1 without the cancellation near zero.
-
-    Up to an imaginary part of 1 the real part is cosm1(real) cosh(imag) + 2 sinh(imag / 2)**2, and the imaginary part
-    -sin(real) sinh(imag). Past it cosh is at least 1.5, and the value is the cosine less 1."""
+    """cos x - 1 without the cancellation near zero."""
     real, imag = x.real, x.imag
     half = math.sinh(imag * 0.5)
     near = x.dtype(math.cosm1(real) * math.cosh(imag) + 2.0 * half * half, -math.sin(real) * math.sinh(imag))
@@ -488,9 +429,7 @@ def times_logarithm_of_one_plus[C: cfp](x: C, y: C) -> C:
 
 
 def fused_product[C: cfp](a: C, b: C, c: C) -> C:
-    """a * b + c, each part rounded as the 2 operators round it.
-
-    A complex product has no single rounding to fuse."""
+    """a * b + c, each part rounded as the 2 operators round it."""
     return a * b + c
 
 

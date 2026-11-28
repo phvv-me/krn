@@ -4,9 +4,7 @@ from ._base import fp, kernel, math
 @kernel
 def _miller_j01[F: fp](x: F) -> tuple[F, F]:
     """J0(x) and J1(x) for 8 below x at most 30 by Miller's backward recurrence from order 80: f_(k-1) = (2k/x) f_k -
-    f_(k+1), normalized by J0 + 2 sum of J_(2j) = 1. The step divides once: multiplying by 1/x is less accurate in both
-    float64 and float32. The stored values are scaled by 2**-100 whenever they pass 1e30, which keeps float32 in range;
-    the scaling multiplies numerator and denominator alike."""
+    f_(k+1), normalized by J0 + 2 sum of J_(2j) = 1."""
     one = x * 0.0 + 1.0
     f_above = x * 0.0
     f = x * 0.0 + 1e-30

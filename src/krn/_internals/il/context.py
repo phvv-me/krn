@@ -33,8 +33,7 @@ class Context:
 
 class Pass(ABC):
     """One step of the pipeline: a kernel in, a kernel out, in the stage the pass produces. A pass that cannot take a
-    node raises `Refusal`. Only legalization may return `Dispatches` (a grid barrier splits a kernel into launches);
-    every pass before it returns a `Kernel`."""
+    node raises `Refusal`."""
 
     @abstractmethod
     def run(self, kernel: Kernel, context: Context) -> Kernel | Dispatches: ...

@@ -1,8 +1,3 @@
-"""Block barriers and block-shared arrays on every device `krn.devices()` lists, against NumPy. A barrier orders each
-block's shared writes before its reads; a shared array belongs to one block, so blocks that run at once never see each
-other's values. The host runs a block's threads in rounds, one round per barrier, so each barrier is a phase boundary
-there too."""
-
 import numpy as np
 
 import krn

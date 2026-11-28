@@ -1,12 +1,3 @@
-"""The CPU device's DLPack import with torch 2.15: a host array is shared with no copy, the producer and its array
-stay alive, and the same permission record and refusals as the Apple GPU's import apply, checked on every CPU device
-that `krn.devices()` lists.
-
-A read-only import is read exactly; a kernel store into it is refused by name before the launch. A write import shares
-the producer's bytes, so a store reaches torch. A strided array is refused unless the caller grants a read-only
-snapshot, which keeps the values it took and never takes a write.
-"""
-
 import gc
 
 import numpy as np
@@ -14,7 +5,7 @@ import pytest
 
 import krn
 
-torch = pytest.importorskip("torch")  # a named skip where torch is absent, such as the card environments
+torch = pytest.importorskip("torch")
 
 from krn import Items, Vector, items, kernel  # noqa: E402
 from krn import types as T  # noqa: E402
@@ -49,7 +40,7 @@ def test_a_host_array_imports_with_no_copy_onto_the_cpu_device_and_outlives_its_
         imported = device._import_dlpack(producer, T.f32)
         assert imported.permission.borrowed and not imported.permission.write
         assert imported.allocation.provider is Provider.IMPORTED, device.target.arch
-        producer[0] = 99.0  # one memory: the producer's write is visible through the import
+        producer[0] = 99.0
         assert imported.numpy()[0] == 99.0, device.target.arch
         del producer
         gc.collect()
@@ -82,7 +73,7 @@ def test_a_write_cpu_import_stores_into_the_producer() -> None:
 def test_a_strided_cpu_import_is_refused_unless_a_read_only_snapshot_is_granted() -> None:
     for device in cpu_devices():
         full = torch.arange(16, dtype=torch.float32)
-        producer = full[::2]  # every other element: a strided view
+        producer = full[::2]
         with pytest.raises(TargetError, match="strided") as refused:
             device._import_dlpack(producer, T.f32)
         assert "copy=True" in str(refused.value), (device.target.arch, str(refused.value))
@@ -90,7 +81,7 @@ def test_a_strided_cpu_import_is_refused_unless_a_read_only_snapshot_is_granted(
         assert not snapshot.permission.borrowed and not snapshot.permission.write and snapshot.permission.copy
         assert snapshot.allocation.provider is Provider.HOST, device.target.arch
         expected = producer.numpy().copy()
-        producer[:] = 0.0  # the producer changes after the snapshot: the snapshot keeps the values it took
+        producer[:] = 0.0
         out = krn.tensor(np.zeros(8, np.float32), device=device)
         copy_into[device](snapshot, out, launch=Items(8))
         np.testing.assert_array_equal(out.numpy(), expected, err_msg=device.target.arch)

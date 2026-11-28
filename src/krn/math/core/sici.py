@@ -26,9 +26,8 @@ def _ci_series[F: fp](x: F) -> F:
 
 @kernel
 def _ci_si_tail[F: fp](x: F) -> tuple[F, F]:
-    """Ci(x) and Si(x) above 2.5, from E1(ix) = -Ci(x) + i (Si(x) - pi/2), where E1(ix) = e**-ix over t_0 and t_k =
-    (2k + 1 + ix) minus (k + 1)**2 over t_(k+1) is evaluated backward from depth 60 in complex arithmetic. The factor
-    (k + 1)**2 is divided by |t|**2 first, so no product overflows a half-precision float."""
+    """Ci(x) and Si(x) above 2.5, from E1(ix) = -Ci(x) + i (Si(x) - pi/2), where E1(ix) = e**-ix over t_0 and t_k = (2k
+    + 1 + ix) minus (k + 1)**2 over t_(k+1) is evaluated backward from depth 60 in complex arithmetic."""
     tr = x * 0.0 + 121.0
     ti = x
     for j in range(60):
@@ -65,12 +64,7 @@ def _ci_si_asymptotic[F: fp](x: F) -> tuple[F, F]:
 @operation
 def sici[F: fp](x: F) -> tuple[F, F]:
     """The sine integral Si and the cosine integral Ci, as the pair (Si(x), Ci(x)): Si is odd, Ci is even, Ci is
-    -infinity at zero, and both are NaN at NaN (scipy sici).
-
-    Approximate, measured on apple_m4 over a dense grid of float32 values: Si within 1 ulp; Ci within 41 ulp where its
-    magnitude is at least 0.1, and an absolute error of 2e-7 below that, near its zero at x about 0.6165 (7.7e-8
-    measured on apple_m4, at x = -0.6, and 3.5e-8 on neon).
-    """
+    -infinity at zero, and both are NaN at NaN (scipy sici)."""
     ax = math.abs(x)
     small_si = _si_series(ax)
     small_ci = _ci_series(ax)

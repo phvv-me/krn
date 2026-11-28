@@ -1,12 +1,3 @@
-"""What the arithmetic of `c8` and `c16` should give, for the tests of the types that compute by tables.
-
-A `c8` is one byte, the code of its real part in the low 4 bits, and its operators are tables: each part of a result
-is the exact fraction placed on the grid of an `f4e2m1`. A `c16` is 2 bytes, and its operators are written on its
-parts, each operation of a part rounded once, so its reference follows the same steps through the grid of an
-`f8e4m3fn`. The functions here build the operands, run the kernels of tests/kernels/tabled_callers.py on a device, and
-say what each result should be.
-"""
-
 from fractions import Fraction
 
 import ml_dtypes
@@ -18,8 +9,8 @@ import krn
 from ..kernels import tabled_callers as callers
 from .narrow_grid import Grid
 
-NIBBLES = np.dtype([("nibbles", np.uint8)])  # the host array of a `T.c8` tensor: both codes of a value in one byte
-PAIRED = np.dtype([("real", ml_dtypes.float8_e4m3fn), ("imag", ml_dtypes.float8_e4m3fn)])  # that of a `T.c16` one
+NIBBLES = np.dtype([("nibbles", np.uint8)])
+PAIRED = np.dtype([("real", ml_dtypes.float8_e4m3fn), ("imag", ml_dtypes.float8_e4m3fn)])
 
 
 def byte_pairs() -> tuple[np.ndarray, np.ndarray]:
@@ -31,11 +22,7 @@ def byte_pairs() -> tuple[np.ndarray, np.ndarray]:
 
 
 def computed_bytes(device: krn.host.Device, first: np.ndarray, second: np.ndarray) -> tuple[np.ndarray, ...]:
-    """The results of `callers.computed_in_a_byte` on a device, as uint8 arrays.
-
-    first, second: the dtype `NIBBLES`, shape (n,). The results are the 4 operators, shape (4, n), the negation and
-    the conjugate of `first`, shape (2, n), the codes of its absolute value, shape (n,), and whether each pair is
-    equal, bool of shape (n,)."""
+    """The results of `callers.computed_in_a_byte` on a device, as uint8 arrays."""
     out, turned = np.zeros(4 * first.size, NIBBLES), np.zeros(2 * first.size, NIBBLES)
     size, same = np.zeros(first.size, ml_dtypes.float4_e2m1fn), np.zeros(first.size, np.bool_)
     callers.computed_in_a_byte[device](first, second, out, turned, size, same)
@@ -43,11 +30,7 @@ def computed_bytes(device: krn.host.Device, first: np.ndarray, second: np.ndarra
 
 
 def computed_pairs(device: krn.host.Device, first: np.ndarray, second: np.ndarray) -> tuple[np.ndarray, ...]:
-    """The results of `callers.computed_in_2_bytes` on a device.
-
-    first, second: the dtype `PAIRED`, shape (n,). The results are the 4 operators, `PAIRED` of shape (4, n), the
-    negation and the conjugate of `first`, `PAIRED` of shape (2, n), the codes of its absolute value, uint8 of shape
-    (n,), and whether each pair is equal, bool of shape (n,)."""
+    """The results of `callers.computed_in_2_bytes` on a device."""
     out, turned = np.zeros(4 * first.size, PAIRED), np.zeros(2 * first.size, PAIRED)
     size, same = np.zeros(first.size, ml_dtypes.float8_e4m3fn), np.zeros(first.size, np.bool_)
     callers.computed_in_2_bytes[device](first, second, out, turned, size, same)
@@ -66,10 +49,7 @@ def every_byte() -> np.ndarray:
 
 
 def exact_byte(grid: Grid, operation: str, first: int, second: int, found: int) -> int:
-    """The byte of `first operation second` for 2 bytes of `c8`.
-
-    Each part is the exact fraction placed on the grid of an `f4e2m1`. A part that is exactly zero takes the sign of
-    `found`, the byte a device gave: IEEE 754 fixes that sign and a fraction does not hold it."""
+    """The byte of `first operation second` for 2 bytes of `c8`."""
     ar, ai, br, bi = (Fraction(float(grid.values[code])) for code in (first & 15, first >> 4, second & 15, second >> 4))
     scale = br * br + bi * bi
     real, imag = {
@@ -84,10 +64,7 @@ def exact_byte(grid: Grid, operation: str, first: int, second: int, found: int) 
 
 
 def parted(grid: Grid, operation: str, first: tuple[int, int], second: tuple[int, int]) -> tuple[int, int]:
-    """The codes of the 2 parts of `first operation second` for 2 `c16` values, each given by the codes of its parts.
-
-    Every operation of a part rounds once, in the order `krn.math.stored_rows` writes them: a product is 4 products
-    and 2 sums, and a quotient is Smith's method, which divides by the larger part of the divisor first."""
+    """The codes of the 2 parts of `first operation second` for 2 `c16` values, each given by the codes of its parts."""
     (ar, ai), (br, bi), step = first, second, grid.wanted
     if operation in ("add", "sub"):
         return step(operation, ar, br), step(operation, ai, bi)
@@ -111,10 +88,7 @@ def parted(grid: Grid, operation: str, first: tuple[int, int], second: tuple[int
 
 
 def root_codes(grid: Grid, reals: list[int], imags: list[int]) -> list[tuple[int, int]]:
-    """The codes of the 2 parts of the square root of each complex value given by the codes of its parts.
-
-    It is mpmath's root with each part placed on the grid; NumPy's root gives the sign of each part, which follows
-    the sign of a zero imaginary part across the cut, and says where a part is a NaN."""
+    """The codes of the 2 parts of the square root of each complex value given by the codes of its parts."""
     wants = []
     for real, imag in zip(reals, imags, strict=True):
         parts = float(grid.values[real]), float(grid.values[imag])

@@ -1,6 +1,3 @@
-"""Tiles on every device `krn.devices()` lists: a 2 by 2 max pool and a quadrant mean over block tiles, and a transpose
-through a shared-memory tile, each checked against NumPy."""
-
 import numpy as np
 
 import krn

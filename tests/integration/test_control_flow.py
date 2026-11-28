@@ -1,6 +1,3 @@
-"""Control flow in kernels on every device `krn.devices()` lists: a while loop with a branch, and a for loop that
-breaks at its first hit. Each result is checked against the same loop run in Python."""
-
 import numpy as np
 
 import krn

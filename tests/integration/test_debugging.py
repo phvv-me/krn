@@ -1,6 +1,3 @@
-"""Checked assertions on every device `krn.devices()` lists: an `assert` in a kernel passes for every lane that
-satisfies it, and a failing lane raises AssertionError at the launch, so a wrong input is never returned as a result."""
-
 import numpy as np
 import pytest
 

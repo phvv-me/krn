@@ -1,20 +1,3 @@
-"""Products through the public tile product, on every device `krn.devices()` lists, against NumPy.
-
-Float operands (float16, bfloat16 and float32 with a float32 accumulator, and the fp8 and fp4 formats, which fold
-exactly into float32) are multiplied on whole tiles and at ragged edges (shapes of 1, 16, 17, 33, 47, 64, 65 and 130).
-The
-inputs are integers from -3 to 3, so every product and partial sum is an integer below 2**24 that float32 holds
-exactly, and the result must equal the integer product bit for bit. Integer operands accumulate in int32 and wrap, as
-the integer arithmetic rule says: the integer check uses operands whose products overflow int32. The route is read from
-`explain()`: `mma` where the target's matrix unit multiplies the pair (`Target.tensor_core`, from sm_80 on NVIDIA, where
-the printer forms its m16n8k16 blocks), and `fma` with the reason otherwise. An fp8, fp4 or integer operand takes the
-explained `fma` fold where the unit does not take it: a fold with exact semantics is used, never a silent downgrade
-(manager ruling, 2026-11-13, D4). Float64 has no exact fold and a half accumulator has none either, so both are refused
-by name, and the refusal is asserted. The PTX shapes no printer forms (fp8 and fp4 m16n8k32, integer and b1, tf32) are
-not declared. The float64 pair is declared for the DMMA printer, which the planner does not route yet, so no test here
-reads it.
-"""
-
 import ml_dtypes
 import numpy as np
 
@@ -27,12 +10,12 @@ from krn.runtime.host import Device
 
 HOST = {Dtype.F16: np.float16, Dtype.BF16: ml_dtypes.bfloat16, Dtype.F32: np.float32}
 REALIZED = (Dtype.F16, Dtype.BF16, Dtype.F32)
-FOLDED = {  # operands exact in float32 with exact products: the explained fma fold where the unit does not take them
+FOLDED = {
     Dtype.F8E4M3FN: ml_dtypes.float8_e4m3fn,
     Dtype.F8E5M2: ml_dtypes.float8_e5m2,
     Dtype.F4E2M1: ml_dtypes.float4_e2m1fn,
 }
-REFUSED = {  # no exact fold: the refusal names the operand type
+REFUSED = {
     Dtype.F64: (np.float64, "f64|float64"),
 }
 SHAPES = ((1, 1, 1), (16, 8, 16), (17, 9, 19), (32, 32, 32), (33, 31, 47), (64, 64, 64), (65, 130, 33))

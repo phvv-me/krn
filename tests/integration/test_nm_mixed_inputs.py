@@ -1,8 +1,3 @@
-"""The mixed-inputs row of the 2:4 product on every device `krn.devices()` lists. A sparse operand and a dense one must
-share their dtype, so a float16 `NM` by a float32 dense matrix is refused by name, listing both dtypes. On a target with
-the sparse tensor cores that check is the one that fires; on any other target the named refusal for the missing `mma.sp`
-fires first. The dense-by-NM product itself is in test_nm_sparse_tensor_cores.py, which runs on silo."""
-
 import numpy as np
 import pytest
 

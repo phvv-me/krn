@@ -27,10 +27,7 @@ def _li2_pair[F: fp](v: F, w: F) -> F:
 @operation
 def spence[F: fp](z: F) -> F:
     """The dilogarithm on the real axis, the integral of log(t) / (1 - t) from 1 to z, which is Li2(1 - z): pi**2 / 6 at
-    zero, zero at one, and NaN below zero and at infinity (scipy spence).
-
-    Precise, measured on apple_m4 over a dense grid of float32 values: 4 ulp.
-    """
+    zero, zero at one, and NaN below zero and at infinity (scipy spence)."""
     v = (z - 1.0) / z
     above = math.where(z == 1.0, 0.0, -_li2_pair(v, 1.0 / z) - 0.5 * math.log(z) * math.log(z))
     return math.where(

@@ -1,12 +1,7 @@
-"""The log-gamma and regularized incomplete gamma and beta functions on every device `krn.devices()` lists, against
-scipy.special in float64: a seeded grid over moderate parameters, and the special values (zero, infinity, the domain
-edges). Float32 runs on every device that has a route; float64 runs where the target has FLOAT64, and a target that
-lacks a portable route refuses the name, which the test asserts by name rather than by a number."""
-
 import numpy as np
 import pytest
 from scipy import special as sp
-from scipy.special._spfun_stats import multigammaln  # scipy.special exports it without a static name
+from scipy.special._spfun_stats import multigammaln
 
 import krn
 from krn import Feature, Items, Vector, items, kernel, math
@@ -245,7 +240,7 @@ def test_beta_family_matches_scipy_on_every_device() -> None:
     m = np.random.default_rng(44).uniform(-3.0, 3.0, 1000).astype(np.float32)
     n = np.floor(np.random.default_rng(45).uniform(0.0, 40.0, 1000)).astype(np.float32)
     k = np.floor(np.random.default_rng(46).uniform(-2.0, 45.0, 1000)).astype(np.float32)
-    small = np.minimum(x, np.float32(40.0))  # keeps the rising factorials of poch within float32
+    small = np.minimum(x, np.float32(40.0))
     for device in krn.devices():
         out = np.zeros_like(a)
         if launched(device, betaln_each, "betaln", a, b, out):
@@ -368,11 +363,11 @@ def test_digamma_zeta_and_polygamma_match_scipy_on_every_device() -> None:
 @kernel
 def gamma_symbol_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
     for i in items(x.shape[0]):
-        out[i] = math.Γ(x[i])  # the standard symbol of the gamma function, an alias of math.gamma
+        out[i] = math.Γ(x[i])
 
 
 def test_the_gamma_symbol_gives_factorials_on_every_device() -> None:
-    x = np.arange(2, 10, dtype=np.float32)  # Γ(n + 1) is n!, so these are 1! to 8!
+    x = np.arange(2, 10, dtype=np.float32)
     factorials = np.array([1, 2, 6, 24, 120, 720, 5040, 40320], np.float32)
     for device in krn.devices():
         out = np.zeros_like(x)

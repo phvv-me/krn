@@ -67,9 +67,7 @@ class BitFields:
         return capped, empty, self._emit(f"select i1 {empty}, i32 0, i32 {gap}")
 
     def _bfe(self, dtype: Dtype, x: str, pos: str, length: str) -> str:
-        """The field of `length` bits from bit `pos`. A bit at or above the top reads as the sign for a signed type
-        and as zero otherwise: an arithmetic shift fills with the sign and a logical one with zero, and the field is
-        then extended from its top bit, which for a field past the top is that same fill."""
+        """The field of `length` bits from bit `pos`."""
         llvm_type, bits, signed = ScalarType.of(dtype), dtype.bits, dtype.kind is Kind.SINT
         position, in_range = self._position(pos, bits)
         shift = self._count(self._emit(f"select i1 {in_range}, i32 {position}, i32 {bits - 1}"), llvm_type)

@@ -1,5 +1,3 @@
-"""One operation in both styles. TileLang's official add is 18 non-blank lines and its terse form 14."""
-
 from krn import Const, Items, Matrix, T, Vector, block, grid, kernel, struct
 
 

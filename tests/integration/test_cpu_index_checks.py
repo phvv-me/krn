@@ -1,9 +1,3 @@
-"""The checked lowering of the CPU: an element access whose index lies outside its extent raises IndexError naming the
-tensor, the axis, the index and the extent, and the lane stops there, so an unguarded store past the end of an output
-never reaches the host heap. The launch raises an exception group of the lanes' errors; a guarded kernel is unchanged,
-and a clean launch straight after a failing one is correct. The other devices keep their lowering until their checked
-lowering lands (roadmap/01-language/language.md, #bounds), so these cases run on the CPU devices only."""
-
 import numpy as np
 import pytest
 

@@ -37,12 +37,7 @@ def _chi_series[F: fp](x: F) -> F:
 @operation
 def shichi[F: fp](x: F) -> tuple[F, F]:
     """The hyperbolic sine integral Shi and the hyperbolic cosine integral Chi, as the pair (Shi(x), Chi(x)): Shi is
-    odd, Chi is even, Chi is -infinity at zero, and both are NaN at NaN (scipy shichi).
-
-    Approximate, measured on apple_m4 over a dense grid of float32 values: 4 ulp at |x| of at least 88,
-    20 ulp below 40, and 33 ulp for |x| from 40 to 88 (test bound 34),
-    where the 130-term series accumulates rounding over its growing terms.
-    """
+    odd, Chi is even, Chi is -infinity at zero, and both are NaN at NaN (scipy shichi)."""
     ax = math.abs(x)
     small_shi = _shi_series(ax)
     small_chi = _chi_series(ax)

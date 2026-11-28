@@ -97,11 +97,7 @@ def refuse_unbound(kernel: Kernel) -> None:
 
 def plan_output(handle: Handle, arguments: Mapping[str, Operand], *, target: str) -> OutputPlan:
     """The host allocation of one returned array for one launch: its shape read from the arguments, and the value it
-    starts at when `full` names one.
-
-    arguments: the declared arguments by parameter name. An uninitialized array must be covered by the launch, which the
-    grammar checks before capture.
-    """
+    starts at when `full` names one."""
     shape = tuple(evaluate(extent, arguments) for extent in handle.shape)
     elements = prod(shape)
     covered = None if handle.fill is not None else elements
@@ -111,12 +107,7 @@ def plan_output(handle: Handle, arguments: Mapping[str, Operand], *, target: str
 
 @value
 class ReturnedArray:
-    """One array the kernel returns, as the grammar admits it.
-
-    name: its local name. shape: one extent per axis, the shape the host allocates it with. dtype: the element type,
-    which `empty_like` takes from its input and a `dtype=` names, else None: the first typed store gives it. fill: the
-    Python number a `full` array starts at, or None for an uninitialized array. simt: one thread per element writes it.
-    """
+    """One array the kernel returns, as the grammar admits it."""
 
     name: str
     shape: tuple[Extent, ...]
@@ -126,11 +117,7 @@ class ReturnedArray:
 
 
 class ReturnGrammar:
-    """Check the entry kernel `fn` against the return grammar before its body is captured.
-
-    tensors: the tensor parameters by name, with the rank and element type that `empty_like` and the shapes read.
-    dtype_of: the number type a `dtype=` argument names.
-    """
+    """Check the entry kernel `fn` against the return grammar before its body is captured."""
 
     def __init__(
         self,

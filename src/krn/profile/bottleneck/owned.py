@@ -7,10 +7,7 @@ from ..._internals.forms import underlying
 
 
 def module_codes(modules: Sequence[str]) -> set[CodeType]:
-    """Find owned function bodies, including nested functions but not comprehensions.
-
-    Traverse generated code too, since it may contain an explicitly written lambda.
-    """
+    """Find owned function bodies, including nested functions but not comprehensions."""
     loaded = [importlib.import_module(name) for name in modules]
     found: set[CodeType] = set()
     pending = {code for module in loaded for code in owned_codes(module)}

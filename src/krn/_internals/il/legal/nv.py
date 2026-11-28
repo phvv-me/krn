@@ -49,7 +49,7 @@ def _mask(b: Builder, op: Op, site: Site) -> Value:
 def _shuffle(b: Builder, op: ops.Shuffle, site: Site) -> tuple[Value, ...]:
     """Each 32-bit word of `x` is one `shfl.sync`. The clamp keeps the lanes of one width-segment together: the spare
     lanes of the warp in bits 8 up, and the segment's last lane (31 for a whole warp) below, which `up` does not take.
-    A butterfly of a narrower segment reads a partner below the segment in full, so it keeps its own word there."""
+    """
     warp = site.target.warp_size
     width = op.width or warp
     mask = _mask(b, op, site)
@@ -86,8 +86,7 @@ def _vote(b: Builder, op: ops.Vote, site: Site) -> tuple[Value, ...]:
 @row(ops.Vote, "nv.barrier_count", NV, variants={"count.block", "all.block", "any.block"})
 def _block_vote(b: Builder, op: ops.Vote, site: Site) -> tuple[Value, ...]:
     """The block vote the counting barrier spells in one instruction (`barrier0.popc`, `.and`, `.or`): the count of the
-    predicates, or whether all or any of them hold. A target without it has the vote expanded into group operations and
-    shared slots by the collectives pass, which asks `spells_directly` whether to keep the vote."""
+    predicates, or whether all or any of them hold."""
     total = emit(b, NVBarrierCount, I32, COUNT_OPS[op.kind], b.cast(flag(b, op.pred), I32))
     if op.kind is VoteKind.COUNT:
         return (convert(b, total, U32),)

@@ -1,7 +1,3 @@
-"""Every converted `@Unary` operation of `krn.math` on a float scalar in a loop and on a Tile of a ragged 5 by 250
-matrix, one kernel per call so a failure names it. The binary forms `fmod` and `nextafter` take two same-shaped
-operands."""
-
 from krn import Matrix, Vector, block, items, kernel, math
 from krn import types as T
 

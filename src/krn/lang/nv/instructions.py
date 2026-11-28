@@ -98,15 +98,13 @@ def redux_sync_xor(x: u32, mask: u32) -> u32:
 
 def ldmatrix_x2[E: (f16, bf16)](src: Tensor[E], trans: bool = False) -> tuple[u32, u32]:
     """`ldmatrix.sync.aligned.m8n8.x2.shared.b16`: two 8x8 blocks of 16-bit elements read from block-shared memory into
-    the two registers of each lane. Lane `l` names the 16-byte row `src` points at, for `l` below 16. `trans` reads each
-    block transposed (`.trans`). sm_80 and later."""
+    the two registers of each lane. Lane `l` names the 16-byte row `src` points at, for `l` below 16."""
     native_only("krn.lang.nv.ldmatrix_x2")
 
 
 def ldmatrix_x4[E: (f16, bf16)](src: Tensor[E], trans: bool = False) -> Registers4:
     """`ldmatrix.sync.aligned.m8n8.x4.shared.b16`: four 8x8 blocks of 16-bit elements read from block-shared memory into
-    the four registers of each lane. Lane `l` names the 16-byte row `src` points at. `trans` reads each block transposed
-    (`.trans`). sm_80 and later."""
+    the four registers of each lane. Lane `l` names the 16-byte row `src` points at."""
     native_only("krn.lang.nv.ldmatrix_x4")
 
 
@@ -139,9 +137,7 @@ def mma_sync_m8n8k4_f64(a: f64, b: f64, c: tuple[f64, f64]) -> tuple[f64, f64]:
 
 def cp_async[E: (f16, bf16, f32)](dst: Tensor[E], src: Tensor[E], nbytes: int, src_bytes: int | None = None) -> None:
     """`cp.async.ca.shared.global` (`cg` at 16 bytes): copies `nbytes` (4, 8 or 16) from global `src` to block-shared
-    `dst` without stalling the thread. Only the first `src_bytes` are read, and the rest of the destination is zero
-    filled, so a ragged edge reads nothing past its tensor. A group closes with `cp_async_commit_group`. sm_80 and
-    later."""
+    `dst` without stalling the thread."""
     native_only("krn.lang.nv.cp_async")
 
 

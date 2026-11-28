@@ -1,7 +1,3 @@
-"""A kernel passed as an argument is a function the kernel expands: a device function binds by name, a partial binds its
-numbers as constants and its tensors as runtime operands, two functions are two specializations, and the forms krn does
-not admit are refused by name on every device `krn.devices()` lists."""
-
 import functools
 from dataclasses import dataclass
 

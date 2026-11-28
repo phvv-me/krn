@@ -11,13 +11,7 @@ if TYPE_CHECKING:
 
 @value
 class Envelope:
-    """The algorithm, target, toolchain, workspace, stream and launch settings a repeatable result depends on.
-
-    stream: the stream assumption, "single" or the number of streams the launches share. threads: CPU threads, 0 for the
-    library's own choice (`LibOptions.threads`). lanes: the tile reduction lanes, 0 when no tile reduction applies.
-    tuning: "static" for the static preference of the target, or the algorithm of the stored winner the launch used.
-    seed: the random seed, None until krn has a random primitive.
-    """
+    """The algorithm, target, toolchain, workspace, stream and launch settings a repeatable result depends on."""
 
     algorithm: str
     target: str
@@ -41,8 +35,7 @@ class Envelope:
     @classmethod
     def of(cls, device: Device, subject: str) -> Self:
         """The live values of one kernel launch of `subject` on `device`: the toolchain that builds it and the driver
-        the device reports. A kernel enqueues on one stream, calls no library, allocates no workspace, has no tile lanes
-        of its own, has no CPU worker threads and takes no stored winner, so those read zero, "single" or "static"."""
+        the device reports."""
         return cls(
             algorithm=subject,
             target=device.target.arch,

@@ -269,9 +269,7 @@ class Packed:
         return self.function.compute(f"trunc {wide} {clamped} to i{width}")
 
     def _average(self, op: str, x: str, y: str, width: int) -> str:
-        """The average of two lanes, summed one bit wider so it cannot wrap. A signed `vavgs` adds one before it halves
-        only when the sum is not negative, which rounds ties away from zero; an unsigned `vavgu` always adds one, and
-        `vhaddu` adds none, so it truncates."""
+        """The average of two lanes, summed one bit wider so it cannot wrap."""
         wide, signed = f"i{2 * width}", op.endswith("s")
         extend = "sext" if signed else "zext"
         left = self.function.compute(f"{extend} i{width} {x} to {wide}")
@@ -303,10 +301,7 @@ MAGNITUDE_BITS = 0x7FFF7FFF
 
 class FloatPair:
     """Prints the float pair rows of the `half2.` and `bfloat162.` catalog rows, a u32 word holding two lanes of one
-    float type. An arithmetic row computes on the two-lane vector, which NVPTX lowers to the packed instruction of its
-    lane type (`add.rn.f16x2`, `fma.rn.bf16x2`). A maximum or minimum picks each lane with the scalar extremum's
-    predicate, since `max.f16x2` from `llvm.maxnum` returns the other lane for a NaN. The sign rows are bit operations,
-    exact on every value."""
+    float type."""
 
     def __init__(self, function: Function, scalars: Scalars) -> None:
         self.function = function

@@ -1,7 +1,3 @@
-"""The error records of a kernel that raises on some lanes, on every device `krn.devices()` lists: the launch raises
-the lanes' error with the lane's block and thread named, and equal failures arrive as one group whose total counts
-every failing lane; a clean launch straight after it is correct, so the failure leaves no state behind."""
-
 import re
 
 import numpy as np

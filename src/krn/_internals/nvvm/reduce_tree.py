@@ -27,9 +27,7 @@ INTEGER_OPS = (Reduction.SUM,)
 
 class LaneTree:
     """A reduction over the `lanes` threads of one block, as its lane tree. A float tree computes float32 values, and
-    the caller widens float16 operands first. An integer tree sums int32 values. A block size outside the lane counts
-    the tree holds is refused here. `warp` is the target's reduction warp (`Target.reduction_warp`), the lanes one
-    butterfly folds."""
+    the caller widens float16 operands first. An integer tree sums int32 values."""
 
     def __init__(self, lanes: int, warp: int, integer: bool = False) -> None:
         if not valid_lanes(lanes):
@@ -63,16 +61,7 @@ class LaneTree:
         count: int,
         partial: str,
     ) -> str:
-        """The total of `count` elements over the lanes, which lane t folds as `lane_map` deals them cyclically. The
-        callback `value(register, position, inside)` emits one register of this lane: `register` is its index among the
-        lane's registers, `position` the i64 index of its element in the reduced elements, and `inside` the i1 that the
-        element lies below `count` (`true` when every lane's does). It returns the operand and the i1 that says whether
-        it is valid (`true` when it always is). The tree ANDs `inside` into the validity, so `value` must clamp
-        `position` to a real element when `inside` is false.
-        Every lane runs every register, with no branch around it, so a collective inside `value` is reached by every
-        lane. `lane` is the block's i64 thread rank, and `partial` the shared array of one element per warp, named with
-        its `@`, that the caller declares with this tree's element type. Returns the total, the same in every lane. Two
-        barriers order the partials, so the call must sit in uniform control flow."""
+        """The total of `count` elements over the lanes, which lane t folds as `lane_map` deals them cyclically."""
         if self.integer and op not in INTEGER_OPS:
             raise ValueError(f"an integer lane tree sums, not {op}")
         lane32 = function.compute(f"trunc i64 {lane} to i32")

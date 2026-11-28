@@ -14,11 +14,8 @@ def _index(value: JSON) -> int:
 
 @value
 class LogSite(Site):
-    """A log call: the logger it names, the level it logs at, its message, and the scalar indexes of its input contents.
-
-    contents: the indexes of the message's scalars that hold input tensor contents or tokens; a record hides them unless
-    its drain runs in the debug context.
-    """
+    """A log call: the logger it names, the level it logs at, its message, and the scalar indexes of its input
+    contents."""
 
     logger: str
     level: int

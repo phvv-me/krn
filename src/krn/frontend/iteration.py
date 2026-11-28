@@ -27,14 +27,7 @@ def items[E: Scalar](tensor: Tensor[E], /) -> Iterator[tuple[i64, ...]]: ...
 
 
 def items(*counts: Integer | int | Tensor) -> Iterator[i64] | Iterator[tuple[i64, ...]]:
-    """The items this thread owns out of `count`: thread `t` of `T` gets `t`, `t + T`, `t + 2T` and so on.
-
-    Across all threads each index below `count` is owned once, so a store indexed by the item writes each element
-    once. The index is an `i64`, so convert it to a narrower type to call a function that takes one. The loop variable
-    is read-only in its body; bind a new name to change its value. With several counts, `for b, c in items(n, m)` owns
-    each pair of a row-major `n` by `m` grid once: `b` is the row and `c` the column, each an `i64`, and the
-    pairs run as one flat `n * m` loop.
-    """
+    """The items this thread owns out of `count`: thread `t` of `T` gets `t`, `t + T`, `t + 2T` and so on."""
     intercepted_by_capture("items")
 
 

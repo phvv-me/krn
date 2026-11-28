@@ -1,16 +1,3 @@
-"""UTF-8 validity, code-point counts and code-point spans of the `krn.data.strings` kernels, on every device
-`krn.devices()` lists.
-
-Every 2-byte row (65536) and every 3-byte row (16777216) goes through `is_valid_utf8` and `first_invalid_byte`, and
-every well-formed row's code points go through `count_characters`. The reference is Python's `bytes.decode("utf-8")`:
-the validity, the first invalid byte (`UnicodeDecodeError.start`) and the code-point count. A closed form of Unicode's
-well-formed byte table (Table 3-7) must match Python on every row first, and its totals must be the closed-form counts:
-18304 valid two-byte rows, 2650112 valid three-byte rows, 1920 two-byte sequences (U+0080 to U+07FF) and 61440
-three-byte sequences (U+0800 to U+FFFF without surrogates). The spans
-check reverses, slices and searches rows that hold one of those code points followed by an ASCII byte, so every code
-point boundary must be found.
-"""
-
 import functools
 
 import numpy as np

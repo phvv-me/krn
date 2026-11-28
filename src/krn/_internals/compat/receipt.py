@@ -50,11 +50,7 @@ class ReceiptDevice:
 @value
 class Receipt:
     """One case's record. `case` is the roadmap task id, the example path or the test node id; `content_sha256` is the
-    text the case ran from, an example file or a documentation block, and None for a test. `oracle`, `metric` and
-    `threshold` name the numerical claim (C3 and C4 of the example contract), and `observed` is the value it measured.
-    `evidence_location` is the lake path of the ingested run, empty until `export.py locate` sets it. `exercised` is the
-    feature ids the run touched (`exercise.touched` over its captured IR); `warnings` are the warnings it printed. A
-    record fills a cell only when it passed, printed no warning and lists the cell's feature in `exercised`."""
+    text the case ran from, an example file or a documentation block, and None for a test."""
 
     schema: ClassVar[str] = "krn.receipt"
     version: ClassVar[int] = 4

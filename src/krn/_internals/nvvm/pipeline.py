@@ -14,8 +14,7 @@ COPY_SIZES = (4, 8, 16)
 @value
 class Ring:
     """The copy ring of one staged loop: its shared buffer and its stage count. Copy k is stage k, and its tile has the
-    shape `shapes[k]` at element `offsets[k]` of each stage, which takes `stage_elements` elements. `slot` is the i64
-    local that holds the stage of the iteration being computed."""
+    shape `shapes[k]` at element `offsets[k]` of each stage, which takes `stage_elements` elements."""
 
     buffer: TensorRef
     stages: int
@@ -27,8 +26,7 @@ class Ring:
 
 class CopyRing:
     """Prints the calls of a ring of `stages` stages into `function`: the copies, the commit of each iteration's group,
-    the wait that keeps `stages - 2` groups in flight, the barrier, and the drain after the loop. A target without
-    asynchronous copies moves each copy's bytes as a load and a store, so its commit, wait and drain print nothing."""
+    the wait that keeps `stages - 2` groups in flight, the barrier, and the drain after the loop."""
 
     def __init__(self, function: Function, stages: int) -> None:
         if stages < 2:
@@ -38,9 +36,7 @@ class CopyRing:
 
     def copy(self, destination: str, source: str, size: str, nbytes: int) -> None:
         """One copy of `nbytes` (4, 8 or 16) from the global pointer `source` to the shared pointer `destination`, both
-        typed operands such as `ptr addrspace(1) %x`. Only the first `size` bytes, an i32 operand, are read: the rest
-        are zero-filled, so a ragged chunk reads nothing beyond its tensor. On NVIDIA it is one cp.async, where 16-byte
-        copies bypass L1 (`cg`) and smaller ones cache (`ca`)."""
+        typed operands such as `ptr addrspace(1) %x`."""
         if nbytes not in COPY_SIZES:
             raise ValueError(f"cp.async copies 4, 8 or 16 bytes, not {nbytes}")
         if not self.function.asynchronous:

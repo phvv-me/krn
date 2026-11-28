@@ -122,10 +122,7 @@ def require_pmu(pmus: Mapping[str, int]) -> None:
 
 @value
 class Reading:
-    """A counter's value with the time it was enabled and the time it held a hardware slot.
-
-    `scaled` extrapolates a multiplexed counter; one that never held a slot keeps its raw zero.
-    """
+    """A counter's value with the time it was enabled and the time it held a hardware slot."""
 
     value: int
     enabled: int
@@ -139,10 +136,7 @@ class Reading:
 
 
 def refusal(number: int, feature: str, *, system_wide: bool) -> TargetError:
-    """The explained error for a failed perf_event_open, naming the sysctl or capability that would allow it.
-
-    A system-wide counter (pid -1) needs perf_event_paranoid 0 or CAP_PERFMON; an own-thread counter needs 2 or lower.
-    """
+    """The explained error for a failed perf_event_open, naming the sysctl or capability that would allow it."""
     if number in (errno.EACCES, errno.EPERM):
         scope = "system-wide" if system_wide else "own-thread"
         remedy = (
@@ -228,14 +222,7 @@ def open_hardware(event: str, pmu: str, kind: int, *, hybrid: bool, pid: int, cp
 
 
 class HardwareCounters:
-    """Generic events counted for the calling thread and the threads it creates while open.
-
-    Enter around a launch: `read()` sums every core PMU per event, and `metrics()` derives ipc, cache_miss_rate and
-    branch_miss_rate, omitting any whose denominator counted zero. Counters open only on entry, so an inactive
-    profiler allocates nothing here. A refused counter closes the ones already open and raises.
-
-    events: generic names from GENERIC_EVENTS. pmus: core PMU name to type; read from sysfs when omitted.
-    """
+    """Generic events counted for the calling thread and the threads it creates while open."""
 
     def __init__(self, events: Sequence[str] = tuple(GENERIC_EVENTS), *, pmus: Mapping[str, int] | None = None) -> None:
         unknown = [event for event in events if event not in GENERIC_EVENTS]

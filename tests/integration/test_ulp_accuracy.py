@@ -1,24 +1,3 @@
-"""ULP accuracy of the transcendental functions on every device `krn.devices()` lists. A result is measured against its
-float64 reference, in units of the float32 spacing at that reference, over references in the normal range. The metric is
-unrounded: the error is measured against the float64 value itself, not against its float32 rounding (manager ruling,
-2026-11-13), so a stated figure is a fraction of a unit and only this measure reproduces it. The stated
-figures are fractions (0.82, 1.53, 1.68), which only this unrounded measure can reproduce: a reference rounded to
-float32 reads whole units.
-
-N4 (fast-math bounds): each `krn.fast.math` function over a structured sweep of float32 patterns. Its bound is the `ulp`
-of its Approximation constant, read from krn; a function whose constant is absent has its maximum logged and no claim.
-On Apple a row whose definition says it prints the precise form must equal the strict function bit for bit. A target
-with no approximate form refuses a fast name by name, or resolves it to the exact (IEEE) implementation, which satisfies
-the fast contract (an upper bound on error); a resolution is visible in explain(), whose decisions must name the
-fallback ("exact implementation used"), and the result must equal the strict function bit for bit (manager ruling,
-2026-11-13).
-
-N5 (libm accuracy): each strict `krn.math` function over a seeded float32 sample and the structured sweep, its ULP
-histogram logged per target,
-and its maximum asserted against the figure its docstring or the roadmap states for that function on that target. A
-function with no stated figure on a target has its maximum logged and no claim.
-"""
-
 import logging
 
 import numpy as np
@@ -250,22 +229,17 @@ REFERENCE = {
 BINARY = frozenset({"div", "pow"})
 LIBM = ("exp", "log", "sin", "cos", "tanh", "erf", "rsqrt", "pow")
 
-# The figures a docstring or the roadmap states, per function and vendor, in ULP, as printed. The Apple figures are the
-# exhaustive measurements of math-coverage R4 (exp, log, tanh, pow), of the erf docstring and of the sin docstring. The
-# CPU figures are sampled worst cases from the docstrings, except sin, which is exhaustive; cos, tanh and pow state none
-# on CPU. The NVIDIA figures are the exhaustive precise-form measurements of card round C6 (math-coverage, 2026-11-09);
-# no NVIDIA device runs here.
 STATED = {
-    ("exp", "apple"): "2.0",  # roadmap/01-language/math-coverage.md, R4 exhaustive on M4 Pro
+    ("exp", "apple"): "2.0",
     ("log", "apple"): "3.0",
-    ("sin", "apple"): "3.45",  # math/__init__.py, sin docstring: exhaustive on apple_m4
-    ("pow", "apple"): "2.0",  # R4, 50M pairs
-    ("erf", "apple"): "1.68",  # math/__init__.py, erf docstring, exhaustive over float32 on apple_m4
-    ("exp", "cpu"): "0.514",  # math/__init__.py, exp docstring, sampled on neon
-    ("log", "cpu"): "0.81",  # math/__init__.py, log docstring: the host's logf, 0.554 on neon and 0.808 on avx2
-    ("sin", "cpu"): "0.8458",  # math/__init__.py, sin docstring: exhaustive on neon, the host libm's sinf
-    ("rsqrt", "cpu"): "0.5",  # math/__init__.py, rsqrt docstring: one Newton step on the exact residual
-    ("exp", "nv"): "1.93",  # roadmap/01-language/math-coverage.md, card round C6, exhaustive
+    ("sin", "apple"): "3.45",
+    ("pow", "apple"): "2.0",
+    ("erf", "apple"): "1.68",
+    ("exp", "cpu"): "0.514",
+    ("log", "cpu"): "0.81",
+    ("sin", "cpu"): "0.8458",
+    ("rsqrt", "cpu"): "0.5",
+    ("exp", "nv"): "1.93",
     ("log", "nv"): "0.86",
     ("sin", "nv"): "1.50",
     ("cos", "nv"): "1.51",
@@ -383,7 +357,7 @@ def test_fast_forms_without_an_approximate_form_refuse_or_resolve_and_say_so() -
                 continue
             precise = run_or_refuse(STRICT[name], device, name, *args)
             assert precise is not None and same_bits(got, precise), (name, device.target.arch)
-            out = krn.empty(xs.size, dtype=T.f32, device=device)  # the device arrays place the plan on this device
+            out = krn.empty(xs.size, dtype=T.f32, device=device)
             explanation = FAST[name].explain(*(krn.tensor(a, device=device) for a in args), out)
             decided = " ".join(part for row in explanation.decisions for part in row)
             assert "exact implementation used" in decided, (name, device.target.arch, decided)

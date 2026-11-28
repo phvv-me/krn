@@ -38,11 +38,7 @@ class ProgramErrors:
         return ErrorBuffer(capacity=capacity, slots=self.slots)
 
     def settle(self, memory: np.ndarray, origin: Callable[[], LaunchOrigin] | None = None) -> Exception | None:
-        """The exception a launch whose buffer is `memory` raises: None, its one failure, or a KernelErrorGroup.
-
-        origin is called only for a failure, so a launch that succeeds never resolves its source line. A launch whose
-        counter and flags are both zero claimed no record and raised nothing, so it is settled from its header alone.
-        """
+        """The exception a launch whose buffer is `memory` raises: None, its one failure, or a KernelErrorGroup."""
         if not memory[:8].view(np.uint32).any():
             return None
         buffer = ErrorBuffer.of(memory, self.slots)
@@ -88,8 +84,7 @@ def settle_all(pending: Sequence[PendingLaunch]) -> Exception | None:
 class ExpectedLaunches:
     """The launches of one stream whose error buffers no marker has settled yet, oldest first. A marker covers every
     launch expected before it, so settling through a marker settles each launch once, in launch order, and forgets it.
-    A failure stays here until a sync, an event wait or a read of a written tensor reaches it, even when the
-    event that marker returned was dropped."""
+    """
 
     def __init__(self) -> None:
         self._launches: deque[tuple[int, PendingLaunch]] = deque()

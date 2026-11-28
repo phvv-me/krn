@@ -1,5 +1,3 @@
-"""An operation a sibling module reaches through a relative import, which every target refuses on NVIDIA."""
-
 from krn import types as T
 from krn._internals.operation import operation, refuse
 from krn.facts.targets import NV

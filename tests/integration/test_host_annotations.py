@@ -1,7 +1,3 @@
-"""Annotations on the host launch path: a name undefined at launch reaches capture and is reported there with its file,
-line and column, never as a bare NameError; a configuration struct defined after its kernel is read when the kernel
-launches. Both hold on every device `krn.devices()` lists, through a launch and through `explain`."""
-
 import re
 
 import numpy as np

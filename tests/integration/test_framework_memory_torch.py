@@ -1,13 +1,3 @@
-"""The framework-memory clauses that torch 2.15 can check on the Mac, without the allocator: the stream of an MPS
-tensor, the device an import lands on, the copy routes, the ownership of a zero-copy import, and the permission record
-each import keeps.
-
-An import is read-only unless `write=True`: a kernel that stores to it is refused by name before the launch, and the
-producer's bytes are not changed. `copy=True` lets Metal take a read-only snapshot where it cannot share the memory, and
-a snapshot never takes a write, since the copy would not carry it back. The stream clause is checked as the order the
-host gives: torch's CPU writes land before a launch that follows them, and a krn write lands in the producer once `sync`
-returns. The allocator clause waits for runtime's allocator item."""
-
 import gc
 import mmap
 
@@ -18,7 +8,7 @@ import krn
 
 from ..helpers.dlpack import import_dlpack
 
-torch = pytest.importorskip("torch")  # a named skip where torch is absent, such as the card environments
+torch = pytest.importorskip("torch")
 
 from krn import Items, Vector, items, kernel  # noqa: E402
 from krn import types as T  # noqa: E402
@@ -65,7 +55,7 @@ def test_an_aligned_cpu_tensor_imports_zero_copy_onto_the_default_device_and_out
     assert imported.allocation.provider is Provider.IMPORTED and imported.allocation.producer == "Tensor"
     with pytest.raises(OwnershipError, match="exporter's deleter"):
         imported.allocation.require_pool(device.token, instead="free the producer instead")
-    producer[0] = 99.0  # the producer's later write is visible through the import: one memory, no copy
+    producer[0] = 99.0
     assert imported.numpy()[0] == 99.0
     del producer
     gc.collect()
@@ -102,12 +92,12 @@ def test_a_write_import_stores_into_the_producer_once_the_launch_has_settled() -
     device = _apple()
     mapping, producer = _whole_pages()
     producer[:] = torch.arange(ELEMENTS, dtype=torch.float32)
-    producer.add_(1.0)  # torch's CPU write lands before the launch that follows it: the stream order the host gives
+    producer.add_(1.0)
     expected = 2.0 * producer.numpy().copy()
     imported = import_dlpack(producer, T.f32, write=True)
     assert imported.permission.write and imported.permission.borrowed
     scale[device](imported, launch=Items(ELEMENTS))
-    device.sync()  # a torch read before this sync would race the launch, so the check waits for it
+    device.sync()
     np.testing.assert_array_equal(producer.numpy(), expected)
     del mapping
 
@@ -116,7 +106,7 @@ def test_an_unaligned_import_is_refused_by_name_and_a_read_only_snapshot_is_take
     device = _apple()
     mapping = mmap.mmap(-1, 2 * PAGE)
     full = torch.frombuffer(mapping, dtype=torch.float32)
-    producer = full[1 : ELEMENTS + 1]  # one page of values, starting four bytes into a page: not page aligned
+    producer = full[1 : ELEMENTS + 1]
     producer[:] = torch.arange(ELEMENTS, dtype=torch.float32)
     with pytest.raises(TargetError, match="whole pages") as refused:
         import_dlpack(producer, T.f32)
@@ -126,7 +116,7 @@ def test_an_unaligned_import_is_refused_by_name_and_a_read_only_snapshot_is_take
     assert snapshot.allocation.provider is Provider.POOL, "a snapshot is krn's own memory, which krn may free"
     snapshot.allocation.require_pool(device.token, instead="none")
     expected = producer.numpy().copy()
-    producer[:] = 0.0  # the producer changes after the snapshot: the snapshot keeps the values it took
+    producer[:] = 0.0
     out = krn.tensor(np.zeros(ELEMENTS, np.float32), device=device)
     copy_into[device](snapshot, out, launch=Items(ELEMENTS))
     device.sync()
@@ -149,7 +139,7 @@ def test_a_strided_import_is_refused_unless_a_read_only_snapshot_is_granted() ->
     mapping = mmap.mmap(-1, PAGE)
     full = torch.frombuffer(mapping, dtype=torch.float32)
     full[:] = torch.arange(full.numel(), dtype=torch.float32)
-    producer = full[::2]  # every other element: a strided view, not a dense one
+    producer = full[::2]
     with pytest.raises(TargetError, match="strided"):
         import_dlpack(producer, T.f32)
     snapshot = import_dlpack(producer, T.f32, copy=True)
@@ -166,7 +156,7 @@ def test_an_mps_tensor_is_refused_by_name_and_the_synchronised_copy_route_round_
     producer = torch.arange(8, dtype=torch.float32, device="mps")
     with pytest.raises(TargetError, match=r"torch\.mps\.synchronize"):
         krn.tensor(producer, dtype=T.f32)
-    torch.mps.synchronize()  # the stream clause: the producer's queued writes are done before krn reads the bytes
+    torch.mps.synchronize()
     copied = krn.tensor(producer.cpu().numpy(), device=krn.device())
     np.testing.assert_array_equal(copied.numpy(), np.arange(8, dtype=np.float32))
 
@@ -182,7 +172,7 @@ def test_the_numpy_copy_route_round_trips_a_torch_cpu_tensor_exactly_including_n
 
 def test_krn_asarray_views_a_torch_cpu_tensor_through_dlpack_and_records_the_route() -> None:
     producer = torch.arange(6, dtype=torch.float32)
-    tensor = krn.asarray(producer)  # the view form: krn.tensor copies by default, as torch.tensor does
+    tensor = krn.asarray(producer)
     np.testing.assert_array_equal(tensor.numpy(), producer.numpy())
-    expected = Route.DLPACK if isinstance(krn.device(), AppleGPUDevice) else Route.VIEW  # Metal shares whole pages only
+    expected = Route.DLPACK if isinstance(krn.device(), AppleGPUDevice) else Route.VIEW
     assert tensor.allocation.route is expected, tensor.allocation.route

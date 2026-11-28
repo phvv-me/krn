@@ -40,9 +40,7 @@ class Segment:
 
 @value
 class Swizzle:
-    """Where a shared word lives. Padding puts each row `row_stride` bytes after the last. An XOR swizzle, CuTe's
-    Swizzle<B, M, S>, then flips the `bits` bits from `base` up with the `bits` bits `shift` above them, which permutes
-    the words of the tile. The logical strides of a view are untouched: only storage moves."""
+    """Where a shared word lives. Padding puts each row `row_stride` bytes after the last."""
 
     row_stride: int
     bits: int = 0
@@ -84,9 +82,7 @@ class SharedLayout:
         chunk_bytes: int = WORD_BYTES,
     ) -> SharedLayout:
         """The smallest row stride, from the packed row upward, that makes every phase conflict free and keeps rows
-        aligned. Strides repeat every bank window, so a window of candidates decides the answer. When no padding does,
-        the packed rows take the first XOR swizzle that does, with the fewest bits, then the lowest base and shift. An
-        XOR moves whole `chunk_bytes` runs, so a reader of 16-byte chunks (ldmatrix, cp.async) passes 16."""
+        aligned. Strides repeat every bank window, so a window of candidates decides the answer."""
         for stride in range(shape.row_bytes, shape.row_bytes + WINDOW_BYTES, shape.elem_bytes):
             layout = cls(shape=shape, swizzle=Swizzle(row_stride=stride))
             if stride % alignment == 0 and all(layout.degree(phase) == 1 for phase in phases):

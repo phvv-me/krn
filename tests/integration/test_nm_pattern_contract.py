@@ -1,11 +1,3 @@
-"""The N:M pattern contract of `NM` on every device `krn.devices()` lists: the 2:4 patterns of f16, bf16, s8, u8, e4m3
-and e5m2 round-trip, `prune` keeps the largest magnitudes with ties to the earlier entry, a group with too many nonzero
-entries and a column count that holds no whole group are refused by name, and the patterns without a row (1:2 for
-float16, 2:4 for float32) are refused by name. Packing runs on the host and the instruction table does not depend on
-the device, so these hold on every target; the sparse product itself runs only on NVIDIA and is checked in
-`test_nm_sparse_tensor_cores.py`. The reference prune is written here, without krn.
-"""
-
 import re
 
 import ml_dtypes
@@ -16,7 +8,7 @@ import krn
 from krn.errors import TargetError
 from krn.la.sparse import N1M2, N2M4, NM
 
-M, K = 64, 256  # whole instruction tiles of 16 rows and 64 columns, so every 2:4 row takes these shapes
+M, K = 64, 256
 HOSTS = {
     "f16": np.float16,
     "bf16": ml_dtypes.bfloat16,
@@ -45,12 +37,10 @@ def reference_prune(dense: np.ndarray) -> np.ndarray:
 
 def test_a_matrix_that_holds_the_pattern_round_trips_through_from_dense_on_every_device() -> None:
     dense = reference_prune(integers(11, (M, K)))
-    dense[np.random.default_rng(12).random((M, K)) < 0.3] = (
-        0  # groups with fewer than two nonzero entries still hold 2:4
-    )
+    dense[np.random.default_rng(12).random((M, K)) < 0.3] = 0
     for device in krn.devices():
         for name, host in HOSTS.items():
-            operand = np.abs(dense) if host is np.uint8 else dense  # an unsigned operand holds no negative value
+            operand = np.abs(dense) if host is np.uint8 else dense
             sparse = NM.from_dense(krn.tensor(operand.astype(host), device=device), N2M4)
             np.testing.assert_array_equal(
                 sparse.to_dense().astype(np.float64),
@@ -81,7 +71,7 @@ def test_a_group_with_three_nonzero_entries_is_refused_by_name_wherever_it_sits_
 
 
 def test_a_column_count_that_holds_no_whole_group_is_refused_by_name_on_every_device() -> None:
-    dense = integers(41, (M, K - 2))  # two columns short of whole groups of four
+    dense = integers(41, (M, K - 2))
     for device in krn.devices():
         with pytest.raises(ValueError, match="multiple of 4"):
             NM.from_dense(krn.tensor(dense.astype(np.float16), device=device), N2M4)

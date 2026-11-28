@@ -1,9 +1,3 @@
-"""An f32 dot under reproducibility native stays within the f32 dot bound of NumPy float64 on every device
-`krn.devices()` lists. Under repeatable it stays on the per-element fma fold, which is bit-identical across two tilings.
-Under portable the dot is refused by name on every device: the roadmap's PORTABLE contract refuses opaque accumulation
-(apple_m4's simdgroup entry) and an accumulate with no shared algorithm (neon). The f32 matrix route itself is read from
-explain() by the probe, since the route is a choice of the target and not a property of the result."""
-
 import numpy as np
 import pytest
 

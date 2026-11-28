@@ -4,9 +4,7 @@ from .. import types as T
 
 @kernel
 def quantize(x, codes, scales) -> None:
-    """MX codes and e8m0 scales of the float vector `x`, one scale a block.
-
-    A block is `codes.shape[0] // scales.shape[0]` values."""
+    """MX codes and e8m0 scales of the float vector `x`, one scale a block."""
     size = codes.shape[0] // scales.shape[0]
     saturated = T.f32(2.0**100).to(codes.dtype).to(T.f32)
     emax = math.ilogb(saturated)
@@ -25,9 +23,7 @@ def quantize(x, codes, scales) -> None:
 
 @kernel
 def block_scale(amax: T.f32, bad, emax: T.i32) -> T.f32:
-    """The MX scale of a block whose largest size is `amax`: 2^(floor(log2 amax) - emax), inside an e8m0.
-
-    A block of zeros takes 1, and a block that holds a NaN (`bad`) takes the NaN scale."""
+    """The MX scale of a block whose largest size is `amax`: 2^(floor(log2 amax) - emax), inside an e8m0."""
     if bad:
         return math.sqrt(T.f32(-1.0))
     if amax > 0.0:
@@ -37,17 +33,7 @@ def block_scale(amax: T.f32, bad, emax: T.i32) -> T.f32:
 
 @kernel
 def mapped(function, codes, scales, out, out_scales) -> None:
-    """`function` of each value of an MX vector, as MX codes and scales of the same format.
-
-    A function of a block-scaled value returns its format with new scales (owner, 2026-11-20). A block is decoded
-    with its scale, the kernel `function` is applied in float32, and the results take the scale of their own block
-    by the rule of `quantize`. No hardware computes a function in a block-scaled format: PTX has the conversions
-    (`cvt`) and the block-scaled product (`mma.block_scale` on sm_120a, `tcgen05.mma` on sm_100a) alone, NVVM IR has
-    no type or intrinsic for one, and a library dequantizes, computes and quantizes again (TensorRT's dynamic
-    quantization, Microsoft's MX library). The function runs twice an element, once for the scale and once for the
-    code, since a kernel holds no array of a block's results. An NVFP4 vector takes the 3 steps (`dequantize_nvfp4`,
-    the function, `quantize_nvfp4`) until a block-scaled value is one argument: its 2 tensor scales would give a
-    fused kernel 7 parameters."""
+    """`function` of each value of an MX vector, as MX codes and scales of the same format."""
     size = codes.shape[0] // scales.shape[0]
     emax = math.ilogb(T.f32(2.0**100).to(out.dtype).to(T.f32))
     for b in items(scales.shape[0]):
@@ -66,10 +52,7 @@ def mapped(function, codes, scales, out, out_scales) -> None:
 
 @kernel
 def dequantize(codes, scales, out) -> None:
-    """The float vector of codes and scales, each code times its block's scale.
-
-    It is exact in float32 for MX codes and for integer codes of 24 bits and fewer, and rounded once for wider
-    integers."""
+    """The float vector of codes and scales, each code times its block's scale."""
     size = codes.shape[0] // scales.shape[0]
     for i in items(codes.shape[0]):
         out[i] = codes[i].to(T.f32) * scales[i // size].to(T.f32)
@@ -77,17 +60,7 @@ def dequantize(codes, scales, out) -> None:
 
 @kernel
 def quantize_integers(x, codes, scales) -> None:
-    """Integer codes and e8m0 scales of the float vector `x`, one power-of-two scale a block.
-
-    A block is `codes.shape[0] // scales.shape[0]` values: a block of 1 is a scale a value, a block the length of a
-    row or a tile is one for it, and one scale covers the whole vector.
-
-    A block takes the scale 2^(floor(log2 amax) - digits), where `digits` is the bits of a code after its sign and its
-    first bit, so the largest value of a block uses every bit of a code. A value over its scale is exact, and is
-    rounded to the nearest whole number, a tie to the even one; a value that rounds up to the first number past the
-    type is held at the top of it. A block of zeros takes the scale 1, and a block holding a NaN takes the NaN scale
-    with zero codes, so `dequantize` gives a NaN for each of its values. The least scale is 2^-126, the least
-    normal float32, since a device may read a smaller one as zero."""
+    """Integer codes and e8m0 scales of the float vector `x`, one power-of-two scale a block."""
     size = codes.shape[0] // scales.shape[0]
     digits = T.info(codes.dtype).bits - 2
     top = math.nextafter(math.exp2(T.f32(digits + 1)), T.f32(0.0))
@@ -108,12 +81,7 @@ def quantize_integers(x, codes, scales) -> None:
 
 @kernel
 def scaled_product(a, a_scales, b, b_scales, codes, scales) -> None:
-    """The product of 2 vectors of integer codes with block scales: `codes` and `scales` of a * b.
-
-    A code of the result is the product of the 2 codes in the integer type of `codes`, and a scale the product of the
-    2 scales, so the product is exact where `codes` has twice the bits of the operands and the scale is a normal
-    float32; past that a code wraps, as an integer does, and a scale is held at the end of e8m0. The 3 vectors share
-    one block size, and a NaN scale stays one."""
+    """The product of 2 vectors of integer codes with block scales: `codes` and `scales` of a * b."""
     size = codes.shape[0] // scales.shape[0]
     for block in items(scales.shape[0]):
         scales[block] = (a_scales[block].to(T.f32) * b_scales[block].to(T.f32)).to(scales.dtype)
@@ -124,10 +92,7 @@ def scaled_product(a, a_scales, b, b_scales, codes, scales) -> None:
 
 @kernel
 def moved_to_scale[I: T.sint](code: I, places: T.i32) -> I:
-    """`code` divided by 2**places and rounded to the nearest whole number, a tie to the even one.
-
-    A code moved to a scale that is `places` powers of two coarser, in the integer type of the code. Past the bits
-    of the type less 2 nothing is left of a code."""
+    """`code` divided by 2**places and rounded to the nearest whole number, a tie to the even one."""
     most = T.info(code.dtype).bits - 2
     one = code * 0 + 1
     shift = math.min(places, T.i32(most)).to(code.dtype)
@@ -141,13 +106,7 @@ def moved_to_scale[I: T.sint](code: I, places: T.i32) -> I:
 
 @kernel
 def scaled_sum(a, a_scales, b, b_scales, codes, scales) -> None:
-    """The sum of 2 vectors of integer codes with block scales: `codes` and `scales` of a + b.
-
-    A block of the result takes the coarser of the 2 scales, and the codes of the finer operand move to it, each
-    rounded to the nearest whole number with a tie to the even one, as a float sum drops the low bits of its smaller
-    operand. The sum of 2 codes is taken in the integer type of `codes`, which holds every sum when it is wider than
-    the operands and wraps past its ends as an integer does. The 3 vectors share one block size, and a NaN scale
-    stays one."""
+    """The sum of 2 vectors of integer codes with block scales: `codes` and `scales` of a + b."""
     size = codes.shape[0] // scales.shape[0]
     for block in items(scales.shape[0]):
         first, second = a_scales[block].to(T.f32), b_scales[block].to(T.f32)
@@ -165,17 +124,7 @@ def scaled_sum(a, a_scales, b, b_scales, codes, scales) -> None:
 
 @kernel
 def quantize_affine(x, codes, scales, zeros) -> None:
-    """Integer codes of the float vector `x` with a float32 scale and a zero point a block.
-
-    It is the form int8 inference uses: a value is scale * (code - zero). The codes are `i8`, `u8`, `i16` or `u16`,
-    and a block is `codes.shape[0] // scales.shape[0]` values: one, a row or a tile, or the whole vector.
-
-    A block takes the scale (high - low) / (top - bottom), where low and high are its least and its largest value
-    with zero taken among them, so that zero is itself a code, and bottom and top are the ends of the type of the
-    codes. Its zero point is bottom - low / scale, rounded to the nearest whole number. A code is x / scale rounded
-    to the nearest whole number, a tie to the even one, plus the zero point, held at the ends of the type. A block
-    that is zero everywhere takes the scale 1, and a block holding a NaN takes a NaN scale with zero codes, so
-    `dequantize_affine` gives a NaN for each of its values."""
+    """Integer codes of the float vector `x` with a float32 scale and a zero point a block."""
     size = codes.shape[0] // scales.shape[0]
     bottom, top = T.f32(T.info(codes.dtype).min), T.f32(T.info(codes.dtype).max)
     for block in items(scales.shape[0]):
@@ -197,9 +146,7 @@ def quantize_affine(x, codes, scales, zeros) -> None:
 
 @kernel
 def dequantize_affine(codes, scales, zeros, out) -> None:
-    """The float vector of affine codes, in float32.
-
-    A value is scale * (code - zero) for each code and the scale and zero point of its block."""
+    """The float vector of affine codes, in float32."""
     size = codes.shape[0] // scales.shape[0]
     for i in items(codes.shape[0]):
         out[i] = scales[i // size] * (codes[i].to(T.f32) - zeros[i // size].to(T.f32))
@@ -231,9 +178,7 @@ def quantize_nvfp4(x, codes, scales, tensor_scale: T.f32) -> None:
 
 @kernel
 def dequantize_nvfp4(codes, scales, tensor_scale: T.f32, out) -> None:
-    """The float vector of NVFP4 codes, E4M3 scales and the tensor scale, in float32.
-
-    A value is (code * scale) * tensor_scale."""
+    """The float vector of NVFP4 codes, E4M3 scales and the tensor scale, in float32."""
     size = codes.shape[0] // scales.shape[0]
     for i in items(codes.shape[0]):
         out[i] = codes[i].to(T.f32) * scales[i // size].to(T.f32) * tensor_scale

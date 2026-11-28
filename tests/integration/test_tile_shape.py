@@ -1,7 +1,3 @@
-"""The tile sizes of a configured kernel: a bracket `TileShape(...)` sets them by position, a call without it takes the
-struct's defaults, and both give NumPy's result on every device `krn.devices()` lists. A TileShape of the wrong length
-is refused by name."""
-
 import numpy as np
 import pytest
 

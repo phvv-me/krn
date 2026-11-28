@@ -1,6 +1,3 @@
-"""A module-qualified call that returns a tuple unpacks in a kernel, as a bare imported name does:
-`a, b = math.frexp(x)` matches NumPy's frexp on every device `krn.devices()` lists."""
-
 import numpy as np
 
 import krn

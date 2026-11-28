@@ -38,14 +38,7 @@ def _is_contiguous(order: Sequence[int], shape: Sequence[int], byte_strides: Seq
 
 @value
 class Layout:
-    """The class of one array's storage, keyed into the specialization of every launch that takes the array.
-
-    `order` lists the axes that carry addresses, from the largest byte stride to the smallest. `unit_axis` is the
-    innermost of them when its stride is one element. `contiguous` says every element fills its own bytes, and
-    `broadcast` lists the axes longer than one with a zero stride. `alignment` is the base address's alignment in bytes,
-    up to ALIGNMENT. The divisibility fields give each axis's extent and element stride as 16, 4 or 1; an axis of extent
-    one is 16, since it constrains no access.
-    """
+    """The class of one array's storage, keyed into the specialization of every launch that takes the array."""
 
     order: tuple[int, ...]
     unit_axis: int | None
@@ -57,10 +50,7 @@ class Layout:
 
     @property
     def specialization(self) -> tuple[tuple[int, ...], int | None, bool, tuple[int, ...]]:
-        """The layout's part of the specialization key: axis order, unit axis, contiguity and broadcast axes.
-
-        Alignment and divisibility stay out until code generation emits vector loads from them, because a key wider
-        than what the compiler reads recompiles a kernel for nothing."""
+        """The layout's part of the specialization key: axis order, unit axis, contiguity and broadcast axes."""
         return self.order, self.unit_axis, self.contiguous, self.broadcast
 
     def __post_init__(self) -> None:
@@ -128,8 +118,7 @@ def _classify(shape: tuple[int, ...], byte_strides: tuple[int, ...], itemsize: i
 
 def layout_of(argument: np.ndarray | Tensor) -> Layout:
     """The layout of an array of any dtype and shape: a host array's, read from its strides and data address, or a
-    device tensor's, read from its view. A device tensor's storage is allocated at least 16-byte aligned, so its byte
-    offset alone sets its alignment."""
+    device tensor's, read from its view."""
     if isinstance(argument, np.ndarray):
         return _classify(argument.shape, argument.strides, argument.itemsize, math.gcd(argument.ctypes.data, ALIGNMENT))
     view = argument.view

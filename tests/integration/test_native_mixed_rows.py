@@ -1,8 +1,3 @@
-"""A native row keyed on two dtypes runs on every Apple device `krn.devices()` lists: its printed name takes each
-operand at the dtype its key names, so the value stays an i32 and the lane an i16, and a Python literal lane takes
-the lane's type. Each simdgroup holds the value of its lane exactly, as NumPy gives it, and the IR of each kernel
-names the symbol."""
-
 import numpy as np
 
 import krn
@@ -13,8 +8,8 @@ from krn.compiler.dtypes import I32, sint
 from krn.debug import capture
 from krn.facts.targets import Apple
 
-WIDTH = 32  # the lanes of a simdgroup on every Apple target
-FULL = 2 * WIDTH  # two simdgroups in one block
+WIDTH = 32
+FULL = 2 * WIDTH
 
 
 @missing(instead="broadcast_lane takes an i32 value and an i16 lane, which only Apple prints")

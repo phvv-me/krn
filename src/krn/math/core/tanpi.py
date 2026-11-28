@@ -11,13 +11,7 @@ from .sinpi import sinpi
 @operation
 def tanpi[F: fp](x: F) -> F:
     """Tangent of pi * x, with x in units of pi; an infinite argument and a NaN argument give NaN. At a half integer,
-    where the tangent has a pole, the value is the device's own and is not measured.
-
-    Accuracy, vendor figures: Apple 6 ulp (Metal Shading Language, table 8.1); NVIDIA: the composite
-    sinpi(x) / cospi(x), since libdevice has no tanpi, so no vendor figure. Measured: no sampled ULP bound yet.
-    Related: tan, which takes its argument in radians.
-
-    """
+    where the tangent has a pole, the value is the device's own and is not measured."""
     intercepted_by_capture("math.tanpi")
 
 

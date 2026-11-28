@@ -1,6 +1,3 @@
-"""Kernels that call the operations of `operation_core`: each reaches a row that takes a default, an aligned row or a
-bounded loop, and the ones that call a printed name with declared effects, inside and outside a loop or a branch."""
-
 from krn import Vector, items, kernel
 from krn import types as T
 

@@ -12,10 +12,5 @@ from ._operand_sets import DOT_OPERANDS
 @missing(instead="dp2a_lo takes i32 or u32 operands: convert them with .to(i32) or .to(u32)")
 @declaration
 def dp2a_lo[T: Integer](a: T, b: T, c: T) -> T:
-    """`c` plus the two products of the 16-bit halves of `a` with bytes 0 and 1 of `b`, wrapping at the width.
-
-    Supported on:
-        NVIDIA: the `dp2a.lo` instruction; AMD, Apple and CPU: two `bfe` products; intel refused
-
-    """
+    """`c` plus the two products of the 16-bit halves of `a` with bytes 0 and 1 of `b`, wrapping at the width."""
     native_only("math.dp2a_lo")

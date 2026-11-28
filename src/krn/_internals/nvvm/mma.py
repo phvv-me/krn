@@ -33,8 +33,7 @@ class MMAProduct:
 
     def load_b(self, shared: TileAddress, lane: str, row0: str, col0: str, transposed: bool) -> tuple[str, str]:
         """The 16x8 block of B at (row0, col0), by `ldmatrix.x2`. A tile stored [N][K] is read without `.trans`: lane l
-        supplies the row n = `l & 7` and the column `8 * ((l >> 3) & 1)`. A tile stored [K][N] is read with `.trans`:
-        lane l supplies the row k = `l & 15`."""
+        supplies the row n = `l & 7` and the column `8 * ((l >> 3) & 1)`."""
         if transposed:
             row, col = self._index(lane, 15, row0, None), col0
         else:

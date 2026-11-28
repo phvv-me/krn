@@ -77,9 +77,7 @@ def children(e: Expr | Stmt) -> Iterator[Expr]:
 
 
 def can_be_invalid(e: Expr, masked: frozenset[str] | set[str]) -> bool:
-    """Whether `e` can have an invalid lane, given the tile variables known to. A count's lanes are the rows of its
-    operand: a row past the operand's valid box is invalid, while a logical row with no valid lane along the axis is
-    still valid, so that it can be reported as an empty row."""
+    """Whether `e` can have an invalid lane, given the tile variables known to."""
     match e:
         case TileLoad(slices=slices) if all(each.inside for each in slices):
             return False
@@ -101,9 +99,7 @@ def can_be_invalid(e: Expr, masked: frozenset[str] | set[str]) -> bool:
 @value
 class EmptyMean:
     """A reduction over a tensor axis that a launch can see empty: a mean's count, or a maximum or minimum, which raise
-    over a row with no valid lane. `op` names it, a count by the mean it serves, `reduced` holds the tensor dims that
-    the reduced lanes read, one per tile load feeding them, and `rows` the dims of the other axes, which give the
-    logical rows."""
+    over a row with no valid lane."""
 
     span: Span
     op: Reduction | Serves

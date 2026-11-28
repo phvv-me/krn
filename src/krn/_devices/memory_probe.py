@@ -8,8 +8,7 @@ from ..hw.devices.base import Allocation, MemoryAccess, allocation_instead
 
 class Outcome(StrEnum):
     """ADMITTED only when the round trip ran to the end and returned the host's values. UNSUPPORTED is an access fact
-    that says the class is absent. UNPROBED is a fact the access did not measure (None), or a class the access admits
-    with no round trip in krn yet; it is never read as hardware lacking it."""
+    that says the class is absent."""
 
     ADMITTED = auto()
     FAULTED = auto()
@@ -30,11 +29,7 @@ class AllocationProbe:
 def probe_allocations(
     access: MemoryAccess, target: str, round_trips: Mapping[Allocation, Callable[[], None]]
 ) -> tuple[AllocationProbe, ...]:
-    """One record per allocation class, in declaration order.
-
-    A round trip signals wrong values with AssertionError, a refusal by the hardware with HardwareError and a driver
-    error, a page fault included, with RuntimeError; each is recorded, never passed over.
-    """
+    """One record per allocation class, in declaration order."""
     return tuple(_probe(allocation, access, target, round_trips.get(allocation)) for allocation in Allocation)
 
 

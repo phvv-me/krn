@@ -129,15 +129,7 @@ def _y1_hankel_rs[F: fp](t: F) -> F:
 @operation
 def y1[F: fp](x: F) -> F:
     """The Bessel function of the second kind of order 1: -infinity at zero, NaN below zero, and NaN at infinity (scipy
-    y1). Boost.Math's rational approximations on (0, 4] and (4, 8] with the J1 term, and its Hankel form above 8
-    (Xiaogang Zhang, 2006, Boost Software License 1.0; the coefficients are those of Boost's bessel_y1.hpp, ported as
-    literals).
-
-    Approximate, measured on apple_m4 over a dense grid of float32 values: within the larger of 4 ulp of the value and
-    2e-6 absolute. Below magnitude 1 the worst absolute error is 3.8e-7 (on (4, 8], the rational branch), and the worst
-    ulp error is 3.1 where the value is at least 1. The 2e-6 floor is 5 times the largest error measured below magnitude
-    1 on Apple and neon. Not measured beyond |x| = 1e6.
-    """
+    y1)."""
     j = j1(x)
     z = 2.0 * j / math.pi
     f1 = (x + 2.1971413260310170351) * ((x - 2.1953125) - 0.0018288260310170351490)

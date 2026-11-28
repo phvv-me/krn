@@ -4,10 +4,7 @@ from .umulhi import umulhi
 
 @operation
 def mulhi(x: i32, y: i32) -> i32:
-    """The high 32 bits of the signed product of x and y, as CUDA's __mulhi.
-
-    It is the unsigned high part, less y where x is negative and less x where y is negative, all in 32 bits, as
-    `mul64hi` is in 64."""
+    """The high 32 bits of the signed product of x and y, as CUDA's __mulhi."""
     unsigned_x = x.to(u32)
     unsigned_y = y.to(u32)
     high = umulhi(unsigned_x, unsigned_y)

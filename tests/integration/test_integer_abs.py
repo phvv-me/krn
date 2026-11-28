@@ -1,7 +1,3 @@
-"""`abs` of a signed 32-bit integer on every device `krn.devices()` lists. Integers wrap (CONTRIBUTING rule 12), so the
-absolute value of the signed minimum is the minimum itself, and `abs` of every other lane is exact. A device that raises
-on the minimum is a defect this case keeps red until the fix lands."""
-
 import numpy as np
 import pytest
 

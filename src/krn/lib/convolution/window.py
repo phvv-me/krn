@@ -3,11 +3,7 @@ from ... import Const, struct
 
 @struct
 class Window:
-    """Where tap `f` of an output position `o` reads along depth, height and width.
-
-    The input index is `o * scale + offset + f * dilation`, and the weight's tap is `f`, or `k - 1 - f` when `flip` is
-    1. The fields are constants of the specialization, one per convolution geometry, so the kernel folds them.
-    """
+    """Where tap `f` of an output position `o` reads along depth, height and width."""
 
     scale_d: Const[int]
     scale_h: Const[int]

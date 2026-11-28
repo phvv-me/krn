@@ -1,13 +1,3 @@
-"""Alignment and aliasing of array arguments on every device `krn.devices()` lists (feature-coverage M4).
-
-A NumPy view whose byte offset or strides are not multiples of its element size cannot be read as elements, so the view
-is refused by name before any device work, and the aligned copy the caller makes reads exactly. Two arguments of one
-launch whose bytes overlap are refused by name when one of them is written, a TypeError naming both
-(lang-decision-overlap, docs/borrows.md). Overlapping arguments that are only read are allowed and read exactly. Device
-tensors have no host bytes, so the host check does not see their overlap: the device row below is red until the check
-reads device extents.
-"""
-
 import numpy as np
 import pytest
 

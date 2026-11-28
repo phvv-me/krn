@@ -47,25 +47,19 @@ def add_rz[F: fp](a: F, b: F) -> F:
 
 @operation
 def sub_rd[F: fp](a: F, b: F) -> F:
-    """The difference rounded toward minus infinity.
-
-    It is the sum of a and the negation of b, which is exact."""
+    """The difference rounded toward minus infinity."""
     return add_rd(a, -b)
 
 
 @operation
 def sub_ru[F: fp](a: F, b: F) -> F:
-    """The difference rounded toward plus infinity.
-
-    It is the sum of a and the negation of b, which is exact."""
+    """The difference rounded toward plus infinity."""
     return add_ru(a, -b)
 
 
 @operation
 def sub_rz[F: fp](a: F, b: F) -> F:
-    """The difference rounded toward zero.
-
-    It is the sum of a and the negation of b, which is exact."""
+    """The difference rounded toward zero."""
     return add_rz(a, -b)
 
 

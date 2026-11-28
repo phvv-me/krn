@@ -20,8 +20,7 @@ class CoreCompiler(NativeCompiler):
     def build(self, text: str, flags: Sequence[str], *, lineinfo: bool, debug: bool) -> Build:
         """The PTX and cubin of the printed NVVM `text`, compiled by libNVVM under `flags`: the libNVVM options the
         kernel's numerics select, which the backend also keeps in the cache key. The cubin links that PTX, so both come
-        from one build. `lineinfo` asks the PTX-to-cubin step for the line tables libNVVM writes under its flag; `debug`
-        asks for the full debug information at no optimization, as the `-g -opt=0` flags ask libNVVM."""
+        from one build."""
         functions = header_link.called(text)
         if functions:
             kernel = self._compiled(header_link.marked(text), (*flags, header_link.LINK_TIME))
@@ -36,9 +35,8 @@ class CoreCompiler(NativeCompiler):
         return Build(ptx=ptx, cubin=bytes(Program(ptx, "ptx", options).compile("cubin").code))
 
     def _compiled(self, text: str, flags: Sequence[str]) -> bytes:
-        """What libNVVM compiles `text` to under `flags`: PTX, or link-time IR where they ask for it. libdevice
-        joins the program: the printer calls its `__nv_*` functions, and an unlinked call reaches nvJitLink. The
-        libNVVM program is destroyed on every path."""
+        """What libNVVM compiles `text` to under `flags`: PTX, or link-time IR where they ask for it. libdevice joins
+        the program: the printer calls its `__nv_*` functions, and an unlinked call reaches nvJitLink."""
         program = nvvm.create_program()
         try:
             for name, module in (("libdevice.10.bc", _libdevice()), ("krn.ll", text.encode())):

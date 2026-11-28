@@ -1,12 +1,3 @@
-"""Recorded basic-math fixes on every device `krn.devices()` lists. GELU in float32 is the exact Gaussian form,
-checked against Python's erf in float64, and a half operand is refused with the conversion to write, since a half
-has no form of it. A call's operands are evaluated once: a helper that counts
-its calls runs once per element. A target that flushes subnormals warns once per site over repeated launches. An
-f32 product on a target without a matrix unit takes the scalar fallback, which fuses each product:
-1 * -1 + (1 + 2**-23) * (1 - 2**-23) is -2**-46 when fused and 0 when each product rounds first.
-The matrix route is checked by its route only, since the matrix unit's rounding is not promised. The ragged mean
-is in test_empty_mean.py and the single rounding of math.fma in test_fma_boundary.py."""
-
 import math
 import warnings
 
@@ -87,7 +78,6 @@ def test_gelu_is_the_exact_gaussian_form_in_float32_and_rounds_once_to_a_half() 
             out, exact_gelu(GRID.astype(np.float32)), rtol=2**-19, atol=2**-22, err_msg=str(device.target.arch)
         )
 
-        # a half reads the table of every code: the exact value rounded once to f16, with no float32 between
         half = np.zeros(GRID.size, np.float16)
         gelu16[device](x16, half)
         np.testing.assert_array_equal(half, exact_gelu(x16).astype(np.float16), err_msg=str(device.target.arch))
@@ -124,8 +114,6 @@ def test_an_f32_product_on_a_target_without_a_matrix_unit_fuses_each_product_on_
     b = np.array([[1.0], [1.0 - 2.0**-23]], np.float32)
     fused = np.float32(-(2.0**-46))
     for device in krn.devices():
-        # the unit takes this product where the target lists float32 operands into a float32 accumulator: Apple's
-        # simdgroup matrix does, and NVIDIA's takes halves, bytes and float64, so a card folds a float32 product
         matrix_unit = (Token("f32"), Token("f32"), Token("f32")) in device.target.tensor_core
         with krn.configure(device=device.token):
             da, db = krn.tensor(a, device=device), krn.tensor(b, device=device)

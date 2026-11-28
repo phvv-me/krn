@@ -84,8 +84,7 @@ BATCHED = (T.f32, T.f16, T.bf16, T.f64)
 
 def _batched(a: Tensor, b: Tensor) -> Tensor:
     """`b m k, b k n -> b m n` as one launch of the batched kernel: block z is the batch, and blocks x and y are the
-    tiles of each product, kept in the accumulator of the operands' type (float32, or float64 for float64). The
-    launch names the batch axis, which the kernel reads, so the unused-axis check passes."""
+    tiles of each product, kept in the accumulator of the operands' type (float32, or float64 for float64)."""
     if a.dtype is not b.dtype:
         raise EinError(f"a batched product takes both operands in one dtype, got {a.dtype} and {b.dtype}: convert one")
     if a.dtype not in BATCHED:

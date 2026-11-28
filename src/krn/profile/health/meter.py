@@ -15,12 +15,7 @@ _BYTES_PER_GIB = 2**30
 
 
 class Meter:
-    """Times a region and tracks peak host and GPU memory, in gibibytes, across samples.
-
-    Memory is sampled at enter, at every explicit `sample()`, and at exit; no background
-    thread runs; the caller passes the `Machine()` it reads. A GPU sample is the sum over every
-    GPU, and None when any of them reads unknown, so an unread card never looks like free memory.
-    """
+    """Times a region and tracks peak host and GPU memory, in gibibytes, across samples."""
 
     @property
     def host_delta_gb(self) -> float:

@@ -10,10 +10,7 @@ MULTIPLE = 0x80000000
 
 
 class CharacterType(IntFlag):
-    """Bits of `class_pages`: the types of libcudf's `string_character_types` plus what `str.lower` needs.
-
-    CASED is cased and not case-ignorable, which is what CPython's final sigma rule counts as cased.
-    """
+    """Bits of `class_pages`: the types of libcudf's `string_character_types` plus what `str.lower` needs."""
 
     ALPHA = auto()
     DECIMAL = auto()

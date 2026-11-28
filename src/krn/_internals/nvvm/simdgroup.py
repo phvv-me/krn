@@ -17,8 +17,7 @@ BLOCKS = {
 
 class Accumulators:
     """The float32 accumulators that the simdgroups of a block keep for one tile variable across its dots, with no
-    product tile between two dots. A simdgroup takes `fragment.per_warp` of the tile's 16x8 blocks, each as two 8x8
-    blocks, and each 8x8 block is one local of the function: `names`, in block order."""
+    product tile between two dots."""
 
     def __init__(self, function: Function, name: str, fragment: Fragment) -> None:
         self.function, self.fragment = function, fragment
@@ -27,10 +26,8 @@ class Accumulators:
             function.local(local, "<64 x float>")
 
     def origins(self, warp: str) -> tuple[tuple[str, str], ...]:
-        """The (row, column) i64 operands of the first element of each block `warp` keeps, in `names` order.
-        The warps take the 16x8 blocks in turn (`block_origin`). When the warps divide a row of blocks, a block's row
-        is a constant and its column is the warp's plus a constant, so equal coordinates are equal operands, and a
-        caller that loads operand blocks by coordinate loads each one once."""
+        """The (row, column) i64 operands of the first element of each block `warp` keeps, in `names` order. The warps
+        take the 16x8 blocks in turn (`block_origin`)."""
         f, fragment = self.function, self.fragment
         per_row, halves = fragment.shape[1] // MMA_COLS, range(0, MMA_ROWS, BLOCK)
         origins: list[tuple[str, str]] = []

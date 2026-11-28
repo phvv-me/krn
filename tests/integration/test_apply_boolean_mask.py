@@ -1,9 +1,3 @@
-"""`krn.data.columns.apply_boolean_mask` on every device `krn.devices()` lists: the rows whose mask is valid and nonzero
-are kept in order, with their source values and nulls, and a null mask row is never kept. The helper allocates its
-intermediates on the device of its values, so a launch on any device returns the same rows. The values and the mask on
-two devices are refused by name (PlacementError). The launch adapter dispatches each named column kernel to one device
-with `Items`."""
-
 import numpy as np
 import pytest
 
@@ -32,7 +26,7 @@ def launch_on(device: Device):
 
 def test_apply_boolean_mask_keeps_the_valid_nonzero_rows_in_order_with_their_nulls_on_every_device() -> None:
     values = values_with_nulls(11, ROWS)
-    mask = [None if i % 5 == 0 else i % 3 for i in range(ROWS)]  # every fifth mask row is null, every third is zero
+    mask = [None if i % 5 == 0 else i % 3 for i in range(ROWS)]
     expected = [value for value, flag in zip(values, mask, strict=True) if flag not in (None, 0)]
     for device in krn.devices():
         src = placed(device, C.column_arrays(values, np.int32))

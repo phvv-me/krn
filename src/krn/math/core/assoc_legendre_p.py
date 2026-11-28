@@ -6,7 +6,7 @@ from ._base import fp, i32, math, operation
 def assoc_legendre_p[F: fp](n: i32 | int, m: i32 | int, x: F) -> F:
     """The associated Legendre function P_n^m(x) with the Condon-Shortley phase, as scipy.special.assoc_legendre_p: zero
     for |m| > n; a negative order gives (-1)**|m| (n - |m|)! / (n + |m|)! times P_n^|m|, scipy's convention; NaN outside
-    [-1, 1]. Measured against scipy on n <= 8 and -4 <= m <= 8: relative 5e-6 in float32 on apple_m4 and neon."""
+    [-1, 1]."""
     count = x * 0.0
     for _ in range(n):
         count = count + 1.0

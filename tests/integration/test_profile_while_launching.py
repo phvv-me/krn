@@ -1,12 +1,3 @@
-"""A profile captured on one thread while another thread launches on its own stream, on every device `krn.devices()`
-lists. The launch on the other thread matches NumPy, and the profile names the card: on a GPU its hardware_id is that
-device's token, and on the CPU device it is not the CPU's token, since the profiler reads the GPU.
-
-CUDA expectations, for the card round (item 3 of card-pack-16): on silo and pedro-cvlab the profile's hardware_id is the
-card's token and is not empty, so the CUPTI probe and the NVML sample read the card while the other thread launches.
-The profiled window and the other thread's launch are not forced to overlap, so the claim is that neither changes the
-other's result or the profile's identity."""
-
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
@@ -18,7 +9,7 @@ from krn.facts.targets import CPU
 from krn.profile import Profile, Profiler
 from krn.runtime.host import Device
 
-N = 1 << 18  # 1 MiB of float32 per tensor
+N = 1 << 18
 
 
 @kernel
@@ -49,7 +40,7 @@ def test_a_profile_on_one_thread_while_another_launches_matches_numpy_on_every_d
         with ThreadPoolExecutor(max_workers=2) as pool:
             profiling = pool.submit(_profile_the_device, device)
             launching = pool.submit(_launch_and_read, device, source)
-            profile = profiling.result(timeout=120)  # a failure in either thread is raised here, never lost
+            profile = profiling.result(timeout=120)
             got = launching.result(timeout=120)
         np.testing.assert_array_equal(got, 2.0 * host + 1.0, err_msg=str(device))
         if isinstance(device.target, CPU):

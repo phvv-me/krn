@@ -1,9 +1,3 @@
-"""The information, divergence, robust-loss and Box-Cox functions of `krn.math` on every device `krn.devices()` lists,
-against scipy.special in float64 over a dense grid of float32 inputs and the edge values (NaN, infinities, signed zeros,
-the largest magnitudes). The float32 bounds are the worst errors measured on apple_m4 over this grid, rounded up. A
-device with 64-bit floats runs the same grid in float64 against a relative gate; a device without them asserts the
-named refusal."""
-
 import numpy as np
 import pytest
 import scipy.special as sp
@@ -14,7 +8,7 @@ from krn import types as T
 from krn.errors import TargetError
 
 F32_TINY = float(np.finfo(np.float32).tiny)
-F64_RELATIVE = 1e-11  # a gate that catches a wrong formula; the measured float64 bound waits for a card round
+F64_RELATIVE = 1e-11
 EDGE = np.array(
     [
         0.0,
@@ -171,9 +165,7 @@ def _assert_within_relative(got: np.ndarray, expected: np.ndarray, label: str) -
 def _check(
     kern, reference, arrays: tuple[np.ndarray, ...], bound: float, name: str, f64_keep: np.ndarray | None = None
 ) -> None:
-    """Run the float32 kernel on every device over the arrays and compare each result with the float64 reference. A
-    device with 64-bit floats also runs the float64 grid, on the points `f64_keep` selects where given, since there
-    the float64 reference itself is inaccurate; a device without them must refuse it by name."""
+    """Run the float32 kernel on every device over the arrays and compare each result with the float64 reference."""
     for device in krn.devices():
         out = np.zeros(arrays[0].size, np.float32)
         kern[device](*arrays, out, launch=Items(out.size))
@@ -198,10 +190,6 @@ def test_information_functions_match_scipy_on_every_device() -> None:
     _check(entr_each, sp.entr, (AXIS,), bound=2, name="entr")
     _check(exprel_each, sp.exprel, (AXIS,), bound=3, name="exprel")
     _check(rel_entr_each, sp.rel_entr, (PAIR_X, PAIR_Y), bound=4, name="rel_entr")
-    # scipy's float64 kl_div rounds log(x/y) to an absolute eps, which near x = y costs about 1e-11 relative: mpmath
-    # agrees with krn to 1e-16 at x = 0.025118864315095822, y = 0.025000000000000355 (scipy is 1e-11 off), so
-    # the float64
-    # gate holds where scipy is accurate: |x - y| >= 0.1 y for positive pairs. The float32 bound covers every pair.
     _check(
         kl_div_each,
         sp.kl_div,
@@ -218,8 +206,6 @@ def test_information_functions_match_scipy_on_every_device() -> None:
     _check(inv_boxcox1p_each, sp.inv_boxcox1p, (BOX_X_GRID, BOX_LMBDA_GRID), bound=250, name="inv_boxcox1p")
 
 
-# mpmath 1.3.0 at 40 digits: near-equal positive pairs of the kl_div grid (|x - y| < 0.1 y), where scipy float64 rounds
-# log(x/y) to an absolute eps and is about 1e-11 relative off; the constants are the checked references for them.
 KL_MPMATH = (
     (1.0000000031710769e-30, 1.0000000031710769e-30, "0.0"),
     (1.1220184564590454, 1.100000023841858, "0.0002189129872563103851319493"),

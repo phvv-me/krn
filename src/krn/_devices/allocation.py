@@ -32,7 +32,7 @@ class Route(StrEnum):
 class Allocation:
     """The record each storage keeps: its provider, the pool that owns it (a device token, "host" for host memory, or
     the exporter's pool for an import), the exporter's type name for an import, and the route its bytes were reached by.
-    A copy that normalized a strided or Fortran-ordered array is recorded as a copy of the array, with `normalized`."""
+    """
 
     provider: Provider
     pool: str

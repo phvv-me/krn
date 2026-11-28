@@ -11,9 +11,9 @@ def _half_pi_square[F: fp](t: F) -> F:
 
 @kernel
 def _fresnel_series[F: fp](x: F) -> tuple[F, F]:
-    """S(x) and C(x) for 0 at most x at most 1.6 by their Maclaurin series in a = pi x**2 / 2 (Abramowitz and
-    Stegun 7.3.1 and 7.3.2): C = x sum (-1)**k a**(2k) / ((2k)! (4k + 1)) and S = (pi / 2) x**3 sum (-1)**k
-    a**(2k) / ((2k + 1)! (4k + 3)), 24 terms, accurate to float64 rounding below 1.6 (largest term about 10)."""
+    """S(x) and C(x) for 0 at most x at most 1.6 by their Maclaurin series in a = pi x**2 / 2 (Abramowitz and Stegun
+    7.3.1 and 7.3.2): C = x sum (-1)**k a**(2k) / ((2k)! (4k + 1)) and S = (pi / 2) x**3 sum (-1)**k a**(2k) / ((2k +
+    1)!"""
     a = x * x * (math.pi * 0.5)
     t = x * 0.0 + 1.0
     csum = t
@@ -27,9 +27,9 @@ def _fresnel_series[F: fp](x: F) -> tuple[F, F]:
 
 @kernel
 def _fresnel_quadrature[F: fp](x: F) -> tuple[F, F]:
-    """S(x) and C(x) for 1.6 below x at most 5 by composite 12-point Gauss-Legendre over 32 panels of [0, x]: on
-    each panel the integrand is cos or sin of pi t**2 / 2, smooth over a length of at most 5/32, where the 12-point
-    rule is exact to float64 rounding. The nodes and weights are those of numpy.polynomial.legendre.leggauss(12)."""
+    """S(x) and C(x) for 1.6 below x at most 5 by composite 12-point Gauss-Legendre over 32 panels of [0, x]: on each
+    panel the integrand is cos or sin of pi t**2 / 2, smooth over a length of at most 5/32, where the 12-point rule is
+    exact to float64 rounding."""
     h = x * 0.03125
     hh = h * 0.5
     c = x * 0.0
@@ -130,14 +130,7 @@ def _fresnel_asymptotic[F: fp](x: F) -> tuple[F, F]:
 @operation
 def fresnel[F: fp](x: F) -> tuple[F, F]:
     """The Fresnel integrals as the pair (S(x), C(x)), both odd, both one half at plus infinity and minus one half at
-    minus infinity, and NaN at NaN (scipy fresnel). The integrals are the series, the 32-panel Gauss-Legendre quadrature
-    and the asymptotic auxiliary functions, by |x| at most 1.6, at most 5 and beyond (see the module docstring).
-
-    Approximate, measured on apple_m4 in float32 against scipy.special.fresnel over |x| up to 1e5: absolute error
-    2.3e-7 for |x| at most 1.6, 1.6e-6 for 1.6 to 5 and 6.9e-8 beyond 5 (the integration test holds 5e-7, 2.5e-6 and
-    2e-7). On neon in float64 it agrees with scipy within 4e-14 up to |x| = 1e3 and with mpmath within 5e-16 at the
-    points checked; scipy's own error reaches 3e-12 near 1e5.
-    """
+    minus infinity, and NaN at NaN (scipy fresnel)."""
     ax = math.abs(x)
     s0, c0 = _fresnel_series(ax)
     s1, c1 = _fresnel_quadrature(ax)

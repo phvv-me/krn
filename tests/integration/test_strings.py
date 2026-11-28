@@ -1,8 +1,3 @@
-"""The string kernels of `krn.data.strings`, on every device `krn.devices()` lists, each checked against Python's
-own str and bytes operations: counts, searches, ordering, integer parsing, case mapping, stripping, padding,
-replacement, slicing, concatenation, reversal and UTF-8 validation. A null row is checked as a null, and a launch goes
-through the `Launch` the library's host helpers take."""
-
 import re
 
 import numpy as np
@@ -15,11 +10,11 @@ from krn.runtime.host import Device
 
 from ..helpers.placed import placed
 
-ALPHABET = "ab 9é€😀\t"  # ASCII, two-, three- and four-byte code points, and a tab
-CASE_ALPHABET = "aZéÉßøØ" + chr(0x3B1) + chr(0x3A3) + chr(0x3C2) + "😀 "  # full case mappings (ß to SS), final sigma
-SPACE_ALPHABET = " \tab" + chr(0xA0) + chr(0x3000) + "é"  # ASCII, no-break and ideographic spaces, and a letter
-GREEK_OMEGA_WORD = "ΟΔΟΣ"  # ΟΔΟΣ, whose final sigma lowers to ς
-GREEK_SIGMA_PHRASE = "ΟΔΟΣ ΑΣ."  # ΟΔΟΣ ΑΣ.
+ALPHABET = "ab 9é€😀\t"
+CASE_ALPHABET = "aZéÉßøØ" + chr(0x3B1) + chr(0x3A3) + chr(0x3C2) + "😀 "
+SPACE_ALPHABET = " \tab" + chr(0xA0) + chr(0x3000) + "é"
+GREEK_OMEGA_WORD = "ΟΔΟΣ"
+GREEK_SIGMA_PHRASE = "ΟΔΟΣ ΑΣ."
 PATTERNS = ("é", "ab", "😀", "b 9", "€")
 INTEGERS = [
     "0",

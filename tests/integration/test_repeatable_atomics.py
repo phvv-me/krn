@@ -1,7 +1,3 @@
-"""Repeatable numerics refuse the constructs whose bits depend on completion order, on every device `krn.devices()`
-lists: a float32 atomic add under `reproducibility="repeatable"` is refused by name, while the integer add of the same
-shape is exact under repeatable and the float32 add still runs under the native default."""
-
 import numpy as np
 import pytest
 

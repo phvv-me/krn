@@ -1,12 +1,3 @@
-"""The elementary functions of a fraction return a fraction of its type, on every device.
-
-`exp`, `log`, `sqrt`, `sin` and `tanh` of a fraction give a fraction: the float value of the function on the largest
-power-of-two denominator that keeps the numerator in its type (owner, 2026-11-20: a function returns its input
-type, by the cheap approximation for now). So a result is held within one step of that denominator beside the
-gate of `krn.math`, 1 per cent of the value, against mpmath's function of the exact fraction. A value past the
-numerators of the type raises OverflowError. A fraction of 64-bit parts computes in float64, and a device with
-none refuses it by name."""
-
 from fractions import Fraction
 
 import mpmath
@@ -21,7 +12,7 @@ from krn.errors import TargetError
 from ..helpers import elementary
 
 EXACT = {"exp": mpmath.exp, "log": mpmath.log, "sqrt": mpmath.sqrt, "sin": mpmath.sin, "tanh": mpmath.tanh}
-GATE = 0.01  # the relative error a result of krn.math may have
+GATE = 0.01
 NO_FLOAT64 = "f64 is not available on"
 
 

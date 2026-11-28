@@ -21,9 +21,7 @@ class Entry:
 
 
 def clear() -> None:
-    """Let go of the tables every device keeps.
-
-    The programs on disk stay: they are bounded by count and by `cache.disk_bytes`."""
+    """Let go of the tables every device keeps."""
     with _lock:
         for device, ledger in _ledgers.items():
             for entry in ledger.values():
@@ -38,9 +36,7 @@ def ledgers() -> dict[Device, tuple[Entry, ...]]:
 
 
 def record(device: Device, table: Hashable, entry: Entry, budget: int | None) -> None:
-    """Note that `device` now keeps `table`, and let go of what passes `budget`.
-
-    The least recently used tables go first, and the table just recorded always stays."""
+    """Note that `device` now keeps `table`, and let go of what passes `budget`."""
     with _lock:
         ledger = _ledgers.setdefault(device, {})
         ledger.pop(table, None)

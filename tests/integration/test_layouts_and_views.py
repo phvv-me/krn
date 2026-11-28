@@ -1,10 +1,3 @@
-"""Layouts and views on every device `krn.devices()` lists, each read or written and compared exactly with NumPy's view
-of the same elements. A device tensor's transpose is a view (`.T` and `transpose`, read and written through). A kernel
-reads a device tensor through its own index arithmetic at an offset of one and two, at a stride of two and three, and
-through a transpose at an offset. Those are index arithmetic in the kernel, not device slices: a positive-stride device
-slice is an open gap (manager ruling 2026-11-13). A host array that NumPy views as transposed or broadcast is copied to
-the device by the call and read by the kernel."""
-
 import numpy as np
 
 import krn

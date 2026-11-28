@@ -30,13 +30,7 @@ _UNATTRIBUTED_OTHER = (
 
 
 class DeviceSampler:
-    """Read the selected device's telemetry of this process, polling while spans are open.
-
-    gpu: the one device a session reads, None until the session selects it.
-    evidence: whether any reading so far contained this process.
-    label: the unit name of the last reading that did.
-    thread: the polling worker, kept while it lives even after `stop` gave up waiting for it.
-    """
+    """Read the selected device's telemetry of this process, polling while spans are open."""
 
     _JOIN_SECONDS: ClassVar[float] = 2.0
 
@@ -109,10 +103,7 @@ class DeviceSampler:
         )
 
     def start(self, recorder: SpanRecorder) -> None:
-        """Poll in the background, each reading going to every span `recorder` has open.
-
-        Refused while an earlier worker still runs, so two workers never poll one session's spans.
-        """
+        """Poll in the background, each reading going to every span `recorder` has open."""
         if self.thread is not None and self.thread.is_alive():
             raise RuntimeError("the previous device sampler is still blocked in a telemetry call")
         self.stop_event.clear()
@@ -120,11 +111,7 @@ class DeviceSampler:
         self.thread.start()
 
     def stop(self) -> None:
-        """Stop the polling thread, releasing it only once it has finished.
-
-        A worker blocked in a telemetry call outlives the wait and stays referenced, so `start` refuses
-        to run beside it.
-        """
+        """Stop the polling thread, releasing it only once it has finished."""
         self.stop_event.set()
         if self.thread is None:
             return

@@ -42,9 +42,7 @@ class Submitted:
 
 class MetalCollector(TraceCollector):
     """Kernel records from the GPU stamps of the command buffers a profiled launch submitted. A stamp reads the host's
-    mach clock, so a record needs no fit. A command buffer still running waits for `flush`, and `stop` waits for all.
-    The record list only grows, so a window is a range of it, and `checkpoint` waits for every submitted command buffer
-    before it reads the range's end."""
+    mach clock, so a record needs no fit. A command buffer still running waits for `flush`, and `stop` waits for all."""
 
     def __init__(self, kinds: Activity) -> None:
         self._lock = threading.Lock()
@@ -110,8 +108,7 @@ class MetalCollector(TraceCollector):
 
 def signpost_refusal() -> TargetError | None:
     """Why os-signpost cannot annotate this process, or None when it can. Importing `os_signpost` re-enables the GIL on
-    a free-threaded build, and krn keeps the GIL off there, so the tracer refuses by name instead of importing it. With
-    PYTHON_GIL=1 the GIL is on already, and the import is harmless."""
+    a free-threaded build, and krn keeps the GIL off there, so the tracer refuses by name instead of importing it."""
     if sysconfig.get_config_var("Py_GIL_DISABLED") and not sys._is_gil_enabled():
         return TargetError(
             "os-signpost ranges",

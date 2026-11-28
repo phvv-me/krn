@@ -1,6 +1,3 @@
-"""Registered operations on every device `krn.devices()` lists: a refusal inside an expansion names the caller,
-recursion is refused, an edited body is refused before capture, and a late registration reaches a launched kernel."""
-
 import importlib
 import sys
 from pathlib import Path

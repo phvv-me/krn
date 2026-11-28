@@ -1,6 +1,3 @@
-"""A profiler capture returns the kernels its own window launched, and none launched before it, on the device the
-test runs on: the Metal GPU through command-buffer stamps, a CUDA card through CUPTI."""
-
 import numpy as np
 
 import krn

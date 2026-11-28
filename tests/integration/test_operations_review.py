@@ -1,6 +1,3 @@
-"""The B1 review's probes as integration cases: an edited helper is refused before capture, factory closures reach their
-own rows, a relative import reaches its refusal, and an exec-defined operation is refused at capture by name."""
-
 import importlib
 import sys
 from pathlib import Path
@@ -83,7 +80,7 @@ def exec_op(x: T.f32) -> T.f32:
     return x * 7.0
 """
     namespace: dict[str, object] = {}
-    exec(compile(source, "<string>", "exec"), namespace)  # registering needs no source text
+    exec(compile(source, "<string>", "exec"), namespace)
     monkeypatch.setattr(callers, "exec_op", namespace["exec_op"])
     device = next(iter(krn.devices()))
     with pytest.raises(CaptureError, match="no source text"):

@@ -1,9 +1,3 @@
-"""The Voigt profile of scipy.special on every device `krn.devices()` lists, against scipy.special in float64 over a
-grid of x, sigma and gamma that crosses zero, the sign of sigma, the Gaussian (gamma = 0) and Lorentzian (sigma = 0)
-limits, and the infinities. Float32 runs everywhere; float64 runs where the target has FLOAT64, and a target without it
-refuses the name, which the test asserts by name and by its remedy. Each assertion is relative error at most rtol with
-an absolute floor of atol (the floors cover the absolute error of the rational approximation in the far tails)."""
-
 import numpy as np
 import pytest
 from scipy import special as sp

@@ -26,19 +26,7 @@ from ._half_settled import _half_settled
 @native(NV, nvvm={F16: "libm.exp2", BF16: "libm.exp2"})
 @operation
 def exp2[F: fp](x: F) -> F:
-    """IEEE base-two exponential; overflow returns infinity, never an exception.
-
-    Measured on the CPU host (neon), sampled: 0.514 ULP worst over 8,813,569 finite results of the f32 patterns.
-
-    Supported on (generated):
-        NVIDIA: sm_80+ native (bf16 refused; f16 refused)
-        Apple: apple_m1+ refused (exp2 needs f32 or f64, got bf16) (f32 native)
-        AMD: gfx942+ native (bf16 refused; f16 refused)
-        CPU: avx2+ native (bf16 refused; f16 refused)
-    Requires: NVIDIA from sm_80: CUDA 11.0, driver 450.80.02, PTX ISA 7.0; Apple from apple_m1: Apple7; AMD from
-        gfx942: gfx942; CPU from avx2: AVX2.
-
-    """
+    """IEEE base-two exponential; overflow returns infinity, never an exception."""
     intercepted_by_capture("math.exp2")
 
 

@@ -188,10 +188,7 @@ class OSLog(Printing):
         return Choice(operand=operand), None
 
     def _float(self, dtype: Dtype, operand: str, span: Span | None) -> Field:
-        """A float promoted to double by its bits. Metal's compiler stops on a float-to-double conversion of a computed
-        value (XPC_ERROR_CONNECTION_INTERRUPTED), since the GPU has no 64-bit float, so the double is built as integers:
-        the sign, the exponent rebiased from 127 to 1023, and the fraction shifted into 52 bits. Subnormal floats are
-        normalized by their leading bit, and the GPU's flush of subnormal arithmetic does not reach a load's bits."""
+        """A float promoted to double by its bits."""
         single = (
             operand
             if dtype.bits == 32

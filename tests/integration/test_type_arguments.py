@@ -1,7 +1,3 @@
-"""A call binds a type parameter by keyword, `kernel(x, out, A=T.f16)`, or by passing the type to a parameter annotated
-`type[A]`: two specializations of one kernel, one per type, each equal to NumPy on every device `krn.devices()` lists.
-A keyword that names no type parameter of the kernel, and a value that is not a number type, are refused by name."""
-
 import numpy as np
 import pytest
 

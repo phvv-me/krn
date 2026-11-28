@@ -1,7 +1,3 @@
-"""The notes of a delivered device exception name its source and its logical index on every device `krn.devices()`
-lists: the kernel and the file, line and column that raised, the item and the block and thread that held it, and the
-launch that failed. The lane that raises is item 1 of `[1, 0, 2]`, so the notes name item 1."""
-
 import re
 
 import numpy as np

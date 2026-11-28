@@ -1,21 +1,3 @@
-"""Integers with a scale on every device `krn.devices()` lists: integer codes and one power of two a block.
-
-`quantize_integers` writes `i8`, `i16` or `i32` codes of a float vector and an e8m0 scale for each block, where a block
-is one value, a row or a tile, or the whole vector by the length of the scales array; `dequantize` reads them back as
-it reads MX codes. The scale of a block is 2 to the floor of log2 of its largest magnitude, less the bits of a code
-after its sign and its first bit, so that magnitude uses every bit. The codes and the scales are checked bit for bit
-against the same rule in NumPy's float64, written here without krn, and the decisions of the rule each have a case: a
-tie rounds to the even code, a value that rounds past the type is held at its top, a block of zeros takes the scale 1,
-a block holding a NaN reads back as NaNs, and a scale stops at the least normal float32.
-
-`scaled_product` and `scaled_sum` are the arithmetic that carries the scale. A product is checked exactly, as
-fractions, in codes of twice the bits; a sum is checked against its rule in Python integers (the coarser scale,
-the finer codes rounded to it) and held to half of that scale against the exact sum.
-
-`quantize_affine` and `dequantize_affine` are the form of int8 inference: a float32 scale and an integer zero point
-a block, so that a value is scale * (code - zero). The codes, the scales and the zero points are checked bit for
-bit against the same rule in NumPy's float32."""
-
 from fractions import Fraction
 
 import ml_dtypes
@@ -35,7 +17,7 @@ from krn.frontend.block_scaling import (
 
 E8M0 = ml_dtypes.float8_e8m0fnu
 COUNT = 64
-NAN_SCALE = 255  # the e8m0 code of a NaN
+NAN_SCALE = 255
 
 
 def scaled(x: np.ndarray, block: int, dtype: type[np.signedinteger]) -> tuple[np.ndarray, np.ndarray]:
@@ -76,13 +58,11 @@ def test_integer_codes_and_their_block_scales_follow_the_rule_bit_for_bit_on_eve
         assert np.array_equal(codes, want), device.target.arch
         assert np.array_equal(scales.view(np.uint8), (exponents + 127).astype(np.uint8)), device.target.arch
         assert np.array_equal(back, restored), device.target.arch
-        # a value is within half of its block's scale of what is read back, since no value of this sample is held
         half = np.repeat(np.exp2(exponents.astype(np.float64)), block) / 2
         assert np.all(np.abs(back.astype(np.float64) - x) <= half), device.target.arch
 
 
 def test_a_tie_rounds_to_the_even_code_and_a_value_past_the_type_is_held_at_its_top_on_every_device() -> None:
-    # the largest magnitude, 127.6, gives an i8 block the scale 1: 2.5 and 3.5 are ties, and 127.6 rounds to 128
     x = np.array([2.5, 3.5, -2.5, -0.5, 127.6, -127.6, 100.4, 0.0], np.float32)
     for device in krn.devices():
         codes, scales, back = launched(device, x, 8, np.int8)
@@ -102,7 +82,6 @@ def test_a_block_of_zeros_takes_the_scale_one_and_a_nan_block_reads_back_as_nans
 
 
 def test_a_scale_stops_at_the_ends_of_its_format_on_every_device() -> None:
-    # 2**-120 in an i32 block asks for the exponent -150, below the least scale the kernel writes, 2**-126
     x = np.array([2.0**-120, 2.0**-121, 0.0, -(2.0**-120)], np.float32)
     for device in krn.devices():
         codes, scales, back = launched(device, x, 4, np.int32)
@@ -164,7 +143,6 @@ def test_the_sum_of_scaled_integers_takes_the_coarser_scale_and_rounds_the_finer
         ]
         assert codes.tolist() == want, device.target.arch
         assert np.array_equal(scales.view(np.uint8), coarse[::block].astype(np.uint8)), device.target.arch
-        # the sum is within half of the coarser scale of the exact sum of the 2 values
         sums = zip(exact_values(a, a_scales, block), exact_values(b, b_scales, block), strict=True)
         errors = [abs(got - (x + y)) for got, (x, y) in zip(exact_values(codes, scales, block), sums, strict=True)]
         assert all(error * 2 <= Fraction(2) ** int(e - 127) for error, e in zip(errors, coarse, strict=True))
@@ -203,7 +181,7 @@ def test_affine_codes_scales_and_zero_points_follow_the_rule_bit_for_bit_on_ever
     dtype: type[np.integer], block: int
 ) -> None:
     rng = np.random.default_rng(19)
-    x = (rng.standard_normal(COUNT) * 3.0 + 1.5).astype(np.float32)  # a range that is not centered on zero
+    x = (rng.standard_normal(COUNT) * 3.0 + 1.5).astype(np.float32)
     x[:4] = [0.0, 7.25, -2.5, 0.125]
     want, want_scales, want_zeros = affine(x, block, dtype)
     for device in krn.devices():
@@ -213,10 +191,9 @@ def test_affine_codes_scales_and_zero_points_follow_the_rule_bit_for_bit_on_ever
         dequantize_affine[device](codes, scales, zeros, back, launch=Items(COUNT))
         assert np.array_equal(codes, want), device.target.arch
         assert np.array_equal(scales, want_scales) and np.array_equal(zeros, want_zeros), device.target.arch
-        # a value is within half a scale of what is read back, with a part in 2**20 for the float32 product
         each = np.repeat(scales, block).astype(np.float64)
         assert np.all(np.abs(back.astype(np.float64) - x) <= each * (0.5 + 2.0**-20)), device.target.arch
-        assert np.array_equal(back[x == 0.0], x[x == 0.0]), device.target.arch  # zero is a code, so it is exact
+        assert np.array_equal(back[x == 0.0], x[x == 0.0]), device.target.arch
 
 
 def test_an_affine_block_of_zeros_takes_the_scale_one_and_a_nan_block_reads_back_as_nans_on_every_device() -> None:

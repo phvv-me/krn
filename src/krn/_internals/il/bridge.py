@@ -106,9 +106,7 @@ def bridge(kernel: ir.Kernel, context: Context) -> Kernel:
 
 
 class Bridge:
-    """One translation of one captured kernel. The builder owns the numbering and the current region; `bound` holds
-    the names that are values rather than locals (loop variables and `Local` bindings), and `params`, `views` and
-    `shared` the entry values by the name the IR reads them with."""
+    """One translation of one captured kernel."""
 
     def __init__(self, kernel: ir.Kernel, context: Context) -> None:
         self.kernel = kernel
@@ -128,10 +126,7 @@ class Bridge:
 
     @staticmethod
     def _stranded(kernel: ir.Kernel) -> frozenset[int]:
-        """The raise sites of the kernel and of its functions that a barrier can follow. Exits Rule 2 exempts a tiled
-        kernel, but its block has many threads on a launch that names them, so such a lane must keep reaching the
-        barrier: the site is deferred. A function body is judged against every barrier of the kernel, since the paths
-        of its callers are not known."""
+        """The raise sites of the kernel and of its functions that a barrier can follow."""
         barriers = joins(kernel.body) or any(joins(f.body) for f in kernel.functions)
         return _stranding(kernel.body, False).union(*(_stranding(f.body, barriers) for f in kernel.functions))
 
@@ -165,9 +160,8 @@ class Bridge:
                 self.params[slot.name] = self.b.param(slot.name, type_)
 
     def _launch(self) -> None:
-        """The block of `context.threads` and the grid, defined at the top of the body. The block is a constant
-        derived from the launch, never an argument. The grid is an expression of the runtime extents the loops and
-        tiles cover where the geometry is read from them (`_covering_grid`), else the numbers of the plan."""
+        """The block of `context.threads` and the grid, defined at the top of the body. The block is a constant derived
+        from the launch, never an argument."""
         planned = plan(self.kernel, self.context.geometry, self.context.target)
         threads = self.b.derived("plan(launch).threads", self.context.threads, INDEX, name="block_threads")
         blocks = self._covering_grid(planned, threads) or tuple(
@@ -180,8 +174,7 @@ class Bridge:
     def _covering_grid(self, planned: Plan, threads: Value) -> tuple[Value, ...] | None:
         """The grid as `space.geometry` reads it from the kernel's loops and tiles, over the entry's parameters:
         `ceil(n, threads * items per thread)` for an `items` loop launched as `Items`, and `ceil(extent, tile)` along
-        each grid axis a `block.tile` follows for a `Tiles` launch. None for any other launch, whose grid the caller
-        named."""
+        each grid axis a `block.tile` follows for a `Tiles` launch."""
         space = self.kernel.space
         extents = [each for axis in space for each in axis.extents[:1]]
         if not space or not all(isinstance(n, CLOSED) for each in extents for n in nested(each)):

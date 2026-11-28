@@ -121,9 +121,8 @@ def _effectful(expr: Expr) -> bool:
 
 
 class Scalars:
-    """Prints scalar expressions into one function and returns, for each, the operand that holds its value: an SSA
-    name for an instruction, or the text of a constant. In a kernel that can fail, `failure` suppresses the atomic
-    updates of a failed lane."""
+    """Prints scalar expressions into one function and returns, for each, the operand that holds its value: an SSA name
+    for an instruction, or the text of a constant."""
 
     def __init__(
         self,
@@ -272,9 +271,7 @@ class Scalars:
         return self.value(expr)
 
     def python_int(self, expr: Expr) -> str:
-        """An integer that the compiler types as a Python int, such as a block's offset, as an `i64`. Capture guards
-        each Python int operation before it reaches here, so these sums and products are the wrapping i64 operators,
-        which only ever compute a value the guard has passed."""
+        """An integer that the compiler types as a Python int, such as a block's offset, as an `i64`."""
         match expr:
             case Const():
                 return str(int(expr.value))
@@ -323,9 +320,7 @@ class Scalars:
 
     def _product_overflows(self, dtype: Dtype, lhs: str, rhs: str, span: Span | None) -> str:
         """Whether `lhs * rhs` leaves `dtype`: the overflow flag of LLVM's multiply, which a 64-bit check reads in place
-        of a division of the wrapped product, since the card has no 64-bit integer divider. A target whose compiler
-        mishandles the intrinsic of a type reads the same flag from the quotient, as
-        `_product_overflows_by_quotient` does."""
+        of a division of the wrapped product, since the card has no 64-bit integer divider."""
         operand = ScalarType.of(dtype, span)
         if dtype in self.function.dialect.product_by_quotient:
             return self._product_overflows_by_quotient(dtype, operand, lhs, rhs)
@@ -335,9 +330,8 @@ class Scalars:
         return self._emit(f"extractvalue {pair} {product}, 1")
 
     def _product_overflows_by_quotient(self, dtype: Dtype, operand: str, lhs: str, rhs: str) -> str:
-        """The overflow of a product from its wrapped value: the product overflows when dividing it by a nonzero
-        `lhs` gives other than `rhs`. A zero `lhs` never overflows, and a minus one `lhs` overflows only for the minimum
-        `rhs`, which the division would not show, since the minimum divided by minus one wraps to itself."""
+        """The overflow of a product from its wrapped value: the product overflows when dividing it by a nonzero `lhs`
+        gives other than `rhs`."""
         product = self._emit(f"mul {operand} {lhs}, {rhs}")
         if dtype.kind is Kind.UINT:
             zero = self._emit(f"icmp eq {operand} {lhs}, 0")
@@ -357,10 +351,7 @@ class Scalars:
         return self._emit(f"or i1 {general}, {wraps}")
 
     def _division(self, op: Op, dtype: Dtype, lhs: str, rhs: str, span: Span | None) -> str:
-        """Python's `//` and `%` on integers. The guard has refused a zero divisor and, for signed operands, the minimum
-        divided by minus one, and a failed lane computes the same values as a passing one, so LLVM's undefined divisors
-        are replaced by one first: no instruction traps. A signed quotient rounds down, and a remainder takes the
-        divisor's sign."""
+        """Python's `//` and `%` on integers."""
         operand = ScalarType.of(dtype, span)
         unsafe = self._emit(f"icmp eq {operand} {rhs}, 0")
         if dtype.kind is Kind.SINT:
@@ -384,10 +375,7 @@ class Scalars:
         return self._emit(f"select i1 {adjust}, {operand} {raised}, {operand} {remainder}")
 
     def _shift(self, op: Op, dtype: Dtype, count: Dtype, lhs: str, rhs: str, span: Span | None) -> str:
-        """`<<` and `>>` on integers. LLVM makes a count at or past the width poison, so such a count is replaced by
-        zero before the shift, and the result is selected: zero for a left shift and an unsigned right shift, the sign
-        for a signed right shift. The count is read as unsigned, so a negative count is past the width too, as the
-        hardware reads it."""
+        """`<<` and `>>` on integers."""
         operand, counted = ScalarType.of(dtype, span), ScalarType.of(count, span)
         over = self._emit(f"icmp uge {counted} {rhs}, {dtype.bits}")
         safe = self._emit(f"select i1 {over}, {counted} 0, {counted} {rhs}")
@@ -440,8 +428,7 @@ class Scalars:
 
     def _cast(self, expr: Cast) -> str:
         """A conversion of the IR. A Python int is an i64 in the printed text, so a conversion into one widens exactly
-        from every integer narrower than 64 bits. A 64-bit unsigned value past the i64 range has no exact Python int in
-        the text, so it is refused rather than wrapped."""
+        from every integer narrower than 64 bits."""
         source = I64 if expr.operand.dtype == PY_INT else expr.operand.dtype
         if isinstance(expr.operand, Param) and expr.operand.dtype == PY_FLOAT:
             source = F64
@@ -452,8 +439,7 @@ class Scalars:
 
     def convert(self, source: Dtype, target: Dtype, inner: str, span: Span | None) -> str:
         """A conversion between scalar types. A float becomes an integer by `fptosi` or `fptoui`, which the guard before
-        it has made defined. An integer narrows by `trunc`, after the range guard that capture states before it, so the
-        low bits are the value there."""
+        it has made defined."""
         if source == target:
             return inner
         if Kind.PACKED in (source.kind, target.kind):
@@ -490,8 +476,7 @@ class Scalars:
 
     def _bfloat_of_bits(self, value: str) -> str:
         """The bfloat nearest an f32, ties to even, from the f32's bits, with no call: half of the last kept place less
-        one bit is added, with the last kept bit, and the high 16 bits are the result. A carry runs into the exponent,
-        which is the next power of two or the infinity. A NaN keeps its high bits and is made quiet."""
+        one bit is added, with the last kept bit, and the high 16 bits are the result."""
         bits = self._emit(f"bitcast float {value} to i32")
         high = self._emit(f"lshr i32 {bits}, 16")
         nudged = self._emit(f"add i32 {bits}, 32767")

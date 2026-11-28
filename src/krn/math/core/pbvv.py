@@ -29,9 +29,7 @@ def _pbvv_nodes[F: fp](index: Vector[F], v: F, x_switch: F, x_max: F, v_min: F, 
 
 
 def pbvv(v: float, x, dtype: type = np.float64, device=None) -> tuple[Tensor, Tensor]:
-    """V_v(x) and V_v'(x) at each x of an array, as scipy.special.pbvv(v, x), for real v. Validated for |x| <= 16 in
-    float64 and |x| <= 12 in float32 (the same as pbdv), with the v range of pbdv, and NaN where |sin(pi v)| < 0.05
-    (integer v and points near it). Measured against mpmath (module docstring)."""
+    """V_v(x) and V_v'(x) at each x of an array, as scipy.special.pbvv(v, x), for real v."""
     values = np.asarray(x, dtype=dtype)
     order = dtype(v)
     switch, x_max, v_min, v_max = _pcf_bounds(dtype)

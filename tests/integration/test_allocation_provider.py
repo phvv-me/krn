@@ -1,8 +1,3 @@
-"""The allocator provider of each tensor: every allocation records who allocated its bytes and which pool may take them
-back, an import records its exporter, and a DLPack export from a pool krn cannot free into is refused by name.
-An imported array's deleter runs exactly once, after the last launch that reads it completes, on every zero-copy device.
-"""
-
 import ctypes
 import gc
 import mmap

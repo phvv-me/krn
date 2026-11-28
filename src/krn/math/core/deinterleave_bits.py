@@ -70,11 +70,5 @@ def deinterleave_bits(
 ):
     """The even bits and the odd bits of `x` as a pair: element 0 holds bits 0, 2, 4, ... and element 1 holds bits 1, 3,
     5, ..., each in the narrower type. A u16 gives two u8, a u32 two u16 and a u64 two u32, on scalars and tiles alike.
-    The inverse of `interleave_bits`, and every bit pattern is in the domain.
-
-    Supported on:
-        every target: the compaction that undoes the spread of `interleave_bits`, in shift, or and mask steps; Apple's
-        `air.deinterleave` is not lowered by the M4 Pro's compiler, so Apple takes this route too
-
     """
     intercepted_by_capture("math.deinterleave_bits")

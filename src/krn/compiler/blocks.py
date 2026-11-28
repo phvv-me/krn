@@ -21,8 +21,7 @@ KRN_PACKAGE = Path(__file__).resolve().parents[1]
 
 def unlowered(template: str, dtype: Dtype) -> tuple[str, str] | None:
     """Why the block template `template` over tiles of `dtype` is not lowered yet, with the form that is, or None when
-    it is. Integer sums need the checked overflow fold, which the block lowering does not render yet; a reduction's
-    working form is its axis form, and a weighted template takes a float operand."""
+    it is."""
     if BLOCK_TEMPLATES[template].arithmetic and dtype.is_int:
         reason = "integer sums need the checked overflow fold, which block templates do not render yet"
         if BLOCK_TEMPLATES[template].kind is BlockKind.REDUCE:
@@ -39,9 +38,7 @@ NUMBER_SETS = (
 
 @value
 class DeclaredTile:
-    """A tile a `Tile[dtype, R]` annotation declares. A dtype that names a type parameter, and a rank that is not a
-    literal, are None, since each call binds them: the call is checked against the parts that are known, and a rank the
-    call binds leaves the shape None."""
+    """A tile a `Tile[dtype, R]` annotation declares."""
 
     dtype: Dtype | None
     shape: tuple[int | None, ...] | None
@@ -108,8 +105,7 @@ def is_library(module: Module) -> bool:
 
 def alias_refusal(callee: str, effects: Effects, buffers: Mapping[str, tuple[str, ...]]) -> tuple[str, str] | None:
     """The refusal for a call that binds one buffer to a parameter the block writes and to another it reads or writes,
-    as (the later of the two parameters, the message), or None. `buffers` maps each parameter bound to a tensor to its
-    buffer, in parameter order."""
+    as (the later of the two parameters, the message), or None."""
     order = list(buffers)
     for name, buffer in buffers.items():
         for written in sorted(effects.writes):

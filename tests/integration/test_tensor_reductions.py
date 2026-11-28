@@ -1,8 +1,3 @@
-"""A host reduction of a device tensor matches NumPy: `sum`, `max`, `min` and `mean` over every axis, and over all
-of them, of rank-2 and rank-3 tensors with extents ragged against 64-wide tiles, with and without keepdims, on every
-device `krn.devices()` lists, for float32 and int32. A float16 sum accumulates in float32, so it matches a float64
-reference to float16's rounding; a mean of an integer is refused by name, and an integer sum wraps in int32."""
-
 import numpy as np
 import pytest
 
@@ -19,7 +14,7 @@ INT_OPS = [("sum", np.int32), ("max", np.int32), ("min", np.int32)]
 def test_every_axis_and_all_axes_match_numpy_on_every_device(
     shape: tuple[int, ...], op: str, dtype: type[np.generic], request: pytest.FixtureRequest
 ) -> None:
-    rng = np.random.default_rng(0)  # seed 0
+    rng = np.random.default_rng(0)
     a = rng.standard_normal(shape).astype(dtype) if dtype is np.float32 else rng.integers(-50, 50, shape, dtype=dtype)
     for device in krn.devices():
         request.node.user_properties.append(("krn.device", device.target.arch))
@@ -36,8 +31,8 @@ def test_every_axis_and_all_axes_match_numpy_on_every_device(
 def test_float16_sum_accumulates_in_float32_and_returns_float16_on_every_device(request: pytest.FixtureRequest) -> None:
     """Over 4096 terms near one half the sum nears 2048, where a float16 accumulator stalls, so the fold runs in float32
     and the result is rounded once to float16: within half a float16 ulp, 2**-11 of the value, which rtol 2**-10 covers.
-    The all-axes sum of the smaller tensor stays below float16's largest value, 65504."""
-    rng = np.random.default_rng(0)  # seed 0
+    """
+    rng = np.random.default_rng(0)
     tall = rng.random((3, 4096, 67), dtype=np.float32).astype(np.float16)
     small = rng.random((2, 4096, 4), dtype=np.float32).astype(np.float16)
     for device in krn.devices():
@@ -66,7 +61,7 @@ def test_mean_of_an_integer_is_refused_by_name_on_every_device(request: pytest.F
 
 @pytest.mark.receipt(case="reconcile-reductions", level="device")
 def test_integer_sum_wraps_in_its_own_type_on_every_device(request: pytest.FixtureRequest) -> None:
-    a = np.full((2, 3), 2**30, dtype=np.int32)  # three of them sum to 3 * 2**30, which wraps past 2**31
+    a = np.full((2, 3), 2**30, dtype=np.int32)
     expected = np.sum(a, axis=1, dtype=np.int32)
     for device in krn.devices():
         request.node.user_properties.append(("krn.device", device.target.arch))
@@ -79,10 +74,10 @@ def test_argmax_and_argmin_match_numpy_on_every_axis_and_the_flat_tensor_on_ever
 ) -> None:
     """Planted ties and NaNs in a ragged rank-3 tensor: every axis, every keepdims and the flat form agree with NumPy
     bit for bit. A tie keeps the first position, the first NaN wins both argmax and argmin, and the result is int32."""
-    a = np.random.default_rng(7).uniform(-3, 3, (3, 70, 67)).astype(np.float32)  # seed 7
-    a[0, 5, 9] = a[0, 60, 9] = 9.0  # a tie at the maximum along axis 1: position 5
-    a[1, 12, 3] = np.nan  # the first NaN along axis 1 is position 12
-    a[2, :, 4] = -9.0  # a tie at the minimum everywhere: position 0
+    a = np.random.default_rng(7).uniform(-3, 3, (3, 70, 67)).astype(np.float32)
+    a[0, 5, 9] = a[0, 60, 9] = 9.0
+    a[1, 12, 3] = np.nan
+    a[2, :, 4] = -9.0
     for name, reference in (("argmax", np.argmax), ("argmin", np.argmin)):
         for device in krn.devices():
             request.node.user_properties.append(("krn.device", device.target.arch))

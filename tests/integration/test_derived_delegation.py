@@ -1,6 +1,3 @@
-"""The Tile and Tensor methods that lower to an operation match NumPy on every device `krn.devices()` lists: a tile
-method, a whole-Tensor method in place, and a reduction property."""
-
 import numpy as np
 
 import krn

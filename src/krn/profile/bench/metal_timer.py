@@ -19,8 +19,7 @@ if TYPE_CHECKING:
 
 class MetalTimer(Timer, HostMetalTimer):
     """kbench's Metal timer, waiting on krn's own queue, as torch's versions wait on torch's: Metal orders work within
-    one queue only. Device time is the busy time of the kernels whose command buffers the profiler observed. Apple
-    Silicon has one GPU, the system default device."""
+    one queue only. Device time is the busy time of the kernels whose command buffers the profiler observed."""
 
     activities = Activity.KERNEL
 

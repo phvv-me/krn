@@ -1,10 +1,3 @@
-"""Device numbers on the host and in a kernel, on every device `krn.devices()` lists.
-
-A device box registers with the `numbers` ABCs without inheriting from `int`, compares by value and refuses host
-arithmetic by name. In a kernel, `float(...)` is refused with the conversion to use, and adding two integer types of
-different widths is refused at capture, so both are checked on every device.
-"""
-
 import numbers
 import re
 

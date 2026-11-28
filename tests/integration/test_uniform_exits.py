@@ -1,10 +1,3 @@
-"""Exits that could strand a block barrier, on every device `krn.devices()` lists.
-
-A raise that only some lanes reach before a barrier is refused at capture and names its source line; a barrier inside a
-`try` region is refused by name. A raise on a path every lane takes before the barrier, or after the last barrier, is
-admitted and runs.
-"""
-
 import re
 
 import numpy as np

@@ -55,18 +55,7 @@ type Rest = tuple[
 
 
 class Kernel[**P, R = None, S = HostArgument, **Q = ...]:
-    """A function that runs on the device. Capture decides its role from how it is used.
-
-    A host call infers the geometry from the body: `saxpy(a, x, y)`. Brackets hold one thing: a device, `add_two[d](x)`
-    runs on `d`; a launch geometry, `add_two[Items(n)](x)`; or a configuration, `gemm[Tiling(bm=64)](a, b, c)`. The
-    keyword `launch=` is the same geometry. A configured kernel, whose first parameter is a `@struct` with `Const`
-    fields, uses the defaults of that struct when the call omits it. Each distinct configuration is its own
-    specialization, one instance of a generic kernel, and a field may be a type selector
-    such as `fp.mmax(16)` that the target resolves. Called from another kernel it is a callee, expanded into the caller.
-
-    P and R describe an entry signature and its result. S and Q describe the configuration and remaining signature
-    when a family supplies them. Other configured host calls are validated at runtime.
-    """
+    """A function that runs on the device. Capture decides its role from how it is used."""
 
     __slots__ = ("_extents", "_placed", "_routes", "_shape", "base", "binds", "fn", "key", "name", "ranks", "recent")
 
@@ -107,11 +96,7 @@ class Kernel[**P, R = None, S = HostArgument, **Q = ...]:
     def __getitem__[Return](
         self: Kernel[P, Return, S, Q], selector: Bracketed | TileShape
     ) -> Placed[P, Return] | Placed[Q, Return]:
-        """One device, one launch geometry or one declared configuration per bracket, in either order.
-
-        A bracket is lazy: `k[cfg]` made under one device still runs where its arguments live, because only a device
-        bracket names a device. The result type is bound through `self`, as `__call__` binds it. A device bracket is
-        made once a device and kept, since a loop names it on every call."""
+        """One device, one launch geometry or one declared configuration per bracket, in either order."""
         if isinstance(selector, Device):
             if (placed := self._placed.get(selector)) is None:
                 placed = self._placed[selector] = Placed(self, None, device=selector)
@@ -136,13 +121,7 @@ class Kernel[**P, R = None, S = HostArgument, **Q = ...]:
     def run_on_all_devices(
         self, *args: HostArgument, launch: Geometry | None = None, **kwargs: HostArgument
     ) -> dict[Device, dict[str, np.ndarray]]:
-        """Launch on every device at once, one thread per device, each on copies of the NumPy arguments.
-
-        Returns, per device, a host copy of each NumPy parameter the kernel writes, keyed by parameter name (a struct
-        field by its dotted name). Each copy has the dtype and shape of the argument it copies, and the caller's arrays
-        are not modified, since N devices cannot all write one. A device tensor, a launch whose arrays alias, and a
-        kernel that returns an array are refused before any device runs. A device that fails does not stop the others:
-        the failures are one ExceptionGroup, each member noted with its device."""
+        """Launch on every device at once, one thread per device, each on copies of the NumPy arguments."""
         found = tuple(devices())
         if not found:
             raise DeviceLookupError(
@@ -209,13 +188,7 @@ class Kernel[**P, R = None, S = HostArgument, **Q = ...]:
         scalar: bool = False,
         method: Method | None = None,
     ) -> Kernel[..., T] | Callable[[Callable[..., T]], Kernel[..., T]]:
-        """A node of this kernel: a body for the targets its condition holds on, and the dtypes its annotations name.
-
-        `@norm.on(Apple)`, `@norm.on(Apple[10])`, `@norm.on(Apple[9] | NV[89])` and a bare `@norm.on` over a body
-        annotated `x: Tile[u8]` are nodes of the kernel `norm`, and any node takes `.on` again, so the nodes form a
-        graph with the kernel its one root. A node's key is its parent's plus its own condition, and an unannotated
-        parameter keeps its parent's dtypes. A call takes the most specific node whose key holds, and the root runs
-        where none does. A node called by name runs its own body."""
+        """A node of this kernel: a body for the targets its condition holds on, and the dtypes its annotations name."""
         if not (condition is None or isinstance(condition, Level | Condition | UnionType | Vendor)):
             return self.on()(condition)
         if scalar or method is not None:
@@ -243,10 +216,7 @@ class Kernel[**P, R = None, S = HostArgument, **Q = ...]:
         return register
 
     def routed(self, body: operation.Body) -> Kernel[P, R, S, Q]:
-        """The kernel that runs a registered body of this kernel, under its name.
-
-        A body has the kernel's signature, which `_check_kernel_shape` checks at registration, so the routed kernel has
-        this type."""
+        """The kernel that runs a registered body of this kernel, under its name."""
         if body.site not in self._routes:
             kernel = Kernel(operation.specialization_function(body))
             kernel.name = self.name
@@ -287,11 +257,7 @@ class Kernel[**P, R = None, S = HostArgument, **Q = ...]:
         }
 
     def shape(self) -> tuple[int, type[DataclassInstance] | None]:
-        """The parameter count, and the configuration struct of the first parameter when it has one.
-
-        A configuration struct is a dataclass with `Const` fields. It is read on the first use: annotations evaluate
-        lazily and may name what follows the kernel. A name still undefined stays a `ForwardRef`, which is no
-        configuration struct; capture reports it."""
+        """The parameter count, and the configuration struct of the first parameter when it has one."""
         if self._shape is None:
             parameters = tuple(signature(self.fn).parameters.values())
             first = evaluated(parameters[0].annotation, sys.modules[self.fn.__module__]) if parameters else None
@@ -358,10 +324,7 @@ def _integers_struct(value: Keyword) -> bool:
 
 
 def numbers_partial(value: Keyword) -> bool:
-    """Whether a value is a partial of a kernel that binds Python numbers only.
-
-    A call reads it as its text, so a partial built afresh for each call, as `partial(math.rms, eps=1e-5)`, is the same
-    value each time."""
+    """Whether a value is a partial of a kernel that binds Python numbers only."""
     return (
         isinstance(value, partial)
         and isinstance(value.func, Kernel)
@@ -370,9 +333,7 @@ def numbers_partial(value: Keyword) -> bool:
 
 
 def view_key(tensor: Tensor) -> View:
-    """A tensor's type and view but for its storage.
-
-    Two tensors that one encoded launch serves share it."""
+    """A tensor's type and view but for its storage."""
     view = tensor.view
     return type(tensor), view.shape, view.byte_strides, view.dtype, view.device, view.byte_offset
 
@@ -388,11 +349,7 @@ class Recent:
     """The launcher of a kernel's last call whose arguments all live on a device or are numbers or number types, with
     what chose it: each tensor held weakly by identity, since a tensor never moves, with its view and device, each other
     argument by type and value, and `rest`, the keyword names, the geometry, the bracket's device and configuration, the
-    device scope and the settings. A call that matches takes the launcher without placing the call again, and once the
-    launcher has prepared the call's launch (`replay`), queues it with no second match of the arguments, writing the
-    call's tensor addresses into it. A call of other tensors of the same views on the same device, each its own storage
-    as the kept call's were (`distinct`), takes it too, which a library call that makes its output afresh each time
-    does."""
+    device scope and the settings."""
 
     __slots__ = ("distinct", "generation", "held", "launcher", "replay", "rest")
 
@@ -437,10 +394,7 @@ class Recent:
         return self.launcher.replay(replay, operands)
 
     def match(self, values: tuple[Keyword, ...], rest: Rest) -> Match | None:
-        """How a call of `values` matches the kept one, or None.
-
-        It matches with the same tensors, or with others of the same views, each its own storage. A loop passes the
-        very objects it held, which one pass of identities finds first."""
+        """How a call of `values` matches the kept one, or None."""
         if rest != self.rest or len(values) != len(self.held) or self.generation != operation.generation():
             return None
         if all(map(_is_held, self.held, values, strict=True)):
@@ -467,10 +421,7 @@ def _distinct(values: Iterable[Keyword]) -> bool:
 
 class Placed[**P, R]:
     """A kernel whose device, launch geometry or configuration a bracket names, and the call supplies the rest: `k(x)`
-    runs where `x` lives, `k[d](x)` on `d`, `k[cfg](x)` with `cfg`. The brackets chain in either order, and each kind
-    is named once: a second device, geometry or configuration raises a TypeError that names both. A configuration the
-    call omits is the struct's defaults. A bracketed configuration is an argument like any other: it owns no memory and
-    places nothing, and it names no device, so `k[cfg]` made under one device does not select it."""
+    runs where `x` lives, `k[d](x)` on `d`, `k[cfg](x)` with `cfg`."""
 
     @retained
     def _launcher(
@@ -563,10 +514,7 @@ class Placed[**P, R]:
         return cast("Return", None if taken else self.run(args, launch, kwargs))
 
     def run(self, args: tuple[HostArgument, ...], launch: Launch | None, kwargs: Mapping[str, Keyword]) -> Returned:
-        """Launch one call, through the kernel's last encoded launch when this one matches it.
-
-        A repeated launch returns nothing, as the launcher's repeat does; any other call goes through its launcher. A
-        repeat makes the hot launch the next identical call takes (`launcher.Hot`), once for each prepared launch."""
+        """Launch one call, through the kernel's last encoded launch when this one matches it."""
         values, rest = (*args, *kwargs.values()), self._rest(launch, kwargs)
         if (recent := self.kernel.recent) is not None and recent.again(values, rest):
             self._warm(recent, (args, launch, kwargs))
@@ -664,9 +612,7 @@ class Placed[**P, R]:
     @overload
     def explain(self, *args: HostArgument, launch: Launch | None = None, **kwargs: Keyword) -> Explanation: ...
     def explain(self, *args: HostArgument, launch: Launch | None = None, **kwargs: Keyword) -> Explanation:
-        """The explanation on the device the call would place it on.
-
-        A refused placement is the explanation's `placement` rows, with no kernel plan."""
+        """The explanation on the device the call would place it on."""
         values = self._values(kwargs)
         placement = explain_placement((*args, *values.values()), self.device)
         if placement.refusal:
@@ -722,13 +668,8 @@ def _host_arrays(path: tuple[str, ...], argument: HostArgument) -> Iterator[tupl
 
 
 def kernel[**P, R](fn: Callable[P, R]) -> Kernel[P, R]:
-    """The one decorator of device code; capture finds out from the uses whether a function is an entry point, a
-    callee, configured or folded. An `async def` kernel awaits its copies and multiplies, which is how a pipeline is
-    written (#memory-async).
-
-    Every kernel is a `Kernel`, with its parameters in `P` and its result in `R`: a launch places and calls it, a callee
-    returns values to its caller, and `.on` adds its nodes. A generic callee loses, in the checkers, the link between
-    its type parameters and its result."""
+    """The one decorator of device code; capture finds out from the uses whether a function is an entry point, a callee,
+    configured or folded."""
     return Kernel(fn)
 
 
@@ -744,10 +685,7 @@ def static_warn(condition: bool, message: str) -> None:
 
 
 def requires[F](*features: Feature) -> Callable[[F], F]:
-    """Name the features a kernel needs of its target.
-
-    The decorator changes nothing, so a file imports on any host; capture refuses a target that lacks one, naming the
-    targets that have all of them."""
+    """Name the features a kernel needs of its target."""
     return _unchanged
 
 
@@ -756,9 +694,7 @@ def _unchanged[F](fn: F) -> F:
 
 
 def fused[**P, R](fn: Callable[P, R]) -> Callable[P, R]:
-    """Mark a helper whose steps must all join its caller's expression. Capture reads the marker from the source and
-    refuses the first step that needs its own region (a named binding, a store, a reduction, a transpose or an atomic),
-    naming that step. Not exported from `krn` yet: the spelling is proposed."""
+    """Mark a helper whose steps must all join its caller's expression."""
     return fn
 
 

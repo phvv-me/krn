@@ -1,19 +1,3 @@
-"""The three reproducibility modes of a float32 row sum, and of integer and sequential float32 sums under portable,
-on every device `krn.devices()` lists.
-
-- repeatable: the row sum repeats its bits across three launches, and each sum lies within the exact bound.
-- native: the same row sum lies within the exact bound under two tile widths; no bits are claimed.
-- portable: an integer row sum equals Python's wrapped integer sum under two tile widths and two batch splits; a
-  float32 chain that adds one element at a time in column order equals NumPy's float32 addition in that order under
-  two batch splits; a float32 reduction is refused by name, since the canonical reduction order (#reduce-canonical)
-  is not built.
-
-The bound: a sum of `terms` float32 values, in any order and rounding each addition to nearest, errs by at most
-(terms - 1) * u / (1 - (terms - 1) * u) times the sum of their magnitudes, with u = 2**-24 (Higham, Theorem 4.2).
-The test uses the looser (terms + 1) * u and compares in exact rationals (fractions.Fraction). A device that refuses
-a kernel by name counts it as not run (tests.helpers.named_refusals); a float32 chain that a device refuses by name
-is never a pass."""
-
 from fractions import Fraction
 
 import numpy as np

@@ -1,7 +1,3 @@
-"""A barrier in a tiled kernel on every device `krn.devices()` lists. A `block.sync` under a branch that some threads of
-the block skip is refused at capture by name, since the other threads would wait for it forever; the same barrier under
-a branch every block takes alike is admitted, and the tiles it guards copy exactly."""
-
 import re
 from functools import partial
 

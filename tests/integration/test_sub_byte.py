@@ -1,8 +1,3 @@
-"""Sub-byte integer elements (i2, u2, i4, u4) on every device `krn.devices()` lists. A host copy packs two or four
-elements to a byte, low lane first, and a load reads one element and widens it to its byte type, so each value equals
-the integer it was built from. A store, a tile, an atomic update, a readback and an allocation of packed elements are
-refused by name."""
-
 import ml_dtypes
 import numpy as np
 import pytest

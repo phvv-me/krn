@@ -12,11 +12,7 @@ type ArgTag = Tag | Message
 
 @value
 class RaiseSite(Site):
-    """One `raise` in a kernel: its class id and its constructor arguments, one tag per argument, in order.
-
-    The host passes the arguments to the class's constructor as Python would, so the rebuilt error's `args`, attributes
-    and repr are the ones the same call gives. The display message is the rebuilt error's own `str`.
-    """
+    """One `raise` in a kernel: its class id and its constructor arguments, one tag per argument, in order."""
 
     class_id: int
     arg_tags: tuple[ArgTag, ...]

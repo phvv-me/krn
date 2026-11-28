@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 class Site:
     """What a row reads about the kernel it rewrites: the target, the reproducibility the kernel promises, its block's
     threads, and the value of every constant, so a row can tell a lane operand every lane shares from one that differs.
-    `source` is the node being rewritten as the kernel had it, with the planned types its renamed copy has lost."""
+    """
 
     target: Target
     reproducibility: Reproducibility
@@ -258,9 +258,7 @@ def row[N: Op](
     guard: Callable[[N, Site], bool] | None = None,
     note: str = "",
 ) -> Callable[[Callable[[Builder, N, Site], Result]], Callable[[Builder, N, Site], Result]]:
-    """Register the rewrite it decorates as the row `name` for nodes of `kind`: `@row(Shuffle, "nv.shfl_sync", NV)`. The
-    rewrite takes the builder, the node (its operands already renamed) and the site, and returns the values that
-    replace the node's results, in order, or None to keep the node."""
+    """Register the rewrite it decorates as the row `name` for nodes of `kind`: `@row(Shuffle, "nv.shfl_sync", NV)`."""
 
     def register(action: Callable[[Builder, N, Site], Result]) -> Callable[[Builder, N, Site], Result]:
         TABLE.add(

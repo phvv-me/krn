@@ -37,8 +37,5 @@ def size_class(elements: int, group_width: int, threads: int, rows: int, residen
 
 
 def row_bucket(rows: int) -> int:
-    """The power-of-two bucket of a runtime row count, named by its lower bound: 1, 2, 4 ... The four size classes
-    decide the level a row runs at; the bucket only sizes the chunk count, which is then at most 2x off the exact one
-    (`resident // bucket` against `resident // rows`), and a plan cache keyed by it grows by about 20 entries, one a
-    doubling of the batch (SPEC ruling 11: a plan is keyed by the class of the extent, never by its size)."""
+    """The power-of-two bucket of a runtime row count, named by its lower bound: 1, 2, 4 ..."""
     return 1 << max(rows, 1).bit_length() - 1

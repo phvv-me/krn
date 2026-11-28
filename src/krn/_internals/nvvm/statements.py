@@ -61,8 +61,7 @@ LOOP_COMPARE = {
 
 class Statements:
     """Prints statements into one function. Each construct leaves the block it opens as the open one, so every branch
-    ends the block that holds it. `failure` is the failure state of a kernel that can fail, None for one that cannot,
-    and `classes` is the error class table of such a kernel, which its handlers match against."""
+    ends the block that holds it."""
 
     def __init__(
         self,
@@ -212,11 +211,7 @@ class Statements:
         self.function.open(end)
 
     def _for(self, loop: For) -> None:
-        """`range(lo, hi, step)`: `lo` and `hi` are evaluated once before the loop, as Python's range does. The trip
-        count runs on an i64 counter, so a `hi` within one step of a narrow variable's maximum still ends the loop, and
-        each trip stores the counter's value, truncated to the variable's type, where the body reads it. A body that
-        assigns the variable does not change the trips, as in Python. A `pipelined` loop without stages is this same
-        loop, since no copy ring stages its body."""
+        """`range(lo, hi, step)`: `lo` and `hi` are evaluated once before the loop, as Python's range does."""
         var = loop.var
         self._declare(var)
         counter = self.function.generated("count")
@@ -248,10 +243,7 @@ class Statements:
 
     def _staged_for(self, loop: For) -> None:
         """`pipelined(stages=S)` over a copy ring. Before the loop, the copies of the first S-1 iterations are issued,
-        one group each. Each iteration waits until at most S-2 groups are in flight, so its own group has landed, and
-        one barrier then publishes every lane's copies and orders the compute of the iteration before them. The copies
-        of iteration k+S-1 go into the stage that iteration k-1 used, after that barrier, so no lane still reads it. A
-        loop without copies prints plainly."""
+        one group each."""
         copies = tuple(stmt for stmt in loop.body if isinstance(stmt, CopyIssue))
         if not copies:
             self._for(loop)
@@ -304,8 +296,7 @@ class Statements:
 
     def _issue(self, loop: For, ring: Ring, copies: tuple[CopyIssue, ...], start: str, slot: str, bound: str) -> None:
         """Issues the copies of the iteration that starts at `start` into stage `slot`, if that iteration is inside the
-        loop, and commits its group either way, so that every iteration owns exactly one group. The loop variable holds
-        `start` while the copies read their slices, and the body's view of it is set after the issue."""
+        loop, and commits its group either way, so that every iteration owns exactly one group."""
         taken, merged = self._labels("staged.issue", "staged.commit")
         compare = LOOP_COMPARE[loop.var.dtype.kind, True]
         inside = self.function.compute(f"icmp {compare} {COUNTER_TYPE} {start}, {bound}")
@@ -336,7 +327,7 @@ class Statements:
     def closing(self, body: tuple[Stmt, ...]) -> AbstractContextManager[None]:
         """The location of the branch that closes `body`, an arm, a loop body or a try body. It takes the line of the
         body's last statement. A compound last statement leaves its join open, and no statement owns that join, so the
-        branch takes line 0. An empty body keeps the line around it, the `if` or loop line the caller already holds."""
+        branch takes line 0."""
         return self.function.located_artificial() if _ends_compound(body) else self._last_line(body)
 
     def _last_line(self, body: tuple[Stmt, ...]) -> AbstractContextManager[None]:

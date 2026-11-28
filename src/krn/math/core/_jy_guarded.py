@@ -81,9 +81,7 @@ def _temme_y[F: fp](x: F, mu: F) -> tuple[F, F]:
 def _order_chain[F: fp](x: F, mu: F, nl: F) -> tuple[F, F, F]:
     """The ratios r_mu = J(mu + 1) / J(mu) and r_top = J(mu + nl + 1) / J(mu + nl), and the sign of J(mu). The ratios
     come from the downward recurrence r(k - 1) = 1 / (2 k / x - r(k)), started at order mu + 420 from a 20-level
-    continued fraction. A ratio is infinite where its lower order vanishes, and the recurrence turns that into a zero
-    one order down, so no product of ratios is formed. The sign of J(mu) is the product of the signs of the 400 ratios
-    above it, where J is positive since that order exceeds x."""
+    continued fraction."""
     one = math.abs(math.copysign(1.0, x))
     two_over_x = 2.0 / x
     g = one * 0.0
@@ -101,11 +99,7 @@ def _order_chain[F: fp](x: F, mu: F, nl: F) -> tuple[F, F, F]:
 
 @kernel
 def _jy_at_mu[F: fp](x: F, mu: F, r_mu: F, sign: F) -> tuple[F, F]:
-    """Y(mu, x) and Y(mu + 1, x) for |mu| at most 1/2 and x above 0. Below x = 2 they are Temme's pair. From x = 2 the
-    complex continued fraction gives p + i q = H' / H, and with f = J' / J = mu / x - r_mu the Wronskian gives
-    J = sign sqrt(w q) |s| / sqrt(1 + q**2 s**2) and Y = sign sgn(s) sqrt(w / q) / sqrt(1 + q**2 s**2), where
-    w = 2 / (pi x) and s = 1 / (p - f). The reciprocal s is finite where J vanishes (there r_mu is infinite and 1 / inf
-    is a signed zero), so Y is finite at every zero of J. Y(mu + 1) = (mu / x) Y - Y', with Y' = q J + p Y."""
+    """Y(mu, x) and Y(mu + 1, x) for |mu| at most 1/2 and x above 0. Below x = 2 they are Temme's pair."""
     one = math.abs(math.copysign(1.0, x))
     w = (2.0 / math.pi) / x
     use_temme = x < 2.0
@@ -126,12 +120,8 @@ def _jy_at_mu[F: fp](x: F, mu: F, r_mu: F, sign: F) -> tuple[F, F]:
 
 @kernel
 def _jy_small_nonneg[F: fp](nu: F, x: F) -> tuple[F, F]:
-    """J(nu, x) and Y(nu, x) for nu at least 0 and 0 < x at most 300 with nu at most 255.5. The order is split as
-    nu = mu + nl. Y(mu) and Y(mu + 1) come from `_jy_at_mu`, and the forward recurrence Y(k + 1) = 2 k / x Y(k) -
-    Y(k - 1) carries the pair to (Y(nu), Y(nu + 1)), guarded so that an overflowing Y stays infinite instead of making
-    inf - inf.
-    J(nu) is the Wronskian J(nu) = w / (r_nu Y(nu) - Y(nu + 1)) with r_nu = J(nu + 1) / J(nu) from the chain, which is
-    zero where J(nu) vanishes, and a Y that has overflowed means J has underflowed, so J is zero there."""
+    """J(nu, x) and Y(nu, x) for nu at least 0 and 0 < x at most 300 with nu at most 255.5. The order is split as nu =
+    mu + nl."""
     nl = math.floor(nu + 0.5)
     mu = nu - nl
     r_mu, r_top, sign = _order_chain(x, mu, nl)
@@ -163,11 +153,8 @@ def _jy_nonneg[F: fp](nu: F, x: F) -> tuple[F, F]:
 
 @kernel
 def _jy_debye_order[F: fp](nu: F, x: F) -> tuple[F, F]:
-    """J(nu, x) and Y(nu, x) for nu above 255.5 and x at most nu / 2, by Debye's expansion where both are exponential.
-    With z = x / nu, s = sqrt(1 - z**2) and xi = ln((1 + s) / z) - s, J is exp(-nu xi) / sqrt(2 pi nu s) times
-    1 + U1 / nu + U2 / nu**2, and Y is -exp(nu xi) / sqrt(pi nu s / 2) times 1 - U1 / nu + U2 / nu**2, with U1 and U2 at
-    p = 1 / s. Each exponential is 0 or infinite where the value leaves the float range, and the expansion is NaN above
-    x = nu / 2, where it is not computed (the turning point at z = 1 and the oscillatory region beyond)."""
+    """J(nu, x) and Y(nu, x) for nu above 255.5 and x at most nu / 2, by Debye's expansion where both are
+    exponential."""
     z = x / nu
     s = math.sqrt(1.0 - z * z)
     xi = math.log((1.0 + s) / z) - s
@@ -181,11 +168,7 @@ def _jy_debye_order[F: fp](nu: F, x: F) -> tuple[F, F]:
 
 @kernel
 def _jy_real[F: fp](v: F, x: F) -> tuple[F, F]:
-    """J(v, x) and Y(v, x) for any positive x. The magnitude a = |v| gives (J(a), Y(a)), from the route of `_jy_nonneg`
-    up to 255.5 and from `_jy_debye_order` above; for negative v the reflections J(-a) = cos(a pi) J(a) - sin(a pi) Y(a)
-    and Y(-a) = sin(a pi) J(a) + cos(a pi) Y(a) apply, with sin(a pi) and cos(a pi) taken from the nearest integer n of
-    a (their signs by parity) and the remainder a - n, which keeps them exact at integer and half-integer orders. An
-    infinite Y is not multiplied by the sine at an integer order, where the sine is exactly zero."""
+    """J(v, x) and Y(v, x) for any positive x."""
     one = math.abs(math.copysign(1.0, x))
     zero = one * 0.0
     a = math.abs(v)
@@ -207,11 +190,7 @@ def _jy_real[F: fp](v: F, x: F) -> tuple[F, F]:
 
 @kernel
 def _jy_guarded[F: fp](v: F, x: F) -> tuple[F, F]:
-    """J(v, x) and Y(v, x) with the domain and the special values. NaN for a NaN argument, for x below zero except J at
-    an integer order, where J(v, -x) = (-1)**v J(v, x) and Y is NaN, and for |v| above 255.5 at x above |v| / 2, where
-    the expansion is not computed. J and Y are zero at x = +infinity (the limits; scipy gives NaN there). At x = 0, J is
-    1 at order 0, 0 above 0, zero with the sign of (-1)**n at a negative integer order -n, and infinite at other
-    negative orders; Y is -infinity, except at a negative integer order -n, where it is (-1)**n times minus infinity."""
+    """J(v, x) and Y(v, x) with the domain and the special values."""
     one = math.abs(math.copysign(1.0, x))
     zero = one * 0.0
     nan = math.nan

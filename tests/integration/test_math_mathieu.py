@@ -1,11 +1,3 @@
-"""The Mathieu characteristic values a_m and b_m, and the periodic functions cem and sem, as scipy.special's, on every
-device `krn.devices()` lists. scipy is the independent reference (mpmath has no Mathieu functions in this installation;
-the characteristic values also agree with a 30-digit eigenvalue computation of the matrix, checked in development).
-Validated regions: float64 characteristic values for q <= 80 and index n <= 10 (bound 1e-13, measured 4e-16); float64
-cem and sem for m <= 10 and 0.1 <= q <= 20 (bound 1e-11, measured 7e-13 at worst). float32: characteristic values for
-m <= 8 and q <= 80 (bound 2e-6, measured 1.6e-7); cem for m <= 8 and 1 <= q <= 20 (bound 2e-5, measured 6e-6). Outside
-these regions the result is NaN. A target without FLOAT64 refuses float64 by name, with its remedy."""
-
 import numpy as np
 import pytest
 from scipy import special as sp

@@ -5,10 +5,7 @@ from ._base import fp, i32, math, operation
 @operation
 def sph_legendre_p[F: fp](n: i32 | int, m: i32 | int, theta: F) -> F:
     """The normalized associated Legendre function of scipy.special.sph_legendre_p: sqrt((2n + 1) / (4 pi) (n - |m|)! /
-    (n + |m|)!) P_n^m(cos theta), zero for |m| > n. For a negative order the sign (-1)**|m| applies once, and the
-    normalization is that of |m|, as scipy has it. The sine is |sin theta|, so the value is even in theta as cos theta
-    is. Measured with the measure tool on n <= 8, orders -9 to 8 and the wide sample of theta: largest relative error
-    4.1e-6 in float32 on apple_m4 and 2.7e-6 on neon."""
+    (n + |m|)!) P_n^m(cos theta), zero for |m| > n."""
     count = theta * 0.0
     for _ in range(n):
         count = count + 1.0

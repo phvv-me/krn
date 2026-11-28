@@ -1,8 +1,3 @@
-"""Warp shuffles, votes and sums on every device `krn.devices()` lists, against NumPy with the device's own warp width
-(`device.target.warp_size`: 32 on NVIDIA and Apple, 1 on the CPU row, where a warp is one lane). A lane reads another
-lane of its warp only through a shuffle, so on the CPU every shuffle returns the lane's own value and the expectations
-follow from the width."""
-
 import numpy as np
 import pytest
 
@@ -50,7 +45,7 @@ def test_xor_one_swaps_each_warps_neighbouring_lanes_on_every_device() -> None:
         out = np.zeros_like(x)
         xor_partner[device](x, out, launch=Blocks(BLOCKS, threads=threads))
         rows = _per_warp(x, width)
-        source = np.arange(width) ^ 1  # lane l reads lane l ^ 1 when that lane is in its warp, else its own value
+        source = np.arange(width) ^ 1
         source = np.where(source < width, source, np.arange(width))
         np.testing.assert_array_equal(out, rows[:, source].reshape(-1), err_msg=str(device.target.arch))
 
@@ -93,7 +88,7 @@ def test_a_warp_vote_reports_any_positive_lane_to_every_lane_on_every_device() -
         width = device.target.warp_size
         threads = width * 2
         x = np.full(BLOCKS * threads, -1, np.int32)
-        x[3 * width] = 5  # lane 0 of warp 3 of the launch: only that warp has a positive lane
+        x[3 * width] = 5
         out = np.zeros(x.size, np.bool_)
         any_positive[device](x, out, launch=Blocks(BLOCKS, threads=threads))
         expected = np.zeros(x.size, np.bool_)

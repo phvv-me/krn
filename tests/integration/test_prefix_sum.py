@@ -1,13 +1,3 @@
-"""The multi-block prefix scans of `krn.lib.tensor_prefix` on every device `krn.devices()` lists.
-
-Integers are exact against NumPy at the same width, wrap included, at the block boundaries (1, 2, 3, the chunk size and
-its neighbours, the second and third chunk levels) and at a random sample up to one million elements: sums, products,
-exclusive, reverse and masked forms, and the affine recurrence (its oracle wraps each step). Floats are checked against
-a float64 prefix with the relative bound of GM_02 (1e-4), which the three-launch order keeps with a wide margin on
-uniform values in [0, 1). Not every length from 1 to one million is run: each length is a separate capture, so the set
-is the boundaries plus a fixed random sample.
-"""
-
 from typing import TypedDict
 
 import numpy as np
@@ -25,7 +15,7 @@ class SumOptions(TypedDict, total=False):
 
 BOUNDARY = (1, 2, 3, 31, 32, 33, BLOCK - 1, BLOCK, BLOCK + 1, 2 * BLOCK + 1, 3 * BLOCK, 65_537, 999_999, 1_000_000)
 SAMPLE = tuple(int(n) for n in np.random.default_rng(101).integers(1, 1_000_001, 12))
-RELATIVE_BOUND = 1e-4  # GM_02's tolerance, on the float64 prefix
+RELATIVE_BOUND = 1e-4
 OPTIONS = ({"exclusive": True}, {"reverse": True}, {"exclusive": True, "reverse": True})
 
 

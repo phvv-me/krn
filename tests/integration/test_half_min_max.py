@@ -1,8 +1,3 @@
-"""`min` and `max` of half-precision floats on every device `krn.devices()` lists. Both are exact, so the result equals
-NumPy's `np.minimum` and `np.maximum` bit for bit. Metal has half-precision min and max, so a device that refuses them
-by name is a printer defect this case keeps red until the fix lands; it is not a case to skip or to lower through
-float32."""
-
 import numpy as np
 
 import krn

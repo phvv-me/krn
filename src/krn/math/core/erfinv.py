@@ -8,13 +8,7 @@ from ._giles import _giles
 @RealVersioned
 @operation
 def erfinv[F: fp](y: F) -> F:
-    """The inverse error function: the x with erf(x) = y, for y in [-1, 1].
-
-    y = 1 gives infinity, y = -1 minus infinity, and any other argument NaN. The precise version is Giles's estimate
-    refined by four Newton steps: on erf up to |y| = 1/2,
-    and above it on the exact complement 1 - |y|, since erf cannot resolve a step near 1. Measured against scipy float64
-    on y in [-0.999, 0.999] and on the tails down to 1e-6 from the edge: max relative error 1.5e-7 in float32 on
-    apple_m4 and 1e-7 on neon, and 6e-16 in float64 on neon (the test bound is 1e-6)."""
+    """The inverse error function: the x with erf(x) = y, for y in [-1, 1]."""
     magnitude = math.abs(y)
     central = _giles(-math.log((1.0 - y) * (1.0 + y)), y)
     outer = math.abs(central)

@@ -1,12 +1,3 @@
-"""The Bessel functions of orders 0 and 1 of `krn.math` on every device `krn.devices()` lists, against scipy.special in
-float64 over a dense grid of float32 inputs and the edge values: the modified functions of the first kind (`i0`, `i0e`,
-`i1`, `i1e`), the ordinary ones (`j0`, `j1`, `y0`, `y1`), the modified functions of the second kind (`k0`, `k1`), and
-the integer orders (`kn`, `yn`). The float32 bounds are the worst errors measured on apple_m4 over these grids: i0 and
-i1 accumulate rounding along their 30 to 90 term series (about 30 ulp for |x| near 60 to 88), i0e and i1e stay within 8
-ulp, k0 and k1 within 3 ulp, kn within 30 ulp, and the ordinary functions and yn are bounded by absolute floors where
-their value crosses zero and by a few ulp where it is large. A device with 64-bit floats also runs each grid in float64
-against a gate of wrong formulas; a device without them asserts the named refusal."""
-
 import numpy as np
 import pytest
 import scipy.special as sp
@@ -17,9 +8,8 @@ from krn import types as T
 from krn.errors import TargetError
 
 F32_TINY = float(np.finfo(np.float32).tiny)
-# round to nearest overflows float32 at or above the largest float32 plus half its last place
 F32_OVERFLOW = float(np.finfo(np.float32).max) * (1.0 + 2.0**-24)
-F64_RELATIVE = 1e-11  # a gate that catches a wrong formula; the measured float64 bound waits for a card round
+F64_RELATIVE = 1e-11
 
 
 def _float32_reference(values: np.ndarray) -> np.ndarray:
@@ -182,8 +172,7 @@ def _assert_within_absolute(got: np.ndarray, expected: np.ndarray, x: np.ndarray
 
 def _assert_within_mixed(got: np.ndarray, expected: np.ndarray, floor: float, label: str, ulps: float = 4.0) -> None:
     """Equal or both NaN; a finite result within the larger of `floor` and `ulps` float32 ulps of a finite reference,
-    with the sign of zero the reference gives. Y crosses zero, where only the floor applies, and grows without bound at
-    zero, where only the ulp multiple does."""
+    with the sign of zero the reference gives."""
     exact = (got == expected) | (np.isnan(got) & np.isnan(expected))
     with np.errstate(invalid="ignore", over="ignore"):
         tolerance = np.maximum(floor, ulps * np.spacing(np.abs(expected).astype(np.float32)).astype(np.float64))
@@ -223,7 +212,7 @@ def test_bessel_j_orders_zero_and_one_match_scipy_on_every_device() -> None:
 
 
 Y_AXIS = np.unique(np.concatenate([J_AXIS, np.geomspace(100.0, 1e6, 6000, dtype=np.float32)]))
-Y_FLOOR = 2e-6  # the absolute floor where Y is below 1 in magnitude: 5 times the worst measured Y1 error (3.8e-7)
+Y_FLOOR = 2e-6
 
 
 def _check_y(kern, reference, name: str) -> None:
@@ -274,9 +263,6 @@ def test_modified_bessel_second_kind_orders_zero_and_one_match_scipy_on_every_de
     _check(k1_each, sp.k1, bound=5, name="k1")
 
 
-# beyond 160 the float32 values underflow past about 88, so the float32 check is the tiny floor there; the float64
-# grid stops at 690, where scipy's kn turns to zero from about 698 while the value is still 1e-305 (mpmath agrees
-# with krn)
 K_LARGE_X = np.unique(np.geomspace(160.0, 690.0, 400).astype(np.float32))
 
 
@@ -297,8 +283,6 @@ ORDER_X = np.unique(
     ).astype(np.float32)
 )
 ORDER_N, ORDER_XG = (a.ravel() for a in np.meshgrid(ORDERS, ORDER_X, indexing="ij"))
-# scipy 1.18 kn overflows to inf at these eight points where the value is finite: mpmath besselk gives the values at 17
-# digits (krn matches them to about 1e-15), so they are checked against those and not against scipy.
 KN_MPMATH = (
     (35.0, 3.981071827752203e-08, 5.0720554164746857e307),
     (35.0, 4.849693269193267e-08, 5.072066698755667e304),
@@ -331,10 +315,9 @@ def _order_run(kern, device, dtype) -> np.ndarray:
 
 
 def _check_orders(kern, reference, name: str, ulps: float, floor: float | None = None, overrides=()) -> None:
-    """The float32 kernel on every device over the order grid against `ulps` ulps (and, for yn, the absolute floor
-    where the value is below 1 in magnitude); the float64 kernel against the relative gate, or for yn the 1e-11
-    absolute-or-relative gate, where the device has 64-bit floats, and a refusal by name where it has none. `overrides`
-    replaces the scipy value at a (order, x) point with a checked mpmath value."""
+    """The float32 kernel on every device over the order grid against `ulps` ulps (and, for yn, the absolute floor where
+    the value is below 1 in magnitude); the float64 kernel against the relative gate, or for yn the 1e-11
+    absolute-or-relative gate, where the device has 64-bit floats, and a refusal by name where it has none."""
     expected64 = reference(ORDER_N.astype(np.float64), ORDER_XG.astype(np.float64))
     for n, x, value in overrides:
         expected64[(n == ORDER_N) & (x == ORDER_XG)] = value
@@ -376,7 +359,6 @@ def jn_each[F: T.fp](n: Vector[F], x: Vector[F], out: Vector[F]) -> None:
         out[i] = math.jn(n[i], x[i])
 
 
-# the zeros of J(0), J(1), J(5) and J(6), where the order ratios of `jv` are infinite, held to the same bound
 JN_ZEROS = np.concatenate([sp.jn_zeros(k, 8) for k in (0, 1, 5, 6)]).astype(np.float32)
 JN_NEAR_X = np.unique(
     np.concatenate(
@@ -389,8 +371,6 @@ JN_NEAR_X = np.unique(
     )
 )
 JN_NEAR_N, JN_NEAR_XG = (a.ravel() for a in np.meshgrid(ORDERS, JN_NEAR_X, indexing="ij"))
-# beyond |x| = 300 the Hankel expansion with forward recurrences serves every order up to 255 (the sampled
-# orders 9 to 255 are the recurrences' part of that route)
 JN_FAR_N, JN_FAR_XG = (
     a.ravel()
     for a in np.meshgrid(
@@ -411,7 +391,6 @@ def _check_jn_pairs(n: np.ndarray, x: np.ndarray, floor: float, name: str) -> No
     for device in krn.devices():
         out = np.zeros(n.size, np.float32)
         jn_each[device](n, x, out, launch=Items(out.size))
-        # a value below the float32 range may read as a zero of either sign: its sign is not defined by the rounding
         got = np.where(underflow & (np.abs(out) < F32_TINY), expected32, out)
         _assert_within_mixed(got, expected32, floor, f"{name} on {device.target.arch}")
         if device.target.no_float64:
@@ -445,7 +424,6 @@ KV_X = np.unique(
     np.concatenate([EDGE, np.logspace(-6, 2.5, 90), np.linspace(0.5, 120, 120), [1e3, 1e4]]).astype(np.float32)
 )
 KV_N, KV_XG = (a.ravel() for a in np.meshgrid(KV_ORDERS, KV_X, indexing="ij"))
-# scipy 1.18 kv overflows to inf at these points where the value is finite: mpmath besselk at 17 digits, as for kn
 KV_MPMATH = (
     (80.0, 0.008236265741288662, 2.9824917618678789e307),
     (150.0, 1.0, 2.7135812385642482e305),
@@ -467,7 +445,7 @@ def kv_each[F: T.fp](v: Vector[F], x: Vector[F], out: Vector[F]) -> None:
 def _check_kv(overrides=KV_MPMATH) -> None:
     """kv on every device over the order and x grid: float32 within 16 ulps for x below 2 and above 100 and 48 ulps
     between, against scipy at the float32 inputs; float64 within the relative gate, and refused by name where the device
-    has none. The bounds are the worst errors measured on apple_m4 and neon, at the orders and x of this grid."""
+    has none."""
     expected64 = sp.kv(KV_N.astype(np.float64), KV_XG.astype(np.float64))
     for n0, x0, value in overrides:
         expected64[(n0 == KV_N) & (x0 == KV_XG)] = value
@@ -541,7 +519,6 @@ IV_X = np.unique(
     ).astype(np.float32)
 )
 IV_N, IV_XG = (a.ravel() for a in np.meshgrid(IV_ORDERS, IV_X, indexing="ij"))
-# scipy 1.18 iv overflows to -inf at this point where the value is finite: mpmath besseli at 17 digits, as for kv
 IV_MPMATH = ((-255.5, 11.546218872070312, -1.6883450899075595e308),)
 
 
@@ -555,7 +532,7 @@ def _check_iv() -> None:
     """iv on every device over the order and x grid: float32 within 24 ulps for |x| below 2, 40 ulps for 2 to 100 and 20
     ulps for 100 to 300, against scipy at the float32 inputs (the overflow of the reference is explicit); float64 within
     the relative gate, with values below 1e-300 (subnormal in the reference) held to an absolute 1e-300, and refused by
-    name where the device has none. The bounds are the worst errors measured on apple_m4 and neon on this grid."""
+    name where the device has none."""
     expected64 = sp.iv(IV_N.astype(np.float64), IV_XG.astype(np.float64))
     for n0, x0, value in IV_MPMATH:
         expected64[(n0 == IV_N) & (x0 == IV_XG)] = value
@@ -606,7 +583,7 @@ LARGE_N, LARGE_XG = (a.ravel() for a in np.meshgrid(LARGE_V, LARGE_X, indexing="
 def test_bessel_modified_beyond_300_on_every_device() -> None:
     """iv and kv beyond x = 300 on every device: float64 within the relative gate against scipy (where iv overflows to
     infinity, which scipy also gives, and kv underflows to zero); float32 with iv's overflow to infinity exact and kv
-    within the float32 tiny floor, where kv underflows. Measured on neon: 1.5e-15 relative for both."""
+    within the float32 tiny floor, where kv underflows."""
     expected_i = sp.iv(LARGE_N, LARGE_XG)
     expected_k = sp.kv(LARGE_N, LARGE_XG)
     for device in krn.devices():

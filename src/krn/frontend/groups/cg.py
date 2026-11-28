@@ -165,11 +165,8 @@ def ranks_below(a, b):
 
 @struct
 class Group(ABC):
-    """Threads participating in a collective: their membership (`size`, `thread_rank`) and the scope `sync` waits for.
-
-    The scope belongs to the group, so a tile waits for its lanes, a block for every thread of the block, and a grid
-    or cluster for its launch. Membership inside one warp is a lane mask (`Subgroup`); a block has none and refuses it.
-    """
+    """Threads participating in a collective: their membership (`size`, `thread_rank`) and the scope `sync` waits
+    for."""
 
     @abstractmethod
     def size(self) -> u32: ...
@@ -256,7 +253,7 @@ class ThreadBlock(Group):
     def host_reduce[T: Scalar](self, x: T, op: Operator[T]) -> T:
         """`reduce` on a host, whose one-lane warp leaves every thread alone: the 32 threads of a group run the halving
         butterfly through shared memory, lane `l` taking lane `l ^ k` for k = 16, 8, 4, 2, 1, and the group totals fold
-        in group order. That is the tree `reduce` takes on a warp of 32 lanes, so the bits agree on every target."""
+        in group order."""
         rank = block.thread_rank()
         slots = shared_array(type(x), BLOCK_THREADS)
         slots[rank] = x
@@ -376,10 +373,7 @@ class ThreadBlock(Group):
 
 @struct
 class Subgroup(Group):
-    """A group inside one warp, identified by `mask()`: the lanes of the calling warp that are members.
-
-    A block spans several warps, so it has no mask, and the partitions that name lanes take only subgroups.
-    """
+    """A group inside one warp, identified by `mask()`: the lanes of the calling warp that are members."""
 
     @abstractmethod
     def mask(self) -> u64: ...
@@ -508,10 +502,7 @@ class Tile(Subgroup):
 
 @struct
 class Coalesced(Subgroup):
-    """The threads of a warp that are together now (`coalesced_threads`) or share a label (`labeled_partition`).
-
-    members: the absolute lane mask of the group; a rank counts the members below the calling lane.
-    """
+    """The threads of a warp that are together now (`coalesced_threads`) or share a label (`labeled_partition`)."""
 
     members: u64
 

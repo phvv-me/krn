@@ -1,7 +1,3 @@
-"""A repeated launch on every device `krn.devices()` lists reuses the kernel its first launch captured and compiled: the
-bracket call `saxpy[device](...)` runs on the launcher the device caches for the kernel, and that launcher's plan is the
-same object on every call, so no later call re-captures or recompiles the kernel."""
-
 import numpy as np
 import pytest
 

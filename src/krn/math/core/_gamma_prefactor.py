@@ -5,9 +5,7 @@ from .gammaln import gammaln
 
 @operation
 def _stirling_error[F: fp](z: F) -> F:
-    """c(z) = log(gamma(z)) - ((z - 1/2) log z - z + log(2 pi) / 2), the Stirling remainder. From 1 up it is c(z + 10)
-    plus ten steps down, each step being g(w) = (w + 1/2) log(1 + 1/w) - 1 = sum over k >= 1 of u**(2k) / (2k + 1) with
-    u = 1 / (2w + 1): every term is positive, so no step cancels. Below 1 it is the difference of gammaln."""
+    """c(z) = log(gamma(z)) - ((z - 1/2) log z - z + log(2 pi) / 2), the Stirling remainder."""
     remainder = z * 0.0
     step = z * 0.0
     for _ in range(10):

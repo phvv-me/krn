@@ -34,10 +34,7 @@ def tile_weights[E: T.fp](x: Matrix[E], y: Matrix[E], weights, lines: Lines) -> 
 
 @kernel
 def tile_softmax[E: T.fp](x: Matrix[E], y: Matrix[E], lines: Lines) -> None:
-    """The softmax of each line of the tile, whose lanes past a line read -inf, which weighs nothing.
-
-    So no row has an empty maximum and the kernel has no failure to read back. A row past the last line reads only
-    -inf, which the softmax takes to NaN, as it does a line of only -inf scores, and is never stored."""
+    """The softmax of each line of the tile, whose lanes past a line read -inf, which weighs nothing."""
     rows, cols = block.tile(lines.rows, lines.cols)
     y[rows, cols] = math.softmax(x[rows, cols].to(T.f32).pad[0, 0](-math.inf), axis=1)
 

@@ -7,13 +7,7 @@ from ._half_settled import _half_settled
 @operation
 def acos[F: fp](x: F) -> F:
     """Inverse cosine of x in radians, in [0, pi], for x in [-1, 1]; an argument outside it gives NaN, and a NaN
-    argument gives NaN.
-
-    Accuracy, vendor figures: Apple 4 ulp (Metal Shading Language, table 8.1); NVIDIA 2 ulp (CUDA programming guide,
-    mathematical functions). Measured: no sampled ULP bound yet.
-    Related: cos, the inverse of acos on [0, pi].
-
-    """
+    argument gives NaN."""
     intercepted_by_capture("math.acos")
 
 

@@ -46,12 +46,7 @@ def float_inward[W: fp, N: fp](wide: W, to: type[N]) -> N:
 
 @kernel
 def counted_down[I: Integer, N: fp](whole: I, to: type[N], lowest: float, highest: float) -> N:
-    """The largest value of the float type `to` not above the integer `whole`.
-
-    `lowest` and `highest` are the ends of that type inside the integer's range. A nearest value past one of them
-    lies past the integer, and any other converts back exactly. The value converted back is held between them, since
-    a float outside an integer's range has no defined conversion: a float type narrower than the integer gives an
-    infinity of either sign."""
+    """The largest value of the float type `to` not above the integer `whole`."""
     near = whole.to(to)
     back = math.fmax(math.fmin(near, highest), lowest).to(whole.dtype)
     return math.nextafter(near, -math.inf) if near > highest or (near >= lowest and back > whole) else near
@@ -59,9 +54,7 @@ def counted_down[I: Integer, N: fp](whole: I, to: type[N], lowest: float, highes
 
 @kernel
 def counted_up[I: Integer, N: fp](whole: I, to: type[N], lowest: float, highest: float) -> N:
-    """The smallest value of the float type `to` not below the integer `whole`.
-
-    `lowest` and `highest` are the ends `counted_down` takes."""
+    """The smallest value of the float type `to` not below the integer `whole`."""
     near = whole.to(to)
     back = math.fmax(math.fmin(near, highest), lowest).to(whole.dtype)
     return math.nextafter(near, math.inf) if near < lowest or (near <= highest and back < whole) else near
@@ -75,11 +68,7 @@ def counted_inward[I: Integer, N: fp](whole: I, to: type[N], lowest: float, high
 
 @kernel
 def counted_nearest[I: Integer, N: fp](whole: I, to: type[N], lowest: float, highest: float) -> N:
-    """The value of the float type `to` nearest the integer `whole`, through float32.
-
-    The float32 the integer converts to may have rounded, and is then made odd: its last bit set says the integer lies
-    beside it, so the narrowing rounds as the integer itself would, never onto a tie the integer was not on (Boldo and
-    Melquiond, 2008). `lowest` and `highest` are the ends of float32 inside the integer's range."""
+    """The value of the float type `to` nearest the integer `whole`, through float32."""
     wide = whole.to(f32)
     back = math.fmax(math.fmin(wide, highest), lowest).to(whole.dtype)
     above = wide > highest or (wide >= lowest and back > whole)

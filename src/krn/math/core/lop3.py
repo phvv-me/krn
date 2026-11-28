@@ -10,14 +10,5 @@ from ._operand_sets import BIT_WORD_OPERANDS
 @declaration
 def lop3(a: u32, b: u32, c: u32, table: int) -> u32:
     """Any bitwise function of `a`, `b` and `c`, chosen by the capture-time integer `table`: its low eight bits give the
-    result bit for each combination of the three input bits.
-
-    Supported on (generated):
-        NVIDIA: sm_80+ composed
-        Apple: apple_m1+ composed
-        AMD: gfx942+ composed
-        CPU: avx2+ composed
-    Requires: NVIDIA from sm_80: CUDA 11.0, driver 450.80.02, PTX ISA 7.0.
-
-    """
+    result bit for each combination of the three input bits."""
     intercepted_by_capture("math.lop3")

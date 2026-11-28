@@ -42,22 +42,7 @@ def _cos_composed[F: fp](x: F) -> F:
 @native(NV, nvvm={BF16: "libm.cos"})
 @operation
 def cos[F: fp](x: F) -> F:
-    """Cosine; an infinite argument and a NaN argument give NaN.
-
-    Measured on apple_m4, exhaustive over both signs from 2**13 up to the largest finite f32: the composed body, 0.972
-    ULP worst, at x = 2.3764891051994644e18 (bits 0x5e03ebf1). Below 2**13 the precise row, sampled at 2.54 ULP worst
-    (no exhaustive figure yet). On apple_m4 a float32 call emits the subnormal-flush PrecisionWarning, as atan and sinpi
-    do: the composed body's own arithmetic is the reason, and its inputs above 2**13 are never subnormal.
-
-    Supported on (generated):
-        NVIDIA: sm_80+ native (bf16 refused; f16 refused)
-        Apple: apple_m1+ refused (cos needs f32 or f64, got bf16) (f32 native)
-        AMD: gfx942+ native (bf16 refused; f16 refused)
-        CPU: avx2+ native (bf16 refused; f16 refused)
-    Requires: NVIDIA from sm_80: CUDA 11.0, driver 450.80.02, PTX ISA 7.0; Apple from apple_m1: Apple7; AMD from
-        gfx942: gfx942; CPU from avx2: AVX2.
-
-    """
+    """Cosine; an infinite argument and a NaN argument give NaN."""
     intercepted_by_capture("math.cos")
 
 

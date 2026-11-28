@@ -1,13 +1,3 @@
-"""`c16` and `c8`, the complex values of two `f8e4m3fn` parts and of two `f4e2m1` parts, on every device
-`krn.devices()` lists. A `c8` value is one byte, the code of its real part in the low 4 bits, so its host array is a
-record of that byte; it is checked over all 256 values.
-
-Here a `c16` value is read, converted to `c64`, computed there and converted back, each part rounded once to the
-nearest code, as a real `f8e4m3fn` value is. Its host array is a record of
-two ml_dtypes float8_e4m3fn codes, the real part first, two bytes an element as the device holds it. The references
-are the same conversions in ml_dtypes and NumPy's complex64 arithmetic. The arithmetic of both types in their own
-type is in test_tabled_types.py."""
-
 import ml_dtypes
 import numpy as np
 
@@ -69,7 +59,7 @@ def test_the_parts_of_a_c16_value_are_its_codes_and_two_codes_build_one_on_every
 
 
 E2M1 = ml_dtypes.float4_e2m1fn
-NIBBLES = np.dtype([("nibbles", np.uint8)])  # the host array of a `T.c8` tensor: both codes of a value in one byte
+NIBBLES = np.dtype([("nibbles", np.uint8)])
 
 
 @kernel
@@ -92,7 +82,7 @@ def in_a_byte(real: np.ndarray, imag: np.ndarray) -> np.ndarray:
 
 
 def test_a_c8_value_is_two_codes_in_one_byte_read_converted_and_stored_on_every_device() -> None:
-    codes = np.arange(16, dtype=np.uint8).view(E2M1).astype(np.float32)  # every f4e2m1 value, -0 among them
+    codes = np.arange(16, dtype=np.uint8).view(E2M1).astype(np.float32)
     real, imag = np.repeat(codes, 16), np.tile(codes, 16)
     z = in_a_byte(real, imag)
     turned = (real + 1j * imag).astype(np.complex64) * np.complex64(1j)
@@ -103,7 +93,6 @@ def test_a_c8_value_is_two_codes_in_one_byte_read_converted_and_stored_on_every_
         assert np.array_equal(wide.real, real) and np.array_equal(wide.imag, imag), device.target.arch
         assert np.array_equal(low.view(np.uint8) & 15, z["nibbles"] & 15), device.target.arch
         assert np.array_equal(high, imag), device.target.arch
-        # a quarter turn moves each code to the other half of the byte, with the sign of the new real part flipped
         stored = np.zeros(256, np.complex64)
         stored.real = (out["nibbles"] & 15).view(E2M1).astype(np.float32)
         stored.imag = (out["nibbles"] >> 4).view(E2M1).astype(np.float32)

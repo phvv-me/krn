@@ -1,6 +1,3 @@
-"""A plain helper takes a Python float literal beside a typed argument as that argument's type, on every device
-`krn.devices()` lists, whether the helper is imported or defined in the kernel's own module."""
-
 import numpy as np
 
 import krn

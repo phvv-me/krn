@@ -1,11 +1,3 @@
-"""Stop a hardware run at a sticky CUDA error, so one bad kernel fails one test and the rest run in a fresh process.
-
-A sticky status leaves the process's CUDA context unusable, so every later test fails with the same error. The first
-test that fails with one stays a failure, its line names it, and the session ends with `STICKY_EXIT` once the tests it
-did not run are known. `--sticky-remaining` lists those tests and `--sticky-fault` records the fault for the driver in
-`hardware_run`, which resumes from the list with `--sticky-only`.
-"""
-
 from collections.abc import Generator
 from dataclasses import dataclass
 from pathlib import Path
@@ -14,7 +6,7 @@ import pytest
 
 from krn._internals.driver import CUDAError
 
-STICKY_EXIT = 70  # EX_SOFTWARE: the session stopped at a sticky CUDA error and its remaining tests run elsewhere
+STICKY_EXIT = 70
 
 
 @dataclass(frozen=True, kw_only=True)

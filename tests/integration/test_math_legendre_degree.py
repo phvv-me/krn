@@ -1,8 +1,3 @@
-"""The associated Legendre function of general degree, lpmv, as scipy.special's, on the measured region of the series:
-float64 on x in [-0.7, 0.99] and degree v up to 10 within relative 1e-8 (measured 1.9e-9); float32 near x = 1 (x in
-{0.9, 0.99}) within 1e-5 (measured 4.2e-6). Outside the region the series is not accurate, as the module states. A
-target without FLOAT64 refuses float64 by name, with its remedy."""
-
 import numpy as np
 import pytest
 from scipy import special as sp

@@ -26,11 +26,7 @@ _WINDOW_REMEDY = (
 
 @value
 class Telemetry:
-    """One timestamped look at a device's sensors. Each call makes a new one.
-
-    Each named reading returns its value or raises TargetError, which names the reading, the device, why the device
-    gives none and what to do. The raw sensors, where None means no value, stay private to the device.
-    """
+    """One timestamped look at a device's sensors. Each call makes a new one."""
 
     name: str
     token: str

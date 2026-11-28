@@ -1,12 +1,3 @@
-"""Expression trees over one element type, generated as krn source and checked on every device `krn.devices()` lists.
-
-Hypothesis builds a tree of elementwise operations over the inputs of one element type (f16, bf16, f32, i32, u32 or u1),
-on ragged shapes from 1 to 40, and optionally sums each row of the tree with `Acc=` and `D=`. The kernel source is
-written from the tree and imported. The oracle evaluates the same tree in NumPy float64 for floats and in Python
-integers wrapped to the type for integers and u1, so the tree is the specification and krn's IR is never the oracle.
-Integer results must be equal bit for bit. A float result must lie within the bound of its evaluation: one rounding per
-operation and per summed term, in the accumulator and in the result type."""
-
 import hashlib
 import importlib.util
 import sys
@@ -35,10 +26,10 @@ DTYPES: dict[str, type[np.generic]] = {
     "u32": np.uint32,
     "u1": np.bool_,
 }
-TILE = (1, 64)  # one block per row, wide enough for every ragged row of 1 to 40 columns
-ARITHMETIC = frozenset({"add", "sub", "mul"})  # the operations that round; min, max, neg and abs are exact
-UNIT = {"f16": 2.0**-11, "bf16": 2.0**-8, "f32": 2.0**-24}  # unit roundoff of each float type
-TINY = {"f16": 2.0**-24, "bf16": 2.0**-133, "f32": 2.0**-149}  # the least subnormal of each float type
+TILE = (1, 64)
+ARITHMETIC = frozenset({"add", "sub", "mul"})
+UNIT = {"f16": 2.0**-11, "bf16": 2.0**-8, "f32": 2.0**-24}
+TINY = {"f16": 2.0**-24, "bf16": 2.0**-133, "f32": 2.0**-149}
 EXPRESSION = {
     "add": "({0} + {1})",
     "sub": "({0} - {1})",
@@ -203,7 +194,7 @@ def kernels(tmp_path_factory: pytest.TempPathFactory) -> Callable[[Case, bool], 
             spec = importlib.util.spec_from_file_location(name, path)
             assert spec is not None and spec.loader is not None
             module = importlib.util.module_from_spec(spec)
-            sys.modules[name] = module  # krn reads a kernel's annotations from its module
+            sys.modules[name] = module
             spec.loader.exec_module(module)
             loaded[digest] = module.tree
         return loaded[digest]
@@ -225,8 +216,7 @@ def _operations(tree: Tree) -> frozenset[str]:
 
 def _named_refusal(case: Case, reduce: bool, message: str) -> str | None:
     """The feature a refusal names when the contract admits it for this case, else None. Half-precision min and max are
-    not admitted: Metal has them, so that refusal is a defect that tests/integration/test_half_min_max.py keeps red. The
-    CPU backend has no error transport yet, and refuses a row sum for its warp shuffle."""
+    not admitted: Metal has them, so that refusal is a defect that tests/integration/test_half_min_max.py keeps red."""
     if "cpu backend" in message and "error record transport" in message:
         return "error record transport"
     if reduce and "cpu backend" in message and "warp shuffle" in message:
@@ -250,8 +240,7 @@ def _launch_or_refuse(device: Device, case: Case, reduce: bool, launch: Callable
 
 def _inputs(case: Case) -> tuple[np.ndarray, ...]:
     """The input arrays of a case, drawn from its seed: floats of magnitude 0.5 to 2 with random signs, so no product
-    underflows, and full-range integers and bits. The first element of each i32 input is the signed minimum, the one
-    value whose absolute value wraps, so every i32 case exercises the wrap."""
+    underflows, and full-range integers and bits."""
     rng = np.random.default_rng(case.seed)
     spec = case.spec
     shape = (case.rows, case.cols)
@@ -354,12 +343,12 @@ def _check_row_sums(case: Case, got: np.ndarray, arrays: tuple[np.ndarray, ...])
     values = _evaluate(case.tree, arrays, spec, wrap)
     got = got.reshape(-1)
     if spec.name == "u1":
-        exact = values.astype(np.int64).sum(axis=1) % 2  # the low bit of the count, as Acc=u32 then D=u1 keep it
+        exact = values.astype(np.int64).sum(axis=1) % 2
         np.testing.assert_array_equal(got.astype(np.int64), exact, err_msg=f"u1 {case.tree}")
     elif spec.floating:
         exact = values.astype(np.float64).sum(axis=1)
         magnitude = _magnitude(case.tree, arrays)
-        accumulate = case.cols * UNIT["f32"] * magnitude.sum(axis=1)  # a float of 32 bits or fewer sums in f32
+        accumulate = case.cols * UNIT["f32"] * magnitude.sum(axis=1)
         bound = (
             _element_bound(case, arrays).sum(axis=1) + accumulate + UNIT[spec.name] * np.abs(exact) + TINY[spec.name]
         )

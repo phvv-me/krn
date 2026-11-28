@@ -1,7 +1,3 @@
-"""Cache hints on the Metal and host devices: a hint never changes the value. Both printers lower `cache.ldca` and
-`cache.stwb` as plain accesses and print nothing for the two prefetches, which are hints, and refuse the other eight
-hints by name; those refusals are the tested behaviour. Every kernel guards its element loop by the output's length."""
-
 import numpy as np
 import pytest
 

@@ -1,7 +1,3 @@
-"""`warp.exclusive_sum` on every Apple device `krn.devices()` lists, for integers of 8 to 32 bits. Lane `i` of a
-simdgroup receives the wrapped sum of the lanes below it, and lane 0 receives 0. Full and partial simdgroups are exact
-against NumPy; a partial one sums only the lanes it has."""
-
 import numpy as np
 
 import krn
@@ -9,8 +5,8 @@ from krn import Blocks, Vector, grid, kernel, warp
 from krn import types as T
 from krn.facts.targets import Apple
 
-FULL = 256  # eight full simdgroups on Apple
-PARTIAL = 40  # one full simdgroup and one with eight lanes
+FULL = 256
+PARTIAL = 40
 SIMDGROUP = 32
 
 

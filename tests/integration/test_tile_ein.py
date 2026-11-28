@@ -1,7 +1,3 @@
-"""`Tile.ein` in a kernel on every device `krn.devices()` lists: the canonical matrix product `m k, k n -> m n` of two
-tiles equals NumPy einsum, a GEMM K loop over tiles accumulates it, and the orientations that need Tile.transpose are
-refused by name at capture."""
-
 import numpy as np
 import pytest
 

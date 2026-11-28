@@ -1,5 +1,3 @@
-"""A kernel of tests/integration/test_capture_effects.py that reads constants its module imports from a sibling."""
-
 from krn import Vector, items, kernel
 from krn import types as T
 

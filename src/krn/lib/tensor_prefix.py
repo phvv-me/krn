@@ -16,9 +16,7 @@ def block_scan[E: T.ℝ](
     x: Vector[E], out: Vector[E], totals: Vector[E], identity: E, product: Const[int], exclusive: Const[int]
 ) -> None:
     """The scan of each block's chunk, and the chunk's inclusive total. `product` is 0 for a sum and 1 for a product;
-    `exclusive` writes the scan before each position instead of up to it. A lane past the end reads the first element:
-    it sits after every valid lane, so it changes no valid output, and it reaches only the last chunk's total, which no
-    later chunk reads."""
+    `exclusive` writes the scan before each position instead of up to it."""
     group = cg.this_thread_block()
     i = grid.thread_rank()
     value = x[i] if i < x.shape[0] else x[0]
@@ -105,8 +103,7 @@ def prefix_sum[E: T.Scalar](
     source: Tensor[E], *, exclusive: bool = False, reverse: bool = False, where: Tensor[T.u1] | None = None
 ) -> Tensor[E]:
     """The prefix sum of a device vector, in a new device vector of its type: out[i] is the sum of the elements up to
-    and including i, or before i with `exclusive`, or from i to the end with `reverse`. With `where`, the elements it
-    drops add nothing."""
+    and including i, or before i with `exclusive`, or from i to the end with `reverse`."""
     return _scan(source, 0, exclusive=exclusive, reverse=reverse, where=where)
 
 

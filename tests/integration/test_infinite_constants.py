@@ -1,8 +1,3 @@
-"""Infinite and NaN constants in a kernel on every device `krn.devices()` lists: `krn.math.inf` seeds a running maximum,
-a row of minus infinities keeps minus infinity, adding `krn.math.inf` gives infinity, `krn.math.nan` is unequal to
-itself, and a `Const[float]` field defaults to minus infinity. The Python spelling `float("inf")` is refused with the
-spelling that works. The reference is NumPy over the same float32 values."""
-
 import numpy as np
 import pytest
 

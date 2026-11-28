@@ -1,9 +1,3 @@
-"""A Python number argument of a helper keeps the type its parameter declares beside a typed argument, on every device
-`krn.devices()` lists: an `int` parameter takes its literal as an integer, and the integer type of an integer neighbour
-when it has one, a `float` parameter takes the float type of its neighbour, and a float `warp.sum` over a full
-simdgroup, whose butterfly passes integer lane offsets beside a float value, totals each simdgroup in every lane as the
-float64 sum does."""
-
 import numpy as np
 import pytest
 
@@ -13,7 +7,7 @@ from krn import types as T
 from krn.debug import capture
 from krn.errors import TargetError
 
-FULL = 64  # two full simdgroups on every target
+FULL = 64
 
 
 @kernel
@@ -71,7 +65,7 @@ def test_an_int_parameter_takes_its_literal_as_an_integer_on_every_device() -> N
 
 def test_an_int_parameter_takes_the_integer_type_of_its_neighbour_on_every_device() -> None:
     x = np.random.default_rng(37).integers(0, 2**32, FULL, dtype=np.uint32)
-    expected = (x.astype(np.uint64) << 3).astype(np.uint32)  # eight times x, wrapped to 32 bits
+    expected = (x.astype(np.uint64) << 3).astype(np.uint32)
     for device in krn.devices():
         loop_bound = "hi=Const(type=Dtype(kind=<Kind.UINT: 'uint'>, bits=32"
         assert loop_bound in repr(capture(scaled_entry, target=device.target).body), device
@@ -91,7 +85,7 @@ def test_a_float_parameter_takes_the_float_type_of_its_neighbour_on_every_device
 def test_warp_sum_of_f32_totals_each_simdgroup_in_every_lane_on_every_device() -> None:
     values = np.random.default_rng(31).uniform(-1.0, 1.0, FULL).astype(np.float32)
     for device in krn.devices():
-        width = device.target.warp_size  # 32 on the GPUs; the CPU's one-lane warp refuses the sum by name
+        width = device.target.warp_size
         out = np.zeros(FULL, np.float32)
         if width == 1:
             with pytest.raises(TargetError, match=r"warp\.sum") as refused:

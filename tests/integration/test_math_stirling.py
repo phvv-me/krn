@@ -1,8 +1,3 @@
-"""The Stirling numbers of the second kind on every device `krn.devices()` lists, against scipy.special.stirling2 with
-exact=False on the grid 0 <= n <= 12, 0 <= k <= 13 (zero above the diagonal, and S(0, 0) = 1), and the zeros for a
-negative argument. Float32 runs everywhere; float64 runs where the target has FLOAT64, and a target without it refuses
-the name, which the test asserts by name and by its remedy."""
-
 import numpy as np
 import pytest
 from scipy import special as sp

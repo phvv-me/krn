@@ -1,6 +1,3 @@
-"""Kernels that the printer-agreement tests launch: a fast division, a signed packed average, and the 16-bit packed
-lanes that Metal's argument types carry (copy, saturating add and maximum)."""
-
 from krn import Vector, grid, kernel, math
 from krn import types as T
 from krn.fast import math as fast

@@ -1,12 +1,3 @@
-"""The CPU backend's named refusals, counted as not run rather than as a pass.
-
-The CPU backend runs each thread alone and has no error transport yet, so it refuses by name a kernel that can fail on a
-lane, a block barrier and a block-shared array. Until those exist, a launch on that device raises `TargetError` naming
-the backend and the feature; an integration case counts that launch as not run and never as checked. Every launch that
-goes through `ran` or `record` is counted per device, and `tests.helpers.refusal_summary` prints the counts at the end
-of the session, so a case that did not run never reads as one that passed.
-"""
-
 from collections import Counter
 from collections.abc import Callable
 
@@ -14,7 +5,7 @@ from krn.errors import TargetError
 from krn.runtime.host import Device
 
 CPU_FEATURES = ("error record transport", "block barrier", "block-shared array")
-OUTCOMES: Counter[tuple[str, str]] = Counter()  # (target architecture, "checked" or "not run: <feature>")
+OUTCOMES: Counter[tuple[str, str]] = Counter()
 
 
 def checked(device: Device) -> None:

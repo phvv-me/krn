@@ -1,13 +1,3 @@
-"""The grid, cluster, mbarrier, bulk-copy and async-copy features on every device `krn.devices()` lists. A target that
-lacks a feature refuses the kernel by name, at capture or at launch, and the refusal names the feature and the target.
-Each test asserts that refusal on every device without the feature. A device that has the feature is covered by its
-tests/bench row (C3, C4, M1, M2, M3), which runs the same construct exactly.
-
-The last test is a contract that does not yet hold: a target without ASYNC_COPY is expected to refuse an explicit
-`pipelined(..., stages=n)` by name, but krn lowers the copy ring synchronously there, so the test stays red until the
-owner decides the rule (CONTRIBUTING rule 14 against the catalog's synchronous lowering of async_copy on apple and cpu).
-"""
-
 import numpy as np
 import pytest
 

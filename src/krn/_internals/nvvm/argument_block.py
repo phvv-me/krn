@@ -12,8 +12,7 @@ WORD = 8
 @value
 class Entry:
     """A parameter a kernel reads from the block: its name, the type the body reads it as, and the bytes a number
-    occupies in its word. A buffer has size 0, since its word is its GPU address and its type is the pointer's.
-    `folded` is the instruction that defines a number the kernel computes from its other entries: its word is unread."""
+    occupies in its word. A buffer has size 0, since its word is its GPU address and its type is the pointer's."""
 
     name: str
     type: str

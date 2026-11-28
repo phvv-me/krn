@@ -12,11 +12,7 @@ from .status import check
 
 
 class CoreKernel(NativeKernel):
-    """A kernel of `cuda.core` object code, launched with its arguments by value. A plain launch calls
-    `cuLaunchKernel` with the library kernel, which takes its context from the stream, and the array of pointers to
-    the arguments is built again only when the tuple of arguments is another one, so a launch repeated in a loop
-    packs nothing. A cooperative or clustered launch goes through `cuda.core`, whose launch configuration of each grid,
-    block, shared size and cluster is built once, since `LaunchConfig` validates its fields."""
+    """A kernel of `cuda.core` object code, launched with its arguments by value."""
 
     def __init__(self, kernel: Kernel) -> None:
         self.kernel = kernel

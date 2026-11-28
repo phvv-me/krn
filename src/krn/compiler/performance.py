@@ -32,10 +32,7 @@ def warn_once(
     span: Span,
     scope: Span | None = None,
 ) -> None:
-    """Source-located warnings share identity and retain normal Python warning filters.
-
-    scope: the line that keys the dedupe when it is not the warning's own (a kernel's line for its calls).
-    """
+    """Source-located warnings share identity and retain normal Python warning filters."""
     anchor = span if scope is None else scope
     key = (anchor.file, anchor.line, source, kind, target)
     with _lock:

@@ -1,6 +1,3 @@
-"""A struct and two helpers imported through two modules, one helper under an alias: the struct is one object through
-both imports, and each call runs the body its own name binds, on every device `krn.devices()` lists, against NumPy."""
-
 import numpy as np
 
 import krn

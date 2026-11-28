@@ -101,8 +101,7 @@ class KernelPrinter:
     @classmethod
     def _parameters(cls, name: str, kind: ParamType, kernel: Kernel, dialect: Dialect) -> tuple[Parameter, ...]:
         """A scalar is one parameter. A tensor is its pointer, then its extents, strides and offset, in the ABI's
-        order. A struct's runtime fields are its parameters in declaration order, each a parameter of its own shape, and
-        a struct of `Const` fields only is folded at capture and has no launch field."""
+        order."""
         if not dialect.typed:
             return tuple(
                 Parameter(
@@ -117,12 +116,8 @@ class KernelPrinter:
 
     @staticmethod
     def _access(slot: Slot, kernel: Kernel) -> str:
-        """The LLVM attributes of a launch tensor's pointer: `noalias` when the kernel writes it, `readonly` when
-        it does not, and `nocapture` always, since a kernel stores no pointer. The launch refuses two arguments that
-        overlap
-        when one is written, so a written pointer reaches no memory that another argument reaches. A struct's field
-        pointers
-        carry no attribute: their written paths name the struct, not the slot."""
+        """The LLVM attributes of a launch tensor's pointer: `noalias` when the kernel writes it, `readonly` when it
+        does not, and `nocapture` always, since a kernel stores no pointer."""
         tensors = {name for name, kind in kernel.abi if isinstance(kind, TensorType)}
         if slot.role != "ptr" or slot.name not in tensors:
             return ""
@@ -218,9 +213,7 @@ class KernelPrinter:
     @staticmethod
     def _refuse_pinned_order(kernel: Kernel) -> None:
         """A float sum, product or mean under a canonical order sums in the canonical tree, which the printer does not
-        print yet. Under a pinned order the printer prints the lane tree for float16, bfloat16 and float32 sums, and
-        each block map's body in index order. Any other float sum is refused by name rather than summed in another
-        order."""
+        print yet."""
         if kernel.contract.reduction_order is ReductionOrder.ROUTINE:
             return
         for found in expressions(kernel):

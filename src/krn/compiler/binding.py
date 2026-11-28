@@ -34,8 +34,7 @@ def assign(
     fn: ast.FunctionDef, *, callee: str, positional: int, keywords: Sequence[str], skip: int = 0
 ) -> list[Source | None]:
     """Where each parameter of `fn`, after its first `skip` (a bound `self`), takes its argument: the index of a
-    positional argument, the name of a keyword argument, or None where its default applies. Keyword-only parameters
-    take only keywords, positional-only ones only positions."""
+    positional argument, the name of a keyword argument, or None where its default applies."""
     if fn.args.vararg or fn.args.kwarg:
         raise BindingError(
             f"`{callee}` takes `*args` or `**kwargs`, which a device function does not admit: name each one"

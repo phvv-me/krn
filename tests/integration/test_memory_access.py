@@ -1,8 +1,3 @@
-"""The memory each device of `krn.devices()` reaches, probed one capability at a time: explicit access is probed on
-every device, and the hardware coherence of the Apple GPU is the Metal runtime's own unified-memory report, which this
-test reads straight from Metal. A capability no probe has read stays unprobed (None) and is never guessed, so the
-host CPU reports no coherence. The module needs the Metal framework and skips where it is absent."""
-
 import pytest
 
 import krn

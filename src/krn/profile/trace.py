@@ -29,12 +29,7 @@ SESSION_CLOCK = "cupti-session"
 
 
 class CalibrationScope(StrEnum):
-    """How a clock domain relates to the host clock, which decides whether its records may join host records.
-
-    HOST: the host's own clock, which needs no transform.
-    SESSION: a device clock with a linear transform to the host, fitted from timestamps at the session's start and end.
-    UNCALIBRATED: a device clock with no recorded transform to the host, so its records stand alone.
-    """
+    """How a clock domain relates to the host clock, which decides whether its records may join host records."""
 
     HOST = auto()
     SESSION = auto()
@@ -70,11 +65,7 @@ class ClockFit:
 
 
 def on_host(record: TimedRecord, timestamp: int, fit: ClockFit | None) -> int:
-    """A timestamp of the record's clock on the host clock: a SESSION one through `fit`, any other unchanged.
-
-    Without a fit a SESSION timestamp stays on the device clock, which `common_clock` admits only for a timeline
-    with no host record to join.
-    """
+    """A timestamp of the record's clock on the host clock: a SESSION one through `fit`, any other unchanged."""
     if fit is not None and record.calibration is CalibrationScope.SESSION:
         return round(fit.to_host(timestamp))
     return timestamp
@@ -92,14 +83,8 @@ def _duration(record: KernelTrace | MemcpyTrace | MemsetTrace, fit: ClockFit | N
 
 @value
 class TimedRecord:
-    """The fields every timed record shares: its clock domain, and the device, context, stream and call that issued it.
-
-    clock: the domain its timestamps are read on. `calibration` follows from it, so a record cannot name a domain and
-        a scope that disagree.
-    device_id, context_id, stream_id: None when the native record carries none.
-    correlation_id: the runtime call that issued the record, 0 when it has none.
-    external_id: the krn launch span whose CUPTI external correlation id the call carried, 0 when it has none.
-    """
+    """The fields every timed record shares: its clock domain, and the device, context, stream and call that issued
+    it."""
 
     clock: str = "device"
     device_id: int | None = None
@@ -115,14 +100,7 @@ class TimedRecord:
 
 @value
 class DeviceTrace(TimedRecord):
-    """A device record after its join to the launch span that issued it.
-
-    target: the krn target that issued it, read from its span; empty when no span names it.
-    stream: the identity of the krn Stream that issued it, 0 when no span names it.
-    region: the span path open where it was enqueued, empty when it must be binned by time.
-    internal: krn issued it for its own bookkeeping, so a report folds it into `launch` rather than the caller's work.
-    launch: the kernel an internal record serves, empty for the caller's own work.
-    """
+    """A device record after its join to the launch span that issued it."""
 
     target: str = ""
     stream: int = 0
@@ -133,13 +111,7 @@ class DeviceTrace(TimedRecord):
 
 @value
 class KernelTrace(DeviceTrace):
-    """One GPU kernel execution in device-clock nanoseconds, with its CUPTI launch shape.
-
-    correlation_id: the runtime call that launched it, a separate host-clock activity; the
-        join that attributes a kernel to its callsite rather than only to its region.
-    An event-timed kernel (clock `UNPOSITIONED`) carries start_ns 0 and its duration as end_ns;
-    timelines, busy time and time binning skip it, while duration aggregates keep it.
-    """
+    """One GPU kernel execution in device-clock nanoseconds, with its CUPTI launch shape."""
 
     name: str = ""
     start_ns: int = 0
@@ -187,11 +159,7 @@ class KernelTrace(DeviceTrace):
 
     @property
     def block_fill_pct(self) -> float:
-        """Threads per block over the 1024-thread block cap, a launch-shape ratio rather than occupancy.
-
-        It is not an upper bound on occupancy: a small block fills a multiprocessor through its co-resident blocks,
-        and the CUPTI activity record carries no resident-warp count to measure it.
-        """
+        """Threads per block over the 1024-thread block cap, a launch-shape ratio rather than occupancy."""
         return 100.0 * self.threads_per_block / _MAX_THREADS_PER_BLOCK
 
     @property
@@ -206,19 +174,13 @@ class KernelTrace(DeviceTrace):
 
     @property
     def wait_ns(self) -> int | None:
-        """How long the launch waited between its submit and its first instruction on the device.
-
-        It holds the driver's scheduling and the queue ahead of the kernel, and it grows when the device was idle and
-        has to wake. None where the tracer reads no submit time."""
+        """How long the launch waited between its submit and its first instruction on the device."""
         return self.start_ns - self.submitted_ns if self.submitted_ns else None
 
 
 @value
 class MemcpyTrace(DeviceTrace):
-    """One memory copy in device-clock nanoseconds, with its direction and bytes moved.
-
-    correlation_id: the runtime call that issued the copy, as on a kernel.
-    """
+    """One memory copy in device-clock nanoseconds, with its direction and bytes moved."""
 
     kind: str = "unknown"
     start_ns: int = 0
@@ -251,10 +213,7 @@ class MemcpyTrace(DeviceTrace):
 
 @value
 class MemsetTrace(DeviceTrace):
-    """One device memset in device-clock nanoseconds, with the byte value written and the bytes it covered.
-
-    correlation_id: the runtime call that issued the memset, as on a kernel.
-    """
+    """One device memset in device-clock nanoseconds, with the byte value written and the bytes it covered."""
 
     value: int = 0
     start_ns: int = 0
@@ -283,11 +242,7 @@ class MemsetTrace(DeviceTrace):
 
 @value
 class ActivityRecord(TimedRecord):
-    """A timed activity of a kind beyond kernel/memcpy.
-
-    kind: the `Activity.label` (`memset`, `runtime`, `driver`, `sync`, ...).
-    name: the API function for runtime/driver, else the kind label.
-    """
+    """A timed activity of a kind beyond kernel/memcpy."""
 
     kind: str = ""
     name: str = ""
@@ -301,10 +256,7 @@ class ActivityRecord(TimedRecord):
 
 @value
 class RegionWindow(TimedRecord):
-    """A span's window, used to attribute kernels by timestamp: host-clock for a host span, device-clock otherwise.
-
-    thread: the host thread that opened the span, the correlation of its host work; None when unknown.
-    """
+    """A span's window, used to attribute kernels by timestamp: host-clock for a host span, device-clock otherwise."""
 
     name: str
     start_ns: int
@@ -315,17 +267,7 @@ class RegionWindow(TimedRecord):
 
 @value
 class LaunchSpan(TimedRecord):
-    """One krn launch, copy or memset on the host clock: the span whose external correlation id its records carry.
-
-    name: the kernel, or the copy's label. target: the krn target it runs on. stream: the identity of the krn Stream
-        that issued it, whose native CUPTI id is `stream_id`. kind: a kernel, a copy's direction, or a memset. nbytes:
-        the bytes a copy or memset moves, 0 for a kernel. internal: krn issued it for its own bookkeeping (a failure
-        readback, a workspace clear), not for the caller's work, so a report folds it into `launch`, the kernel it
-        serves. region: the span path open on the enqueuing thread, which the joined records inherit. failed: the body
-        raised, so the launch may have enqueued nothing and a missing record is expected. local_bytes and occupancy_pct:
-        the launched function's spill bytes per thread and its theoretical occupancy at this launch's geometry, None
-        where the driver was not asked.
-    """
+    """One krn launch, copy or memset on the host clock: the span whose external correlation id its records carry."""
 
     name: str = ""
     target: str = ""
@@ -352,13 +294,7 @@ class FunctionFacts:
 
 @value
 class Joined:
-    """The device records of one session, each joined to the launch span that issued it where a span is retained.
-
-    records: every record in order; a joined record carries its span's target, stream and region.
-    unjoined: records whose span an eviction dropped, counted rather than raised.
-    spanless: spans that no record names; whether that is a gap depends on the activity kinds the session asked for.
-    foreign: records with external id 0, work krn did not launch (torch in the same process); counted, never raised.
-    """
+    """The device records of one session, each joined to the launch span that issued it where a span is retained."""
 
     records: tuple[DeviceTrace, ...]
     unjoined: int = 0
@@ -370,15 +306,7 @@ _COPY_LABEL = {SpanKind.H2D: "HtoD", SpanKind.D2H: "DtoH", SpanKind.D2D: "DtoD"}
 
 
 def join_launches(records: Iterable[DeviceTrace], spans: Iterable[LaunchSpan], *, dropped_spans: int = 0) -> Joined:
-    """Pair each device record with the launch or copy span of its external id, keeping record order.
-
-    A record with no external id ran outside krn's launches: it is counted as foreign and kept unjoined. A record
-    whose span is missing counts as unjoined when `dropped_spans` evicted spans and its id precedes every retained one
-    (evictions take the oldest), and is refused otherwise: a miss no drop explains is a lost measurement. A span of
-    another kind
-    than the record (a kernel on a copy span, a copy in the other direction, a memset on a kernel span) is refused too.
-    Clocks are not compared here, since a timeline checks its own calibration.
-    """
+    """Pair each device record with the launch or copy span of its external id, keeping record order."""
     by_id: dict[int, LaunchSpan] = {}
     for span in spans:
         if not span.external_id:
@@ -434,11 +362,7 @@ def _issued_by(record: TimedRecord, span: LaunchSpan) -> bool:
 
 
 class TraceCollector:
-    """No-op deep-trace collector; a vendor backend overrides it to gather records.
-
-    Enter starts collection and exit drains it; the profiler bins the device-clock records into
-    regions afterwards.
-    """
+    """No-op deep-trace collector; a vendor backend overrides it to gather records."""
 
     @property
     def device_index(self) -> int:
@@ -461,10 +385,7 @@ class TraceCollector:
         return []
 
     def checkpoint(self, activities: Activity) -> tuple[int, int]:
-        """Drain one context; return its delivered-record and lifetime-loss counters.
-
-        The requested kinds must actually be enabled; a collector without windows refuses.
-        """
+        """Drain one context; return its delivered-record and lifetime-loss counters."""
         raise RuntimeError("synchronized activity windows are unavailable on this backend")
 
     def dropped(self) -> int:
@@ -499,11 +420,7 @@ class TraceCollector:
 
 
 def busy_runs(spans: Iterable[tuple[int, int, str]]) -> list[tuple[int, int, str, str]]:
-    """The union of half-open `(start_ns, end_ns, name)` spans as busy runs, empty spans dropped.
-
-    A run is `(start_ns, end_ns, first, last)`: the span that began it and the one that reached
-    its end, which name the two sides of the gap beside it.
-    """
+    """The union of half-open `(start_ns, end_ns, name)` spans as busy runs, empty spans dropped."""
     runs: list[tuple[int, int, str, str]] = []
     for start, end, name in sorted(span for span in spans if span[1] > span[0]):
         if not runs or start > runs[-1][1]:
@@ -514,11 +431,7 @@ def busy_runs(spans: Iterable[tuple[int, int, str]]) -> list[tuple[int, int, str
 
 
 def region_walls(windows: Iterable[RegionWindow]) -> dict[str, int]:
-    """Wall time per region name, counting each occurrence of a name on one clock at most once in time.
-
-    Occurrences are taken in start order; one that starts before the last counted occurrence ends is a
-    nested or overlapping re-entry of that time and adds nothing. Disjoint occurrences add.
-    """
+    """Wall time per region name, counting each occurrence of a name on one clock at most once in time."""
     walls: Counter[str] = Counter()
     covered: dict[tuple[str, str], int] = {}
     for window in sorted(windows, key=lambda w: (w.clock, w.name, w.start_ns, -w.end_ns)):
@@ -531,23 +444,13 @@ def region_walls(windows: Iterable[RegionWindow]) -> dict[str, int]:
 
 
 def busy_ns(spans: Iterable[tuple[int, int]]) -> int:
-    """How long the device was busy: the union of the half-open `(start_ns, end_ns)` spans.
-
-    A share against wall must divide this, never a summed duration. A sum counts concurrent or
-    nested work (two streams, a copy under a kernel, a launching call beside its kernel) once
-    per record, which answers how much WORK was done. The factor is structural, not
-    statistical: reproducibility's `recovery_cost` read device shares of 1.908 and 1.860 of its
-    own wall from a sum, and its 2026-08-29 referee reproduced that at ten launches.
-    """
+    """How long the device was busy: the union of the half-open `(start_ns, end_ns)` spans."""
     runs = busy_runs((start, end, "") for start, end in spans)
     return sum(end - start for start, end, _, _ in runs)
 
 
 def common_clock(clocks: Iterable[str], fit: ClockFit | None = None) -> None:
-    """Refuse a timeline that mixes clock domains with no recorded transform between them.
-
-    A SESSION domain joins the host clock only through its ClockFit, so that pair needs one.
-    """
+    """Refuse a timeline that mixes clock domains with no recorded transform between them."""
     names = {clock for clock in clocks if clock != UNPOSITIONED}
     if len(names) <= 1 or (names == {HOST_CLOCK, SESSION_CLOCK} and fit is not None):
         return
@@ -592,14 +495,7 @@ class HotRegion:
 
 @value
 class BottleneckReport:
-    """Where GPU time goes: compute-vs-copy split, hot regions and hot kernels.
-
-    total_kernel_ns/total_memcpy_ns/total_memset_ns: summed WORK time of the caller's records, one entry per traced
-        record. Krn's internal records are not the caller's copies: they are folded into their launch (`folded_records`,
-        `folded_ns`, and each hot kernel's `folded`), so they add to that launch's cost and to no copy.
-    device_busy_ns: CLOCK time busy with any of them (see `busy_ns`), the only one of the three a share against wall
-        may divide.
-    """
+    """Where GPU time goes: compute-vs-copy split, hot regions and hot kernels."""
 
     total_kernel_ns: int
     total_memcpy_ns: int

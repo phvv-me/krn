@@ -1,8 +1,3 @@
-"""Returned arrays on every device `krn.devices()` lists: the shape and element type come from the input and the
-declared type, the returned array is a fresh buffer that the input never aliases, a zero-length launch returns an
-empty array, and a NumPy copy of a returned array is independent of the device tensor. The return path of the CPU is
-the synchronous return (#return-cpu-marshalling). Float32 throughout, because the Apple GPU has no 64-bit float."""
-
 import numpy as np
 
 import krn

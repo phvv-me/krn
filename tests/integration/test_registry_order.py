@@ -1,9 +1,3 @@
-"""warp.sum lowers the same whichever module a process imports first. Each order runs in its own interpreter and sums
-32-bit integers through the public API on every device `krn.devices()` lists. A device with a 32-lane warp must return
-the NumPy sums; the CPU's one-lane warp refuses warp.sum by name, as `test_cpu_warp.py` expects. Every order must give
-the same record for each device, so a registry that depended on import order would show up as a different sum or a
-different refusal."""
-
 import json
 import subprocess
 import sys

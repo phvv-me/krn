@@ -1,10 +1,3 @@
-"""The layout class of an array argument on every device `krn.devices()` lists: a transposed view, a strided slice and a
-broadcast view each get their own specialization, arrays that differ only in extents of one size class, base alignment
-or divisibility share one (the key holds what code generation reads, see `Layout.specialization`, and the size class of
-each extent, never the extent), an extent that crosses a size class is planned again, every class computes what NumPy
-computes, and a declared `RowMajor`, `ColMajor` or `Aligned[N]` that the argument does not meet is refused by name at
-launch, with the explicit way out."""
-
 from typing import Annotated, Literal
 
 import numpy as np
@@ -133,7 +126,7 @@ def test_each_structural_layout_class_has_its_own_specialization_on_every_device
     for device in krn.devices():
         digests = {name: specialization(device, array) for name, array in arrays.items()}
         assert len({digests[name] for name in STRUCTURAL}) == len(STRUCTURAL), digests
-        for name in arrays.keys() - set(STRUCTURAL) - {"row-major 3x16"}:  # a longer row may be another size class
+        for name in arrays.keys() - set(STRUCTURAL) - {"row-major 3x16"}:
             assert digests[name] == digests["row-major 3x4"], f"{name} differs only in alignment or divisibility"
 
 
@@ -147,8 +140,8 @@ def test_every_layout_class_computes_what_numpy_computes_on_every_device() -> No
 
 def test_arrays_of_one_structural_class_and_one_size_class_share_one_specialization_on_every_device() -> None:
     """The size class is part of the key and the extent is not (SPEC ruling 11): sizes of one class share one plan."""
-    few = [np.zeros(shape, np.float32) for shape in ((3, 4), (5, 8), (7, 2), (3, 5), (6, 6))]  # a thread's work
-    group = [np.zeros(shape, np.float32) for shape in ((3, 16), (5, 100), (2, 64))]  # the work of a group's lanes
+    few = [np.zeros(shape, np.float32) for shape in ((3, 4), (5, 8), (7, 2), (3, 5), (6, 6))]
+    group = [np.zeros(shape, np.float32) for shape in ((3, 16), (5, 100), (2, 64))]
     for device in krn.devices():
         assert len({specialization(device, array) for array in few}) == 1, "extents and divisibility are not keyed"
         if device.target.group_width > 1:

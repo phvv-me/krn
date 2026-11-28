@@ -142,11 +142,7 @@ class Span:
         return inner
 
     def __call__[**P, R](self, func: Callable[P, R]) -> Callable[P, R]:
-        """Decorate `func` with this span name, adding no collection policy.
-
-        A generator's span covers its consumption: timing only its creation is the silent
-        zero-length-span bug CPython fixed for its own decorators.
-        """
+        """Decorate `func` with this span name, adding no collection policy."""
         if inspect.iscoroutinefunction(func):
             return cast(
                 "Callable[P, R]",
@@ -189,10 +185,7 @@ class Span:
 
 
 def span[**P, R](name: str | Callable[P, R]) -> Span | Callable[P, R]:
-    """Mark a named block or function for an active `Profiler`, carrying no collection policy.
-
-    Without an active profiler it does no clock, memory, marker, device or context-variable work.
-    """
+    """Mark a named block or function for an active `Profiler`, carrying no collection policy."""
     if isinstance(name, str):
         return Span(name)
     return Span(getattr(name, "__qualname__", name.__class__.__qualname__))(name)

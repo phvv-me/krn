@@ -106,10 +106,7 @@ def squares_about(parts, row, middle, plan):
 
 @kernel
 def magnitudes_about(parts, row, middle, plan):
-    """The sum of magnitudes of a line's distances from `middle`.
-
-    One read gives it for a center at an extreme, where every distance has one sign, and for no center, from the
-    sum of magnitudes."""
+    """The sum of magnitudes of a line's distances from `middle`."""
     moved = folded(parts, row, SUM, plan) - plan.length * (middle - parts[row, SHIFT])
     low, top, magnitudes = lowest(parts, row, plan), highest(parts, row, plan), folded(parts, row, MAGNITUDES, plan)
     return moved if middle == low else -moved if middle == top else magnitudes

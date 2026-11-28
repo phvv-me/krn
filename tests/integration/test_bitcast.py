@@ -1,10 +1,3 @@
-"""`bitcast` and `view` on every device `krn.devices()` lists: the bits of a value read as another type of the same
-width, checked bit for bit against NumPy's reinterpretation of the same memory. The operands cover every class of value:
-NaN payloads, signed zeros, infinities, subnormals and the extremes of each type. A width mismatch and a Python number
-are
-refused by name with their remedy. Float64 runs where the target has FLOAT64, and a target without it refuses the name
-by name, which the test asserts."""
-
 import numpy as np
 import pytest
 from ml_dtypes import bfloat16

@@ -1,7 +1,3 @@
-"""The edges of `Tile.softmax` on every device `krn.devices()` lists, as its docstring states them: a float16 tile folds
-in f32 and returns float16, a -inf score beside a finite one weighs 0, a row with a NaN raises ValueError, and a row
-whose every score is -inf raises ZeroDivisionError."""
-
 import numpy as np
 import pytest
 

@@ -1,10 +1,3 @@
-"""Run example subprocesses with the native-probe seam of the parent suite, and count the levels that ran.
-
-After the example, `observed: capture=N device=N` says how many times each level executed: the example's own `capture`
-and `emit` calls from `krn.debug`, and device launches through `Launcher.run`. The captures krn makes inside a launch
-are not counted. `tests.helpers.notebook_run` prints this line for a notebook, and `main` prints it for a script.
-"""
-
 import os
 import runpy
 import sys
@@ -21,15 +14,14 @@ from krn.runtime.launcher import Launcher
 
 from . import mirror
 
-TOOL = 3  # a sys.monitoring tool id no standard tool claims (0 debugger, 1 coverage, 2 profiler, 5 optimizer)
+TOOL = 3
 
 
 @contextmanager
 def observing() -> Generator[Counter[str]]:
     """The counts of each level, kept while the block runs. Launches are counted by `sys.monitoring` as their function
     starts, so a failure raised through them carries no frame of this module and renders as it does in an application.
-    The example's own captures are counted through the patched `krn.debug` names, so the captures krn makes inside a
-    launch are not."""
+    """
     counts: Counter[str] = Counter()
     launch = Launcher.run.__code__
 
@@ -59,7 +51,7 @@ def configured() -> None:
     """Configure krn for an example run: krn's own library, the backend the environment names, and no OpenVINO unless a
     hardware run asks for it."""
     options = {"lib.mode": "ours", "lib.tune": "off"}
-    if backend := os.environ.get("KRN_BACKEND"):  # a configured backend runs every launch, counted where it runs it
+    if backend := os.environ.get("KRN_BACKEND"):
         options["backend"] = backend
     configure(**options)
     if os.environ.get("KRN_HARDWARE") != "1":

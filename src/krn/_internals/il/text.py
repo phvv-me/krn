@@ -43,8 +43,7 @@ def format_kernel(plan: Kernel | Dispatches) -> str:
 
 def _name(text: str) -> str:
     """A name or hint as the text can spell it: every character outside letters, digits and `_` becomes `_`, and a
-    leading digit gets a `_` before it. A hint is only a hint, so a printer never fails on one; the reader gives back
-    the sanitized spelling."""
+    leading digit gets a `_` before it."""
     word = re.sub(r"[^A-Za-z0-9_]", "_", text)
     return f"_{word}" if word[:1].isdigit() else word
 

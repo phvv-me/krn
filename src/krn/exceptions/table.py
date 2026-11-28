@@ -105,14 +105,7 @@ def importable(cls: type) -> bool:
 
 @dataclass(eq=True, init=False, repr=False)
 class ErrorClassTable:
-    """Maps exception classes to ids, and records per class its registered subclass ids and its device verdict.
-
-    Ids are stable within one process, in registration order. A host in another process exchanges dumps(), the
-    qualified names in id order, and loads it, which gives the same ids. A class whose name, bases, MRO, namespace or
-    function code changes after registration raises ClassChangedError on the next query that depends on it.
-    Bases register before their subclasses, so every ancestor already knows a new class when it arrives.
-    Equality compares the classes in id order, which the other entries follow.
-    """
+    """Maps exception classes to ids, and records per class its registered subclass ids and its device verdict."""
 
     _classes: list[type[BaseException]]
 

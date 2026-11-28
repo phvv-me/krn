@@ -9,19 +9,7 @@ def iv[F: fp](v: F, x: F) -> F:
     """The modified Bessel function of the first kind of real order v, even-or-odd in x as scipy gives it: for integer
     order I(-x) = (-1)**v I(x) and NaN for a non-integer order at negative x, zero at zero for v above zero, infinite at
     zero for a negative non-integer v, 1 at zero for v zero, NaN at infinity, and I(-v) = I(v) + (2 / pi) sin(v pi) K(v)
-    for negative v (scipy iv). Computed as in kv, with the Wronskian I(nu) K(nu + 1) + I(nu + 1) K(nu) = 1 / x: the
-    ratio I(nu + 1) / I(nu) comes from its continued fraction, evaluated backward for 300 terms, and I(nu) follows from
-    the scaled K values of kv. For |v| at most 255.5 the value overflows to infinity past the float range (from about
-    709 in float64 and 89 in float32), and it is infinite from |x| = 1000 on. Above 255.5 it is Debye's expansion
-    (`_debye_pair`), which is exactly 0 or infinity where the value leaves the float range.
-
-    Approximate, measured on apple_m4 over a dense grid of float32 values: 22 ulp for |x| below 2 (the worst at order
-    -1/2, x = 1e-20; neon 11 ulp), 37 ulp for 2 to 100 (worst at order 150), 19 ulp for 100 to 300, and 6 ulp at
-    negative x (neon 5). Float64 on neon agrees with scipy to 1.9e-13 relative below 300, and to 1.5e-15 for x from 301
-    to 1500 (checked against mpmath as well; the order-255.5 case needed the forward loop of `_scaled_k_pair` to run
-    through order 256). Orders from 256 to 2048 agree with scipy to 1e-9 relative in float64 on neon, for x from 0 to
-    3000.
-    """
+    for negative v (scipy iv)."""
     order = math.abs(v)
     ax = math.abs(x)
     one = math.abs(math.copysign(1.0, x))

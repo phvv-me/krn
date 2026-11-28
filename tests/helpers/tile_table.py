@@ -1,21 +1,9 @@
-"""Generated status table for the public methods of krn.frontend.tile.Tile, per device column.
-
-Regenerate from the workspace root (on the Mac; the NVIDIA columns are filled by the card rounds):
-    mb run --timeout 900 --env krn python krn/krn.py/tests/helpers/tile_table.py
-The table is written to TABLE and its summary is logged.
-Columns: each device krn.devices() lists on this machine (executed / partial / refused / mismatch / compile failure),
-and the NVIDIA columns, which read "card pending" until a card round runs them. A method with no runner entry in the
-house test (tests/integration/test_tile_methods.py) reads "no runner entry". The house caller column is a text search
-of tests/ for `.name(`: a hit names a file that calls the method somewhere, not a verified call on a Tile. The
-generator never marks a method executed without running it.
-"""
-
 import ast
 import logging
 import pathlib
 import sys
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]  # krn/krn.py
+ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 import numpy as np  # noqa: E402
@@ -55,7 +43,7 @@ def status(run) -> str:
         run()
     except AssertionError:
         return "mismatch"
-    except CompileFailure:  # a printer or compiler defect, never a named refusal, even when its text says "Instead:"
+    except CompileFailure:
         return "compile failure (defect)"
     except (TargetError, CaptureError) as error:
         return "refused" if "Instead:" in str(error) else "refused (no Instead)"

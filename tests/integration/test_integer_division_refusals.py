@@ -1,8 +1,3 @@
-"""The two integer divisions the language refuses, on every device `krn.devices()` lists. A zero divisor raises
-ZeroDivisionError, and the signed minimum divided by -1 raises OverflowError (math-semantics rules 12 and 13): the
-quotient does not fit and the hardware result is undefined. Each refusal surfaces when the device settles the launch. A
-device whose backend refuses the kernel by name (the CPU backend's error transport) counts the launch as not run."""
-
 from functools import partial
 
 import numpy as np

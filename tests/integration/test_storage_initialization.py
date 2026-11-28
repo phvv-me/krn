@@ -1,7 +1,3 @@
-"""Initialized storage on every device `krn.devices()` lists. A device tensor filled on the host is read by a later
-launch, a shared tile filled before a block barrier is read after it, and a register tile fills in its own lane. A float
-literal that an integer tile would have to convert is refused by name, never truncated."""
-
 import numpy as np
 import pytest
 

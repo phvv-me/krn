@@ -28,8 +28,7 @@ class CuTileStack(TileStack):
         cls, stream: CudaStream, grid: tuple[int, int, int], function: Function, arguments: Sequence[Argument]
     ) -> None:
         """Queue `function` on `stream`. cuTile reads each array through the CUDA array interface the tensor publishes
-        and compiles the function on its first launch. It takes the raw CUstream handle, which the stream's protocol
-        names; it rejects a stream object."""
+        and compiles the function on its first launch."""
         import cuda.tile as ct
 
         _, handle = stream.__cuda_stream__()

@@ -21,8 +21,7 @@ class CUDAGraph(Retained):
         cls, native: NativeStream, body: Callable[[], None], take_kept: Callable[[], tuple[Held, ...]]
     ) -> CUDAGraph:
         """Record the work `body` queues on `native` into a graph, keeping the holds `take_kept` hands over once the
-        capture ends. Nothing runs while it is recorded. A body that raises leaves no graph, and its exception
-        propagates, even when the driver has invalidated the capture and refuses to end it."""
+        capture ends. Nothing runs while it is recorded."""
         native.begin_capture()
         try:
             body()

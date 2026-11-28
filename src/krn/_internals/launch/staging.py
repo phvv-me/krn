@@ -26,9 +26,7 @@ def _packs(declared: ParamType) -> bool:
 
 class StagedSpaces:
     """Where the arguments of one launch sit in the address space the alias check compares. A host array keeps its
-    address. A device tensor's storage takes a range of its own, found by its pointer, so two views conflict only when
-    they share a storage and their byte spans meet. Device memory cannot be compared by address, since a backend's
-    pointer may be a token or a handle rather than an address."""
+    address."""
 
     def __init__(self) -> None:
         self._storages: dict[int, int] = {}
@@ -45,8 +43,7 @@ class StagedSpaces:
 
 class Uploads:
     """The NumPy arguments of one device launch. Each is copied to a device tensor on the launch stream before the
-    launch, and each array the kernel writes is copied back into the caller's memory after it has run. Two arguments
-    whose bytes overlap, one of them written, are refused before anything is copied."""
+    launch, and each array the kernel writes is copied back into the caller's memory after it has run."""
 
     def __init__(self, device: Device, arguments: Mapping[str, HostArgument], kernel: IrKernel) -> None:
         self.device, self.written = device, kernel.written

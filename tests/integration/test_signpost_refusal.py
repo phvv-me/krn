@@ -1,6 +1,3 @@
-"""The Apple signpost tracer on a free-threaded build with the GIL off: importing os-signpost would re-enable the GIL,
-so a named request for signposts is refused by name, and a default session, which requests none, never imports it."""
-
 import sys
 import sysconfig
 import warnings

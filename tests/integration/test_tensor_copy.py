@@ -1,7 +1,3 @@
-"""`copy()` makes a dense device tensor that owns its storage on every device `krn.devices()` lists: a copy of a
-transposed view matches NumPy's copy and has its strides, a ragged matrix and a vector match NumPy, a write to the copy
-leaves the base unchanged, and a rank no copy kernel covers is refused by name."""
-
 from typing import Literal
 
 import numpy as np
@@ -39,8 +35,8 @@ def test_a_write_to_the_copy_leaves_the_base_and_its_view_unchanged_on_every_dev
 
 
 def test_a_ragged_matrix_and_a_vector_copy_match_numpy_on_every_device() -> None:
-    rng = np.random.default_rng(0)  # seed 0
-    matrix = rng.standard_normal((19, 13)).astype(np.float32)  # ragged against 16 by 16 tiles
+    rng = np.random.default_rng(0)
+    matrix = rng.standard_normal((19, 13)).astype(np.float32)
     vector = rng.standard_normal(37).astype(np.float32)
     for device in krn.devices():
         np.testing.assert_array_equal(krn.tensor(matrix, device=device).copy().numpy(), matrix)

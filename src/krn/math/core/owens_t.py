@@ -37,14 +37,8 @@ def _owens_quadrature[F: fp](h: F, a: F) -> F:
 
 @operation
 def owens_t[F: fp](h: F, a: F) -> F:
-    """Owen's T function T(h, a) = (1 / (2 pi)) integral from 0 to a of exp(-h**2 (1 + t**2) / 2) / (1 + t**2),
-    even in h and odd in a. For |a| above one, Owen's identity
-    T(h, a) = Phi(h) Phi(-a h) / 2 + Phi(a h) Phi(-h) / 2 - T(a h, 1/a)
-    reduces it to |a| <= 1, and the tails keep their digits because Phi(-x) is taken directly. Computed by 24-point
-    Gauss-Legendre quadrature, within about 1e-15 relative of mpmath in float64 at the test points; NaN propagates.
-    Measured on apple_m4 and neon in float32 against scipy float64 over h in [-6, 6] and a in [-3, 3]: relative error
-    9e-7 where |T| is at least 1e-6, and absolute error 6e-8 over the grid; the test bound is relative 3e-5 with an
-    absolute floor of 1e-6 on the reference."""
+    """Owen's T function T(h, a) = (1 / (2 pi)) integral from 0 to a of exp(-h**2 (1 + t**2) / 2) / (1 + t**2), even in
+    h and odd in a."""
     magnitude = math.abs(a)
     height = math.abs(h)
     inside = _owens_quadrature(height, magnitude * 0.0 + 1.0 if magnitude > 1.0 else magnitude)

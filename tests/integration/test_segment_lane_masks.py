@@ -1,12 +1,3 @@
-"""A warp shuffle whose lane operand differs from lane to lane reads, on each lane, the partner of its own width-8
-segment, or the lane's own value when the partner lies outside that segment. The partner is `lane ^ delta` for
-shfl_xor, `lane - delta` for shfl_up and `lane + delta` for shfl_down, with delta the lane's own value. Checked on every
-device `krn.devices()` lists. A device whose warp is narrower than 8 lanes refuses the width by name, and the test
-asserts that refusal instead of skipping it. The C1 folder uses uniform operands only, because this per-lane form is
-the case that is wrong on apple_m4 (defect D6 in the cases lane handoff) and, for xor, on the NVIDIA cards (the
-butterfly's lower bound).
-"""
-
 import numpy as np
 import pytest
 

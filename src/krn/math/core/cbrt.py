@@ -13,12 +13,7 @@ from .log import log
 @_libm
 @operation
 def cbrt[F: fp](x: F) -> F:
-    """The cube root; zero, infinity and NaN return themselves, with their sign.
-
-    Apple: Newton's step for y**3 = |x| from the seed exp(log(|x|) / 3), with the sign of x copied on. Measured on
-    apple_m4 on 4,161,410 random float32 bit patterns with normal inputs: at most 1 ulp of the correctly rounded result;
-    a subnormal input gives a zero with its sign.
-    """
+    """The cube root; zero, infinity and NaN return themselves, with their sign."""
     intercepted_by_capture("math.cbrt")
 
 

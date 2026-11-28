@@ -177,9 +177,8 @@ class ThreadMap:
                 holders[row, col] = lane, register
 
     def wavefronts(self, register: int) -> tuple[tuple[Segment, ...], ...]:
-        """The access to one register, split into the wavefronts the hardware serves at once: the lanes of each warp,
-        in groups of one 128-byte window of elements, so 16 lanes of 8-byte elements or 32 lanes of 4-byte ones. Each
-        wavefront is one phase of the bank check."""
+        """The access to one register, split into the wavefronts the hardware serves at once: the lanes of each warp, in
+        groups of one 128-byte window of elements, so 16 lanes of 8-byte elements or 32 lanes of 4-byte ones."""
         width = min(WARP_LANES, WINDOW_BYTES // self.shape.elem_bytes)
         return tuple(
             tuple(
@@ -248,10 +247,7 @@ def transposed_layout(
     shape: tuple[int, ...], elem_bytes: int, lanes: int, store: LayoutKind, load: LayoutKind
 ) -> SharedLayout | None:
     """The shared layout of an operand that a transpose reads at swapped coordinates: its stores follow the operand's
-    own lane map `store`, and its loads follow the transposed lane map `load`, read back at (col, row). The row stride
-    is
-    padded until both are bank free. None when the lanes do not divide the elements, since no thread map exists and the
-    packed plane serves."""
+    own lane map `store`, and its loads follow the transposed lane map `load`, read back at (col, row)."""
     if len(shape) != 2 or prod(shape) % lanes:
         return None
     rows, cols = shape

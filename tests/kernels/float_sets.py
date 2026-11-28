@@ -1,6 +1,3 @@
-"""Kernels whose tile results are declared with an abstract number set: `Tile[FloatingPoint, L[2]]` admits any float
-element type the body makes, and an integer body is refused by name against it."""
-
 from krn import Matrix, Tile, block, kernel
 from krn import types as T
 from krn.types import FloatingPoint, L

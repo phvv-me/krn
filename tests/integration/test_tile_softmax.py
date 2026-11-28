@@ -1,7 +1,3 @@
-"""`Tile.softmax` on every device `krn.devices()` lists, against NumPy in float64: the axis form normalizes each row of
-a ragged 6 by 64 matrix, and the block form `softmax[1, 8]()` normalizes each 8 consecutive elements of it. Each output
-is a probability vector over its normalized axis, so both sums are one."""
-
 import numpy as np
 
 import krn

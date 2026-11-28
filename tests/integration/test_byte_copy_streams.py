@@ -1,12 +1,3 @@
-"""Byte copies between streams on every device `krn.devices()` lists. A tensor written on one stream and copied on
-another, ordered after the writing stream's event, holds the same bytes as the tensor it was copied from; a copy past
-the end of its source is refused by name; and a copy between tensors of two different devices is refused by name.
-
-CUDA expectations, for the card round (item 4 of card-pack-16): the same-device copy is the case the CUDA copy route
-marks NEEDS CUDA RUN, and it must pass on silo or pedro-cvlab. On a host with one NVIDIA card, the cross-device pairs
-are the card with the CPU device, which must refuse with a TypeError matching "takes (two|CUDA) .*tensors", as the Mac
-pairs do."""
-
 import numpy as np
 import pytest
 
@@ -14,7 +5,7 @@ import krn
 from krn import Items, Vector, items, kernel
 from krn import types as T
 
-N = 1 << 16  # 256 KiB of float32 per tensor
+N = 1 << 16
 NBYTES = 4 * N
 
 

@@ -1,16 +1,3 @@
-"""Block-scaled quantization on every device `krn.devices()` lists, bit for bit against exact closed-form references.
-
-Three rounding decisions meet in a block-scaled codec, and each is checked where it decides a code. The MX scale of OCP
-MX v1.0 is 2 to the floor of log2 of the block maximum, less the largest exponent of E2M1 (2), so a maximum just under a
-power of two takes the lower scale and its elements saturate at 6. An element rounds to the nearest E2M1 code, ties to
-the even mantissa, and saturates. The NVFP4 scale is the nearest E4M3 value to (maximum / 6) / tensor scale, ties to the
-even mantissa. The references use exact fractions, and the float32 operations in the order the kernels perform them,
-and they are written here without krn. `test_narrow_formats.py` checks these codecs on random blocks; this file checks
-their decisions on the exact cases. The CEIL scale rounding is not in krn: `ScaleRounding` and the scale_rounding
-field were removed (manager ruling, 2026-11-13) because no codec read them; the gap is open until a format-to-codec
-route exists.
-"""
-
 import itertools
 from fractions import Fraction
 
@@ -41,7 +28,7 @@ def e4m3_magnitude(code: int) -> Fraction:
 
 
 E2M1_MAGNITUDES = tuple(e2m1_magnitude(code) for code in range(8))
-E4M3_MAGNITUDES = tuple(e4m3_magnitude(code) for code in range(127))  # code 127 is NaN
+E4M3_MAGNITUDES = tuple(e4m3_magnitude(code) for code in range(127))
 
 
 def e2m1_value(code: int) -> float:
@@ -84,7 +71,7 @@ def mx_reference(x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
 
 def test_every_e2m1_code_round_trips_through_the_mx_codec_at_every_scale_on_every_device() -> None:
-    codes = np.tile(np.arange(16, dtype=np.uint8), 4)  # every code twice in each block of 32, code 8 (-0) included
+    codes = np.tile(np.arange(16, dtype=np.uint8), 4)
     for exponent in (-5, -1, 0, 4, 9):
         x = np.array([e2m1_value(code) for code in codes.tolist()], np.float32) * np.float32(2.0**exponent)
         for device in krn.devices():
@@ -130,7 +117,7 @@ def test_floor_scales_and_saturation_on_exact_block_maxima_on_every_device() -> 
     maxima = []
     for k in range(-6, 7):
         base = np.float32(2.0**k)
-        below_two = np.nextafter(np.float32(2) * base, np.float32(0))  # the largest float32 under 2^(k+1)
+        below_two = np.nextafter(np.float32(2) * base, np.float32(0))
         maxima += [base, below_two, np.float32(1.5) * base, np.float32(6) * base, np.float32(7.5) * base]
     maxima = np.array(maxima, np.float32)
     x = (rng.uniform(-1, 1, (maxima.size, 32)).astype(np.float32) * maxima[:, None]).astype(np.float32)
@@ -145,9 +132,7 @@ def test_floor_scales_and_saturation_on_exact_block_maxima_on_every_device() -> 
 
 
 def nvfp4_reference(x: np.ndarray, tensor_scale: np.float32) -> tuple[np.ndarray, np.ndarray]:
-    """The E4M3 scale codes and the E2M1 element codes of NVFP4 over blocks of 16. The scale is the E4M3 value
-    nearest to (maximum / 6) / tensor scale, computed in float32; an element is x / (scale * tensor scale), rounded
-    to E2M1, and a block whose scale is zero has elements zero."""
+    """The E4M3 scale codes and the E2M1 element codes of NVFP4 over blocks of 16."""
     scale_codes, element_codes = [], []
     for block in x.reshape(-1, 16):
         stored = np.float32(np.float32(np.max(np.abs(block)) / np.float32(6)) / tensor_scale)
@@ -226,7 +211,6 @@ def stepped(device: krn.host.Device, codes: np.ndarray, scales: np.ndarray) -> t
 
 
 def test_a_function_of_an_mx_vector_is_its_3_steps_fused_and_keeps_the_format_on_every_device() -> None:
-    # tanh is below 1 whatever the scale of its operands, so every block takes a new scale, none above 1
     rng = np.random.default_rng(5)
     values = (rng.standard_normal((48, 32)) * np.exp2(rng.uniform(-8, 4, (48, 1)))).astype(np.float32).reshape(-1)
     for elem in (E4M3, ml_dtypes.float8_e5m2, ml_dtypes.float6_e2m3fn, ml_dtypes.float6_e3m2fn, E2M1):

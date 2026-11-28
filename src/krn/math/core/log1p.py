@@ -7,12 +7,7 @@ from .bitcast import bitcast
 @_libm
 @operation
 def log1p[F: fp](x: F) -> F:
-    """log(1 + x), accurate near zero: -infinity at -1, NaN below -1, and infinity at infinity.
-
-    Apple: fdlibm's log1pf, the reduction of 1 + x to [sqrt(2)/2, sqrt(2)) and the series of 2 atanh, in float32:
-    0.55 ulp over a sixteenth of the float32 inputs. A tile keeps Kahan's correction, log(u) / (u - 1) * x with
-    u = 1 + x (3.92 ulp on normal inputs), until the bits of a tile can be read.
-    """
+    """log(1 + x), accurate near zero: -infinity at -1, NaN below -1, and infinity at infinity."""
     intercepted_by_capture("math.log1p")
 
 

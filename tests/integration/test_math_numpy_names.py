@@ -1,11 +1,3 @@
-"""NumPy's elementwise names on every device `krn.devices()` lists, each against NumPy over the same inputs: signed
-zeros, infinities, NaN, the largest finite floats, a seeded grid and, where the target keeps denormals, subnormals.
-
-Float32 runs everywhere; float64 runs where the target has FLOAT64 and is refused by name where it lacks it. A target
-that lacks a portable route for a name refuses it by name, and the test asserts that refusal, never a numeric result.
-A target that flushes float32 subnormals (a non-empty `denormal_flushes`) gets no subnormal rows: its flush is stated in
-each docstring. A target with no measured flush (None) is checked as IEEE, so its card round is the proof."""
-
 import numpy as np
 import pytest
 
@@ -261,7 +253,7 @@ def test_spacing_matches_numpy_on_every_device() -> None:
     for device in krn.devices():
         for dtype in dtypes(device):
             x = grid(device, dtype)
-            if flushes(device):  # a gap below the normal range is a subnormal result, which this target flushes
+            if flushes(device):
                 x = x[(np.abs(x) >= 2.0**-100) | ~np.isfinite(x)]
             out = np.zeros_like(x)
             if launched(device, spacing_each, "spacing", x, out):
@@ -321,7 +313,7 @@ def test_fmax_and_fmin_follow_ieee_maxnum_on_every_device() -> None:
             y = np.random.default_rng(13).permutation(x)
             out = np.zeros_like(x)
             if launched(device, fmax_each, "fmax", x, y, out):
-                _exact(out, np.fmax(x, y), f"fmax {dtype.__name__}")  # zeros of opposite sign compare equal
+                _exact(out, np.fmax(x, y), f"fmax {dtype.__name__}")
             if launched(device, fmin_each, "fmin", x, y, out):
                 _exact(out, np.fmin(x, y), f"fmin {dtype.__name__}")
 
@@ -364,7 +356,7 @@ def test_sincos_matches_numpy_on_bounded_arguments_on_every_device() -> None:
 
 def test_gcd_and_lcm_match_numpy_on_every_device() -> None:
     a, b = _pairs()
-    small = (np.abs(a) < 10_000) & (np.abs(b) < 10_000)  # the lcm of larger pairs wraps, as NumPy's does
+    small = (np.abs(a) < 10_000) & (np.abs(b) < 10_000)
     for device in krn.devices():
         out = np.zeros_like(a)
         if launched(device, gcd_each, "gcd", a, b, out):

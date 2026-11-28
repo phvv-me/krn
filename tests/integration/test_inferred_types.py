@@ -1,6 +1,3 @@
-"""Unannotated parameters on a device: each call binds the dtype and rank of its arguments, a Python number adopts
-the type it meets at each use, and an argument with no type to infer is refused by name."""
-
 import numpy as np
 import pytest
 

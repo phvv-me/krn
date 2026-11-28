@@ -38,7 +38,7 @@ def refuse_other_arch(kernel: IrKernel, target: Target) -> None:
 def refuse_compile_level(vendor: str, level: Opt | None, target: Target, toolchain: str) -> None:
     """Refuse a compile optimization level that this backend does not pass to its toolchain. A level is named by its
     setting, `compile.<vendor>.opt`, so an accepted setting that the toolchain cannot take raises here instead of being
-    ignored. `toolchain` says what the backend's compiler takes, and the refusal names the setting."""
+    ignored."""
     if level is None:
         return
     raise TargetError(
@@ -73,8 +73,7 @@ def refuse_cluster_launch(geometry: Geometry, target: Target, backend: str) -> N
 
 class Backend(ABC):
     """A compiler and launcher for a set of targets. Each backend is one instance, shared by every device it serves, and
-    `name` is its one spelling: settings and messages use it. The builtins and the instances a vendor passes to
-    `krn.backends.register` are what `resolve` finds by name and `serving` picks for a target."""
+    `name` is its one spelling: settings and messages use it."""
 
     name: ClassVar[str]
     own_source: ClassVar[bool] = False
@@ -113,8 +112,7 @@ class Backend(ABC):
 
     def lower_legal(self, legal: IlKernel, kernel: IrKernel, target: Target, geometry: Geometry) -> Lowered:
         """The text this backend compiles the legal IL kernel `legal` to, for the launch `geometry`. `kernel` is the
-        checked IR `legal` came from, which a launch reads its parameters and errors from. A backend that prints its own
-        source refuses by name, and the build falls back to `lower`."""
+        checked IR `legal` came from, which a launch reads its parameters and errors from."""
         raise Refusal(
             f"the {self.name} backend",
             f"it prints its own source and not the legal IL, so {kernel.name} falls back to today's printer",
@@ -127,8 +125,7 @@ class Backend(ABC):
 
     def decisions(self, lowered: Lowered) -> tuple[tuple[str, str, str], ...]:
         """The (what, value, why) rows of the choices this backend made for the plan `lowered` that the IR does not
-        show, such as the threads per block or the static shared bytes. They are read from the lowering the launch
-        runs, never from a second one. A backend that makes none has no rows."""
+        show, such as the threads per block or the static shared bytes."""
         return ()
 
     @abstractmethod
@@ -144,10 +141,7 @@ class Backend(ABC):
     def stage(
         self, lowered: Lowered, arguments: Sequence[HostArgument], geometry: Geometry, stream: Stream
     ) -> Staged | None:
-        """The launch of these device tensors and numbers, encoded for resubmission.
-
-        A later launch of the same arguments is then one submit. None for a launch that reads something back each
-        time, and on a backend that encodes every launch."""
+        """The launch of these device tensors and numbers, encoded for resubmission."""
         return None
 
     def launcher[**P, R, S, **Q](
@@ -158,10 +152,7 @@ class Backend(ABC):
         configuration: DataclassInstance | None = None,
         type_arguments: Mapping[str, Dtype] | None = None,
     ) -> Launcher[P]:
-        """The launcher a device hands back for `kernel` on this backend.
-
-        `configuration` is passed first on every call when the kernel takes a record. `type_arguments` are the type
-        parameters the call names by keyword."""
+        """The launcher a device hands back for `kernel` on this backend."""
         from ..runtime.launcher import Launcher
 
         return Launcher(self, device, kernel, launch, configuration, type_arguments)

@@ -7,10 +7,8 @@ from ._gamma_series import _gamma_series
 @operation
 def gammainc[F: fp](a: F, x: F) -> F:
     """The regularized lower incomplete gamma function P(a, x) = gamma(a, x) / gamma(a), in [0, 1]: a power series below
-    x = a + 1 and one minus a continued fraction above it. A non-positive a gives NaN, except that a = 0 gives 1 for
-    x > 0. Measured against scipy on the table's sample: 30 units in float32 on apple_m4 and neon, and 28 in float64 on
-    neon. The worst inputs have P near 1e-8 at a near 7, where the exponent a log(x / a) is about 17 and its rounding
-    sets the error."""
+    x = a + 1 and one minus a continued fraction above it. A non-positive a gives NaN, except that a = 0 gives 1 for x >
+    0."""
     near = x < a + 1.0
     lower = _gamma_series(a, x if near else a + 1.0)
     upper = 1.0 - _gamma_fraction(a, a + 2.0 if near else x)

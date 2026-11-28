@@ -57,8 +57,7 @@ class AsyncCopy:
 
     def _copy(self, destination: Load, source: Load, count: Const) -> None:
         """Copies `count` elements from the global `source` to the shared `destination`. Each element is one 4-byte
-        word, so the copy is 4, 8 or 16 bytes. A failed lane gives the copy a source size of zero: it reads no global
-        bytes and its slot is zero-filled, which is the same result a suppressed store leaves."""
+        word, so the copy is 4, 8 or 16 bytes."""
         nbytes = BYTES_PER_ELEMENT * int(count.value)
         memory = self.scalars.memory
         CopyRing(self.function, stages=2).copy(
@@ -70,11 +69,7 @@ class AsyncCopy:
 
 
 class Transactions:
-    """Prints the transaction calls of one function. An mbarrier's init sets its arrival count. Its arrive arrives, and
-    its arrive_expect_tx arrives and also expects the bytes a bulk copy will land; its wait spins until the phase of
-    the given parity, or the phase an arrival token belongs to, completes. A bulk copy into shared memory completes on
-    the barrier it names. A bulk store waits for its group before the thread goes on, so its values are in global
-    memory when the call returns."""
+    """Prints the transaction calls of one function. An mbarrier's init sets its arrival count."""
 
     def __init__(self, function: Function, scalars: Scalars, failure: Failure | None) -> None:
         self.function = function
@@ -147,8 +142,7 @@ class Transactions:
     def _wait(self, check: str, operands: tuple[tuple[str, str], ...]) -> None:
         """Spins until the `check` try-wait intrinsic, called on `operands`, reports its phase complete. Each try
         suspends the thread for a bounded time, and a try that finds the phase still open counts one toward WAIT_TRIES.
-        At the bound the kernel traps, since krn has no named error for a barrier that never completes, and a hang would
-        hold the device."""
+        """
         tries = self.function.generated("tries")
         self.function.local(tries, "i64")
         self.function.store(tries, "0")

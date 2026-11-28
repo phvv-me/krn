@@ -58,16 +58,7 @@ def _cpu(function: str, ulp: float, detail: str) -> Approximation:
 @numerics(Numerics.FAST)
 @operation
 def sqrt[F: fp](x: F) -> F:
-    """Approximate square root, the fast form of `krn.math.sqrt`.
-
-    Supported on (generated):
-        NVIDIA: sm_80+ native (f16 refused; f64 refused)
-        Apple: apple_m1+ native (f16 refused; f64 refused)
-        AMD: gfx942+ refused (no HIP lowering of this approximate function has been verified...)
-        CPU: no backend yet
-    Requires: Apple from apple_m1: Apple7.
-
-    """
+    """Approximate square root, the fast form of `krn.math.sqrt`."""
     return strict.sqrt(x)
 
 
@@ -107,16 +98,7 @@ def _sqrt_of_a_half(x: f16 | bf16):
 @numerics(Numerics.FAST)
 @operation
 def rsqrt[F: fp](x: F) -> F:
-    """Reciprocal square root, the fast form of `krn.math.rsqrt`; NVIDIA prints the approximate `rsqrt.approx`.
-
-    Supported on (generated):
-        NVIDIA: sm_80+ native (f16 refused; f64 refused)
-        Apple: apple_m1+ native (f16 refused; f64 refused)
-        AMD: gfx942+ refused (no HIP lowering of this approximate function has been verified...)
-        CPU: no backend yet
-    Requires: Apple from apple_m1: Apple7.
-
-    """
+    """Reciprocal square root, the fast form of `krn.math.rsqrt`; NVIDIA prints the approximate `rsqrt.approx`."""
     return strict.rsqrt(x)
 
 
@@ -146,16 +128,7 @@ def rsqrt[F: fp](x: F) -> F:
 @numerics(Numerics.FAST)
 @operation
 def recip[F: fp](x: F) -> F:
-    """Approximate reciprocal, the fast form of `krn.math.recip`.
-
-    Supported on (generated):
-        NVIDIA: sm_80+ native (f16 refused; f64 refused)
-        Apple: apple_m1+ native (f16 refused; f64 refused)
-        AMD: gfx942+ refused (no HIP lowering of this approximate function has been verified...)
-        CPU: no backend yet
-    Requires: Apple from apple_m1: Apple7.
-
-    """
+    """Approximate reciprocal, the fast form of `krn.math.recip`."""
     return strict.recip(x)
 
 
@@ -185,16 +158,7 @@ def recip[F: fp](x: F) -> F:
 @numerics(Numerics.FAST)
 @operation
 def div[F: fp](x: F, y: F | float) -> F:
-    """Approximate division, the fast form of `krn.math.div`.
-
-    Supported on (generated):
-        NVIDIA: sm_80+ native (f16 refused; f64 refused)
-        Apple: apple_m1+ native (f16 refused; f64 refused)
-        AMD: gfx942+ refused (no HIP lowering of this approximate function has been verified...)
-        CPU: no backend yet
-    Requires: NVIDIA from sm_80: CUDA 11.0, driver 450.80.02, PTX ISA 7.0; Apple from apple_m1: Apple7.
-
-    """
+    """Approximate division, the fast form of `krn.math.div`."""
     return strict.div(x, y)
 
 
@@ -227,16 +191,7 @@ def div[F: fp](x: F, y: F | float) -> F:
 @numerics(Numerics.FAST)
 @operation
 def exp[F: fp](x: F) -> F:
-    """Approximate exponential, the fast form of `krn.math.exp`.
-
-    Supported on (generated):
-        NVIDIA: sm_80+ native (f16 refused; f64 refused)
-        Apple: apple_m1+ native (f16 refused; f64 refused)
-        AMD: gfx942+ refused (no HIP lowering of this approximate function has been verified...)
-        CPU: no backend yet
-    Requires: NVIDIA from sm_80: CUDA 11.0, driver 450.80.02, PTX ISA 7.0; Apple from apple_m1: Apple7.
-
-    """
+    """Approximate exponential, the fast form of `krn.math.exp`."""
     return strict.exp(x)
 
 
@@ -274,16 +229,8 @@ def _exp_of_a_half(x: f16 | bf16):
 @numerics(Numerics.FAST)
 @operation
 def exp2[F: fp](x: F) -> F:
-    """Base-two exponential, the fast form of `krn.math.exp2`; NVIDIA prints the approximate `ex2.approx` instruction.
-
-    Supported on (generated):
-        NVIDIA: sm_80+ native (f16 refused; f64 refused)
-        Apple: apple_m1+ native (f16 refused; f64 refused)
-        AMD: gfx942+ refused (no HIP lowering of this approximate function has been verified...)
-        CPU: no backend yet
-    Requires: Apple from apple_m1: Apple7.
-
-    """
+    """Base-two exponential, the fast form of `krn.math.exp2`; NVIDIA prints the approximate `ex2.approx`
+    instruction."""
     return strict.exp2(x)
 
 
@@ -313,16 +260,7 @@ def exp2[F: fp](x: F) -> F:
 @numerics(Numerics.FAST)
 @operation
 def exp10[F: fp](x: F) -> F:
-    """Approximate base-ten exponential, the fast form of `krn.math.exp10`.
-
-    Supported on (generated):
-        NVIDIA: sm_80+ native (f16 refused; f64 refused)
-        Apple: apple_m1+ native (f16 refused; f64 refused)
-        AMD: gfx942+ refused (no HIP lowering of this approximate function has been verified...)
-        CPU: no backend yet
-    Requires: NVIDIA from sm_80: CUDA 11.0, driver 450.80.02, PTX ISA 7.0; Apple from apple_m1: Apple7.
-
-    """
+    """Approximate base-ten exponential, the fast form of `krn.math.exp10`."""
     return strict.exp10(x)
 
 
@@ -351,16 +289,7 @@ def exp10[F: fp](x: F) -> F:
 @numerics(Numerics.FAST)
 @operation
 def log[F: fp](x: F) -> F:
-    """Approximate natural logarithm, the fast form of `krn.math.log`.
-
-    Supported on (generated):
-        NVIDIA: sm_80+ native (f16 refused; f64 refused)
-        Apple: apple_m1+ native (f16 refused; f64 refused)
-        AMD: gfx942+ refused (no HIP lowering of this approximate function has been verified...)
-        CPU: no backend yet
-    Requires: NVIDIA from sm_80: CUDA 11.0, driver 450.80.02, PTX ISA 7.0; Apple from apple_m1: Apple7.
-
-    """
+    """Approximate natural logarithm, the fast form of `krn.math.log`."""
     return strict.log(x)
 
 
@@ -401,16 +330,7 @@ def _log_of_a_half(x: f16 | bf16):
 @numerics(Numerics.FAST)
 @operation
 def log2[F: fp](x: F) -> F:
-    """Approximate base-two logarithm, the fast form of `krn.math.log2`.
-
-    Supported on (generated):
-        NVIDIA: sm_80+ native (f16 refused; f64 refused)
-        Apple: apple_m1+ native (f16 refused; f64 refused)
-        AMD: gfx942+ refused (no HIP lowering of this approximate function has been verified...)
-        CPU: no backend yet
-    Requires: NVIDIA from sm_80: CUDA 11.0, driver 450.80.02, PTX ISA 7.0; Apple from apple_m1: Apple7.
-
-    """
+    """Approximate base-two logarithm, the fast form of `krn.math.log2`."""
     return strict.log2(x)
 
 
@@ -441,16 +361,7 @@ def log2[F: fp](x: F) -> F:
 @numerics(Numerics.FAST)
 @operation
 def log10[F: fp](x: F) -> F:
-    """Approximate base-ten logarithm, the fast form of `krn.math.log10`.
-
-    Supported on (generated):
-        NVIDIA: sm_80+ native (f16 refused; f64 refused)
-        Apple: apple_m1+ native (f16 refused; f64 refused)
-        AMD: gfx942+ refused (no HIP lowering of this approximate function has been verified...)
-        CPU: no backend yet
-    Requires: NVIDIA from sm_80: CUDA 11.0, driver 450.80.02, PTX ISA 7.0; Apple from apple_m1: Apple7.
-
-    """
+    """Approximate base-ten logarithm, the fast form of `krn.math.log10`."""
     return strict.log10(x)
 
 
@@ -483,16 +394,7 @@ def log10[F: fp](x: F) -> F:
 @numerics(Numerics.FAST)
 @operation
 def sin[F: fp](x: F) -> F:
-    """Approximate sine, the fast form of `krn.math.sin`.
-
-    Supported on (generated):
-        NVIDIA: sm_80+ native (f16 refused; f64 refused)
-        Apple: apple_m1+ native (f16 refused; f64 refused)
-        AMD: gfx942+ refused (no HIP lowering of this approximate function has been verified...)
-        CPU: no backend yet
-    Requires: NVIDIA from sm_80: CUDA 11.0, driver 450.80.02, PTX ISA 7.0; Apple from apple_m1: Apple7.
-
-    """
+    """Approximate sine, the fast form of `krn.math.sin`."""
     return strict.sin(x)
 
 
@@ -533,16 +435,7 @@ def _sin_of_a_half(x: f16 | bf16):
 @numerics(Numerics.FAST)
 @operation
 def cos[F: fp](x: F) -> F:
-    """Approximate cosine, the fast form of `krn.math.cos`.
-
-    Supported on (generated):
-        NVIDIA: sm_80+ native (f16 refused; f64 refused)
-        Apple: apple_m1+ native (f16 refused; f64 refused)
-        AMD: gfx942+ refused (no HIP lowering of this approximate function has been verified...)
-        CPU: no backend yet
-    Requires: NVIDIA from sm_80: CUDA 11.0, driver 450.80.02, PTX ISA 7.0; Apple from apple_m1: Apple7.
-
-    """
+    """Approximate cosine, the fast form of `krn.math.cos`."""
     return strict.cos(x)
 
 
@@ -581,16 +474,7 @@ def _cos_of_a_half(x: f16 | bf16):
 @numerics(Numerics.FAST)
 @operation
 def tan[F: fp](x: F) -> F:
-    """Approximate tangent, the fast form of `krn.math.tan`.
-
-    Supported on (generated):
-        NVIDIA: sm_80+ native (f16 refused; f64 refused)
-        Apple: apple_m1+ native (f16 refused; f64 refused)
-        AMD: gfx942+ refused (no HIP lowering of this approximate function has been verified...)
-        CPU: no backend yet
-    Requires: NVIDIA from sm_80: CUDA 11.0, driver 450.80.02, PTX ISA 7.0; Apple from apple_m1: Apple7.
-
-    """
+    """Approximate tangent, the fast form of `krn.math.tan`."""
     return strict.tan(x)
 
 
@@ -621,16 +505,7 @@ def tan[F: fp](x: F) -> F:
 @numerics(Numerics.FAST)
 @operation
 def tanh[F: fp](x: F) -> F:
-    """Approximate hyperbolic tangent, the fast form of `krn.math.tanh`.
-
-    Supported on (generated):
-        NVIDIA: sm_80+ native (f16 refused; f64 refused)
-        Apple: apple_m1+ native (f16 refused; f64 refused)
-        AMD: gfx942+ refused (no HIP lowering of this approximate function has been verified...)
-        CPU: no backend yet
-    Requires: Apple from apple_m1: Apple7.
-
-    """
+    """Approximate hyperbolic tangent, the fast form of `krn.math.tanh`."""
     return strict.tanh(x)
 
 
@@ -703,16 +578,7 @@ def pow[F: fp](
     x: F | Tile[F] | Tensor[F],
     y: F | float | Tile[F] | Tensor[F],
 ) -> F | Tile[F] | Tensor[F]:
-    """Approximate power x to the y, the fast form of `krn.math.pow`.
-
-    Supported on (generated):
-        NVIDIA: sm_80+ native (f16 refused; f64 refused)
-        Apple: apple_m1+ native (f16 refused; f64 refused)
-        AMD: gfx942+ refused (no HIP lowering of this approximate function has been verified...)
-        CPU: no backend yet
-    Requires: NVIDIA from sm_80: CUDA 11.0, driver 450.80.02, PTX ISA 7.0; Apple from apple_m1: Apple7.
-
-    """
+    """Approximate power x to the y, the fast form of `krn.math.pow`."""
     return strict.pow(x, y)
 
 

@@ -16,11 +16,7 @@ def known_max[T: (int, float)](values: Iterable[T | None]) -> T | None:
 
 @value
 class ProcessReading:
-    """One device telemetry sample attributed to a profiled span.
-
-    memory_used_bytes: the profiled process's own device memory. The other fields stay
-        whole-device signals, since no device sensor splits them per process.
-    """
+    """One device telemetry sample attributed to a profiled span."""
 
     unit_name: str = ""
     memory_used_bytes: int | None = None
@@ -32,12 +28,7 @@ class ProcessReading:
 
 @value
 class RegionSummary:
-    """Wall time and aggregated device telemetry for one occurrence of a profiled region.
-
-    samples: snapshots taken during the region; the memory, util and power fields are their
-        peak or mean, temperature their max. counters: hardware counter totals measured over the region, empty
-        when none were read, never zeros standing in for a missing reading.
-    """
+    """Wall time and aggregated device telemetry for one occurrence of a profiled region."""
 
     name: str
     wall_ms: float

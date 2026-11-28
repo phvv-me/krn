@@ -1,12 +1,3 @@
-"""An `if` statement whose test is a tile, on every device `krn.devices()` lists.
-
-A function written with `if`, `else` and an early `return` serves one value and a tile alike. On one value the `if`
-is a branch. On a tile each element takes the value of the arm its own test picks: both arms are computed and the
-names they assign are selected, as `where` selects. So the tile result equals the result of the same function on
-each element. An arm of a tile `if` only assigns names; a store in one is refused by name, since it would run for
-the elements of the other arm too.
-"""
-
 import numpy as np
 import pytest
 

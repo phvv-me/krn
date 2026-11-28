@@ -138,10 +138,7 @@ _FOUND: dict[tuple[type[Scalar], int], np.dtype] = {}
 
 def numpy_dtype[S: Scalar](dtype: type[S], table: Mapping[Dtype, np.dtype] = NUMPY) -> np.dtype:
     """The numpy dtype of a krn scalar type (`T.f32` is `fp[L[8], L[23], ieee]`), in the host's `table` or a card's. A
-    packed float has the dtype of the code it holds, so `f4e2m1x2` is float4_e2m1fn, one code a byte.
-
-    Each pair is found once, since every tensor a device makes asks; the tables are module constants, so a table is
-    keyed by its identity."""
+    packed float has the dtype of the code it holds, so `f4e2m1x2` is float4_e2m1fn, one code a byte."""
     if (found := _FOUND.get((dtype, id(table)))) is None:
         found = _FOUND[dtype, id(table)] = _numpy_dtype(dtype, table)
     return found
@@ -178,8 +175,7 @@ def require_dims(shape: tuple[int, ...]) -> tuple[int, ...]:
 
 def host_view(array: np.ndarray, lowering: Lowering = Lowering.CPU) -> ViewDescriptor:
     """The view of a host array over the storage that owns its bytes. Its span must lie inside that storage, and a
-    negative stride is refused until the `lowering` admits it (#layout-negative). A misaligned array is refused first
-    as UnalignedArrayError, before the view is built."""
+    negative stride is refused until the `lowering` admits it (#layout-negative)."""
     require_aligned(array)
     owner = array
     while (base := owner.base) is not None and hasattr(base, "__array_interface__"):
@@ -235,8 +231,7 @@ def _consts(argument: DataclassInstance) -> dict[str, ConstValue]:
 
 def _fold(kernel: str, name: str, kind: type, value: Argument) -> int | float | type:
     """A `Const` call value as the body folds it: a `Const[float]` folds to a float, refusing an int that a float cannot
-    hold exactly, and any other value must be of the declared kind (a bool is not an int here). Anything else is refused
-    before capture, naming the parameter. A `type[X]` parameter takes a number type, `T.f32`."""
+    hold exactly, and any other value must be of the declared kind (a bool is not an int here)."""
     if kind is type:
         if not is_sketch_type(value):
             raise TypeError(f"{kernel}(): `{name}` takes a number type such as T.f32, got {value!r}")
@@ -282,9 +277,7 @@ def host_element(array: np.ndarray, arch: str, packed: bool) -> Dtype:
 
 def packed_image(array: np.ndarray, dtype: Dtype, owner: str, device: str) -> tuple[ViewDescriptor, np.ndarray]:
     """The device image of a host array of a packed type: a read-only contiguous view of its shape, and the bytes that
-    hold its elements packed low lane first. Each element's code is the low bits of its byte, which for a float4 is the
-    code itself, not its value. The image follows the array's logical order, so a strided array packs the elements it
-    reads."""
+    hold its elements packed low lane first."""
     layout = PackedDescriptor(shape=array.shape, bits=dtype.bits, unit_bits=8)
     codes = (np.asarray(array).view(np.uint8) & ((1 << dtype.bits) - 1)).ravel()
     image = np.frombuffer(layout.pack(codes.tolist()), np.uint8)

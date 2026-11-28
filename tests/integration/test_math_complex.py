@@ -1,15 +1,3 @@
-"""Complex values on every device `krn.devices()` lists: the operators, the parts and each function of `krn.math` that
-is closed over the complex numbers.
-
-`c64` runs wherever `f32` does. `c128` runs where the target has FLOAT64 and is refused by name where it lacks it. The
-operators are checked against the same formulas in NumPy's real arithmetic, part by part and bit for bit. A function is
-checked against NumPy's complex128 result of the same operands, with its error counted in units of the last place of
-the larger part of that result; the bound of each function is its measured error on the devices of 2026-11-16 with
-room for another target's libm. A complex128 result has no wider NumPy type, so its reference is mpmath at 40 digits.
-Branch cuts and infinities are checked against C99 Annex G, which NumPy's own library does not follow everywhere. The
-values at the ends of a type are exact ones, by mpmath at 60 digits, and a target that flushes subnormals is not asked
-for one."""
-
 import mpmath
 import numpy as np
 import pytest
@@ -19,7 +7,6 @@ from krn import Feature, Vector, items, kernel, math
 from krn import types as T
 from krn.errors import TargetError
 
-# NumPy's name of each function, and the largest error in units of the last place that a device may show
 FUNCTIONS = {
     "sqrt": (np.sqrt, 4), "exp": (np.exp, 8), "expm1": (np.expm1, 12), "exp2": (np.exp2, 8), "log": (np.log, 12),
     "log2": (np.log2, 12), "log10": (np.log10, 12), "log1p": (np.log1p, 12), "sin": (np.sin, 12), "cos": (np.cos, 12),
@@ -33,9 +20,8 @@ FUNCTIONS = {
     "cosm1": (lambda z: -2 * np.sin(z / 2) ** 2, 16),
 }  # fmt: skip
 PI, INF, NAN = np.pi, np.inf, np.nan
-ACOSH_2, ATANH_HALF = 1.3169578969248166, 0.5493061443340549  # acosh(2), and atanh(1 / 2), the real part of atanh(2)
+ACOSH_2, ATANH_HALF = 1.3169578969248166, 0.5493061443340549
 Z = complex
-# operand, then the value C99 Annex G gives: each side of a branch cut, and the infinities
 CUTS = {
     "sqrt": [
         (Z(-4, 0.0), Z(0, 2)),
@@ -59,12 +45,9 @@ CUTS = {
     "tanh": [(Z(INF, 1), Z(1, 0)), (Z(-INF, NAN), Z(-1, 0))],
     "sign": [(Z(0, 0), Z(0, 0)), (Z(INF, 3), Z(1, 0)), (Z(2, -INF), Z(0, -1))],
 }
-TOP, LEAST = float(np.finfo(np.float32).max), 2.0**-149  # the largest and the smallest float32
-# a case of `ENDS` whose float32 route holds a subnormal value though its operand and its result do not: 1 / TOP
+TOP, LEAST = float(np.finfo(np.float32).max), 2.0**-149
 THROUGH_SUBNORMAL = {("sinc", complex(0.0, TOP))}
 COSH_2PI, SINH_2PI = 267.74676148374822, 267.7448940410165
-# operand, then its exact value: where an intermediate would leave the type though the result stays in it, the zeros
-# of sin and cos of pi x, and the sign of each zero. A part past the type is an infinity of the type.
 ENDS = {
     "sqrt": [(Z(2.0**102, 2.0**-80), Z(2.0**51, 2.0**-132)), (Z(-(2.0**102), 2.0**-80), Z(2.0**-132, 2.0**51))],
     "log": [(Z(LEAST, LEAST), Z(-102.93235631315188, PI / 4)), (Z(TOP, TOP), Z(89.06941264234833, PI / 4))],
@@ -367,9 +350,7 @@ def raised(a: Vector[T.c64], b: Vector[T.c64], out: Vector[T.c64]) -> None:
 
 
 def sample(count: int = 6000) -> np.ndarray:
-    """A complex128 vector of 3 * `count` operands in every direction.
-
-    A third spans nine decades of size, a third lies around the unit circle, and a third around the origin."""
+    """A complex128 vector of 3 * `count` operands in every direction."""
     rng = np.random.default_rng(2026)
     angle = rng.uniform(-np.pi, np.pi, count)
     spread = 10.0 ** rng.uniform(-6, 3, count) * np.exp(1j * angle)
@@ -384,9 +365,7 @@ def special(dtype: type[np.complexfloating]) -> np.ndarray:
 
 
 def last_places(got: np.ndarray, want: np.ndarray, part: type[np.floating]) -> np.ndarray:
-    """The error of each complex value of `got`, as a float64 array of its shape.
-
-    The unit is the last place of the larger part of `want`, in the float type `part`."""
+    """The error of each complex value of `got`, as a float64 array of its shape."""
     size = np.maximum(np.abs(want.real), np.abs(want.imag)).astype(part)
     unit = np.spacing(np.maximum(size, np.finfo(part).tiny)).astype(np.float64)
     return np.maximum(np.abs(got.real - want.real), np.abs(got.imag - want.imag)) / unit
@@ -422,9 +401,7 @@ def exact(name: str, operands: np.ndarray) -> np.ndarray:
 
 
 def same_bits(got: np.ndarray, want: np.ndarray) -> np.ndarray:
-    """Whether each complex64 value of `got` has the bits of `want` in both parts, as a bool array.
-
-    Any NaN stands for any NaN."""
+    """Whether each complex64 value of `got` has the bits of `want` in both parts, as a bool array."""
     both = np.stack([got.real, got.imag, want.real, want.imag]).astype(np.float32)
     equal = (both[0].view(np.uint32) == both[2].view(np.uint32)) | (np.isnan(both[0]) & np.isnan(both[2]))
     return equal & ((both[1].view(np.uint32) == both[3].view(np.uint32)) | (np.isnan(both[1]) & np.isnan(both[3])))
@@ -437,7 +414,6 @@ def test_the_operators_give_the_bits_of_their_formulas_in_real_arithmetic_on_eve
     ar, ai, br, bi = a.real, a.imag, b.real, b.imag
     with np.errstate(all="ignore"):
         product = joined(ar * br - ai * bi, ar * bi + ai * br)
-        # a real operand is a complex one with a zero imaginary part, so `+ 1.5` adds a zero to the imaginary part
         scaled = joined(ar * r - ai * np.float32(0) + np.float32(1.5), ar * np.float32(0) + ai * r + np.float32(0))
         wants = [a + b, a - b, product, None, -a, np.conj(a), scaled, joined(ai, br)]
         quotient = (a.astype(np.complex128) / b.astype(np.complex128)).astype(np.complex64)
@@ -445,7 +421,7 @@ def test_the_operators_give_the_bits_of_their_formulas_in_real_arithmetic_on_eve
         for op, want in enumerate(wants):
             out = np.zeros_like(a)
             operators[device](a, b, r, out, op)
-            if want is None:  # Smith's quotient: NumPy's own build fuses its products, so the bound is two last places
+            if want is None:
                 finite = np.isfinite(quotient.real) & np.isfinite(quotient.imag)
                 assert last_places(out[finite], quotient[finite], np.float32).max() <= 4, (device.target.arch, op)
                 continue

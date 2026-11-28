@@ -1,9 +1,3 @@
-"""Kernels that call one elementary function on each element, for tests/integration/test_math_elementary_types.py.
-
-Each is generic over the type of its operands and over the type of its results, so one kernel serves an integer
-operand, whose result is a float, as well as a float one.
-"""
-
 from krn import Vector, items, kernel, math
 from krn import types as T
 

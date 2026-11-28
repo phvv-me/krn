@@ -8,10 +8,7 @@ from .constants import BESSEL_I_EDGE, I0_FAR_TERMS, I0_NEAR_TERMS
 @RealVersioned
 @operation
 def i0e[F: fp](x: F) -> F:
-    """e**-|x| I0(x), the scaled Bessel function (scipy i0e): even, one at zero, zero at infinity.
-
-    Approximate, measured on apple_m4 over the float32 study sample: 4.0 ulp (neon 2.5).
-    """
+    """e**-|x| I0(x), the scaled Bessel function (scipy i0e): even, one at zero, zero at infinity."""
     ax = math.abs(x)
     small = math.exp(-ax) * _i0_series(ax)
     large = _i0e_above_8(ax)

@@ -1,13 +1,3 @@
-"""Pooling windows of the block templates against torch.nn.functional on every device `krn.devices()` lists.
-
-Max, mean and sum pooling over one, two and three dimensions, with padding, ceil mode, a stride and a dilation. Every
-window fits its extent after an explicit pad, so the exact-fit rule holds; a window that does not fit is refused before
-launch, naming the axis.
-
-Max pooling is exact. Mean and sum match torch to float32 rounding. A mean over a ceil-mode window divides by the
-elements inside the input and its padding, as torch's `count_include_pad` does: the sum over the padded window divided
-by the count of its in-bounds elements, which is the same window over a tile of ones. The inputs are finite."""
-
 import numpy as np
 import pytest
 

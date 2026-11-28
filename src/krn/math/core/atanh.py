@@ -9,13 +9,7 @@ from .bitcast import bitcast
 @operation
 def atanh[F: fp](x: F) -> F:
     """Inverse hyperbolic tangent of x for x in (-1, 1); x equal to plus or minus 1 gives plus or minus infinity, an
-    argument outside [-1, 1] gives NaN, and a NaN argument gives NaN.
-
-    Accuracy, vendor figures: Apple 5 ulp (Metal Shading Language, table 8.1); NVIDIA 3 ulp (CUDA programming guide,
-    mathematical functions). Measured: no sampled ULP bound yet.
-    Related: tanh, the inverse of atanh.
-
-    """
+    argument outside [-1, 1] gives NaN, and a NaN argument gives NaN."""
     intercepted_by_capture("math.atanh")
 
 

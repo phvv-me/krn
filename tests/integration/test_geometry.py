@@ -1,8 +1,3 @@
-"""Thread, block and grid coordinates at launches over one block, and a sleep that returns on every device
-`krn.devices()` lists but Apple, which refuses it by name. Each check is read against the rank arithmetic of the launch,
-never against krn: the block size comes from the kernel's own `block.num_threads()`, so the test holds on a target whose
-default block differs."""
-
 import numpy as np
 import pytest
 

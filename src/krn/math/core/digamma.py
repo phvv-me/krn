@@ -10,8 +10,7 @@ SERIES = (0.08333333333333333, -0.008333333333333333, 0.003968253968253968, -0.0
 @operation
 def _digamma_positive[F: fp](z: F) -> F:
     """psi(z) for z > 0: recurrence steps move z up to a limit, then the asymptotic series in 1 / z through the term in
-    1 / z**14. The limit is 12 in double precision, where the omitted term is below 1e-17, and 6 in single precision,
-    where the omitted term is below 1e-12 and every step costs a rounding."""
+    1 / z**14."""
     one = z * 0.0 + 1.0
     limit = z * 0.0 + 12.0 if math.nextafter(one, math.inf) - one < 1e-10 else z * 0.0 + 6.0
     shift = z * 0.0
@@ -34,11 +33,7 @@ def _digamma_positive[F: fp](z: F) -> F:
 @RealVersioned
 @operation
 def digamma[F: fp](x: F) -> F:
-    """The digamma function psi(x) = gamma'(x) / gamma(x), as scipy's psi.
-
-    Below 0.5 the reflection psi(1 - x) - pi / tan(pi x), with x first reduced to [-1/2, 1/2] so the tangent keeps its
-    digits near a negative integer, and above it the recurrence with the asymptotic series. Zero gives minus infinity,
-    a negative integer gives NaN as scipy's psi does, an infinite x gives infinity, and a NaN gives NaN."""
+    """The digamma function psi(x) = gamma'(x) / gamma(x), as scipy's psi."""
     reflected = x < 0.5
     base = _digamma_positive(1.0 - x if reflected else x)
     value = base - 3.141592653589793 / math.tanpi(x - math.rint(x)) if reflected else base

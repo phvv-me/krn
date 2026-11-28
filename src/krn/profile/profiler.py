@@ -58,14 +58,7 @@ _ACTIVITY_OF = {
 
 
 class Profiler:
-    """Collect selected evidence through one bounded profiling session.
-
-    `span` annotations stay dormant until this context is active, then open and close in
-    `spans`, while `sampler` reads the selected device. `features` controls what may be
-    collected; the resulting `Profile` holds only evidence actually observed.
-
-    Span hooks never fail a launch: outside an active session `marked` only executes the launch.
-    """
+    """Collect selected evidence through one bounded profiling session."""
 
     Feature = Feature
     Activity = NativeActivity
@@ -89,14 +82,7 @@ class Profiler:
         activities: NativeActivity = NativeActivity.KERNEL,
         device_index: int = 0,
     ) -> tuple[Answer, Profile]:
-        """Run once inside a synchronized, single-context native activity window.
-
-        Reuses the active activity owner or opens one; nested windows are views of its records,
-        never new subscribers or additions to its physical totals. All CUDA streams in the
-        current context are synchronized, and CUDA must be issued serially from one host
-        thread: unrelated concurrent CUDA work is not attributed. The active owner's ACTIVITY
-        feature decides whether the window collects; a window opened here always has it.
-        """
+        """Run once inside a synchronized, single-context native activity window."""
         if not activities or activities & ~NativeActivity.DEFAULT:
             raise ValueError("synchronized windows currently support kernels and memory copies")
         owner = active()
@@ -111,11 +97,7 @@ class Profiler:
 
     @classmethod
     def under(cls, collection: Collection, *, gpus: Sequence[Adapter] = ()) -> Profiler:
-        """Build a profiler from one collection policy, for a caller that holds one already.
-
-        The constructor takes the choices flat for a one-line caller; a study hands the value
-        over rather than risk unpacking it differently next time.
-        """
+        """Build a profiler from one collection policy, for a caller that holds one already."""
         return cls(
             gpus=gpus,
             features=collection.features,
@@ -191,8 +173,7 @@ class Profiler:
     ) -> None:
         """With neither `features` nor `activities` named, the session asks for the device activity its host's native
         collector gathers (KERNEL), and records it unavailable with its reason where the host has no usable collector.
-        A default session that a host refuses a feature warns FeatureUnavailable once and runs without it. A named
-        feature or kind is a request: a host that cannot serve it raises TargetError."""
+        """
         self.host_kinds = features is None and activities is None
         self.activity_gap = ""
         self.collection = Collection(
@@ -231,9 +212,7 @@ class Profiler:
 
     def _settle_host_kinds(self) -> None:
         """Take the kinds the host's native collector gathers, KERNEL where the tracer supports it, for a session that
-        named none. A host whose collector is missing, unusable (cupti-python not installed) or refused (another CUPTI
-        client holds the activity API) drops ACTIVITY and keeps the tracer's own cause with its remedy, so the spans
-        still time the work. A host with a device to profile also warns with that cause."""
+        named none."""
         try:
             self.spans.tracer.require(NativeActivity.KERNEL)
         except TargetError as unavailable:
@@ -357,10 +336,7 @@ class Profiler:
         )
 
     def capture_window[Answer](self, work: Callable[[], Answer], activities: NativeActivity) -> tuple[Answer, Profile]:
-        """Checkpoint the shared stream, run `work` once, then retrieve exactly that interval.
-
-        The profiler must be entered; `Profiler.capture` opens one when none is active.
-        """
+        """Checkpoint the shared stream, run `work` once, then retrieve exactly that interval."""
         self._capturable(activities)
         since, loss_before = self.collector.checkpoint(activities)
         first_span = self._span_cursor()

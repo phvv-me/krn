@@ -1,10 +1,3 @@
-"""`finally` inside a kernel on every device `krn.devices()` lists.
-
-A `finally` runs once in every lane, on the normal path and on the path where the body's error leaves the `try`, and
-the error still arrives after it. A bare `raise` in `finally` re-raises the pending error, and with no pending error it
-raises `RuntimeError`, as CPython does.
-"""
-
 import re
 
 import numpy as np

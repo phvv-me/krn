@@ -1,6 +1,3 @@
-"""A device function or operator chosen by a capture-time constant captures on every device `krn.devices()` lists, and a
-choice made by a runtime value is refused by name there."""
-
 import pytest
 
 import krn

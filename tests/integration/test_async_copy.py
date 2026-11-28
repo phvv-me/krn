@@ -1,7 +1,3 @@
-"""The asynchronous copy calls on every device `krn.devices()` lists: a copy into block-shared memory, a commit and a
-wait, then a barrier, reproduce the copied values exactly. The catalog's `async_copy` rows are lowered on every listed
-vendor, and this test runs them on each."""
-
 import numpy as np
 
 import krn

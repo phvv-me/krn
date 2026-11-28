@@ -30,12 +30,7 @@ def is_narrow(dtype: Dtype) -> bool:
 
 
 def holder(dtype: Dtype) -> Dtype:
-    """The float that a narrow float with no table of its own computes in.
-
-    The owner, 2026-11-20: an 8-bit float by default, and the user names another with `via=`. It is the first
-    8-bit float that holds every value of the type, so the conversion to it is exact and the result rounds once
-    back: f8e4m3fn for 3 mantissa bits or fewer, f8e3m4 for f7e2m4. No 8-bit float holds f7e5m1, whose largest
-    value, 98304, is past f8e5m2's, so it computes in f32."""
+    """The float that a narrow float with no table of its own computes in."""
     values = {value for value in FORMATS[dtype].table if value == value}
     return next((wide for wide in HOLDERS if values <= set(FORMATS[wide].table)), F32)
 
@@ -46,10 +41,7 @@ def label(dtype: Dtype) -> str:
 
 
 def native(target: Target, dtype: Dtype) -> bool:
-    """Whether `target` converts this narrow float in one instruction, as its row lists in `Target.convert`.
-
-    Only the OCP formats have one anywhere: e8m0 has none in krn's table, and the FNUZ fp8 floats and the other
-    widths have none on any target."""
+    """Whether `target` converts this narrow float in one instruction, as its row lists in `Target.convert`."""
     return dtype in INSTRUCTED and Token.of(FORMATS[dtype]) in target.convert
 
 

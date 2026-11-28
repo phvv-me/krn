@@ -1,11 +1,3 @@
-"""The Fresnel integrals of `krn.math` on every device `krn.devices()` lists, against scipy.special.fresnel in float64
-over a dense grid of float32 inputs and the edge values. The float32 bounds are the worst absolute errors measured on
-apple_m4, rounded up (5e-7 for |x| at most 1.6, 2.5e-6 for 1.6 to 5 and 2e-7 beyond 5), and they are the figures the
-docstring of `krn.math.fresnel` states. A device with 64-bit floats also runs the grid in float64 against an absolute
-gate: 1e-12 for |x| at most 1e3 (the worst measured on neon there is 3.3e-14), and 4e-12 beyond, because scipy's own
-error reaches 3.1e-12 on 1e3 to 1e5 (mpmath agrees with krn there to 4e-16 at the points checked, so the gate is set by
-the reference and not by krn). A device without 64-bit floats asserts the named refusal."""
-
 import numpy as np
 import pytest
 import scipy.special as sp
@@ -15,8 +7,8 @@ from krn import Items, Vector, items, kernel, math
 from krn import types as T
 from krn.errors import TargetError
 
-F64_ABSOLUTE_NEAR = 1e-12  # |x| at most 1e3, the 3.3e-14 measured on neon
-F64_ABSOLUTE_FAR = 4e-12  # beyond 1e3, where scipy itself is off by 3.1e-12 (mpmath checked)
+F64_ABSOLUTE_NEAR = 1e-12
+F64_ABSOLUTE_FAR = 4e-12
 AXIS = np.unique(
     np.concatenate(
         [

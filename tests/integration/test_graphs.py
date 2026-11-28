@@ -1,8 +1,3 @@
-"""Graph replay on every device `krn.devices()` lists: a graph records its launches once and replays them on the
-tensors it was recorded with, which read whatever those tensors hold at each replay, and a recording that needs the
-host mid-graph is refused by name. The CPU backend records no graph yet, so on the CPU device the case asserts that
-refusal by name instead of a replay."""
-
 import numpy as np
 import pytest
 
@@ -12,7 +7,7 @@ from krn import types as T
 from krn.errors import TargetError
 from krn.facts.targets import CPU, Apple
 
-N = 1 << 21  # 8 MiB of float32 per tensor, so every replay makes buffers of a real size resident
+N = 1 << 21
 
 
 @kernel
@@ -66,7 +61,7 @@ def test_a_replay_of_a_multi_megabyte_graph_reads_each_tensor_as_it_holds_it_on_
         graph = device.graph(chain, x, y, z)
         graph(x, y, z)
         np.testing.assert_allclose(z.numpy(), (2 * first + 1) ** 2, rtol=1e-5)
-        assign(krn.tensor(second, device=device), x)  # the recorded input now holds new contents
+        assign(krn.tensor(second, device=device), x)
         graph(x, y, z)
         np.testing.assert_allclose(z.numpy(), (2 * second + 1) ** 2, rtol=1e-5)
         with pytest.raises(TargetError, match="rebinding the arguments"):

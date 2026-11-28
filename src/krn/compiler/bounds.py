@@ -14,10 +14,7 @@ _MOVE_RULE = "the body must move the counter once per pass, at its top level, by
 
 
 def unbounded_reason(test: ast.expr, body: Sequence[ast.stmt], integers: frozenset[str]) -> str | None:
-    """Why a `while` loop with this test and body may never finish, or None when one counter proves that it does.
-
-    `integers` names the integer locals of the kernel, the only names a counter can be.
-    """
+    """Why a `while` loop with this test and body may never finish, or None when one counter proves that it does."""
     stores = _stores((ast.Expr(test), *body))
     bounds = [bound for conjunct in _conjuncts(test) if (bound := _bound(conjunct, stores, integers)) is not None]
     if not bounds:

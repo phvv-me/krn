@@ -52,9 +52,8 @@ class Realized:
 
 
 def resolve(scope: NumericContract, operation: OperationRequirement | None) -> Realized:
-    """The guarantee of an operation under a scope: the request's reproducibility when it is at least the scope's,
-    the union of both invariances, and a refusal naming both when the request is weaker or the contract is invalid.
-    An arithmetic request passes through unchecked: only the route that runs the operation can confirm it."""
+    """The guarantee of an operation under a scope: the request's reproducibility when it is at least the scope's, the
+    union of both invariances, and a refusal naming both when the request is weaker or the contract is invalid."""
     request = operation or OperationRequirement()
     if request.reproducibility is not None and request.reproducibility.rank < scope.reproducibility.rank:
         raise SettingError(

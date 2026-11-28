@@ -1,7 +1,3 @@
-"""Kernels that use the names of `operation_names`: one binds the operation's name to a local of its own, one calls the
-plain function named like a builtin, one calls the operation whose printed name nothing lowers, and one calls the
-operation itself."""
-
 from krn import Vector, kernel
 from krn import types as T
 

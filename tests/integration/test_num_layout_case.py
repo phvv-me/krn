@@ -1,12 +1,3 @@
-"""A contiguous device view and a transposed device view pass through one kernel on every device `krn.devices()` lists.
-
-The transposed view is read in place with its own strides: its results agree bit for bit with the dense copy of the same
-values under reproducibility portable (integers, exact on every target) and are exact under native (integer-valued
-float32 sums are exact on every target). `explain()` records the byte strides each view is read with. A launch never
-densifies a view: a write through the transposed view lands in the base tensor's storage. Proves the layout clause of
-the Tensor contract for transposed device views (#api-views). Strided slices (positive steps) are not covered here.
-"""
-
 import re
 
 import numpy as np

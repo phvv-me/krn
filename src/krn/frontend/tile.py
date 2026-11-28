@@ -174,11 +174,7 @@ class Tile[E: Scalar, R: Rank = Rank]:
     def __matmul__[F: fp](self: Tile[F], other: Tile[F]) -> Tile[fp, L[2]]: ...
 
     def __matmul__(self, other: Tile[E]) -> Tile:
-        """Product with the default accumulator: float32 for fp8, f16, bf16 and f32, and float64 for f64.
-
-        `acc += a @ b` compiles to one multiply-accumulate on the matrix unit of the target. A bare `a @ b` is the same
-        product into a fresh float32 tile, so `s = q @ k.transpose()` needs no zeros.
-        """
+        """Product with the default accumulator: float32 for fp8, f16, bf16 and f32, and float64 for f64."""
         intercepted_by_capture("Tile.__matmul__")
 
     def __iadd__[F: FloatingPoint](self, other: Tile[E] | Tile[F] | E | float) -> Tile[E, R]:
@@ -301,11 +297,8 @@ class Tile[E: Scalar, R: Rank = Rank]:
     def dot[P: fp, Q: fp, Z: fp, A: fp](
         self: Tile[P, L[2]], other: Tile[Q, L[2]], *, D: type[Z], Acc: type[A]
     ) -> Tile[Z, L[2]]:
-        """`a.dot(b, D=D, Acc=A)` is `a @ b` with both precisions named.
-        The product is summed in `Acc` and converted once to `D`. Both keywords are required. Only a float32 `Acc`
-        is realized by the current matrix
-        route; any other accumulator is refused until the arithmetic lowering admits it.
-        """
+        """`a.dot(b, D=D, Acc=A)` is `a @ b` with both precisions named. The product is summed in `Acc` and converted
+        once to `D`. Both keywords are required."""
         intercepted_by_capture("Tile.dot")
 
     def erf[F: fp, D: Rank](self: Tile[F, D]) -> Tile[F, D]:
@@ -407,8 +400,7 @@ class Tile[E: Scalar, R: Rank = Rank]:
     @property
     def log_softmax(self) -> Normalizing[E, R]:
         """X - logsumexp(x) over an axis, computed stably; the shape is unchanged. Floats of at most 32 bits fold the
-        sum in f32 and return their type. A row with a NaN or +inf score raises ValueError, and a row whose every score
-        is -inf or that has no valid element raises ZeroDivisionError."""
+        sum in f32 and return their type."""
         intercepted_by_capture("Tile.log_softmax")
 
     @property
@@ -418,10 +410,8 @@ class Tile[E: Scalar, R: Rank = Rank]:
 
     @property
     def logsumexp(self) -> FloatReduction[E, R]:
-        """log(sum(e^x)) over an axis, computed stably, for float tiles only: an integer tile is refused.
-        The result is the tile's type. Floats of at most 32 bits accumulate in f32 and a float64 in f64; `Acc=` and `D=`
-        change the accumulator and the result independently. A row with a NaN or +inf score raises ValueError, and a row
-        whose every score is -inf or that has no valid element raises ZeroDivisionError."""
+        """log(sum(e^x)) over an axis, computed stably, for float tiles only: an integer tile is refused. The result is
+        the tile's type."""
         return FloatReduction(self)
 
     @property
@@ -449,10 +439,8 @@ class Tile[E: Scalar, R: Rank = Rank]:
 
     @property
     def mean(self) -> FloatReduction[E, R]:
-        """mean of the valid lanes over an axis, for float tiles only: an integer tile is refused.
-        A proven-empty axis raises, a lane with none is NaN and is stored. The result is the tile's type. Floats of at
-        most 32 bits accumulate in f32 and a float64 in f64; `Acc=` and `D=` change the accumulator and the result
-        independently. An f32 accumulator rounds: 2**24 + 1 sums to 16777216."""
+        """mean of the valid lanes over an axis, for float tiles only: an integer tile is refused. A proven-empty axis
+        raises, a lane with none is NaN and is stored. The result is the tile's type."""
         return FloatReduction(self)
 
     @property
@@ -467,12 +455,7 @@ class Tile[E: Scalar, R: Rank = Rank]:
         *,
         promote_every: int | None = None,
     ) -> Tile[f32, L[2]]:
-        """Matrix multiply-accumulate into a float32 accumulator: acc + self @ other, in a fresh tile.
-
-        Only float32 is realized by the current matrix route; another accumulator is refused until the arithmetic
-        lowering admits it. `promote_every` (the Hopper FP8 partial promotion, a 13-bit fused total on wgmma) is
-        refused until #num-opaque lowers it.
-        """
+        """Matrix multiply-accumulate into a float32 accumulator: acc + self @ other, in a fresh tile."""
         intercepted_by_capture("Tile.mma")
 
     @overload
@@ -500,10 +483,8 @@ class Tile[E: Scalar, R: Rank = Rank]:
 
     @property
     def norm(self) -> FloatReduction[E, R]:
-        """Euclidean norm over an axis, for float tiles only: an integer tile is refused.
-        The result is the tile's type. Floats of at most 32 bits accumulate in f32 and a float64 in f64; `Acc=` and
-        `D=` change the accumulator and the result independently. An f32 accumulator rounds: 2**24 + 1 sums to
-        16777216."""
+        """Euclidean norm over an axis, for float tiles only: an integer tile is refused. The result is the tile's
+        type."""
         return FloatReduction(self)
 
     @property
@@ -528,9 +509,7 @@ class Tile[E: Scalar, R: Rank = Rank]:
         intercepted_by_capture("Tile.fragment")
 
     def from_fragment(self, values: Sequence[E | float]) -> Tile[E, R]:
-        """The tile of `x`'s shape and layout holding `values[register]` in each lane's register.
-
-        One value per register, it is the inverse of `fragment()`."""
+        """The tile of `x`'s shape and layout holding `values[register]` in each lane's register."""
         intercepted_by_capture("Tile.from_fragment")
 
     @overload
@@ -552,10 +531,8 @@ class Tile[E: Scalar, R: Rank = Rank]:
 
     @property
     def prod(self) -> ArithmeticReduction[E, R]:
-        """product over an axis.
-        The result is the tile's type. Floats of at most 32 bits accumulate in f32, a float64 in f64 and integers in
-        their own type. `Acc=` and `D=` change the accumulator and the result independently. An f32 accumulator rounds:
-        2**24 + 1 sums to 16777216."""
+        """product over an axis. The result is the tile's type. Floats of at most 32 bits accumulate in f32, a float64
+        in f64 and integers in their own type. `Acc=` and `D=` change the accumulator and the result independently."""
         return ArithmeticReduction(self)
 
     def recip[F: fp, D: Rank](self: Tile[F, D]) -> Tile[F, D]:
@@ -705,8 +682,7 @@ class Tile[E: Scalar, R: Rank = Rank]:
     @property
     def softmax(self) -> Normalizing[E, R]:
         """E^x / sum(e^x) over an axis, computed stably; the shape is unchanged. Floats of at most 32 bits fold the sum
-        in f32 and return their type. A row with a NaN or +inf score raises ValueError, and a row whose every score is
-        -inf or that has no valid element raises ZeroDivisionError; a -inf score beside a finite one weighs 0."""
+        in f32 and return their type."""
         intercepted_by_capture("Tile.softmax")
 
     @property
@@ -759,10 +735,8 @@ class Tile[E: Scalar, R: Rank = Rank]:
 
     @property
     def sum(self) -> ArithmeticReduction[E, R]:
-        """sum over an axis.
-        The result is the tile's type. Floats of at most 32 bits accumulate in f32, a float64 in f64 and integers in
-        their own type. `Acc=` and `D=` change the accumulator and the result independently. An f32 accumulator rounds:
-        2**24 + 1 sums to 16777216."""
+        """sum over an axis. The result is the tile's type. Floats of at most 32 bits accumulate in f32, a float64 in
+        f64 and integers in their own type. `Acc=` and `D=` change the accumulator and the result independently."""
         return ArithmeticReduction(self)
 
     def tanh[F: fp, D: Rank](self: Tile[F, D], *, method: Method | None = None) -> Tile[F, D]:
@@ -782,10 +756,7 @@ class Tile[E: Scalar, R: Rank = Rank]:
     def to[U: Scalar](
         self, dtype: type[U] | Selector, rounding: Rounding | None = None
     ) -> Tile[U, R] | Tile[FloatingPoint, R]:
-        """Convert every element.
-
-        A selector such as `T.fp.mmax(16)` converts to whatever the target resolves it to, and a rounding mode such as
-        `T.rd` names the side a conversion that rounds goes to."""
+        """Convert every element."""
         intercepted_by_capture("Tile.to")
 
     @property
@@ -812,24 +783,18 @@ class Tile[E: Scalar, R: Rank = Rank]:
 
     def cumsum(self: Tile[E, L[2]], axis: int = -1, *, exclusive: bool = False) -> Tile[E, L[2]]:
         """The running sum along `axis` (1 for each row, 0 for each column) of a rank-2 tile, inclusive unless
-        `exclusive=True`, which starts each row at zero. A row must fit a warp register: a power of two up to 32 that
-        divides 32, or a multiple of 32; a float sum accumulates in f32 for floats of at most 32 bits. A column scan
-        (axis 0) is the row scan of the transposed tile, so the tile must hold the whole column: a block scans only the
-        rows of its own tile. A target whose warp has one lane (the CPU) refuses it: `cumsum()` is not available on a
-        one-lane warp target. A kernel construct: capture reads `x.cumsum(axis=1)` in a @kernel function."""
+        `exclusive=True`, which starts each row at zero."""
         intercepted_by_capture("Tile.cumsum")
 
     def cumprod(self: Tile[E, L[2]], axis: int = -1, *, exclusive: bool = False) -> Tile[E, L[2]]:
         """The running product along `axis` (1 for each row, 0 for each column) of a rank-2 tile, inclusive unless
         `exclusive=True`, which starts each row at one. Floats of at most 32 bits accumulate in f32, and an integer
-        wraps in its own type. It takes the rows `cumsum` takes, and a target whose warp has one lane refuses it by
-        name, as `cumsum` does. A kernel construct: capture reads `x.cumprod(axis=1)` in a @kernel function."""
+        wraps in its own type."""
         intercepted_by_capture("Tile.cumprod")
 
     def flip(self: Tile[E, L[2]], axis: int) -> Tile[E, L[2]]:
-        """The elements of a rank-2 tile in reverse order along `axis` (torch's `flip`): axis 1 reverses each row,
-        axis 0 reverses each column. Every target runs it, since it moves values and combines none. A kernel construct:
-        capture reads `x.flip(1)` in a @kernel function."""
+        """The elements of a rank-2 tile in reverse order along `axis` (torch's `flip`): axis 1 reverses each row, axis
+        0 reverses each column. Every target runs it, since it moves values and combines none."""
         intercepted_by_capture("Tile.flip")
 
     @overload
@@ -843,9 +808,7 @@ class Tile[E: Scalar, R: Rank = Rank]:
 
     def ein(self, expr: str, other: Tile | None = None, *, op: str | None = None) -> Tile:
         """Index-string tile operations, captured in a kernel: `a.ein("m k, k n -> m n", b)` is `a @ b` in an f32 tile,
-        and `a.ein("a [b] -> a", op="sum")` reduces the bracketed axis with sum, mean, max or min. The string and the op
-        are literals, read at capture by the notation of `Tensor.ein`, which refuses an op outside those four by name.
-        Other orientations need `Tile.transpose`, which is not built yet, and are refused by name."""
+        and `a.ein("a [b] -> a", op="sum")` reduces the bracketed axis with sum, mean, max or min."""
         intercepted_by_capture("Tile.ein")
 
     def transpose(self: Tile[E, L[2]]) -> Tile[E, L[2]]:
@@ -950,10 +913,7 @@ class Convolution[E: Scalar, R: Rank = Rank]:
 
 
 class ArithmeticReduction[E: Scalar, R: Rank = Rank]:
-    """The object `sum` and `prod` return: called for the axis form, subscripted for the block form. Its overloads are
-    the accumulation policy of `krn.frontend.reductions`: the result is the tile's type unless `D=` names another, and
-    the accumulator is f32 for a float of at most 32 bits, f64 for a float64 and the operand's type for an integer,
-    unless `Acc=` names one."""
+    """The object `sum` and `prod` return: called for the axis form, subscripted for the block form."""
 
     def __init__(self, tile: Tile[E]) -> None:
         self.tile = tile
@@ -1082,8 +1042,7 @@ class ArithmeticReduction[E: Scalar, R: Rank = Rank]:
 
 class FloatReduction[E: Scalar, R: Rank = Rank]:
     """The object `mean`, `norm` and `logsumexp` return: called for the axis form, subscripted for the block form, and
-    only for float tiles. Its overloads follow the accumulation policy of `krn.frontend.reductions`, as
-    `ArithmeticReduction` does, without the integer forms."""
+    only for float tiles."""
 
     def __init__(self, tile: Tile[E]) -> None:
         self.tile = tile

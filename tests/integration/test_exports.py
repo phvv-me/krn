@@ -1,7 +1,3 @@
-"""The names the public surface exports as working API, on every device `krn.devices()` lists: a `chunks` loop with a
-ragged tail, `full` stored into a tile with its literal value and sign, and `requires` that imports everywhere and
-refuses a target without its feature by name. The names withheld until #api-escape fail to import."""
-
 import numpy as np
 import pytest
 

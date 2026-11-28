@@ -16,10 +16,7 @@ LOG = 2
 
 @kernel
 def write_chunk(x, parts, y, scale, plan):
-    """Finish the line's center and divisor from its partials and write this block's chunk.
-
-    A line of one chunk is written by the block that kept its partials, and a longer line's chunks are taken in
-    reverse."""
+    """Finish the line's center and divisor from its partials and write this block's chunk."""
     chunks = -(-x.shape[1] // plan.chunk)
     row = block.index().x if chunks == 1 else x.shape[0] - 1 - block.index().x
     part = chunks - 1 - block.index().y

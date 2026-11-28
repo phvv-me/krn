@@ -50,9 +50,8 @@ def _total[H: fp](a: H, b: H, c: H) -> tuple[u64, i32, u1]:
 
 @kernel
 def _cut(size: u64, drop: i32) -> tuple[u64, i32]:
-    """The bits of `size` above its lowest `drop`, and what the dropped ones are: 0 for nothing, 1 for less than half
-    of the last place kept, 2 for the half, 3 for more. A drop of 64 bits or more keeps nothing of a nonzero size
-    and is less than the half."""
+    """The bits of `size` above its lowest `drop`, and what the dropped ones are: 0 for nothing, 1 for less than half of
+    the last place kept, 2 for the half, 3 for more."""
     count = math.min(drop, drop * 0 + 63).to(u64)
     rest = size & ((size * 0 + 1 << count) - 1)
     half = size * 0 + 1 << (count - 1)

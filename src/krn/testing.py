@@ -26,12 +26,7 @@ def assert_close(
     accumulation: int = 1,
     ulp: float | None = None,
 ) -> None:
-    """Fail with AssertionError unless `actual` matches `expected` at the precision of `dtype`.
-
-    dtype: the element type the tolerance is taken in; `expected` is rounded to it. Default: the dtype of `actual`.
-    accumulation: the length K of the sums that produced the values; the tolerance grows with sqrt(K).
-    ulp: the bound in spacings of `dtype` at each expected value, in place of the epsilon formula.
-    """
+    """Fail with AssertionError unless `actual` matches `expected` at the precision of `dtype`."""
     got, want = _host(actual), _host(expected)
     if got.shape != want.shape:
         raise AssertionError(f"assert_close: shape {got.shape} is not the expected shape {want.shape}")

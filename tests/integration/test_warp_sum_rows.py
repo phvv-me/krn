@@ -1,12 +1,3 @@
-"""`warp.sum` prints one instruction where the target has it. On every Apple device `krn.devices()` lists, the integers
-of 8 to 32 bits are exact against NumPy over full simdgroups. A float of 16 or 32 bits prints
-`simd_sum` under reproducibility native, where the hardware adds in the pairwise order of offsets 1 to 16, and keeps the
-shuffle butterfly under repeatable, which pins the butterfly's order. Under portable the capture also keeps it, and the
-launch refuses its float32 add on Apple by name. A 64-bit total keeps the butterfly.
-NVIDIA has no device here, so its rows are read from the NVVM text of a capture: `redux.sync.add` over the active lanes
-for 32-bit integers from sm_80, whose mask is a u32 for both signednesses, and the butterfly for 8 and 16-bit integers
-and for floats."""
-
 import re
 
 import numpy as np
@@ -31,13 +22,13 @@ from ..helpers.warp_kernels import (
     sum_under_warp_branch,
 )
 
-LANES = 256  # eight full simdgroups on Apple, one block of the float order test
+LANES = 256
 SIMDGROUP = 32
-GROUPS = 200  # simdgroups of the float order test
+GROUPS = 200
 NVIDIA_TARGETS = (Target.of("sm_80"), Target.of("sm_86"), Target.of("sm_90a"))
 REDUX = re.compile(r"(%[\w.]+) = call i32 @llvm\.nvvm\.redux\.sync\.add\(i32 %[\w.]+, i32 (%[\w.]+)\)")
 REDUX_DECLARE = "declare i32 @llvm.nvvm.redux.sync.add(i32, i32)"
-REDUX_MASK_U32 = re.compile(  # the NVVM text prints both masks as i32, so the captured IR names the u32 truncation
+REDUX_MASK_U32 = re.compile(
     r"name='llvm\.nvvm\.redux\.sync\.add', args=\(Var\(.*?\), Truncate\(type=Dtype\(kind=<Kind\.UINT: 'uint'>, bits=32"
 )
 

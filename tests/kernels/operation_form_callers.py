@@ -1,8 +1,3 @@
-"""The operation forms called on a float scalar in a loop, on a Tile of a ragged 5 by 250 matrix, and `tanh` in place on
-a whole Tensor: `tanh`, `atanh` and `copysign` are `@Unary` and `@Binary` operations, and `atan2` is a plain one. A
-direct call with a whole Tensor argument is not lowered by capture for any operation, so no kernel here calls one.
-Each kernel is one call, so a failure names it."""
-
 from krn import Matrix, Vector, block, items, kernel, math
 from krn import types as T
 

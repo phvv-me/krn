@@ -8,13 +8,7 @@ from .bitcast import bitcast
 @_libm
 @operation
 def asinh[F: fp](x: F) -> F:
-    """Inverse hyperbolic sine of x; an infinite argument gives infinity with its sign, and a NaN argument gives NaN.
-
-    Accuracy, vendor figures: Apple 4 ulp (Metal Shading Language, table 8.1); NVIDIA 3 ulp (CUDA programming guide,
-    mathematical functions). Measured: no sampled ULP bound yet.
-    Related: sinh, the inverse of asinh.
-
-    """
+    """Inverse hyperbolic sine of x; an infinite argument gives infinity with its sign, and a NaN argument gives NaN."""
     intercepted_by_capture("math.asinh")
 
 

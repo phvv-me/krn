@@ -1,9 +1,3 @@
-"""The Weber function W(a, x) and its derivative, pbwa, against mpmath's pcfw at 30 digits (the derivative by
-mp.diff), on every device `krn.devices()` lists. The reference is mpmath, an implementation independent of this code.
-Validated region: float64 for -4 <= a <= 2 and |x| <= 6, within 1e-9 relative (measured 3e-13 for a <= 0 and 2e-10 at
-a = 2). float32 is checked on the same grid within 2e-3 relative (measured 1.2e-3 worst, the slope). Outside the region
-the result is NaN. A target without FLOAT64 refuses float64 by name, with its remedy."""
-
 import mpmath as mp
 import numpy as np
 import pytest

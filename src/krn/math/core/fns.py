@@ -4,8 +4,8 @@ from ._base import i32, math, operation, u32
 @operation
 def fns(mask: u32, base: u32, offset: i32) -> u32:
     """The position of the n-th set bit of `mask` counted from bit `base`, as CUDA's __fns: upward for a positive
-    `offset` and downward for a negative one, with the bit at `base` counted first. A zero `offset` gives `base`
-    when its bit is set. No such bit gives 0xFFFFFFFF. `base` is read modulo 32."""
+    `offset` and downward for a negative one, with the bit at `base` counted first. A zero `offset` gives `base` when
+    its bit is set."""
     start = (base & 31).to(i32)
     step = math.where(offset < 0, -1, 1)
     wanted = (-offset if offset < 0 else offset) - 1

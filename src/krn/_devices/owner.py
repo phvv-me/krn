@@ -61,9 +61,7 @@ def dlpack_owner(session: DeviceSession, device_type: int, device_id: int) -> De
 
 
 def negotiate_stream(device_type: int, stream: int | None) -> int | None:
-    """The `stream` to pass the exporter's `__dlpack__()`. A CPU array has no stream, so the answer is None. A CUDA or
-    ROCm array takes the consumer's own stream, so the producer orders its writes before the first read: a handoff with
-    no stream would have no ordering event, so it refuses."""
+    """The `stream` to pass the exporter's `__dlpack__()`. A CPU array has no stream, so the answer is None."""
     kind = _kind(device_type)
     if kind is DLDevice.CPU:
         if stream is not None:

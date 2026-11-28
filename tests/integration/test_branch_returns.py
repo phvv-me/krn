@@ -1,7 +1,3 @@
-"""A function of a kernel returns from the arms of `if` statements, as Python does: the statements after an `if`
-that returns run only where it did not.
-Held on every device `krn.devices()` lists against NumPy. A `return` inside a loop stays refused by name."""
-
 import numpy as np
 import pytest
 

@@ -1,11 +1,3 @@
-"""`assert` inside a kernel on every device `krn.devices()` lists.
-
-A failed `assert` raises `AssertionError` with its constant message once the launch completes; its note names the kernel
-line and the failing item, and the other lanes keep their writes. An empty `max` over a range raises `ValueError` on
-each lane, as Python does, and the lanes' equal failures arrive as one group counting them. A whole tensor as an assert
-message is refused at capture.
-"""
-
 import re
 
 import numpy as np

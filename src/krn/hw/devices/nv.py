@@ -117,7 +117,7 @@ _SLOWDOWN_LOCK = threading.Lock()
 def _slowdown(device: ManagementDevice) -> int:
     """The slowdown temperature of `device`, a fixed property of the card, so it is read once per index. NVML no longer
     recommends this read on Ada and later and warns on each call, so a reading that repeats it would warn once per
-    sample. A read that raises is not stored, so the next reading asks again."""
+    sample."""
     with _SLOWDOWN_LOCK:
         if device.index not in _SLOWDOWN:
             _SLOWDOWN[device.index] = device.temperature.get_threshold("slowdown")

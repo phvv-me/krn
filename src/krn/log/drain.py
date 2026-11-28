@@ -45,23 +45,7 @@ class _Rendered:
 
 
 class Drain:
-    """The records of one launch, as `krn.<logger>` log records dispatched to the client's loggers.
-
-    A record is named by its site's logger, `krn.saxpy` for the logger `saxpy`, and its kernel is the `kernel` extra.
-    Its level is the site's, and it reaches a logger's handlers only when that logger enables the level, so a client
-    that configures `krn.saxpy` controls both the compile level and the delivery. Records propagate to `krn` and the
-    root like any others. Records of one launch with the same site, level and text are one record, delivered at the
-    position of their first call with the `repeats` extra counting every call. An overflowed ring adds one WARNING
-    record on the logger `krn`, which names the dropped count and the capacity. A record whose message cannot be
-    rendered is delivered as an ERROR record on its own logger, which names the site and the raw argument words and
-    carries the original MessageFormatError as its exc_info; the launch's other records are unaffected. The standard
-    host fields (`thread`, `threadName`, `process`, `created`) are the drain's, so they date the drain, not the launch.
-    The device block and thread are the extras `device_block` and `device_thread`; `kernel`, `launch` and `target` name
-    the launch the record came from, and `seq` the position of its first call in the ring.
-
-    debug: the local debug context. Records then carry the full source path and every argument; by default the file's
-    name is kept and the contents a site names are shown as `<redacted>`, in the message and in the raw argument words.
-    """
+    """The records of one launch, as `krn.<logger>` log records dispatched to the client's loggers."""
 
     def __init__(self, ring: Ring, table: SiteTable, *, debug: bool = False) -> None:
         self._ring = ring
@@ -86,11 +70,7 @@ class Drain:
             yield self._overflow(dropped)
 
     def run(self, buffer: bytes, head: int) -> None:
-        """Dispatch the launch's records, each to its logger if that logger enables the record's level.
-
-        A handler that raises does not stop the records after it. `logging.Handler.handleError` reports the error,
-        printing a traceback only while `logging.raiseExceptions` is true, as the standard handlers do.
-        """
+        """Dispatch the launch's records, each to its logger if that logger enables the record's level."""
         for log in self.records(buffer, head):
             logger = logging.getLogger(log.name)
             if logger.isEnabledFor(log.levelno):
@@ -166,17 +146,7 @@ class Drain:
 
 
 class Drainer:
-    """Runs drains on one worker thread that polls for snapshots every `poll` seconds.
-
-    A snapshot is a callable that returns the buffer and head once the launch has finished, so it may block. The state
-    goes NEW, RUNNING, STOPPING, STOPPED. `submit` is accepted only while RUNNING, so every accepted snapshot is drained
-    before `stop` returns. A snapshot submitted while `PENDING_LIMIT` are already queued is dropped and counted, and
-    `stop` reports the count as one WARNING on `krn`. `start` on a RUNNING worker returns at once, and `start` while
-    STOPPING raises RuntimeError, because the thread still runs a snapshot that may block. A snapshot that raises is
-    retained with its sequence number, and the worker goes on with the queue. `stop` then raises the retained failures
-    as one `ExceptionGroup` and forgets them. At most `FAILURE_LIMIT` are kept; the rest are counted in a note on the
-    group.
-    """
+    """Runs drains on one worker thread that polls for snapshots every `poll` seconds."""
 
     def __init__(self, drain: Drain, *, poll: float = 0.05) -> None:
         self._drain = drain
@@ -197,10 +167,7 @@ class Drainer:
             return tuple(self._failures)
 
     def submit(self, snapshot: Snapshot) -> None:
-        """Queue a snapshot. Raises RuntimeError before `start`, and DrainerClosed once the worker is stopping.
-
-        Past PENDING_LIMIT queued snapshots the snapshot is dropped and counted instead, so the queue stays bounded.
-        """
+        """Queue a snapshot. Raises RuntimeError before `start`, and DrainerClosed once the worker is stopping."""
         with self._lock:
             if self._state is _State.NEW:
                 raise RuntimeError("start the drain worker before submitting a snapshot")
@@ -223,11 +190,7 @@ class Drainer:
             self._thread.start()
 
     def stop(self, timeout: float = 5.0) -> None:
-        """Drain the queued snapshots, join the worker, then raise the retained failures as one `ExceptionGroup`.
-
-        Raises TimeoutError when a snapshot still blocks the worker after `timeout` seconds. The thread stays
-        referenced, so `start` refuses until a later `stop` has joined it.
-        """
+        """Drain the queued snapshots, join the worker, then raise the retained failures as one `ExceptionGroup`."""
         with self._lock:
             if self._state is _State.RUNNING:
                 self._state = _State.STOPPING

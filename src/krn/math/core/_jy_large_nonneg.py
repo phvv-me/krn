@@ -3,9 +3,7 @@ from ._base import fp, kernel, math
 
 @kernel
 def _cycles[F: fp](x: F) -> F:
-    """The fraction f of a cycle of x: x / (2 pi) = k + f with k the nearest integer, to about 1e-10 cycles. The
-    reciprocal 1 / (2 pi) is split into two float32 constants and x times it is a float pair (q_hi, q_err), so the
-    integer part is removed before the fraction is formed and no large value is rounded in the fraction."""
+    """The fraction f of a cycle of x: x / (2 pi) = k + f with k the nearest integer, to about 1e-10 cycles."""
     ch = 0.15915493667125702
     cl = 6.420638316725915e-09
     q_hi = x * ch
@@ -42,10 +40,7 @@ def _hankel_pair[F: fp](x: F, m: F) -> tuple[F, F]:
 
 @kernel
 def _jy_large_nonneg[F: fp](nu: F, x: F) -> tuple[F, F]:
-    """J(nu, x) and Y(nu, x) for nu at least 0 (at most 255.5) and x above 300. The order is split as nu = mu + nl; the
-    Hankel expansion gives the pairs at mu and mu + 1 (`_hankel_pair`), and the forward recurrences for J and for Y
-    carry them to nu over the masked 256 possible steps. The recurrence for Y is stable at any order; the one for J is
-    stable because nu < x throughout this domain. An overflowing Y stays infinite, as in the small-x route."""
+    """J(nu, x) and Y(nu, x) for nu at least 0 (at most 255.5) and x above 300."""
     nl = math.floor(nu + 0.5)
     mu = nu - nl
     ja, ya = _hankel_pair(x, mu)

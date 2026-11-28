@@ -1,16 +1,3 @@
-"""CSR and COO sparse matrices on every device `krn.devices()` lists, against Python integers (feature-coverage S1).
-
-Values are integers in [-4, 4] held in float32, so every product and sum is exact and each check is bitwise. Shapes are
-1, 15, 16 and 17 rows and columns, with empty rows, a matrix whose every row is empty and a matrix with one dense row.
-Duplicates follow the scipy policy (manager ruling, 2026-11-13): a COO duplicate triple is summed into its row, and a
-CSR row with a duplicate column sums every stored entry of that row in the operations. An index or row pointer that is
-out of range, or an indptr that decreases, raises IndexError naming it at the checked forms (manager ruling,
-2026-11-13): the host builders on upload, and validate() on a structure made from raw device arrays. Launches trust raw
-structures and check none of them (performance first), so the spmv products are not asserted on an invalid structure;
-one case documents that. The validate() rows are red until lang's device check raises (D11); the host rows pass (D12
-host side). ELL is not built.
-"""
-
 import re
 from collections.abc import Callable
 from functools import partial
@@ -132,7 +119,7 @@ def _run[**P](device: Device, launch: Callable[P, object], *arguments: P.args, *
     device.sync()
 
 
-NOT_RUN = "not run"  # what _validate_error returns where the CPU refuses the check by name: counted, never a pass
+NOT_RUN = "not run"
 
 
 def _validate_error(device: Device, structure: Csr | Coo) -> str:
@@ -215,10 +202,7 @@ def test_a_coo_row_index_out_of_range_raises_at_validate_on_every_device() -> No
 
 def test_an_unvalidated_structure_is_trusted_by_a_launch_and_its_product_is_not_asserted() -> None:
     """The trust contract as a case, documented as no guarantee (manager ruling, 2026-11-13): a launch does not validate
-    a structure built from raw device arrays, and validate() is the way to check one. So the product of column 4 of 4
-    is not asserted. Exactly two outcomes are accepted: a completed launch (GPUs: no guarantee), or the named IndexError
-    the CPU's checked lowering raises, which must name the index, the axis, the tensor and its extent. Any other
-    exception fails the case."""
+    a structure built from raw device arrays, and validate() is the way to check one."""
     for device in krn.devices():
         a = Csr(
             values=floats(device, np.array([1, 2], np.float32)),

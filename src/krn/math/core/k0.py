@@ -52,14 +52,7 @@ def _k0_small_series[F: fp](s: F) -> F:
 @operation
 def k0[F: fp](x: F) -> F:
     """The modified Bessel function of the second kind of order 0: infinite at zero, NaN below zero, and zero at
-    infinity (scipy k0). Boost.Math's double-precision rational approximations (Xiaogang Zhang and John Maddock, Boost
-    Software License 1.0; the coefficients are those of Boost's bessel_k0.hpp, ported as literals): on (0, 1] a series
-    with log(x), beyond 1 exp(-x) / sqrt(x) times a rational in 1/x, split at 700 so that exp(-x) does not underflow
-    early.
-
-    Approximate, measured on apple_m4 over 2**22 float32 values each on [2**-10, 1] and [1, 100], 2026-11-27: 3.5 ulp
-    and 4.7 ulp, the exponential alone 1.4 and 1 / sqrt(x) 1.5.
-    """
+    infinity (scipy k0)."""
     quarter = x * x * 0.25
     a = (_k0_small_ratio(quarter) + 1.137250900268554688) * quarter + 1.0
     small = _k0_small_series(x * x) - math.log(x) * a

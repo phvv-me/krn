@@ -4,8 +4,7 @@ from ._base import fp, math, operation
 @operation
 def _loggamma_one_to_two[F: fp](t: F) -> F:
     """log(gamma(t)) for t in [1, 2]: (t - 1)(t - 2) times a Chebyshev series in s = 2t - 3, evaluated by Clenshaw's
-    recurrence. The two factors carry the zeros at 1 and 2 exactly, so the value keeps its relative accuracy there; the
-    series fits loggamma(t) / ((t - 1)(t - 2)), and its truncation at degree 22 is below 1e-18."""
+    recurrence."""
     s = 2.0 * t - 3.0
     series = math.cheb(
         s,

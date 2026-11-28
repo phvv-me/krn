@@ -1,8 +1,3 @@
-"""The elliptic integrals, the Carlson forms and the Jacobi elliptic functions on every device `krn.devices()` lists,
-each against scipy.special in float64 over a seeded grid. Float32 runs everywhere; float64 runs where the target has
-FLOAT64, and a target without it refuses the name by name, which the test asserts. Each assertion is relative error at
-most the bound with an absolute floor of 1e-6 (the Jacobi sn bound is 2e-4, where the error is largest on the grid)."""
-
 import numpy as np
 import pytest
 from scipy import special as sp

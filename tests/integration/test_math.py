@@ -1,6 +1,3 @@
-"""`krn.math` on every device `krn.devices()` lists: the package attribute and the from-import compute `exp` alike, and
-a function Apple lacks is refused by name with its way out."""
-
 import warnings
 from collections.abc import Callable
 
@@ -89,7 +86,7 @@ EDGES = np.array(
     [0.0, -0.0, np.inf, -np.inf, np.nan, 1e-40, -1e-40, 1e-38, -1e-38, 1.0, -1.0, 0.5, 2.0, -3.25, 100.0, 3.4e38],
     np.float32,
 )
-BOUNDED = EDGES[:-1]  # without the largest magnitudes, where a trigonometric argument reduction is least accurate
+BOUNDED = EDGES[:-1]
 
 
 @kernel
@@ -440,7 +437,7 @@ def test_exp10_matches_numpy_on_every_device() -> None:
 NEAR_ONE = np.array(
     [1.0, np.nextafter(np.float32(1), np.float32(2)), np.nextafter(np.float32(1), np.float32(0)), 0.9999999, 1.0000001],
     np.float32,
-)  # the logarithms are least accurate in relative terms where the result is near zero
+)
 
 
 def test_log_matches_numpy_on_every_device() -> None:
@@ -472,9 +469,8 @@ def test_tanh_matches_numpy_on_every_device() -> None:
 
 
 UNIT = np.array([0.0, -0.0, 1e-40, -1e-40, 1e-38, 0.25, -0.25, 0.999, -0.999, 1.0, -1.0], np.float32)
-OPEN_UNIT = UNIT[:-2]  # inside (-1, 1), where atanh is finite
+OPEN_UNIT = UNIT[:-2]
 ABOVE_ONE = np.array([1.0, 1.0000001, 1.5, 2.0, 3.25, 100.0, 1e6, np.inf], np.float32)
-# Not an integer or a half integer: there the float64 sin(pi * x) and cos(pi * x) are rounding residues, not zero
 FINITE_ARGUMENTS = np.array(
     [0.0, -0.0, 0.1, -0.3, 0.2, 0.7, -0.9, 1.3, -2.6, 3.7, 1e-20, -1e-38, 0.001, -0.001], np.float32
 )
@@ -482,12 +478,10 @@ ATAN2_Y = np.array([0.0, -0.0, 1.0, -1.0, 3.25, -3.25, 1e-38, 100.0, 0.5, -0.0],
 ATAN2_X = np.array([1.0, -1.0, -2.0, 2.0, 0.0, -0.0, 1e-38, 1e20, -0.25, -0.0], np.float32)
 FMOD_X = np.array([5.5, -5.5, 7.0, -7.0, 0.0, 3.25, 100.0, 1e20, -0.75, 9.0], np.float32)
 FMOD_Y = np.array([2.0, 2.0, -3.0, 3.0, 1.0, 0.5, 7.0, 3.3, 0.25, -4.5], np.float32)
-# nextafter steps in float32: a float64 step is finer than the float32 spacing the device returns
 NEXT_X = np.array([1.0, -1.0, 3.25, -3.25, 100.0, 1e20, 1e-38, -0.5, 3.25, 9.0], np.float32)
 NEXT_Y = np.array([2.0, -2.0, 3.0, -4.0, 99.0, 0.0, 1e-30, -0.75, 3.25, 9.5], np.float32)
 
 
-# The tolerance of each function is the larger vendor figure its docstring states, so one bound holds on every device.
 def test_asin_matches_numpy_on_every_device() -> None:
     _check_float(asin_each, "asin", np.arcsin, [UNIT], ulps=4)
 
@@ -526,16 +520,13 @@ def test_atanh_matches_numpy_on_every_device() -> None:
 
 def _reduced_pi(x: np.ndarray, function: str) -> np.ndarray:
     """The reference of sinpi, cospi and tanpi, which shares no formula with a device: x is reduced exactly modulo 2
-    (fmod is exact in float64) into [-1, 1], then sin or cos of pi * r is taken in float64. The exact values at the
-    integers (sin 0, the cos values 1 and -1) and at the half integers (cos 0) are set, not computed. tan has poles at
-    the half integers, which are not compared, so tan takes the quotient of the two references and leaves the poles as
-    they are."""
+    (fmod is exact in float64) into [-1, 1], then sin or cos of pi * r is taken in float64."""
     r = np.fmod(np.asarray(x, np.float64), 2.0)
     r = np.where(r > 1.0, r - 2.0, np.where(r < -1.0, r + 2.0, r))
-    whole, half = (r == 0.0) | (np.abs(r) == 1.0), np.abs(r) == 0.5  # exact tests: a near integer is not an integer
+    whole, half = (r == 0.0) | (np.abs(r) == 1.0), np.abs(r) == 0.5
     if function == "sin":
         value = np.sin(np.pi * r)
-        value[whole] = np.copysign(0.0, r[whole])  # sin(pi * -1) is -0.0, as the reference of the sign of zero requires
+        value[whole] = np.copysign(0.0, r[whole])
     else:
         value = np.cos(np.pi * r)
         value[half] = 0.0
@@ -559,10 +550,8 @@ def test_cospi_matches_the_reduced_reference_on_every_device() -> None:
 
 
 def test_sinpi_has_period_two_on_every_device() -> None:
-    """sinpi(x + 2) equals sinpi(x) to 1e-6 absolute for |x| < 8, where x and x + 2 are exact in float32 and
-    pi * (x + 2) still rounds at a spacing below 1e-6. The bound is absolute, because the values near zero have no
-    relative accuracy to compare: their argument rounds at the spacing of the larger argument, and a signed zero is
-    equal to zero."""
+    """sinpi(x + 2) equals sinpi(x) to 1e-6 absolute for |x| < 8, where x and x + 2 are exact in float32 and pi * (x +
+    2) still rounds at a spacing below 1e-6."""
     x = FINITE_ARGUMENTS[np.abs(FINITE_ARGUMENTS) < 8.0].astype(np.float32)
     for device in krn.devices():
         first = np.zeros(x.size, np.float32)
@@ -635,8 +624,7 @@ def ldexp_float_exponent(x: Vector[T.f32], e: Vector[T.f32], out: Vector[T.f32])
 
 def test_a_float_exponent_of_ldexp_is_refused_by_name_on_every_device() -> None:
     """Two routes reach the refusal: the argument check ("cannot use f32 as argument `exponent` of type i32") on some
-    targets, and the operation's own check ("ldexp takes an i32 exponent") on others. Each names the argument, the i32
-    type and the remedy `.to(T.i32)`, which is what the test asserts."""
+    targets, and the operation's own check ("ldexp takes an i32 exponent") on others."""
     expected = r"(ldexp takes an i32 exponent|cannot use f32 as argument `exponent` of type i32)"
     for device in krn.devices():
         with pytest.raises(CaptureError, match=expected) as refused:

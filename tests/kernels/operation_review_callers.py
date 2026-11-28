@@ -1,6 +1,3 @@
-"""Kernels that reach the factory closures of `operation_review`, with and without a refusal row, and an exec-defined
-operation that a test swaps in for `exec_op`."""
-
 from krn import Vector, kernel
 from krn import types as T
 

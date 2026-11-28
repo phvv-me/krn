@@ -1,7 +1,3 @@
-"""The reductions of a tile, each a kernel of one call so that a failure names its reduction. A 5 by 250 matrix makes
-the block of four rows and the 250 lanes both ragged; the accumulator and the result are named by keyword where a
-kernel tests them. A reduction keeps its rank, so each kernel adds it to a zero of the store's shape before storing."""
-
 from krn import Matrix, block, kernel, zeros
 from krn import types as T
 

@@ -1,10 +1,3 @@
-"""The forms a complex value takes beside its operators and functions, on every device `krn.devices()` lists: tiles, the
-explicit conversions, a scalar parameter, a Python number as an operand and the reductions of a whole tensor.
-
-Each form is checked against NumPy's result for the same operands. A function of a tile is the function of each
-element, so it is held to the bound its scalar form has in `test_math_complex.py`. A conversion that would drop the
-imaginary part is refused by name, and `c128` is refused by name where the target has no 64-bit float."""
-
 import numpy as np
 import pytest
 
@@ -13,7 +6,7 @@ from krn import Feature, Matrix, Vector, block, items, kernel, math
 from krn import types as T
 from krn.errors import CaptureError, ConstantOverflowError, TargetError
 
-SIDE = 8  # the side of the tile the kernels below take
+SIDE = 8
 
 
 @kernel
@@ -76,9 +69,7 @@ def multiplied(x: Vector[T.c64], out: Vector[T.c64]) -> None:
 
 @kernel
 def literals(z: Vector[T.c64], x: Vector[T.f32], out: Matrix[T.c64]) -> None:
-    """Each row of `out` is one place a complex literal stands.
-
-    The places are beside a complex value, beside a float, alone in a store, and in a call."""
+    """Each row of `out` is one place a complex literal stands."""
     for i in items(z.shape[0]):
         out[0, i] = z[i] * 1j
         out[1, i] = (2 + 3j) - z[i]
@@ -134,7 +125,7 @@ def compared(z: Vector[T.c64], w: Vector[T.c64], flag: Matrix[T.u1], replaced: M
         flag[0, i] = z[i] == w[i]
         flag[1, i] = z[i] != w[i]
         flag[2, i] = z[i] == 1j
-        flag[3, i] = (9007199254740992.0 + 0j) == 9007199254740993  # 2**53 beside the integer above it
+        flag[3, i] = (9007199254740992.0 + 0j) == 9007199254740993
         replaced[0, i] = math.replace_eq(z[i], w[i], z[i] + w[i])
         replaced[1, i] = math.replace_ne(z[i], w[i], z[i] - w[i])
         replaced[2, i] = math.replace_nan(z[i], w[i])
@@ -177,7 +168,6 @@ def test_a_function_of_a_complex_tile_is_the_function_of_each_element_on_every_d
         tiles[device](a, b, out, got_size, flag)
         assert np.array_equal(flag, kept), device.target.arch
         assert np.allclose(out[kept], want[kept], rtol=4e-6, atol=0), device.target.arch
-        # the modulus and a negative real part cancel, so the bound is in units of the modulus, not of the sum
         assert np.allclose(got_size[kept], size[kept], rtol=0, atol=2e-6 * np.abs(wide[kept])), device.target.arch
         assert np.isinf(got_size[0, 0]) and np.isnan(got_size[0, 1]), (device.target.arch, got_size[0, :2])
 
@@ -200,7 +190,6 @@ def test_a_real_value_converts_to_the_complex_value_with_a_zero_imaginary_part_o
     x = np.array([0.0, -0.0, 1.5, -2.0, np.inf, 3.0e38, 1e-30, 7.0], np.float32)
     n = np.array([0, 1, -1, 2**24, -(2**31), 2**31 - 1, 5, -7], np.int32)
     want = np.empty(x.size, np.complex64)
-    # x i + n, part by part: the real part is x * 0 - 0 * 1 + n, and the imaginary part x * 1 + 0 * 0 + 0
     with np.errstate(all="ignore"):
         want.real = x * np.float32(0) - np.float32(0) * np.float32(1) + n.astype(np.float32)
         want.imag = x * np.float32(1) + np.float32(0) * np.float32(0) + np.float32(0)
@@ -296,22 +285,19 @@ def test_the_angle_and_the_parts_of_a_number_match_numpy_on_every_device() -> No
 
 def test_a_finite_complex_value_near_the_ends_of_its_type_keeps_a_finite_result_on_every_device() -> None:
     top = float(np.finfo(np.float32).max)
-    # 2 parts at the largest float, a part at the smallest normal one, and a point beside the branch point of atanh
     z = np.array(
         [complex(top, top), complex(top, -1.0), complex(2e-38, 2e-38), complex(1.0, 1e-30), 2 + 1j], np.complex64
     )
     divisor = np.array([3 - 1j, 1 + 2j, 1 + 1j, 2 - 2j, 1 - 1j], np.complex64)
     wide = z.astype(np.complex128)
     with np.errstate(all="ignore"):
-        quotient = (z / divisor).astype(
-            np.complex128
-        )  # Smith's division in complex64, as NumPy divides: it may overflow
+        quotient = (z / divisor).astype(np.complex128)
     wants = [np.sqrt(wide), np.log(wide), np.arctanh(wide), quotient]
     for device in krn.devices():
         out = np.zeros((len(wants), z.size), np.complex64)
         at_the_ends[device](z, divisor, out)
         for row, want in enumerate(wants):
-            kept = np.isfinite(want) & (np.abs(want) < top)  # an infinity of the type's own division is not this test
+            kept = np.isfinite(want) & (np.abs(want) < top)
             assert np.allclose(out[row][kept], want[kept], rtol=2e-5, atol=0), (device.target.arch, row, out[row], want)
         with pytest.raises(ConstantOverflowError, match="complex literal has a part beyond every float type"):
             endless_literal[device](np.zeros(2, np.complex64))
@@ -325,7 +311,6 @@ def test_two_complex_values_are_equal_when_both_parts_are_on_every_device() -> N
         [1 + 2j, 1 + 2j, 1j, complex(nan, 1), complex(1, nan), complex(-0.0, 0.0), 3 - 1j, complex(np.inf, 1)],
         np.complex64,
     )
-    # the zeros of z and w differ in the sign of each part, and are equal
     w = np.array(
         [1 + 2j, 1 - 2j, 1j, complex(nan, 1), 1 + 0j, complex(0.0, -0.0), 3 - 1j, complex(np.inf, 1)], np.complex64
     )
@@ -351,7 +336,7 @@ def test_a_conditional_of_2_complex_literals_takes_the_type_it_is_stored_in_on_e
 
 def test_a_function_of_two_complex_values_matches_numpy_on_every_device() -> None:
     z, w = values(400), values(400, 9)
-    z[0] = 0  # x ln y is zero where x is, whatever y is
+    z[0] = 0
     wide, other = z.astype(np.complex128), w.astype(np.complex128)
     with np.errstate(all="ignore"):
         wants = [
@@ -366,5 +351,5 @@ def test_a_function_of_two_complex_values_matches_numpy_on_every_device() -> Non
         out = np.zeros((len(wants), z.size), np.complex64)
         of_two[device](z, w, out)
         for row, want in enumerate(wants):
-            kept = np.isfinite(want)  # a zero base under an exponent with no positive real part has no finite power
+            kept = np.isfinite(want)
             assert np.allclose(out[row][kept], want[kept], rtol=2e-5, atol=2e-5), (device.target.arch, row)

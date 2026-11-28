@@ -13,12 +13,7 @@ _DECLARED: dict[str, list[type]] = {}
 
 @dataclass_transform(frozen_default=True)
 def struct[C: type](cls: C) -> C:
-    """A record passed to kernels by value. One class gives the host encoder and the device type, with methods.
-
-    Fields typed `Const[X]` are compile-time values: they join the cache key and are not marshalled. The class is a
-    frozen dataclass on the host, so `Tiling(rows=32)` works and values are hashable cache keys. The class records the
-    file it was declared in, because a class in a notebook cell has no module file for `inspect` to read.
-    """
+    """A record passed to kernels by value. One class gives the host encoder and the device type, with methods."""
     setattr(cls, STRUCT_FILE, sys._getframe(1).f_code.co_filename)
     _DECLARED.setdefault(cls.__name__, []).append(cls)
     return cast(C, dataclass(frozen=True)(cls))

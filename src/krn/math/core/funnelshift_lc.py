@@ -9,14 +9,5 @@ from ._operand_sets import BIT_WORD_OPERANDS
 @missing(instead="funnelshift_lc takes u32 operands: convert them with .to(u32)")
 @declaration
 def funnelshift_lc(lo: u32, hi: u32, shift: u32) -> u32:
-    """The high word of `hi:lo` shifted left, with the shift clamped to 32.
-
-    Supported on (generated):
-        NVIDIA: sm_80+ native
-        Apple: apple_m1+ composed
-        AMD: gfx942+ composed
-        CPU: avx2+ composed
-    Requires: NVIDIA from sm_80: CUDA 11.0, driver 450.80.02, PTX ISA 7.0.
-
-    """
+    """The high word of `hi:lo` shifted left, with the shift clamped to 32."""
     intercepted_by_capture("math.funnelshift_lc")

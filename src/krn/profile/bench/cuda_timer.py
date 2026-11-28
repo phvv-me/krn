@@ -28,10 +28,7 @@ class CUDATimer(Timer, HostCUDATimer):
 
     @cached_property
     def device_timed(self) -> bool:
-        """Whether CUPTI grants the activity window, probed when a profile first asks.
-
-        A probe loads CUPTI and its callbacks into the process, which no timed series of any language may run beside.
-        A refusal is warned once, and samples then carry host time only."""
+        """Whether CUPTI grants the activity window, probed when a profile first asks."""
         try:
             window_busy_ns(lambda: None, activities=self.activities, device_index=self._index)
         except TargetError as refused:

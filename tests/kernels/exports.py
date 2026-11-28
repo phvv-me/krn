@@ -1,6 +1,3 @@
-"""Kernels for the names the public surface exports as working API: the `chunks` loop, the `full` constructor and the
-`requires` decorator. Each is launched by a test in tests/integration/test_exports.py."""
-
 from krn import Blocks, Feature, Matrix, Vector, chunks, empty_like, full, items, kernel, requires
 from krn import types as T
 
@@ -32,4 +29,4 @@ def bulk_copy(x: Vector[T.f32]) -> Vector[T.f32]:
     return out
 
 
-BLOCKS = Blocks(1)  # one block covers the whole extent, so the chunk and tile launches need no items loop
+BLOCKS = Blocks(1)

@@ -19,9 +19,6 @@ def _lambertw_principal[F: fp](x: F) -> F:
 @operation
 def lambertw[F: fp](x: F) -> F:
     """The principal real branch of the Lambert W function, scipy.special.lambertw(x, 0) for real x >= -1/e; any x below
-    -1/e gives NaN, where scipy returns the real part of the complex value. Halley's iteration from a branch-point
-    series near -1/e, a logarithmic start elsewhere; eight steps. Measured against scipy on the test grid: relative
-    1.3e-6 in float32 on apple_m4 and neon, and 6.8e-16 relative (4.4e-16 absolute) in float64 on neon; the test bound
-    for float64 is 1e-14, fifteen times the measured error."""
+    -1/e gives NaN, where scipy returns the real part of the complex value."""
     branch_point = -0.36787944117144233
     return x * 0.0 + math.nan if x < branch_point else _lambertw_principal(x)

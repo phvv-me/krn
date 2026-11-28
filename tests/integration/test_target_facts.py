@@ -1,10 +1,3 @@
-"""Target facts read in a kernel body on every device `krn.devices()` lists: the Apple generation and the NVIDIA compute
-capability reach the kernel where their family is captured, and a fact the body may not read is refused by name: a
-fact of another family outside its arm, an undeclared class variable, an unknown name, a text fact, and an enum fact
-compared with a number. The expected values are written here, not read from tables. The refusals that a type checker
-would reject in a checked file are kernels written to a temporary module, which the test imports and launches.
-"""
-
 import importlib.util
 import re
 import sys
@@ -92,7 +85,7 @@ def probe_kernel(tmp_path: Path, expression: str):
     spec = importlib.util.spec_from_file_location(path.stem, path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module  # a kernel finds its module by name, as an import registers it
+    sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module.probe
 

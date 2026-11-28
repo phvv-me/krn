@@ -1,10 +1,3 @@
-"""`Tile.transpose` on every device `krn.devices()` lists: the transpose of a rank-2 tile equals NumPy's transpose.
-
-Square and rectangular block tiles and ragged edges are covered, for an operand loaded from the tensor and for one
-computed in the kernel (a computed operand is a distributed value, which the printer stages through block-shared
-memory). A tile of rank other than two is refused by name at capture.
-"""
-
 import numpy as np
 import pytest
 
@@ -13,7 +6,7 @@ from krn import Matrix, Tensor, block, kernel
 from krn import types as T
 from krn.errors import CaptureError
 
-REFUSES: dict[str, str] = {}  # the arch of each target that cannot take a case yet, with the name its refusal gives
+REFUSES: dict[str, str] = {}
 
 
 @kernel

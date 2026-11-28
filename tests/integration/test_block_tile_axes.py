@@ -1,9 +1,3 @@
-"""`block.tile` on every device `krn.devices()` lists. The two-size form `rows, cols = block.tile(bm, bn)` copies a
-ragged matrix against NumPy, a one-size tile on a vector copies its ragged tail, and a kernel that reads
-`block.index().y` runs one block per row. A one-size tile on an earlier axis, launched over two block rows, is refused
-by name at launch:
-the kernel uses only the x axis, so every y block would repeat the same rows and the result would be silently wrong."""
-
 import numpy as np
 import pytest
 

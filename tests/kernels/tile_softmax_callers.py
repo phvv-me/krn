@@ -1,6 +1,3 @@
-"""The tile softmax forms of tests/integration/test_tile_softmax.py, each a kernel of one call on a ragged 6 by 64
-matrix: the axis form normalizes each row of a 4 by 64 tile, and the block form each 8 consecutive elements of it."""
-
 from krn import Matrix, block, kernel
 from krn import types as T
 

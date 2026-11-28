@@ -1,7 +1,3 @@
-"""Warp operations whose participant mask reads the lane index: the refused form of a `mask=`, whose lanes must share
-it. The ballot of a lane predicate is the shared mask the admitted form uses, and a sub-warp tile's shuffle is admitted,
-since the library's tile mask is the same for every lane of its tile."""
-
 from krn import Vector, cg, grid, kernel, warp
 from krn import types as T
 

@@ -32,9 +32,7 @@ def window_busy_ns(work: Callable[[], None], *, activities: Activity, device_ind
 
 
 class Timer(HostTimer):
-    """The clock of one krn device, kbench's timer of its kind, so its flush is the one every language gets.
-
-    `activities` names the kinds its device window collects."""
+    """The clock of one krn device, kbench's timer of its kind, so its flush is the one every language gets."""
 
     activities: ClassVar[Activity] = Activity(0)
 

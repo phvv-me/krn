@@ -1,9 +1,3 @@
-"""The associated Legendre functions with the Condon-Shortley phase, the spherical (normalized) Legendre functions and
-the associated Laguerre polynomial on every device `krn.devices()` lists, against scipy.special in float64 over integer
-orders from -4 to 8 (zero for |m| > n, and the negative-order convention of scipy), and over the real line where they
-are defined. Float32 runs on every device; each assertion is relative error at most rtol with an absolute floor of
-atol."""
-
 import numpy as np
 from scipy import special as sp
 

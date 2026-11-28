@@ -1,7 +1,3 @@
-"""A mean whose reduced axis is empty on the arguments raises ZeroDivisionError before launch on every device
-`krn.devices()` lists, and leaves the output untouched. A reduced axis with elements gives the mean, and an input with
-no rows has no logical row to evaluate, so nothing is raised. The reference is NumPy's mean over the same values."""
-
 import numpy as np
 import pytest
 

@@ -32,12 +32,7 @@ _NESTED = frozenset({"peak", "clock_fit"})
 
 @value
 class Profile:
-    """One immutable result containing only evidence that was observed.
-
-    Span timings, process GPU telemetry and native activities are independently optional, and
-    a detected but unused GPU creates no output, so `device_evidence` says whether silence
-    was expected. `activity_gap` says why native activity is missing where the default asked for it.
-    """
+    """One immutable result containing only evidence that was observed."""
 
     host: str = ""
     device: str = ""
@@ -66,10 +61,7 @@ class Profile:
 
     @classmethod
     def load(cls, path: str | PathLike[str]) -> Profile:
-        """Load a profile saved by :meth:`save`, or a mainboard-era file that predates the launch fields.
-
-        Files without `schema_version` are version 1; a version this module does not read is refused.
-        """
+        """Load a profile saved by :meth:`save`, or a mainboard-era file that predates the launch fields."""
         raw = json.loads(Path(path).read_text(encoding="utf-8"))
         version = raw.get("schema_version", 1)
         if not 1 <= version <= SCHEMA_VERSION:
@@ -194,11 +186,7 @@ class Profile:
         blocks_per_sm: int = 1,
         top: int = 12,
     ) -> EfficiencyReport:
-        """Per-kernel launch shape, wave quantisation and achieved bandwidth.
-
-        Exposes a grid whose final wave leaves most block slots empty, which a duration
-        ranking or the timeline reads as busy.
-        """
+        """Per-kernel launch shape, wave quantisation and achieved bandwidth."""
         return EfficiencyReport.build(
             self.kernels,
             sm_count=self.compute_units if sm_count is None else sm_count,
@@ -250,11 +238,7 @@ class Profile:
         return RegionStat.aggregate(self.summaries)
 
     def timeline(self, top_gaps: int = 10) -> DeviceTimeline:
-        """Busy/idle accounting over observed activity, with the longest idle windows.
-
-        A pipeline that reads kernel-bound is often idle between launches. Kernels timed only by a
-        device event pair have no position, so they are counted in `unpositioned` and not in busy time.
-        """
+        """Busy/idle accounting over observed activity, with the longest idle windows."""
         return DeviceTimeline.from_traces(
             self.kernels, self.memcpys, self.memsets, top_gaps=top_gaps, fit=self.clock_fit
         )

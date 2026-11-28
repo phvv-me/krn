@@ -1,7 +1,3 @@
-"""The two-lane float words `half2.*` (float16 lanes) and `bfloat162.*` (bfloat16 lanes) on every device `krn.devices()`
-lists, against NumPy: each lane is computed in float32 and rounded to its lane type, which is the rounding the lanes
-carry. Every kernel guards its store by the output's length, so a launch never writes past the array."""
-
 import numpy as np
 
 import krn

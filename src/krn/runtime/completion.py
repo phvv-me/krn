@@ -44,11 +44,7 @@ class Completion(Event):
         return self._error
 
     def resolve(self, error: BaseException | None = None) -> None:
-        """Mark the event done and run its subscribers on this thread. Only the first call has an effect.
-
-        A subscriber that raises is logged with its traceback and the others still run: the event completed, so one
-        failing callback must not strand the rest or fail the lane that resolved it.
-        """
+        """Mark the event done and run its subscribers on this thread. Only the first call has an effect."""
         with self._lock:
             if self._done:
                 return
@@ -158,16 +154,7 @@ class Waiter:
 
 
 class Keeper:
-    """Named launch arguments retained until the work that reads them completes.
-
-    A launch's arguments wait with the next marker of their stream, and a marker's arguments are released, in order,
-    once that marker's event is done: by `release`, which a sync or a drain calls once it has passed the marker, or by
-    the next `mark`. The tensors of a launch therefore outlive the device's use of them. Once quarantined, the device
-    may still read everything it was given, so nothing is released and no launch is accepted.
-
-    Several threads reach one keeper (a launch, a record, a sync and the device waiter), so every field is read and
-    written under `_lock`. The lock is never held across a device query: `done` is asked outside it.
-    """
+    """Named launch arguments retained until the work that reads them completes."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -188,9 +175,7 @@ class Keeper:
             self._refuse_if_quarantined(name, arguments)
 
     def keep(self, name: str, arguments: tuple[Held, ...]) -> bool:
-        """Hold a launch's arguments until a marker after it completes, and say whether a marker is due.
-
-        A marker is due once the holds no marker covers reach `KEEP_LIMIT`."""
+        """Hold a launch's arguments until a marker after it completes, and say whether a marker is due."""
         with self._lock:
             self._refuse_if_quarantined(name, arguments)
             self._open.append((name, arguments))
@@ -205,18 +190,14 @@ class Keeper:
                     self._marks.popleft()
 
     def mark(self, event: Event) -> None:
-        """Hold the open launches until `event`, after releasing the markers the device has passed. The new marker is
-        checked by the next `release` or `mark`, so the holds of a launch outlive the call that records its marker, even
-        when the device has already passed it."""
+        """Hold the open launches until `event`, after releasing the markers the device has passed."""
         self.release()
         with self._lock:
             self._marks.append((event, self._open))
             self._open = []
 
     def take_open(self) -> tuple[Kept, ...]:
-        """Hand over the launches kept since the last marker, for an owner that replays them later.
-
-        No marker releases them, so the owner must hold them for as long as the replay can read them."""
+        """Hand over the launches kept since the last marker, for an owner that replays them later."""
         with self._lock:
             taken, self._open = self._open, []
         return tuple(taken)

@@ -1,7 +1,3 @@
-"""Streams and events across threads on every device `krn.devices()` lists: a stream made and used on each of several
-threads keeps its own results, an event recorded on one thread is awaited on another before the result is read, and a
-device sync after other threads have queued their launches raises no failure and leaves every output complete."""
-
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
@@ -49,8 +45,7 @@ def _awaited_on_another_thread(device: host.Device) -> np.ndarray:
 
 def _sync_after_other_threads_launch(device: host.Device) -> list[np.ndarray]:
     """Each thread queues one launch and keeps its output; the device sync runs after they have all returned, and every
-    output is read after it. Whether a launch is still queued when the sync starts depends on the device, so the claim
-    is only that the sync raises nothing and each output is complete once it returns."""
+    output is read after it."""
     launcher = device.launcher(saxpy, Items(N))
 
     def launch(index: int) -> tuple[host.Stream, krn.Tensor]:

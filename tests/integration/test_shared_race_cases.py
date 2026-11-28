@@ -1,8 +1,3 @@
-"""Shared-memory races inside a block on every device `krn.devices()` lists. An access to another thread's element of a
-block-shared array that no barrier orders after the write it races is refused at capture, naming the buffer and the
-barrier to add. The same access with `block.sync()` between the two is admitted, and its result matches NumPy exactly,
-since every value it moves is a float32 copy."""
-
 from functools import partial
 
 import numpy as np

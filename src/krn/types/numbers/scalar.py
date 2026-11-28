@@ -24,12 +24,7 @@ def host_arithmetic(value: Scalar) -> NoReturn:
 
 
 class Scalar:
-    """Base of every device scalar, used as the bound of dtype parameters.
-
-    On the host a scalar is a boxed number, so `f32(2.0)` can be passed to a launch; inside a kernel it is a register
-    value. Conversion is explicit: `u64(x)` widens and `f16(x)` rounds to nearest even; a kernel constant that does not
-    fit the target integer type raises OverflowError rather than keeping its low bits, and a host box does not check.
-    """
+    """Base of every device scalar, used as the bound of dtype parameters."""
 
     value: int | float
     __orig_class__: type[Self]
@@ -83,20 +78,13 @@ class Scalar:
     def to[U: Scalar](
         self, dtype: type[U] | Selector, rounding: Rounding | None = None, *, exact: bool = False
     ) -> U | FloatingPoint:
-        """Convert explicitly; a selector resolves when the kernel is captured.
-
-        A narrow float (fp8, fp6, fp4) rounds to nearest even and saturates, and a target without its instruction
-        composes it in software. A rounding mode, as in `x.to(T.i32, T.rd)`, names the side a conversion that rounds
-        goes to: a float to an integer truncates without one, and a value that becomes a float rounds to nearest.
-        `exact=True` is for an integer that becomes a float: a value the float does not hold exactly raises
-        OverflowError in the kernel, where the plain conversion rounds it."""
+        """Convert explicitly; a selector resolves when the kernel is captured."""
         intercepted_by_capture("Scalar.to")
 
 
 class Ordered(Scalar, ABC):
-    """Scalars with a total order: integers and floats, the reals of `krn.types`. Packed words compare per lane and
-    are not Ordered. The ring operators are stated here on a value of the same type, so a function bounded by the
-    reals computes in its body; an integer and a float each widen them to the literal they take."""
+    """Scalars with a total order: integers and floats, the reals of `krn.types`. Packed words compare per lane and are
+    not Ordered."""
 
     def __add__(self, other: Self) -> Self:
         return host_arithmetic(self)

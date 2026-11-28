@@ -1,7 +1,3 @@
-"""Errors on every device `krn.devices()` lists: a handler inside a kernel recovers its failing lanes, an uncaught
-device error is raised bare while the other lanes keep their writes, several uncaught errors arrive as one group,
-integer overflow is checked, and a refused `bool` annotation is named at capture."""
-
 import numpy as np
 import pytest
 

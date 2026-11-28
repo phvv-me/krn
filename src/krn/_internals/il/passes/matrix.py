@@ -44,10 +44,7 @@ class RouteKind(StrEnum):
 
 
 class ProductShape(StrEnum):
-    """How a product's shape stands against the matrix unit's block: the size axis of SPEC 11 for a product. It is not
-    `il.size.SizeClass`, which names the machine level (thread, group, block, grid) of a reduction or a scan over one
-    row: a product's choice is the unit or the lanes' fold, and its rungs are blocks of the unit. It is a function of
-    the tile extents, which are constants of the kernel, so it is part of the specialization key already."""
+    """How a product's shape stands against the matrix unit's block: the size axis of SPEC 11 for a product."""
 
     THIN = auto()
     RAGGED = auto()
@@ -58,8 +55,7 @@ class ProductShape(StrEnum):
 @value
 class MatrixFacts:
     """The target facts a product reads (the matrix unit, its dtypes, the group width, the threads, the shared bytes and
-    the reduction order). Each is a `target` constant of the planned text where an operation reads it. The facts of a
-    block collective are `collectives.Machine`'s."""
+    the reduction order). Each is a `target` constant of the planned text where an operation reads it."""
 
     unit: MatrixUnit
     dtypes: frozenset[Dtype]
@@ -172,7 +168,7 @@ def route_of(product: Product, facts: MatrixFacts) -> Route:
 def grid_of(product: Product, facts: MatrixFacts) -> Grid | None:
     """The tiling of the product's blocks over the block's groups that loads the fewest operand blocks for each block
     product (a group of `tile_rows` by `tile_cols` blocks loads `tile_rows + tile_cols` per k step), the wider group
-    tile first on a tie. None when no tiling splits the blocks evenly."""
+    tile first on a tie."""
     um, un, _ = facts.shape
     blocks_m, blocks_n, groups = product.m // um, product.n // un, facts.groups
     tilings = [
@@ -411,8 +407,7 @@ class _Lowering(Rewriter):
 
     def _stage(self, product: Product, lhs: Value, rhs: Value) -> tuple[_Stage, _Stage]:
         """Stores both operand tiles in their stages between two barriers: the first frees the stages from the previous
-        product that read them, the second orders the stores before any read. An operand's elements that fall outside
-        its tensor arrive as zero, which a product adds nothing for."""
+        product that read them, the second orders the stores before any read."""
         b = self.builder
         stages = []
         b.barrier(BarrierScope.BLOCK)
@@ -479,9 +474,7 @@ class _Lowering(Rewriter):
         origin: _Origin,
         frags: tuple[Value, ...],
     ) -> tuple[Value, ...]:
-        """The fragments after the product of `op`. Where both operands are plain tiles of device memory and the unit
-        loads from it, a tile that stands whole inside its tensor, in unit stride, is read there with no stage and no
-        barrier, and any other tile is staged, the branch taken alike by every thread of the block."""
+        """The fragments after the product of `op`."""
         b = self.builder
         if (parts := self._direct_parts(op)) is None:
             stages = self._stage(product, *operands)
@@ -578,8 +571,7 @@ class _Lowering(Rewriter):
 
     def _materialize(self, product_shape: tuple[int, int], held: _Held, *, reserved: bool, op: Op) -> Value:
         """The tile of the accumulator fragments, through a float32 tile in shared memory: each group stores its blocks,
-        a barrier orders them, and the tile is read back. The tile has a stage of its own, which no later product
-        overwrites while a reader of this tile is still to run."""
+        a barrier orders them, and the tile is read back."""
         b = self.builder
         m, n = product_shape
         stride, count = stage_layout(m, n, F32)
@@ -727,10 +719,7 @@ class _Lowering(Rewriter):
         self._leave(op, held)
 
     def _leave(self, op: TileStore, held: _Held) -> None:
-        """The accumulator fragments of `held` stored by `op` straight into their tensor, a block at a time. A block
-        that lies whole inside the tensor's bounds, in a tensor whose columns are unit stride, is stored by one
-        `frag.store`; any other block passes through the scratch block of its group, whose lanes store the elements
-        that lie inside."""
+        """The accumulator fragments of `held` stored by `op` straight into their tensor, a block at a time."""
         b, (um, un, _) = self.builder, self.facts.shape
         made = self._defs[op.view]
         assert isinstance(made, MakeView), "a direct consumer stores into a view"

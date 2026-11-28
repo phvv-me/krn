@@ -1,13 +1,3 @@
-"""The Airy functions of `krn.math` on every device `krn.devices()` lists, against scipy.special in float64 over a dense
-grid of float32 inputs and the edge values: airy (Ai, Ai', Bi, Bi'), airye (the exponentially scaled values) and
-airy_ai. The bounds are the worst errors measured on apple_m4 (float32) and neon (float64), rounded up, by region of x
-(see the docstrings of `krn.math.airy`). For -9.5 < x < -2 the functions are the Bessel functions of order 1/3 and
-2/3 of zeta (`krn.math.jv`), checked here with the band's own bounds. scipy returns NaN at plus and minus infinity,
-where the limits are 0, 0, inf, inf (Bi, Bi' at +inf) and NaN at -infinity; the test checks those limits, a deviation
-from scipy made on purpose. scipy's airye returns NaN for Ai and Ai' below zero, so the negative reference is airy's own
-values.
-A device with 64-bit floats also runs the grid in float64; a device without them asserts the named refusal."""
-
 import numpy as np
 import pytest
 import scipy.special as sp
@@ -17,15 +7,13 @@ from krn import Items, Vector, items, kernel, math
 from krn import types as T
 from krn.errors import TargetError
 
-F64_ABSOLUTE_FAR = (
-    1e-9  # below -1000: scipy's own error there is 3.3e-10 (mpmath: krn within 1e-15 at the checked points)
-)
-F64_ABSOLUTE_MID = 3e-11  # -1000 to -100: scipy's own error there is 7.6e-12
-F64_ABSOLUTE_NEAR = 1e-12  # -100 to -9.5: the 2.5e-13 measured on neon against scipy
-F64_ABSOLUTE_BAND = 1e-13  # -9.5 to -2, the 6e-15 measured on neon against scipy
-F64_ABSOLUTE_CENTRE = 2e-15  # -2 to 0.5
-F64_RELATIVE = 1e-13  # above 0.5, the 6.4e-14 measured on neon
-F32_ABSOLUTE_BAND = 1e-5  # -9.5 to -2, the 3.3e-6 measured on apple_m4 against scipy (the derivative)
+F64_ABSOLUTE_FAR = 1e-9
+F64_ABSOLUTE_MID = 3e-11
+F64_ABSOLUTE_NEAR = 1e-12
+F64_ABSOLUTE_BAND = 1e-13
+F64_ABSOLUTE_CENTRE = 2e-15
+F64_RELATIVE = 1e-13
+F32_ABSOLUTE_BAND = 1e-5
 F32_TINY = float(np.finfo(np.float32).tiny)
 F32_MAX = float(np.finfo(np.float32).max)
 GRID = np.unique(

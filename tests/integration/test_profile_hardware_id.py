@@ -1,6 +1,3 @@
-"""A profile names the card that ran its work: a profile of a launch on the default device carries that device's
-identity token, the token survives save and load, and a profile written before the token existed loads with none."""
-
 import json
 
 import numpy as np

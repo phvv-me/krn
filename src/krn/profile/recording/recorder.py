@@ -16,11 +16,7 @@ if TYPE_CHECKING:
 
 
 class SpanRecorder:
-    """Open, nest and close the spans of one profiling session, keeping what each one measured.
-
-    tracer: marks each span on the native timeline and stamps its device-clock window.
-    snapshot: reads the device when a span closes with no reading the sampler took during it.
-    """
+    """Open, nest and close the spans of one profiling session, keeping what each one measured."""
 
     collection: Collection
     dropped: int

@@ -207,10 +207,7 @@ def nm_matmul[E: Scalar](
     out: Matrix[f32] | Matrix[i32] | None = None,
 ) -> Matrix[f32] | Matrix[i32]:
     """`a @ b` for a sparse `a` and a dense matrix `b` of its dtype, computed on the sparse tensor cores and returned in
-    the accumulator of the instruction: f32 for f16, bf16, e4m3 and e5m2 and for f32 at 1:2, i32 for s8 and u8.
-    `precision="tf32"` is required for the f32 product, whose unit truncates both operands to tf32 as the hardware does.
-    Refused by name on a target without the instruction, and when `b` does not match `a` in dtype or shape. `out`, when
-    given, receives the product and is the accumulator's matrix of a's rows by b's columns."""
+    the accumulator of the instruction: f32 for f16, bf16, e4m3 and e5m2 and for f32 at 1:2, i32 for s8 and u8."""
     device = a.values.device
     instruction = _instruction(device, from_sketch(a.values.dtype), a.pattern)
     _refuse_target(device, a.pattern, instruction)

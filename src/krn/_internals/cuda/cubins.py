@@ -12,9 +12,7 @@ SUFFIX = ".build3"
 
 class Cubins:
     """Builds stored under `root` by their identity. One entry holds the PTX, the cubin and any SASS of one compile, so
-    a hit answers each of them. A load returns a build only when its record names the identity it is asked under, so a
-    changed source, toolchain, flag or target is a miss and the caller builds again. An entry that cannot be read is a
-    miss too, logged at debug level."""
+    a hit answers each of them."""
 
     def __init__(self, root: Path, max_bytes: int | None = None) -> None:
         self._store = ArtifactStore(root, suffix=SUFFIX, max_bytes=max_bytes)

@@ -1,7 +1,3 @@
-"""Integer bit functions, float math, fused multiply-add, extrema, clip and wrapping arithmetic on every device
-`krn.devices()` lists. Each result is checked against Python integers or float64 NumPy, which share no code with
-the kernels."""
-
 import numpy as np
 
 import krn

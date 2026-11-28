@@ -33,9 +33,7 @@ class SharedArrays:
 
     def declare(self, symbol: str, element: str, count: int, align: int, width: int) -> None:
         """Places `count` elements of `width` bytes, typed `element`, under `symbol`. The array is static while the
-        static arrays still fit, and otherwise at the next `align` boundary of the dynamic array. Every array starts on
-        a bulk copy's boundary, since a bulk copy addresses an array at its base and ptxas may place a smaller array
-        before it; the declared alignment is what ptxas honours."""
+        static arrays still fit, and otherwise at the next `align` boundary of the dynamic array."""
         align = max(align, BULK_ALIGNMENT)
         size = count * width
         if (start := _aligned(self._static, align)) + size <= STATIC_SHARED_BYTES:

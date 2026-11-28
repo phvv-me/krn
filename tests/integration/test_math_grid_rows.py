@@ -1,14 +1,3 @@
-"""The functions of `krn.math` whose result depends on the grid of the operand's own type, on every device.
-
-They are the directed sum, difference, product, quotient, reciprocal, root and fused product of `f64` operands, and
-`nextafter`, `spacing`, `fma` and `ldexp` of the half precision types. The reference is exact rational arithmetic: the
-exact value of the operation as a fraction, placed on the grid of the type by comparing fractions, so no float
-rounding stands between a device and the answer. The grid of a half precision type is walked through its bits here as
-well, by code that shares nothing with the rows under test. `f64` is refused by name where the target has no 64-bit
-float. A directed operation of halves, and a fused product of halves on a target with no instruction for it, is
-computed in the type itself: the result of the type stepped by the sign of its exact residual, a table of every code
-for the root and the reciprocal, and one rounding on the integers of the bits for the fused product."""
-
 from collections.abc import Callable
 from fractions import Fraction
 
@@ -29,7 +18,6 @@ DIRECTED = (
     "div_rz", "recip_rd", "recip_ru", "recip_rz", "sqrt_rd", "sqrt_ru", "sqrt_rz", "fma_rd", "fma_ru", "fma_rz",
 )  # fmt: skip
 SIDES = {"rd": "down", "ru": "up", "rz": "zero"}
-# the exact value of each kind of function, from the fractions of the terms it forms
 EXACT: dict[str, Callable[[Fraction, Fraction, Fraction], Fraction]] = {
     "add": lambda x, y, _: x + y,
     "sub": lambda x, y, _: x + y,
@@ -38,8 +26,8 @@ EXACT: dict[str, Callable[[Fraction, Fraction, Fraction], Fraction]] = {
     "recip": lambda x, y, _: x / y,
     "fma": lambda x, y, z: x * y + z,
 }
-DECADES = {np.float16: 4.0, ml_dtypes.bfloat16: 12.0, np.float64: 150.0}  # the decades a sample of each grid spans
-NO_FLOAT64 = "64-bit float"  # the words of the refusal of an f64 operand on a target without one
+DECADES = {np.float16: 4.0, ml_dtypes.bfloat16: 12.0, np.float64: 150.0}
+NO_FLOAT64 = "64-bit float"
 
 
 @kernel
@@ -106,18 +94,14 @@ def root_toward(x: float, grid: Grid, *, up: bool) -> np.floating:
 
 
 def zero_of(terms: tuple[float, float], side: str) -> float:
-    """The exact zero sum of two terms, signed as IEEE 754 signs it.
-
-    It is -0 toward minus infinity unless both terms are +0, and +0 on the other sides unless both are -0."""
+    """The exact zero sum of two terms, signed as IEEE 754 signs it."""
     plus = all(term == 0 and not np.signbit(term) for term in terms)
     minus = all(term == 0 and np.signbit(term) for term in terms)
     return (0.0 if plus else -0.0) if side == "down" else (-0.0 if minus else 0.0)
 
 
 def terms_of(kind: str, x: float, y: float, z: float) -> tuple[float, float, float]:
-    """The operands as the sum, product or quotient that a kind of function forms.
-
-    A difference adds a negation, a reciprocal divides one, and only a fused product reads the third operand."""
+    """The operands as the sum, product or quotient that a kind of function forms."""
     if kind == "sub":
         return x, -y, 0.0
     if kind == "recip":
@@ -150,10 +134,7 @@ def wanted(name: str, first: np.floating, second: np.floating, third: np.floatin
 
 
 def operands(grid: Grid, count: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Three arrays of dtype `grid` and shape (100 + 2 * count,): the operands of one function.
-
-    The pairings are every pair of the special values, the first sample spans the decades of the grid, and the second
-    holds products that cancel against the third operand."""
+    """Three arrays of dtype `grid` and shape (100 + 2 * count,): the operands of one function."""
     rng = np.random.default_rng(2026)
     special = np.array([0.0, -0.0, 1.0, -1.0, 3.0, 0.1, 2.5, np.inf, -np.inf, np.nan], np.float64)
     spread = [rng.standard_normal(count) * 10.0 ** rng.uniform(-DECADES[grid], DECADES[grid], count) for _ in range(3)]
@@ -163,16 +144,11 @@ def operands(grid: Grid, count: int) -> tuple[np.ndarray, np.ndarray, np.ndarray
         second = np.concatenate([np.tile(special, special.size), spread[1], near[1]]).astype(grid)
         cancelling = -(near[0].astype(grid).astype(np.float64) * near[1].astype(grid).astype(np.float64))
         third = np.concatenate([np.roll(np.repeat(special, special.size), 7), spread[2], cancelling]).astype(grid)
-    # the largest value beside one and a half of its spacings: a sum whose error leaves the range in TwoSum
     top = float(ml_dtypes.finfo(grid).max)
     beside = 1.5 * (top - float(step(grid(top), up=False)))
     first[:2], second[:2], third[:2] = [-beside, beside], [top, -top], [0.0, 0.0]
-    # twice the largest value less itself: the product leaves the range, and the fused result is in it
     first[2:4], second[2:4], third[2:4] = [top, -top], [2.0, 2.0], [-top, top]
     if grid is np.float64:
-        # a product on the midpoint past the largest float beside the smallest c, which alone holds the result in
-        # range; then a product that rounds up to half a spacing of the largest float, so that its rounded sum with
-        # that float is an infinity where the fused one is not
         first[4:6] = [(2.0**27 - 1) * 2.0**485, 2.0**485 * (1 - 2.0**-30)]
         second[4:6] = [(2.0**27 + 1) * 2.0**485, 2.0**485 * (1 + 2.0**-30)]
         third[4:6] = [-(2.0**-1074), top]
@@ -187,9 +163,7 @@ def following(here: np.floating, there: np.floating) -> np.floating:
 
 
 def gap_of(here: np.floating) -> np.floating:
-    """The value `spacing(here)` has.
-
-    It is the gap to the next float away from zero, with the sign of the operand."""
+    """The value `spacing(here)` has."""
     grid, size = type(here), abs(here)
     if not np.isfinite(here):
         return grid(np.nan)
@@ -250,13 +224,9 @@ def test_the_next_value_and_the_spacing_of_a_half_are_on_its_own_grid_on_every_d
 @pytest.mark.parametrize("grid", HALVES, ids=["f16", "bf16"])
 def test_a_fused_product_of_halves_rounds_the_exact_value_once_or_is_refused_by_name(grid: Grid) -> None:
     first, second, third = operands(grid, 400)
-    # each product is a tie of one grid (289 for bf16, 2049 for f16) beside a c below half a float32 spacing of it,
-    # so a float32 sum lands on the tie and a second rounding would go to even whatever the sign of c
     first[:4], second[:4], third[:4] = [17, 17, 3, 3], [17, 17, 683, 683], [1e-6, -1e-6, 6e-5, -6e-5]
-    # a product past the largest float32 beside a c that brings the sum back, and one that does not
     top = float(ml_dtypes.finfo(grid).max)
     first[4:8], second[4:8], third[4:8] = [top, top, -top, top], [2, 1.5, 2, 4], [-top, -top / 2, top, -top]
-    # a finite product, however large, beside an infinite c is that c
     first[8:10], second[8:10], third[8:10] = [top, -top], [top, top], [-np.inf, np.inf]
     wants: list[np.floating] = []
     for row in zip(first, second, third, strict=True):
@@ -265,11 +235,10 @@ def test_a_fused_product_of_halves_rounds_the_exact_value_once_or_is_refused_by_
             wants.append(placed(ieee("fma", x, y, z), grid))
             continue
         exact = Fraction(x) * Fraction(y) + Fraction(z)
-        # an exact zero is +0 in rounding to nearest unless both terms are -0, as on the upward side
         wants.append(placed(zero_of((x * y, z), "up"), grid) if exact == 0 else nearest(exact, grid))
     for device in krn.devices():
         out = np.zeros_like(first)
-        fused[device](first, second, third, out)  # the device's fused instruction, or one rounding on the bits
+        fused[device](first, second, third, out)
         wrong = mismatches(device, out, wants)
         assert not wrong, (device.target.arch, [(first[i], second[i], third[i], out[i], wants[i]) for i in wrong])
 

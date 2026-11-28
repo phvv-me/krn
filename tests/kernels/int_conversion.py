@@ -1,6 +1,3 @@
-"""Kernels that convert a float constant to an integer inside an operation body: each mask compares against the literal
-3221225472, which `int(0.75 * 2**32)` and `int((1 - 0.25) * 2**32)` must equal."""
-
 from krn import Vector, items, kernel
 from krn import types as T
 from krn._internals.operation import operation

@@ -686,10 +686,7 @@ def copy_if_else(
     a: Column | Number | None,
     b: Column | Number | None,
 ) -> Column:
-    """Nonzero chooses a, zero b, null condition null; the result dtype is the lossless common dtype of a and b.
-
-    A Python literal takes the dtype of the other operand (the weak literal rule); a numpy scalar keeps its own.
-    """
+    """Nonzero chooses a, zero b, null condition null; the result dtype is the lossless common dtype of a and b."""
     if _dtype_of(cond).kind not in "iu":
         raise TypeError("condition must have integer storage")
     left_dtype = _dtype_of(a) if isinstance(a, Column) else None
@@ -757,11 +754,7 @@ def _fold(launch: Launch, c: Column, name: str, dtype: np.dtype) -> Column:
 def reduce(
     launch: Launch, c: Column, kind: Reduction, acc: np.typing.DTypeLike | None = None
 ) -> int | float | bool | None:
-    """Skip nulls; sum/count/any/all of nothing are 0/0/False/True, other results None.
-
-    Sum defaults to i64/u64 for integers and f32/f64 for floats; acc overrides it. Extrema and their first indices
-    retain input precision. Mean divides sum by count in Python floats. Float extrema exclude NaNs.
-    """
+    """Skip nulls; sum/count/any/all of nothing are 0/0/False/True, other results None."""
     if not int(c.rows):
         return {
             Reduction.SUM: 0,
@@ -817,10 +810,7 @@ def scan(
     acc: np.typing.DTypeLike | None = None,
     chunk: int = CHUNK,
 ) -> Column:
-    """Inclusive scan skipping nulls and keeping their rows null; sum uses the reduction accumulator defaults.
-
-    Min/max retain the input dtype. Three collective-free kernels recurse over chunk totals.
-    """
+    """Inclusive scan skipping nulls and keeping their rows null; sum uses the reduction accumulator defaults."""
     if chunk < 2:
         raise ValueError("chunk must be at least two")
     dtype = _accumulator(_dtype_of(c), acc) if kind is Scan.SUM else _dtype_of(c)

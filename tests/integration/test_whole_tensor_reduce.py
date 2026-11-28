@@ -1,10 +1,3 @@
-"""Whole-tensor reductions inside a kernel, on every device `krn.devices()` lists, against NumPy and Python integers.
-
-`x.sum()`, `prod()`, `mean()`, `max()` and `min()` fold every element of a tensor into one value. The fold runs in one
-block, so a launch of more than one block is refused by name, and a max or min of no elements has no value. A float
-sum sums in the thread order of the launch, so portable reproducibility refuses it by name; an integer sum is exact in
-any order and is admitted."""
-
 import re
 
 import numpy as np
@@ -140,7 +133,7 @@ def test_an_integer_sum_is_admitted_under_portable_reproducibility_on_every_devi
     x = np.array([4, -9, 12, 3, 7, -1, 0, 5], np.int32)
     for device in krn.devices():
         out = np.zeros(1, np.int32)
-        portable = Portable(targets=(device.target.arch,), dtypes=(T.f32,))  # the spec names floats; the sum is i32
+        portable = Portable(targets=(device.target.arch,), dtypes=(T.f32,))
         with configure(reproducibility=Reproducibility.PORTABLE, portable=portable):
             int_sum[device](x, out, launch=Blocks(1, threads=32))
         assert out[0] == int(x.sum()), str(device)

@@ -1,7 +1,3 @@
-"""Shared state reached from several threads at once, on every device `krn.devices()` lists: the first launch of one
-kernel from many threads compiles it once and every thread gets NumPy's answer, and a second profiler started while one
-is active is refused by name."""
-
 import threading
 from concurrent.futures import ThreadPoolExecutor
 

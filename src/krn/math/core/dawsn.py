@@ -3,12 +3,9 @@ from ._base import fp, math, operation
 
 @operation
 def dawsn[F: fp](x: F) -> F:
-    """Dawson's integral F(x) = exp(-x**2) integral of exp(t**2) from 0 to x, odd in x: the Maclaurin series
-    sum of (-1)**n 2**n x**(2n+1) / (2n+1)!! below 0.5 in magnitude, and Rybicki's method above it, a thirteen-term sum
-    of exponentials at nodes spaced 0.5 apart, with the node nearest to x removed by its exponent. The step 0.25 puts
-    the aliasing error exp(-(pi/0.5)**2) below double precision. Measured against mpmath over x in [-8, 8]: relative
-    error 4.4e-7 in float32 on apple_m4 and 7.2e-16 in float64 on neon; the test bound is relative 2e-6, with no
-    absolute floor."""
+    """Dawson's integral F(x) = exp(-x**2) integral of exp(t**2) from 0 to x, odd in x: the Maclaurin series sum of
+    (-1)**n 2**n x**(2n+1) / (2n+1)!! below 0.5 in magnitude, and Rybicki's method above it, a thirteen-term sum of
+    exponentials at nodes spaced 0.5 apart, with the node nearest to x removed by its exponent."""
     magnitude = math.abs(x)
     x2 = x * x
     series = x

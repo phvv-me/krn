@@ -1,8 +1,3 @@
-"""Device work awaited inside asyncio on every device `krn.devices()` lists: a device failure reaches the task group as
-its own exception and cancels the sibling beside it. A cancelled wait for a stream is checked for the claim that it
-returns only after the kernel has finished, which only an asynchronous device can show: on a synchronous device the
-kernel finishes inside the launch call, so that case is a smoke test there and the Metal run is the one that counts."""
-
 import asyncio
 
 import numpy as np

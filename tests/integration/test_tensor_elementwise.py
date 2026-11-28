@@ -1,8 +1,3 @@
-"""The host elementwise ops of a device tensor match float64 NumPy on every device `krn.devices()` lists:
-each unary method and each operator `+ - * / **`, with a Python number on either side or a same-shape device tensor,
-over shapes of rank 1 to 3, a transposed view, float32 and float16. The result keeps the operand's type.
-A mixed type, a shape mismatch, an integer and a literal out of range are refused by name."""
-
 import operator
 
 import numpy as np
@@ -40,7 +35,7 @@ def _assert_close(actual: np.ndarray, expected: np.ndarray, dtype: type[np.gener
 @pytest.mark.parametrize("dtype", DTYPES)
 @pytest.mark.parametrize(("name", "reference"), UNARY)
 def test_unary_methods_match_float64_on_every_device(name, reference, dtype, shape) -> None:
-    rng = np.random.default_rng(0)  # seed 0
+    rng = np.random.default_rng(0)
     a = rng.uniform(0.25 if name in POSITIVE else -3.0, 3.0, shape).astype(dtype)
     expected = reference(a.astype(np.float64))
     for device in krn.devices():
@@ -53,7 +48,7 @@ def test_unary_methods_match_float64_on_every_device(name, reference, dtype, sha
 @pytest.mark.parametrize("dtype", DTYPES)
 @pytest.mark.parametrize("op", [operator.add, operator.sub, operator.mul, operator.truediv])
 def test_binary_operators_match_float64_on_every_device(op, dtype, shape) -> None:
-    rng = np.random.default_rng(0)  # seed 0
+    rng = np.random.default_rng(0)
     a, b = (rng.uniform(0.5, 2.0, shape).astype(dtype) for _ in range(2))
     a64, b64 = a.astype(np.float64), b.astype(np.float64)
     for device in krn.devices():
@@ -67,7 +62,7 @@ def test_binary_operators_match_float64_on_every_device(op, dtype, shape) -> Non
 @pytest.mark.parametrize("dtype", DTYPES)
 @pytest.mark.parametrize("exponent", [3, 0.5])
 def test_power_matches_float64_on_every_device(exponent, dtype) -> None:
-    rng = np.random.default_rng(0)  # seed 0
+    rng = np.random.default_rng(0)
     a = rng.uniform(0.5, 2.0, (3, 70, 67)).astype(dtype)
     a64 = a.astype(np.float64)
     for device in krn.devices():
@@ -78,7 +73,7 @@ def test_power_matches_float64_on_every_device(exponent, dtype) -> None:
 
 @pytest.mark.parametrize("dtype", DTYPES)
 def test_transposed_view_matches_float64_on_every_device(dtype) -> None:
-    rng = np.random.default_rng(0)  # seed 0
+    rng = np.random.default_rng(0)
     a = rng.uniform(-3.0, 3.0, (70, 67)).astype(dtype)
     for device in krn.devices():
         result = krn.tensor(a, device=device).T.tanh()

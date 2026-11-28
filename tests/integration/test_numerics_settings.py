@@ -1,7 +1,3 @@
-"""The flat numerical settings: `configure` scopes a reproducibility and an invariance choice that restores on exit, a
-choice outside its set is refused by name, an invariance bit outside the flag is refused, and no setting is a fast-math
-switch. The settings are not device-specific, so the cases run without a launch."""
-
 import dataclasses
 
 import pytest

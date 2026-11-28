@@ -1,20 +1,10 @@
-"""Kernels over the types that compute by tables, for tests/integration/test_tabled_types.py.
-
-A kernel of narrow floats computes in the type of its operands and is generic over the 5 of them, so one kernel
-serves every type. The rows of an output follow the order of the names the test module lists. The last kernels
-compute in `c8`, the complex value of 2 `f4e2m1` parts in one byte.
-"""
-
 from krn import Matrix, Vector, block, items, kernel, math
 from krn import types as T
 
 
 @kernel
 def operators[F: T.fp](a: Vector[F], b: Vector[F], out: Matrix[F], by_float32: Matrix[F], order: Matrix[T.u1]) -> None:
-    """The 4 operators and the 6 comparisons of 2 vectors of narrow floats.
-
-    Row k of `out` is `+ - * /` in the type itself, row k of `by_float32` the same operation in float32 between 2
-    conversions, and row k of `order` is `< <= > >= == !=`."""
+    """The 4 operators and the 6 comparisons of 2 vectors of narrow floats."""
     for i in items(a.shape[0]):
         out[0, i] = a[i] + b[i]
         out[1, i] = a[i] - b[i]
@@ -35,9 +25,7 @@ def operators[F: T.fp](a: Vector[F], b: Vector[F], out: Matrix[F], by_float32: M
 
 @kernel
 def in_type[F: T.fp](a: Vector[F], b: Vector[F], out: Matrix[F], order: Matrix[T.u1]) -> None:
-    """The 4 operators and the 6 comparisons of 2 vectors, with no conversion.
-
-    It is the form of `operators` for a type that no device converts to float32."""
+    """The 4 operators and the 6 comparisons of 2 vectors, with no conversion."""
     for i in items(a.shape[0]):
         out[0, i] = a[i] + b[i]
         out[1, i] = a[i] - b[i]
@@ -117,7 +105,7 @@ def tiled[F: T.fp](a: Matrix[F], b: Matrix[F], total: Matrix[F], root: Matrix[F]
 def unpacked(a: Vector[T.f4e2m1x2], b: Vector[T.f4e2m1x2], total: Vector[T.f4e2m1], root: Vector[T.f4e2m1]) -> None:
     """The sum and the root of the elements of vectors packed 2 codes to a byte, which load as `f4e2m1`."""
     for i in items(a.shape[0]):
-        first, second = a[i].to(T.f4e2m1), b[i].to(T.f4e2m1)  # the type of a loaded element, said for the checkers
+        first, second = a[i].to(T.f4e2m1), b[i].to(T.f4e2m1)
         total[i] = first + second
         root[i] = math.sqrt(first)
 
@@ -183,11 +171,7 @@ def computed_in_a_byte(
     size: Vector[T.f4e2m1],
     same: Vector[T.u1],
 ) -> None:
-    """The arithmetic of every pair of `c8` values.
-
-    `out` holds 4 runs of n values: the sum, the difference, the product and the quotient. `turned` holds 2 runs:
-    the negation and the conjugate of a. `size` is the absolute value of a, and `same` says whether the pair is
-    equal."""
+    """The arithmetic of every pair of `c8` values."""
     count = a.shape[0]
     for i in items(count):
         out[i] = a[i] + b[i]

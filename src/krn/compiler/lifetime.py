@@ -98,9 +98,7 @@ class SharedLedger:
         self._tile = width if all(None not in elements for elements in writes) else None
 
     def read(self, buffer: str, element: Element | None, span: Span | None = None, tile: int | None = None) -> None:
-        """Read `element` of `buffer`. Writes since the last barrier order the read only when they wrote this same
-        element through the reading thread's own index, or when a tile barrier of the read's `tile` width follows them;
-        otherwise the read waits for a barrier. `span` names the read in a refusal."""
+        """Read `element` of `buffer`."""
         fenced = tile is not None and tile == self._tile
         if not fenced and (conflicts := self._unordered_writes(buffer, element)):
             raise _race(
@@ -193,8 +191,7 @@ def _owned(body: tuple[Stmt, ...]) -> dict[str, Intrinsic]:
 
 def _owner(e: Expr, own: dict[str, Intrinsic]) -> Intrinsic | None:
     """The thread whose element `e` names in every round, or None when another thread may name it: a thread's own index,
-    a local that holds one, or the block rank plus a multiple of the block's thread count. Distinct threads of a block
-    have ranks that differ by less than that count, so `rank + k * count` never meets another thread's."""
+    a local that holds one, or the block rank plus a multiple of the block's thread count."""
     match e:
         case Var(name=name) if name in own:
             return own[name]

@@ -1,10 +1,3 @@
-"""The real zeros of Ai, Bi and the Bessel functions, as scipy.special's ai_zeros, bi_zeros, jn_zeros, yn_zeros,
-jnp_zeros, ynp_zeros, jnyn_zeros, y0_zeros, y1_zeros, y1p_zeros and jnjnp_zeros, on every device `krn.devices()` lists.
-Zeros are bounded relative to max(|x|, 1), so the values at the zeros are too. Float32 zeros are bounded by 5e-6
-(measured 9e-8 relative); float64 zeros by 1e-12 (measured below 2e-15 on neon). The float64 zeros of Y_0, Y_1 and
-Y_1' are bounded by 5e-8, since scipy's own values there are 1.9e-8 off (mpmath at 40 digits puts krn within 5e-15).
-A target without FLOAT64 refuses float64 by name, with its remedy."""
-
 from types import FunctionType
 
 import numpy as np

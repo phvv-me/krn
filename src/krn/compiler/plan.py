@@ -23,13 +23,7 @@ class Plan:
 
 
 def plan(kernel: Kernel, launch: Geometry, target: Target, *, tile_threads: int | None = None) -> Plan:
-    """The grid and the threads per block of `launch` on `target`. A tiled kernel runs one thread per block on a CPU and
-    the tile default block on every other target, unless the backend pins `tile_threads` (a tile backend that runs each
-    tile as one thread). Items per thread shrink the grid only for a kernel with an `items` loop, which covers any grid.
-    `Items(count)` launches the default block, so a kernel that indexes by thread rank runs threads past `count`: those
-    must guard the index (or use `items()`), since an element access past its extent is an error on the CPU, not a
-    silent write. The launch geometry is not changed to match the count: the checked lowering is the decision (option
-    B)."""
+    """The grid and the threads per block of `launch` on `target`."""
     settings = current_settings()
     pinned = tile_threads if tile_threads is not None else 1 if target.loop_blocks else None
     threads = pinned if kernel.tiled and pinned is not None else default_threads(kernel, settings)

@@ -29,4 +29,4 @@ class NativeCompiler(ABC):
     def build(self, text: str, flags: Sequence[str], *, lineinfo: bool, debug: bool) -> Build:
         """The PTX and the linked cubin of the NVVM IR module `text` under the libNVVM `flags`, from one compile.
         `lineinfo` and `debug` ask the PTX-to-cubin step to keep the line tables and the full debug information the
-        flags ask libNVVM for. A `Cubins` cache keeps the build under the module's identity with those flags."""
+        flags ask libNVVM for."""

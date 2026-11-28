@@ -1,9 +1,3 @@
-"""Portable reproducibility is invariant under tiling and layout, and commutes bitwise, on every device `krn.devices()`
-lists. Integer sums are exact, so every tile width and every layout of the same rows must give the bits of Python's
-integer sum wrapped to the type. A float sum under portable is refused by name on a target that cannot repeat its bits
-(Apple flushes float32 subnormals), and that launch counts as not run; its bitwise invariance is a card-ready case. The
-reference is Python's integers, which share no code with the kernel."""
-
 import numpy as np
 from hypothesis import given, settings
 from hypothesis import strategies as st
@@ -16,7 +10,7 @@ from krn.runtime.host import Device
 
 from ..helpers.named_refusals import checked, not_run
 
-COLUMNS = 32  # every row fits one tile of 32 or of 64 columns, so the two tilings sum the same row in two orders
+COLUMNS = 32
 
 
 @kernel

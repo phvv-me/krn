@@ -1,7 +1,3 @@
-"""Operations whose Apple row prints a raw integer symbol run on every Apple device `krn.devices()` lists:
-the population count, leading zeros and trailing zeros of u32 words, and the leading zeros of i32 words, match
-their references, and each count of zero is the width of the type. The IR of each kernel names the row's symbol."""
-
 import numpy as np
 
 import krn

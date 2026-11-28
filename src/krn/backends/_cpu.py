@@ -74,10 +74,7 @@ _POOL = ThreadPoolExecutor(max_workers=WORKERS, thread_name_prefix="krn-cpu")
 
 def _run_blocks(program: Program, natives: list[int | float], geometry: tuple[int, int, int, int]) -> None:
     """Run every block of the grid, each block once, and wait for all of them. The blocks split into chunks over the
-    pool, and each chunk's call allocates its own block-shared arrays, so no two chunks share one. Blocks write only the
-    elements of their own threads, and every shared element goes through an atomic. A chunk reads the arguments until it
-    ends, so the call returns or raises only after every chunk it started has ended. A grid of one block runs on
-    the calling thread: a pool thread cost 51 of the 68 microseconds of such a launch on the M4 Pro (2026-11-21)."""
+    pool, and each chunk's call allocates its own block-shared arrays, so no two chunks share one."""
     x, y, z, threads = geometry
     blocks = x * y * z
     if blocks == 1:
@@ -250,8 +247,7 @@ CPU_LEVELS = {Opt.O0: 0, Opt.O1: 1, Opt.O2: 2, Opt.O3: 3}
 
 def _level(target: Target) -> int:
     """The speed level `compile.cpu.opt` names: 0 to 3 are llvmlite's speed levels. Unset, it is the level the code
-    generator always ran at, so the IR pipeline runs at that level too. Size and fast-compile have no llvmlite level,
-    so they are refused by name rather than ignored."""
+    generator always ran at, so the IR pipeline runs at that level too."""
     if (opt := current_settings().compile.cpu.opt) is None:
         return jit.OPTIMIZATION
     if (level := CPU_LEVELS.get(opt)) is None:
@@ -265,9 +261,7 @@ def _level(target: Target) -> int:
 
 
 def _refuse_std_and_march(target: Target) -> None:
-    """Refuse `compile.cpu.std`, which llvmlite has no flag for, and check `compile.cpu.march`. The JIT generates code
-    for this host's CPU and runs it in this process, so `march` takes `native` or that CPU's own name: any other name
-    would generate instructions this process may not have."""
+    """Refuse `compile.cpu.std`, which llvmlite has no flag for, and check `compile.cpu.march`."""
     cpu = current_settings().compile.cpu
     refuse_compile_setting(
         "cpu",

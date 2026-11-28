@@ -304,8 +304,7 @@ class CPUDevice(Device):
         self, source: SupportsDLPack, dtype: type[E], *, write: bool = False, copy: bool = False
     ) -> CPUTensor[E]:
         """A tensor over the host memory the DLPack producer `source` exports, with no copy: the CPU device shares host
-        memory, and the producer and its array stay alive as long as the tensor does. Where the array cannot be shared,
-        `copy` permits a read-only snapshot of its bytes, which never takes a write."""
+        memory, and the producer and its array stay alive as long as the tensor does."""
         self.require_current()
         refuse_sub_byte(from_sketch(dtype), self.target.arch, "import")
         array, arch = np.from_dlpack(source), self.target.arch

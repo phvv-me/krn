@@ -19,9 +19,7 @@ def _beta_prefactor[F: fp](a: F, b: F, x: F) -> F:
 @operation
 def _beta_fraction[F: fp](a: F, b: F, x: F) -> F:
     """The continued fraction 1 / (1 + d1 / (1 + d2 / (...))) of the regularized incomplete beta function, evaluated
-    backward from a fixed depth of 400 pairs of terms. Backward evaluation damps each rounding by the levels below it,
-    where a forward recurrence would accumulate one rounding per term past convergence; it converges for x up to
-    a / (a + b)."""
+    backward from a fixed depth of 400 pairs of terms."""
     index = a * 0.0 + 400.0
     tail = a * 0.0 + 1.0
     for _ in range(400):

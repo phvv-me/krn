@@ -1,8 +1,3 @@
-"""Local functions of a kernel body on every device `krn.devices()` lists: a `def` or a `lambda` is a helper expanded
-where it is called, it reads the enclosing scope at each call, and the forms krn does not admit are refused by name
-before any launch: recursion, a helper returned or stored, a decorator, a default that reads a runtime value, and
-`nonlocal`."""
-
 from collections.abc import Callable
 
 import numpy as np

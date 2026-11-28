@@ -1,7 +1,3 @@
-"""Grouped device errors on every device `krn.devices()` lists: one launch whose lanes fail with two exception classes
-is split by two `except*` clauses, a class no clause names escapes as its own group, and lanes with distinct arguments
-are distinct members."""
-
 import numpy as np
 import pytest
 

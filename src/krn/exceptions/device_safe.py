@@ -43,23 +43,14 @@ EXIT_REFUSAL = (
 
 @value
 class Reason:
-    """Why a class cannot be raised on a device: `text` names the construct that cannot run there.
-
-    category is set when the class's builtin base is refused, and None when its construction path is.
-    """
+    """Why a class cannot be raised on a device: `text` names the construct that cannot run there."""
 
     text: str
     category: Category | None = None
 
 
 def device_safe(cls: type[BaseException]) -> Reason | None:
-    """None when a kernel may raise cls on a device, else the first construct that cannot run there.
-
-    A builtin base must be in ADMITTED; any other is refused with its REFUSED category. The construction path is the
-    metaclass, every constructor hook and Python __init__ in the MRO, the calls each __init__ makes to its parent, and
-    the class attributes an instance reads or writes. A dataclass's generated code is accepted only when its bytecode
-    equals what dataclasses generates for the same fields.
-    """
+    """None when a kernel may raise cls on a device, else the first construct that cannot run there."""
     return _ConstructionPath(cls).reason()
 
 

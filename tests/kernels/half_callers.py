@@ -1,9 +1,3 @@
-"""Kernels over the half precision types, for tests/integration/test_half_forms.py.
-
-Each kernel is generic over `f16` and `bf16` and writes one function a row, in the order of the names the test module
-lists beside it.
-"""
-
 from krn import Matrix, Vector, items, kernel, math
 from krn import types as T
 

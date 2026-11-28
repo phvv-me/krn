@@ -8,14 +8,7 @@ from .dtypes import Dtype
 
 @value
 class GlobalAllocation:
-    """An array in global memory that the host allocates before the launch.
-
-    shape: the extents, one or more, each a non-negative int.
-    dtype: the element type, concrete and byte-addressable; packed, sub-byte and Python number types are refused.
-    capacity: the bytes the target can hold, or None when it reports none, which skips the size check.
-    target: the device name that the messages name.
-    covered: the elements the launch writes once each when the result is returned uninitialized, else None.
-    """
+    """An array in global memory that the host allocates before the launch."""
 
     shape: tuple[int, ...]
     dtype: Dtype
@@ -62,12 +55,7 @@ class GlobalAllocation:
 
 @value
 class OutputPlan:
-    """The host allocation of one returned array, planned before the launch that fills it.
-
-    name: the kernel's local that the launch returns. allocation: the global array the host allocates once per launch.
-    fill: the Python number the host writes into every element before the launch, or None for an uninitialized array.
-    Every launch allocates a fresh array that the caller owns, so no result aliases another.
-    """
+    """The host allocation of one returned array, planned before the launch that fills it."""
 
     name: str
     allocation: GlobalAllocation

@@ -80,9 +80,9 @@ class Legalizer(Rewriter):
         self.builder.emit(replace(renamed, body=body, results=results))
 
     def _spread(self, op: ops.For, renamed: ops.For) -> None:
-        """A loop distributed over the units of its level (the blocks of the grid, the threads of a block, the lanes
-        of a group) is the loop one unit runs: iteration `k` belongs to unit `k % units`, so the unit starts
-        `unit * step` past `start` and strides by `units * step`. A distributed loop carries no value."""
+        """A loop distributed over the units of its level (the blocks of the grid, the threads of a block, the lanes of
+        a group) is the loop one unit runs: iteration `k` belongs to unit `k % units`, so the unit starts `unit * step`
+        past `start` and strides by `units * step`."""
         b = self.builder
         with b.at(op.span), b.noted(("row", f"distributed.{renamed.level}")):
             unit, units = self._unit(renamed.level)
@@ -196,8 +196,7 @@ def legalize(kernel: Kernel, context: Context) -> Kernel | Dispatches:
 
 def spells_directly(target: Target, table: Table = TABLE) -> Callable[[Op], bool]:
     """The question the collectives pass asks of a planned node before it expands it: does `target` spell it in one
-    instruction, with a row of its own? A row every target has (the shuffle butterfly) is not one, and a node whose
-    class has no row on the target is not either, so the pass expands it as before. The mode is the default one."""
+    instruction, with a row of its own?"""
     site = Site(target=target, reproducibility=Reproducibility.NATIVE, threads=target.warp_size, consts={})
 
     def spells(op: Op) -> bool:

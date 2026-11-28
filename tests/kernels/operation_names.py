@@ -1,6 +1,3 @@
-"""Operations and plain functions for the name tests: an operation that a kernel can shadow with a local, a plain
-function named like a builtin, and an operation whose printed name nothing lowers."""
-
 from krn import types as T
 from krn._internals.operation import declaration, native, operation
 from krn.compiler.dtypes import F32

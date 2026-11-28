@@ -189,8 +189,7 @@ def canonicalize(kernel: Kernel) -> Kernel:
 @node
 class Dispatches:
     """The legal stage's form of a kernel that a grid barrier split: `launches` run in order, each a complete legal
-    `Kernel` whose own `workspaces` name the shared scratch. Workspaces with the same parameter name are one buffer,
-    allocated once by the launcher with the largest `count` any launch asks for. One launch is a one-element list."""
+    `Kernel` whose own `workspaces` name the shared scratch."""
 
     name: str
     launches: tuple[Kernel, ...]

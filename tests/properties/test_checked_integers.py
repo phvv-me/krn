@@ -1,7 +1,3 @@
-"""The `checked_*` integer forms on every device `krn.devices()` lists. Hypothesis draws operands whose exact results
-lie in range, and each form must return Python's exact integer; drawn operands whose exact result leaves the type must
-make the launch raise. The reference is Python's integers, which share no code with the kernel."""
-
 from functools import partial
 
 import numpy as np

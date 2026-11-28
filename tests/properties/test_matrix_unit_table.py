@@ -1,8 +1,3 @@
-"""`Target.matrix_unit` on every row `all_targets()` lists, against a rule stated here: Apple GPUs use the simdgroup
-unit, NVIDIA rows from compute capability 8.0 use the mma, and every other row has none. The oracle reads each row's
-class and sm, never its `tensor_core` table, so the printed rows are checked against a separate statement of the rule.
-"""
-
 from hypothesis import given
 from hypothesis import strategies as st
 

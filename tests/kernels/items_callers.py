@@ -1,6 +1,3 @@
-"""The tuple `items(n, m)` loops of tests/integration/test_items.py, each a kernel of one call, so that a failure names
-its loop. `mismatched` and `assigns_the_pair` are refused at capture, which the test checks by name."""
-
 from krn import Matrix, Tensor, items, kernel
 from krn import types as T
 

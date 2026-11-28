@@ -1,10 +1,3 @@
-"""compile.cpu.opt sets the speed level of the CPU backend: llvmlite's IR pipeline and its code generation at 0 to 3.
-
-On every CPU device `krn.devices()` lists, each level computes the same values. The level changes the optimized module,
-read through the kept assembly: level 3 leaves fewer instructions than level 0 for the same kernel. Size and
-fast-compile have no llvmlite level, so they are refused by name at launch.
-"""
-
 from pathlib import Path
 
 import numpy as np

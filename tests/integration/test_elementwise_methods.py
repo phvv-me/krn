@@ -1,8 +1,3 @@
-"""The elementwise methods that delegate to `krn.math`, on every device `krn.devices()` lists, each against NumPy: the
-method on a tile of a ragged 5 by 250 matrix, its in-place form on the whole tensor, and the edge values (NaN,
-infinities, signed zero, the thresholds themselves). Also the integer and half-precision forms, and `where` with a
-literal first."""
-
 import math
 
 import numpy as np
@@ -141,7 +136,6 @@ def test_the_taken_checked_arm_of_where_still_raises_overflow_on_every_device() 
         n[0, 0], d[0, 0] = 7, 2
 
 
-# an activation that needs an exponential reads the table of every code of the half, where the device has no form of it
 HALF = {
     "relu": (callers.half_relu, lambda x: np.where(x < 0.0, 0.0, x)),
     "gelu": (callers.half_gelu, lambda x: 0.5 * x * np.vectorize(math.erfc)(-x / math.sqrt(2.0))),

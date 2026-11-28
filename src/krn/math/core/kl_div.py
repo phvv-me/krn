@@ -18,11 +18,7 @@ def _divergence_series[F: fp](t: F) -> F:
 def kl_div[F: fp](x: F, y: F) -> F:
     """x * log(x / y) - x + y for positive x and y, computed as y * t**2 * S(t) with t = (x - y) / y while |t| is below
     3/4, so the difference of nearby terms does not cancel; y for x zero and y not below zero; infinity when x or y is
-    below zero, or x is positive and y is zero; NaN when either is NaN (scipy kl_div).
-
-    Precise, measured on apple_m4 over a dense grid of float32 pairs: 12 ulp, the worst just past the series radius,
-    where the two terms of the far form cancel by about a factor of four.
-    """
+    below zero, or x is positive and y is zero; NaN when either is NaN (scipy kl_div)."""
     t = (x - y) / y
     near = y * t * t * _divergence_series(t)
     ratio = x / y

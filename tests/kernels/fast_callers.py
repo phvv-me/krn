@@ -1,6 +1,3 @@
-"""Kernels that call one function of `krn.fast.math` on each element, for
-tests/integration/test_fast_half_types.py. Each is generic over the float type of its operands."""
-
 from krn import Vector, fast, items, kernel
 from krn import types as T
 

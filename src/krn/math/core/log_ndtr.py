@@ -15,6 +15,5 @@ def _log_ndtr[F: fp](x: F, splitter: float, error: float) -> F:
 @operation
 def log_ndtr[F: fp](x: F) -> F:
     """The natural log of ndtr, finite far into the lower tail: below zero it is log(erfcx(-x / sqrt 2) / 2) - x**2 / 2,
-    and above zero log1p(-erfc(x / sqrt 2) / 2). Measured on apple_m4 in float32 against scipy float64: max relative
-    error 3e-7 on x in [-40, 40] (the test asserts 2e-5 relative, with an absolute floor of 1e-6)."""
+    and above zero log1p(-erfc(x / sqrt 2) / 2)."""
     return _log_ndtr(x, 4097.0, 1.2101617104478969e-08)

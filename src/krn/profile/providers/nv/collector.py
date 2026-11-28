@@ -49,11 +49,7 @@ def _synchronize() -> None:
 
 
 class CUPTICollector(TraceCollector):
-    """Asynchronous CUPTI Activity collector — single-subscriber, low overhead.
-
-    kinds: the :class:`Activity` flags to collect. ``KERNEL``/``MEMCPY`` become typed
-    records; the rest become generic :class:`ActivityRecord`s.
-    """
+    """Asynchronous CUPTI Activity collector — single-subscriber, low overhead."""
 
     enabled_kinds: tuple[int, ...]
     scope: tuple[int, int, int] | None
@@ -124,11 +120,7 @@ class CUPTICollector(TraceCollector):
 
     @staticmethod
     def native_stream(handle: int) -> int:
-        """The CUPTI stream id of a CUDA stream handle in the current context, the id its kernels and copies carry.
-
-        CUPTI ids are native and per context; they are not the CUstream handle, so a launch can only be matched to
-        its records through this mapping.
-        """
+        """The CUPTI stream id of a CUDA stream handle in the current context, the id its kernels and copies carry."""
         return bindings.cupti.get_stream_id_ex(CUPTICollector._current_context(), handle, 0)
 
     @staticmethod
@@ -237,21 +229,14 @@ class CUPTICollector(TraceCollector):
         ]
 
     def append(self, record: Record) -> None:
-        """Append one raw record, evicting the oldest when the buffer is full.
-
-        An eviction is not a loss of a window's own records: `_records` refuses a window whose start was evicted.
-        """
+        """Append one raw record, evicting the oldest when the buffer is full."""
         if len(self.records) == self.records.maxlen:
             self.dropped_records += 1
         self.records.append(record)
         self.received_records += 1
 
     def checkpoint(self, activities: Activity) -> tuple[int, int]:
-        """Synchronize every stream in the captured context and freeze a raw cursor.
-
-        The first counter is monotone across reset(); the second is CUPTI's native loss, which a window
-        cannot recover, so a window whose native loss changed is refused.
-        """
+        """Synchronize every stream in the captured context and freeze a raw cursor."""
         if not self.running:
             raise RuntimeError("activity checkpoints require a running collector")
         if activities & ~self.kinds:

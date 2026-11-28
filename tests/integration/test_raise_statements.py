@@ -1,11 +1,3 @@
-"""`raise` inside a kernel on every device `krn.devices()` lists.
-
-A raise in each failing lane arrives as one group with its count, and the lanes that did not fail keep their writes. A
-single failing lane arrives bare, with the kernel note. The forms a device cannot carry are refused at capture with the
-rule that names them: a whole tensor as the argument, a host control-flow class, a bare `raise` outside a handler, and a
-dotted class name.
-"""
-
 import builtins
 import re
 

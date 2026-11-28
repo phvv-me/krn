@@ -154,10 +154,7 @@ def _ceil(number: int, divisor: int) -> int:
 
 class _RowsLoop:
     """A kernel whose declared chain sits in a rows loop (an `items` loop or a loop over the rows), as the kernel it is
-    with the loop's rows on the grid: the loop's index is the block's `x`, its body the top level. A row of a long axis
-    is then one column of blocks (the chunks of its row take the grid's `y`), where a loop of rows leaves one row to one
-    thread or one block, and chunking at the top level alone would never fire. A kernel with no such loop is its own
-    flattening."""
+    with the loop's rows on the grid: the loop's index is the block's `x`, its body the top level."""
 
     def __init__(self, kernel: Kernel) -> None:
         self.kernel = kernel
@@ -205,9 +202,7 @@ class _RowsLoop:
 
     @staticmethod
     def _loop(holder: For | While | If) -> For | While:
-        """The loop that counts the rows. An `items` loop is planned in two layouts that an `if` chooses between (the
-        threads' grid layout, and the flat one that walks the items by one index): the flat layout is the one a block
-        per row takes, since each row is then an item of that index."""
+        """The loop that counts the rows."""
         if isinstance(holder, If):
             flat = next((op for op in holder.orelse.ops if isinstance(op, While)), None)
             if flat is None:
@@ -222,11 +217,7 @@ class _RowsLoop:
     def _rows(self, loop: For | While) -> tuple[Value, Value | int, list[Op]]:
         """The row index the body reads, how many rows the loop runs, and the ops that compute that count outside the
         loop. A loop over `0..rows` in steps of one, or an `items` loop whose condition compares its index with the
-        count. The count is an integer when it is a constant, else the value (a runtime extent such as `x.shape[0]`)
-        defined before the loop, which becomes the grid's x extent as it is. An items loop's limit is a select between
-        the grid layout's per-thread limit and the number of items, and it is the number of items that counts the rows.
-        A count the condition computes from values defined before the loop (a cast of an extent, say) is loop
-        invariant, wherever the bridge placed it: the ops that compute it move to the top level."""
+        count."""
         known = {r: op.value for op in self.kernel.body.ops if isinstance(op, Const) for r in op.results}
         outside = {*self.kernel.params, *(r for op in self.kernel.body.ops[:-1] for r in op.results)}
         selects = {r: op for op in self.kernel.body.ops[:-1] if isinstance(op, Select) for r in op.results}
@@ -363,9 +354,7 @@ class ChunkPass(Pass):
     @staticmethod
     def _checked(built: Kernel) -> None:
         """A cut row keeps its checks (an `if` that fails), and a later phase tests what it read back from the
-        workspace. The verifier proves such a value alike in every thread of a block when no operation of the reading
-        phase writes that workspace; a check it cannot prove would strand the barriers after it in the threads that did
-        not fail, so the planned verifier would refuse the kernel, and the row is not cut."""
+        workspace."""
         divergent = divergent_values(built.body, (), block=True, workspaces=[w.ptr for w in built.workspaces])
         for op in built.body.ops:
             if guard(op) and op.cond in divergent:

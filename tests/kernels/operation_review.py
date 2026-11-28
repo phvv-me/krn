@@ -1,6 +1,3 @@
-"""Operations of the B1 review: a factory whose closures differ in their rows. The callers that reach them are in
-`operation_review_callers`."""
-
 from krn import types as T
 from krn._internals.operation import operation, refuse
 from krn.facts.targets import NV

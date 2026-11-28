@@ -216,7 +216,5 @@ def _built(lower: Services, operands: tuple[Expr, ...], shape: tuple[int, ...] |
 @missing(instead="is_ reads the classes of a float, a complex value or an integer: convert the value with .to(T.f32)")
 @declaration
 def is_[S: Scalar](x: S, word: int) -> u1:
-    """Whether `x` is in the classes whose flag value is the constant `word`.
-
-    It is the operation that `math.is_` selects."""
+    """Whether `x` is in the classes whose flag value is the constant `word`."""
     intercepted_by_capture("math.is_")

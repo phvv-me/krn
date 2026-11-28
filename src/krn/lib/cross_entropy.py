@@ -51,8 +51,7 @@ def cross_entropy(
     logits: Matrix[T.f32], targets: Vector[T.i32], *, ignore_index: int = -100, reduction: str = "mean"
 ) -> Tensor[T.f32]:
     """The cross-entropy of each row of `logits` against its target, reduced by `reduction`: `mean` over the counted
-    rows, `sum`, or `none` for one loss per row, with the loss of an ignored row 0. A target outside the classes of a
-    row that is not ignored raises ValueError, and a mean over no counted row raises ZeroDivisionError."""
+    rows, `sum`, or `none` for one loss per row, with the loss of an ignored row 0."""
     if reduction not in ("mean", "sum", "none"):
         raise ValueError(f"cross_entropy reduction must be 'mean', 'sum' or 'none', not {reduction!r}")
     rows = logits.shape[0]

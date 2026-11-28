@@ -31,12 +31,7 @@ def join(events: Sequence[Event]) -> Ticket[None]:
 
 
 class Lane(Stream):
-    """A stream whose tasks are Python callables, ordered with device work by events.
-
-    Each task runs in a copy of the submitter's context, so the current stream and any other `ContextVar` follow the
-    task and not the worker thread (on the free-threaded build a plain thread inherits the context, on the GIL build it
-    does not). A lane waits on a failed event by becoming poisoned: later tasks resolve with that error without running.
-    """
+    """A stream whose tasks are Python callables, ordered with device work by events."""
 
     @abstractmethod
     def run[R](self, fn: Callable[[], R]) -> Ticket[R]:
@@ -83,11 +78,8 @@ class Channel[T](ABC):
 
 
 class Latest[T](ABC):
-    """The egress to one consumer: any thread puts, one asyncio task gets, and items merge when the consumer is behind.
-
-    Memory per request stays bounded by one merged item, and the producing lane never blocks on a slow client. A
-    doorbell shared by all `Latest`s wakes the event loop once per burst, not once per token.
-    """
+    """The egress to one consumer: any thread puts, one asyncio task gets, and items merge when the consumer is
+    behind."""
 
     @abstractmethod
     def put(self, item: T) -> None: ...
@@ -111,11 +103,7 @@ class Move(StrEnum):
 
 @node
 class Memory:
-    """What the machine's memory allows. It comes from the facts of the machine, never from the program.
-
-    shared: host and device see the same memory (Apple silicon, MI300A, GB10, GH200 with coherent access, a CPU alone).
-    can_map: the device can read pinned host memory in place.
-    """
+    """What the machine's memory allows. It comes from the facts of the machine, never from the program."""
 
     shared: bool
     can_map: bool = False
@@ -148,11 +136,7 @@ class Moved[T: Scalar]:
 
 @node
 class Transfer:
-    """Moves a tensor between places by the route the machine's memory allows; elided routes touch no engine.
-
-    The returned `Moved` is what the next stage orders on: the source itself and `after` when the copy is elided, the
-    destination and the copy's own event otherwise. The pipeline code is the same on every machine.
-    """
+    """Moves a tensor between places by the route the machine's memory allows; elided routes touch no engine."""
 
     device: Device
     memory: Memory

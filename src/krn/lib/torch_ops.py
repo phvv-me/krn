@@ -47,12 +47,7 @@ def register(
 
 
 def register_autograd(name: str, backward: Callable[..., tuple[torch.Tensor | None, ...]]) -> None:
-    """Differentiate `krn::<name>` with `backward(grad, *reads) -> grads`, one gradient per input.
-
-    The backward names the inputs it reads after the output gradient, by parameter name. torch saves only tensors for
-    backward, so each name must be a tensor input, and `save_for_backward` keeps each one. Its body is torch operations
-    or other krn operators.
-    """
+    """Differentiate `krn::<name>` with `backward(grad, *reads) -> grads`, one gradient per input."""
     schema = getattr(torch.ops.krn, name).default._schema
     if not schema.returns:
         raise TypeError(f"krn::{name} writes in place and returns None, so it has no output to differentiate")
@@ -80,11 +75,7 @@ def register_autograd(name: str, backward: Callable[..., tuple[torch.Tensor | No
 
 
 def boundary(flag: torch.Tensor, error: Exception) -> None:
-    """Wait for the device, then raise `error` when a flagged operator recorded its failure in `flag`.
-
-    Call it before any consumer of the flagged output and after each graph replay. The adapter does not call it, so a
-    consumer that reads the output without it gets no check.
-    """
+    """Wait for the device, then raise `error` when a flagged operator recorded its failure in `flag`."""
     if flag.device.type != "cpu":
         torch.accelerator.synchronize(flag.device)
     if flag.item():

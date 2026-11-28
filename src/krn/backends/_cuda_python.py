@@ -111,9 +111,7 @@ class Program:
 
 
 class ContextDevice(ABC):
-    """A device whose CUDA context holds the programs a cuda-python launch runs. The backend has no device state: each
-    device loads a program once and keeps it, and raises its dynamic shared limit once, so one backend instance serves
-    every device."""
+    """A device whose CUDA context holds the programs a cuda-python launch runs."""
 
     @abstractmethod
     def load(self, program: Program) -> NativeKernel:
@@ -214,8 +212,7 @@ class Encoded(Staged):
 
 class PreparedLaunch(Prepared):
     """A CUDA launch whose tensor pointers are written into slots it owns, so its tuple of C values stays the one the
-    kernel packed, and nothing is packed or encoded again. The slots are written and launched under one lock, since a
-    launch reads them when it is queued."""
+    kernel packed, and nothing is packed or encoded again."""
 
     def __init__(self, encoded: Encoded, slots: tuple[tuple[int, ctypes.c_uint64], ...]) -> None:
         super().__init__(encoded.errors)
@@ -287,8 +284,7 @@ def _holds_tensor(kind: StructType) -> bool:
 
 class CudaPythonBackend(Backend):
     """Compiles each lowered kernel once per key, independent of the device, and launches it on the stream of whichever
-    device the stream belongs to. Its state is the program of each compiled key, which no device owns, and the module
-    each context printed last, so admission and lowering of one plan print once."""
+    device the stream belongs to."""
 
     name = "cuda-python"
     makes = frozenset(
@@ -318,8 +314,7 @@ class CudaPythonBackend(Backend):
 
     def admit(self, kernel: IrKernel, target: Target, geometry: Geometry) -> None:
         """Cross the passes every backend crosses (a barrier every thread of its group reaches), and check the features,
-        instructions and shared bytes the target lacks. What a printer cannot print yet is refused where the kernel is
-        printed, `lower` or `lower_legal`, which a build runs next, before compilation."""
+        instructions and shared bytes the target lacks."""
         if (refusal := target_refusal(boundary.lower(kernel, target, PASSES).kernel, target)) is not None:
             raise refusal.error()
         check_numerics(kernel, target)
@@ -524,11 +519,7 @@ class CudaPythonBackend(Backend):
         stream: Stream,
         target: str,
     ) -> None:
-        """One kernel launch on `stream`, in the clusters of `cluster` when one is given. A kernel that can fail takes
-        its error buffer's pointer after its ABI parameters, and a cooperative one takes the grid barrier's workspace
-        after that, zeroed before the launch and freed on the stream behind it. The stream expects the error buffer
-        before the marker that the launch returns. The zeroing and the readback are krn's own copies, each an internal
-        span inside the launch's, so its device records carry their own external ids."""
+        """One kernel launch on `stream`, in the clusters of `cluster` when one is given."""
         core = core_stack().stream(_handle(stream))
         if kernel.errors is not None and core.capturing:
             raise TargetError(
@@ -596,10 +587,7 @@ class CudaPythonBackend(Backend):
 
     def _build(self, lowered: Lowered, *, sass: Path | None = None) -> Build:
         """The build of the lowered text, held in process memory by its stack and key, so a launch on any device and an
-        inspection of one kernel share one compile with or without a cache directory. Below that, the cache directory's
-        record of this identity, else a fresh compile. With `sass`, the tool derives the cubin's SASS once and the entry
-        is stored again, so a later hit has it. The printed text carries every semantic of the kernel, so the identity
-        needs no snapshot."""
+        inspection of one kernel share one compile with or without a cache directory."""
         identity = ArtifactIdentity(
             route=route(lowered.target.arch),
             flags=(*lowered.options, f"threads={lowered.threads}"),
@@ -651,10 +639,8 @@ NVVM_LEVELS = {Opt.O0: 0, Opt.O1: 1, Opt.O2: 2, Opt.O3: 3}
 
 
 def optimization_flags(target: Target, *, debug: bool) -> tuple[str, ...]:
-    """The libNVVM level `compile.cuda.opt` names, as `-opt=<n>`, and none when it is unset. libNVVM takes 0 to 3
-    only, so size and fast-compile are refused by name. A build with debug information is `-g`, which libNVVM takes
-    only at
-    `-opt=0`: the level must be 0 there, which the build already passes, so no second flag is added."""
+    """The libNVVM level `compile.cuda.opt` names, as `-opt=<n>`, and none when it is unset. libNVVM takes 0 to 3 only,
+    so size and fast-compile are refused by name."""
     if (opt := current_settings().compile.cuda.opt) is None:
         return ()
     if (level := NVVM_LEVELS.get(opt)) is None:

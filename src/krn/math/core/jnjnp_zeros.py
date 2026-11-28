@@ -31,8 +31,7 @@ def _jnjnp_nodes[F: fp](index: Vector[F], width: F, tol: F):
 
 def jnjnp_zeros(nt: int, dtype: type = np.float64, device=None) -> tuple[Tensor, Tensor, Tensor, Tensor]:
     """The first nt zeros of J_n (t = 0) and of J_n' (t = 1) for every order n, ascending, with the order n and the
-    serial number m (from 1; the origin is m = 0), as scipy.special.jnjnp_zeros(nt). The candidates come from the
-    device; the merge orders them on the host. J_0' repeats the zeros of J_1, and a tie puts the J_n zero first."""
+    serial number m (from 1; the origin is m = 0), as scipy.special.jnjnp_zeros(nt)."""
     count = 2 * (nt + 1) * nt
     found = launch_rule(_jnjnp_nodes, count, dtype, device, float(nt), _settle_tolerance(dtype)).numpy()
     pair = np.arange(count) // nt

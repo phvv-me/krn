@@ -22,11 +22,7 @@ _frames: ContextVar[list[SpanToken] | None] = ContextVar("krn_auto_spans", defau
 
 
 def tracer(*, present: frozenset[Vendor] = frozenset()) -> Tracer:
-    """Detect and cache the native annotation and activity backend.
-
-    present: vendors on this host (`GPU.vendor` values). Only the first call's value
-        counts, since detection never repeats for the life of the process.
-    """
+    """Detect and cache the native annotation and activity backend."""
     global _tracer
     with _TRACER_LOCK:
         if _tracer is None:
@@ -82,11 +78,7 @@ def _callbacks() -> tuple[tuple[int, Callable[..., None]], ...]:
 
 
 def enable_auto(codes: Iterable[CodeType]) -> None:
-    """Enable PEP 669 events only on `codes`, sparing every other function a callback.
-
-    All or nothing: each registration is undone in reverse order if a later one fails, so a failed start
-    leaves no tool id, callback or local event behind, and the previously selected codes stay selected.
-    """
+    """Enable PEP 669 events only on `codes`, sparing every other function a callback."""
     global _codes
     selected = tuple(dict.fromkeys(codes))
     monitor = sys.monitoring

@@ -6,9 +6,8 @@ from .llvm_type import TARGET, ScalarType
 
 
 class Literal:
-    """Booleans as `true` and `false`, integers in two's complement, and floats as the hex of their binary value: an
-    f16 as `0xH` and its 16 bits, f32 and f64 as the hex of the double that holds the same value. A packed word is a
-    vector of its lanes, low lane first, which a zero word spells `zeroinitializer`."""
+    """Booleans as `true` and `false`, integers in two's complement, and floats as the hex of their binary value: an f16
+    as `0xH` and its 16 bits, f32 and f64 as the hex of the double that holds the same value."""
 
     @classmethod
     def of(cls, value: int | float | bool, dtype: Dtype, span: Span | None = None) -> str:

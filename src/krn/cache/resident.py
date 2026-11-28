@@ -10,11 +10,7 @@ from .ledger import Entry, record, touch
 
 
 class Resident[T]:
-    """The table `build(device)` makes, kept on each device that reads it.
-
-    `build` returns one device tensor or one struct of them. Define a `Resident` once, at module level, and ask it
-    for the table where a kernel needs one: `TABLE.on(device)` builds it on the first call and hands back the kept one
-    after. `krn.cache.usage()` lists what each device keeps and `krn.cache.clear()` lets it go."""
+    """The table `build(device)` makes, kept on each device that reads it."""
 
     def __init__(self, build: Callable[[Device], T]) -> None:
         self.build = build

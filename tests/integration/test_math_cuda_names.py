@@ -1,11 +1,3 @@
-"""The names of the CUDA Math API that `krn.math` took on 2026-11-16, on every device `krn.devices()` lists.
-
-The float functions (`fdim`, `rcbrt`, `rhypot`, the lengths of three and four values with their reciprocals,
-`sincospi`, `scalbln`) are checked against NumPy's float64 result of the same float32 operands, in units of the last
-place. The directed differences are checked against the exact difference as a fraction, so no rounding stands between
-the device and the answer. The integer intrinsics (`umul24`, `sad`, `usad`, the byte swaps, `fns`) are checked bit for
-bit, `fns` against the search its definition spells out."""
-
 from fractions import Fraction
 
 import numpy as np
@@ -86,9 +78,7 @@ def swapped(short: Vector[T.u16], long: Vector[T.u64], out_short: Vector[T.u16],
 
 
 def find_nth_set(mask: int, base: int, offset: int) -> int:
-    """The search CUDA defines for `__fns`.
-
-    It goes from bit `base`, upward or downward, to the |offset|-th set bit."""
+    """The search CUDA defines for `__fns`."""
     base &= 31
     if offset == 0:
         return base if (mask >> base) & 1 else 0xFFFFFFFF
@@ -103,9 +93,7 @@ def find_nth_set(mask: int, base: int, offset: int) -> int:
 
 
 def float_operands(count: int = 3000) -> tuple[np.ndarray, ...]:
-    """Four float32 vectors of 144 + `count` operands.
-
-    They hold every pairing of the special values, then a seeded sample over six decades."""
+    """Four float32 vectors of 144 + `count` operands."""
     rng = np.random.default_rng(2026)
     special = np.array([0.0, -0.0, 1.0, -1.0, np.inf, -np.inf, np.nan, 3.0e38, 1e-30, 2.5, -8.0, 27.0], np.float32)
     spread = [(rng.standard_normal(count) * 10.0 ** rng.uniform(-3, 3, count)).astype(np.float32) for _ in range(2)]
@@ -124,7 +112,7 @@ def test_the_float_names_are_within_three_last_places_of_numpy_on_every_device()
     wide = [value.astype(np.float64) for value in (a, b, c, d)]
     with np.errstate(all="ignore"):
         length3 = np.sqrt(wide[0] ** 2 + wide[1] ** 2 + wide[2] ** 2)
-        length3[np.isinf(wide[0]) | np.isinf(wide[1]) | np.isinf(wide[2])] = np.inf  # an infinity wins over a NaN
+        length3[np.isinf(wide[0]) | np.isinf(wide[1]) | np.isinf(wide[2])] = np.inf
         length4 = np.sqrt(length3**2 + wide[3] ** 2)
         length4[np.isinf(length3) | np.isinf(wide[3])] = np.inf
         unordered = np.isnan(wide[0]) | np.isnan(wide[1])
@@ -145,7 +133,7 @@ def test_the_float_names_are_within_three_last_places_of_numpy_on_every_device()
             rounded = want.astype(np.float32)
             assert np.array_equal(np.isnan(out), np.isnan(want)), (device.target.arch, name, "NaN")
             assert np.array_equal(np.isinf(out), np.isinf(rounded)), (device.target.arch, name, "infinity")
-            kept = np.isfinite(rounded) & (np.abs(want) > 1e-37)  # above the subnormals, which a device may flush
+            kept = np.isfinite(rounded) & (np.abs(want) > 1e-37)
             assert last_places(out[kept], want[kept]).max() <= 3, (device.target.arch, name)
 
 
@@ -155,7 +143,7 @@ def test_sincospi_is_the_pair_of_sinpi_and_cospi_on_every_device() -> None:
     for device in krn.devices():
         sine, cosine, each = (np.zeros_like(x) for _ in range(3))
         turned[device](x, sine, cosine, each)
-        assert np.array_equal(sine + cosine, each), device.target.arch  # the bits of the two functions called apart
+        assert np.array_equal(sine + cosine, each), device.target.arch
         assert np.allclose(sine, np.sin(angle), rtol=0, atol=4e-7), device.target.arch
         assert np.allclose(cosine, np.cos(angle), rtol=0, atol=4e-7), device.target.arch
 
@@ -176,19 +164,18 @@ def test_a_directed_difference_is_the_neighbor_of_the_exact_one_on_its_side_on_e
         for index, value in enumerate(exact):
             low, high = Fraction(float(down[index])), Fraction(float(up[index]))
             assert low <= value <= high, (device.target.arch, a[index], b[index], down[index], up[index])
-            # the two results are one value when the difference is exact, and neighbors when it is not
             step = float(np.nextafter(down[index], np.float32(np.inf)))
             assert high == low or float(up[index]) == step, (device.target.arch, a[index], b[index])
             toward = down[index] if value >= 0 else up[index]
             assert zero[index] == toward, (device.target.arch, a[index], b[index], zero[index])
-        assert not np.signbit(up[4]) and np.signbit(down[4]), device.target.arch  # 0 - 0 is +0, and -0 rounding down
+        assert not np.signbit(up[4]) and np.signbit(down[4]), device.target.arch
 
 
 def test_the_integer_intrinsics_match_their_definitions_bit_for_bit_on_every_device() -> None:
     rng = np.random.default_rng(3)
     x, y, z = (rng.integers(0, 2**32, 3000, dtype=np.uint64).astype(np.uint32) for _ in range(3))
     s, t = (rng.integers(-(2**31), 2**31, 3000).astype(np.int32) for _ in range(2))
-    s[:1500] = rng.integers(-34, 35, 1500)  # the counts `fns` searches by
+    s[:1500] = rng.integers(-34, 35, 1500)
     x[:8], y[:8], s[:8] = 0x80000001, [0, 31, 0, 31, 5, 37, 0, 31], [1, -1, 2, -2, 0, 1, 0, 0]
     wants = [
         ((x.astype(np.uint64) & 0xFFFFFF) * (y.astype(np.uint64) & 0xFFFFFF)).astype(np.uint32),

@@ -1,15 +1,3 @@
-"""Litmus shapes of relaxed atomics with and without fences, across blocks, on every device `krn.devices()` lists.
-
-Each trial is a pair or quadruple of blocks that race on one or two cells. Every shared access is a relaxed atomic
-(`atomic.exch` for a store, `atomic.or_` with zero for a load), so the only orderings are the `thread.fence_*` calls of
-each shape. A trial's blocks wait at a bounded start gate (1024 polls, then they go on alone), so their accesses overlap
-as often as the device lets them. Each launch records every trial's outcome, and a run passes only when every observed
-outcome is in the allowed set of its shape: the forbidden count is exactly zero.
-
-A litmus test can show a forbidden outcome but cannot prove its absence, so a zero count is evidence only for the
-trials run. A device that refuses a shape by name counts it as not run (tests.helpers.named_refusals), and a test that
-no device could run is skipped."""
-
 from collections import Counter
 from collections.abc import Callable
 from itertools import product
@@ -26,14 +14,13 @@ from ..helpers.named_refusals import ran
 
 TRIALS = 4096
 LAUNCHES = 3
-THREADS = 32  # one warp or simdgroup per block; only thread 0 of each block takes part
-SENTINEL = 99  # a trial that no thread wrote keeps this value, which is outside every allowed set
+THREADS = 32
+SENTINEL = 99
 
-# The modification orders of two writes of 1 and 2 to one cell after its initial 0, as the rank of each value.
 ORDERS = ({0: 0, 1: 1, 2: 2}, {0: 0, 2: 1, 1: 2})
-MESSAGE_ALLOWED = frozenset({0, 1, 3})  # outcome 2 * flag + data: flag 1 with data 0 (code 2) is forbidden
-BUFFERING_ALLOWED = frozenset({(0, 1), (1, 0), (1, 1)})  # (seen y, seen x): both zero is forbidden
-READ_READ_ALLOWED = frozenset((a, b) for a, b in product(range(3), repeat=2) if a <= b)  # reads never run backward
+MESSAGE_ALLOWED = frozenset({0, 1, 3})
+BUFFERING_ALLOWED = frozenset({(0, 1), (1, 0), (1, 1)})
+READ_READ_ALLOWED = frozenset((a, b) for a, b in product(range(3), repeat=2) if a <= b)
 TWO_READERS_ALLOWED = frozenset(
     (3 * a1 + a2, 3 * c1 + c2)
     for a1, a2, c1, c2 in product(range(3), repeat=4)

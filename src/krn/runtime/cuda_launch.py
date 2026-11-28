@@ -66,10 +66,7 @@ class LaunchTensor(metaclass=ABCMeta):
 
     @cached_property
     def record(self) -> bytes:
-        """The words a launch passes after the pointer, an int64 each.
-
-        They are the shape, the element strides and the element offset. A tensor's view never changes, so they are
-        packed once."""
+        """The words a launch passes after the pointer, an int64 each."""
         view = self.view
         return struct.pack(f"<{2 * len(view.shape) + 1}q", *view.shape, *view.element_strides, view.element_offset)
 

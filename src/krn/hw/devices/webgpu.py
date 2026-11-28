@@ -17,11 +17,7 @@ def _software(info: Mapping[str, str | int], name: str) -> bool:
 
 
 class WGPUProbe(Probe[ReadingAdapter]):
-    """Adapters the WebGPU runtime enumerates, including software renderers.
-
-    The PCI vendor id, when the adapter reports one, names the vendor; the brand in the name is the fallback.
-    Software renderers (adapter type CPU, llvmpipe, lavapipe, SwiftShader) keep kind SOFTWARE.
-    """
+    """Adapters the WebGPU runtime enumerates, including software renderers."""
 
     def available(self) -> Availability:
         if wgpu is None:

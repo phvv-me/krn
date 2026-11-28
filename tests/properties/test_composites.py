@@ -1,10 +1,3 @@
-"""The composites of `krn.math` that Metal lacks, against Python's float64 libm on every device `krn.devices()` lists.
-
-Hypothesis draws float32 operands across each function's domain, with the specials (zeros, infinities and NaN) among
-them and no subnormals, since a device flushes float32 subnormals. Each result must match the float64 reference: the
-specials exactly, and every other result within the maximum ULP measured on the M4 Pro over the exhaustive sweep.
-"""
-
 import math
 from collections.abc import Callable
 
@@ -18,7 +11,7 @@ from krn import math as kmath
 from krn import types as T
 from krn.facts.targets import Flush, Target
 
-BOUND = {"cbrt": 1.0, "expm1": 4.6, "log1p": 4.0, "erf": 2.0, "erfc": 5.5, "hypot": 2.0}  # measured max ULP, rounded up
+BOUND = {"cbrt": 1.0, "expm1": 4.6, "log1p": 4.0, "erf": 2.0, "erfc": 5.5, "hypot": 2.0}
 
 
 @kernel
@@ -57,7 +50,7 @@ def hypot_of(x: Vector[T.f32], y: Vector[T.f32], out: Vector[T.f32]) -> None:
         out[i] = kmath.hypot(x[i], y[i])
 
 
-FLOAT32_OVERFLOW = float(2.0**128 - 2.0**103)  # the smallest float64 that rounds to infinity in float32
+FLOAT32_OVERFLOW = float(2.0**128 - 2.0**103)
 
 
 def operands(low: float, high: float) -> st.SearchStrategy[float]:

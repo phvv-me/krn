@@ -16,17 +16,7 @@ def _recip(_: Services, operands: tuple[Expr, ...], shape: Shape, span: Span) ->
 @compose(_recip, NV, Apple, operands=FLOAT32_64)
 @operation
 def recip[F: fp](x: F) -> F:
-    """IEEE 1 / x, correctly rounded; 1 / 0 returns infinity, never an exception.
-
-    Supported on (generated):
-        NVIDIA: sm_80+ native (bf16 refused; f16 refused)
-        Apple: apple_m1+ refused (reciprocal needs f32 or f64, got bf16) (f32 native)
-        AMD: gfx942+ native (bf16 refused; f16 refused)
-        CPU: avx2+ native (bf16 refused; f16 refused)
-    Requires: NVIDIA from sm_80: CUDA 11.0, driver 450.80.02, PTX ISA 7.0; Apple from apple_m1: Apple7; AMD from
-        gfx942: gfx942; CPU from avx2: AVX2.
-
-    """
+    """IEEE 1 / x, correctly rounded; 1 / 0 returns infinity, never an exception."""
     return 1.0 / x
 
 

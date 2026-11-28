@@ -37,13 +37,5 @@ def interleave_bits(
     odd: u8 | u16 | u32 | Tile[u8] | Tile[u16] | Tile[u32],
 ) -> u16 | u32 | u64 | Tile[u16] | Tile[u32] | Tile[u64]:
     """Bit 2i of the result is bit i of `even`, and bit 2i+1 is bit i of `odd`: the Morton (Z-order) key of two
-    coordinates. Each u8 pair gives a u16, each u16 pair a u32 and each u32 pair a u64, on scalars and tiles alike.
-    Every bit pattern is in the domain, so there are no ties and no NaN. `deinterleave_bits` is the inverse.
-
-    Supported on:
-        every target: each operand is widened and spread with the shift, or and mask steps of Morton codes, and the
-        odd one shifts into place. No target has a faster row, since PTX and GCN have no bit-deposit instruction and
-        Apple's `air.interleave` is not lowered by the M4 Pro's compiler, so Apple takes this route too
-
-    """
+    coordinates. Each u8 pair gives a u16, each u16 pair a u32 and each u32 pair a u64, on scalars and tiles alike."""
     intercepted_by_capture("math.interleave_bits")

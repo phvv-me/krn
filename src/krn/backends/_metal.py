@@ -287,8 +287,7 @@ class Encoded(Staged):
 
     def _reading(self, dispatch: Dispatch, buffer: MTLBuffer, arguments: Sequence[HostArgument]) -> Dispatch:
         """The dispatch with `buffer` as its error buffer: the last buffer it binds, or the last address of its inline
-        block. A block too long to pass inline is a buffer every start of the launch shares, and a kernel that prints
-        binds its counter after the error buffer, so either is addressed anew."""
+        block."""
         if dispatch.sink is None and not dispatch.reached:
             return replace(dispatch, buffers=(*dispatch.buffers[:-1], buffer))
         if dispatch.sink is None and dispatch.block:
@@ -607,9 +606,8 @@ def _refuse_breakpoints(kernel: IrKernel, target: Target) -> None:
 
 
 class Bindings:
-    """What the arguments of one launch bind, in the order the printer declares the kernel's parameter slots: the
-    buffer of each pointer slot, and the word of each other slot. A tensor passes its buffer and its packed record. A
-    struct and a number are flattened slot by slot."""
+    """What the arguments of one launch bind, in the order the printer declares the kernel's parameter slots: the buffer
+    of each pointer slot, and the word of each other slot. A tensor passes its buffer and its packed record."""
 
     @staticmethod
     def _packed(slot: Slot, number: Number) -> bytes:

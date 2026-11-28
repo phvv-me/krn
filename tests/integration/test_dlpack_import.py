@@ -1,7 +1,3 @@
-"""`krn.tensor` shares a DLPack producer's memory only where the device can honor the producer, and copies every other
-array. With `copy=False` it refuses the copy by name and names the route that copies. The zero-copy cases are in
-test_dlpack_zero_copy.py."""
-
 import numpy as np
 import pytest
 

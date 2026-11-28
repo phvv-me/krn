@@ -1,7 +1,3 @@
-"""The column kernels of `krn.data.columns`, on every device `krn.devices()` lists, each checked against Python:
-validity and null flags, gathers and scatters that null the rows they miss, range copies, strided folds and counts,
-first matches, selected rows and null replacement. A null is a row whose validity bit is clear."""
-
 import numpy as np
 
 import krn

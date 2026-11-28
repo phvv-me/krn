@@ -20,22 +20,7 @@ def _rsqrt(_: Services, operands: tuple[Expr, ...], shape: Shape, span: Span) ->
 @compose(_rsqrt, NV, Apple, operands=FLOAT32_64)
 @operation
 def rsqrt[F: fp](x: F) -> F:
-    """1 / sqrt(x) in the operand's own type. The quotient of one by the root rounds twice, up to 1.49 ULP, so it is
-    corrected by one Newton step on its exact residual 1 - x r**2, which 2 fused products hold in 2 floats: the
-    result is then within 0.5 ULP in float32 over the 4,159,504 points of the sweep of the tests, on neon and on
-    avx2. The NVIDIA and Apple rows are their own forms and do not use this body.
-
-    A negative x returns NaN, never an exception.
-
-    Supported on (generated):
-        NVIDIA: sm_80+ native (bf16 refused; f16 refused)
-        Apple: apple_m1+ refused (rsqrt needs f32 or f64, got bf16) (f32 native)
-        AMD: gfx942+ native (bf16 refused; f16 refused)
-        CPU: avx2+ native (bf16 refused; f16 refused)
-    Requires: NVIDIA from sm_80: CUDA 11.0, driver 450.80.02, PTX ISA 7.0; Apple from apple_m1: Apple7; AMD from
-        gfx942: gfx942; CPU from avx2: AVX2.
-
-    """
+    """1 / sqrt(x) in the operand's own type."""
     estimate = 1.0 / sqrt(x)
     high = x * estimate
     low = fma(x, estimate, -high)

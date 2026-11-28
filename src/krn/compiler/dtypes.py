@@ -39,8 +39,7 @@ STANDARD_BITS = (8, 16, 32, 64)
 @cache
 def _largest(exp_bits: int, man_bits: int, special: Special) -> float:
     """(1 + m / 2^man) * 2^(e - bias) at the top code that stays finite. An IEEE format reserves the all-ones exponent
-    for inf and nan, and e4m3fn reserves its all-ones mantissa for nan; the FNUZ bias is one higher. A format wider
-    than a Python float, as binary128 is, holds every Python float, so its largest value reads as an infinity."""
+    for inf and nan, and e4m3fn reserves its all-ones mantissa for nan; the FNUZ bias is one higher."""
     if exp_bits > 11:
         return math.inf
     bias = 2 ** (exp_bits - 1) - 1 + (special is Special.FNUZ)
@@ -58,10 +57,7 @@ def _largest(exp_bits: int, man_bits: int, special: Special) -> float:
 @node
 class Dtype:
     """`bits` is the total width and `man` the mantissa bits of a float. `fnuz` is the FNUZ convention of an fp8 (no
-    negative zero, one NaN code, bias one higher), a float of its own beside the OCP format of the same widths.
-    PY_INT and PY_FLOAT are Python numbers: literals and runtime dimensions such as `x.shape[0]`, which adopt the type
-    of the other operand. PY_BOOL is a Python bool launch argument, which adopts u1 alone; a bool literal is u1 itself.
-    An unsigned float such as e8m0 has no sign bit in its width."""
+    negative zero, one NaN code, bias one higher), a float of its own beside the OCP format of the same widths."""
 
     kind: Kind
     bits: int = 0
@@ -144,8 +140,7 @@ class Dtype:
     def arithmetic(self) -> bool:
         """Whether the machine computes in this type. A float of fewer than 16 bits has no instruction: its operators
         and its basic functions read a table of every code (`krn.compiler.tabled`), and anything else goes through
-        `.to(T.f32)`. A complex value of two such parts is stored and converted only. A token has no arithmetic at
-        all."""
+        `.to(T.f32)`."""
         stored = (self.is_float and self.bits < 16) or (self.part is not None and not self.part.arithmetic)
         return self.kind is not Kind.TOKEN and not stored
 
@@ -185,8 +180,7 @@ class Dtype:
 
     def literal(self, value: bool | int | float, what: str) -> bool | int | float:
         """A Python value as this type by the kernel-literal rule: it adopts the type and must fit, else OverflowError
-        naming `what`. A bool converts to u1 or a Python bool only, and a number to a number type only. A Python `int`
-        or `float` type has no width to adopt, so it takes the number as it is."""
+        naming `what`. A bool converts to u1 or a Python bool only, and a number to a number type only."""
         is_bool = isinstance(value, bool)
         if is_bool != (self.kind is Kind.PY_BOOL) and not (is_bool and self == U1):
             raise TypeError(f"{what} takes {self}, and a Python {type(value).__name__} does not convert to it")
@@ -257,9 +251,7 @@ def complex_of(part: Dtype) -> Dtype:
 
 
 def rational_of(part: Dtype) -> Dtype:
-    """The fraction whose numerator is of the signed type `part`: `rational_of(I32)` is q64.
-
-    Its two parts are stored as a pair of `part`, and the second holds the bits of the unsigned denominator."""
+    """The fraction whose numerator is of the signed type `part`: `rational_of(I32)` is q64."""
     return canonical(Dtype(Kind.RATIONAL, 2 * part.bits, part=part))
 
 
@@ -330,8 +322,7 @@ def is_sketch_type[V](found: Sketch | V | None) -> TypeGuard[type[scalar.Scalar]
 @cache
 def from_sketch[S: scalar.Scalar](sketch: type[S]) -> Dtype:
     """The dtype of a type of `krn.T`: `T.f32` is `fp[L[8], L[23], ieee]`. Of the float conventions only FNUZ is kept,
-    as a dtype of its own; the other conventions are the OCP format of their widths. Found once a type: every tensor
-    a call makes asks for its element's."""
+    as a dtype of its own; the other conventions are the OCP format of their widths."""
     if sketch is bool:
         raise TypeError("bool is not a krn type: write T.u1, the one-bit type, for a comparison result or a flag")
     if sketch in floating.PACKED:
@@ -384,8 +375,7 @@ def as_dtype[V](element: Dtype | Sketch | V) -> Dtype:
 
 class Arithmetic(StrEnum):
     """STRICT is the rule: the same type stays and wraps, a literal adopts the type, and any mix of two types is an
-    error that names both. The owner chose it on 2026-10-31. LOSSLESS (value-preserving implicit widening) stays as a
-    possible later relaxation and is what the tests use to show what STRICT rejects."""
+    error that names both. The owner chose it on 2026-10-31."""
 
     LOSSLESS = auto()
     STRICT = auto()

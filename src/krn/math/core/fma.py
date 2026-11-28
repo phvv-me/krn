@@ -31,9 +31,5 @@ def fma[T: Scalar](
     b: T | float | Tile[T] | Tensor[T],
     c: T | float | Tile[T] | Tensor[T],
 ) -> T | Tile[T] | Tensor[T]:
-    """`a * b + c` with one rounding, in the type of the operands (`fma.rn.f32`, `v_fma_f32`, `fma`).
-
-    More operands are pairs, a multiplier and a term, each one more fused step on the result so far, in the
-    order written: `fma(c3, x, c2, x, c1, x, c0)` is Horner's rule with one rounding a step, and its factors
-    need not be one value."""
+    """`a * b + c` with one rounding, in the type of the operands (`fma.rn.f32`, `v_fma_f32`, `fma`)."""
     intercepted_by_capture("math.fma")

@@ -73,13 +73,7 @@ type Empty[T: Scalar] = (
 
 
 class CUDAEvent(Completion):
-    """A point in a stream that records the device clock, so `elapsed_since` works between any two.
-
-    It settles the launches its stream expected up to its marker, and raises what they report. An event whose launches
-    are not settled here stays unsettled in the stream until a later marker settles them, so dropping it loses nothing.
-    An event with subscribers is settled by the device's waiter, which blocks in the event's blocking sync and raises
-    what its launches report; `wait` is `Completion.wait`.
-    """
+    """A point in a stream that records the device clock, so `elapsed_since` works between any two."""
 
     def __init__(
         self, device: CUDADevice, core: NativeEvent, expected: ExpectedLaunches, covered: int, keeper: Keeper
@@ -195,10 +189,7 @@ class CUDAStream(Stream):
         self._expected.expect(launch)
 
     def seal(self) -> tuple[Passed, int]:
-        """Mark the launches queued so far for a wait on the whole device the caller makes next.
-
-        Their holds wait on the marker, and the number is the newest launch whose error buffer the wait covers, so a
-        launch another thread queues after the seal is neither released nor settled by it."""
+        """Mark the launches queued so far for a wait on the whole device the caller makes next."""
         marker = Passed()
         self._keeper.mark(marker)
         return marker, self._expected.cover()
@@ -233,9 +224,7 @@ class CUDAStream(Stream):
         self.core.wait(event.core)
 
     def produced[A](self, arguments: Iterable[A]) -> None:
-        """Make this stream the producer of every tensor the arguments pass, since a launch may write them.
-
-        An argument that passes no tensor is skipped, so the caller may pass every argument of a launch."""
+        """Make this stream the producer of every tensor the arguments pass, since a launch may write them."""
         for argument in arguments:
             if isinstance(argument, CUDATensor):
                 argument.producer = self
@@ -261,8 +250,7 @@ class _Storage(TensorStorage):
 
 class CUDATensor[T: Scalar, R: Rank = Rank](HostTensor[T, R, _Storage]):
     """Device memory with its element type and the view that addresses it: dense for memory the device allocates, and
-    the strides of the host array for one uploaded from a strided view. Strides are in bytes, as numpy's are. A
-    transpose is a view over the same buffer."""
+    the strides of the host array for one uploaded from a strided view. Strides are in bytes, as numpy's are."""
 
     @property
     def __array_interface__(self) -> NoReturn:
@@ -311,8 +299,7 @@ class CUDATensor[T: Scalar, R: Rank = Rank](HostTensor[T, R, _Storage]):
         copy: bool | None = None,
     ) -> CapsuleType:
         """The tensor as a DLPack capsule, so a library that reads DLPack (CuTe DSL) takes this memory without a copy.
-        The export keeps this tensor's allocation alive until the consumer releases it. It is the legacy record, which
-        every DLPack consumer reads whatever version it asked for; a request for another device or a copy is refused."""
+        The export keeps this tensor's allocation alive until the consumer releases it."""
         if dl_device is not None and tuple(dl_device) != (KDL_CUDA, self.device.ordinal):
             raise BufferError(f"this tensor is on CUDA device {self.device.ordinal}, not {tuple(dl_device)}")
         if copy:
@@ -359,7 +346,7 @@ class CUDATensor[T: Scalar, R: Rank = Rank](HostTensor[T, R, _Storage]):
     def numpy(self, stream: CUDAStream | None = None) -> np.ndarray:
         """Copy to a new numpy array in the view's strides, after the work that produced this tensor and the work queued
         on `stream` (default: the launch stream) have run. A producer on another stream is waited for, not merely the
-        reading stream. A strided upload therefore reads back as the same view."""
+        reading stream."""
         refuse_sub_byte(self._element, self.device.target.arch, "read back")
         stream = stream or self.device.launch_stream()
         require_stream_owner(stream.device, self.device)
@@ -573,8 +560,7 @@ class CUDADevice(Device, ContextDevice):
         normalized: bool = False,
     ) -> CUDATensor[T, R]:
         """A device copy of the span of `array`, enqueued on `stream` (default: the launch stream). The tensor keeps the
-        array's strides, so a strided view is copied as it is, never densified on the host. The memory is allocated on
-        that same stream, so the allocation and the copy that fills it are ordered without a cross-stream wait."""
+        array's strides, so a strided view is copied as it is, never densified on the host."""
         self.require_current()
         stream = stream or self.launch_stream()
         require_stream_owner(stream.device, self)
@@ -647,11 +633,7 @@ class CUDADevice(Device, ContextDevice):
     def _import_dlpack[E: Scalar](
         self, source: SupportsDLPack, dtype: type[E], *, write: bool = False, copy: bool = False
     ) -> CUDATensor[E]:
-        """A tensor over the device memory a DLPack producer on this card exports, with no copy. The producer orders its
-        writes before this device's launch stream, the lease keeps the memory alive while the tensor lives, and a dtype,
-        layout, address or device the wrap cannot honor is refused by name. `write` lets kernels store to that memory.
-        `copy` permits a read-only snapshot where the wrap cannot share the memory; this path has no snapshot route, so
-        such an array is refused by name, and a shareable one imports with no copy either way."""
+        """A tensor over the device memory a DLPack producer on this card exports, with no copy."""
         self.require_current()
         refuse_sub_byte(from_sketch(dtype), self.target.arch, "import")
         if source.__dlpack_device__()[0] == DLDevice.CPU:
@@ -738,8 +720,7 @@ class CUDADevice(Device, ContextDevice):
 
     def _memory(self, nbytes: int, stream: CUDAStream) -> NativeBuffer:
         """Device memory ordered on `stream`. A stream that captures a graph takes it from the graph's resource, since
-        the device's default pool refuses a capturing stream. An allocation the pool cannot serve waits for the queued
-        launches, whose tensors then free their memory, and tries once more."""
+        the device's default pool refuses a capturing stream."""
         if stream.capturing:
             return self.native.allocate_graph(nbytes, stream.core)
         try:
@@ -754,11 +735,7 @@ class CUDADevice(Device, ContextDevice):
 
     def sync(self) -> None:
         """Block until the work queued so far on every stream of the device has run, then raise the failures of all of
-        them, and release the holds of the launches it finished.
-
-        Each stream seals its launches before the context waits, and the wait covers every stream, so the seals are
-        settled on this thread with no driver event. A fault quarantines the streams in the wait, and their sealed holds
-        stay held, since the device may still read them."""
+        them, and release the holds of the launches it finished."""
         streams = self._every_stream()
         sealed = [stream.seal() for stream in streams]
         self._sync_native()

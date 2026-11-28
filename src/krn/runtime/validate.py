@@ -18,8 +18,7 @@ if TYPE_CHECKING:
 def stores_as(declared: Dtype, element: Dtype, host: bool = False) -> bool:
     """Whether an array of `element` holds a parameter declared as `declared`: the same type, for a packed word the
     32-bit unsigned word every backend stores it as, and for a packed float4 parameter a host float4 array, which the
-    launch packs. A device tensor of float4 holds one code a byte, so it is not packed. The rank is the caller's
-    check."""
+    launch packs."""
     return (
         element == declared
         or (declared.kind is Kind.PACKED and element == U32)

@@ -335,10 +335,8 @@ def _register_bit_halves() -> None:
 
 def _register_directed_halves() -> None:
     """Give the modes of the sum, the difference, the product and the quotient a form in a half type, on each target
-    family with no directed instruction for it: the result rounded to nearest, stepped by the sign of its exact
-    residual (`half_directed`). A difference is the directed sum of a and the negation of b, its own body. The fused
-    product and its modes are one rounding of the exact value on the integers of the bits (`half_fused`), where a
-    target has no fused instruction for the type, and `hypot` is one rounding of the exact root (`half_length`)."""
+    family with no directed instruction for it: the result rounded to nearest, stepped by the sign of its exact residual
+    (`half_directed`)."""
     rows = (
         (rounded.add_rd, half_directed.sum_down), (rounded.add_ru, half_directed.sum_up),
         (rounded.add_rz, half_directed.sum_inward), (rounded.mul_rd, half_directed.product_down),

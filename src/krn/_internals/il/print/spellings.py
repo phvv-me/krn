@@ -175,8 +175,7 @@ def _typed(function: SsaFunction, pointer: Operand, element: str) -> tuple[str, 
 
 def _layout(function: SsaFunction, stride: str) -> tuple[tuple[str, str], tuple[str, str], tuple[str, str]]:
     """The three `<2 x i64>` operands after a block's pointer, as Apple's call sites pass them: the pair of element
-    steps (the stride from row to row, and the block side), the pair of a unit column, and the zero origin. A stride
-    that is a value, not a literal, joins the constant halves by `insertelement`."""
+    steps (the stride from row to row, and the block side), the pair of a unit column, and the zero origin."""
     if stride.lstrip("-").isdigit():
         return (
             ("<2 x i64>", f"<i64 {stride}, i64 {BLOCK}>"),

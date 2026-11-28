@@ -1,13 +1,3 @@
-"""`c32`, the complex value of two `f16` parts, on every device `krn.devices()` lists.
-
-NumPy has no complex type of two float16 parts, so a `c32` array is a record of the two, the real part first, four
-bytes an element as the device holds it. The 4 operators are the half precision arithmetic of the parts: a sum, a
-difference and a product are checked bit for bit against the same formulas in NumPy's float16, and a quotient, which
-is Smith's division, is held to 4 units of the last place. A function of `krn.math` with a `c64` form and no
-`c32` one computes in `c64` and rounds each part once, as the same conversions written in the kernel do, so it
-is held to half a unit of the last place of the larger part against NumPy's complex128 value. A conversion to a
-wider complex type is exact and one to `c32` rounds each part once."""
-
 import numpy as np
 import pytest
 
@@ -17,9 +7,9 @@ from krn import types as T
 from krn.errors import ConstantOverflowError
 
 HALF_COMPLEX = np.dtype([("real", np.float16), ("imag", np.float16)])
-ROUNDED_ONCE = 0.51  # units of the last place of the larger part: a half of one, and what the c64 value is off by
-QUOTIENT = 4.0  # the same units for Smith's division in half arithmetic: 2 divisions, 3 products and 2 sums
-SIDE = 8  # the side of the tile
+ROUNDED_ONCE = 0.51
+QUOTIENT = 4.0
+SIDE = 8
 
 
 @kernel
@@ -117,7 +107,7 @@ def test_a_function_with_no_c32_form_computes_in_c64_and_rounds_each_part_once_o
     z = sample(256, 3)
     want = np.cos(exact(z))
     larger = np.maximum(np.abs(want.real), np.abs(want.imag))
-    kept = (larger > 0.5) & (larger < 8000.0)  # where a half holds both parts as normal values
+    kept = (larger > 0.5) & (larger < 8000.0)
     for device in krn.devices():
         out = np.zeros(256, HALF_COMPLEX)
         cosines[device](z, out)
@@ -135,10 +125,9 @@ def test_a_function_of_a_c32_value_converted_to_c64_is_rounded_once_on_every_dev
         functions[device](z, w, out, size)
         for row, want, bound in zip(out, wants, (QUOTIENT, *[ROUNDED_ONCE] * 4), strict=True):
             larger = np.maximum(np.abs(want.real), np.abs(want.imag))
-            kept = (larger > 0.5) & (larger < 8000.0)  # where a half holds both parts as normal values
+            kept = (larger > 0.5) & (larger < 8000.0)
             assert units(row[kept], want[kept]).max() <= bound, device.target.arch
         assert np.array_equal(size, np.abs(wide).astype(np.float16)), device.target.arch
-        # the branch cut of the square root is chosen by the sign of a zero imaginary part
         assert out[2][:2].tolist() == [(0.0, 2.0), (0.0, -2.0)], (device.target.arch, out[2][:2])
 
 
@@ -166,7 +155,6 @@ def test_a_function_of_a_c32_tile_is_the_function_of_each_element_on_every_devic
     for device in krn.devices():
         out, size = np.zeros((SIDE, SIDE), HALF_COMPLEX), np.zeros((SIDE, SIDE), np.float16)
         tiles[device](a, b, out, size)
-        # a product and a sum of rounded halves: 3 units of the last place of the larger of the two terms
         bound = 3e-3 * (np.abs(np.exp(wide) * exact(b)) + 2)
         assert np.allclose(exact(out), want, rtol=0, atol=bound), device.target.arch
         assert np.array_equal(size, np.abs(wide).astype(np.float16)), device.target.arch

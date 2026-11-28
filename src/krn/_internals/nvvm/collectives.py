@@ -55,8 +55,7 @@ def block_warps(lanes: int, warp: int) -> int:
 
 class Collectives:
     """Prints the collectives of one function. Operands are printed by `scalars`, so an operand that computes is printed
-    the same way as any other scalar, and each collective returns the SSA name of its result. `lanes` is the block's
-    thread count, which sizes the warp slots of a count."""
+    the same way as any other scalar, and each collective returns the SSA name of its result."""
 
     def __init__(self, function: Function, scalars: Scalars, lanes: int) -> None:
         self.function = function
@@ -124,9 +123,7 @@ class Collectives:
 
     def _block_count(self, expr: Intrinsic) -> str:
         """`block.count` sums the predicate over the block. `block.all` and `block.any` reduce it with and and or, and
-        their result is a bool, true when the reduced word is nonzero. A target without a counting barrier takes the
-        same results from the count of the warps' slots: `all` is the count of every thread, and `any` a nonzero
-        count."""
+        their result is a bool, true when the reduced word is nonzero."""
         (predicate,) = expr.args
         if self.function.dialect.counting_barrier:
             flag = self.function.compute(f"zext i1 {self._predicate(predicate)} to i32")
@@ -145,9 +142,7 @@ class Collectives:
 
     def _counted_by_warps(self, flag: str) -> str:
         """The block's count of `flag`, an i1, on a target whose barrier counts nothing. Each warp's ballot is counted
-        by popcount, and the lane leading its warp stores the count in the warp's slot of `BLOCK_COUNT`. A barrier
-        publishes the slots, every lane sums them in warp order, and a second barrier fences the slots' reuse by a
-        later count."""
+        by popcount, and the lane leading its warp stores the count in the warp's slot of `BLOCK_COUNT`."""
         f = self.function
         rank = self.scalars.coordinates.value("block.thread_rank", None)
         warp = f.compute(f"lshr i32 {rank}, {warp_shift(f)}")
@@ -188,9 +183,7 @@ class Collectives:
         )
 
     def _warp_sync(self, expr: Intrinsic) -> str:
-        """`warp.sync` waits for the lanes of its mask; its width is not read, and it has no value. A target whose warp
-        barrier covers the whole warp refuses a mask that names fewer lanes, so a tile narrower than the warp, whose
-        mask is not a constant, has no barrier there."""
+        """`warp.sync` waits for the lanes of its mask; its width is not read, and it has no value."""
         mask, _ = expr.args
         mask = fold(mask)
         whole = isinstance(mask, Const) and int(mask.value) & MASK_BITS == MASK_BITS
@@ -207,8 +200,7 @@ class Collectives:
 
     def _match(self, expr: Intrinsic) -> str:
         """`match.any` is the mask of the lanes holding the operand's bit pattern. `match.all` is the mask of every lane
-        when they all hold it, and zero otherwise. A float matches by its bits, as on the device: zero and negative zero
-        differ, and a NaN matches an identical NaN."""
+        when they all hold it, and zero otherwise."""
         operand, mask = expr.args
         suffix = "i64" if operand.dtype.bits == 64 else "i32"
         value, word = self._pattern(operand, suffix), self._word(mask)

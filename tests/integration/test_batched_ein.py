@@ -1,7 +1,3 @@
-"""The batched product `b m k, b k n -> b m n` with `krn.ein` on every device `krn.devices()` lists, against NumPy
-einsum: one launch whose z grid axis is the batch, with ragged tiles. A batch that is not the leading axis of both
-inputs and of the output, a contracted axis in the other position, and brackets are refused by name on every device."""
-
 import ml_dtypes
 import numpy as np
 import pytest

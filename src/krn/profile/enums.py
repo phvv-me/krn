@@ -2,10 +2,7 @@ from enum import Enum, Flag, StrEnum, auto
 
 
 class Bound(Enum):
-    """Whether the dominant work is limited by memory traffic or compute throughput.
-
-    UNKNOWN when there was nothing to classify: no kernels, no copies, no utilization signal.
-    """
+    """Whether the dominant work is limited by memory traffic or compute throughput."""
 
     MEMORY = "memory"
     COMPUTE = "compute"
@@ -23,11 +20,7 @@ class Refusal(StrEnum):
 
 
 class Activity(Flag):
-    """The activity kinds to trace, combined with `|`, each mapped to a vendor's native kind.
-
-    KERNEL and MEMCPY become typed `KernelTrace`/`MemcpyTrace`, the rest `ActivityRecord`.
-    DEFAULT is the minimal, low-impact set; ALL adds the high-volume runtime/driver kinds.
-    """
+    """The activity kinds to trace, combined with `|`, each mapped to a vendor's native kind."""
 
     KERNEL = auto()
     MEMCPY = auto()

@@ -1,11 +1,3 @@
-"""The snapshot of a replay's buffers on every device `krn.devices()` lists: each copy holds its aliases at their
-offsets, and the aliases that overlap are written in the order the replay names them, so the later alias keeps the
-bytes it wrote.
-
-The copy of the bytes is `device.copy_bytes`: the CPU copies in place, and the Apple GPU waits for the device to settle
-and moves the bytes through the shared buffer, since no blit is built. A device without a byte copy refuses it by name.
-"""
-
 import numpy as np
 
 import krn
@@ -24,8 +16,8 @@ def plain(x: Vector[T.f32], out: Vector[T.f32]) -> None:
 
 
 def test_a_snapshot_holds_each_alias_at_its_offset_on_every_device() -> None:
-    x_host = np.arange(1, 9, dtype=np.float32)  # 32 bytes
-    out_host = np.arange(101, 109, dtype=np.float32)  # 32 bytes, overlapping x in the copy at bytes 16 to 32
+    x_host = np.arange(1, 9, dtype=np.float32)
+    out_host = np.arange(101, 109, dtype=np.float32)
     for device in krn.devices():
         captured = capture(plain, x_host, out_host.copy(), target=device.target)
         replay = Replay.of(captured, [("x", Extent(0, 32, False)), ("out", Extent(16, 48, True))], frozenset())
@@ -49,8 +41,8 @@ def test_the_snapshot_is_a_copy_that_a_later_launch_on_the_tensor_does_not_chang
     x_host = np.linspace(0.5, 2.0, 8, dtype=np.float32)
     for device in krn.devices():
         captured = capture(plain, x_host, x_host.copy(), target=device.target)
-        replay = Replay.of(captured, [("x", Extent(0, 32, True))], frozenset())  # written, so it is copied
-        x = krn.tensor(x_host, device=device, copy=True)  # the launch writes x, not x_host
+        replay = Replay.of(captured, [("x", Extent(0, 32, True))], frozenset())
+        x = krn.tensor(x_host, device=device, copy=True)
         snapshot = Snapshot.take(device, replay, {"x": x}, after=device.record())
         snapshot.ready.wait()
         double[device](x, launch=Items(x_host.size))

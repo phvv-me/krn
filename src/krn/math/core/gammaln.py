@@ -13,8 +13,7 @@ STIRLING = (0.08333333333333333, -0.002777777777777778, 0.0007936507936507937)
 @operation
 def _lgamma_from_one[F: fp](z: F) -> F:
     """log(gamma(z)) for z >= 1. Below 10, eight fixed steps move the argument into [1, 2), each step multiplying in the
-    factor it passes, so log(gamma(z)) = log(gamma(t)) + log(product) with no cancellation between large terms. From 10
-    up, the Stirling series at z itself carries the value, its terms accurate to double precision."""
+    factor it passes, so log(gamma(z)) = log(gamma(t)) + log(product) with no cancellation between large terms."""
     t = z
     product = z * 0.0 + 1.0
     for _ in range(8):
@@ -31,11 +30,7 @@ def _lgamma_from_one[F: fp](z: F) -> F:
 def gammaln[F: fp](x: F) -> F:
     """log(|gamma(x)|): for x >= 1 the fit and Stirling series of _lgamma_from_one; for 0 < x < 1 the recurrence
     log(gamma(x)) = log(gamma(x + 1)) - log(x); and for x <= 0 the reflection formula, so a negative x is finite where
-    gamma is. A non-positive integer gives infinity, an infinite x gives infinity, and a NaN gives NaN. Measured against
-    mpmath at 40 digits on random samples: float64 on neon 3 ulp over (0, 200); float32 on apple_m4 and neon 5 ulp over
-    (0, 35). Near the zeros at 1 and 2 the absolute error stays below 5e-17 in float64 and 3e-8 in float32, since the
-    factors carry the zeros; the worst units lie at the negative zero of log|gamma| near -2.4, where the absolute error
-    is 3e-16 in float64 and 1e-7 in float32."""
+    gamma is."""
     arg = 1.0 - x if x < 0.0 else x + 1.0 if x < 1.0 else x
     direct = _lgamma_from_one(arg)
     sine = math.sinpi(x - math.rint(x))

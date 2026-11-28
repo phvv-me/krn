@@ -1,14 +1,3 @@
-"""The tile routes of NVIDIA, one tile-only kernel each, on every NVIDIA device `krn.devices()` lists: each route the
-registry admits for that device's target runs the same kernel, and must agree with NumPy within the contract. The affine
-case is exact: doubling is exact in float32 and the addition rounds once. The GEMM case is bounded by its float32 sum.
-
-The route names and their admission come from the registry (`backends.routes()`, `Route.admits`), never from a list kept
-here, so a route that builds only some targets runs only where it is admitted (CuTe admits sm_86 and sm_89). A route
-whose package is not installed on this machine skips by name with the registry's reason; a route that is installed and
-refuses by name fails its case. A machine without an NVIDIA device skips, which is not evidence: the card round runs
-these cases.
-"""
-
 import numpy as np
 import pytest
 
@@ -30,7 +19,7 @@ def affine_tile(x: Matrix[T.f32], out: Matrix[T.f32]) -> None:
 
 @kernel
 def gemm_tile(a: Matrix[T.f32], b: Matrix[T.f32], out: Matrix[T.f32]) -> None:
-    rows, cols = block.tile(16, 16)  # the tile edge of TILE, written out: kernels read no module names
+    rows, cols = block.tile(16, 16)
     acc = zeros(T.f32, 16, 16)
     for ks in pipelined(a.shape[1], 16):
         acc += a[rows, ks] @ b[ks, cols]

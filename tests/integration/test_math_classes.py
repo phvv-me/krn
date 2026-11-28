@@ -1,10 +1,3 @@
-"""`math.is_(x, classes)` on every device: the IEEE 754 classes of a float, read from its bits, and the same test of
-an integer and of a complex value, with the spellings a mode takes and the calls it refuses.
-
-The reference is independent of krn: the class of a float is decided from its bit pattern in Python (the exponent
-field and the fraction field), so a device whose arithmetic reads a subnormal as zero must still report one.
-"""
-
 import importlib.util
 import itertools
 import sys
@@ -26,7 +19,6 @@ from ..helpers.exact_grid import toward
 
 pytestmark = pytest.mark.hardware
 
-# a float type: its NumPy type, the unsigned type of its width, and its fraction bits
 FLOATS: dict[str, tuple[type[np.generic], type[np.unsignedinteger], int]] = {
     "f16": (np.float16, np.uint16, 10),
     "bf16": (ml_dtypes.bfloat16, np.uint16, 7),
@@ -44,9 +36,7 @@ TESTS = (*SINGLE, *(a | b for a, b in itertools.combinations(SINGLE, 2)), *NAMED
 
 
 def written(classes: T.Class) -> str:
-    """The flag as a kernel writes it.
-
-    Its members are joined, and the empty flag is a meet of 2 disjoint classes."""
+    """The flag as a kernel writes it."""
     return " | ".join(f"T.Class.{member.name}" for member in T.Class if member in classes) or "T.nan & T.inf"
 
 
@@ -101,9 +91,7 @@ def class_of(word: int, bits: int, fraction: int) -> T.Class:
 
 
 def patterns(bits: int, fraction: int) -> np.ndarray:
-    """Bit patterns of a float type that hold every class of both signs.
-
-    They are the ends of each class and 200 drawn patterns, as a uint64 array of shape (426,)."""
+    """Bit patterns of a float type that hold every class of both signs."""
     sign, infinity = 1 << (bits - 1), ((1 << (bits - 1 - fraction)) - 1) << fraction
     quiet = infinity | 1 << (fraction - 1)
     ends = [0, 1, 2, (1 << fraction) - 1, 1 << fraction, (1 << fraction) + 1, infinity - 1, infinity, infinity + 1]
@@ -126,7 +114,7 @@ def test_every_class_and_pair_of_classes_of_a_float_is_read_from_its_bits_on_eve
     for device in krn.devices():
         got = run(module, device, words.view(floating))
         if got is None:
-            assert label == "f64", (device.target.arch, label)  # only a 64-bit float may be missing from a device
+            assert label == "f64", (device.target.arch, label)
             continue
         lowered += 1
         wrong = np.argwhere(got != want)
@@ -221,7 +209,7 @@ def test_an_operand_with_an_effect_is_read_once() -> None:
         counter, out = np.zeros(1, np.int32), np.zeros(8, np.bool_)
         counted[device](counter, out)
         assert counter[0] == 8, (device.target.arch, counter[0])
-        assert out.sum() == 7, (device.target.arch, out)  # every value the counter held but its first, zero
+        assert out.sum() == 7, (device.target.arch, out)
 
 
 @krn.kernel

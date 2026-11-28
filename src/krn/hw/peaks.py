@@ -47,13 +47,7 @@ def positive(read: Callable[[], float | None]) -> float | None:
 
 
 def bandwidth(clock_khz: float | None, bus_bits: float | None) -> PeakRates:
-    """DDR clock * 2 transfers/cycle * bus bits / 8, in decimal GB/s.
-
-    This is raw pin bandwidth. ECC overhead and access patterns reduce useful
-    payload bandwidth; no universal ECC discount exists (HBM has dedicated ECC).
-    CUDA's GDDR clocks are normalized by the driver, not physical oscillator clocks.
-    https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/index.html#bandwidth
-    """
+    """DDR clock * 2 transfers/cycle * bus bits / 8, in decimal GB/s."""
     if clock_khz is None or bus_bits is None:
         return PeakRates()
     return PeakRates(

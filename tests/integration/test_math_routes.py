@@ -1,7 +1,3 @@
-"""Strict `krn.math` routes on every target the tables know: a call is admitted where its catalog row lowers, and a
-refused call names the operation the user called, the target and the way out. Capture is the public path that decides
-a route, so these run on every target, device or not."""
-
 import numpy as np
 import pytest
 
@@ -41,7 +37,7 @@ SAMPLES_F64 = (np.zeros(4, np.float64), np.zeros(4, np.float64))
 
 
 def _routed(target: Target) -> bool:
-    return isinstance(target, NV | Apple | CPU)  # exp has a C-library row on every CPU target; AMD and Intel have none
+    return isinstance(target, NV | Apple | CPU)
 
 
 def test_exp_without_a_route_names_the_call_on_every_target() -> None:
@@ -58,7 +54,7 @@ def test_sqrt_f32_has_a_route_on_every_target_and_f64_is_refused_where_no_route_
     for target in all_targets():
         capture(sqrt_each, *SAMPLES, target=target)
         if isinstance(target, CPU):
-            capture(sqrt_f64, *SAMPLES_F64, target=target)  # the host's native llvm.sqrt for f32 and f64
+            capture(sqrt_f64, *SAMPLES_F64, target=target)
         if _routed(target) or not isinstance(target, AMD | Intel):
             continue
         with pytest.raises(TargetError, match=rf"sqrt is not available on {target.arch}") as refused:

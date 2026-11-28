@@ -1,8 +1,3 @@
-"""The general integer functions on every device `krn.devices()` lists, each checked against Python integers over the
-type's edge values: zero, the minimum and maximum, the values either side of an overflow boundary, and negative
-operands for the signed types. The packed words, the bit counts, the casts and the lane packing have their own
-cases with the lanes or the bits written out."""
-
 import numpy as np
 
 import krn

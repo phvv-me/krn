@@ -173,8 +173,7 @@ class NarrowFloats:
 
     def _decode_subnormal(self, fmt: FloatFormat, man: str, expf_zero: str, normal: str) -> str:
         """A subnormal code is man * 2^(1 - bias - M). Its leading bit gives the float32 exponent and the bits below it
-        the fraction, and a zero code is +0. With one fraction bit the one subnormal is 2^(1 - bias - 1), so the code
-        picks it or +0 with no search for the leading bit."""
+        the fraction, and a zero code is +0."""
         f = self.function
         nonzero = f.compute(f"icmp ne i32 {man}, 0")
         if fmt.man_bits == 1:
@@ -209,9 +208,7 @@ class NarrowFloats:
 
     def _encode_e8m0(self, value: str) -> str:
         """An e8m0 scale is `(|x| + 2^22) >> 23` on the float's bits, the power of two whose exponent the top mantissa
-        bit rounds, saturated to 2^127. A float32 subnormal has no implicit bit, so its half is one bit lower: it
-        rounds to 2^-126 from 1.5 * 2^-127 up and to 2^-127 below, as ml_dtypes 0.7 does.
-        Zero, a negative value and a NaN have no e8m0 code and become 0xFF."""
+        bit rounds, saturated to 2^127."""
         f = self.function
         bits = f.compute(f"bitcast float {value} to i32")
         absolute = f.compute(f"and i32 {bits}, {ABSOLUTE}")

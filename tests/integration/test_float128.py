@@ -1,12 +1,3 @@
-"""f128, the binary128 float, on every device.
-
-A device that computes it, an NVIDIA device of compute capability 10.0 or later, holds `exp`, `log`, `sqrt`, `sin`
-and `tanh` of an f128 within one unit of the last place of mpmath's value at 400 bits: they are NVIDIA's FP128
-functions, linked into the kernel, and 0.53 is the most measured on an RTX 5080. Each of `+ - * /` is the exact
-result rounded once, and a float64 widened to f128 and narrowed back is itself. Every other device refuses an f128
-value by name. NumPy has no binary128, so an f128 array is a record of the 2 words of 64 bits of each value
-(tests/helpers/quad.py)."""
-
 import mpmath
 import numpy as np
 import pytest

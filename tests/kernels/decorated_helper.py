@@ -1,5 +1,3 @@
-"""A helper that a decorator wraps so that it negates its result, defined in its own module for the import variant."""
-
 import functools
 from collections.abc import Callable
 

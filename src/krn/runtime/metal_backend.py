@@ -87,13 +87,7 @@ BATCH = 64
 
 
 class CommandBatch:
-    """The open command buffer of a queue, whose one compute encoder takes each dispatch in launch order.
-
-    Making and committing a command buffer costs about 14 us a launch on the M4 Pro, where a dispatch appended to an
-    open encoder costs about 2 (2026-11-25). The encoder dispatches serially, so the queue runs the same work in the
-    same order. The buffer is committed once something must follow it: a marker, a wait on one of its launches, a
-    graph replay, a launch that takes a command buffer of its own, or `BATCH` dispatches. Several threads launch on
-    one device and its waiter commits from its own thread, so the batch changes under one lock."""
+    """The open command buffer of a queue, whose one compute encoder takes each dispatch in launch order."""
 
     def __init__(self, queue: MTLCommandQueue) -> None:
         self._queue, self._lock = queue, threading.Lock()
@@ -138,9 +132,7 @@ class CommandBatch:
         return command, encoder
 
     def append(self, dispatch: Dispatch) -> MTLCommandBuffer:
-        """Encode `dispatch` into the open command buffer and return that buffer.
-
-        A buffer is opened when none is, and committed once it holds `BATCH` dispatches."""
+        """Encode `dispatch` into the open command buffer and return that buffer."""
         with self._lock:
             command, encoder = self._open()
             self._bind(encoder, dispatch)
@@ -151,9 +143,7 @@ class CommandBatch:
             return command
 
     def commit(self, command: MTLCommandBuffer | None = None) -> MTLCommandBuffer | None:
-        """Commit the open command buffer and return it, or None when none is open.
-
-        Given `command`, the open buffer is committed only when it is that one."""
+        """Commit the open command buffer and return it, or None when none is open."""
         with self._lock:
             if (open_command := self._command) is None or (command is not None and command is not open_command):
                 return None
@@ -196,8 +186,7 @@ class HostCopies:
 
 class AppleLines(PrintSink):
     """The printed lines of one launch of kernel `name`: a log state of its own, which keeps the lines the device
-    delivers in arrival order, and the counter the lanes bump for every line they emit. Only the count of the emitted
-    lines is exact, so a difference from the delivered lines is a loss the log buffer made, and it is reported."""
+    delivers in arrival order, and the counter the lanes bump for every line they emit."""
 
     def __init__(self, device: AppleGPUDevice, name: str) -> None:
         self._name = name
@@ -258,8 +247,7 @@ def _write_fd1(text: str) -> None:
 
 class AppleEvent(Completion):
     """A point in the queue, resolved by the device's waiter once its marker completes. It runs the host copies queued
-    before it and settles the launches its stream expected up to it, and raises what they report. A faulted command
-    buffer quarantines its stream, so a copy or an error buffer behind the fault is never read."""
+    before it and settles the launches its stream expected up to it, and raises what they report."""
 
     def __init__(self, stream: AppleStream, command: MTLCommandBuffer, covered: int, copied: int, printed: int) -> None:
         super().__init__()
@@ -335,10 +323,7 @@ class AppleStream(Stream, MetalStream):
         return tuple(dispatches)
 
     def submit(self, dispatch: Dispatch) -> MTLCommandBuffer | None:
-        """Append `dispatch` to the device's open command buffer and return that buffer.
-
-        A launch that prints carries its log state and a profiled one is timed alone, so each takes a command buffer
-        of its own, after the open one."""
+        """Append `dispatch` to the device's open command buffer and return that buffer."""
         if (captured := self._captured) is not None:
             captured.append(dispatch)
             return None
@@ -386,11 +371,7 @@ class AppleStream(Stream, MetalStream):
         return self._mark(command, covers)
 
     def launched(self, command: MTLCommandBuffer | None) -> Event:
-        """The event of the launch just submitted as `command`.
-
-        The command buffer is the event, since the queue runs every earlier command before it: one command a launch
-        where a marker after each cost a second (2.6 microseconds on the M4 Pro, 2026-11-15). It covers the reads,
-        copies and prints queued so far, the launch's own among them."""
+        """The event of the launch just submitted as `command`."""
         if self.capturing:
             return Joined(())
         if command is None:
@@ -491,8 +472,7 @@ class AppleStream(Stream, MetalStream):
 
 class AppleTensor[T: Scalar, R: Rank = Rank](MetalTensor, HostMemory, HostTensor[T, R, MetalStorage]):
     """Device memory in one shared-storage buffer, with its element type and the view that addresses it: dense for
-    memory the device allocates, and the strides of the host array for one uploaded from a strided view. A transpose
-    is a view over the same storage."""
+    memory the device allocates, and the strides of the host array for one uploaded from a strided view."""
 
     @property
     def device(self) -> AppleGPUDevice:
@@ -644,10 +624,7 @@ class AppleGPUDevice(Device, MetalDevice):
     def _import_dlpack[T: Scalar, R: Rank](
         self, source: SupportsDLPack, dtype: type[T], *, write: bool = False, copy: bool = False
     ) -> AppleTensor[T, R]:
-        """A device tensor over the memory of the host array `source` exports, with no copy. Metal shares host memory
-        only as whole pages, so the array must be contiguous, page aligned and a whole number of pages, and a write
-        needs it writable; the producer and its array stay alive as long as the tensor does. Where Metal cannot share
-        it, `copy` permits a read-only snapshot of the bytes, which never takes a write: a copy cannot carry it back."""
+        """A device tensor over the memory of the host array `source` exports, with no copy."""
         self.require_current()
         refuse_sub_byte(from_sketch(dtype), self.target.arch, "import")
         array, arch = np.from_dlpack(source), self.target.arch
@@ -700,8 +677,7 @@ class AppleGPUDevice(Device, MetalDevice):
         self, destination: Tensor, source: Tensor, nbytes: int, *, after: Event, destination_offset: int = 0
     ) -> Event:
         """The first `nbytes` bytes of `source` written into `destination` at `destination_offset`, once `after` has
-        resolved and the work that wrote `source` has run. Metal shares buffer memory with the host, so the copy moves
-        the bytes on the host and holds it for their length: no blit is built."""
+        resolved and the work that wrote `source` has run."""
         self.require_current()
         if not isinstance(destination, AppleTensor) or not isinstance(source, AppleTensor):
             raise TypeError("a byte copy on the Apple GPU takes two Apple GPU tensors")
@@ -755,8 +731,7 @@ class AppleGPUDevice(Device, MetalDevice):
 
     def _pipeline(self, program: Program) -> MTLComputePipelineState:
         """The compute pipeline of `program`, made from its metallib on this device with indirect command buffers
-        supported, so a graph can encode it. Metal's own message names what it refused, and a refusal raises it rather
-        than running without the pipeline."""
+        supported, so a graph can encode it."""
         url = Foundation.NSURL.fileURLWithPath_(str(program.library))
         library, error = self._mtl.newLibraryWithURL_error_(url, None)
         if library is None:

@@ -1,9 +1,3 @@
-"""Atomic adds under contention on every device `krn.devices()` lists: 65536 threads, in every block of the launch, each
-add one to one of 8 cells. Each cell's count equals its number of adds exactly, and the old values its adds returned
-are 0, 1, ..., count - 1 in some order: no two adds read the same old value, and none is lost. The counts stay below
-2**24, where float32 holds every integer, so the float32 check is exact too. A device that refuses an atomic by name
-counts it as not run (tests.helpers.named_refusals), and a test that no device could run is skipped."""
-
 import numpy as np
 import pytest
 
@@ -15,7 +9,7 @@ from krn.runtime.host import Device
 from ..helpers.named_refusals import ran
 
 THREADS = 65536
-CELLS = 8  # a literal in each kernel: a kernel reads no module-level name
+CELLS = 8
 
 
 @kernel

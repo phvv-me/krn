@@ -1,12 +1,3 @@
-"""Packed words and sub-byte integers on every device `krn.devices()` lists: the refusals that krn names, and the one
-packed route that a device may take or refuse.
-
-A float word (f16x2, bf16x2) is loaded, stored and copied; `math.unpack` of it is refused by name on every target. A
-sub-byte integer (u4) has no device element type of its own: its two-per-byte image is built only for a host copy with
-`_upload`, which a device may refuse by name, and allocating one is refused by name. Each case asserts the named
-error with its feature, reason and remedy, or the exact values where the device takes the packed image.
-"""
-
 import ml_dtypes
 import numpy as np
 import pytest

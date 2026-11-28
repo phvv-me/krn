@@ -1,10 +1,3 @@
-"""The reductions of a tile on every device `krn.devices()` lists, each against NumPy: sum, prod, mean, norm,
-logsumexp, max and min over the axis of a ragged 5 by 250 matrix; the rules of the accumulation policy (the result is
-the operand's type, a float of at most 32 bits accumulates in f32, an integer in its own type, `Acc=` and `D=` each
-name one and neither changes the other, a narrowing accumulator checks each operand as `.to(...)` does, and a float
-refuses an integer accumulator by name); and the block templates over 2 by 2 blocks. A float64 sum stays f64 where the
-device has 64-bit floats, and is refused by name where it has none."""
-
 import numpy as np
 import pytest
 
@@ -56,7 +49,6 @@ def test_a_half_sum_accumulates_in_f32_and_returns_half_on_every_device(request:
         out = np.zeros((5, 1), np.float16)
         callers.row_sum_half[device](x, out)
         assert out.dtype == np.float16
-        # one rounding to half of an f32 sum: within half a unit in the last place of each row's sum
         np.testing.assert_allclose(out.astype(np.float64), want, rtol=1e-3, atol=1e-4, err_msg=f"f16 sum on {device}")
 
 
@@ -97,7 +89,6 @@ def test_a_half_sum_with_a_half_accumulator_returns_half_on_every_device(request
         out = np.zeros((5, 1), np.float16)
         callers.row_sum_half_named[device](x, out)
         assert out.dtype == np.float16
-        # a float16 accumulator rounds at every add, so the bound is loose: the result is a half of the same sum
         np.testing.assert_allclose(out.astype(np.float64), want, atol=0.5, err_msg=f"Acc=f16 sum on {device}")
 
 
@@ -177,11 +168,11 @@ def test_argmax_and_argmin_take_the_first_extremum_and_rank_nan_above_numbers_on
 ) -> None:
     """Planted ties and NaNs over 250 lanes: a tie keeps the lowest index, the first NaN wins both argmax and argmin
     (NaN ranks above every number), and an all-equal row gives index 0. Each index equals NumPy's."""
-    x = np.random.default_rng(7).uniform(-3, 3, (5, 250)).astype(np.float32)  # seed 7
-    x[0, [40, 200]] = 9.0  # a tie at the maximum: index 40
-    x[1, [77, 12]] = np.nan  # the first NaN is index 12
-    x[2] = 7.0  # every lane ties: index 0
-    x[3, [5, 99]] = -9.0  # a tie at the minimum: index 5
+    x = np.random.default_rng(7).uniform(-3, 3, (5, 250)).astype(np.float32)
+    x[0, [40, 200]] = 9.0
+    x[1, [77, 12]] = np.nan
+    x[2] = 7.0
+    x[3, [5, 99]] = -9.0
     for kernel, reference in ((callers.row_argmax, np.argmax), (callers.row_argmin, np.argmin)):
         want = reference(x, axis=1)
         for device in krn.devices():
@@ -189,8 +180,8 @@ def test_argmax_and_argmin_take_the_first_extremum_and_rank_nan_above_numbers_on
             out = np.zeros((5, 1), np.int32)
             kernel[device](x, out)
             np.testing.assert_array_equal(out.ravel(), want, err_msg=f"{reference.__name__} on {device}")
-    ints = np.random.default_rng(7).integers(-5, 5, (5, 250), dtype=np.int32)  # seed 7
-    ints[4, [3, 240]] = 99  # a tie at the maximum: index 3
+    ints = np.random.default_rng(7).integers(-5, 5, (5, 250), dtype=np.int32)
+    ints[4, [3, 240]] = 99
     for device in krn.devices():
         request.node.user_properties.append(("krn.device", device.target.arch))
         out = np.zeros((5, 1), np.int32)

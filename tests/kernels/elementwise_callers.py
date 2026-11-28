@@ -1,7 +1,3 @@
-"""The elementwise methods that delegate to `krn.math` (activations, round, abs, clip, where, replace_*), each a kernel
-of one call on a tile of a ragged 5 by 250 matrix, or its in-place form on the whole tensor, so that a failure names
-its method. Also the integer and half-precision forms, and `where` with a literal first."""
-
 from krn import Matrix, block, kernel
 from krn import types as T
 from krn.math import where

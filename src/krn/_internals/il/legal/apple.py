@@ -55,9 +55,7 @@ def _full_width(op: Op, site: Site) -> bool:
 )
 def _shuffle(b: Builder, op: ops.Shuffle, site: Site) -> tuple[Value, ...]:
     """Metal's simd shuffles reach every lane of the 32-lane simdgroup, so a whole-warp shuffle whose lane every lane
-    shares is one of them. A narrower segment is emulated: the source lane is computed as CUDA computes it, and a lane
-    whose source falls outside its segment keeps its own value. Metal reads the delta of `up`, `down` and `xor` as one
-    value, so a per-lane operand goes through the index form with each lane's own source lane instead."""
+    shares is one of them."""
     warp = site.target.warp_size
     width = op.width or warp
     lane = convert(b, op.lane, U32)
@@ -186,9 +184,7 @@ def _libm(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
 
 @row(ops.Intrinsic, "apple.fast", Apple, variants={"fast"})
 def _fast(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...] | None:
-    """The fast rows Metal has (`air.fast_exp`, `exp2`, `log2`, `sin`, `cos`, `rsqrt`) are its own instructions. The
-    others are precise here, as the Metal library has no fast form of them: square root, reciprocal and division are
-    planned arithmetic, and the rest are the precise function."""
+    """The fast rows Metal has (`air.fast_exp`, `exp2`, `log2`, `sin`, `cos`, `rsqrt`) are its own instructions."""
     function = op.name.removeprefix("fast.")
     if function not in FAST_NAMES:
         return None

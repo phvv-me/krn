@@ -5,10 +5,7 @@ from ._base import Binary, fp, math, operation
 @operation
 def huber[F: fp](delta: F, r: F) -> F:
     """Huber's loss: r * r / 2 for |r| at most delta, delta * (|r| - delta / 2) beyond; infinity for a negative delta
-    (scipy huber).
-
-    Precise, measured on apple_m4 over a dense grid of float32 pairs: 1 ulp.
-    """
+    (scipy huber)."""
     return math.where(
         delta < 0.0,
         math.inf,

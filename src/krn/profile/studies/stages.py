@@ -15,11 +15,7 @@ _US_PER_MS = 1e3
 
 @value
 class StageProfile:
-    """Result of `profile_stages`: wall-clock per stage and an optional deep trace.
-
-    samples: one per stage, in the order the cases were given.
-    profile: the single trace pass, None when tracing was off.
-    """
+    """Result of `profile_stages`: wall-clock per stage and an optional deep trace."""
 
     samples: tuple[BenchSample, ...] = ()
     profile: Profile | None = None
@@ -53,14 +49,7 @@ def profile_stages[T, S](
     iters: int = 5,
     warmup: int = 1,
 ) -> StageProfile:
-    """Benchmark each named zero-arg stage, then optionally trace them in one separate pass.
-
-    gpu: the device to trace on, None for the profiler's host discovery.
-    sync: device barrier after each run (e.g. `torch.cuda.synchronize`), so async GPU work is
-        timed; in the trace pass it drains each stage before its span closes.
-    trace: True requests every `Activity` kind and raises when the device lacks any of them, so a partial
-        trace is never returned; pass the kinds you need to trace a subset. A missing device or collector also raises.
-    """
+    """Benchmark each named zero-arg stage, then optionally trace them in one separate pass."""
     samples = tuple(benchmark(fn, label=name, iters=iters, warmup=warmup, sync=sync) for name, fn in cases.items())
     profile = _trace_stages(cases, trace, sync, gpu) if trace else None
     return StageProfile(samples=samples, profile=profile)

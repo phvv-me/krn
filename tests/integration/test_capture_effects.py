@@ -1,9 +1,3 @@
-"""What a kernel may read at capture, on every device `krn.devices()` lists. A module constant that holds a number is
-read as its value, and module state that a kernel mutates is refused by name with what to pass instead. The standard
-library has no kernel equivalent, so `random.random()` is refused by name. A `Const` field is frozen, so assigning
-to it is refused with the field's path. Each refusal is raised at capture, before any device runs, and each kernel
-is refused on every device the same way."""
-
 import random
 
 import numpy as np

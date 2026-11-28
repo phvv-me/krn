@@ -1,6 +1,3 @@
-"""A second module that imports the struct of struct_bodies and defines its own `scaled`, which adds instead of
-multiplying, so each module's helper must be the one its own kernels call."""
-
 from krn import T, kernel
 
 from .struct_bodies import Scale

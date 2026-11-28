@@ -3,10 +3,7 @@ from ._base import operation, u32
 
 @operation
 def umulhi(x: u32, y: u32) -> u32:
-    """The high 32 bits of the unsigned product of x and y, as CUDA's __umulhi, from 16-bit halves.
-
-    Each partial product fits in 32 bits and the middle sum is below 3 * 2**16, so nothing is computed in a wider
-    type than the operands (owner, 2026-11-18), as `umul64hi` does for 64 bits."""
+    """The high 32 bits of the unsigned product of x and y, as CUDA's __umulhi, from 16-bit halves."""
     x0 = x & 65535
     x1 = x >> 16
     y0 = y & 65535

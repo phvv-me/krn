@@ -6,10 +6,7 @@ from .system import System
 
 
 def report(system: System) -> str:
-    """Describe `system`, list its insights with their fixes and give the `pip install` line its hardware calls for.
-
-    system: the machine to describe, usually `System.detect()`.
-    """
+    """Describe `system`, list its insights with their fixes and give the `pip install` line its hardware calls for."""
     insights = (
         f"{insight.severity} [{insight.code}] {insight.subject}: {insight.message}. {insight.fix}"
         for insight in system.insights()

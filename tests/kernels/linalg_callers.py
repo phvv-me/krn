@@ -1,6 +1,3 @@
-"""The `tril_half_diagonal` callers of tests/integration/test_linalg_tril.py, each one kernel over a single block that
-holds the whole tile, so the tile is the matrix and the launch is one block."""
-
 from krn import Const, Matrix, block, kernel
 from krn import types as T
 from krn.la import tril_half_diagonal

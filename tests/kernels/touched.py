@@ -1,6 +1,3 @@
-"""A kernel that reaches a libm function, so each launch touches `krn.math.exp`, for
-tests/integration/test_touched.py."""
-
 import krn
 from krn import Vector, empty_like, items, kernel
 from krn import types as T

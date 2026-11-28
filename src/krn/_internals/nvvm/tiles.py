@@ -163,8 +163,7 @@ class _RingTile(TileAddress):
 
 class Access(Enum):
     """How a tile expression reads one of its operands. `IN_PLACE` reads it at the reader's coordinates. `BROADCAST` is
-    a keepdims operand, staged when it is a distributed variable. `GATHER` reads it at other coordinates, staged when
-    it reads a distributed variable."""
+    a keepdims operand, staged when it is a distributed variable."""
 
     IN_PLACE = auto()
     BROADCAST = auto()
@@ -180,14 +179,7 @@ def _as_is(element: Element) -> Element:
 
 
 class Tiles:
-    """Prints tile assignments and stores into one function, and evaluates tile expressions element by element. `lanes`
-    is the threads per block the kernel runs with, which orders the lane tree of a float reduction, and `failure` is
-    the kernel's failure state, which suppresses the reads of a failed lane (None when the kernel has no records).
-    `shared_budget` is the block-shared bytes the kernel leaves to its staged tiles, and `declare_shared` declares the
-    global of each staged array. `distributed` names the tile variables that each lane keeps in its own registers.
-    `products` is the route and frame of each product of the body, planned before the body prints (see `plan_products`).
-    `masked` names the tile variables that can hold invalid lanes, whose boxes a count's logical rows read (see
-    `boxes.py`)."""
+    """Prints tile assignments and stores into one function, and evaluates tile expressions element by element."""
 
     def __init__(
         self,
@@ -227,8 +219,7 @@ class Tiles:
 
     def assign(self, stmt: TileAssign) -> None:
         """`var = value`: every element of the value is kept in the variable's local arrays, one for its values and one
-        for its validity. A distributed variable keeps the elements of this lane's registers instead, and a variable
-        in simdgroup accumulators keeps its fill in those."""
+        for its validity."""
         tile = stmt.var.type
         if not isinstance(tile, TileType):
             raise TargetError(
@@ -261,11 +252,7 @@ class Tiles:
 
     def raise_masked(self, stmt: Raise, cond: Expr, item: Var | None) -> None:
         """A masked raise: each lane tests the elements of `cond` that it owns, and reports each failing one with the
-        values of that element. The elements of a distributed condition are the lane's own registers; a replicated one
-        runs over every element, and only the lane that owns an element reports it. A lane that has failed already, by
-        a scalar record or an earlier masked raise, reports nothing, since its failure holds its later raises back. The
-        failure of an element of a distributed condition is that element's alone: the lane's other elements go on, and
-        so do the lane's later statements over the same tile (`Failure.in_element`)."""
+        values of that element."""
         failure = self.failure
         assert failure is not None, "a masked raise is captured only in a kernel with a failure transport"
         frame = self._frame(cond)
@@ -304,12 +291,8 @@ class Tiles:
         return self.function.compute(f"icmp eq i64 {owner}, {self._lane()}")
 
     def store(self, stmt: TileStore, guard: Guard) -> None:
-        """`tensor[slices] = value`: each valid element inside the destination is stored at its cell.
-        The others are skipped. The element is computed in every lane, since it may hold a collective; `guard` wraps
-        only the write, so a lane that has failed skips the store and nothing else. A distributed value is written from
-        this lane's registers, and a padding register writes nothing. A value that reads its own destination through a
-        block or a reduction is staged before the first store, so no lane reads an element that another lane has
-        already stored. A variable in simdgroup accumulators is stored by `_store_kept`."""
+        """`tensor[slices] = value`: each valid element inside the destination is stored at its cell. The others are
+        skipped."""
         if (kept := self._accumulators(stmt.value)) is not None:
             self._store_kept(stmt, kept, guard)
             return
@@ -458,11 +441,7 @@ class Tiles:
         return Accumulators(self.function, expr.name, Fragment(shape=(m, n), warps=self.lanes // WARP_LANES))
 
     def _scratch(self, span: Span | None) -> tuple[SharedAddress, str, int]:
-        """The scratch of the simdgroup accumulators in block-shared memory, declared once.
-        It is one 8x8 float32 block for each simdgroup, through which a block passes when its elements cannot stay in
-        the unit (a fill that is not zero, and a block at the edge of its tensor). Returns the tile, the row of this
-        lane's simdgroup in it, and its row length in elements. A simdgroup barrier orders each use, since only its own
-        lanes touch its block."""
+        """The scratch of the simdgroup accumulators in block-shared memory, declared once."""
         if self._scratch_tile is None:
             layout, size = plane(scratch_shape(self.lanes), F32.storage_bytes)
             symbol = f"@{self.function.generated('scratch')}"
@@ -485,9 +464,7 @@ class Tiles:
         self.function.dialect.warp_sync(self.function, "-1")
 
     def _fill_kept(self, stmt: TileAssign, kept: Accumulators) -> None:
-        """`var = fill` for a variable in simdgroup accumulators.
-        A zero fill is the unit's own zero block. Any other constant is written by the lanes of each simdgroup to its
-        scratch block, which the simdgroup loads as the value of every block it keeps."""
+        """`var = fill` for a variable in simdgroup accumulators. A zero fill is the unit's own zero block."""
         f, fill = self.function, stmt.value
         assert isinstance(fill, Fill), "a variable in simdgroup accumulators is assigned only fills"
         constant = float(fill.value.value)
@@ -508,11 +485,9 @@ class Tiles:
             f.store(local, block)
 
     def _store_kept(self, stmt: TileStore, kept: Accumulators, guard: Guard) -> None:
-        """`tensor[slices] = var` for a variable in simdgroup accumulators.
-        A block that lies whole inside the tensor and the variable's box, in a tensor with unit stride along its
-        columns, is stored by the unit straight to the tensor. Any other block passes through the simdgroup's scratch
-        block, from which each lane stores the two elements it holds, when they are valid and inside the tensor. A
-        kernel with a failure state stores every block through the scratch, since a failed lane must store nothing."""
+        """`tensor[slices] = var` for a variable in simdgroup accumulators. A block that lies whole inside the tensor
+        and the variable's box, in a tensor with unit stride along its columns, is stored by the unit straight to the
+        tensor."""
         f, var = self.function, stmt.value
         assert isinstance(var, Var), "simdgroup accumulators keep a tile variable"
         unit = SimdgroupMatrix(f, F32, stmt.span)
@@ -558,10 +533,8 @@ class Tiles:
                 )
 
     def _kept_product(self, stmt: Accumulate, kept: Accumulators) -> None:
-        """`acc += lhs @ rhs` in the simdgroup accumulators of `acc`.
-        Each step of 8 along k loads the blocks of the operands that the simdgroup's accumulators read, each block
-        once, and multiply-accumulates them. No lane reads another simdgroup's blocks, so the loop needs no barrier of
-        its own."""
+        """`acc += lhs @ rhs` in the simdgroup accumulators of `acc`. Each step of 8 along k loads the blocks of the
+        operands that the simdgroup's accumulators read, each block once, and multiply-accumulates them."""
         function, span = self.function, stmt.span
         lhs, rhs = self._product_tile(stmt.lhs), self._product_tile(stmt.rhs)
         left, right = self._row_stride(lhs, stmt.lhs), self._row_stride(rhs, stmt.rhs)
@@ -583,8 +556,7 @@ class Tiles:
 
     def _frame(self, expr: Expr) -> Layout | Fragment | None:
         """The register frame of `expr` when each lane computes its own elements of it in place, else None: the lane
-        then runs the registers of the tile's layout, and holds only the elements of those registers. An accumulator
-        that the plan keeps in matrix fragments runs the registers of its fragment instead."""
+        then runs the registers of the tile's layout, and holds only the elements of those registers."""
         if not isinstance(tile := expr.type, TileType):
             return None
         if isinstance(expr, Var) and expr.name in self.products.fragments:
@@ -598,9 +570,7 @@ class Tiles:
         self, shape: tuple[int, ...], frame: Layout | Fragment | None, body: Callable[[tuple[str, ...], str, str], None]
     ) -> None:
         """Runs `body` with the coordinates of each element, the slot that keeps it, and the i1 that says the lane holds
-        the element. A replicated tile runs over every element at its row-major slot. A distributed one runs over the
-        registers of `frame`: the coordinates are clamped into the tile, so every lane computes its element in bounds
-        and reaches any collective inside it, and a padding register is not inside."""
+        the element. A replicated tile runs over every element at its row-major slot."""
         outer = self._register, self._frame_layout
         if frame is None:
             self._register, self._frame_layout = None, None
@@ -629,12 +599,7 @@ class Tiles:
     def accumulate(self, stmt: Accumulate) -> None:
         """`acc += lhs @ rhs`. Each operand is staged whole, masked where invalid, so each lane reads it from the stage,
         unless it is a copy ring's, which every lane reads from its ring slot. The product takes the route `Products`
-        plans for it. On the matrix unit, an accumulator in fragments takes the products in its own registers, or in its
-        simdgroup accumulators where the unit holds blocks, and any other accumulator adds a product tile to the
-        elements its lanes hold. Any other product folds each element in k order, one fused multiply-add per product in
-        float32. The product's box says which elements it has: a row of the left operand and a column of the right one
-        that each hold a valid lane over k. It is computed after the staging and the product tile, whose barriers no
-        value crosses on a target that resumes its lanes."""
+        plans for it."""
         if mentions(stmt.lhs, stmt.acc.name) or mentions(stmt.rhs, stmt.acc.name):
             raise TargetError("an accumulate", TARGET, SELF_READ, SELF_READ_INSTEAD, span=stmt.span)
         tile = stmt.acc.type
@@ -691,8 +656,7 @@ class Tiles:
 
     def _matrix_product(self, stmt: Accumulate, tile: TileType) -> SharedAddress:
         """Prints the product tile of `stmt` in block-shared memory. The warps share its 16x8 blocks, and a warp
-        computes each block it takes from zero C fragments, then stores its fragments into the tile. One barrier
-        follows, so every lane reads the finished tile."""
+        computes each block it takes from zero C fragments, then stores its fragments into the tile."""
         f, span = self.function, stmt.span
         m, n = tile.shape
         layout, size = plane((m, n), F32.storage_bytes)
@@ -716,10 +680,7 @@ class Tiles:
         return product
 
     def _simdgroup_product(self, stmt: Accumulate, tile: TileType) -> SharedAddress:
-        """Prints the product tile of `stmt` through simdgroup matrices, as `_matrix_product` does through mma.sync.
-        Each warp computes the 16 by 8 blocks it takes as two 8x8 float32 accumulators: each k step of 16 loads two
-        blocks of the right operand and four of the left, and multiply-accumulates them. The accumulators are stored
-        into the product tile, and one barrier orders the tile before any lane reads it."""
+        """Prints the product tile of `stmt` through simdgroup matrices, as `_matrix_product` does through mma.sync."""
         f, span = self.function, stmt.span
         m, n = tile.shape
         layout, size = plane((m, n), F32.storage_bytes)
@@ -816,10 +777,7 @@ class Tiles:
         return tuple(f.load(name) for name in names)
 
     def _fragment_product(self, stmt: Accumulate, tile: TileType, frame: Fragment) -> None:
-        """`acc += lhs @ rhs` in the accumulator's own registers. Each warp runs the blocks it owns: the four registers
-        of each block in a lane start from the accumulator's values, the k loop adds the products into them, and they
-        are stored back into the same registers. No lane reads another lane's registers, so the loop needs no barrier of
-        its own. The validity of each element is then the fold's rule, read from the product's box."""
+        """`acc += lhs @ rhs` in the accumulator's own registers."""
         f, span, name = self.function, stmt.span, stmt.acc.name
         lhs, rhs = self._product_tile(stmt.lhs), self._product_tile(stmt.rhs)
         unit = MMAProduct(f, stmt.lhs.dtype, span)
@@ -864,9 +822,8 @@ class Tiles:
         self._store_product(stmt, slot, total, self._all((current.valid, held)))
 
     def _fold_product(self, stmt: Accumulate, idx: tuple[str, ...], slot: str, held: str) -> None:
-        """One element of the accumulator, kept in `slot`, folded over k.
-        Its running sum starts at its value and each product adds its operands, an invalid lane counting as zero. The
-        element stays valid while `held` says this lane holds it and the product has it."""
+        """One element of the accumulator, kept in `slot`, folded over k. Its running sum starts at its value and each
+        product adds its operands, an invalid lane counting as zero."""
         span, acc = stmt.span, stmt.acc.dtype
         current = self.element(stmt.acc, idx)
         total = self.function.label("product.sum")
@@ -1028,10 +985,7 @@ class Tiles:
                 )
 
     def _tabulate(self, expr: Expr) -> None:
-        """Computes, before the loops that read it, every tabled reduction under `expr`, operands first. Each output
-        is a collective that every lane runs, and the tree gives the same total in every lane, so each lane keeps
-        the whole table and the loops read it at their coordinates. A shape-keeping block is not tabled, since its
-        collective is per element, and a `Local` is left to the element path that binds its names."""
+        """Computes, before the loops that read it, every tabled reduction under `expr`, operands first."""
         if isinstance(expr, Local):
             self._tabulate_lanes(expr)
             return
@@ -1061,9 +1015,7 @@ class Tiles:
 
     def _pad(self, expr: Pad, idx: tuple[str, ...]) -> Element:
         """The lane of the padded tile at `idx`: the operand's element at the lane less `before` where that lies inside
-        the operand, and the fill elsewhere. Every lane reads the operand at the
-        nearest cell inside it, so a lane outside the operand still takes part in the collectives the operand holds, and
-        the choice is a select rather than a branch around them."""
+        the operand, and the fill elsewhere."""
         span, dtype = expr.span, expr.dtype
         fill = Literal.of(expr.fill, dtype, span)
         if 0 in expr.operand.shape:
@@ -1124,8 +1076,7 @@ class Tiles:
 
     def _exchange(self, expr: Relayout) -> None:
         """Moves the elements of `expr` from the lanes of its source layout to those of its target through shared
-        memory, with `Exchange` placing the barriers. Each lane first computes its source registers from the operand,
-        which the layout reads at any coordinates, then holds its target registers. Validity moves with the values."""
+        memory, with `Exchange` placing the barriers."""
         self._prepare(expr.operand, False)
         self._tabulate(expr.operand)
         dtype, source, target = expr.dtype, expr.source, expr.layout
@@ -1186,10 +1137,7 @@ class Tiles:
 
     def fragment_read(self, expr: FragmentRead) -> str:
         """The register `expr.register` of the fragment of its tile under its layout, as this lane reads it: the tile at
-        the coordinates of this lane's own (lane, register), in that register's frame. A relayout or fragment held in
-        that frame is then the register itself, and any other tile is read at those coordinates. A gathered operand
-        under the tile, such as the operand of a transpose, is read at other coordinates, so it is staged first: a
-        scalar read does not go through the statement preparation that stages it."""
+        the coordinates of this lane's own (lane, register), in that register's frame."""
         self._refuse_one_lane_warp(expr.layout, expr.span)
         if not isinstance(expr.tile, Relayout | FromFragment):
             self._prepare(expr.tile, False)
@@ -1250,8 +1198,7 @@ class Tiles:
 
     def _operand(self, operand: Expr, result: Expr, idx: tuple[str, ...], dtype: Dtype) -> Element:
         """The element of an operand of `result` at `idx`, computed in `dtype`. Operands align on their right, and an
-        axis of extent 1 broadcasts, so an operand's index is the result's index on its own axes. A Python literal
-        takes the computing dtype, as it does in a scalar operation."""
+        axis of extent 1 broadcasts, so an operand's index is the result's index on its own axes."""
         if isinstance(operand, Const) and operand.dtype.is_py:
             return Element(Literal.of(operand.value, dtype, operand.span), TRUE)
         if not operand.shape:
@@ -1270,9 +1217,7 @@ class Tiles:
         stage: int = 0,
     ) -> Element:
         """A tile read: an element inside the tensor is loaded, and one outside it is an invalid lane that reads as
-        zero. The load runs only in its own block, so an invalid cell is never touched. A lane that has failed reads
-        nothing at all, so its element is zero, as the failure rules state. A read of a copy ring (`ring`, at its
-        `stage`) takes the element from the stage the loop has computed, which holds the copy of the same cell."""
+        zero. The load runs only in its own block, so an invalid cell is never touched."""
         cells, conditions = self._cells(tensor, slices, idx)
         ok = self._all(conditions)
         dtype = Memory.element(tensor, span)
@@ -1315,9 +1260,7 @@ class Tiles:
 
     def copy(self, copy: CopyIssue, ring: Ring, slot: str) -> None:
         """Prints one copy into stage `slot` of its ring, with the loop variable already bound to the iteration it
-        copies. The lanes take the chunks of the tile in turn. A chunk of the widest cp.async size that fits a row of
-        the tile is one copy when its source is contiguous and aligned to that size, four copies of 4 bytes when it is
-        aligned to 4, and otherwise each of its elements is loaded and stored."""
+        copies. The lanes take the chunks of the tile in turn."""
         shape, elem = copy.source.shape, copy.source.dtype.storage_bytes
         if 0 in shape:
             return
@@ -1328,10 +1271,7 @@ class Tiles:
         self._each_lane(_count(shape) // (width // elem), lambda c: self._copy_chunk(copy, ring, slot, c, width))
 
     def _copy_chunk(self, copy: CopyIssue, ring: Ring, slot: str, chunk: str, width: int) -> None:
-        """One chunk of `width` bytes, the `chunk`th of the tile's rows in row-major order, copied into the stage. Its
-        elements past the tensor's edge are not read, and the copy zero-fills them, since `size` counts only the bytes
-        of the elements inside the tensor. A chunk wholly past the edge has a size of zero and is copied all the same,
-        so every slot of the ring is written on every iteration and never holds the bytes of an earlier stage."""
+        """One chunk of `width` bytes, the `chunk`th of the tile's rows in row-major order, copied into the stage."""
         source, span = copy.source, copy.span
         elem = source.dtype.storage_bytes
         per = width // elem
@@ -1436,10 +1376,7 @@ class Tiles:
 
     def _reduce(self, reduce: Reduce, idx: tuple[str, ...]) -> Element:
         """One element of a reduction. The fold runs in the reduction's `acc`, and its result is rounded to the node's
-        dtype. A float reduction of float16, bfloat16 or float32 is the lane tree, the order NATIVE allows: each lane
-        folds its own elements and the lanes combine. Any other reduction folds the valid elements of its row in index
-        order. A row with none sums to zero. The element is valid where its row has a valid lane, and a count is valid
-        on each logical row, which may have none (see `boxes.py`)."""
+        dtype."""
         skip = 1 if reduce.keepdims else 0
         extent = (reduce.operand.shape[reduce.axis],)
         if reduce.op is Reduction.COUNT:
@@ -1456,9 +1393,7 @@ class Tiles:
 
     def _tree_reader(self, reduce: Reduce, idx: tuple[str, ...]) -> Callable[[int, tuple[str, ...]], Element]:
         """The reader of the operand of `reduce` at output `idx`, for its lane tree: the element at the reduced
-        coordinates `k`, held in the lane's register `register`. When `reads_in_place` holds, the row of `idx` starts at
-        register `row * ceil(cols / lanes)`, and the tree's register is the offset within it, so a distributed operand
-        is read at that register. Any other operand is read at the element's coordinates."""
+        coordinates `k`, held in the lane's register `register`."""
         operand, skip = reduce.operand, 1 if reduce.keepdims else 0
 
         def at(k: tuple[str, ...]) -> tuple[str, ...]:
@@ -1484,8 +1419,7 @@ class Tiles:
         self, reduce: Reduce, extent: tuple[int, ...], cell: Callable[[int, tuple[str, ...]], Element]
     ) -> Element:
         """A float reduction over the lane tree in float32: the operand widens, the total is computed over the lanes,
-        and the result narrows back to the reduction's dtype. A sum or product with no valid lane is +0.0. The result is
-        valid where a lane under it is."""
+        and the result narrows back to the reduction's dtype. A sum or product with no valid lane is +0.0."""
         span = reduce.span
 
         def lifted(register: int, k: tuple[str, ...]) -> Element:
@@ -1506,17 +1440,15 @@ class Tiles:
         mapped: Callable[[Element], Element] = _as_is,
     ) -> str:
         """The float32 lane tree over the elements of `shape` that `cell` reads at an index tuple, from the lane's
-        register that holds each, each passed through `mapped`. Lane t holds the elements t, t + lanes, ... in row-major
-        order, so each lane reads only its own elements, and the total is the same in every lane."""
+        register that holds each, each passed through `mapped`."""
         if self._sequential():
             return self._fold(op, F32, shape, lambda k: mapped(cell(0, k)))[0]
         tree = LaneTree(self.lanes, self.function.dialect.target.reduction_warp)
         return self._tree_fold(tree, op, shape, cell, mapped, self._partials(PARTIAL))
 
     def _sequential(self) -> bool:
-        """Whether this block's reductions fold their elements one after another on the thread, not over the lane tree.
-        The host runs a block's threads one after another and splits their phases at barriers, so the tree's barriers
-        would only cut the values a fold carries across them; the sum is the same up to the order NATIVE allows."""
+        """Whether this block's reductions fold their elements one after another on the thread, not over the lane
+        tree."""
         return self.function.dialect.shared_arguments
 
     def _partials(self, symbol: str) -> str:
@@ -1599,8 +1531,7 @@ class Tiles:
 
     def _block_reduction(self, expr: Blocked, origin: tuple[str, ...]) -> Element:
         """A reduction template over the block at `origin`. A float block, as every arithmetic template is, folds over
-        the lane tree in float32, the order NATIVE allows. Any other folds its valid lanes in row-major order. A block
-        with no valid lane is invalid."""
+        the lane tree in float32, the order NATIVE allows. Any other folds its valid lanes in row-major order."""
         span = expr.span
         arithmetic = BLOCK_TEMPLATES[expr.template].arithmetic
         dtype = F32 if arithmetic or expr.operand.dtype in TREE_DTYPES else expr.operand.dtype
@@ -1684,8 +1615,7 @@ class Tiles:
 
     def _conv(self, expr: Conv, idx: tuple[str, ...]) -> Element:
         """The window of the operand at `idx`, summed against the weight in float32: one fused multiply-add per weight
-        element, from zero, in row-major window order. The window is valid when every lane is, and the weight's invalid
-        lanes already read as zero."""
+        element, from zero, in row-major window order."""
         if (refusal := unlowered("conv", expr.operand.dtype)) is not None:
             reason, instead = refusal
             raise TargetError(f"`conv` of {expr.operand.dtype}", TARGET, reason, instead, span=expr.span)
@@ -1711,10 +1641,8 @@ class Tiles:
         return Element(result, self.function.load(valid))
 
     def _block_keep(self, expr: Blocked, idx: tuple[str, ...]) -> Element:
-        """A shape-keeping template at element `idx`: the largest valid lane
-        of the block is subtracted before the exponentials, and the exponentials of its valid lanes sum to the
-        normalizer. It folds in the operand's type, which capture chooses: a float32 block on the lane tree, and any
-        other, a float64 block, on the sequential fold."""
+        """A shape-keeping template at element `idx`: the largest valid lane of the block is subtracted before the
+        exponentials, and the exponentials of its valid lanes sum to the normalizer."""
         span, dtype = expr.span, expr.operand.dtype
         origin = tuple(self._block_origin(index, size) for index, size in zip(idx, expr.block, strict=True))
 
@@ -1836,8 +1764,7 @@ class Tiles:
 
     def _read(self, operand: Expr, idx: tuple[str, ...], own: bool) -> Element:
         """The element of `operand` at `idx`. A read at the reader's own coordinates is computed in place, and so is a
-        read of an operand that was not staged. Any other read of a staged operand loads the element from the shared
-        arrays that its owning lanes filled before the statement's loops."""
+        read of an operand that was not staged."""
         stage = None if own else self._stages.get(stage_key(operand))
         if stage is None:
             return self.element(operand, idx)
@@ -1845,9 +1772,7 @@ class Tiles:
 
     def _prepare_statement(self, expr: Expr, in_frame: bool) -> None:
         """Emits, before the loops of a statement whose value is `expr`, the stages of the operands that it reads
-        through a stage. A stage lives in one statement, since its variable may be assigned again before the next. So
-        does each relayout, fragment and reshape flag, which the statement's own registers hold. `in_frame` says the
-        loops run over a register frame, so an elementwise node reads its operands in place."""
+        through a stage. A stage lives in one statement, since its variable may be assigned again before the next."""
         self._refuse_unlowered(expr)
         self._stages, self._moved, self._flags = {}, {}, {}
         if isinstance(expr, Relayout | FromFragment) and not in_frame:
@@ -1869,9 +1794,7 @@ class Tiles:
 
     def _prepare(self, expr: Expr, in_frame: bool) -> None:
         """Prepares each operand that `expr` reads, so that the stages of a statement are emitted before its loops. A
-        shared fill is a stage of its own, so every read of it, its own lane's included, takes it from shared memory. A
-        relayout or fragment is staged when its reader takes it at other coordinates than its lane's registers: any
-        reader that is not an elementwise node in a register frame, and an elementwise node that broadcasts it."""
+        shared fill is a stage of its own, so every read of it, its own lane's included, takes it from shared memory."""
         if isinstance(tile := expr.type, TileType) and isinstance(expr, Fill) and expr.space is Space.SHARED:
             self._stage(expr, tile)
             return
@@ -1886,9 +1809,7 @@ class Tiles:
 
     def _prepare_read(self, operand: Expr, access: Access, in_frame: bool, reader: Expr | None = None) -> None:
         """Stages an operand that its reader takes from other coordinates and that holds distributed state: a keepdims
-        broadcast of a distributed variable, or a gathered operand that reads one. The stage follows the stages of its
-        own operands, so every reader takes the element from the stage at its own coordinates. Any other operand is read
-        in place or at its coordinates, and an operand that holds no lane state, or that is empty, needs no stage."""
+        broadcast of a distributed variable, or a gathered operand that reads one."""
         tile = operand.type
         if not isinstance(tile, TileType) or 0 in tile.shape or _replicable(operand):
             return
@@ -1899,10 +1820,9 @@ class Tiles:
             self._stage(operand, tile, transposed=reader if isinstance(reader, Transpose) else None)
 
     def _prepare_product(self, operand: Expr) -> TileType | None:
-        """Prepares an operand of a product for its stage, and gives the tile it stages, or None.
-        A product stages each operand whole, even one that holds no lane state, since each element of the product reads
-        its row or column from the stage. An empty operand has no element to read, and a copy ring's operand is read
-        from its ring slot, so neither takes a stage."""
+        """Prepares an operand of a product for its stage, and gives the tile it stages, or None. A product stages each
+        operand whole, even one that holds no lane state, since each element of the product reads its row or column from
+        the stage."""
         tile = operand.type
         if not isinstance(tile, TileType) or 0 in tile.shape or isinstance(operand, RingRead):
             return None
@@ -1911,9 +1831,7 @@ class Tiles:
         return tile
 
     def _stage(self, expr: Expr, tile: TileType, transposed: Transpose | None = None) -> None:
-        """Stores every element of `expr` into block-shared memory, for the reads of the statement.
-        Two barriers bracket the stores: the first frees the arrays for reuse by an earlier run of the statement, the
-        second orders the stores before any read. A stage the statement already holds is kept."""
+        """Stores every element of `expr` into block-shared memory, for the reads of the statement."""
         if stage_key(expr) in self._stages:
             return
         self.function.barrier()
@@ -1921,10 +1839,7 @@ class Tiles:
         self.function.barrier()
 
     def _declare_stage(self, expr: Expr, tile: TileType, *, masked: bool, transposed: Transpose | None = None) -> Stage:
-        """The stage of `expr` in block-shared memory, declared and counted against the kernel's budget.
-        A `masked` stage holds zero at each invalid element, which is all a product reads of it, and a fill is valid
-        everywhere, so neither keeps a validity array. A transposed reader takes the padded layout its lanes read with
-        no conflict, where one exists."""
+        """The stage of `expr` in block-shared memory, declared and counted against the kernel's budget."""
         span, dtype = expr.span, tile.dtype
         layout, size = plane(tile.shape, dtype.storage_bytes)
         if transposed is not None and isinstance(reader := transposed.type, TileType):
@@ -1947,11 +1862,8 @@ class Tiles:
         )
 
     def _fill_stage(self, expr: Expr, stage: Stage, *, masked: bool) -> None:
-        """Stores every element of `expr` in its declared `stage`, between the caller's two barriers.
-        Each lane stores its own registers, and only the ones inside the tile. An untabled expression is computed in
-        the replicated loops instead, so every lane reaches its collective at the same element, and the lane that owns
-        an element stores it. A `masked` stage stores zero for each invalid element, and moves several elements per
-        instruction where its tile is whole and contiguous (`_stage_wide`)."""
+        """Stores every element of `expr` in its declared `stage`, between the caller's two barriers. Each lane stores
+        its own registers, and only the ones inside the tile."""
         tile = expr.type
         assert isinstance(tile, TileType), "a staged expression is a tile"
         frame = None if untabled(expr) else lane_map(tile.layout, tile.shape, self.lanes)
@@ -1972,10 +1884,8 @@ class Tiles:
         self._stages[stage_key(expr)] = stage
 
     def _wide_width(self, expr: Expr, tile: TileType, layout: SharedLayout) -> int:
-        """The elements of a row that one instruction of the stage of `expr` moves, 1 for one at a time.
-        It is the widest power of two the target moves that divides the row. Only a float16 or float32 tile read from a
-        launch tensor into a padded stage moves wide, and only in a kernel with no failure state, where a failed lane
-        must read nothing."""
+        """The elements of a row that one instruction of the stage of `expr` moves, 1 for one at a time. It is the
+        widest power of two the target moves that divides the row."""
         wide = (
             isinstance(expr, TileLoad)
             and not isinstance(expr, RingRead)
@@ -2136,8 +2046,7 @@ class Tiles:
 
 def _reads(expr: Expr) -> tuple[tuple[Expr, Access], ...]:
     """The operands of `expr`, each with how `expr` reads it. A keepdims operand is broadcast over its size-1 axes. A
-    transposed, padded or convolved operand is gathered at other coordinates. A reduced or blocked operand is folded
-    in place by its own lanes, so it is neither broadcast nor gathered."""
+    transposed, padded or convolved operand is gathered at other coordinates."""
     match expr:
         case Conv(operand=operand, weight=weight):
             return ((operand, Access.GATHER), (weight, Access.GATHER))
@@ -2181,8 +2090,7 @@ def _elementwise_loads(expr: Expr) -> tuple[TileLoad, ...] | None:
 
 def _rereads(stmt: TileStore) -> bool:
     """Whether the value of `stmt` reads the tensor it stores to inside a block, a convolution or a reduction, which
-    take elements that other lanes store. An in-place block map reads the block's elements for its mean, so every read
-    must come before the first store."""
+    take elements that other lanes store."""
     return any(
         isinstance(node, Blocked | Conv | Reduce)
         and any(isinstance(found, TileLoad) and found.tensor == stmt.tensor for found in nested(node))

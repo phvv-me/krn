@@ -31,9 +31,7 @@ def positive_difference[I: Integer](x: I, y: I) -> I:
 
 
 def signed_as[I: Integer](x: I, y: I) -> I:
-    """The size of x with the sign of y, where zero counts as positive; an unsigned value is itself.
-
-    The least value of a signed type has no positive twin, and stays itself as it does under `-`."""
+    """The size of x with the sign of y, where zero counts as positive; an unsigned value is itself."""
     size = 0 - x if x < 0 else x
     return 0 - size if y < 0 else size
 
@@ -59,18 +57,14 @@ def negative[I: Integer](x: I) -> u1:
 
 
 def truncated_remainder[I: Integer](x: I, y: I) -> I:
-    """x - trunc(x / y) y, with the sign of x, as C's `%` and NumPy's fmod give it.
-
-    `%` floors the quotient, so its remainder has the sign of y, and moves by y where the two signs differ. A zero y
-    raises, as `%` does."""
+    """x - trunc(x / y) y, with the sign of x, as C's `%` and NumPy's fmod give it."""
     floored = x % y
     return floored - y if floored != 0 and (x < 0) != (y < 0) else floored
 
 
 def whole_exponent[I: Integer](x: I) -> i32:
     """floor(log2 |x|), the place of the highest set bit of the size of x, from the count of its leading zeros. Zero
-    gives the minimum of i32, as `ilogb` of a float zero does. The size is read in the unsigned type, which holds the
-    size of a signed minimum."""
+    gives the minimum of i32, as `ilogb` of a float zero does."""
     size = math.abs_diff(x, x * 0)
     place = (math.clz(size * 0) - 1 - math.clz(size)).to(i32)
     return place * 0 - 2147483647 - 1 if x == 0 else place

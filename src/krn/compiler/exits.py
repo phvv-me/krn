@@ -93,10 +93,7 @@ class Join:
 class _Path:
     """Where a statement sits: whether every lane of its block takes that path, whether every lane of its warp does and
     every block of the grid does, whether a loop whose bound some threads do not share encloses it, and the handlers of
-    each enclosing `try` whose body holds it, since an error raised there may be caught by one of them. `handled` holds
-    the classes of each enclosing handler, outermost first, which a bare `raise` re-raises. `guard` is the outermost
-    branch, loop or handler whose condition some lanes of the block may not share; None while every lane takes the path,
-    which is exactly when `uniform` holds."""
+    each enclosing `try` whose body holds it, since an error raised there may be caught by one of them."""
 
     uniform: bool
     warp: bool
@@ -109,8 +106,7 @@ class _Path:
 
 def check_exits(kernel: Kernel, joins: Sequence[Join] = ()) -> None:
     """Raise CaptureError at the first exit that could strand a barrier, the first `try` region that contains one, or
-    the first helper call that joins a collective under a branch its group does not share. A tiled kernel is exempt
-    from the warp rule only."""
+    the first helper call that joins a collective under a branch its group does not share."""
     definitions = single_assignments(kernel.body)
     if refused := [j for j in joins if not _exempt(kernel, j.group) and not _join_uniform(j, definitions)]:
         first = min(refused, key=lambda join: (join.site.line, join.site.col))
@@ -120,10 +116,7 @@ def check_exits(kernel: Kernel, joins: Sequence[Join] = ()) -> None:
 
 
 def check_tile_collectives(kernel: Kernel) -> None:
-    """Raise CaptureError at the first tile collective that sits under a path some lanes of its block do not take. It
-    is a limit of today's lowering, which stages every tile collective through barriers and needs block-uniform paths,
-    so only that lowering asks (`compiler.inline.for_lowering`): the IL path places a reduction per thread, group or
-    block by the size class of its extent, and its planned verifier owns the uniformity there."""
+    """Raise CaptureError at the first tile collective that sits under a path some lanes of its block do not take."""
     _raise_first(_walk(kernel).tiles)
 
 
@@ -184,15 +177,13 @@ def _check_participant_masks(kernel: Kernel, definitions: Mapping[str, Expr]) ->
 
 def check_collectives(kernel: Kernel, warp_size: int) -> None:
     """Raise CaptureError at the first collective of the body that some threads of its group do not reach. This is a
-    backend admission rule, not a capture rule: a divergent collective still captures, and the backend refuses it.
-    A tiled kernel is exempt from the warp rule only."""
+    backend admission rule, not a capture rule: a divergent collective still captures, and the backend refuses it."""
     _raise_first(_walk(kernel, warp_size).collectives)
 
 
 def deferred_checks(kernel: Kernel) -> frozenset[int]:
     """The raise sites of the generated checks that Rule 5 defers: a check that Rule 2 would refuse, since a barrier
-    follows it on a path not every lane takes. Its failing lane records the error and keeps reaching the barriers,
-    with its later stores, atomics and raises suppressed, and leaves at the end of the kernel. Backends read it."""
+    follows it on a path not every lane takes."""
     return frozenset(_walk(kernel).deferred)
 
 
@@ -211,10 +202,7 @@ def _single_definitions(body: tuple[Stmt, ...]) -> dict[str, Expr]:
 
 def declares_participants(mask: Expr, definitions: Mapping[str, Expr], warp_size: int) -> bool:
     """Whether a warp operation's mask names its participants rather than the warp: an explicit `mask=`, the members of
-    a coalesced group, or the lanes a vote selected, even when the vote's predicate reads the lane index. The default
-    mask (every lane of the warp) does not, and neither a mask computed from the lane index alone, which is a static
-    partition and follows the uniform rule over its own lanes. A mask of unknown provenance does not either, so it is
-    refused where a branch leaves some of its lanes out."""
+    a coalesced group, or the lanes a vote selected, even when the vote's predicate reads the lane index."""
     resolved = closed(mask, definitions)
     found = list(nested(resolved))
     if any(isinstance(node, Intrinsic) and node.name in PARTICIPANT_SOURCES for node in found):
@@ -247,9 +235,7 @@ def _exempt(kernel: Kernel, group: str) -> bool:
 
 def tile_collective(statement: Stmt) -> str | None:
     """The tile collective the statement makes, named for its refusal, or None. A matrix product is one as a statement;
-    the others are one in an expression of the statement itself, not in its nested statements. Each one stages or
-    exchanges its operands through barriers that every lane must reach: a reduction, block template, relayout,
-    transpose, pad or convolution, and a broadcast read of a keepdims tile."""
+    the others are one in an expression of the statement itself, not in its nested statements."""
     if isinstance(statement, Accumulate):
         return "matrix product"
     for expression in expressions(statement):
@@ -331,9 +317,7 @@ class _Exits:
         return own or after
 
     def enter(self, path: _Path, construct: Stmt, guards: tuple[Expr, ...], loop: bool = False) -> _Path:
-        """The path inside a branch or a loop whose conditions or bounds are `guards`. A branch or loop that krn's own
-        code writes does not narrow the warp path: a library span is exempt from the collective rule, so its warp
-        operations are judged by the user's branches and loops around the call alone."""
+        """The path inside a branch or a loop whose conditions or bounds are `guards`."""
         own_uniform = all(self.uniform(guard) for guard in guards)
         warp = path.warp and (_in_library(construct.span) or all(self.warp_uniform(guard) for guard in guards))
         grid = path.grid and all(is_uniform(guard, GRID_UNIFORM_INTRINSICS, self.definitions) for guard in guards)
@@ -349,19 +333,14 @@ class _Exits:
 
     def tile_join(self, statement: Stmt, path: _Path) -> None:
         """A tile collective (see `tile_collective`) synchronizes the lanes of its block on NVIDIA, so every lane must
-        reach it. It is recorded under a path that some lanes of the block do not take, whatever the target, for the
-        lowering that stages it (`check_tile_collectives`). Tiled kernels are not exempt, since every thread computes
-        the tiles."""
+        reach it."""
         if path.guard is None or (name := tile_collective(statement)) is None:
             return
         self.tiles.append((statement.span, TILE_REFUSAL.format(name=name, line=path.guard.line)))
 
     def join(self, statement: Stmt, path: _Path) -> None:
         """A collective needs every thread of its group to reach it: a warp operation every thread of the warp, a block
-        operation every thread of the block, a grid operation every block. A tiled kernel is exempt from the warp rule
-        only, so a block.sync under a thread's own branch is refused on every target. Krn's own code is exempt from its
-        barriers and from the warp rule for its own branches and loops; a user's branch or loop around a call into
-        krn's code still decides which lanes reach its warp operations."""
+        operation every thread of the block, a grid operation every block."""
         library = _in_library(statement.span)
         if (scoped := self.scope(statement, warps_only=library)) is None:
             return
@@ -438,8 +417,7 @@ class _Exits:
 
     def caught(self, statement: Raise | Reraise, path: _Path) -> bool:
         """Whether an enclosing `try` catches the error. A bare `raise` re-raises the classes of its handler, so an
-        outer handler catches it only when it catches each of them. Directly in a finally block the error may be the
-        pending one, whose classes are not known here, so it counts as uncaught."""
+        outer handler catches it only when it catches each of them."""
         outer = [cls for handlers in path.catchers for handler in handlers for cls in handler.classes]
         if isinstance(statement, Reraise):
             if statement.depth is None or statement.empty is not None:
@@ -478,8 +456,7 @@ def is_uniform(
     seen: frozenset[str] = frozenset(),
 ) -> bool:
     """Whether every lane of a group computes the same value for `e`: constants, parameters, tensor dimensions, the
-    geometry named by `intrinsics`, and the locals `definitions` assigns once from such values. A load, a thread index,
-    an atomic and an `items` loop variable are not uniform, and neither is a local that `definitions` does not name."""
+    geometry named by `intrinsics`, and the locals `definitions` assigns once from such values."""
     match e:
         case Const() | Param() | Dim():
             return True

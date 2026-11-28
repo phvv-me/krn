@@ -11,10 +11,7 @@ SQRT_TWO = 1.4142135623730951
 @RealVersioned
 @operation
 def ndtr[F: fp](x: F) -> F:
-    """The standard normal cumulative distribution function Phi(x) = erfc(-x / sqrt 2) / 2; NaN gives NaN.
-
-    Measured on apple_m4 in float32 against scipy float64: max relative error 2e-7 on x in [-9, 9] (the test bound is
-    1e-5)."""
+    """The standard normal cumulative distribution function Phi(x) = erfc(-x / sqrt 2) / 2; NaN gives NaN."""
     return 0.5 * _erfc_corrected(-x, 4097.0, 1.2101617104478969e-08)
 
 

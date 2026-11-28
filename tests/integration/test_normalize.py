@@ -1,8 +1,3 @@
-"""`normalize` moves each line by a reduction of `krn.math` and divides it by another, on short lines held in a register
-tile and on long lines cut into chunks, each equal to NumPy in float64 on every device `krn.devices()` lists, as do
-`softmax` and `log_softmax`. A user's own reduction runs on a short line, and a long line refuses it by name, as it
-refuses the mean magnitude about the mean."""
-
 import math as host_math
 from collections.abc import Callable
 from functools import partial
@@ -15,7 +10,7 @@ from krn import kernel, la, math
 from krn.la import Statistic, log_softmax, normalize, origin, softmax
 
 EPS = 1e-5
-SHAPES = ((37, 200), (5, 20000))  # one tile of short lines, and long lines of several chunks
+SHAPES = ((37, 200), (5, 20000))
 
 
 @kernel
@@ -39,7 +34,6 @@ def _rms(moved: np.ndarray) -> np.ndarray:
 type Reference = Callable[[np.ndarray], np.ndarray | int]
 
 CASES: dict[str, tuple[Statistic, Statistic, Reference, Reference]] = {
-    # each normalization: its center and scale, then NumPy's center of the values and scale of the moved values
     "layer norm": (math.mean, partial(math.rms, eps=EPS), _mean, _rms),
     "rms norm": (origin, partial(math.rms, eps=EPS), lambda wide: 0, _rms),
     "min-max": (

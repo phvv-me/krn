@@ -35,10 +35,7 @@ def lowest[Q: frac](x: Q) -> Q:
 
 @kernel
 def total[Q: frac](x: Q, y: Q) -> Q:
-    """x + y: the denominators share `common`, and the scaled sum shares `again` with it.
-
-    The scaled numerators are sizes: two of one sign add, checked, and two of different signs leave the larger less
-    the smaller, with the sign of the larger."""
+    """x + y: the denominators share `common`, and the scaled sum shares `again` with it."""
     common = math.gcd(x.den, y.den)
     left = x.den // common
     mine = math.checked_mul(math.abs(x.num).to(x.den.dtype), y.den // common)
@@ -73,9 +70,7 @@ def quotient[Q: frac](x: Q, y: Q) -> Q:
 
 @kernel
 def reciprocal[Q: frac](x: Q) -> Q:
-    """1 / x: the parts change places, and the sign stays on the numerator.
-
-    A zero x divides by zero, and a denominator past the numerator's type raises OverflowError."""
+    """1 / x: the parts change places, and the sign stays on the numerator."""
     size = math.abs(x.num).to(x.den.dtype)
     return _placed(x, x.num, (size // size) * x.den, size)
 
@@ -125,9 +120,7 @@ def toward_zero[Q: frac](x: Q) -> Q:
 
 @kernel
 def nearest[Q: frac](x: Q) -> Q:
-    """The whole number nearest to x, a tie at the even one, over one.
-
-    The rule is the same on both sides of zero, so it is taken on the size."""
+    """The whole number nearest to x, a tie at the even one, over one."""
     size = math.abs(x.num).to(x.den.dtype)
     whole, rest = size // x.den, size % x.den
     raised = (rest > x.den - rest) or ((rest == x.den - rest) and (whole % 2 != 0))
@@ -146,9 +139,7 @@ def smaller[Q: frac](x: Q, y: Q) -> Q:
 
 @kernel
 def less[Q: frac](x: Q, y: Q) -> u1:
-    """x < y by the products across of the sizes, taken in the type of the denominators.
-
-    A product that leaves that type raises. Below zero the larger size is the smaller value."""
+    """x < y by the products across of the sizes, taken in the type of the denominators."""
     mine = math.checked_mul(math.abs(x.num).to(x.den.dtype), y.den)
     other = math.checked_mul(math.abs(y.num).to(x.den.dtype), x.den)
     below = (x.num < 0) and ((y.num >= 0) or (mine > other))

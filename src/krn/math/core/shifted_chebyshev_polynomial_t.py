@@ -1,8 +1,8 @@
 from ._base import fp, i32, operation
-from ._chebyshev_t import _chebyshev_t
+from ._chebyshev import _chebyshev
 
 
 @operation
 def shifted_chebyshev_polynomial_t[F: fp](x: F, n: i32 | int) -> F:
     """torch.special.shifted_chebyshev_polynomial_t: T_n(2x - 1), with torch's argument order."""
-    return _chebyshev_t(n, 2.0 * x - 1.0)
+    return _chebyshev(n, 2.0 * x - 1.0, 1)

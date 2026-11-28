@@ -1,14 +1,3 @@
-"""The structured sparse products (`NM`, `nm_matmul` and the library row `lib.spmm`) against NumPy: 2:4 for f16, bf16,
-s8, u8, e4m3 and e5m2, and 1:2 for tf32, on every NVIDIA device `krn.devices()` lists.
-
-The oracle is written here by hand, not with krn: the pruning keeps the largest magnitudes of each group, ties to the
-earlier entry, and the product is NumPy's float64 product of the pruned dense matrix. Operands are small integers, so
-every product and partial sum is exact and the check is equality, which a wrong index, a swapped metadata half or a
-misplaced value cannot pass. The tf32 unit truncates both operands to tf32, so its oracle truncates them too and checks
-within float32 accumulation error. A device without the instruction is refused by name, and a matrix that breaks the
-pattern is a named error at construction.
-"""
-
 from collections.abc import Callable
 from functools import partial
 
@@ -25,7 +14,7 @@ from krn.lib.lib import NoCandidate
 from krn.runtime.host import Device
 
 ML = pytest.importorskip("ml_dtypes")
-M, K, N = 64, 256, 48  # M is a multiple of 16, K of 32 and N of 8: the instruction tiles, with no ragged edge
+M, K, N = 64, 256, 48
 
 
 def reference_prune(dense: np.ndarray) -> np.ndarray:
@@ -65,7 +54,7 @@ def test_nm_product_accepts_a_strided_dense_operand_on_every_nvidia_device() -> 
     if not devices:
         pytest.skip("no NVIDIA device is listed")
     dense = integers(21, (M, K))
-    b = integers(22, (N, K)).T  # the logical K by N operand, whose device copy is transposed back from N by K storage
+    b = integers(22, (N, K)).T
     want = reference_prune(dense).astype(np.float64) @ b.astype(np.float64)
     for device in devices:
         a = NM.prune(krn.tensor(dense.astype(np.float16), device=device), N2M4)
@@ -86,8 +75,8 @@ def test_nm_product_refuses_targets_without_sparse_tensor_cores_by_name() -> Non
 
 
 def test_nm_from_dense_names_the_group_that_breaks_the_pattern() -> None:
-    dense = reference_prune(integers(41, (M, K))).astype(np.float16)  # a valid 2:4 matrix ...
-    dense[5, 8:12] = [1, 2, 3, 0]  # ... with one group of four holding three nonzero entries
+    dense = reference_prune(integers(41, (M, K))).astype(np.float16)
+    dense[5, 8:12] = [1, 2, 3, 0]
     with pytest.raises(ValueError, match="row 5 has 3 nonzero entries in columns 8 to 11"):
         NM.from_dense(krn.tensor(dense, device=krn.device()), N2M4)
 
@@ -199,9 +188,6 @@ def test_lib_spmm_refuses_the_nm_row_by_name_without_sparse_tensor_cores() -> No
         lib.spmm(a, krn.tensor(integers(72, (K, N)).astype(np.float16), device=device))
 
 
-# (rows, K, columns): rows are multiples of 16, columns of 8 and K of 64, the widest instruction step, so each shape is
-# the smallest the instruction tiles allow along its axis. Every shape but the last is ragged against the 128 by 128
-# block the largest tiling uses; the last tiles exactly into two blocks along rows and columns.
 RAGGED = ((16, 64, 8), (48, 192, 24), (80, 128, 40), (32, 256, 16), (256, 256, 256))
 
 

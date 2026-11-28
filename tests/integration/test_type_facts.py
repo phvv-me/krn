@@ -1,7 +1,3 @@
-"""A kernel reads the facts of a number type from the type of a value: `x.dtype.eps`, `x.dtype.tiny` and
-`x.dtype.bits` are constants of the capture, the fields `T.info` gives the host. Held on every device
-`krn.devices()` lists against the limits NumPy and ml_dtypes report for the same formats."""
-
 import ml_dtypes
 import numpy as np
 import pytest

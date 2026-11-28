@@ -25,9 +25,7 @@ def _round_float(lower: Services, operands: tuple[Expr, ...], shape: Shape, span
 def round[X: Scalar](
     x: X | Tile[X] | Tensor[X],
 ) -> X | Tile[X] | Tensor[X]:
-    """Round half to even, as Python's `round` does, keeping a float's type; an integer is already whole.
-
-    With a mode, `round(x, T.rd)` is `floor`, `T.ru` is `ceil`, `T.rz` is `trunc`, and `T.ra` is `round_away`."""
+    """Round half to even, as Python's `round` does, keeping a float's type; an integer is already whole."""
     return x
 
 

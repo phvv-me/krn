@@ -1,16 +1,3 @@
-"""Scan qualification on every device `krn.devices()` lists, against a serial oracle.
-
-Every size comes from the device's warp size `W`, so a device with a narrower warp checks the same contract. A block
-scan of ragged lengths 1 to W+1 leaves the last warp partial at every length that is not a multiple of W, and scans a
-noncommuting affine step `h = a * h + b` from a nonzero initial state. The same sequence split over two launches
-carries its state from the first into the second. A reset-flag segmented sum restarts at each flag, and tile scans of
-width W and W/2 restart at each segment. A tile wider than the warp is refused by name at capture. Integer scans are
-exact, so they match the oracle bit for bit.
-
-The admission of each kernel is reported per reproducibility mode. Repeatable and portable admit the integer scans. A
-float block scan under portable is admitted where the canonical sum is and refused by name elsewhere, the same
-`capture.canonical_refusal` that admits a tile scan, and admitted under native and repeatable."""
-
 import numpy as np
 import pytest
 
@@ -165,7 +152,7 @@ def test_tile_affine_scan_restarts_each_segment(request: pytest.FixtureRequest) 
         threads = 2 * device.target.warp_size
         a, b = _affine_inputs(threads, seed=threads)
         widths = [(affine_tile_warp, device.target.warp_size)]
-        if device.target.warp_size > 1:  # a warp of one lane has no half
+        if device.target.warp_size > 1:
             widths.append((affine_tile_half_warp, device.target.warp_size // 2))
         for kernel_, width in widths:
             out = np.zeros(threads, np.int32)
@@ -199,8 +186,7 @@ def test_float_block_scan_of_integers_is_exact_under_native_and_repeatable(reque
 
 def test_scan_admission_is_reported_per_reproducibility_mode_on_every_device(request: pytest.FixtureRequest) -> None:
     """Admits each kernel under each mode and records the outcome per device, mode and kernel. Repeatable must admit
-    every kernel, and portable must admit the integer scans, whose bits do not depend on the order. The float scan's
-    portable outcome is recorded as the admission it gets, with no bit promise attached."""
+    every kernel, and portable must admit the integer scans, whose bits do not depend on the order."""
     for device in krn.devices():
         request.node.user_properties.append(("krn.device", device.target.arch))
         for mode in Reproducibility:

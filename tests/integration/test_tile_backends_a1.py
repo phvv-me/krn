@@ -1,15 +1,3 @@
-"""A tile kernel with local values, a reduction and libm (`exp`) through the tile backends.
-
-The kernel is the normalised exponential of each row, exp(x) / sum(exp(x)), without the usual max shift. The shift is
-what makes the canonical softmax safe for any input, but its max reduction adds per-lane error records that the tile
-printers refuse; so the inputs here are bounded to [-10, 10], where exp cannot overflow in float32 (at most 8 * e**10).
-The name says so: this is the bounded form, not a general softmax.
-
-On every NVIDIA device a tile backend admits (`Route.admits`, as test_cross_route_tiles uses), that backend (cuTile,
-CuTe DSL) runs it and matches a NumPy float64 reference. A device a route does not admit is skipped for that route, and
-the test skips when no device runs. On any other device the backend refuses by name: the test asserts the refusal.
-"""
-
 import numpy as np
 import pytest
 
@@ -23,9 +11,9 @@ TILE_BACKENDS = ("cutile", "cute")
 
 @kernel
 def exp_normalize_bounded(x: Matrix[T.f32], y: Matrix[T.f32]) -> None:
-    rows, cols = block.tile(1, 8)  # one row per block, and 8 columns are a whole row (no invalid lane)
+    rows, cols = block.tile(1, 8)
     values = x[rows, cols]
-    weights = values.exp()  # bounded inputs only: no max shift (see the module docstring)
+    weights = values.exp()
     y[rows, cols] = weights / weights.sum(axis=1, keepdims=True)
 
 

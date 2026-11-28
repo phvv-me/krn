@@ -49,8 +49,7 @@ PORTABLE: Mapping[str, PortableEntry] = MappingProxyType({entry.operation: entry
 @value
 class Portable:
     """The set a portable request repeats its bits on: the architectures `targets`, each measured, the float types
-    `dtypes` (krn types such as `T.f32`), and the names of `PORTABLE` that `operations` may use when given. Integer
-    arithmetic is exact on every target, so only float types are named."""
+    `dtypes` (krn types such as `T.f32`), and the names of `PORTABLE` that `operations` may use when given."""
 
     targets: tuple[str, ...]
     dtypes: tuple[type[FloatingPoint], ...]

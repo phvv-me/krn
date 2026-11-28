@@ -22,8 +22,8 @@ def _sh_jacobi_nodes[F: fp](index: Vector[F], alpha: F, beta: F):
 
 def roots_sh_jacobi(n: int, p: float, q: float, dtype: type = np.float64, device=None) -> tuple[Tensor, Tensor]:
     """The n-point shifted Gauss-Jacobi nodes and weights on [0, 1] for weight x**(q - 1) (1 - x)**(p - q), as
-    scipy.special.roots_sh_jacobi(n, p, q): nodes (1 + t) / 2 of the Jacobi rule with alpha = p - q (the exponent of
-    1 - t) and beta = q - 1 (the exponent of 1 + t), and weights scaled by 2**(-p). Requires q > 0 and p - q > -1."""
+    scipy.special.roots_sh_jacobi(n, p, q): nodes (1 + t) / 2 of the Jacobi rule with alpha = p - q (the exponent of 1 -
+    t) and beta = q - 1 (the exponent of 1 + t), and weights scaled by 2**(-p)."""
     if not (q > 0.0 and p - q > -1.0):
         raise ValueError(f"the shifted Jacobi rule needs q > 0 and p - q > -1, got p = {p}, q = {q}")
     return launch_rule(_sh_jacobi_nodes, n, dtype, device, p - q, q - 1.0)

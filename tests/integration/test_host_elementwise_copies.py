@@ -1,7 +1,3 @@
-"""The host elementwise ops on every device `krn.devices()` lists: a view that is not row-major is copied with a
-PerformanceWarning that names the copy's bytes, and its values equal NumPy; a row-major view is read in place, with no
-copy warning."""
-
 import warnings
 
 import numpy as np

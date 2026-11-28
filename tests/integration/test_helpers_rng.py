@@ -1,9 +1,3 @@
-"""The counter and stream generators of `krn.rng` (Threefry-2x64-20, PCG-XSH-RR 64/32, Squares32), the uniform floats
-from random bits and fastrange, on every device `krn.devices()` lists. Each result must equal an independent Python
-implementation of the algorithm, bit for bit. Two published vectors are checked as well: Random123's Threefry-2x64-20
-known answer for the zero counter and key, and the pcg-c demo's first outputs for seed 42 and sequence 54. Float64
-uniforms run where the target has FLOAT64; a target without it refuses the name by name, which the test asserts."""
-
 import numpy as np
 import pytest
 

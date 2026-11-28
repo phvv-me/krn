@@ -8,12 +8,7 @@ from .constants import BESSEL_I_EDGE, I0_FAR_TERMS, I0_NEAR_TERMS
 @RealVersioned
 @operation
 def i0[F: fp](x: F) -> F:
-    """The modified Bessel function of order 0 (scipy i0): even, one at zero, infinite from about 91.
-
-    NaN at infinity. e**|x| is split at 88, so float32 does not overflow before I0 does.
-
-    Approximate, measured on apple_m4 over the float32 study sample: 2.1 ulp (neon 2.1).
-    """
+    """The modified Bessel function of order 0 (scipy i0): even, one at zero, infinite from about 91."""
     ax = math.abs(x)
     series = _i0_series(ax)
     head = math.where(ax <= 88.0, ax, 88.0)

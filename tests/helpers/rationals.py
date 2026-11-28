@@ -1,9 +1,3 @@
-"""Fractions on the host, for tests/integration/test_rationals.py and test_rational_limits.py.
-
-NumPy has no fraction type, so a `q64` array is a record of an int32 numerator and a uint32 denominator, and a
-`q32` one of an int16 and a uint16. Python's `Fraction` is the reference, in lowest terms as a device holds one.
-"""
-
 from collections.abc import Sequence
 from fractions import Fraction
 

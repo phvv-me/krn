@@ -136,8 +136,7 @@ class AdapterPass(ABC):
 
     def identity(self) -> PassIdentity:
         """The identity a compile records for this pass. The digest covers the bytecode of `run` and of the functions
-        and classes of its package that `run` names, so an edited helper changes it too. A method called on an object
-        that `run` does not name is not followed, so bump `version` for that. Instance attributes are the options."""
+        and classes of its package that `run` names, so an edited helper changes it too."""
         return PassIdentity(
             name=self.name,
             version=self.version,
@@ -164,9 +163,7 @@ def _digest(run: FunctionType, owner: type) -> str:
 
 
 def _code_bytes(code: CodeType) -> bytes:
-    """The fields that fix what `code` computes, nested code objects included. Marshal copies the live bytecode, which a
-    free-threaded build may be specializing while another thread runs the function, so the digest of a running function
-    would change; these fields are not rewritten by execution."""
+    """The fields that fix what `code` computes, nested code objects included."""
     consts = tuple(_code_bytes(const) if isinstance(const, CodeType) else const for const in code.co_consts)
     return marshal.dumps(
         (

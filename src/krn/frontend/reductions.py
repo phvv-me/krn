@@ -184,9 +184,7 @@ def min[S: Scalar](x: S, axis: int = -1, keepdims: bool = False) -> S:
 
 
 def _arg(name: str, op: Reduction) -> AlignedBuilder:
-    """The int32 position of the first `op` extremum of each row. A position holds the extremum when it equals the row's
-    extremum, or when both are NaN, since a NaN ranks above every number; the lowest such position wins, so a tie keeps
-    the first index. The extremum is folded in the operand's type, and the positions are the lanes of an arange."""
+    """The int32 position of the first `op` extremum of each row."""
 
     def build(services: Services, args: Args, _shape: Shape, span: Span) -> Expr:
         base, axis, keepdims, _ = _tile(name, args, span, floats=False)

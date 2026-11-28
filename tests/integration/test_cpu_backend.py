@@ -1,7 +1,3 @@
-"""The host CPU backend on every device `krn.devices()` lists, against NumPy and closed forms: an elementwise kernel,
-a serial reduction, and the named refusal the CPU target documents. The CPU receipt pins the host the JIT compiles
-for."""
-
 import platform
 from concurrent.futures import ThreadPoolExecutor
 
@@ -121,7 +117,7 @@ def test_exp10_on_the_cpu_is_within_its_measured_bound_of_float64() -> None:
     x = rng.uniform(-40, 40, 1 << 16).astype(np.float32)
     out = np.zeros(x.size, np.float32)
     exp10_each[cpu[0]](x, out, launch=Items(x.size))
-    with np.errstate(over="ignore"):  # the reference overflows float32 exactly where exp10 does, and that is compared
+    with np.errstate(over="ignore"):
         reference = np.power(np.float64(10.0), x.astype(np.float64)).astype(np.float32)
     finite = np.isfinite(reference)
     ulps = np.abs(_ordered(out[finite]) - _ordered(reference[finite]))
@@ -130,11 +126,7 @@ def test_exp10_on_the_cpu_is_within_its_measured_bound_of_float64() -> None:
 
 
 def test_exp10_on_float64_follows_the_host_under_the_name_it_exports_and_is_refused_where_it_has_none() -> None:
-    """A float64 exp10 calls the host's own function under the name the process exports.
-
-    That name is `exp10` with glibc and `__exp10` on Darwin. A host that exports neither refuses the call by name: a
-    call to a symbol the process lacks would crash it. Where it is called, it is within two ulps of the float64
-    reference."""
+    """A float64 exp10 calls the host's own function under the name the process exports."""
     cpu = [device for device in krn.devices() if device.target.vendor == "cpu"]
     if not cpu:
         pytest.skip("the host CPU is not a listed device here")
@@ -151,8 +143,7 @@ def test_exp10_on_float64_follows_the_host_under_the_name_it_exports_and_is_refu
 
 def test_one_compiled_kernel_launched_with_other_shapes_from_one_thread_and_from_threads_is_exact() -> None:
     """The form math-b saw: the same compiled kernel launched again with other shapes, in one process, first from one
-    thread and then from eight threads at once. Each result equals NumPy exactly, so a reused program cannot bleed one
-    launch's geometry or values into another."""
+    thread and then from eight threads at once."""
     cpu = [device for device in krn.devices() if device.target.vendor == "cpu"]
     if not cpu:
         pytest.skip("the host CPU is not a listed device here")

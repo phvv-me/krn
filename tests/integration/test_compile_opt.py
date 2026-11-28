@@ -1,10 +1,3 @@
-"""A compile optimization level is never ignored: an unknown level is refused when it is configured, with the accepted
-values, and an accepted level on a backend whose toolchain cannot take it is refused at launch, by the setting that
-names it. Checked on every device `krn.devices()` lists: the Metal assembler and linker take no optimization level, so a
-Metal launch with a level is refused. The CPU and libNVVM levels 0 to 3 are passed to their compilers (see
-test_cpu_opt_level and test_nvidia_opt_level), and size is refused by name where no level exists. A launch with no level
-set is unaffected."""
-
 import numpy as np
 import pytest
 

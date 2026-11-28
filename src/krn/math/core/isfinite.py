@@ -20,15 +20,5 @@ def _isfinite(_: Services, operands: tuple[Expr, ...], shape: Shape, span: Span)
 @compose(_isfinite, NV, Apple, operands=FLOAT32_64)
 @operation
 def isfinite[F: fp](x: F) -> u1:
-    """Test IEEE finiteness without an exception.
-
-    Supported on (generated):
-        NVIDIA: sm_80+ native (bf16 refused; f16 refused)
-        Apple: apple_m1+ refused (math predicate or intrinsic needs an f32 or f64 scalar, got bf16) (f32 native)
-        AMD: gfx942+ native (bf16 refused; f16 refused)
-        CPU: avx2+ native (bf16 refused; f16 refused)
-    Requires: NVIDIA from sm_80: CUDA 11.0, driver 450.80.02, PTX ISA 7.0; Apple from apple_m1: Apple7; AMD from
-        gfx942: gfx942; CPU from avx2: AVX2.
-
-    """
+    """Test IEEE finiteness without an exception."""
     return u1((x - x) == 0)

@@ -1,11 +1,3 @@
-"""NVIDIA's own header functions, `krn.lang.nv.cuda_fp16` and `krn.lang.nv.cuda_bf16`, on every device
-`krn.devices()` lists.
-
-A kernel calls `cuda_fp16.hexp(x)` and the function of `cuda_fp16.h` itself is linked into it. On an NVIDIA device
-`exp`, `log`, `sqrt`, `sin` and `tanh` of every code of both halves that is no subnormal are held to the gate of
-`krn.math`, 1 per cent of mpmath's value rounded once to the type (tests/helpers/elementary.py). Every other device
-refuses the call by name and says where it runs."""
-
 import ml_dtypes
 import numpy as np
 import pytest
@@ -21,7 +13,7 @@ from ..helpers import elementary
 from ..helpers.exact_grid import Grid
 
 NAMES = ("exp", "log", "sqrt", "sin", "tanh")
-GATE = 0.01  # the relative error a result of krn.math may have
+GATE = 0.01
 
 
 @kernel

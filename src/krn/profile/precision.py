@@ -51,8 +51,7 @@ def error_report(
     actual: np.ndarray, expected: np.ndarray, *, rtol: float = 0.0, atol: float = 0.0, name: str = ""
 ) -> PrecisionReport:
     """The error of `actual` against `expected`. Each finite reference must be within `rtol` of its size, or within
-    `rtol * atol` where it is smaller than `atol`; a NaN or an infinity must sit where the reference has it. The
-    reference is rounded to the dtype of `actual` before the comparison."""
+    `rtol * atol` where it is smaller than `atol`; a NaN or an infinity must sit where the reference has it."""
     with np.errstate(over="ignore"):
         actual, expected = np.ravel(actual), np.ravel(expected).astype(actual.dtype)
     got, want = actual.astype(np.float64), expected.astype(np.float64)

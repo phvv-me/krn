@@ -1,10 +1,3 @@
-"""A tiled GEMM with float32 accumulation at every ragged shape of M, N and K in 1, 15, 16, 17, 127, 129 and 257, on
-every device `krn.devices()` lists, under two tile shapes. The inputs are integers from -4 to 4, so each product and
-each partial sum is an integer below 2**24 that float32 holds exactly: the device result must equal the integer
-product bit for bit, whatever order the sums run in. A device that refuses the tile kernel by name counts those launches
-as not run, through tests.helpers.named_refusals, and never as a pass; the CPU runs them, each chunk of blocks staging
-into its own shared arrays."""
-
 import itertools
 
 import numpy as np

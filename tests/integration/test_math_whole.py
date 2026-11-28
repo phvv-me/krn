@@ -1,12 +1,3 @@
-"""The elementary functions of an integer return an integer of its type, on every device.
-
-`exp`, `log`, `sqrt`, `sin` and `tanh` of an integer give the exact value rounded to the nearest integer of the type
-of the operand (owner, 2026-11-20: a function returns its input type). The reference is mpmath's value at 60 digits,
-rounded once: every value of an 8-bit type, and the ends of the range, values near zero and drawn values of a wider
-one. A result the type does not hold raises, since an integer has no infinity and no NaN: OverflowError for a value
-past the range (e**22 in an `i32`, the logarithm of 0, a sine of -1 in an unsigned type) and ValueError where the
-real function has no value (a logarithm or a root of an integer below zero)."""
-
 import mpmath
 import numpy as np
 import pytest
@@ -17,7 +8,7 @@ from krn import types as T
 
 EXACT = {"exp": mpmath.exp, "log": mpmath.log, "sqrt": mpmath.sqrt, "sin": mpmath.sin, "tanh": mpmath.tanh}
 KINDS = (np.int8, np.uint8, np.int16, np.uint16, np.int32, np.uint32, np.int64, np.uint64)
-PAST_EVERY_TYPE = 60  # e**60 is past a u64, and mpmath is not asked for the integer e**(2**63) is
+PAST_EVERY_TYPE = 60
 
 
 @kernel

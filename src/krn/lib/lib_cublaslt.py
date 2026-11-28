@@ -129,13 +129,7 @@ def compute_type(precision: Compute, dtypes: tuple[type[FloatingPoint], ...]) ->
 
 
 def effective_arithmetic(problem: Problem, environ: Mapping[str, str]) -> ArithmeticSpec:
-    """The arithmetic cuBLASLt runs `problem` with under `environ`. A variable is listed when set. The TF32 override is
-    known only for TF32 (`0` removes it), and a split strategy or split compute leaves the product or the
-    accumulator unknown, since the documentation does not state the intermediate arithmetic. FP8 fast accumulation is
-    reported only for FP8 operands, and it leaves the accumulator unknown, since its precision is not documented; the
-    targets where the flag has no effect are refused before a record is taken (`CublasLt.refusal`). The
-    partial storage is the one format the allowed reduction schemes store, else unknown. The heuristic picks the
-    algorithm with the handle, so `workspace_bytes` is the ceiling it may use, not the size it takes."""
+    """The arithmetic cuBLASLt runs `problem` with under `environ`. A variable is listed when set."""
     compute = compute_type(problem.precision, problem.dtypes)
     compute_format = None if _STRATEGY in environ else _ACCUMULATE.get(compute)
     output = Format(name_of(problem.dtypes[2]))
@@ -196,9 +190,8 @@ def _emulation(api: ModuleType, cleanup: ExitStack, mantissa_bits: int) -> int:
 
 
 def reduction_schemes(problem: Problem) -> Scheme:
-    """The reduction schemes the heuristic may pick. REPEATABLE allows none, since a split reduction changes the bits.
-    An explicit f32 partial sum over a narrower output allows only the scheme that stores partial sums in the compute
-    type, because the two output-typed schemes add their parts in the output type."""
+    """The reduction schemes the heuristic may pick. REPEATABLE allows none, since a split reduction changes the
+    bits."""
     if problem.contract.reproducibility is Reproducibility.REPEATABLE:
         return Scheme.NONE
     if problem.arithmetic and problem.arithmetic.partial_storage is Format.F32 and problem.dtypes[2] in _NARROW:
@@ -226,8 +219,7 @@ def _fast_accumulation(problem: Problem) -> bool:
 
 def _bias_type(problem: Problem) -> type[FloatingPoint]:
     """The type cuBLASLt reads the bias of this product as: the result's type, except that an FP8 product with an f32
-    result takes bf16. Measured on the RTX 4090, an f32 or f16 bias plans no FP8 product with an f32 result, and a bf16
-    bias plans none with an f16 result."""
+    result takes bf16."""
     if problem.dtypes[2] is f32 and any(dtype in _FP8 for dtype in problem.dtypes[:2]):
         return bf16
     return problem.dtypes[2]

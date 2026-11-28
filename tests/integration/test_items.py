@@ -1,7 +1,3 @@
-"""`for b, c in items(n, m)` on every device `krn.devices()` lists, against NumPy: the pairs of a ragged 5 by 37 grid
-are each owned once, a three-count loop writes its last two axes swapped, and names that do not match their counts or
-assign a pair are refused by name at capture."""
-
 import numpy as np
 import pytest
 

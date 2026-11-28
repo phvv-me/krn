@@ -1,9 +1,3 @@
-"""The gamma function, the real-valued log-gamma and the digamma alias psi on every device `krn.devices()` lists,
-against scipy.special in float64 over seeded samples of each region of the real line, and the special values. Each
-region has its own bound, measured on the device and stated in the function's docstring. loggamma is the real part
-log|gamma|, so it is checked against gammaln over every real x, and exp(loggamma) times gammasgn must give gamma.
-Float64 runs where the target has FLOAT64, and a target without it refuses the name by name, which the test asserts."""
-
 import numpy as np
 from scipy import special as sp
 
@@ -17,7 +11,7 @@ from krn.profile import error_report
 @kernel
 def gamma_f32(x: Vector[T.f32], out: Vector[T.f32]) -> None:
     for i in items(x.shape[0]):
-        out[i] = math.gamma(x[i], method="precise")  # the bounds below are the precise version's
+        out[i] = math.gamma(x[i], method="precise")
 
 
 @kernel

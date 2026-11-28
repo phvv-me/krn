@@ -141,8 +141,7 @@ type Owner = Buffer | SupportsDLPack | DLPackLease | Tensor
 class ArrayExport:
     """What a standard reads an object into. `shape` and `strides` (in elements) describe the view: element `i` is at
     the first handle's pointer plus `byte_offset` plus the strides. `owner` keeps the memory alive, and `read_only`
-    forbids writes. `copied` says the producer copied the bytes for this export. `producer` is the DLPack producer a
-    device imports through its own protocol, which a device export must name."""
+    forbids writes."""
 
     shape: tuple[int, ...]
     strides: tuple[int, ...]
@@ -220,8 +219,7 @@ def host_export(owner: Owner, view: ViewDescriptor, base: int, dtype: type[Scala
 
 class HostMemory(metaclass=ABCMeta):
     """The producer side of a tensor whose bytes the host reads without a copy: CPU memory, and the shared storage of an
-    Apple GPU, which the host maps too. Every protocol reads the one export the tensor makes, so a NumPy view, a buffer
-    and a DLPack capsule are the same memory, owned by the tensor, and a launch that writes it shows through them."""
+    Apple GPU, which the host maps too."""
 
     @property
     def __array_interface__(self) -> dict[str, Hashable]:

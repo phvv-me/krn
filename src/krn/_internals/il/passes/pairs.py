@@ -54,9 +54,7 @@ def moments_block(
 
 
 class PairPass(Pass):
-    """Replaces each pair of dependent reductions that has a known combine by a `TileOnline`. A pair is two reductions
-    of one region: the top level of the body, or the body of a rows loop or a branch, where a row's reductions stand
-    inside its loop. A pair split across two regions is left as it is."""
+    """Replaces each pair of dependent reductions that has a known combine by a `TileOnline`."""
 
     def run(self, kernel: Kernel, context: Context) -> Kernel:
         order = kernel.contract.reduction_order if kernel.contract is not None else ReductionOrder.ROUTINE

@@ -52,8 +52,7 @@ def packed_rows[R](
     result: Callable[[Dtype], Dtype] = _same,
 ) -> None:
     """The rows of a general function on packed words. Where the target has packed lanes and the operand type is in
-    `native`, the lane instruction is the row; every target has the lane-by-lane sequence, which is the fallback.
-    `krn.simd` registers its rows through this helper as well, so the lane rules have one copy."""
+    `native`, the lane instruction is the row; every target has the lane-by-lane sequence, which is the fallback."""
     for packed_dtype in PACKED:
         if packed_dtype in native:
             lane_instruction = _general(name, _native(name, result(packed_dtype)))

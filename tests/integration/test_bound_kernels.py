@@ -1,6 +1,3 @@
-"""A kernel defined in a struct binds the struct as `self` on every device `krn.devices()` lists, as a method does: the
-call runs the struct's fields as runtime values, and a second receiver with another field takes effect."""
-
 import numpy as np
 
 import krn

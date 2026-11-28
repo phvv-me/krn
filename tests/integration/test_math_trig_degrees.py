@@ -1,8 +1,3 @@
-"""Trigonometry in degrees, cosm1, sinc and radian on every device `krn.devices()` lists, each against scipy.special in
-float64 (numpy's sinc for sinc) over a seeded grid and the exact multiples of 90 degrees. Each assertion is relative
-error at most rtol with an absolute floor of 1e-6. Float32 runs wherever the target has a route; a target without one
-refuses the name by name, which the test asserts."""
-
 import numpy as np
 import pytest
 from scipy import special as sp
@@ -133,8 +128,7 @@ def diric64_each(x: Vector[T.f64], n: Vector[T.f64], out: Vector[T.f64]) -> None
 
 def test_diric_matches_scipy_on_every_device() -> None:
     """The Dirichlet kernel over a grid that crosses its zeros and the points 2 pi k, with n = 0 and a non-integer n
-    (NaN). Its magnitude is at most one, so the bound is absolute: rtol 1e-6 in float32 and 1e-12 in float64, against
-    scipy's float64 values; the float64 reference carries scipy's own error near the zeros of sin(x / 2)."""
+    (NaN)."""
     xs = np.concatenate([np.linspace(-20.0, 20.0, 401), 2 * np.pi * np.arange(-3, 4)])
     gx, gn = np.meshgrid(xs, np.array([0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 7.0, 10.0, 2.5]))
     x, n = gx.ravel(), gn.ravel()

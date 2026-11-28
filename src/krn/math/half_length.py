@@ -50,9 +50,7 @@ def _rooted(total: u64) -> tuple[u64, i32]:
 
 @kernel
 def length[H: fp](x: H, y: H) -> H:
-    """sqrt(x * x + y * y) rounded once to nearest, ties to even.
-
-    An infinity beside anything is an infinity, and else a NaN beside anything is a NaN."""
+    """sqrt(x * x + y * y) rounded once to nearest, ties to even."""
     unit = int(1.0 / x.dtype.eps)
     total, field = _squares(x, y)
     size, places = _rooted(total * 0 + 1 if total == 0 else total)

@@ -54,8 +54,7 @@ def _wrapped(dtype: Dtype, value: int | bool) -> int:
 
 def fold(expr: Expr) -> Expr:
     """Replace each integer or bool operation whose operands are all constants by its value, and each logical operation
-    with one constant operand by the other operand or by its constant. A variable is never taken for a constant, so an
-    operation on a run-time value stays in the expression."""
+    with one constant operand by the other operand or by its constant."""
     match expr:
         case Binary(op=op, lhs=lhs, rhs=rhs):
             lhs, rhs = fold(lhs), fold(rhs)

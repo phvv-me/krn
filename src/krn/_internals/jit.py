@@ -27,9 +27,7 @@ OPTIMIZATION = 3
 
 @value
 class Host:
-    """This machine's LLVM target and the releases that compile for it. The capability receipt of the CPU backend pins
-    these fields: the operating system, architecture and Python ABI, the llvmlite and LLVM releases, and the triple,
-    DataLayout and CPU that the printed module names and the JIT generates code for."""
+    """This machine's LLVM target and the releases that compile for it."""
 
     system: str
     architecture: str
@@ -89,26 +87,23 @@ def host() -> Host:
 def _without_debug(text: str) -> str:
     """The module text with its debug metadata removed: LLVM aborts the process, rather than returning, when a module
     that carries debug information is broken, so the verifier checks the same instructions without it and a refusal
-    stays a named error. The module that is compiled keeps its line tables."""
+    stays a named error."""
     kept = [line for line in text.splitlines() if not line.startswith("!")]
     return re.sub(r",? !dbg !\d+", "", "\n".join(kept))
 
 
 @cache
 def _runtime() -> None:
-    """Load the compiler runtime into the process, so a helper that LLVM's code generation calls by name resolves,
-    such as `__truncsfbf2` for a bfloat on an x86 CPU without AVX512-BF16: the JIT leaves a function it cannot find at
-    address zero, and a call to it crashes. It was found before only when a CUDA library had loaded it first."""
+    """Load the compiler runtime into the process, so a helper that LLVM's code generation calls by name resolves, such
+    as `__truncsfbf2` for a bfloat on an x86 CPU without AVX512-BF16: the JIT leaves a function it cannot find at
+    address zero, and a call to it crashes."""
     if (name := COMPILER_RUNTIME.get(platform.system())) is not None:
         ctypes.CDLL(name, mode=ctypes.RTLD_GLOBAL)
 
 
 def compile(text: str, entry: str, arguments: int, level: int | None = None) -> llvm.ExecutionEngine:
     """The engine that holds the native code of the module `text`, finalized. Its functions are found by name with
-    `get_function_address`, and the engine must outlive every call to them. `entry` must take `arguments` parameters:
-    the caller passes exactly that many, so a module and its call that disagree are refused here, before a call can read
-    a register that was never set. `level` is the speed level of the IR pipeline and the code generation, None for the
-    default."""
+    `get_function_address`, and the engine must outlive every call to them."""
     _runtime()
     layout = host()
     try:

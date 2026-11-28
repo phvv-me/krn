@@ -1,10 +1,3 @@
-"""Run an example on a card: the script itself, inside the device scope of the usable device whose architecture is
-`KRN_TARGET`, or of the first usable device when that is unset. An example written against `krn.device()` then places
-its tensors on that device and launches there, so its own assertions check the device's results.
-
-`example_launch` calls `main` when `KRN_MIRROR` is set.
-"""
-
 import os
 import runpy
 import sys

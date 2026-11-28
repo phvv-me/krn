@@ -63,8 +63,7 @@ RAN = frozenset({Result.PASS, Result.FAIL, Result.EXPECTED_FAILURE})
 
 def legal(evidence: Evidence, result: Result) -> bool:
     """Whether a result may stand with this evidence. A result of nothing run (SKIP, UNAVAILABLE, UNKNOWN) goes only
-    with DECLARED, so a skip or an absent device never raises evidence. Any other result says something ran, and a
-    DECLARED one is an inspection of a claim."""
+    with DECLARED, so a skip or an absent device never raises evidence."""
     return result in RAN or evidence is Evidence.DECLARED
 
 

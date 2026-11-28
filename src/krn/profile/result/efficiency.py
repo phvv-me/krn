@@ -26,17 +26,7 @@ def _grid_blocks(shape: str) -> int:
 
 @value
 class KernelEfficiency:
-    """Launch shape and efficiency for one kernel name, aggregated over its calls.
-
-    waves: grid blocks divided by the device's block slots. A whole number means every
-        block slot finishes together; a fractional one leaves a partly idle tail wave.
-    tail_waste_pct: share of the kernel's time spent in that partial final wave, assuming
-        every block costs the same.
-    best_ms: the shortest of its calls. A total far above calls times best means the same launch ran slow at times,
-        as a short kernel does on a device that clocked down while it was idle.
-    wait_ms: the median wait of a call between its submit and its start on the device, None where no call has one.
-    shared_bytes: the shared memory a block reserves.
-    """
+    """Launch shape and efficiency for one kernel name, aggregated over its calls."""
 
     name: str
     calls: int
@@ -94,11 +84,7 @@ class KernelEfficiency:
 
 @value
 class EfficiencyReport:
-    """Launch efficiency across every kernel observed, with achieved bandwidth.
-
-    bytes_moved: application-supplied payload size, so achieved bandwidth is reported
-        against what the work actually required rather than a guess from the trace.
-    """
+    """Launch efficiency across every kernel observed, with achieved bandwidth."""
 
     rows: tuple[KernelEfficiency, ...] = ()
     sm_count: int | None = None

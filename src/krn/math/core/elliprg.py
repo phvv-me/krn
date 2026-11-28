@@ -6,8 +6,7 @@ from ._carlson_rf import _carlson_rf
 @operation
 def elliprg[F: fp](x: F, y: F, z: F) -> F:
     """Carlson's RG(x, y, z) = (z RF(x, y, z) - (x - z)(y - z) RD(x, y, z) / 3 + sqrt(x y / z)) / 2, for x, y, z >= 0; a
-    negative argument gives NaN. RG is symmetric, so a zero moves into the first slot, where the formula has no pole:
-    RG(0, 0, z) = sqrt(z) / 2, and RG(0, 0, 0) = 0."""
+    negative argument gives NaN."""
     p = z if z > 0.0 else x if x > 0.0 else y
     a = x if z > 0.0 else z
     b = y if (z > 0.0) or (x > 0.0) else z

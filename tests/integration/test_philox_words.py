@@ -1,12 +1,3 @@
-"""Philox-4x32-10 of `krn.rng.philox4x32` on every device `krn.devices()` lists, all four words, against a
-Python-integer oracle written from the Random123 definition (Salmon, Moraes, Dror and Shaw, "Parallel Random
-Numbers: As Easy as 1, 2, 3", SC11): each round multiplies counter words 0 and 2 by 0xD2511F53 and 0xCD9E8D57, keeps
-the high words, xors them with the other counter word and a key word, and keeps the low words; the key steps by
-0x9E3779B9 and 0xBB67AE85 before every round after the first. The three Random123 known-answer blocks (its
-tests/kat_vectors at 10 rounds, as JAX's random_impl_test.py quotes them) are checked first, then 2000 seeded blocks.
-A second launch reproduces every word, a new key changes every word, and a counter of another width is refused by
-name."""
-
 import numpy as np
 import pytest
 

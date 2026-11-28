@@ -106,9 +106,7 @@ def _forget(managed: int | None) -> None:
 
 
 def _release_unheld() -> None:
-    """Runs the deleter of each untaken export that nothing else holds. A consumer that refuses a capsule drops it with
-    its exception pending, and a ctypes callback cannot run under a pending exception, so the export waits here, where
-    none is pending. A capsule a consumer took is renamed, and that consumer runs the deleter."""
+    """Runs the deleter of each untaken export that nothing else holds."""
     for address, record in list(_EXPORTS.items()):
         if sys.getrefcount(record.capsule) == _UNHELD and _capsule_is_valid(id(record.capsule), _NAME):
             _managed_at(address).deleter(address)

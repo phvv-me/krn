@@ -1,10 +1,3 @@
-"""A range loop that reassigns the parameters of an operation body computes what the same body does without the loop, on
-every device `krn.devices()` lists. The body is ten Philox-4x32 rounds, and the reference is the Python-integer
-oracle of the Random123 definition, which the published known-answer vectors pin. The union-annotated case reproduces a
-miscompile found while building `krn.rng`: with `u32 | Tile[u32]` parameters, as `krn.rng` writes them, the looping body
-returned the wrong word on every element, while the same annotations on a body without a loop, and a loop with plain
-parameters, were exact."""
-
 from collections.abc import Callable
 
 import numpy as np

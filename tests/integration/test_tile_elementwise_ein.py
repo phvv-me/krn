@@ -1,7 +1,3 @@
-"""Elementwise `ein` on tiles, in a kernel, on every device `krn.devices()` lists, against NumPy: add, subtract and
-multiply of two ragged rank-2 tiles whose axes are named alike, a second tile stored in the other axis order
-(transposed by view), and a broadcast refused by name at capture. The host form is in test_ein.py."""
-
 import numpy as np
 import pytest
 
@@ -48,7 +44,7 @@ def test_tile_add_subtract_and_multiply_match_numpy_on_every_device() -> None:
 
 
 def test_a_transposed_tile_operand_is_aligned_by_view_on_every_device() -> None:
-    stored = np.ascontiguousarray(OTHER.T)  # (6, 5): stored[n, m] is OTHER[m, n]
+    stored = np.ascontiguousarray(OTHER.T)
     want = VALUES.astype(np.float64) * OTHER.astype(np.float64)
     for device in krn.devices():
         out = np.zeros((5, 6), np.float32)

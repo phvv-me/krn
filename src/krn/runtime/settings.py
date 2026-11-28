@@ -202,24 +202,7 @@ class Compile:
 
 @value
 class Warn:
-    """Conservative warning budgets: half typical GPU resources, any spill, and whole warps.
-
-    Registers above 128, occupancy below 25%, any spilled bytes, fewer than 64 threads,
-    or more than 256 expanded instructions merit inspection. Checks require backend facts.
-
-    `warn_software_fallback` reports a general function (`krn.math.saturating_add` and its kin) that a GPU runs as a
-    software sequence rather than one native instruction, and a conversion of a narrow float (fp8, fp6, fp4) that a GPU
-    composes in software. A conversion's kind is spelled `software-fallback:<from>-to-<to>`, such as
-    `software-fallback:f8e4m3fn-to-f32`. `software_fallback_min_instructions` is the shortest such sequence that warns:
-    the default of 3 lets a one- or two-operation sequence pass silently. The CPU backend never warns.
-
-    `warn_strict_atomic_cas` reports a float32 atomic add or subtract on a GPU that runs as a compare-and-swap loop,
-    because the native instruction would flush subnormals to zero.
-
-    `warn_denormal_flush` reports a strict float32 operation that a target flushes (`denormal_flushes` in
-    `facts.targets`): the device run then differs from an exact run for subnormal inputs. It warns once per kernel,
-    operation and target, and the CPU and NVIDIA targets never warn.
-    """
+    """Conservative warning budgets: half typical GPU resources, any spill, and whole warps."""
 
     max_registers_per_thread: int = field(default=128, metadata=SUPPORTED)
     min_occupancy: float = field(default=0.25, metadata=SUPPORTED)
@@ -268,14 +251,7 @@ def _bounded(name: str, value: int, limit: int) -> None:
 
 @value
 class Errors:
-    """What a kernel's uncaught failures record, and how many of them the host gets back.
-
-    capacity: the failure records a launch retains. slots: the scalar words per record, which bound the payload of each
-    exception. The device counts every uncaught lane failure even when no record fits, so a launch reports how many it
-    did not keep. The default is the largest of 16, 64, 256, 1024 and 4096 whose buffer stays within 128 KiB at 8 slots
-    (4096 does not) and whose median launch-to-await latency on the CPU, Metal and CUDA devices is within 2 percent of
-    capacity 1. It stays 256 until that latency is measured.
-    """
+    """What a kernel's uncaught failures record, and how many of them the host gets back."""
 
     capacity: int = field(default=256, metadata=SUPPORTED)
     slots: int = field(default=8, metadata=SUPPORTED)
@@ -287,14 +263,7 @@ class Errors:
 
 @value
 class Log:
-    """Device logging from kernels: records per launch, argument slots per record, and the transport.
-
-    transport: `ring` works on every backend; `printf` only where the device has a printf (CUDA and the CPU), so a Metal
-    target that asks for it gets a TargetError at validation, never a silent switch to the ring.
-    debug: the local debug context: records show full source paths and the contents of every argument. By default they
-    show the file's name and hide the input contents and tokens a call names.
-    A call's level comes from the client's logger when the kernel is compiled, so this group has no level.
-    """
+    """Device logging from kernels: records per launch, argument slots per record, and the transport."""
 
     capacity: int = field(default=4096, metadata=SUPPORTED)
     args: int = field(default=8, metadata=SUPPORTED)
@@ -312,13 +281,7 @@ class Log:
 
 @value
 class Schedule:
-    """The numbers that shape an inferred launch, each None for the value krn measured for the target.
-
-    `item_run` is how many consecutive second indices one thread of a gridded `items(n, m)` loop walks (4 on Apple,
-    1 elsewhere): a longer run starts fewer threads, each with more to do. `element_threads` and `tile_threads` are the
-    threads of the block of an `items` kernel and of a tile kernel, and `unroll` the items one thread of a grid-stride
-    `items(n)` loop takes. A kernel is compiled for the values it was captured under, so a change recompiles it.
-    """
+    """The numbers that shape an inferred launch, each None for the value krn measured for the target."""
 
     item_run: int | None = field(default=None, metadata=SUPPORTED)
     element_threads: int | None = field(default=None, metadata=SUPPORTED)
@@ -335,8 +298,7 @@ class Schedule:
 @value
 class Numerics:
     """The numerical contract a launch requests: native by default, while repeatable and portable are satisfied or
-    refused with an explained error. Strings and integers are coerced to the enum and the flag combination. `portable`
-    names the set a portable request must repeat on, and it is required by that request."""
+    refused with an explained error. Strings and integers are coerced to the enum and the flag combination."""
 
     reproducibility: Reproducibility = field(default=Reproducibility.NATIVE, metadata=SUPPORTED)
     invariance: Invariance = field(default=Invariance(0), metadata=SUPPORTED)

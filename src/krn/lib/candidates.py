@@ -80,15 +80,8 @@ _EMULATED_WORKSPACE = 2 << 30
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class LibOptions:
-    """Plan-time options. The target fills the defaults; `numerics_key` is the part that changes results or algorithms.
-
-    workspace_bytes: cuBLASLt maximum workspace for the heuristic; hipBLASLt defaults to 0, so it must be set.
-    sm_count: carve the multiply to this many SMs or CUs (nvmath `sm_count_target`), 0 for all.
-    mantissa_bits: the FP64 emulation's fixed mantissa bit count (cuBLAS fixed mantissa control), 0 for the library's
-    dynamic control, which keeps FP64 accuracy and runs native FP64 where the emulation would not.
-    candidates: heuristic results kept for autotuning, not keyed.
-    threads: CPU threads, 0 for all cores; keyed for tuning only.
-    """
+    """Plan-time options. The target fills the defaults; `numerics_key` is the part that changes results or
+    algorithms."""
 
     workspace_bytes: int = 32 << 20
     sm_count: int = 0
@@ -113,11 +106,7 @@ class LibOptions:
 
 @node
 class OperationOperands(ABC):
-    """The operands of one operation: its inputs and the `out` it writes.
-
-    A subclass declares `out = field()`, which replaces the abstract property when the class is created (the dataclass
-    then removes the assignment, so the field has no default and keeps its place in the positional order).
-    """
+    """The operands of one operation: its inputs and the `out` it writes."""
 
     @property
     @abstractmethod
@@ -195,9 +184,8 @@ class Problem:
 
 
 class Candidate[O: OperationOperands](ABC):
-    """One implementation of one operation: who it is and what it refuses. The class of its operation adds `run`,
-    which only enqueues and never synchronizes. Machine-wide inability to run belongs in `unavailable`, while
-    `refusal` describes unsupported problems."""
+    """One implementation of one operation: who it is and what it refuses. The class of its operation adds `run`, which
+    only enqueues and never synchronizes."""
 
     name: ClassVar[str]
     op: ClassVar[Op]
@@ -282,8 +270,7 @@ class LibraryTargetError(TargetError, NoCandidate):
 
 class Declined(RuntimeError):
     """Raised by `Candidate.run` before it enqueues anything when planning shows that it cannot take the problem after
-    all (a vendor library answers NOT_SUPPORTED). The call falls to the next candidate, and the reason joins the list
-    that `NoCandidate` prints."""
+    all (a vendor library answers NOT_SUPPORTED)."""
 
 
 class LayoutDeclined(Declined):

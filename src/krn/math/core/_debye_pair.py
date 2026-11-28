@@ -4,8 +4,7 @@ from ._base import fp, kernel, math
 @kernel
 def _debye_pair[F: fp](x: F, nu: F) -> tuple[F, F]:
     """I(nu, x) and K(nu, x) for large nu by Debye's uniform expansion at z = x / nu, with the first two correction
-    terms of U(p) at p = 1 / sqrt(1 + z**2). Each is an exponential of nu eta(z), so a value past the float range comes
-    out as exactly 0 or infinity from the type's own exp, with no range test."""
+    terms of U(p) at p = 1 / sqrt(1 + z**2)."""
     z = x / nu
     root = math.sqrt(1.0 + z * z)
     t = 1.0 / root

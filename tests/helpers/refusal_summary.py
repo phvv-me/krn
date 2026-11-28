@@ -1,9 +1,3 @@
-"""Print at the end of the session how many launches each device checked, and how many a named refusal kept from
-running.
-
-A launch that did not run is never reported as a pass: this summary is where those counts stay visible.
-"""
-
 from _pytest.terminal import TerminalReporter
 
 from .named_refusals import OUTCOMES

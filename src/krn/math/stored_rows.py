@@ -20,10 +20,7 @@ def product[C: cfp](x: C, y: C) -> C:
 
 @kernel
 def quotient[C: cfp](x: C, y: C) -> C:
-    """x / y by Smith's method.
-
-    It divides by the larger part of y first, so no square of a part is formed and a part near the end of the type
-    does not leave it."""
+    """x / y by Smith's method."""
     by_real = math.abs(y.imag) <= math.abs(y.real)
     ratio = y.imag / y.real if by_real else y.real / y.imag
     scale = y.real + y.imag * ratio if by_real else y.real * ratio + y.imag

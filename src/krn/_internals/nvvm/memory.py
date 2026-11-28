@@ -75,9 +75,7 @@ class Memory:
 
     def load(self, expr: Load, operator: str = "") -> str:
         """An element of a tensor. A lane that has failed reads nothing and takes the dtype's zero (Rule 5 of
-        #error-barriers), so an address computed from an unspecified value is never touched. The caller of `read` in a
-        tile load guards its own read, so `read` itself stays unguarded. `operator` is the cache operator of the read,
-        empty for a plain load."""
+        #error-barriers), so an address computed from an unspecified value is never touched."""
         indices = tuple(self.index(e) for e in expr.index)
         if self.failure is None:
             return self.read(expr.tensor, indices, expr.span, operator)
@@ -107,8 +105,7 @@ class Memory:
 
     def _read_sub_byte(self, ref: TensorRef, cells: tuple[str, ...], dtype: Dtype, span: Span | None) -> str:
         """A packed element: element e is lane e % lanes of byte e // lanes, low lanes first (the layout of
-        `PackedDescriptor`). The lane shifts down and widens to its byte type, sign-extended only for a signed integer:
-        a packed float's lane is its code."""
+        `PackedDescriptor`)."""
         if ref.space is not Space.GLOBAL:
             raise TargetError(
                 f"a load of {dtype} elements",
@@ -155,10 +152,7 @@ class Memory:
 
     def cached(self, expr: Intrinsic) -> str:
         """A cache-hint row, through the access it names. `cache.ldg` reads through the read-only cache, and
-        `cache.ldca` and `cache.stwb` are the default operators, which a plain access prints. The other hints have no
-        spelling in LLVM 22's NVPTX and are refused by name, except a prefetch on a target whose dialect makes it a
-        no-op: a prefetch is a hint, so Metal and the host print nothing for it. A store in a failed lane is skipped,
-        like a plain store."""
+        `cache.ldca` and `cache.stwb` are the default operators, which a plain access prints."""
         if expr.name.startswith("cache.prefetch") and self.function.dialect.prefetch_is_noop:
             return Literal.of(0, expr.dtype, expr.span)
         if expr.name in CACHE_REFUSED:

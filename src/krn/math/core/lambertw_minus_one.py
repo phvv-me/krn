@@ -19,8 +19,7 @@ def _lambertw_minus_one[F: fp](x: F) -> F:
 @operation
 def lambertw_minus_one[F: fp](x: F) -> F:
     """The branch k = -1 of the real Lambert W function, scipy.special.lambertw(x, -1) for -1/e <= x < 0; zero gives
-    minus infinity, and any other x gives NaN, since the branch is real only there. Eight Halley steps from the same
-    starts as the principal branch. Measured on the test grid: relative 1.4e-6 in float32 on apple_m4 and neon."""
+    minus infinity, and any other x gives NaN, since the branch is real only there."""
     branch_point = -0.36787944117144233
     inside = (x >= branch_point) and (x <= 0.0)
     return _lambertw_minus_one(x) if inside else x * 0.0 + math.nan

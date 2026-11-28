@@ -55,17 +55,6 @@ def abs_diff[F: fp](a: F, b: F) -> F: ...
 @compose(_general("abs_diff", absolute_difference), Target, operands=INTEGERS | FLOATS)
 @operation
 def abs_diff(a: Scalar, b: Scalar) -> Scalar:
-    """Magnitude of a - b, exact: a signed pair gives an unsigned result of the same width, and packed signed lanes
-    give unsigned lanes.
-
-    .. versionadded:: 0.0.1
-
-    Supported on (generated):
-        NVIDIA: sm_80+ composed (8 instructions), 4 of 16 operand types native
-        Apple: apple_m1+ composed (8 instructions), 5 of 16 operand types native or refused
-        AMD: gfx942+ composed (136 instructions)
-        CPU: avx2+ composed (136 instructions)
-    Requires: NVIDIA from sm_80: CUDA 11.0, driver 450.80.02, PTX ISA 7.0; Apple from apple_m1: Apple7.
-
-    """
+    """Magnitude of a - b, exact: a signed pair gives an unsigned result of the same width, and packed signed lanes give
+    unsigned lanes."""
     intercepted_by_capture("math.abs_diff")

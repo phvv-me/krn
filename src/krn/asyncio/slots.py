@@ -19,12 +19,7 @@ class Slot:
 
 
 class Slots:
-    """A pool of `count` slots on the current device, for work that reuses buffers.
-
-    `async with slots.acquire() as slot:` waits for a free slot. Its work goes to
-    `slot.stream`. On exit the slot records its stream and returns to the pool when that event is done, so the device
-    never reads a buffer that another task has already reused, and the exiting task never waits for the device.
-    """
+    """A pool of `count` slots on the current device, for work that reuses buffers."""
 
     def __init__(self, count: int) -> None:
         device = Device.current()

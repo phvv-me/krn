@@ -36,10 +36,7 @@ def _decode_target(target: Target) -> Format:
 
 @node
 class Ladder[F: Format]:
-    """Formats from narrow to wide by element bits.
-
-    Among equal widths the earlier rung is preferred (NVFP4 before MXFP4, since its scales are finer). Construction
-    checks that the widths do not decrease."""
+    """Formats from narrow to wide by element bits."""
 
     name: str
     rungs: tuple[F, ...]
@@ -51,11 +48,7 @@ class Ladder[F: Format]:
             raise ValueError(f"ladder {self.name!r} must list rungs from narrow to wide, got {widths}")
 
     def resolve(self, target: Target, settings: Settings | None = None) -> Resolution[F]:
-        """Pick a rung for this target.
-
-        Under COMPUTE_BOUND the narrowest rung with a native product wins. Under MEMORY_BOUND the narrowest width wins,
-        a native rung of that width first, and a wider native format decodes it.
-        """
+        """Pick a rung for this target."""
         settings = settings or current_settings()
         floor = settings.precision.floor_bits or 0
         if pin := settings.precision.pins.get(self.name):

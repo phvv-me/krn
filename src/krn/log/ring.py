@@ -6,12 +6,7 @@ from .._internals.records import envelope_size
 
 @value
 class Ring:
-    """Where a launch of `kernel` writes: `capacity` records of `slots` argument slots each, and the kernel's source.
-
-    `launch` numbers the launch on the host and `target` names the architecture it runs on; every record carries both.
-    The device adds one to the head counter for every call, and a call past the capacity writes nothing. So the host
-    reads the dropped count as the head minus the records kept, and never loses a drop silently.
-    """
+    """Where a launch of `kernel` writes: `capacity` records of `slots` argument slots each, and the kernel's source."""
 
     kernel: str
     file: str

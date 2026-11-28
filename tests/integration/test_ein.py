@@ -1,9 +1,3 @@
-"""`Tensor.ein` on the host, on every device `krn.devices()` lists, against NumPy einsum and NumPy reductions.
-
-Identities and flattened groups are views, a single group of reduced axes runs through the reduction library with sum,
-mean, max and min, and a matrix product runs in each orientation. A flatten that the strides cannot express copies and
-warns with its bytes. Each form that slice 1 does not run is refused by name on every device, with the form to write."""
-
 from collections.abc import Callable
 from typing import cast
 
@@ -135,7 +129,7 @@ def test_a_form_slice_one_does_not_run_is_refused_by_name_on_every_device(
         tensor = krn.tensor(arrays["m"], device=device)
         rest = [krn.tensor(arrays[name], device=device) for name in others]
         with pytest.raises(EinError, match=reason):
-            tensor.ein(expr, *rest, op=cast(Reduction | None, op))  # an op outside Reduction is the input under test
+            tensor.ein(expr, *rest, op=cast(Reduction | None, op))
 
 
 ELEMENTWISE_A = RNG.standard_normal((5, 6)).astype(np.float32)
@@ -153,7 +147,7 @@ def test_elementwise_subtract_and_multiply_match_numpy_on_every_device() -> None
 
 
 def test_an_elementwise_operand_stored_transposed_is_aligned_by_view_on_every_device() -> None:
-    stored = np.ascontiguousarray(ELEMENTWISE_B.T)  # (6, 5): stored[n, m] is ELEMENTWISE_B[m, n]
+    stored = np.ascontiguousarray(ELEMENTWISE_B.T)
     want = ELEMENTWISE_A.astype(np.float64) * ELEMENTWISE_B.astype(np.float64)
     for device in krn.devices():
         out = krn.ein(

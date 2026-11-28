@@ -5,8 +5,5 @@ from ._base import fp, math, operation
 @Modulus
 @operation
 def angle[F: fp](x: F) -> F:
-    """The angle of x from the positive real axis, in radians in (-pi, pi].
-
-    A real operand gives 0 where it is positive and pi where it is negative, a zero taking the side of its sign, as
-    `atan2(0, x)` does. A complex one gives `atan2(imag, real)`."""
+    """The angle of x from the positive real axis, in radians in (-pi, pi]."""
     return math.atan2(x.dtype(0.0), x)

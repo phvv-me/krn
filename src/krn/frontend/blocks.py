@@ -44,8 +44,8 @@ BLOCK_TEMPLATES: dict[str, BlockTemplate] = {
 
 def block_op(*, kind: str) -> Callable[[FunctionType], FunctionType]:
     """Register a device function over `Tile[T, *B]` as a block template, so `x.<name>[...]()` applies it to each block
-    as `x.max[...]()` does. Only the reduce kind is built: the function returns one element per block, shaped
-    (1, ..., 1). A name that a built-in or another user template holds is refused, and both are named in the error."""
+    as `x.max[...]()` does. Only the reduce kind is built: the function returns one element per block, shaped (1, ...,
+    1)."""
     if kind != BlockKind.REDUCE:
         raise ValueError(f"block_op builds reduce templates only, got kind={kind!r}")
 

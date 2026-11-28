@@ -40,15 +40,6 @@ def tanh[F: fp](x: F) -> F:
     """Hyperbolic tangent; an infinite argument gives 1 or -1, and a NaN argument gives NaN.
 
     Measured: not yet; no sampled ULP bound is recorded for tanh on any target.
-
-    Supported on (generated):
-        NVIDIA: sm_80+ native (bf16 refused; f16 refused)
-        Apple: apple_m1+ refused (tanh needs f32 or f64, got bf16) (f32 native)
-        AMD: gfx942+ native (bf16 refused; f16 refused)
-        CPU: avx2+ native (bf16 refused; f16 refused)
-    Requires: NVIDIA from sm_80: CUDA 11.0, driver 450.80.02, PTX ISA 7.0; Apple from apple_m1: Apple7; AMD from
-        gfx942: gfx942; CPU from avx2: AVX2.
-
     """
     intercepted_by_capture("math.tanh")
 

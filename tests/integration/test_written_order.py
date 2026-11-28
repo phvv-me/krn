@@ -1,7 +1,3 @@
-"""The written evaluation order is the order that runs: `(a + b) + c` and `a + (b + c)`, written in one f64 kernel,
-keep their own roundings on every device that runs f64. The Apple GPU has no 64-bit floats, so it refuses the kernel
-by name."""
-
 import numpy as np
 import pytest
 
@@ -19,7 +15,6 @@ def associativity(a: Vector[T.f64], b: Vector[T.f64], c: Vector[T.f64], out: Vec
 
 
 def test_the_written_order_of_an_f64_sum_is_the_order_that_runs_on_every_device() -> None:
-    # by hand: (1e16 - 1e16) + 1 = 1, and 1e16 + (-1e16 + 1) = 1e16 - 1e16 = 0, since -1e16 + 1 rounds back to -1e16
     for device in krn.devices():
         a, b, c = (krn.tensor(np.array([value], np.float64), device=device) for value in (1e16, -1e16, 1.0))
         out = krn.empty(2, dtype=T.f64, device=device)

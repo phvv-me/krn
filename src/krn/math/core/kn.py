@@ -22,14 +22,7 @@ def _k1_scaled[F: fp](x: F) -> F:
 @operation
 def kn[F: fp](n: F, x: F) -> F:
     """The modified Bessel function of the second kind of an integer order n, even in n, from 0 to 255: infinite at
-    zero, zero at infinity, and NaN below zero. It is NaN for a non-integer order, where scipy keeps the integer part,
-    and beyond order 255 (scipy kn). The ratio r(k) = K(k+1) / K(k) follows r(k) = 1 / r(k-1) + 2k / x from K1 / K0,
-    which never leaves the range of float32, and the product of the ratios, kept as a mantissa with a power-of-two
-    exponent, gives K(n) / K(0) without underflowing the seeds where K0 and K1 themselves underflow (x above about 86).
-
-    Approximate, measured on apple_m4 over a dense grid of float32 values: 30 ulp (29 measured). Float64 matches mpmath
-    to about 1e-15 wherever scipy's kn overflows to inf at a finite value (eight points on the test grid).
-    """
+    zero, zero at infinity, and NaN below zero."""
     order = math.abs(n)
     one = math.abs(math.copysign(1.0, x))
     scaled = _k0_scaled(x)

@@ -1,12 +1,3 @@
-"""Write a receipt for each case that ran, and regenerate the committed matrix.
-
-`--compat-out DIR` turns the recorder on. A test that runs on a device and compares its result with its independent
-reference writes the receipt of one run of one feature on one target, and a test marked `receipt(case=..., level=...)`
-writes one receipt whatever the lane, at the level its marker names. Receipts go to `DIR/<machine>/<case>.json`, and a
-device receipt that did not pass fails the session. `--compat-write` regenerates the committed matrix before the tests
-run.
-"""
-
 import os
 import platform
 import socket
@@ -36,11 +27,11 @@ from .matrix import analyzed
 
 PACKED_TESTS = {"test_general_packed_runs_on_the_card"}
 VIDEO_TESTS = {"test_every_name_runs_on_the_card"}
-VIDEO_TARGET = "sm_120a"  # test_video captures its kernels for this target
-MEASURED = DEFAULT_MATRIX.parent / "measured"  # the device receipts `--compat-write` reads: `<machine>/<case>.json`
+VIDEO_TARGET = "sm_120a"
+MEASURED = DEFAULT_MATRIX.parent / "measured"
 WORKSPACE_LOCK = Path(__file__).resolve().parents[5] / "mb.lock"
-TOUCHED = pytest.StashKey[frozenset[str]]()  # the names the test's captures recorded (`krn.compiler.touched`)
-WARNED = pytest.StashKey[tuple[str, ...]]()  # the warnings the test printed, in order
+TOUCHED = pytest.StashKey[frozenset[str]]()
+WARNED = pytest.StashKey[tuple[str, ...]]()
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -83,8 +74,7 @@ def pytest_sessionstart(session: pytest.Session) -> None:
 def _regenerate() -> None:
     """Write the committed matrix from the analysis and the measured runs of this tree. A cell no run reached keeps its
     analysis level, and a result nothing ran is UNKNOWN (DECLARED evidence), so the matrix shows no device claim it
-    cannot back. Every cell passes `Support`'s legality check when it is built, so an illegal pair cannot be written.
-    The site reads the summary and the per-target shards written beside the matrix, not the whole matrix."""
+    cannot back."""
     matrix = measured.attach(analyzed(), measured.read(MEASURED))
     DEFAULT_MATRIX.write_text(dumps(matrix))
     for name, text in site.views(matrix).items():
@@ -124,7 +114,7 @@ class Recorder:
             return
         writer = session.config.get_terminal_writer()
         for receipt in self.receipts:
-            name = f"{receipt.case}-{receipt.scope.arch}-{receipt.test}"  # one file per case, device and test node
+            name = f"{receipt.case}-{receipt.scope.arch}-{receipt.test}"
             path = self.directory / slug(receipt.scope.machine) / f"{slug(name)}.json"
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(receipt_dumps(receipt))
@@ -152,7 +142,7 @@ def _marked(item: pytest.Function, call: pytest.CallInfo, options: Mapping[str, 
     level = Level(options["level"])
     if level is not Level.DEVICE or _fixture_device(item) is not None:
         return [_on(item, call, options, level, _place(item, level))]
-    if call.excinfo is not None:  # a failed run has no per-device outcome to record: the failure is the record
+    if call.excinfo is not None:
         return []
     arches = _reported(item)
     if not arches:
@@ -178,7 +168,7 @@ def _on(
     return _build(
         item,
         call,
-        case=str(options["case"]),  # the stable case id; the test node and device tell the files apart
+        case=str(options["case"]),
         level=level,
         scope=scope,
         device=place.device,

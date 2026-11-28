@@ -1,15 +1,3 @@
-"""The elementary functions of every number type on every device, against one reference.
-
-The reference of every type is mpmath's value rounded once to the float type of the result
-(tests/helpers/elementary.py). The gate of `krn.math` is 1 per cent of the value (owner, 2026-11-19): a function
-takes the fastest route its device has, which for a half is a float32 route rounded once, and that lies within one
-place. No subnormal operand or result is asked of any device: each has its own way with them, and some read one as
-zero. `exp`, `log`, `sqrt`, `sin` and `tanh` are held for float32 and float64 and for every code of both
-halves. An integer gives an integer of its own type and a fraction a fraction, which
-tests/integration/test_math_whole.py and test_math_fractions.py hold. 20 more functions are held for a
-quarter of the codes of both halves. The floats of 8 bits or fewer are held exactly, on every code, in
-tests/integration/test_tabled_types.py."""
-
 import numpy as np
 import pytest
 
@@ -41,7 +29,7 @@ MORE = (
     "recip",
     "erf",
 )
-GATE = 0.01  # the relative error a result of krn.math may have
+GATE = 0.01
 
 
 def far(device: krn.host.Device, name: str, x: np.ndarray, want: np.ndarray) -> np.ndarray:

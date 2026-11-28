@@ -6,15 +6,5 @@ from ._base import F16, Apple, Binary, _libm, fp, intercepted_by_capture, native
 @native(Apple, air={(F16, F16): "libm.copysign"})
 @operation
 def copysign[F: fp](x: F, y: F) -> F:
-    """Magnitude of x with the sign of y, including signed zero; a NaN operand passes through.
-
-    Supported on (generated):
-        NVIDIA: sm_80+ native (bf16 refused; f16 refused)
-        Apple: apple_m1+ refused (copysign needs matching f32 or f64 scalars, got bf16 and bf16) (f32 native)
-        AMD: gfx942+ native (bf16 refused; f16 refused)
-        CPU: avx2+ native (bf16 refused; f16 refused)
-    Requires: NVIDIA from sm_80: CUDA 11.0, driver 450.80.02, PTX ISA 7.0; Apple from apple_m1: Apple7; AMD from
-        gfx942: gfx942; CPU from avx2: AVX2.
-
-    """
+    """Magnitude of x with the sign of y, including signed zero; a NaN operand passes through."""
     intercepted_by_capture("math.copysign")

@@ -1,10 +1,3 @@
-"""logb, ilogb, llrint and llround on every device `krn.devices()` lists, against exact references: the exponent from
-Python's frexp, and the integer nearest to x from decimal arithmetic with ties to even (llrint) or away from zero
-(llround). Each result must equal its reference exactly, so the bound is zero. Float32 runs everywhere; float64 runs
-where the target has FLOAT64, and a target without it refuses the name by name, which the test asserts. A target that
-flushes float32 subnormals (Apple) reads them as zero, so logb and ilogb leave them out on that target; the precision
-warning names the flush."""
-
 import math as pymath
 from decimal import ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal
 

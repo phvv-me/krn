@@ -1,8 +1,3 @@
-"""The C-named rounding and scaling functions lrint, lround, nearbyint and scalbn on every device `krn.devices()` lists,
-checked against NumPy in float64: ties at every half integer (to even for lrint and nearbyint, away from zero for
-lround), seeded random values, and the scaling by a power of two with an integer exponent. Every device runs them in
-float32, which is the dtype each name takes on all targets."""
-
 import numpy as np
 
 import krn

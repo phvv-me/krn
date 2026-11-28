@@ -1,7 +1,3 @@
-"""The DLPack import the tests drive, with the write and copy grants each test states. A host producer imports on the
-default device and a device producer on the device that owns it, as `krn.tensor` routes it. The public `krn.tensor` is
-the route programs use; these tests exercise the backend's import contract directly."""
-
 import krn
 from krn import SupportsDLPack, Tensor
 from krn._devices.owner import DLDevice, dlpack_owner

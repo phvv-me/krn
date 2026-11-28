@@ -19,10 +19,7 @@ def _hermite_p[F: fp](n: i32 | int, x: F) -> F:
 
 @operation
 def _hermite_root[F: fp](n: i32 | int, nf: F, position: F) -> F:
-    """The zero of H_n at the ascending position `position` (0 based). The zeros are symmetric, so the magnitude comes
-    from the Plancherel-Rotach start sqrt(2n+1) cos(phi), where phi - sin(2 phi) / 2 = (4k - 1) pi / (4n + 2) for the
-    k-th zero from the outside (solved by forty Newton steps from pi / 2, where the function is convex), then thirty
-    Newton steps on p_n whose slope is sqrt(2n) p_(n-1). The middle zero of an odd n is zero."""
+    """The zero of H_n at the ascending position `position` (0 based)."""
     last = nf - 1.0
     outer = position if position < last - position else last - position
     k = outer + 1.0

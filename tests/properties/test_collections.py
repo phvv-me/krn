@@ -1,6 +1,3 @@
-"""Dense Python set and dict oracles through the public `Set` and `Map`, on every device `krn.devices()` lists, and the
-host edges of both: capacities, load factors, dtypes and the errors each one names."""
-
 from collections.abc import Iterator
 
 import numpy as np

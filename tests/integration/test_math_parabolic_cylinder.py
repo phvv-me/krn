@@ -1,10 +1,3 @@
-"""The parabolic cylinder functions D_v and V_v and their derivatives, pbdv and pbvv, against mpmath at 40
-digits (pcfd), on every device `krn.devices()` lists. scipy is not the reference: its pbdv is 4e-2 off at v = 6.3,
-x = -6. Measured regions (relative error, scaled by max(|value|, 1)): pbdv float64 -2.5 <= v <= 8 and |x| <= 16
-(bound 1e-9, measured 1.9e-10); pbdv float32 0 <= v <= 8 and |x| <= 12 (bound 2e-5, measured 5.6e-6); pbvv float64
-|x| <= 16 (bound 1e-12, measured 7e-14); pbvv float32 |x| <= 12 (bound 2e-5, measured 6.7e-6). Outside these regions
-the result is NaN. A target without FLOAT64 refuses float64 by name, with its remedy."""
-
 import mpmath as mp
 import numpy as np
 import pytest

@@ -5,10 +5,7 @@ from ._temme_gammas import _temme_gammas
 @kernel
 def _temme_pair[F: fp](x: F, mu: F) -> tuple[F, F]:
     """K(mu) and K(mu + 1), each times e**x, for 0 < x < 2 and |mu| at most 1/2, by Temme's series (Temme 1975; the
-    layout of Numerical Recipes' bessik, written from the series). The argument mu log(x / 2) is split into an
-    error-free
-    pair with fma, and its exponential is e**hi (1 + lo), so the one rounding left is that of the logarithm itself. The
-    sums run 25 terms, enough for x below 2 in float64."""
+    layout of Numerical Recipes' bessik, written from the series)."""
     gam1, gam2, gampl, gammi = _temme_gammas(mu)
     one = x * 0.0 + 1.0
     pimu = math.pi * mu
@@ -39,12 +36,7 @@ def _temme_pair[F: fp](x: F, mu: F) -> tuple[F, F]:
 @kernel
 def _steed_pair[F: fp](x: F, mu: F) -> tuple[F, F]:
     """K(mu) and K(mu + 1), each times e**x, for x at least 2 and |mu| at most 1/2, from Steed's continued fraction CF2
-    (the method of Temme and Steed, in the layout of Numerical Recipes' bessik, written from the method). The fraction
-    runs at most 80 terms. The coefficient c grows like i!, so c and the chain of q values that multiplies it are kept
-    under a common implicit scale, renormalized by 2**30 whenever c leaves [2**-30, 2**30]; the products c q(i) are
-    unchanged by that scale. Once the increment delh has underflowed to exactly zero, s and h cannot change again, so
-    the state is frozen there: the q chain keeps growing otherwise and overflows float32 (about term 70). The freeze is
-    exact, and 80 terms reach the float64 rounding floor for x from 2 up (about 70 terms at x = 2)."""
+    (the method of Temme and Steed, in the layout of Numerical Recipes' bessik, written from the method)."""
     one = x * 0.0 + 1.0
     a1 = 0.25 - mu * mu
     b = (1.0 + x) * 2.0
@@ -103,10 +95,7 @@ def _asymptotic_pair[F: fp](x: F, mu: F) -> tuple[F, F]:
 @kernel
 def _scaled_k_pair[F: fp](x: F, v: F) -> tuple[F, F, F, F]:
     """The scaled K values S = K e**x at the orders nu = |v| and nu + 1, each as a mantissa and a power-of-two exponent,
-    (m0, e0) and (m1, e1) with S = m 2**e. The seeds at mu = |v| - nl (|mu| at most 1/2, nl the integer nearest |v|)
-    are Temme's series, Steed's continued fraction or the asymptotic series by the range of x, and the forward
-    recurrence K(k+1) = K(k-1) + (2k / x) K(k) runs up to order nu + 1, renormalized by 2**60 as it grows. The seeds
-    are scaled by e**x, so nothing underflows; the recurrence is stable for K."""
+    (m0, e0) and (m1, e1) with S = m 2**e."""
     order = math.abs(v)
     nl = math.floor(order + 0.5)
     mu = order - nl

@@ -179,8 +179,7 @@ class ViewDescriptor:
     def provably_disjoint(self) -> bool:
         """Whether every element owns its bytes, by a sufficient test: sorted by stride magnitude, each axis clears the
         bytes the axes inside it reach. A negative stride walks the same elements in reverse, so its magnitude decides.
-        The test is conservative, so an interleaved layout can be disjoint and still fail it. An empty view has no
-        element to race, so it is disjoint whatever its strides."""
+        """
         if 0 in self.shape:
             return True
         if self.packed is not None:
@@ -243,8 +242,7 @@ class ViewDescriptor:
 
     def tile(self, block: tuple[int, ...]) -> ViewDescriptor:
         """Split each axis into a grid of `block`-sized tiles. The grid axes come first, so element (g, b) of the result
-        is element g * block + b of this view. Metadata only, so no bytes move. A block must divide its extent: a ragged
-        tail has no tile shape, so pad the view or slice the tail as a bounded tile."""
+        is element g * block + b of this view. Metadata only, so no bytes move."""
         if len(block) != len(self.shape):
             raise LayoutError(
                 f"block {block} has rank {len(block)} but shape {self.shape} has rank {len(self.shape)}: give one "
@@ -263,9 +261,7 @@ class ViewDescriptor:
         self, shape: tuple[int, ...], element_strides: tuple[int, ...], element_offset: int = 0
     ) -> ViewDescriptor:
         """The view whose element c is this view's element at row-major flat index element_offset + sum(c * stride),
-        with the strides and offset counted in this view's elements. Metadata only when this view is one strided run
-        of elements, as a dense view is; any other view is refused, since its composed bytes are not one stride. Every
-        flat index the composition reaches must lie inside this view."""
+        with the strides and offset counted in this view's elements."""
         if len(shape) != len(element_strides):
             raise LayoutError(
                 f"shape {shape} has rank {len(shape)} but element_strides {element_strides} has {len(element_strides)} "

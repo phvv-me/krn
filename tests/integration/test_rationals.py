@@ -1,14 +1,3 @@
-"""Fractions of two integers, `T.q16` to `T.q128`, on every device `krn.devices()` lists.
-
-A fraction holds a signed numerator and an unsigned denominator above zero of the same width, with no common factor.
-Its host array is a record of the two integers, the numerator first. Every result is checked against Python's
-`Fraction` of the same operands, part for part, so a result that is right but not in lowest terms fails. The
-operators, the comparisons, the constructor, the conversions and the functions of `krn.math` that are closed over the
-fractions are exact while the parts stay in the type, for a scalar and for each element of a tile. A zero divisor and
-a zero denominator raise, as an integer division by zero does. A float does not convert to a fraction, which is
-refused by name; a remainder and a sum of 2 widths are refused by the type checkers already, so no kernel here
-writes one. The ends of the type are in tests/integration/test_rational_limits.py."""
-
 import math as exact_math
 from fractions import Fraction
 

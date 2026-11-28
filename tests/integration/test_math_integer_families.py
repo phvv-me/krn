@@ -1,7 +1,3 @@
-"""The integer intrinsics hadd, uhadd, mul24, mulhi, umulhi, mul64hi, umul64hi, vsads and vsadu on every device
-`krn.devices()` lists. Each result must equal exact integer arithmetic in Python, bit for bit: every pair of the edge
-values of the type, then seeded random pairs over its full range. Integers have no rounding, so the bound is zero."""
-
 import numpy as np
 
 import krn

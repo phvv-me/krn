@@ -1,8 +1,3 @@
-"""The binomial and permutation counts, the factorial and its double and multi-step forms, and the eval_* polynomial
-names on every device `krn.devices()` lists, against scipy.special in float64. Integer counts are exact products and
-must agree with scipy to a few ulp; the generalized real forms and the fallback path carry the bounds measured for
-them. Float64 runs where the target has FLOAT64, and a target without it refuses the name by name, which is asserted."""
-
 import numpy as np
 from scipy import special as sp
 

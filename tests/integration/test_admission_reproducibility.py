@@ -1,9 +1,3 @@
-"""Admission checks a kernel under the reproducibility mode it was captured under. A raw symbol that a row restricted to
-repeatable prints runs under repeatable on every Apple device `krn.devices()` lists, and is refused by name under
-native, where no row prints it. A native-only symbol beside a generic body leaves the body to repeatable, and both modes
-return the same bits. The results match numpy on every device.
-"""
-
 import numpy as np
 import pytest
 

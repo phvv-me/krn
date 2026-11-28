@@ -34,11 +34,5 @@ def atan2[F: fp](
     x: F | float | Tile[F] | Tensor[F],
 ) -> F | Tile[F] | Tensor[F]:
     """Angle in radians of the point (x, y), in [-pi, pi]; the signs of y and x pick the quadrant, and a NaN argument
-    gives NaN. A signed zero picks the branch, and an infinite argument gives the angle of the limit.
-
-    Accuracy, vendor figures: Apple 6 ulp (Metal Shading Language, table 8.1); NVIDIA 3 ulp (CUDA programming guide,
-    mathematical functions). Measured: no sampled ULP bound yet.
-    Related: atan, which takes one ratio and so cannot tell opposite quadrants apart.
-
-    """
+    gives NaN. A signed zero picks the branch, and an infinite argument gives the angle of the limit."""
     intercepted_by_capture("math.atan2")

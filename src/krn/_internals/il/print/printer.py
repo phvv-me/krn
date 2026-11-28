@@ -638,9 +638,7 @@ class Printer:
     def _trip(
         self, op: For, current: str, start: str, step: int, body: Callable[[], tuple[str, ...]]
     ) -> tuple[str, ...]:
-        """Prints the body of one trip of `op`. A loop over a thread's elements whose trip count has a declared frame
-        prints it as the element its trip names (`Failure.in_element`), so a raise that failed that element holds back
-        that element's later work only."""
+        """Prints the body of one trip of `op`."""
         frame = None if self.failure is None else self.failure.frames.get(trip_count(op, self.constants) or 0)
         if self.failure is None or frame is None or op.level is not Level.ELEMENTS:
             return body()

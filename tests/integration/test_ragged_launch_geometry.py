@@ -1,8 +1,3 @@
-"""Explicit launches of `Blocks(ceil(n / threads), threads=threads)` whose last block is partial, on every device
-`krn.devices()` lists: block sizes 32, 64, 128 and 256, and item counts from one below a block to a few blocks past it.
-Each item is written exactly once by the thread whose rank it is, and each thread's block rank, lane and block size are
-read against the launch arithmetic: block `i // threads`, lane `i % threads`. Threads past the last item do nothing."""
-
 import numpy as np
 
 import krn

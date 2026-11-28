@@ -1,8 +1,3 @@
-"""Apple debugging and profiling, each row run on the Metal device: a profile of a returning kernel records its launch
-and its GPU time, and its output allocation as a span of its own; capture of an unannotated kernel without a rank names
-what to pass; and the forms Metal refuses (a value returned from a `-> None` kernel, a breakpoint) are refused
-at their own line."""
-
 from pathlib import Path
 from typing import cast
 
@@ -19,8 +14,6 @@ from krn.profile import Profiler, span
 from ..kernels import apple_debug as kernels
 
 SOURCE = Path(kernels.__file__)
-# The decorator returns an unannotated kernel as its plain function, which the checker cannot tell from a Kernel; at
-# runtime it is the Kernel that capture takes.
 UNTYPED = cast(Kernel, kernels.untyped_hash)
 
 

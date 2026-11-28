@@ -1,10 +1,3 @@
-"""The ends of a fraction type, on every device `krn.devices()` lists.
-
-The denominator of a `q64` is a u32, so it holds values past the i32 of the numerator, up to 4294967295, and the
-operators stay exact there. A product or a sum of parts that leaves the 32 bits of a part raises OverflowError, in
-a comparison too: nothing is computed in a wider type. Every result is checked against Python's `Fraction`.
-"""
-
 import math as exact_math
 from fractions import Fraction
 
@@ -41,7 +34,6 @@ def summed(x: Vector[T.q64], y: Vector[T.q64], out: Vector[T.q64]) -> None:
 
 
 def test_a_denominator_holds_the_unsigned_range_of_its_width_on_every_device() -> None:
-    # 3000000000 and 4294967295 are past the i32 of the numerator and inside the u32 of the denominator
     values = [Fraction(1, 1_500_000_000), Fraction(-7, 2_147_483_647), Fraction(5, 4_294_967_295)]
     dens = np.array([3_000_000_000, 4_294_967_295, 4_294_967_294], np.uint32)
     small = [Fraction(1, int(den)) for den in dens]
@@ -54,7 +46,6 @@ def test_a_denominator_holds_the_unsigned_range_of_its_width_on_every_device() -
 
 
 def test_a_part_that_leaves_the_type_raises_and_is_never_computed_in_a_wider_one_on_every_device() -> None:
-    # the products across of the second pair are 2**40, past the 32 bits of a q64's parts; the first pair stays inside
     lefts, rights = [Fraction(1, 2), Fraction(2**20 + 1, 2**20)], [Fraction(1, 3), Fraction(2**20 + 3, 2**20 + 1)]
     for device in krn.devices():
         with pytest.raises(OverflowError, match="item 1"):

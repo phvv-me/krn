@@ -1,13 +1,3 @@
-"""The number types below a byte that no host library names, on every device `krn.devices()` lists.
-
-An integer of 1, 3, 5, 6 or 7 bits and a float of 3 to 7 bits with no NaN take a whole byte an element. NumPy and
-ml_dtypes have no such type, so a host array is a record of that one byte, its field named after the type: the byte
-of an integer holds its value, as an int8 or a uint8 does, and the byte of a float holds its code. An integer wraps
-in its own width and its elementary functions return its type. A float computes in the 8-bit float that holds every
-value of it, or in f32 where none does (`f7e5m1`), and rounds once back, so a function is within one step of the
-type's grid of mpmath's value and a sum that the type holds is exact; `via=T.f32` names another type to compute in.
-"""
-
 import numpy as np
 import pytest
 
@@ -96,7 +86,7 @@ def test_a_function_of_an_integer_below_a_byte_is_the_exact_value_rounded_to_its
     for name, route in EACH.items():
         exact = [nearest(name, int(value), label) for value in x.view(x.dtype[0])]
         kept = np.array([found is not None for found in exact])
-        if not kept.any():  # no value of an `i1` has a logarithm that it holds
+        if not kept.any():
             continue
         for device in krn.devices():
             out = np.zeros(int(kept.sum()), x.dtype)
@@ -118,7 +108,7 @@ def test_a_function_of_a_float_below_a_byte_is_within_a_step_of_its_value_on_eve
     for name, route in (*EACH.items(), ("asinh in f32", asinh_in_single)):
         exact = results(name.split()[0], values)
         kept = np.isfinite(exact)
-        bound = 0.5 if name == "asinh in f32" else 1.0  # f32 rounds once; the 8-bit float rounds before the type does
+        bound = 0.5 if name == "asinh in f32" else 1.0
         for device in krn.devices():
             out = np.zeros(int(kept.sum()), x.dtype)
             route[device](x[kept], out)

@@ -1,13 +1,3 @@
-"""The fast forms of `exp`, `log`, `sqrt`, `sin` and `cos` of a half on every device, against mpmath.
-
-A half takes the fast float32 form of its device and rounds once. The gate of `krn.fast.math` is 10 places of the
-type (owner, 2026-11-19). `exp`, `log` and `sqrt` hold it over a quarter of the codes of both halves. A vendor's
-fast sine and cosine have a bound on the absolute error, not on the places: NVIDIA states 2**-20.5 within 2 pi and
-none past 100 pi, and Metal's read an infinity and a NaN as zero. So they are held for an `f16` of a size of 2 pi at
-most, where the bound is inside the gate (past it the cosine of the RTX 4090 is 253 places off near its zeros); a
-`bf16` near zero and a larger argument are `krn.math`'s to compute.
-A target that reads subnormals as zero is not asked for a subnormal operand or result."""
-
 import numpy as np
 import pytest
 
@@ -17,8 +7,8 @@ from ..helpers import elementary, half_exact
 from ..helpers.exact_grid import Grid
 from ..kernels.fast_callers import EACH
 
-GATE = 10  # the places of its type a result of krn.fast.math may lie from the exact value rounded once
-TURN = 6.2832  # 2 pi: the size up to which a vendor's fast sine and cosine stay inside the gate
+GATE = 10
+TURN = 6.2832
 
 
 def fast(device: krn.host.Device, name: str, x: np.ndarray) -> np.ndarray:

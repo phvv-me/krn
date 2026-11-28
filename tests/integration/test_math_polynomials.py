@@ -1,8 +1,3 @@
-"""The orthogonal polynomials of scipy.special and torch.special on every device `krn.devices()` lists, each against
-scipy.special in float64 over a seeded grid of degrees 0 to 15 (the torch kinds V and W against their closed forms,
-which scipy does not provide). Float32 runs wherever the target has a route; a target without one refuses the name by
-name, which the test asserts. A degree below zero gives zero."""
-
 import numpy as np
 from scipy import special as sp
 
@@ -292,7 +287,7 @@ def test_torch_names_match_their_scipy_forms_and_closed_forms_on_every_device() 
     x = _unit(22)
     wide = _span(23, -6.0, 6.0)
     theta = np.arccos(x.astype(np.float64))
-    unit = (x + 1.0) * 0.5  # the shifted kinds take [0, 1], where 2x - 1 lies in the closed forms' domain
+    unit = (x + 1.0) * 0.5
     shifted_theta = np.arccos(2.0 * unit.astype(np.float64) - 1.0)
     cases = (
         (torch_chebyshev_t_each, "chebyshev_polynomial_t", (x, n), sp.eval_chebyt(n, x.astype(np.float64)), 5e-4, 1e-5),
@@ -388,7 +383,6 @@ def test_a_negative_degree_gives_zero_on_every_device() -> None:
 
 
 def test_a_hermite_polynomial_past_the_type_is_the_infinity_of_its_sign_on_every_device() -> None:
-    # at x = 2**24 the terms of degree 6 and up are past float32: 2 infinite terms in a row once made a NaN
     n = np.array([5, 6, 7, 8, 9, 7, 8, 12], np.int32)
     x = np.array([2.0**24] * 5 + [-(2.0**24)] * 2 + [2.0**11], np.float32)
     with np.errstate(over="ignore"):

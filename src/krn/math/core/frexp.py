@@ -6,9 +6,7 @@ from ._base import fp, i32, math, operation
 @operation
 def frexp[F: fp](x: F) -> tuple[F, i32]:
     """The mantissa and exponent of x, as (m, e) with x = m * 2**e and 0.5 <= |m| < 1. Zero, infinity and NaN return
-    themselves with exponent 0. A subnormal x is scaled by 2**100 first, which is exact, so every finite x is split
-    exactly; the exponent comes from log2, corrected by one step where log2 rounds across a power of two. Apple flushes
-    float32 subnormal operands, so there a subnormal x returns (x, 0)."""
+    themselves with exponent 0."""
     magnitude = math.abs(x)
     unit = math.copysign(1.0, magnitude)
     tiny = magnitude < 7.888609052210118e-31

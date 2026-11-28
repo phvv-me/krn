@@ -12,11 +12,7 @@ _MIN_GAP_NS = 10_000
 
 @value
 class DeviceGap:
-    """One window in which no kernel or copy was executing.
-
-    after: the activity that ended the busy run before this gap.
-    before: the activity that starts the next busy run.
-    """
+    """One window in which no kernel or copy was executing."""
 
     start_ns: int
     end_ns: int
@@ -30,14 +26,7 @@ class DeviceGap:
 
 @value
 class DeviceTimeline:
-    """How much of the wall clock the device was actually working.
-
-    span_ns: first activity start to last activity end.
-    busy_ns: the union of activity intervals, so overlapping kernels count once.
-    gaps: idle windows, longest first.
-    unpositioned: kernels timed only by a device event pair; their duration is in the totals but they
-        have no place on the timeline, so busy and idle time exclude them.
-    """
+    """How much of the wall clock the device was actually working."""
 
     span_ns: int = 0
     busy_ns: int = 0

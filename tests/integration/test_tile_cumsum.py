@@ -1,13 +1,3 @@
-"""`Tile.cumsum` on every device `krn.devices()` lists: the running sum of each row of a rank-2 tile equals NumPy.
-
-A row that fits a warp register (a power of two up to 32 that divides it) is one tile scan of its lanes; a row of 32k
-elements spans k registers and carries its sum across them. Integers are exact; floats match within a bound, and under
-reproducibility=portable a float sum is admitted where its add row holds and refused by name elsewhere. A target whose
-warp has fewer than 32 lanes computes it as well, and so do rows that do not align to a register layout; a target
-that cannot take a case yet is listed in `REFUSES` with the name of its refusal. Ranks other than two and axes other
-than 0 and 1 are refused by name at capture.
-"""
-
 import numpy as np
 import pytest
 
@@ -18,7 +8,7 @@ from krn.compiler.capture import canonical_refusal
 from krn.compiler.dtypes import F32
 from krn.errors import CaptureError, TargetError
 
-REFUSES: dict[str, str] = {}  # the arch of each target that cannot take a case yet, with the name its refusal gives
+REFUSES: dict[str, str] = {}
 
 
 @kernel
@@ -77,7 +67,7 @@ def f32_w96(a: Matrix[T.f32], out: Matrix[T.f32]) -> None:
 
 @kernel
 def f32_columns16(a: Matrix[T.f32], out: Matrix[T.f32]) -> None:
-    rows, cols = block.tile(16, 4)  # a column scan spans the tile's rows, so the tile holds the whole column
+    rows, cols = block.tile(16, 4)
     out[rows, cols] = a[rows, cols].cumsum(axis=0)
 
 
@@ -90,7 +80,7 @@ def f32_columns16_computed(a: Matrix[T.f32], out: Matrix[T.f32]) -> None:
 
 @kernel
 def f32_columns32_exclusive(a: Matrix[T.f32], out: Matrix[T.f32]) -> None:
-    rows, cols = block.tile(32, 1)  # ragged: the column of 19 rows sits in a tile of 32, its tail past the edge
+    rows, cols = block.tile(32, 1)
     out[rows, cols] = a[rows, cols].cumsum(axis=0, exclusive=True)
 
 
@@ -149,7 +139,6 @@ def f32_axis_two(a: Matrix[T.f32], out: Matrix[T.f32]) -> None:
     out[rows, cols] = a[rows, cols].cumsum(axis=2)
 
 
-# (kernel, dtype, tensor shape, tile shape of the kernel, reference axis, exclusive)
 CASES = (
     (f32_w1, T.f32, (64, 1), (32, 1), 1, False),
     (f32_w2, T.f32, (32, 2), (16, 2), 1, False),

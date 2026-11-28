@@ -4,8 +4,7 @@ from ._base import fp, math, operation
 @operation
 def _q_degree_pair[F: fp](k: F, x: F, count: int) -> tuple[F, F]:
     """Q_k(x) and Q_(k-1)(x) for the degree k (a float), by the recurrence (j + 1) Q_(j+1) = (2j + 1) x Q_j - j Q_(j-1),
-    run for count steps and frozen once it reaches k. The step from degree 0 carries the constant term of Q_1 =
-    x Q_0 - 1, which the recurrence's j Q_(j-1) term does not supply; Q_(-1) is taken as 0."""
+    run for count steps and frozen once it reaches k."""
     previous = x * 0.0
     current = 0.5 * math.log((1.0 + x) / (1.0 - x))
     for j in range(count):

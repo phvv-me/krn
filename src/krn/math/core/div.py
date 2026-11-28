@@ -16,15 +16,5 @@ def _div(_: Services, operands: tuple[Expr, ...], shape: Shape, span: Span) -> E
 @compose(_div, NV, Apple, operands=FLOAT32_64)
 @operation
 def div[F: fp](x: F, y: F | float) -> F:
-    """IEEE division x / y, correctly rounded; a zero divisor returns infinity or NaN, never an exception.
-
-    Supported on (generated):
-        NVIDIA: sm_80+ native (bf16 refused; f16 refused)
-        Apple: apple_m1+ refused (div needs f32 or f64, got bf16) (f32 native)
-        AMD: gfx942+ native (bf16 refused; f16 refused)
-        CPU: avx2+ native (bf16 refused; f16 refused)
-    Requires: NVIDIA from sm_80: CUDA 11.0, driver 450.80.02, PTX ISA 7.0; Apple from apple_m1: Apple7; AMD from
-        gfx942: gfx942; CPU from avx2: AVX2.
-
-    """
+    """IEEE division x / y, correctly rounded; a zero divisor returns infinity or NaN, never an exception."""
     return x / y

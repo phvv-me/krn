@@ -1,8 +1,3 @@
-"""A data-dependent length as a returned capacity array beside a device count, on every device `krn.devices()` lists:
-the first `count` slots hold the selected values in some order, the slots past them keep their fill, and the count
-matches NumPy's count of the positive values. The no-hidden-sync claim is proven by type only: the count comes back as
-a device tensor, not a Python number. No sync trace or timing is measured."""
-
 import numpy as np
 import pytest
 

@@ -152,9 +152,7 @@ class _Check:
 
     def storage(self) -> None:
         """Block-shared arrays are declared with elements in a storage layout, and `written` names every tensor the body
-        stores into.
-
-        It may name more: an intrinsic writes through an output argument, which is no store node."""
+        stores into."""
         declared = {ref.path for ref in self.kernel.shared}
         for ref in self.kernel.shared:
             if ref.extent <= 0:

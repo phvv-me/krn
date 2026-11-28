@@ -1,10 +1,3 @@
-"""An exact reference for results on the grid of a float type: fractions placed by comparison, never by rounding.
-
-A test of a function whose result depends on the grid of its type (a directed rounding, the next float, one rounding of
-an exact value) cannot take its reference from float arithmetic, which rounds on its own. Here the exact value is a
-`Fraction`, and the grid value on a side of it is found by walking the grid and comparing fractions. A half precision
-grid is walked through its bits, since NumPy has no `nextafter` for `bfloat16`."""
-
 from collections.abc import Sequence
 from fractions import Fraction
 
@@ -17,10 +10,7 @@ type Grid = type[np.floating]
 
 
 def step(value: np.floating, *, up: bool) -> np.floating:
-    """The value of the type of `value` next above or below it.
-
-    The value is finite, or an infinity stepping inward. A half precision grid is walked through its bits, which count
-    the floats of one sign upward."""
+    """The value of the type of `value` next above or below it."""
     if value.dtype in (np.float32, np.float64):
         return type(value)(np.nextafter(value, type(value)(np.inf if up else -np.inf)))
     bits = int(value.view(np.uint16))
@@ -68,18 +58,14 @@ def toward(exact: Fraction, grid: Grid, side: str) -> np.floating:
 
 
 def past_the_largest(exact: Fraction, finite: np.floating, endless: np.floating) -> np.floating:
-    """An exact value beyond the largest finite one, rounded to nearest.
-
-    It is infinity from half a spacing past that value."""
+    """An exact value beyond the largest finite one, rounded to nearest."""
     inner = Fraction(float(step(finite, up=float(finite) < 0)))
     edge = Fraction(float(finite)) + (Fraction(float(finite)) - inner) / 2
     return finite if abs(exact) < abs(edge) else endless
 
 
 def nearest(exact: Fraction, grid: Grid) -> np.floating:
-    """`exact` rounded to nearest on `grid`, as IEEE 754 rounds.
-
-    A tie goes to the value whose last bit is even."""
+    """`exact` rounded to nearest on `grid`, as IEEE 754 rounds."""
     low, high = floor_to(exact, grid), ceil_to(exact, grid)
     if low == high:
         return low
@@ -98,10 +84,7 @@ def matches(got: np.floating, want: np.floating) -> bool:
 
 
 def mismatches(device: Device, got: np.ndarray, wants: Sequence[np.floating], count: int = 3) -> list[int]:
-    """The first `count` indices where a device's results differ from the wanted values.
-
-    `got` is an array of shape (n,) and a float dtype, and `wants` holds the n values of that dtype. A subnormal
-    wanted value is passed over on a target that flushes them."""
+    """The first `count` indices where a device's results differ from the wanted values."""
     tiny = float(ml_dtypes.finfo(got.dtype).tiny) if device.target.denormal_flushes else 0.0
     asked = [not (0 < abs(float(want)) < tiny) for want in wants]
     return [i for i, want in enumerate(wants) if asked[i] and not matches(got[i], want)][:count]

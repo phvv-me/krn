@@ -30,10 +30,7 @@ def advanced(value, carry, end, start):
 
 @kernel
 def products[E: T.fp](x: Tensor[E, T.L[6]], w: Tensor[E, T.L[6]], out: Tensor[E, T.L[6]], window: Window) -> None:
-    """The products over the taps, one output tile a block.
-
-    z is the (image, depth, row), y a tile of a group's output channels and x a tile of columns.
-    """
+    """The products over the taps, one output tile a block."""
     position, plane, tiles = block.index().z, out.shape[3] * out.shape[4], (w.shape[4] + TILE - 1) // TILE
     image, depth, row = position // plane, position // out.shape[4] % out.shape[3], position % out.shape[4]
     group, filters = block.index().y // tiles, block.index().y % tiles * TILE
@@ -70,11 +67,7 @@ def products[E: T.fp](x: Tensor[E, T.L[6]], w: Tensor[E, T.L[6]], out: Tensor[E,
 
 @kernel
 def depthwise[E: T.fp](x: Tensor[E, T.L[5]], w: Tensor[E, T.L[4]], out: Tensor[E, T.L[5]], window: Window) -> None:
-    """Each channel's weight at each tap times its shifted input, one tile of rows by columns a block.
-
-    z is the (image, channel, depth), y a tile of rows and x a tile of columns, at stride 1 along both. A row or a
-    column past an edge reads zero through `pad`, since a lane read past an edge is otherwise invalid and not stored.
-    """
+    """Each channel's weight at each tap times its shifted input, one tile of rows by columns a block."""
     position, planes = block.index().z, out.shape[1] * out.shape[2]
     image, channel, depth = position // planes, position // out.shape[2] % out.shape[1], position % out.shape[2]
     row, column = block.index().y * ROWS, block.index().x * TILE
@@ -95,10 +88,7 @@ def depthwise[E: T.fp](x: Tensor[E, T.L[5]], w: Tensor[E, T.L[4]], out: Tensor[E
 
 @kernel
 def pointwise[E: T.fp](x: Tensor[E, T.L[4]], w: Tensor[E, T.L[3]], out: Tensor[E, T.L[4]]) -> None:
-    """A 1 x 1 convolution over (images, groups, channels, pixels), one product a block.
-
-    z is the image, y a tile of a group's output channels and x a tile of pixels.
-    """
+    """A 1 x 1 convolution over (images, groups, channels, pixels), one product a block."""
     tiles = (w.shape[1] + TILE - 1) // TILE
     image, group = block.index().z, block.index().y // tiles
     filters, pixel = block.index().y % tiles * TILE, block.index().x * TILE

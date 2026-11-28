@@ -1,7 +1,3 @@
-"""The normal distribution functions, Owen's T and the logistic and logit functions on every device `krn.devices()`
-lists, each against scipy.special in float64 over a seeded grid that includes the tails. Float32 runs everywhere;
-float64 runs where the target has FLOAT64, and a target without it refuses the name by name, which the test asserts."""
-
 import numpy as np
 import pytest
 from scipy import special as sp

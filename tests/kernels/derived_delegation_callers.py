@@ -1,7 +1,3 @@
-"""The three forms a derived delegate takes, each a kernel of one call so that a failure names its form: a method of a
-tile, a method of a whole tensor in place, and a reduction property of a tile. A 5 by 250 matrix makes the block of four
-rows and the 250 columns both ragged; a reduction keeps its rank, so it stores into a (5, 1) array."""
-
 from krn import Matrix, block, kernel, zeros
 from krn import types as T
 

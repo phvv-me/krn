@@ -1,15 +1,3 @@
-"""The stored accuracy figures, checked as one structure over the operation rows (the structural case of num-accuracy).
-
-The contract lives in the Approximation objects (operation.py: accuracy, relaxation, ulp, sample); there is no separate
-table. The measurements are made by test_ulp_accuracy: N4 checks each fast form against its stored figure on every
-device, and N5 each strict libm function against its stated figure. This file adds three checks that those do not make:
-
-(a) every row states its accuracy, and every stated figure is a finite number with a sample description;
-(b) every stated figure belongs to a fast name that N4 measures, so no figure escapes the measurement;
-(c) the explain row of each operation names its route on every device: native, composed, or fallback (the exact
-    implementation, named in the decisions).
-"""
-
 import math
 
 import numpy as np
@@ -21,8 +9,6 @@ from krn.errors import TargetError
 
 from .test_ulp_accuracy import BINARY, FAST, LIBM, STRICT
 
-# krn's routes (lowering_kind: native, built, composed), and the fallback that a fast row names when it resolves to the
-# exact form
 ROUTES = ("(native)", "(built)", "(composed)", "exact implementation used")
 
 

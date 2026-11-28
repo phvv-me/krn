@@ -81,8 +81,7 @@ def _needs(kernel: Kernel) -> Iterator[tuple[Feature, str]]:
 
 def _instructions(kernel: Kernel) -> Iterator[Intrinsic]:
     """Every catalog instruction the kernel calls, the ones nested in other expressions included, and those in the
-    bodies and results of the functions its `Call`s name. A libm call is a printed name the printer spells for the
-    dialect, not a catalog row, so it is not one."""
+    bodies and results of the functions its `Call`s name."""
     results = (function.result for function in kernel.functions if function.result is not None)
     statements = (statement for body in (kernel.body, *(f.body for f in kernel.functions)) for statement in walk(body))
     for expression in (*(e for statement in statements for e in expressions(statement)), *results):

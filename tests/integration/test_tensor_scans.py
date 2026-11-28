@@ -1,8 +1,3 @@
-"""A host scan of a device tensor matches NumPy: `softmax` and `cumsum` over every axis, negative ones included, of
-rank-2 and rank-3 tensors with extents ragged against 64-wide tiles, on every device `krn.devices()` lists. A float32
-and a float16 softmax match a float64 reference to their rounding and keep their type; a float32 and an int32 cumsum
-match NumPy, and an int32 cumsum wraps in its own type."""
-
 import numpy as np
 import pytest
 
@@ -22,7 +17,7 @@ def _softmax_reference(a: np.ndarray, axis: int) -> np.ndarray:
 def test_softmax_matches_numpy_on_every_axis_and_device(
     shape: tuple[int, ...], dtype: type[np.generic], rtol: float, atol: float
 ) -> None:
-    rng = np.random.default_rng(0)  # seed 0
+    rng = np.random.default_rng(0)
     a = (4 * rng.standard_normal(shape)).astype(dtype)
     for device in krn.devices():
         x = krn.tensor(a, device=device)
@@ -36,7 +31,7 @@ def test_softmax_matches_numpy_on_every_axis_and_device(
 @pytest.mark.parametrize("shape", SHAPES)
 @pytest.mark.parametrize("dtype", [np.float32, np.int32])
 def test_cumsum_matches_numpy_on_every_axis_and_device(shape: tuple[int, ...], dtype: type[np.generic]) -> None:
-    rng = np.random.default_rng(0)  # seed 0
+    rng = np.random.default_rng(0)
     a = rng.standard_normal(shape).astype(dtype) if dtype is np.float32 else rng.integers(-50, 50, shape, dtype=dtype)
     for device in krn.devices():
         x = krn.tensor(a, device=device)
@@ -48,7 +43,7 @@ def test_cumsum_matches_numpy_on_every_axis_and_device(shape: tuple[int, ...], d
 
 
 def test_integer_cumsum_wraps_in_its_own_type_on_every_device() -> None:
-    a = np.full((2, 3), 2**30, dtype=np.int32)  # the running sum passes 2**31 at its second term and wraps
+    a = np.full((2, 3), 2**30, dtype=np.int32)
     expected = np.cumsum(a, axis=1, dtype=np.int32)
     for device in krn.devices():
         result = krn.tensor(a, device=device).cumsum(axis=1)
@@ -59,9 +54,9 @@ def test_integer_cumsum_wraps_in_its_own_type_on_every_device() -> None:
 def test_cumprod_exclusive_reverse_and_masked_cumsum_match_numpy_on_every_axis_and_device() -> None:
     """The scan variants over every axis of a ragged rank-3 float tensor, against float64 NumPy: a running product, an
     exclusive sum (the elements before each position), a reverse sum (from the end), and a masked sum (the elements the
-    mask holds add, the others add nothing). An int32 exclusive, reverse and product match exactly."""
-    rng = np.random.default_rng(11)  # seed 11
-    a = rng.uniform(0.9, 1.1, (3, 70, 67)).astype(np.float32)  # near 1, so a product of 70 terms stays in range
+    mask holds add, the others add nothing)."""
+    rng = np.random.default_rng(11)
+    a = rng.uniform(0.9, 1.1, (3, 70, 67)).astype(np.float32)
     keep = rng.random((3, 70, 67)) < 0.6
     reference64 = a.astype(np.float64)
     for device in krn.devices():

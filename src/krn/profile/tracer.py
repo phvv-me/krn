@@ -17,10 +17,7 @@ type Marker = Callable[[], None]
 
 
 class Tracer(Registry):
-    """No-op annotation backend and the registry root for vendor tracers.
-
-    label: short identifier for reports.
-    """
+    """No-op annotation backend and the registry root for vendor tracers."""
 
     vendor: ClassVar[Vendor] = Vendor.UNKNOWN
     label: ClassVar[str] = "none"
@@ -28,10 +25,7 @@ class Tracer(Registry):
 
     @classmethod
     def detect(cls, *, present: frozenset[Vendor] = frozenset()) -> Tracer:
-        """A strategy matching a present vendor, or the documented empty base strategy.
-
-        Missing libraries are reported when their capability is requested.
-        """
+        """A strategy matching a present vendor, or the documented empty base strategy."""
         for vendor in VENDORS:
             importlib.import_module(f"krn.profile.providers.{vendor}.tracer")
         backends = list(cls.implementations())
@@ -89,11 +83,7 @@ class Tracer(Registry):
         return 0
 
     def supported(self) -> Activity:
-        """The kinds this backend can collect here; none in the base, so `collect` refuses.
-
-        Support is device- and driver-specific (consumer GPUs lack some CUPTI kinds), so a
-        backend probes the hardware.
-        """
+        """The kinds this backend can collect here; none in the base, so `collect` refuses."""
         return Activity(0)
 
     def timestamp(self) -> int:

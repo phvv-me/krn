@@ -5,8 +5,7 @@ from ._base import fp, kernel, math
 def _i0_series[F: fp](x: F) -> F:
     """I0(x) = sum of (x**2/4)**k / (k!)**2 over k, for 0 at most x at most 8, where every term is positive; 30 terms
     are below the last bit of double at 8. Each term is the last times x**2/4 over k**2, so no intermediate exceeds the
-    peak term. The square x * x rounds, which shifts x**2/4 by its exact residual; the sum adds that shift times its
-    derivative, the sum over k of the term before step k divided by k."""
+    peak term."""
     square = x * x
     residual = math.fma(x, x, -square) * 0.25
     quarter = square * 0.25

@@ -78,8 +78,7 @@ def select(*, launch: Device | None, scope: Device | None, residents: Iterable[D
 
 def startup_default(session: DeviceSession, run_target: str | None, run_device: int | str | None = None) -> Device:
     """The device a run starts on: the `run_device` pin when set, which must be a GPU that serves the run target, else
-    the usable GPU of the lowest ordinal that serves it. Any device of the target's architecture serves it, so every
-    card of one model stays pinnable."""
+    the usable GPU of the lowest ordinal that serves it."""
     if run_device is None:
         return _target_device(session, run_target)
     pinned = session.device(run_device)

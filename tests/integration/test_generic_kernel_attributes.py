@@ -1,9 +1,3 @@
-"""Generic top-level kernels over Vector[F] compile and agree with NumPy on every device `krn.devices()` lists.
-
-A generic kernel's pointer parameters carry the LLVM attributes of the entry signature (noalias for the written output,
-readonly for the input), and the AIR function type that Metal reads must keep the plain types. This runs the generic
-form in float32 everywhere and in float64 where the device has it, and checks each output against NumPy's sin(pi x)."""
-
 import numpy as np
 
 import krn

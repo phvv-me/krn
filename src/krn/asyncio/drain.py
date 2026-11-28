@@ -9,16 +9,7 @@ log = logging.getLogger(__name__)
 
 
 async def drain(streams: Iterable[Stream], timeout: float | None = None) -> None:
-    """Wait until the work queued on `streams` so far has completed, or raise `TimeoutError` after `timeout` seconds.
-
-    With no timeout the bound is `run.drain_seconds`. The error names each stream still busy and the launches pending on
-    it. Cancelling the caller does not recall the device work: the wait goes on until the work completes, and only then
-    is the cancellation raised, so the caller never resumes while a kernel still reads its tensors. A device failure
-    reported during that wait is raised instead, so a task group receives it beside the failure that cancelled it.
-    Every stream is waited for before a failure is raised: one failure as it is, several together in one group, and a
-    KeyboardInterrupt or SystemExit bare, ahead of the ordinary failures, as asyncio.TaskGroup raises its base error.
-    Once every stream has finished, the holds of the launches it finished are released, as `Device.sync` releases them.
-    """
+    """Wait until the work queued on `streams` so far has completed, or raise `TimeoutError` after `timeout` seconds."""
     streams = tuple(streams)
     limit = current_settings().run.drain_seconds if timeout is None else timeout
     loop = asyncio.get_running_loop()

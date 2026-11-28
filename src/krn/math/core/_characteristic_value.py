@@ -4,8 +4,7 @@ from ._base import fp, math, operation
 @operation
 def _sturm_below[F: fp](lam: F, q: F, base: F, special: F, shift: F) -> F:
     """The number of eigenvalues of the 80 x 80 truncated tridiagonal matrix below lam, as the count of negative pivots
-    of the LDL^T factorization of the shifted matrix. The first link is 2 q^2 (not q^2) when special = 1; the first
-    diagonal entry is shifted by shift (= +q or -q for the odd bases, 0 otherwise)."""
+    of the LDL^T factorization of the shifted matrix."""
     count = q * 0.0
     pivot = q * 0.0 + 1.0
     link_sq = q * 0.0

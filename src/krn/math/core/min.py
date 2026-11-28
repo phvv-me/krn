@@ -30,8 +30,7 @@ def min[S: Ordered | Packed, D: Rank](a: S | float, b: Tile[S, D], *more: Tile[S
 @operation
 def min[S: Ordered | Packed](a: S | Tile[S] | float, b: S | Tile[S] | float, *more: S | Tile[S] | float) -> S | Tile[S]:
     """Smallest of two or more operands, elementwise on tiles: per lane for packed words, NaN-propagating for floats.
-    Inside a kernel the builtin `min` is the same operation; outside one it is Python's `min`. For two zeros of
-    different sign the sign of the result is unspecified."""
+    Inside a kernel the builtin `min` is the same operation; outside one it is Python's `min`."""
     intercepted_by_capture("math.min")
 
 

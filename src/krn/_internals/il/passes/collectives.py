@@ -73,8 +73,7 @@ ARITHMETIC = {
 def accumulator(dtype: Dtype, op: CombineOp) -> Dtype:
     """The dtype a fold of `dtype` accumulates in: float32 for a float of 32 bits or fewer under a sum or a product,
     whose result is rounded to `dtype` once at the end, and `dtype` itself otherwise (a maximum, a minimum and an
-    integer fold are exact; a count is an i32 whatever it counts). Whoever stages, publishes or scans a value of a
-    declared reduction or scan folds in it."""
+    integer fold are exact; a count is an i32 whatever it counts)."""
     if op is CombineOp.COUNT:
         return I32
     return F32 if dtype.is_float and dtype.bits <= 32 and op in (CombineOp.ADD, CombineOp.MUL) else dtype
@@ -136,10 +135,7 @@ def _highest(dtype: Dtype) -> int:
 
 def merge(b: Builder, kind: FoldKind, left: tuple[Value, ...], right: tuple[Value, ...]) -> tuple[Value, ...]:
     """The state `left`, then the state `right`, under `kind`: the one definition of every statistic's combine, for this
-    pass's block expansion, for the chunks' partials and for the legal rows that spell a group tree by shuffles. `left`
-    is the earlier piece (a lane's own state, or the total so far) and `right` the later one (a partner's, or the next
-    slot); each holds `kind.inputs` values, in the order of the kind: one for a scalar kind, (peak, total) for SOFTMAX,
-    (count, mean, m2) for MOMENTS, (value, index) for ARGMAX and ARGMIN. The result holds the same number."""
+    pass's block expansion, for the chunks' partials and for the legal rows that spell a group tree by shuffles."""
     match kind:
         case FoldKind.SOFTMAX:
             return softmax_join(b, left, right)
@@ -199,7 +195,7 @@ def moments_join(b: Builder, left: tuple[Value, ...], right: tuple[Value, ...]) 
 def _arg_join(b: Builder, largest: bool, left: tuple[Value, ...], right: tuple[Value, ...]) -> tuple[Value, ...]:
     """Two (value, index) pieces as one, the way torch picks an argmax or argmin: the right piece takes over when its
     value is strictly better, or equal with the smaller index; a NaN beats every number, and of two NaNs the smaller
-    index wins. A NaN differs from itself, which is how it is found."""
+    index wins."""
     (value_, index), (other, later) = left, right
     nan, other_nan = b.binary(Arith.NE, value_, value_), b.binary(Arith.NE, other, other)
     beats = b.binary(Arith.GT if largest else Arith.LT, other, value_)
@@ -312,11 +308,9 @@ def spells_nothing(op: Op) -> bool:
 
 
 class CollectivesPass(Pass):
-    """Lowers every block-scope reduction, scan and vote of a portable kernel to group-scope operations, except a
-    block vote the target spells in one instruction (a barrier that counts its threads' predicates), which stays one
-    planned operation: a collective with a legal row is never expanded. `spells` is the capability query, built from
-    the legal table of the target by the integrator (`lambda op: table.resolve(op, site) is not None`), so this pass
-    names no vendor and does not import the legal stage; the default spells nothing."""
+    """Lowers every block-scope reduction, scan and vote of a portable kernel to group-scope operations, except a block
+    vote the target spells in one instruction (a barrier that counts its threads' predicates), which stays one planned
+    operation: a collective with a legal row is never expanded."""
 
     def __init__(self, spells: Spells = spells_nothing) -> None:
         self.spells = spells

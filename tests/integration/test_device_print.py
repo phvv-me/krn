@@ -1,10 +1,3 @@
-"""Device `print` on every device `krn.devices()` lists: the lines of all lanes reach file descriptor 1 at the next
-sync, and their multiset is the multiset Python formats from the same values. The order of lanes is unspecified, so
-the lines are compared sorted. On Apple, a launch whose lines overflow the device's log buffer reports the lines it
-lost, and the emitted and delivered counts add up to the lanes that printed; NVIDIA's printf FIFO still loses lines
-without a count. The CPU backend has no print sink yet, so on the CPU device the case asserts that refusal by name.
-"""
-
 import contextlib
 import logging
 import os

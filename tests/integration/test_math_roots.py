@@ -1,10 +1,3 @@
-"""The Gauss quadrature rules of scipy.special's roots_* functions on every device `krn.devices()` lists, against
-scipy.special in float64: the nodes in ascending order and the weights, for the sizes each family was measured on. Node
-errors are bounded relative to max(|x|, 1), so the Laguerre nodes, which reach about 4n, are judged by their size. A
-float32 weight below 1e-30 is outside what float32 holds, so it is checked against zero instead of relatively. Float64
-runs where the target has FLOAT64, and a target without it refuses the name by name, which the test asserts together
-with the remedy (pass dtype=np.float32)."""
-
 import numpy as np
 import pytest
 from scipy import special as sp

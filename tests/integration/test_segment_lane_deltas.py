@@ -1,10 +1,3 @@
-"""A warp shift whose delta differs from lane to lane reads, on each lane, the lane `lane - delta` (up) or
-`lane + delta` (down) of its own width-8 segment, or the lane's own value when that lane lies outside the segment.
-Checked on every device `krn.devices()` lists. A device whose warp is narrower than 8 lanes refuses the width by name,
-and the test asserts that refusal. This is the shift half of the per-lane operand family whose xor form is
-test_segment_lane_masks.py (defect D6, routed to tile): the same per-lane operand, read as a delta, is what CUDA defines
-per lane."""
-
 import numpy as np
 import pytest
 

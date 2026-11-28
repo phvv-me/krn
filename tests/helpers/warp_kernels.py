@@ -1,10 +1,3 @@
-"""The warp-sum kernels and helpers that the warp test files share, in one module.
-
-Each kernel and helper is defined once here. The test files import them by this module's path, so a kernel's
-operation is registered once: a test module imported by another test module would load a second copy of its kernels,
-and the second registration fails with "was edited after it was registered" under --import-mode=importlib.
-"""
-
 import re
 
 import numpy as np
@@ -15,7 +8,7 @@ from krn import types as T
 from krn.errors import TargetError
 from krn.runtime.host import Device
 
-FULL = 64  # whole warps on every target: two simdgroups of 32 on Apple, sixty-four one-lane warps on the CPU
+FULL = 64
 
 
 @kernel

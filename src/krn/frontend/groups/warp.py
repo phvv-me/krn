@@ -63,10 +63,7 @@ def index() -> u32:
 
 
 def sync(mask: Mask | None = None, width: int = 1) -> None:
-    """A barrier for the lanes in `mask`. A `width` above 1 publishes shared-memory writes inside each aligned tile of
-    `width` lanes, on the promise that every lane of each such tile reaches this barrier with `mask` holding the whole
-    tile, as `cg.tiled_partition` makes true. The shared-memory checks take the promise as given, so a mask that leaves
-    a tile's lanes out passes `width=1`, which orders a lane only with itself."""
+    """A barrier for the lanes in `mask`."""
     intercepted_by_capture("warp.sync")
 
 
@@ -256,17 +253,14 @@ refuse(argmin, CPU, reason=ONE_LANE.format("argmin"), instead=ONE_LANE_INSTEAD)
 
 @operation
 def scan_order[T: Scalar](x: T) -> T:
-    """The operand of a tile or block scan. Under reproducibility=portable a float operand is admitted or refused where
-    its scan method names the operator, by the check that shares the reduction admission (`capture.refuse_portable_scan`
-    and `capture.canonical_refusal`), so a sum and a scan of one operator admit the same targets."""
+    """The operand of a tile or block scan."""
     return x
 
 
 @operation
 def block_scan_order[T: Scalar](x: T) -> T:
     """The operand of a pair, reverse or sub-warp scan, unchanged: its warps (or active lanes) carry partial results in
-    launch order, so a float operand of one under reproducibility=portable is refused on every target. A block's
-    inclusive scan takes `scan_order` instead, since its groups of 32 have the canonical tree."""
+    launch order, so a float operand of one under reproducibility=portable is refused on every target."""
     return x
 
 

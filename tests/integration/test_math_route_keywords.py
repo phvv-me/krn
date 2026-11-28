@@ -1,20 +1,3 @@
-"""A call of an elementary function names its route by keyword, read when the kernel is captured.
-
-`approx=True` is the approximate form of the target, what `krn.fast.math` names, and `via=T.f32` computes in that
-float type and converts the result back to the type of the operand. Each is held on every device `krn.devices()`
-lists against the same computation written out, bit for bit. A fraction is no type a float converts back to, so
-`via=T.f64` of one places the f64 value on a power-of-two denominator: 30 bits of a `q64`, where the default route
-places the f32 value of the f32 quotient. A complex operand takes a complex type, `via=T.c128`. A device with no f64
-refuses either keyword by name.
-
-A function with versions takes one keyword in their place: `math.tanh(x, method="precise")` is its most exact
-version on the device and `method="approx"`, which a call that names none takes, its fastest. Each version of an
-f32 `tanh` is held within the bound the function states for the device (`math.tanh.bound`). `method="native"` is
-the device's own function, and a version a type has no path for is not implemented: a native tanh of an integer,
-an approximate one of a complex value. A tile has the bits of its elements in either version.
-The method forms take the same argument: `x.tanh(method="precise")` of a tile, in place and of a tensor on the host
-give the bits of the function form."""
-
 import numpy as np
 import pytest
 

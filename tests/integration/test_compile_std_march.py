@@ -1,12 +1,3 @@
-"""compile.<vendor>.std and compile.<vendor>.march are never ignored, and compile.amd.* is refused by name.
-
-A language standard has no flag in any toolchain krn drives (libNVVM compiles NVVM IR, llvmlite compiles LLVM IR, and
-the Metal tools take none), so a set `std` is refused by name where its backend lowers or launches. `march` names the
-code generation CPU on the CPU backend, which the JIT generates for this host, so it takes `native` or the host's own
-name; on NVIDIA it names libNVVM's `-arch`, which is the device's own architecture. krn has no AMD backend, so every
-compile.amd setting is refused when it is configured.
-"""
-
 import re
 from pathlib import Path
 

@@ -1,10 +1,3 @@
-"""A checked operation that overflows stops its lane before the dependent store, on every device `krn.devices()` lists.
-
-The overflowing lane raises `OverflowError` once the launch completes, keeps the write that came before the checked add,
-and writes nothing after it; the other lanes write their sums. One failing lane is the only error, so the case claims
-no order between failures.
-"""
-
 import numpy as np
 import pytest
 

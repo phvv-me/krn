@@ -414,8 +414,7 @@ def _packed_encode(value: float, bf: bool) -> int:
 
 def _fused(a: float, b: float, c: float, bf: bool) -> float:
     """a * b + c rounded once to the lane type. binary64 holds the product but may round the sum a second time, which
-    can land on a midpoint of the lane type, so a finite sum is rounded from its exact value. An exact zero keeps the
-    sign binary64 gives it."""
+    can land on a midpoint of the lane type, so a finite sum is rounded from its exact value."""
     if not all(map(math.isfinite, (a, b, c))):
         return math.fma(a, b, c)
     exact = Fraction(a) * Fraction(b) + Fraction(c)

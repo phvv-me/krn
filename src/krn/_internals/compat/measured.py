@@ -20,10 +20,7 @@ def failures(receipts: Iterable[Receipt]) -> list[Receipt]:
 
 def attach(matrix: Matrix, receipts: Iterable[Receipt]) -> Matrix:
     """The matrix with each device receipt added as a run of every cell it exercised on its own target, which
-    `Support.at` reads as DEVICE_TESTED. A receipt fills a cell only when it passed, printed no warning and lists the
-    cell's feature in `exercised`; a noisy receipt fills nothing. The cell keeps its analysis level, so a compile never
-    fills another scope. A device receipt that did not pass, or that names a cell that is missing or not native or
-    composed, is an error."""
+    `Support.at` reads as DEVICE_TESTED."""
     device = [r for r in receipts if r.level is Level.DEVICE]
     if failed := failures(device):
         names = ", ".join(f"{r.scope.feature} on {r.scope.arch} ({r.scope.machine}): {r.result}" for r in failed)

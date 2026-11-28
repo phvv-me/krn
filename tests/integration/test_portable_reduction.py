@@ -1,11 +1,3 @@
-"""The canonical sum under reproducibility=portable, on every device `krn.devices()` lists.
-
-A portable float sum is the canonical tree: a fixed 32-lane tree over the logical positions of the tensor, which every
-target runs the same way. A target that can run it bit for bit gives the same bits at every launch width, equal to a
-float32 NumPy run of the same tree. A target that cannot (no warp shuffles, or a float32 add that flushes subnormals) is
-refused by name, and the test asserts that refusal. A device that admits the sum is checked bit for bit; a device that
-refuses it is not run, so no branch is skipped."""
-
 import numpy as np
 import pytest
 

@@ -1,16 +1,3 @@
-"""The cumulative distribution functions of `krn.math` (binomial, chi-square, F, gamma, negative binomial, Poisson and
-Student t, with their complements) on every device `krn.devices()` lists, against scipy.special over grids of float32
-inputs. The float32 bounds are the larger of the worst errors measured on apple_m4 and on neon over these grids, on
-math-b's current gamma and beta functions (re-measured after math-b's last change), so they tighten when gamma_beta
-does. A device with 64-bit floats also runs each grid in float64 against the relative gate of 1e-11; results below the
-smallest normal float64 are compared absolutely, because the reference underflows there. A device without 64-bit floats
-asserts the named refusal.
-
-Status: the last run passed on every device: float32 on apple_m4 and neon at these bounds, and float64 on neon under the
-relative gate with the underflow exemption. The float64 bdtr failure on neon recorded earlier is resolved by math-b's
-current betaincc; re-run after any change to gamma_beta.
-"""
-
 import numpy as np
 import pytest
 import scipy.special as sp
@@ -21,8 +8,8 @@ from krn import types as T
 from krn.errors import TargetError
 
 F32_TINY = float(np.finfo(np.float32).tiny)
-F64_RELATIVE = 1e-11  # a gate that catches a wrong formula; the measured float64 bound waits for a card round
-F64_TINY = 2.2250738585072014e-308  # the smallest normal float64: below it the reference underflows to zero
+F64_RELATIVE = 1e-11
+F64_TINY = 2.2250738585072014e-308
 P = np.unique(np.concatenate([np.linspace(0, 1, 101), [1e-6, 1 - 1e-6, 1e-3, 0.999]])).astype(np.float32)
 K = np.arange(-1, 61, dtype=np.float32)
 N = np.arange(1, 61, dtype=np.float32)

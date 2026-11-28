@@ -1,11 +1,3 @@
-"""The grid of a narrow float type, for the tests of the types that compute by tables.
-
-A `Grid` reads the values of a type from ml_dtypes, places a real number on them as a conversion rounds it, and
-says what a function of `krn.math` should give for an operand: mpmath's value at 200 bits placed on the grid, with
-NumPy's value for a special one and for the sign of a zero. It also runs the kernels of
-tests/kernels/tabled_callers.py on a device.
-"""
-
 import math as host
 from collections.abc import Callable, Sequence
 from typing import ClassVar
@@ -130,8 +122,6 @@ def _degrees(function: Callable[[np.float64], np.float64]) -> Callable[[np.float
     return lambda x: function(x) if np.isfinite(x) or x != x else np.float64(np.nan)
 
 
-# NumPy's function of each name: the special values and the sign of a zero result, which mpmath does not keep, and
-# the 6 comparisons
 def _sign(x: np.float64) -> np.float64:
     """-1, 0 or 1 with the sign of x, a zero as it is: `krn.math.sign` keeps a signed zero, where NumPy gives +0."""
     return x if x == 0 else np.sign(x)
@@ -151,7 +141,7 @@ IEEE: dict[str, Callable[..., np.float64 | float]] = {
     "le": np.less_equal, "gt": np.greater, "ge": np.greater_equal, "eq": np.equal, "ne": np.not_equal,
     "exp10": lambda x: np.power(10.0, x), "sigmoid": lambda x: 1.0 / (1.0 + np.exp(-x)),
     "silu": lambda x: x / (1.0 + np.exp(-x)), "softplus": lambda x: np.logaddexp(0.0, x),
-    "gelu": lambda x: 0.5 * x * host.erfc(-x / host.sqrt(2.0)),  # minus infinity times a zero is a NaN, as in f32
+    "gelu": lambda x: 0.5 * x * host.erfc(-x / host.sqrt(2.0)),
     "relu": lambda x: np.maximum(x, 0.0), "deg2rad": np.deg2rad, "radians": np.deg2rad, "rad2deg": np.rad2deg,
     "degrees": np.rad2deg, "nearbyint": np.rint, "round": np.rint, "float_power": np.power,
     "remainder": lambda x, y: host.remainder(x, y) if y != 0 and np.isfinite(x) and y == y else np.nan,
@@ -167,13 +157,12 @@ IEEE: dict[str, Callable[..., np.float64 | float]] = {
     "exprel": special.exprel, "entr": special.entr, "logit": special.logit, "log_expit": special.log_expit,
     "rcbrt": lambda x: 1.0 / np.cbrt(x), "ndtr": special.ndtr,
 }  # fmt: skip
-# the functions that select one of their operands by the order of 2 of them: the test of the first 2 values
 SELECTED: dict[str, Callable[[float, float], bool]] = {
     "replace_eq": lambda x, y: x == y, "replace_ne": lambda x, y: x != y, "replace_lt": lambda x, y: x < y,
     "replace_le": lambda x, y: x <= y, "replace_gt": lambda x, y: x > y, "replace_ge": lambda x, y: x >= y,
 }  # fmt: skip
-TESTED = ("isnan", "isinf", "isfinite", "signbit")  # the tests of one value, whose result is 0 or 1
-KEPT = ("real", "conj", "conjugate")  # the functions of a complex value that leave a real one as it is
+TESTED = ("isnan", "isinf", "isfinite", "signbit")
+KEPT = ("real", "conj", "conjugate")
 
 
 class Grid:
@@ -188,7 +177,6 @@ class Grid:
         "f8e4m3fnuz": ml_dtypes.float8_e4m3fnuz,
         "f8e5m2fnuz": ml_dtypes.float8_e5m2fnuz,
     }
-    # the types with a negative zero and NaN codes that carry a sign, whose operators the float32 route equals
     CONVERTED = tuple(label for label in DTYPES if not label.endswith("fnuz"))
     OPERATORS = ("add", "sub", "mul", "div")
     ORDERS = ("lt", "le", "gt", "ge", "eq", "ne")
@@ -203,14 +191,11 @@ class Grid:
         self.label, self.dtype, self.bits = label, self.DTYPES[label], int(label[1])
         self.converted = label in self.CONVERTED
         decoded = np.arange(1 << self.bits, dtype=np.uint8).view(self.dtype).astype(np.float64)
-        # the one NaN of an FNUZ type is the code of the sign bit alone, which gives it no sign to copy
         self.values = decoded if self.converted else np.where(np.isnan(decoded), np.nan, decoded)
         sizes = self.values[: 1 << (self.bits - 1)]
         self.largest = int(np.flatnonzero(np.isfinite(sizes)).max())
         self.sizes = [mpmath.mpf(float(size)) for size in sizes[: self.largest + 1]]
         self.sign = 1 << (self.bits - 1)
-        # the NaN a result takes: the largest NaN code, the largest value where the type has none, and the code of
-        # the sign bit alone in an FNUZ type
         held = int(np.flatnonzero(np.isnan(sizes)).max()) if np.isnan(sizes).any() else self.largest
         self.nan = held if self.converted else self.sign
 
@@ -265,16 +250,13 @@ class Grid:
         return np.repeat(codes, codes.size), np.tile(codes, codes.size)
 
     def placed(self, exact: mpmath.mpf, *, negative: bool) -> int:
-        """The code of the value nearest the real number `exact`.
-
-        A tie goes to the even code and a value past the range to the largest finite one; `negative` sets the sign
-        bit."""
+        """The code of the value nearest the real number `exact`."""
         size = abs(exact)
         below = max(code for code, held in enumerate(self.sizes) if held <= size)
         above = min(below + 1, self.largest)
         low, high = size - self.sizes[below], self.sizes[above] - size
         nearer = below if low < high or (low == high and below % 2 == 0) or below == self.largest else above
-        signed = negative and (self.converted or nearer != 0)  # an FNUZ type has no negative zero
+        signed = negative and (self.converted or nearer != 0)
         return nearer | (self.sign if signed else 0)
 
     def selected(self, name: str, codes: Sequence[int]) -> int:
@@ -294,13 +276,7 @@ class Grid:
         return name in EXACT or name in SELECTED or name in named
 
     def wanted(self, name: str, *codes: int) -> int:
-        """The code of the function or the operator `name` of operands given by their codes.
-
-        The sign functions act on the sign bit of a code alone, so an infinity and a NaN keep their other bits, but
-        in an FNUZ type, where they are functions of the value. A function that selects, tests or keeps an operand
-        computes nothing (`selected`). Any other result is mpmath's value at 200 bits placed on the grid, with
-        NumPy's value for a special one, for a zero, whose sign IEEE 754 gives, and for a function of a signed zero,
-        which mpmath does not hold."""
+        """The code of the function or the operator `name` of operands given by their codes."""
         if name in SELECTED or name in (*TESTED, *KEPT, "clip"):
             return self.selected(name, codes)
         name = "abs" if name in ("fabs", "absolute") else name
@@ -333,12 +309,7 @@ def scale_pairs() -> tuple[np.ndarray, np.ndarray]:
 
 
 def scale_wants(first: np.ndarray, second: np.ndarray) -> dict[str, np.ndarray]:
-    """What 2 arrays of `e8m0` scales of shape (n,) should give: the codes of `* / + -`, uint8, and `<`, bool.
-
-    A scale is 2**(code - 127), so a product adds 2 exponents and a quotient subtracts them. A sum of 2 equal scales
-    is the next one, a sum of 2 neighbors is 1.5 of the larger, which rounds up, and any other sum is the larger. A
-    difference of 2 neighbors is the smaller, and 0.75 of the larger rounds to it. A result past either end is held
-    there, and a zero, a negative one and a NaN are the all-ones code."""
+    """What 2 arrays of `e8m0` scales of shape (n,) should give: the codes of `* / + -`, uint8, and `<`, bool."""
     x, y = first.view(np.uint8).astype(np.int64), second.view(np.uint8).astype(np.int64)
     nan = (x == 255) | (y == 255)
     held = {
@@ -353,9 +324,7 @@ def scale_wants(first: np.ndarray, second: np.ndarray) -> dict[str, np.ndarray]:
 
 
 def scaled(device: krn.host.Device, first: np.ndarray, second: np.ndarray) -> dict[str, np.ndarray]:
-    """The results of `callers.scales` on a device for 2 arrays of `e8m0` scales of shape (n,).
-
-    They are keyed as `scale_wants` keys them: uint8 codes of shape (n,), and bool for `less`."""
+    """The results of `callers.scales` on a device for 2 arrays of `e8m0` scales of shape (n,)."""
     outs = {name: np.zeros(first.size, first.dtype) for name in ("product", "quotient", "total", "difference")}
     less = np.zeros(first.size, np.bool_)
     callers.scales[device](first, second, *outs.values(), less)

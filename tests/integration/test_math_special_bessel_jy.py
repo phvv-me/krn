@@ -1,16 +1,3 @@
-"""The Bessel functions of real order J(v, x) and Y(v, x) (jv and yv) of `krn.math` on every device `krn.devices()`
-lists, against scipy.special in float64 over orders from -255.5 to 255.5 and x from 1e-3 to 3000, plus the special
-values. The bounds are fractions of the local amplitude sqrt(J**2 + Y**2): 1e-12 in float64 (the worst measured against
-mpmath on neon is 3.1e-14) and 4e-5 in float32 (the worst measured on apple_m4 is 1.7e-5). scipy 1.18 gives J = +inf and
-Y = -inf at order -255.5 wherever its J overflows (x up to 10.17), where mpmath gives J = -inf and Y = 0; the test
-asserts the mpmath values at those points. The one float32 point the reflection cannot reach, J(-40.1, 3), needs
-Y(40.1, 3) beyond the float32 range and is left out of the float32 check. Above x = 300 the Hankel expansion with
-forward recurrences takes over (measured on apple_m4 and neon against mpmath at x from 301 to 3000: the same bounds
-hold). The grid holds the zeros of J(0), J(1), J(5) and J(6), and of J(0) near 300, with the integer orders 1, 5, 6 and
--6: at those points an order's ratio of Bessel values is infinite, and jv and yv must still return the finite values.
-Outside |v| at most 255.5 the functions are NaN, as documented in `krn.math.jv`; at x = +infinity the limit 0 is
-returned where scipy gives NaN."""
-
 import numpy as np
 import pytest
 import scipy.special as sp
@@ -51,8 +38,6 @@ ORDERS = np.array(
         -255.5,
     ]
 )
-# the zeros of J(0), J(1), J(5) and J(6) (and of J(0) near 300): at a zero of J(k) the ratio J(k + 1) / J(k) is
-# infinite, which is where a product of ratios used to go to NaN for the order k + 1
 ZEROS = np.concatenate([sp.jn_zeros(k, 8) for k in (0, 1, 5, 6)] + [sp.jn_zeros(0, 100)[94:97]])
 XS = np.unique(
     np.concatenate(
@@ -67,11 +52,7 @@ XS = np.unique(
 V = np.repeat(ORDERS, XS.size)
 X = np.tile(XS, ORDERS.size)
 SCIPY_J = sp.jv(V, X)
-# at order -255.5, Y(-a) = -J(a) exactly, since cos(a pi) = 0 at a half-integer; scipy's cos(255.5 pi) is 6e-17 off
-# zero, and times Y(255.5) near x = 11.8 that is 8e292 where mpmath gives 0, so the reference is -J(255.5) there
 SCIPY_Y = np.where(V == -255.5, -sp.jv(255.5, X), sp.yv(V, X))
-# scipy's Y(255.5, x) overflows to -inf at the zero of J(0) near 11.79, where the value is -1.0251823342768196e306
-# (mpmath)
 SCIPY_Y[(V == 255.5) & (X == 11.791534439014281)] = -1.0251823342768196e306
 AMPLITUDE = np.hypot(SCIPY_J, SCIPY_Y)
 MPMATH_SIGN_CASE = (V == -255.5) & ~np.isfinite(SCIPY_J)
@@ -145,7 +126,6 @@ def test_bessel_real_order_special_values_on_every_device() -> None:
         j, y = (a.astype(np.float64) for a in _run(device, v, x, dtype))
         assert j[0] == 1.0 and y[0] == -np.inf, "J(0, 0) = 1 and Y(0, 0) = -inf"
         assert j[1] == 0.0 and y[1] == -np.inf, "positive order at x = 0"
-        # Y(-1/2, x) is J(1/2, x), so it is zero at x = 0: the limit, where SciPy gives -inf (owner, 2026-11-18)
         assert j[2] == np.inf and y[2] == 0.0 and not np.signbit(y[2]), "the order -1/2 at x = 0"
         assert j[3] == 0.0 and np.signbit(j[3]) and y[3] == np.inf, "negative integer order at x = 0"
         assert j[4] == 0.0 and y[4] == 0.0, "the limit at x = +infinity"

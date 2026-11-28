@@ -1,6 +1,3 @@
-"""Launch and placement on every device `krn.devices()` lists: a host call copies its arrays to the device and back, a
-call on device tensors runs where they live, and `run_on_all_devices` gives each device its own copy of the arrays."""
-
 import numpy as np
 
 import krn

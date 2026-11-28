@@ -1,9 +1,3 @@
-"""The directed float32 operations (`add_*`, `mul_*`, `div_*`, `sqrt_*` and `recip_*`, each rounded toward minus
-infinity, plus infinity, plus zero) on every device `krn.devices()` lists, against an exact rational reference. A zero
-result follows IEEE 754. A nonzero result whose value is subnormal is the open range of the composed route: it is not
-claimed exact. A float64 operand is refused by name where the target has no float64; the half precision forms
-are held by tests/integration/test_half_forms.py."""
-
 from collections.abc import Callable
 from fractions import Fraction
 
@@ -224,16 +218,14 @@ def product_reference(a: np.float32, b: np.float32, mode: str) -> np.float32:
         return f32(np.float64(a) * np.float64(b))
     exact = Fraction(float(a)) * Fraction(float(b))
     if exact == 0:
-        return (
-            f32(-0.0) if np.signbit(a) != np.signbit(b) else f32(0.0)
-        )  # an exact zero product has the XOR of the signs
+        return f32(-0.0) if np.signbit(a) != np.signbit(b) else f32(0.0)
     return rounded(exact, mode)
 
 
 def quotient_reference(a: np.float32, b: np.float32, mode: str) -> np.float32:
     if not finite(a, b) or a == 0 or b == 0:
         with np.errstate(all="ignore"):
-            return f32(np.float64(a) / np.float64(b))  # an IEEE quotient of a zero, an infinity or a NaN
+            return f32(np.float64(a) / np.float64(b))
     return rounded(Fraction(float(a)) / Fraction(float(b)), mode)
 
 
@@ -241,9 +233,7 @@ def root_reference(x: np.float32, mode: str) -> np.float32:
     if not np.isfinite(x) or x <= 0:
         with np.errstate(all="ignore"):
             return f32(np.sqrt(np.float64(x)))
-    near = f32(
-        np.sqrt(np.float64(x))
-    )  # the float64 root is correctly rounded, and rounding it again to float32 is exact here
+    near = f32(np.sqrt(np.float64(x)))
     square, exact = Fraction(float(near)) ** 2, Fraction(float(x))
     if mode == "ru":
         return f32(np.nextafter(near, f32(np.inf))) if square < exact else near
@@ -298,8 +288,8 @@ def product_operands(count: int) -> tuple[np.ndarray, np.ndarray]:
     wide_b = (rng.uniform(1, 2, count) * 2.0 ** rng.integers(-60, 61, count)).astype(f32)
     short_a = (rng.integers(2**12, 2**13, count) * 2.0 ** rng.integers(-60, 61, count)).astype(f32)
     short_b = (rng.integers(2**12, 2**13, count) * 2.0 ** rng.integers(-60, 61, count)).astype(f32)
-    big_a = (rng.uniform(1, 2, count) * 2.0 ** rng.integers(91, 121, count)).astype(f32)  # the operand above 2**90
-    tiny_a = (rng.uniform(1, 2, count) * 2.0 ** rng.integers(-126, -99, count)).astype(f32)  # the operand below 2**-100
+    big_a = (rng.uniform(1, 2, count) * 2.0 ** rng.integers(91, 121, count)).astype(f32)
+    tiny_a = (rng.uniform(1, 2, count) * 2.0 ** rng.integers(-126, -99, count)).astype(f32)
     special = np.array([0.0, -0.0, 1.0, -1.0, MAX, -MAX, 2.0**-126, -(2.0**-126), 2.0**-149, 2.0], f32)
     a = np.concatenate([random_bits(rng, count), wide_a, short_a, big_a, tiny_a, np.repeat(special, special.size)])
     b = np.concatenate([random_bits(rng, count), wide_b, short_b, wide_b, wide_b, np.tile(special, special.size)])
@@ -309,7 +299,7 @@ def product_operands(count: int) -> tuple[np.ndarray, np.ndarray]:
 def quotient_operands(count: int) -> tuple[np.ndarray, np.ndarray]:
     rng = np.random.default_rng(SEED)
     exponent_a = rng.integers(-126, 127, count)
-    exponent_b = np.clip(exponent_a - rng.integers(-60, 61, count), -126, 126)  # the quotient stays near 2**-60..2**60
+    exponent_b = np.clip(exponent_a - rng.integers(-60, 61, count), -126, 126)
     a_gen = (rng.uniform(1, 2, count) * 2.0**exponent_a).astype(f32)
     b_gen = (rng.uniform(1, 2, count) * 2.0**exponent_b).astype(f32)
     special = np.array([0.0, -0.0, 1.0, -1.0, MAX, -MAX, 2.0**-126, 2.0**-149, 3.0, np.inf, np.nan], f32)
@@ -321,7 +311,7 @@ def quotient_operands(count: int) -> tuple[np.ndarray, np.ndarray]:
 def root_operands(count: int) -> np.ndarray:
     rng = np.random.default_rng(SEED)
     wide = (rng.uniform(1, 2, count) * 2.0 ** rng.integers(-126, 127, count)).astype(f32)
-    tiny = (rng.uniform(1, 2, count) * 2.0 ** rng.integers(-149, -126, count)).astype(f32)  # subnormal operands
+    tiny = (rng.uniform(1, 2, count) * 2.0 ** rng.integers(-149, -126, count)).astype(f32)
     special = np.array([0.0, -0.0, 1.0, 2.0, 0.5, MAX, 2.0**-149, 2.0**-126, -1.0, np.inf, np.nan], f32)
     return np.concatenate([random_bits(rng, count), wide, tiny, special])
 
@@ -335,9 +325,7 @@ def check(
     open_lane: Callable[..., bool],
 ) -> None:
     """Run the kernel on the device and compare each lane with the reference, except the open-range lanes (`open_lane`
-    is true for them). A subnormal operand or result on a device that flushes subnormals is that device's declared
-    flush,
-    so it is not compared."""
+    is true for them)."""
     out = np.zeros_like(inputs[0])
     kernel_fn[device](*inputs, out, launch=Items(out.size))
     flushes = bool(device.target.denormal_flushes)
@@ -406,7 +394,7 @@ def open_fma(a: np.float32, b: np.float32, c: np.float32) -> bool:
     """Lanes outside the normal range of the composed fused product: non-finite operands, a nonzero factor below 2**-100
     (its split parts would be subnormal), a nonzero product below 2**-100, an operand above 2**110 (its split would
     overflow), and a nonzero or overflowing result outside 2**-100..MAX: below 2**-100 the rounding residuals of the sum
-    go subnormal on a flushing target. These are not claimed exact yet."""
+    go subnormal on a flushing target."""
     if not finite(a, b, c):
         return True
     if any(value != 0 and abs(float(value)) < 2.0**-100 for value in (a, b)):
@@ -455,9 +443,7 @@ def test_the_directed_fused_products_match_the_exact_rational_reference_on_every
 def test_a_float64_directed_operation_lowers_on_nvidia_and_the_cpu_and_is_refused_by_name_elsewhere(
     kernel_fn: Callable[..., None], operands: int, name: str
 ) -> None:
-    """The float64 rows are written in `fma`, `frexp`, `ldexp` and `nextafter`, which NVIDIA and the CPU lower.
-
-    Apple has no 64-bit float, and a target with no backend yet lacks those functions, so each refuses by name."""
+    """The float64 rows are written in `fma`, `frexp`, `ldexp` and `nextafter`, which NVIDIA and the CPU lower."""
     arguments = [np.zeros(4, np.float64)] * (operands + 1)
     for target in all_targets():
         if isinstance(target, NV | CPU):

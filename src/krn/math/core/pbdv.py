@@ -20,9 +20,7 @@ def _pbdv_nodes[F: fp](index: Vector[F], v: F, x_switch: F, x_max: F, v_min: F, 
 
 
 def pbdv(v: float, x, dtype: type = np.float64, device=None) -> tuple[Tensor, Tensor]:
-    """D_v(x) and D_v'(x) at each x of an array, as scipy.special.pbdv(v, x), for real v. Validated region, measured
-    against mpmath (reference: mpmath pcfd; scipy.special.pbdv is inaccurate there, 4e-2 off at v = 6.3, x = -6):
-    float64 for -2.5 <= v <= 8 and |x| <= 16, float32 for 0 <= v <= 8 and |x| <= 12. Outside: NaN."""
+    """D_v(x) and D_v'(x) at each x of an array, as scipy.special.pbdv(v, x), for real v."""
     values = np.asarray(x, dtype=dtype)
     order = dtype(v)
     switch, x_max, v_min, v_max = _pcf_bounds(dtype)

@@ -1,8 +1,3 @@
-"""`explain` on a kernel whose type parameter a call binds by keyword (`A=T.f32`). The explanation is returned on every
-device `krn.devices()` lists, and the launch that follows agrees with NumPy, so the type the explanation planned is the
-type the kernel runs. The explanation captures with the type arguments the launch captures with.
-"""
-
 import numpy as np
 
 import krn

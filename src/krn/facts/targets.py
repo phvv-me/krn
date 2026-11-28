@@ -245,11 +245,7 @@ class Condition:
 
 @node
 class Target(metaclass=Vendor):
-    """What a kernel is compiled for.
-
-    `warp_size` is the lockstep width: 32 on NVIDIA, 64 on AMD CDNA, 32 on Apple (read from the pipeline when it is
-    not a constant of the architecture), and the number of float32 lanes of a vector register on a CPU.
-    """
+    """What a kernel is compiled for."""
 
     vendor: ClassVar[str] = "any"
     dialect: ClassVar[str] = ""
@@ -358,21 +354,13 @@ class Target(metaclass=Vendor):
         return Dtype.of(element) in self.storage
 
     def mma_native(self, fmt: Format) -> bool:
-        """Does the matrix unit multiply this format natively?
-
-        A scale the unit applies itself (`SWIZZLED`, MX and NVFP4 blocks of 16 or 32) needs a block-scaled instruction
-        that takes that very format (`scaled`). A coarse scale (a float32 per 1 x 128 block) is applied to the partial
-        sums outside the unit, so the element format alone decides.
-        """
+        """Does the matrix unit multiply this format natively?"""
         in_unit = fmt.placement is ScalePlacement.SWIZZLED
         return Dtype.of(fmt.elem) in self.mma and (not in_unit or fmt.name in self.scaled)
 
     @classmethod
     def of(cls, arch: str) -> Self:
-        """The target of an architecture name such as `sm_100a`, `gfx942`, `apple_m5`, `spr` or `neon`.
-
-        Called on a vendor class it also checks the vendor: `CPU.of("sm_90a")` raises, and `CPU.of("spr")` is a `CPU`.
-        """
+        """The target of an architecture name such as `sm_100a`, `gfx942`, `apple_m5`, `spr` or `neon`."""
         if arch not in (known := registry()):
             raise KeyError(f"unknown target {arch!r}; known: {', '.join(known)}")
         if not isinstance(found := known[arch], cls):
@@ -534,10 +522,7 @@ class NV(Target):
 
 @node
 class AMD(Target):
-    """gfx942 is Sirius' MI300A: wave64, 64 KB of LDS, FNUZ fp8 and no block-scaled MFMA. gfx950 has OCP fp8 and MX.
-
-    Float32 denormals are unmeasured here, so `denormal_flushes` stays None and no denormal claim is made.
-    """
+    """gfx942 is Sirius' MI300A: wave64, 64 KB of LDS, FNUZ fp8 and no block-scaled MFMA. gfx950 has OCP fp8 and MX."""
 
     vendor: ClassVar[str] = "amd"
     dialect: ClassVar[str] = "amdgpu"
@@ -599,15 +584,7 @@ _APPLE_FLUSHES: Mapping[str, Flush] = {
 
 @value
 class Apple(Target):
-    """All rows have 32 lanes, no fp64, and no full 64-bit atomic set.
-
-    Measured on M4 Pro (Apple9), macOS 27, MSL 3.0 through 4.1: only unsigned 64-bit min/max
-    in device memory compile, returning void. No 64-bit load, store, exchange, CAS, fetch operations,
-    or threadgroup atomics compile. None of these rows advertises ATOMICS_64.
-
-    Apple10 (M5) adds Metal 4 tensor operations and Neural Accelerators, not yet used by krn.
-    Family 11 forward progress is not modeled by these M1 through M5 rows.
-    """
+    """All rows have 32 lanes, no fp64, and no full 64-bit atomic set."""
 
     vendor: ClassVar[str] = "apple"
     dialect: ClassVar[str] = "air"
@@ -701,11 +678,7 @@ class CPU(Target):
 @node
 class Intel(Target):
     """An Intel GPU. `xe_lp` is the UHD 770 (Raptor Lake-S GT1): integrated, no matrix unit, and no FP64 except by the
-    driver's software fp64, which krn does not enable.
-
-    The DRM probe reports a PCI product id and no architecture string, so `PCI_IDS` maps the id to its row. Other Gen12
-    ids join when a host with them is admitted; no row is extrapolated.
-    """
+    driver's software fp64, which krn does not enable."""
 
     vendor: ClassVar[str] = "intel"
     dialect: ClassVar[str] = "spirv"
@@ -740,9 +713,7 @@ def all_targets() -> tuple[Target, ...]:
 
 @cache
 def kernel_facts() -> frozenset[str]:
-    """The names a kernel body may read through a target: the fields and public properties of each target class.
-
-    A class variable is a vendor's table, not a fact of the capture, so no body reads one."""
+    """The names a kernel body may read through a target: the fields and public properties of each target class."""
     names: set[str] = set()
     for cls in (Target, *Target.__subclasses__()):
         names |= {f.name for f in fields(cls)}

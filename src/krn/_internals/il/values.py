@@ -14,8 +14,7 @@ class ProvenanceKind(StrEnum):
 @node
 class Provenance:
     """Why a value is constant (W3). `detail` is the argument's name, the derivation as text (`tile / threads`) or the
-    target fact's name; a literal has none. An `argument` constant is only an argument that reaches a constant place
-    (see `ProvenanceKind.ARGUMENT`), never every argument that happens to be unstored."""
+    target fact's name; a literal has none."""
 
     kind: ProvenanceKind
     detail: str = ""

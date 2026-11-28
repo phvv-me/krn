@@ -91,8 +91,7 @@ class MathFunctions:
 
     def libm(self, name: str, dtype: Dtype, operands: tuple[str, ...], span: Span | None) -> str:
         """A libm function of a float, spelled by the dialect: libdevice's `__nv_<name>` on NVIDIA, the precise Metal
-        function on Apple. A half-precision function is the dialect's own half form where it has one, and otherwise
-        computes in single precision and rounds once, as `value` does."""
+        function on Apple."""
         if dtype.kind is not Kind.FLOAT:
             raise TargetError(
                 f"the {name} function on {dtype} scalars",
@@ -116,7 +115,7 @@ class MathFunctions:
     def _host_composed(self, name: str, dtype: Dtype, operand: str) -> str:
         """A function the host's C library does not export, composed in float64 and rounded once to the operand's type:
         exp10 as exp2(x * log2(10)), and sinpi, cospi and tanpi as sin, cos and their quotient of pi * x, the same
-        formula the float64 reference uses. Each composition's measured accuracy is stated where the test checks it."""
+        formula the float64 reference uses."""
         wide = operand if dtype.bits == 64 else self.function.compute(f"fpext float {operand} to double")
         if name == "exp10":
             scaled = self.function.compute(f"fmul double {wide}, {Literal.of(math.log2(10), F64)}")
@@ -228,9 +227,7 @@ class MathFunctions:
 
     def _libdevice(self, name: str, dtype: Dtype, operands: tuple[str, ...]) -> str:
         """A call of the libm function `name` at the width of `dtype`: libdevice's `__nv_<name>` on NVIDIA, the precise
-        Metal function on Apple. A name the dialect lists in `zero_sign_kept` (`zero_sign_kept_half` at 16 bits) returns
-        the operand times zero where the operand is a zero, so a signed zero keeps its sign, and a subnormal is flushed
-        to the zero of its sign as the device flushes its input."""
+        Metal function on Apple."""
         result = self.function.call(self._symbol(name, dtype), ScalarType.of(dtype), operands)
         dialect = self.function.dialect
         if name not in (dialect.zero_sign_kept_half if dtype.bits == 16 else dialect.zero_sign_kept):

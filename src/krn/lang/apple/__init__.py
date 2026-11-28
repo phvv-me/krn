@@ -8,10 +8,7 @@ from ...types.numbers.scalar import Scalar
 
 
 class SimdgroupMatrix[E: (f16, f32)]:
-    """An 8x8 block of `E` held by the 32 lanes of one simdgroup, as Metal's `simdgroup_matrix<E, 8, 8>`. It is opaque:
-    no lane can read or write an element of it, and the only things to do with one are `make_filled_simdgroup_matrix`,
-    `simdgroup_load`, `simdgroup_multiply_accumulate` and `simdgroup_store`. Apple GPUs from the M1 on; bfloat16 has no
-    block."""
+    """An 8x8 block of `E` held by the 32 lanes of one simdgroup, as Metal's `simdgroup_matrix<E, 8, 8>`."""
 
 
 def simd_shuffle[T: Scalar](x: T, lane: int | Integer) -> T:
@@ -45,9 +42,7 @@ def simd_ballot(pred: u1 | bool) -> u64:
 
 
 def simd_sum[T: Scalar](x: T) -> T:
-    """The total of `x` over the 32 lanes, in every lane, in one instruction. `x` is an integer of 8, 16 or 32
-    bits, which wraps at its width, or an f16 or f32, whose sum is added in the hardware's own order, so it differs in
-    the last bits from `warp.sum`'s butterfly under repeatable or portable reproducibility. Apple GPUs."""
+    """The total of `x` over the 32 lanes, in every lane, in one instruction."""
     native_only("krn.lang.apple.simd_sum")
 
 
@@ -72,7 +67,7 @@ def make_filled_simdgroup_matrix[E: (f16, f32)](value: E) -> SimdgroupMatrix[E]:
 def simdgroup_load[E: (f16, f32)](src: Tensor[E, L[2]], stride: int | None = None) -> SimdgroupMatrix[E]:
     """The 8x8 block whose element (r, c) is `src[r, c]`, read from device or block-shared memory with no staging and no
     barrier. `stride` is the elements from one row to the next, read from `src` when left out and checked against it
-    when given. Apple GPUs."""
+    when given."""
     native_only("krn.lang.apple.simdgroup_load")
 
 

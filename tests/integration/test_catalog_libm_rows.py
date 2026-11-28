@@ -1,7 +1,3 @@
-"""The public libm functions compile and match SciPy or NumPy on every device `krn.devices()` lists. Some devices do
-not lower the matching catalog row (erfinv, erfcinv and erfcx on Apple): `krn.math` defines those as operation
-bodies, so the public call runs there, and this test keeps it that way."""
-
 import numpy as np
 from scipy import special as sp
 

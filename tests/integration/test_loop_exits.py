@@ -1,8 +1,3 @@
-"""Loop exits on every device `krn.devices()` lists, against the same loops run in Python. A `break` leaves only its own
-loop and a `continue` skips only its own pass, in a `range`, a reversed range, `items`, a `while`, an `enumerate` and a
-generator that `yield`s. A `break` over a generator is refused by name at capture, while its `continue` is accepted.
-"""
-
 import re
 from collections.abc import Iterator
 

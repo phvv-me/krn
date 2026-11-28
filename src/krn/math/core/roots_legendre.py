@@ -21,6 +21,5 @@ def _legendre_nodes(index):
 
 def roots_legendre(n: int, dtype: type = np.float64, device=None) -> tuple[Tensor, Tensor]:
     """The n-point Gauss-Legendre nodes and weights, as scipy.special.roots_legendre(n): ascending nodes, weights
-    summing to 2. Measured against scipy on n up to 64: float64 on neon nodes within 2e-16 and weights within 4e-12;
-    float32 on apple_m4 and neon nodes within 4e-8 and weights within 3.3e-5 relative."""
+    summing to 2."""
     return launch_rule(_legendre_nodes, n, dtype, device)

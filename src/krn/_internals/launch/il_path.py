@@ -91,12 +91,7 @@ def lowered(
     scalars: Mapping[str, int | float] | None = None,
 ) -> tuple[Lowered, Trace]:
     """The lowering of the checked kernel `ir` that a launch runs and `krn.debug.emit` shows: the IL path where every
-    piece takes the kernel, else `backend.lower`. `threads` is the threads per block of `geometry`. The entry scalars
-    in `values` are the ones the plan is keyed by (the entry ints the capture folded, and the `pins` declared `Const`):
-    the constants pass makes each a constant and drops it from the entry signature. `scalars` are the entry scalars and
-    each tensor's extents by ABI name (`x_n0`), from which the chunk pass reads the size class of the rows; a lowering
-    with no arguments (an emission) has none, and plans the rows as few, the chunk pass's own default. The trace says
-    which path ran, and why not the IL one."""
+    piece takes the kernel, else `backend.lower`. `threads` is the threads per block of `geometry`."""
     trace = _run(ir, backend, target, geometry, threads, values or {}, pins, scalars)
     if trace.lowered is not None:
         return trace.lowered, trace
@@ -148,8 +143,7 @@ def _run(
 
 def _planned(kernel: il.Kernel, target: Target) -> il.Kernel:
     """The kernel the passes left, as the planned stage: the verifier of that stage decides whether it is one, and names
-    the first node that does not belong, and the block-shared bytes of the whole kernel against `target`. No pass flips
-    the stage itself, so it is flipped here, where it is checked."""
+    the first node that does not belong, and the block-shared bytes of the whole kernel against `target`."""
     candidate = replace(kernel, stage=il.Stage.PLANNED)
     il.verify.planned(candidate, target)
     return candidate
@@ -159,11 +153,7 @@ def _printed_launches(
     ir: IrKernel, backend: Backend, target: Target, geometry: Geometry, launches: tuple[il.Kernel, ...]
 ) -> Lowered:
     """The lowering of the legal `launches` of one kernel (a grid barrier splits a kernel into several, which run in
-    order and share workspaces). One launch with no workspace is the kernel as it is. Otherwise each launch is printed
-    as a kernel of its own, whose signature is the declared one followed by one 1-D tensor for each workspace it names,
-    and the plan holds them as phases under the declared signature: the launcher allocates each workspace once, at the
-    largest count any launch asks for, and launches the phases in order on one stream. A launch whose rows the chunk
-    pass put on the grid keeps its IL kernel, since its grid is the plan's and no longer the caller's geometry."""
+    order and share workspaces). One launch with no workspace is the kernel as it is."""
     declared = _launch_ir(ir, launches[0])
     if len(launches) == 1 and not launches[0].workspaces:
         lowered = backend.lower_legal(replace(launches[0], origin=declared), declared, target, geometry)
@@ -203,10 +193,7 @@ def size_classes(
     target: Target, extents: tuple[int, ...], rows: int, threads: int
 ) -> tuple[tuple[SizeClass, int], ...]:
     """The size class and the chunk count of each extent of one tensor, for a launch of `threads` threads a block over
-    `rows` rows (SPEC ruling 11): the part of a size that can change a plan. A new extent in the same class and chunks
-    reuses the plan, so the launcher keys by this and never by the extent, and the rows by their power-of-two bucket,
-    which is the count the chunk pass sizes its chunks by. The cut points are provisional: they are first values that
-    the test phase calibrates, in `il/size.py`."""
+    `rows` rows (SPEC ruling 11): the part of a size that can change a plan."""
     bucket = row_bucket(rows)
     return tuple(
         (

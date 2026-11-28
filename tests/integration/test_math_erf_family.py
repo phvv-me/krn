@@ -1,8 +1,3 @@
-"""The inverse error functions, the scaled complementary error function, Dawson's integral and erfi on every device
-`krn.devices()` lists, each against scipy.special in float64: a seeded grid, the tails of erfinv and erfcinv (where the
-complement is small), and the special values. Float32 runs everywhere; float64 runs where the target has FLOAT64, and a
-target without it refuses the name by name, which the test asserts."""
-
 import numpy as np
 import pytest
 from scipy import special as sp

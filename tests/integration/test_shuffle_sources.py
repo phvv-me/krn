@@ -1,7 +1,3 @@
-"""A warp shuffle reads the lane its source names. A source past the warp is taken modulo the warp width, as CUDA takes
-it, on every device `krn.devices()` lists: a constant source, a source computed from the lane, and the butterfly partner
-within the warp. Each lane's value is checked against NumPy with the source lane computed here."""
-
 import numpy as np
 import pytest
 
@@ -35,7 +31,7 @@ def shuffle_lane_xor_1(x: Vector[T.f32], out: Vector[T.f32]) -> None:
     out[i] = warp.shfl(x[i], warp.lane() ^ 1)
 
 
-SEGMENT = 8  # the width of the sub-warp segments of the cases below, which a warp of 8 lanes or more holds
+SEGMENT = 8
 
 
 @kernel
@@ -88,7 +84,7 @@ def test_a_segment_shuffle_of_width_eight_reads_inside_its_segment_on_every_devi
             entry[device](x, out, launch=Blocks(1, threads=threads))
             want = x[_segment_source(name, np.arange(threads) % width)]
             np.testing.assert_array_equal(out, want, err_msg=f"{name} on {device}")
-        else:  # a warp narrower than the segment cannot hold it: the launch is refused by name, and never runs
+        else:
             with pytest.raises((CaptureError, TargetError), match="width"):
                 entry[device](x, out, launch=Blocks(1, threads=threads))
 

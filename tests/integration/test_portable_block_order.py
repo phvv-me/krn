@@ -1,11 +1,3 @@
-"""The canonical block order under reproducibility=portable on every device `krn.devices()` lists.
-
-A block's sum and its inclusive scan fold the threads of the block in one fixed tree: each group of 32 consecutive
-threads runs the halving butterfly (16, 8, 4, 2, 1) or the Hillis-Steele steps of a warp, and the group totals
-compose in group order. Where `capture.canonical_refusal` admits the float add, the bits equal a float32 NumPy run of
-that tree, for the sum and for the product scan that shares it; elsewhere the refusal is named. A block that ends in a
-partial group is a scan's case, which the scan folds, and a sum's case, which the launch refuses by name."""
-
 import numpy as np
 import pytest
 
@@ -113,7 +105,7 @@ def test_block_scan_matches_the_canonical_tree_where_the_canonical_sum_is_admitt
     rng = np.random.default_rng(462)
     for device in krn.devices():
         if combine is np.multiply:
-            x = rng.uniform(0.9, 1.1, threads).astype(np.float32)  # a product of 256 such values stays in range
+            x = rng.uniform(0.9, 1.1, threads).astype(np.float32)
         else:
             x = (rng.standard_normal(threads) * 10).astype(np.float32)
         out = np.zeros(threads, np.float32)

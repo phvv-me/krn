@@ -1,9 +1,3 @@
-"""A tile slice past the edge of its tensor is masked, on every CPU device: its lanes past the edge read zero and store
-nothing, so the slice raises nothing, and a store never writes past the extent of its output. The CPU checks scalar
-element accesses (test_cpu_index_checks.py), and the tile slices are checked by this contract instead. The inputs and
-outputs are views of larger buffers whose tails hold a sentinel, so a read past the edge that reached memory, or a store
-past it, would show in the result or in the tail."""
-
 import numpy as np
 import pytest
 

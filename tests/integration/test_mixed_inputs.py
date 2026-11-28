@@ -1,7 +1,3 @@
-"""Mixed inputs on every device `krn.devices()` lists, by the rule of roadmap/01-language/mixed-inputs.md. A layout mix
-is a view of the same values, so it is accepted and exact: a transposed view and a strided slice add to a contiguous
-array. A precision mix changes the numbers, so it is refused by name, at capture, before any device work."""
-
 import numpy as np
 import pytest
 

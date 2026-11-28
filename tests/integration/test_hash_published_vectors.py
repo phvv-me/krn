@@ -1,23 +1,3 @@
-"""The hashes of `krn.hashlib` against published vectors and pure-Python references, on every device `krn.devices()`
-lists.
-
-The references are written from the published algorithms and must reproduce the published vectors before any device
-is compared, so a wrong reference fails here and never reads as a wrong device. Sources, all upstream (none is a file
-of this repository):
-- the xxHash sanity table, XXH32 and XXH64 for lengths 0 to 33 at seeds 0 and PRIME32: tests/sanity_test_vectors.h at
-  commit 464645e7627a83d39351d206ba76889bf1942770 of github.com/Cyan4973/xxHash (the commit that last changed the file),
-  whose sanity buffer the sanity generator rebuilds, matching all 8322 of its entries;
-- MurmurHash3_x86_32 vectors: Appleby's test strings, as quoted at stackoverflow.com/questions/14747343;
-- SMHasher's verification value 0xB0F57EE3: src/main.cpp at commit 92cf3702fcfaadc84eb7bef59825a23e0cd84f56 of
-  github.com/aappleby/smhasher (the commit that last changed the file);
-- the splitmix64 outputs for seed 1234567: rosettacode.org, Pseudo-random numbers/Splitmix64, which follows Vigna's
-  splitmix64.c at prng.di.unimi.it/splitmix64.c.
-
-murmur3_32 and xxh32 take one 32-bit key, so they are checked on the four little-endian bytes of that key, and a byte
-array is refused by name. xxh64_bytes takes any byte range: it is swept over lengths 0 to 33 at start offsets 0 to 3,
-which covers the 1, 2, 3, 4 and 8-byte tails and one 32-byte stripe. A hash has no tolerance: the bound is zero.
-"""
-
 import numpy as np
 import pytest
 
@@ -46,9 +26,8 @@ PRIME32_1, PRIME32_2, PRIME32_3, PRIME32_4, PRIME32_5 = (
     0x165667B1,
 )
 MURMUR_C1, MURMUR_C2 = 0xCC9E2D51, 0x1B873593
-SANITY_MULTIPLIER = 11400714785074694797  # the sanity generator's step; it reproduces every entry of the table below
+SANITY_MULTIPLIER = 11400714785074694797
 
-# length: (XXH32 seed 0, XXH32 seed PRIME32, XXH64 seed 0, XXH64 seed PRIME32), from the xxHash sanity table
 SANITY = {
     0: (0x02CC5D05, 0x36B78AE7, 0xEF46DB3751D8E999, 0xAC75FDA2929B17EF),
     1: (0xCF65B03E, 0xB4545AA4, 0xE934A84ADB052768, 0x5014607643A9B4C3),
@@ -86,7 +65,6 @@ SANITY = {
     33: (0x31A427E5, 0x0DE5B1F9, 0x55C8DC3E578F5B59, 0xE92C292F64BC3071),
 }
 
-# (data, seed, MurmurHash3_x86_32) from Appleby's test strings
 MURMUR3 = [
     (b"", 0, 0),
     (b"", 1, 0x514E28B7),
@@ -467,8 +445,7 @@ def test_murmur3_32_bytes_matches_the_reference_at_offsets_0_to_3_on_every_devic
 
 def test_murmur3_32_bytes_matches_the_published_vectors_on_every_device() -> None:
     """Published MurmurHash3 x86_32 values on byte strings, the four of the SMHasher verification set that the test
-    checks (seed 0 on the empty string and the pangram; seeds 0x9747b28c on "Hello, world!" and the pangram). Each
-    value was also confirmed against the mmh3 package (mmh3.hash with signed=False)."""
+    checks (seed 0 on the empty string and the pangram; seeds 0x9747b28c on "Hello, world!" and the pangram)."""
     vectors = [
         (b"", 0x00000000, 0x00000000),
         (b"The quick brown fox jumps over the lazy dog", 0x00000000, 0x2E4FF723),

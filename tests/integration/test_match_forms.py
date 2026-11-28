@@ -1,8 +1,3 @@
-"""Capture-time `match` on every device `krn.devices()` lists: each accepted pattern selects the arm Python selects,
-a guard that fails falls through, and a match with no arm does nothing. A pattern the capture does not admit is
-refused by name, and the refusal lists the forms that are admitted.
-"""
-
 import re
 
 import numpy as np

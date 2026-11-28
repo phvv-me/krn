@@ -1,11 +1,3 @@
-"""The dropout operation of `krn.rng` on every device `krn.devices()` lists, in its scalar and tile forms.
-
-An element is kept when word 0 of its own Philox block (its counter under the seed) is below the threshold, so the mask
-is checked against a Python-integer Philox oracle bit for bit. A kept element is divided by 1 - p in float32, and the
-expected value is NumPy's correctly rounded float32 division, so the scaled values must match exactly too. The tile form
-runs over a ragged shape, 45 by 70 against 32 by 32 tiles, so the edge lanes are checked as well.
-"""
-
 import numpy as np
 import pytest
 

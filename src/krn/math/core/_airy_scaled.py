@@ -77,10 +77,9 @@ def _airy_asymptotic[F: fp](x: F) -> tuple[F, F, F, F]:
 @kernel
 def _airy_phase[F: fp](z: F) -> F:
     """zeta - pi/4 modulo 2 pi for zeta = 2/3 z**1.5 and z above 0, with the cycles of zeta removed to about 1e-8
-    absolute: z**1.5 is the float pair p + d from sqrt(z) and its exact residual, and q = zeta / (2 pi) is the pair
-    q_hi + q_err with 1/(3 pi) split into two float32 constants, so k = round(q_hi) and f = (q_hi - k) + q_err hold the
-    fraction of a cycle to about 1e-10; the phase is 2 pi f - pi/4, with 2 pi split the same way. What remains is the
-    float32 rounding of the phase itself."""
+    absolute: z**1.5 is the float pair p + d from sqrt(z) and its exact residual, and q = zeta / (2 pi) is the pair q_hi
+    + q_err with 1/(3 pi) split into two float32 constants, so k = round(q_hi) and f = (q_hi - k) + q_err hold the
+    fraction of a cycle to about 1e-10; the phase is 2 pi f - pi/4, with 2 pi split the same way."""
     s = math.sqrt(z)
     r = math.fma(-s, s, z)
     sl = r / (2.0 * s)
@@ -136,10 +135,9 @@ def _airy_negative[F: fp](z: F) -> tuple[F, F, F, F]:
 @kernel
 def _airy_band[F: fp](x: F) -> tuple[F, F, F, F]:
     """Ai, Ai', Bi and Bi' for -9.5 below x below -2 from the Bessel functions of order plus and minus 1/3 and 2/3 of
-    zeta = 2/3 z**1.5 with z = -x (DLMF 9.6.6 and its derivatives): Ai(-z) = sqrt(z) (J(1/3) + J(-1/3)) / 3,
-    Bi(-z) = sqrt(z/3) (J(-1/3) - J(1/3)), Ai'(-z) = z (J(2/3) - J(-2/3)) / 3 and
-    Bi'(-z) = z (J(-2/3) + J(2/3)) / sqrt 3, all at zeta. The argument is clamped into the band, so the Bessel
-    functions see a value in their domain, and NaN is passed through."""
+    zeta = 2/3 z**1.5 with z = -x (DLMF 9.6.6 and its derivatives): Ai(-z) = sqrt(z) (J(1/3) + J(-1/3)) / 3, Bi(-z) =
+    sqrt(z/3) (J(-1/3) - J(1/3)), Ai'(-z) = z (J(2/3) - J(-2/3)) / 3 and Bi'(-z) = z (J(-2/3) + J(2/3)) / sqrt 3, all at
+    zeta."""
     z = math.where(x < -2.0, math.where(x > -9.5, -x, 3.0), 3.0)
     zeta = z * math.sqrt(z) * (2.0 / 3.0)
     n13 = zeta * 0.0 + 0.3333333333333333

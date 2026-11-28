@@ -1,9 +1,3 @@
-"""Copy a value's tensors to a device.
-
-The column and string helpers allocate their arrays on the default device, and a launch needs every argument on the
-device it runs. `placed` copies each tensor of a value, through the host, to `device`, and passes other fields through.
-"""
-
 from dataclasses import fields, is_dataclass, replace
 from typing import overload
 

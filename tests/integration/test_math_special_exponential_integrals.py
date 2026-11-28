@@ -1,10 +1,3 @@
-"""The exponential and related integrals of `krn.math` on every device `krn.devices()` lists, against scipy.special in
-float64 over dense grids of float32 inputs and the edge values: exp1, expi, expn (orders 0 to 64), the sine and cosine
-integrals (sici), the hyperbolic ones (shichi) and the dilogarithm (spence). The float32 bounds are the worst errors
-measured on apple_m4 over these grids, rounded up; where a function's value passes near a zero, its bound is held in
-absolute terms there. A device with 64-bit floats also runs the grids in float64 against a relative gate; a device
-without them asserts the named refusal."""
-
 import numpy as np
 import pytest
 import scipy.special as sp
@@ -15,7 +8,7 @@ from krn import types as T
 from krn.errors import TargetError
 
 F32_TINY = float(np.finfo(np.float32).tiny)
-F64_RELATIVE = 1e-11  # a gate that catches a wrong formula; the measured float64 bound waits for a card round
+F64_RELATIVE = 1e-11
 EDGE = np.array(
     [
         0.0,
@@ -59,8 +52,6 @@ ORDER_GRID, X_GRID = (
 )
 ORDER_GRID = ORDER_GRID.astype(np.float32)
 X_GRID = X_GRID.astype(np.float32)
-# scipy 1.18 expn(n, x) is 5e-7 to 9e-7 relative off on the diagonal x = n / 2 for orders 51 to 64: mpmath.expint
-# agrees with krn there to about 1e-16 (expint(52, 26.0) = 6.606091940554205e-14), so those 14 points are left out.
 _KEEP = ~((ORDER_GRID >= 51) & (ORDER_GRID * np.float32(0.5) == X_GRID))
 ORDER_GRID, X_GRID = ORDER_GRID[_KEEP], X_GRID[_KEEP]
 
@@ -112,8 +103,7 @@ def _ulp_error(got: np.ndarray, expected: np.ndarray) -> np.ndarray:
 
 def _assert_within_ulps(got, expected, bound: float, label: str, magnitude: float = 0.0, absolute: float = 0.0) -> None:
     """Equal or both NaN; for a finite normal result of magnitude at least `magnitude`, within `bound` ulps; below it,
-    within `absolute` (the cancellation region, where the value is small). A subnormal or zero result may read as zero
-    (a flushing target), and a zero result carries the sign of zero the reference gives."""
+    within `absolute` (the cancellation region, where the value is small)."""
     exact = (got == expected) | (np.isnan(got) & np.isnan(expected))
     small = np.isfinite(expected) & (np.abs(expected) < F32_TINY) & (np.abs(got - expected) <= F32_TINY)
     cancelled = np.isfinite(expected) & (np.abs(expected) < magnitude) & (np.abs(got - expected) <= absolute)
@@ -207,9 +197,6 @@ def test_exponential_integrals_match_scipy_on_every_device() -> None:
     _check_single(spence_each, sp.spence, (AXIS,), bound=4, magnitude=0.0, absolute=0.0, name="spence")
 
 
-# mpmath 1.3.0 at 40 digits, checked by hand against the scipy grid exclusions: the fourteen (order, x) points where
-# scipy 1.18 expn is 5e-7 to 9e-7 relative off (x = n / 2, orders 51 to 64). mpmath is not a repo dependency; only these
-# constants are read here.
 EXPN_MPMATH = (
     (51, 25.5, "1.110700988275019668169915e-13"),
     (52, 26.0, "6.606091940554205113680097e-14"),

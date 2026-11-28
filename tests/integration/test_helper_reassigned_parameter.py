@@ -1,9 +1,3 @@
-"""A `@kernel` helper that reassigns one of its parameters keeps the reassigned value across its loop, on every device
-`krn.devices()` lists, whether the caller passes a literal for it or a value computed on the device, and whether the
-parameter is annotated or not. A literal the body reassigns outside any loop still folds as a capture-time constant, so
-`bounded` takes it as a bound. Two steps of the loop give the carry a second pass to lose, and NumPy is the oracle.
-"""
-
 import numpy as np
 
 import krn
@@ -12,7 +6,7 @@ from krn import types as T
 
 LANES = 1024
 ROWS = 64
-LENGTH = 8192  # two steps of LANES * 4 values per row
+LENGTH = 8192
 
 
 @kernel

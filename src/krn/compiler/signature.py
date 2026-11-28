@@ -52,11 +52,7 @@ class Parameter:
 
 @value
 class Effects:
-    """What a call does besides computing its result. `reads` and `writes` name the parameters it loads from and stores
-    into, directly or through a callee; `synchronizes` marks a barrier or a collective every thread of a group must
-    join, and `group` names the widest such group (`GROUPS`), which is what a condition around the call must agree on;
-    `allocates` marks shared memory; `opaque` marks a call through a parameter, whose device function only the call site
-    knows."""
+    """What a call does besides computing its result."""
 
     reads: frozenset[str] = frozenset()
     writes: frozenset[str] = frozenset()

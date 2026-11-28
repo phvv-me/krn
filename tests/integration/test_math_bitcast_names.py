@@ -1,8 +1,3 @@
-"""The CUDA-named bit reinterpretations float_as_int, float_as_uint, int_as_float, uint_as_float, double_as_longlong
-and longlong_as_double on every device `krn.devices()` lists, checked bit for bit against NumPy's reinterpretation of
-the same memory: NaN payloads, signed zeros, infinities, subnormals and seeded random patterns. Float64 runs where the
-target has FLOAT64; a target without it refuses the name, which the test asserts by name and by its remedy."""
-
 import numpy as np
 import pytest
 

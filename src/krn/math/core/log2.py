@@ -27,19 +27,8 @@ from .bitcast import bitcast
 @native(NV, nvvm={F16: "libm.log2", BF16: "libm.log2"})
 @operation
 def log2[F: fp](x: F) -> F:
-    """Base-two logarithm; zero gives minus infinity, a negative argument and NaN give NaN, and infinity gives infinity.
-
-    Measured on the CPU host (neon), sampled: 0.500 ULP worst over 8,323,071 finite results of the f32 patterns.
-
-    Supported on (generated):
-        NVIDIA: sm_80+ native (bf16 refused; f16 refused)
-        Apple: apple_m1+ refused (log2 needs f32 or f64, got bf16) (f32 native)
-        AMD: gfx942+ native (bf16 refused; f16 refused)
-        CPU: avx2+ native (bf16 refused; f16 refused)
-    Requires: NVIDIA from sm_80: CUDA 11.0, driver 450.80.02, PTX ISA 7.0; Apple from apple_m1: Apple7; AMD from
-        gfx942: gfx942; CPU from avx2: AVX2.
-
-    """
+    """Base-two logarithm; zero gives minus infinity, a negative argument and NaN give NaN, and infinity gives
+    infinity."""
     intercepted_by_capture("math.log2")
 
 

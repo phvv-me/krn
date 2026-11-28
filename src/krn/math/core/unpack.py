@@ -41,12 +41,5 @@ def unpack(x: u16x2) -> tuple[u16, u16]: ...
 @compose(_unpack, Target, operands=PACKED)
 @operation
 def unpack(x: Packed) -> tuple[Integer, ...]:
-    """The lanes of a packed word, the first lane lowest; `x.lanes` reads the same lanes.
-
-    Supported on (generated):
-        Native on every target
-    Requires: NVIDIA from sm_80: CUDA 11.0, driver 450.80.02, PTX ISA 7.0; Apple from apple_m1: Apple7; AMD from
-        gfx942: gfx942; CPU from avx2: AVX2.
-
-    """
+    """The lanes of a packed word, the first lane lowest; `x.lanes` reads the same lanes."""
     intercepted_by_capture("math.unpack")

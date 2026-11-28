@@ -55,7 +55,7 @@ def _lqmn_nodes[F: fp](index: Vector[F], x: F, width: F):
 def lqmn(m: int, n: int, z: float, dtype: type = np.float64, device=None) -> tuple[Tensor, Tensor]:
     """The values and derivatives of Q_nu^mu for mu = 0 to m and nu = 0 to n at real z in (-1, 1), as scipy.special.lqmn
     (m, n, z), except the shape: krn returns row-major flat arrays of length (m + 1) (n + 1), so element (mu, nu) is at
-    mu (n + 1) + nu. NaN outside (-1, 1)."""
+    mu (n + 1) + nu."""
     if m < 0 or n < 0:
         raise ValueError(f"lqmn needs orders m >= 0 and n >= 0, got m = {m}, n = {n}")
     return launch_rule(_lqmn_nodes, (m + 1) * (n + 1), dtype, device, float(z), float(n + 1))

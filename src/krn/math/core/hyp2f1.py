@@ -30,17 +30,8 @@ def _series_2f1_long[F: fp](a: F, b: F, c: F, z: F) -> F:
 
 @operation
 def hyp2f1[F: fp](a: F, b: F, c: F, z: F) -> F:
-    """The Gauss hypergeometric function 2F1(a, b; c; z), for z below one and c that is not a non-positive integer; at
-    z of zero it is one for every c, as in SciPy. For z below -1/2 Pfaff's transformation
-    (1 - z)**-a 2F1(a, c - b; c; z / (z - 1)) brings the argument into (0, 2/3].
-    For z between 0.9 and one the connection formula about z = 1 (DLMF 15.8.4) sums two series in w = 1 - z. Its gamma
-    factors cancel badly, and are infinite at exact integers, so within 0.1 of an integer c - a - b Euler's
-    transformation (1 - z)**(c - a - b) 2F1(c - a, c - b; c; z), summed by 3000 terms, is used instead. NaN at z of one
-    or above.
-    Measured on apple_m4 in float32 against scipy float64 over a in [0.2, 5], b and c in [0.5, 6], z in [-4, 0.9]:
-    relative error 8.4e-4; the test bound is relative 2e-3 with an absolute floor of 1e-6. Against mpmath over the
-    study's sample for z in (0.9, 0.95]: relative error 2.4e-6 in float32 and 2.8e-15 in float64; at z = 0.99 it is
-    1.3e-5 in float32 and 5e-7 in float64 (the latter near c - a - b of 8)."""
+    """The Gauss hypergeometric function 2F1(a, b; c; z), for z below one and c that is not a non-positive integer; at z
+    of zero it is one for every c, as in SciPy."""
     direct = _series_2f1(a, b, c, z * 0.0 if z < -0.5 else z)
     pfaff_z = z / (z - 1.0) if z < -0.5 else z * 0.0
     pfaff = math.exp(-a * math.log(1.0 - z)) * _series_2f1(a, c - b, c, pfaff_z)

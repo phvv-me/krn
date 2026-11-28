@@ -50,9 +50,8 @@ def pointed_source(symbols: tuple[str, ...]) -> str:
 
 @cache
 def pointed_ptx(arch: str, symbols: tuple[str, ...]) -> ObjectCode:
-    """The PTX NVRTC makes of the wrappers of `symbols` for `arch`, each a function the kernel's PTX calls, built
-    once a process. It is PTX and not link-time IR: NVRTC puts the body of an FP128 function into the code it
-    emits and into nothing nvJitLink can read, so the link is of 2 PTX modules and the call stays a call."""
+    """The PTX NVRTC makes of the wrappers of `symbols` for `arch`, each a function the kernel's PTX calls, built once a
+    process."""
     include = str(find_nvidia_header_directory("cudart"))
     options = ProgramOptions(
         include_path=[include], std="c++17", arch=arch, device_float128=True, relocatable_device_code=True

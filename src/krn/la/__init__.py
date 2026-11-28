@@ -18,10 +18,7 @@ def tril_half_diagonal(a: Tile[f32, L[2]]) -> Tile[f32, L[2]]:
 
 @kernel
 def matmul(a: Tile[f32, L[2]], b: Tile[f32, L[2]]) -> Tile[f32, L[2]]:
-    """a @ b for two float32 matrix tiles, NumPy's matmul on matrices.
-
-    Float16 and bfloat16 operands take `@` directly, which returns float32; float64 tiles are refused by `@` until
-    its accumulator admits float64."""
+    """a @ b for two float32 matrix tiles, NumPy's matmul on matrices."""
     return a @ b
 
 
@@ -39,9 +36,7 @@ def vecmat[F: fp](x: Tile[F, L[1]], a: Tile[F, L[2]]) -> Tile[F, L[1]]:
 
 @kernel
 def vecdot[F: fp](a: Tile[F, L[2]], b: Tile[F, L[2]]) -> Tile[F, L[1]]:
-    """The dot product of each row of a with the same row of b, NumPy's vecdot over the last axis.
-
-    It sums in the operand type, and the conjugation of a is the identity, since every operand here is real."""
+    """The dot product of each row of a with the same row of b, NumPy's vecdot over the last axis."""
     return (a * b).sum(axis=1)
 
 

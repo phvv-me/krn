@@ -1,10 +1,3 @@
-"""The NumPy linear-algebra names matmul, matvec, vecmat and vecdot on tiles, on every device `krn.devices()` lists,
-each against NumPy in float64 over seeded operands. The bound is Higham's dot-product bound: each entry may differ from
-the exact product by (inner + 2) times the unit roundoff of the dtype, times the sum of the absolute products of its
-terms, which covers the accumulation in the operand type and the final rounding. matmul takes float32 operands only,
-since the tile `@` refuses float64 until its accumulator admits it. matvec, vecmat and vecdot run in float32 everywhere
-and in float64 where the target has FLOAT64; a target without it refuses the name by name, which the test asserts."""
-
 import numpy as np
 import pytest
 

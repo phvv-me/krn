@@ -429,10 +429,7 @@ def compare(a: Strings, b: OtherStrings, out: Vector[i32]) -> None:
 
 @kernel
 def hash_strings(s: Strings, out: Vector[u64]) -> None:
-    """Polynomial base 0x100000001B3, with byte + 1 terms and zero seed, modulo 2**64.
-
-    Superseded by hash_strings_xxh64.
-    """
+    """Polynomial base 0x100000001B3, with byte + 1 terms and zero seed, modulo 2**64."""
     for item in items(s.rows):
         i = item.to(u32)
         value = u64(0)

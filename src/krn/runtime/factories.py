@@ -182,9 +182,7 @@ def tensor(
     obj: Source, dtype: type[Scalar] | None = None, device: DeviceArg = None, copy: bool | None = None
 ) -> Tensor:
     """A tensor on `device` holding a copy of the values of `obj`, the object's own dtype unless `dtype` names one, as
-    `torch.tensor` copies. `copy=True` always copies; `copy=None` copies too, and `copy=False` shares the memory of a
-    DLPack producer and raises a TargetError naming why no view is possible when it cannot. `krn.asarray` is the form
-    that views. A CUDA array interface is refused by name, since krn wraps no device pointer from it yet."""
+    `torch.tensor` copies."""
     return _make(obj, dtype, device, True if copy is None else copy)
 
 
@@ -195,7 +193,7 @@ def asarray[E: Scalar, R: Rank](obj: Source, dtype: None = None, device: DeviceA
 def asarray(obj: Source, dtype: type[Scalar] | None = None, device: DeviceArg = None) -> Tensor:
     """A tensor on `device` holding the values of `obj`, as `torch.as_tensor` and `np.asarray` do: a view of the memory
     where the device and the protocol can share it (the CPU shares a DLPack producer's host memory, and the Apple GPU
-    shares the host pages that DLPack describes), and a copy otherwise. The allocation record's route says which."""
+    shares the host pages that DLPack describes), and a copy otherwise."""
     return _make(obj, dtype, device, None)
 
 

@@ -54,12 +54,7 @@ class CUDAArray(Protocol):
 
 
 def address(tensor: Tensor) -> int:
-    """The device address of the first element of a dense row-major tensor.
-
-    A vendor routine is told the extents alone, so it would read a strided or transposed view as if it were dense
-    (a transposed left operand of a cuBLASLt product was wrong on the RTX 4090, 2026-11-15). Such an operand is
-    declined, and the dispatcher takes the next candidate, whose kernels read the strides. A matrix operand of a
-    product goes through `matrix_address`, which also takes a transposed view."""
+    """The device address of the first element of a dense row-major tensor."""
     if not isinstance(tensor, CUDAArray):
         raise TypeError(f"{type(tensor).__name__} is not CUDA device memory")
     layout = layout_of(tensor)
@@ -74,7 +69,7 @@ def address(tensor: Tensor) -> int:
 def matrix_address(tensor: Tensor) -> tuple[int, bool]:
     """The device address of a matrix operand and whether it is held transposed: a dense row-major matrix, or the
     transposed view of one, whose bytes are that dense matrix with its axes exchanged, which a vendor product reads by
-    its transpose flag. Any other view is declined as `address` declines it."""
+    its transpose flag."""
     if not isinstance(tensor, CUDAArray):
         raise TypeError(f"{type(tensor).__name__} is not CUDA device memory")
     layout = layout_of(tensor)
@@ -137,9 +132,7 @@ def sync(stream: Stream) -> None:
 
 
 def allocate(device: Device, nbytes: int) -> Vector[u8]:
-    """Device memory that is ready for any stream: made on the default stream, then waited for. Stream-ordered
-    allocation and the wait are not allowed on the capturing thread, so both run in a relaxed window, where they
-    take no part in the capture."""
+    """Device memory that is ready for any stream: made on the default stream, then waited for."""
     with relaxed_capture(), device.default_stream:
         scratch = device._empty(u8, max(nbytes, 1))
         sync(device.default_stream)
@@ -148,9 +141,7 @@ def allocate(device: Device, nbytes: int) -> Vector[u8]:
 
 class Scratch:
     """The workspace of one stream. It grows to the next power of two that fits a request, so it is reallocated once per
-    size class. A buffer it outgrew stays alive, because work already queued, or a graph recorded with its address, may
-    still read it; the outgrown buffers are distinct powers of two below the current one, so together they stay under
-    the current buffer's size."""
+    size class."""
 
     def __init__(self, device: Device) -> None:
         self.device, self.retired = device, []

@@ -1,6 +1,3 @@
-"""The arithmetic record of each family: an explicit requirement is violated by a different effective value and by an
-unknown one, an unspecified request accepts any record, and the formats are a closed set that names TF32."""
-
 from krn.compiler.arithmetic_spec import ArithmeticSpec, Family, Format
 
 

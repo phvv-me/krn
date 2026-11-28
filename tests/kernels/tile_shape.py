@@ -1,6 +1,3 @@
-"""A tiled kernel whose tile sizes are its configuration: the `Const` fields of its first parameter, which a bracket
-`TileShape(...)` sets by position and a call without it takes from the struct's defaults."""
-
 from krn import Const, Matrix, block, kernel, struct
 from krn import types as T
 

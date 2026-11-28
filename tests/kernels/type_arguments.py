@@ -1,6 +1,3 @@
-"""A kernel whose type parameter is bound by keyword at the call: the local `narrow` takes the element type `A` the call
-names, so `A=T.f16` rounds each element to float16 and `A=T.f32` keeps it."""
-
 from krn import Vector, items, kernel
 from krn import types as T
 

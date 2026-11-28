@@ -1,17 +1,10 @@
-"""The number types below a byte that no host library names, for tests/integration/test_byte_types.py.
-
-A host array of one is a record of the one byte that holds each element, its field named after the type: an int8
-or a uint8 that holds the value of an integer, and a uint8 that holds the code of a float. The references here are
-mpmath's value of each function and the grid of values a float's codes hold.
-"""
-
 import mpmath
 import numpy as np
 
 from krn.quantization import FloatFormat, Special
 
 NAMES = ("exp", "log", "sqrt", "sin", "tanh")
-EXACT = {name: getattr(mpmath, name) for name in (*NAMES, "asinh")}  # asinh is the function a `via=` is held on
+EXACT = {name: getattr(mpmath, name) for name in (*NAMES, "asinh")}
 WHOLE = {"u3": (3, False), "u5": (5, False), "u6": (6, False), "u7": (7, False)} | {
     f"i{bits}": (bits, True) for bits in (1, 3, 5, 6, 7)
 }
@@ -62,9 +55,7 @@ def codes(label: str) -> np.ndarray:
 
 
 def results(name: str, values: np.ndarray) -> np.ndarray:
-    """The function `name` of each value of a grid, float64 of shape (n,).
-
-    A NaN stands where the result is no real number inside the grid."""
+    """The function `name` of each value of a grid, float64 of shape (n,)."""
     with mpmath.workdps(40):
         exact = [EXACT[name](mpmath.mpf(float(value))) for value in values]
     inside = [mpmath.im(found) == 0 and values.min() <= found <= values.max() for found in exact]
@@ -72,9 +63,7 @@ def results(name: str, values: np.ndarray) -> np.ndarray:
 
 
 def steps(got: np.ndarray, want: np.ndarray, values: np.ndarray) -> float:
-    """The largest distance from `got` to `want`, float64 of shape (n,), in gaps of the grid `values`.
-
-    The gap is the one around each wanted value."""
+    """The largest distance from `got` to `want`, float64 of shape (n,), in gaps of the grid `values`."""
     ordered = np.unique(values)
     above = np.minimum(np.searchsorted(ordered, want, "right"), ordered.size - 1)
     return float(np.max(np.abs(got - want) / (ordered[above] - ordered[above - 1])))

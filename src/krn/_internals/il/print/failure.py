@@ -42,9 +42,7 @@ class LaneFailure(Failure):
         self, site_id: int, operands: Sequence[Operand], item: str | None, *, deferred: bool, element: bool = False
     ) -> None:
         """Records the failure at `site_id` with the values `operands` (and the `item` of an `items` loop, when the
-        raise names one). An immediate failure then leaves for the return block, unless the lane failed already, and
-        the open block after it is the one that lane goes on in; a deferred one records and goes on. An `element`
-        failure is reported at once and fails the element the enclosing loop is at."""
+        raise names one)."""
         f, site = self.function, self.sites[site_id]
         if element:
             self._element(site, operands, item)

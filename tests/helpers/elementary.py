@@ -1,12 +1,3 @@
-"""What an elementary function of one real number should give in a float type, for
-tests/integration/test_math_elementary_types.py.
-
-The reference of every type is the same: mpmath's value at 200 bits, rounded once to the float type of the result
-by comparing fractions (tests/helpers/exact_grid.py). NumPy in float64 gives only what has no finite nonzero value:
-an infinity, a NaN, and a zero with its sign. An integer operand has the float of its own width as its result
-type, `f16` for 8 bits, and is asked only with values that float holds.
-"""
-
 import math
 from collections.abc import Callable
 
@@ -75,7 +66,6 @@ PLAIN: dict[str, Callable[[np.float64], np.float64]] = {
     "recip": lambda x: np.float64(1.0 / x),
     "erf": lambda x: np.float64(math.erf(x)),
 }
-# an integer type and the float a function of it computes in: the one of its width
 FLOAT_OF: dict[type[np.integer], Grid] = {
     np.uint8: np.float16,
     np.int8: np.float16,
@@ -86,7 +76,6 @@ FLOAT_OF: dict[type[np.integer], Grid] = {
     np.uint64: np.float64,
     np.int64: np.float64,
 }
-# the integer type of the 2 parts of a fraction and the float a function of it computes in: f32 at least
 FRACTION_OF: dict[type[np.integer], Grid] = {
     np.int8: np.float32,
     np.int16: np.float32,
@@ -94,7 +83,7 @@ FRACTION_OF: dict[type[np.integer], Grid] = {
     np.int64: np.float64,
 }
 WORDS = {np.float16: np.uint16, ml_dtypes.bfloat16: np.uint16, np.float32: np.uint32, np.float64: np.uint64}
-FAR = 1 << 62  # the distance of a NaN from a number
+FAR = 1 << 62
 
 
 def rounded(name: str, value: float, grid: Grid) -> np.floating:
@@ -122,10 +111,7 @@ def _line(values: np.ndarray) -> np.ndarray:
 
 
 def places(got: np.ndarray, want: np.ndarray) -> np.ndarray:
-    """How many codes of its float type each result lies from its wanted value.
-
-    got, want: one float dtype, shape (n,). The answer is int64 of shape (n,): zero where both are NaN, `FAR` where
-    one is."""
+    """How many codes of its float type each result lies from its wanted value."""
     lone = np.isnan(got.astype(np.float64)) ^ np.isnan(want.astype(np.float64))
     both = np.isnan(got.astype(np.float64)) & np.isnan(want.astype(np.float64))
     apart = np.minimum(np.abs(_line(got) - _line(want)), FAR).astype(np.int64)
@@ -192,10 +178,7 @@ def ordinary(values: np.ndarray) -> np.ndarray:
 
 
 def missed(got: np.ndarray, want: np.ndarray, gate: float) -> np.ndarray:
-    """Which results lie further than the relative error `gate` from their wanted value.
-
-    got, want: one float dtype, shape (n,). A NaN is met by a NaN, and an infinity or a zero by itself. The answer is
-    bool of shape (n,)."""
+    """Which results lie further than the relative error `gate` from their wanted value."""
     found, exact = got.astype(np.float64), want.astype(np.float64)
     with np.errstate(invalid="ignore"):
         near = np.isfinite(found) & np.isfinite(exact) & (np.abs(found - exact) <= gate * np.abs(exact))

@@ -1,7 +1,3 @@
-"""Strided and transposed host arrays on every device `krn.devices()` lists: a launch reads them through their own
-strides and returns exactly NumPy's values. A negative stride has no lowering yet, so it is refused by name on each
-device. The CPU phase split does not touch these cases; they are the layout-cpu proof."""
-
 import numpy as np
 import pytest
 

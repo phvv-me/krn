@@ -50,9 +50,7 @@ class Link:
 
 class Failure:
     """The failure state of one kernel, whose record holds `slots` argument words, and whose deferred checks are the
-    raise sites `deferred` names. `frames` are those of its masked raises (`masked_raise_frames`), each of which gets
-    an array of failed bits. Creating it declares the lane's record, flags and arrays, and clears them in the entry
-    block."""
+    raise sites `deferred` names."""
 
     def __init__(
         self, function: Function, slots: int, deferred: frozenset[int], frames: Sequence[Layout | None] = ()
@@ -79,8 +77,7 @@ class Failure:
     def failed(self) -> str:
         """Whether the lane has failed, by a scalar record of its own or by an element of a masked raise: from then on
         its stores, atomics, loads and raises are held back, for the element that failed when the lane works on one, and
-        for the lane otherwise. A try region reads it on entry, so a lane that failed before it keeps its record, its
-        handlers never match it, and its later raises record nothing."""
+        for the lane otherwise."""
         return self.function.compute(f"or i1 {self.function.load(FLAG)}, {self.function.load(MASKED)}")
 
     def keeps(self, frame: Layout) -> bool:
@@ -90,7 +87,7 @@ class Failure:
     def in_element(self, frame: Layout, register: str, body: Callable[[], None]) -> None:
         """Runs `body` for the element that `register` holds in `frame`, failed or held back as that element alone: the
         lane's flag takes the element's bit while `body` runs, and gives it the flag's value after, so a failure of the
-        element is the element's. A frame that no masked raise runs over runs `body` as it is."""
+        element is the element's."""
         if not self.keeps(frame):
             body()
             return
@@ -122,9 +119,8 @@ class Failure:
 
     def raise_(self, stmt: Raise, scalars: Scalars, item: Var | None, target: str, links: tuple[Link, ...]) -> None:
         """Records a raise or a failed check, then branches to `target` unless the check is deferred. A lane that has
-        failed already holds the raise back: it records nothing and takes no exit, so the barriers
-        it reaches stay those of the other lanes. `links` are the handled records the raise may link as its cause, the
-        first live one wins."""
+        failed already holds the raise back: it records nothing and takes no exit, so the barriers it reaches stay those
+        of the other lanes."""
         if stmt.site.id in self.deferred:
             self._record(stmt, scalars, item, links)
             return

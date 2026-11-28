@@ -1,7 +1,3 @@
-"""`krn.from_dlpack` against torch: a page-aligned, contiguous, writable CPU tensor shares its memory with the default
-Apple GPU, so the producer's later writes show through and the producer outlives its own name; every other producer
-(an unaligned or strided span, another dtype, an MPS tensor) is refused by name with the copy route to take instead."""
-
 import gc
 import mmap
 
@@ -13,8 +9,8 @@ from krn.errors import TargetError
 
 from ..helpers.dlpack import import_dlpack
 
-torch = pytest.importorskip("torch")  # a host without torch skips this module with the reason, never a pass
-AppleGPUDevice = pytest.importorskip("krn.runtime.metal_backend").AppleGPUDevice  # needs the Metal framework
+torch = pytest.importorskip("torch")
+AppleGPUDevice = pytest.importorskip("krn.runtime.metal_backend").AppleGPUDevice
 
 PAGE = mmap.PAGESIZE
 ELEMENTS = PAGE // 4

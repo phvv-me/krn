@@ -1,9 +1,5 @@
-"""A bench record names the card that ran its work: the machine a krn host reports carries the identity token of its
-device on every device `krn.devices()` lists, and a machine that cannot name its card carries the token "unknown"."""
-
 import pytest
 
-# a named skip where the workspace's private benchmark harness is absent, such as the public CI
 pytest.importorskip("kbench")
 
 from kbench.host import UNKNOWN_MACHINE

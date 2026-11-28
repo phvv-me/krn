@@ -42,15 +42,7 @@ NEAR_TERMS = (
 @_libm
 @operation
 def expm1[F: fp](x: F) -> F:
-    """e**x - 1, accurate near zero: -1 for an argument of -inf, and infinity when e**x overflows.
-
-    Apple, scalar and Vector or Tensor forms: fdlibm's expm1f (FreeBSD s_expm1f.c, float only). Measured on apple_m4,
-    exhaustive over every finite float32 input with a normal result: 0.813 ulp worst, at x = 0.3628464639186859 (bits
-    0x3eb9c703). An argument below -40 gives -1, and one at or above 88.72283935546875 gives infinity.
-    Apple, tile forms: Kahan's correction, (e**x - 1) / log(e**x) * x, measured at 4.56 ulp on normal inputs; the tile
-    printer does not yet lower the nested kernel calls and locals of the fdlibm form, so tiles keep this body.
-    A subnormal input returns itself.
-    """
+    """e**x - 1, accurate near zero: -1 for an argument of -inf, and infinity when e**x overflows."""
     intercepted_by_capture("math.expm1")
 
 

@@ -1,6 +1,3 @@
-"""A transpose is a view over the storage of its tensor on every device `krn.devices()` lists: `x.T` and `x.transpose()`
-match NumPy's transpose, a kernel reads the view through its strides, and a write through the view lands in the base."""
-
 from typing import Literal
 
 import numpy as np

@@ -1,9 +1,3 @@
-"""Stream compaction on every device `krn.devices()` lists: the elements below 0.5 are kept in their original order and
-checked exactly against NumPy's boolean indexing. A kernel writes the predicate as flags, the public `Tensor.cumsum`
-turns the flags into exclusive offsets, and a kernel writes each kept element at its offset. The sizes and layouts are
-those of test_scan_layouts.py. The rows of a transposed (3, n) view are compacted whole. Keeping all or none checks an
-empty output too. krn has no public compaction: this is the composition of its public scan with two kernels."""
-
 import numpy as np
 import pytest
 

@@ -9,20 +9,14 @@ MAX_CLUSTER = 8
 @dataclass(frozen=True)
 class Items:
     """Launch the default block for `count` items: the device profile chooses the block size, and the grid holds
-    ceil(count / block) blocks, so threads past the count exist. A thread past the count must guard its index, or use
-    `items()`, which covers exactly the items. The decision is the checked lowering (option B): on the CPU an index past
-    its extent raises IndexError, and the other devices stay silent until their checked lowering lands."""
+    ceil(count / block) blocks, so threads past the count exist."""
 
     count: int
 
 
 @dataclass(frozen=True)
 class Blocks:
-    """Launch an explicit grid of blocks, run in clusters of `cluster` blocks per axis when one is given.
-
-    The grid counts blocks and must be a whole number of clusters. Each cluster axis takes 1 to MAX_CLUSTER blocks,
-    and a portable cluster holds at most MAX_CLUSTER blocks in all.
-    """
+    """Launch an explicit grid of blocks, run in clusters of `cluster` blocks per axis when one is given."""
 
     x: int
     y: int = 1
@@ -48,10 +42,7 @@ class Blocks:
 
 @dataclass(frozen=True)
 class Tiles:
-    """Launch one block per tile of an output: `Tiles(c.shape, (bm, bn))` covers a matrix with ceiling division.
-
-    The last axis runs along x, the one before it along y, so a block's `block.tile(bm, bn)` is the tile it owns.
-    """
+    """Launch one block per tile of an output: `Tiles(c.shape, (bm, bn))` covers a matrix with ceiling division."""
 
     shape: tuple[int, ...]
     tile: tuple[int, ...]

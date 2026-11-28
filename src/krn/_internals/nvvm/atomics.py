@@ -62,9 +62,7 @@ class Atomics:
         )
 
     def scoped(self, expr: Intrinsic) -> str:
-        """A scoped `atomic_block` or `atomic_system` intrinsic prints as the `Atomic` it names. Its element is the
-        first operand, and its values follow in the order of the `atomic.<op>` helper: expected then value for a
-        compare-and-swap, the value alone otherwise."""
+        """A scoped `atomic_block` or `atomic_system` intrinsic prints as the `Atomic` it names."""
         spelling, _, name = expr.name.partition(".")
         op = AtomicOp(name.removesuffix("_"))
         target, *values = expr.args
@@ -134,9 +132,7 @@ class Atomics:
         pointer: str,
         operand: str,
     ) -> str:
-        """The read-modify-write of one instruction, `atomicrmw`. A float maximum or minimum is NVIDIA's native `fmax`
-        or `fmin`, which treats a NaN operand as missing data, as PTX `atom.max.f32` does; a target without the native
-        form folds with a compare-and-swap loop instead (see `_loops`)."""
+        """The read-modify-write of one instruction, `atomicrmw`."""
         opcode = self._opcode(op, dtype, span)
         return self.function.compute(
             f"atomicrmw {opcode} {pointer}, {llvm_type} {operand} {self._scope(scope)}{RELAXED}"
@@ -189,9 +185,7 @@ class Atomics:
         self, op: AtomicOp, scope: MemoryScope, span: Span | None, dtype: Dtype, pointer: str, operand: str
     ) -> str:
         """A 16-bit update as a compare-and-swap of the 32-bit word that holds the element. Metal's pipeline refuses a
-        16-bit compare-and-swap (a compiler crash), and every target has the 32-bit one. The address rounds down to 4
-        bytes, bit 1 of the address selects the half (low half first), and each attempt reads the half from the word it
-        expects, updates it as its own type and merges it back before the swap."""
+        16-bit compare-and-swap (a compiler crash), and every target has the 32-bit one."""
         llvm_type = ScalarType.of(dtype, span)
         view = pointer.rsplit(" ", 1)[0].replace(llvm_type, "i32", 1)
         base = self.function.compute(f"ptrtoint {pointer} to i64")
@@ -214,7 +208,7 @@ class Atomics:
     def _retry(self, scope: MemoryScope, word: str, pointer: str, step: Callable[[str], tuple[str, str]]) -> str:
         """The compare-and-swap loop on the `word` at `pointer`: each attempt computes the new word and the value before
         the update from the word it expects (`step`), and swaps it in. A failed swap leaves the word the next attempt
-        expects. The first attempt expects zero."""
+        expects."""
         retry, done = self.function.label("cas.retry"), self.function.label("cas.done")
         start = self.function.here()
         self.function.emit(f"br label %{retry}")
@@ -269,8 +263,7 @@ class Atomics:
     @staticmethod
     def _intrinsic(op: AtomicOp, dtype: Dtype) -> str | None:
         """The name of the NVVM intrinsic that keeps the scope of `op` on `dtype`, or None where the `atomicrmw` already
-        does: a floating-point minimum or maximum and a 64-bit wrap, which LLVM expands into a loop that keeps it. The
-        intrinsic is named after the operation, and a subtraction is an addition."""
+        does: a floating-point minimum or maximum and a 64-bit wrap, which LLVM expands into a loop that keeps it."""
         if op is AtomicOp.SUB:
             return "add"
         if dtype.kind is Kind.FLOAT:

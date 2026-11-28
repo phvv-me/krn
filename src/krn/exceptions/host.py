@@ -34,12 +34,8 @@ def deliver(
     capacity: int,
     tiled: bool,
 ) -> Exception | None:
-    """What a launch raises for its retained failures and their counts: None, one failure bare, or a KernelErrorGroup.
-
-    Equal failures are one member, and its note counts the other lanes that failed identically. A saturated count is
-    no count, so the group states neither a total nor a loss. capacity is the retention limit the loss message names.
-    tiled is the kernel's, which decides how its failures name where they were raised.
-    """
+    """What a launch raises for its retained failures and their counts: None, one failure bare, or a
+    KernelErrorGroup."""
     members = coalesce(events, lambda event: _member(table, event, tiled))
     for member in members:
         if member.multiplicity > 1:
@@ -55,11 +51,7 @@ def deliver(
 
 
 def rebuild(table: ErrorClassTable, event: ErrorEvent, *, tiled: bool) -> BaseException:
-    """The exception the kernel raised, built as its host class, or a KernelError when that class cannot be rebuilt.
-
-    A constructor that raises anything, not only TypeError, is the same case: the failure becomes the KernelError's
-    cause. A BaseException that is not an Exception, such as KeyboardInterrupt, is not the kernel's and propagates.
-    """
+    """The exception the kernel raised, built as its host class, or a KernelError when that class cannot be rebuilt."""
     error = _construct(table.cls_of(event.class_id), event.site.arguments(event.values), event)
     for note in _notes(event, tiled):
         error.add_note(note)
@@ -81,8 +73,7 @@ def _construct(cls: type[BaseException], arguments: tuple[Scalar | str, ...], ev
 
 def _link(error: BaseException, table: ErrorClassTable, event: ErrorEvent, tiled: bool) -> None:
     """Chain the rebuilt error to the one it was raised from: as its explicit cause under `from e`, else as its context,
-    and with the context suppressed under `from None`. A KernelError keeps its own cause, the failure that stopped the
-    rebuild, so its chain goes to its context. A cause the record left its own cause out of is noted."""
+    and with the context suppressed under `from None`."""
     if event.cause is not None:
         cause = rebuild(table, event.cause, tiled=tiled)
         if event.flags & EXPLICIT_CAUSE and error.__cause__ is None:
@@ -125,8 +116,7 @@ def _kernel_error(
 
 def _notes(event: ErrorEvent, tiled: bool) -> list[str]:
     """Where the error was raised: the kernel and its source position, then the logical item when the raise sat in an
-    `items` loop, else the block and thread that raised it. A tiled kernel's body is block-cooperative, so its raise
-    names the block alone."""
+    `items` loop, else the block and thread that raised it."""
     site = event.site
     where = f"block {event.block}" if tiled else f"block {event.block}, thread {event.thread}"
     return [

@@ -21,8 +21,5 @@ def _hermite_nodes(index):
 
 def roots_hermite(n: int, dtype: type = np.float64, device=None) -> tuple[Tensor, Tensor]:
     """The n-point Gauss-Hermite nodes and weights for weight e**(-x**2), as scipy.special.roots_hermite(n): ascending
-    nodes, weights summing to sqrt(pi). Nodes from the Plancherel-Rotach start and Newton on the orthonormal H_n;
-    weights from Christoffel's formula. Measured against scipy on n up to 64: float64 on neon nodes within 2e-15 and
-    weights within 5e-13; float32 on apple_m4 and neon nodes within 6e-7, and weights within 1e-4 relative wherever
-    float32 holds them (the outer weights are near 1e-50 and underflow, as float32 cannot represent them)."""
+    nodes, weights summing to sqrt(pi)."""
     return launch_rule(_hermite_nodes, n, dtype, device)

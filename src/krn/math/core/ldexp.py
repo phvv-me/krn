@@ -21,20 +21,7 @@ def _ldexp(_: Services, operands: tuple[Expr, ...], shape: Shape, span: Span) ->
 @compose(_ldexp, NV, Apple, operands=frozenset({F32, F64, I32}))
 @operation
 def ldexp[F: fp](x: F, exponent: i32) -> F:
-    """IEEE scaling by a power of two; overflow returns infinity, never an exception.
-
-    Supported on (generated):
-        NVIDIA: sm_80+ native (bf16 refused; f16 refused)
-        Apple: apple_m1+ refused (math predicate or intrinsic needs an f32 or f64 scalar, got bf16) (f32 native)
-        AMD: gfx942+ native (bf16 refused; f16 refused)
-        CPU: avx2+ native (bf16 refused; f16 refused)
-    Requires: NVIDIA from sm_80: CUDA 11.0, driver 450.80.02, PTX ISA 7.0; Apple from apple_m1: Apple7; AMD from
-        gfx942: gfx942; CPU from avx2: AVX2.
-
-    Where no native row exists (the CPU), the body scales by exact powers of two: steps of 2**64 while the exponent is
-    large, then 2**32 down to 2**1, so the result is exact in the normal range, and a subnormal result is rounded at
-    each step.
-    """
+    """IEEE scaling by a power of two; overflow returns infinity, never an exception."""
     scaled = x
     rest = where(exponent > 2200, 2200, where(exponent < -2200, -2200, exponent))
     for _ in range(35):

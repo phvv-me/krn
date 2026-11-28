@@ -10,10 +10,7 @@ _MICROSECONDS_PER_SECOND = 1e6
 
 @value
 class BenchSample:
-    """Timing of one callable.
-
-    samples: microseconds of each timed iteration in run order; every aggregate reads them.
-    """
+    """Timing of one callable."""
 
     label: str
     samples: tuple[float, ...]
@@ -59,11 +56,7 @@ def benchmark[T, S](
     warmup: int = 3,
     sync: Callable[[], S] | None = None,
 ) -> BenchSample:
-    """Time zero-arg `fn` over `iters` runs after `warmup` untimed calls.
-
-    sync: a barrier called after the warmup and after each run (e.g.
-        `torch.cuda.synchronize`) so async GPU work is timed, not just its launch.
-    """
+    """Time zero-arg `fn` over `iters` runs after `warmup` untimed calls."""
     if iters < 1 or warmup < 0:
         raise ValueError("benchmark requires iters >= 1 and warmup >= 0")
     barrier: Callable[[], S | None] = sync or noop

@@ -1,8 +1,3 @@
-"""One row alone and the same row inside a batch of eight give identical bits on every device `krn.devices()` lists, for
-the operations whose invariance registry claims BATCH: an elementwise float32 add and a float32 row max, on 11 and 1000
-columns. A sum, a mean and a product claim nothing, so `invariance=BATCH` refuses each by name and compares nothing.
-"""
-
 import re
 
 import numpy as np

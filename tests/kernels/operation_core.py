@@ -1,8 +1,3 @@
-"""Small operations that exercise the operation core's abilities for the group migration: a per-target default for a
-parameter a printed row takes (`wrap_by_lanes`), a builder that decides what an omitted argument means
-(`scale_or_double`), a bounded loop and a while loop in a plain body (`halve_sixteen`), and a printed name whose effects
-the operation declares (`join_lanes`)."""
-
 from krn import math
 from krn import types as T
 from krn._internals.operation import Services, compose_aligned, declaration, defaults, missing, native, operation

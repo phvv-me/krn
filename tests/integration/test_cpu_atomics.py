@@ -1,7 +1,3 @@
-"""Atomics on every device `krn.devices()` lists, proven by behavior against NumPy: many blocks of one launch increment
-the same bins at once, so a lost update would show as a wrong count; running extremes, compare-and-swap winners and
-the width refusal are exact. Blocks of a CPU launch run on a thread pool, so the races are real."""
-
 import numpy as np
 import pytest
 
@@ -12,7 +8,7 @@ from krn.errors import TargetError
 
 BLOCKS, THREADS = 64, 8
 N = BLOCKS * THREADS
-ROUNDS = 5  # each concurrent case runs several times, so a race that is rare on one run still shows
+ROUNDS = 5
 
 
 @kernel
@@ -153,8 +149,7 @@ def a1_histogram(codes: Vector[T.u16], counts: Vector[T.u32], halves: Vector[T.f
 
 def test_the_a1_histogram_shape_counts_exactly_on_every_device_over_ten_runs() -> None:
     """65536 codes binned by their high byte into 256 bins, through an items loop, with a u32, an f16 and a bf16 column
-    updated by atomic adds from blocks at once. Each bin holds exactly 256 codes. The bins start zeroed: an atomic adds
-    into what is already there, so uninitialized bins (`empty`) would hold the garbage they started with."""
+    updated by atomic adds from blocks at once. Each bin holds exactly 256 codes."""
     codes = np.arange(65536, dtype=np.uint16)
     want = np.bincount(codes >> 8, minlength=256)
     for _ in range(10):

@@ -166,10 +166,7 @@ def complex_table(fmt: FloatFormat, name: str) -> bytes | None:
 
 @cache
 def part_tables(fmt: FloatFormat, name: str) -> tuple[bytes, bytes] | None:
-    """The 2 tables of the function `name` of one complex value of 2 parts of `fmt`, or None where it has none.
-
-    The first holds the code of the real part of the result and the second that of the imaginary part, each for
-    every pair of codes of the operand, with the code of its real part in the high bits."""
+    """The 2 tables of the function `name` of one complex value of 2 parts of `fmt`, or None where it has none."""
     if (unary := COMPLEX_UNARY.get(name)) is None:
         return None
     values, codes = fmt.table, range(1 << fmt.bits)
@@ -180,11 +177,7 @@ def part_tables(fmt: FloatFormat, name: str) -> tuple[bytes, bytes] | None:
 
 
 def encode(fmt: FloatFormat, value: float) -> int:
-    """The code of the float of `fmt` nearest `value`, a tie to the even code.
-
-    A value past the range, or an infinity, is the largest finite value. A NaN is the largest NaN code, the largest
-    value where the format has none, and the code of the sign bit alone in an FNUZ format. Every other code takes
-    the sign of `value`, a zero included, except that an FNUZ format has no negative zero."""
+    """The code of the float of `fmt` nearest `value`, a tie to the even code."""
     if fmt.special is Special.FNU:
         return _scale_code(fmt, value)
     sizes = fmt.table[: 1 << (fmt.bits - 1)]
@@ -224,10 +217,7 @@ def _signs_of_values(fmt: FloatFormat, name: str) -> bytes:
 
 @cache
 def table(fmt: FloatFormat, name: str) -> bytes | None:
-    """The table of the function or the test `name` over every code of `fmt`, or None where it has none.
-
-    A function of 2 values is tabled over every pair of codes and one of 3 over every triple, the first operand in
-    the high bits. A value is the code of the result, and a test is 0 or 1."""
+    """The table of the function or the test `name` over every code of `fmt`, or None where it has none."""
     codes = range(1 << fmt.bits)
     if name in KEPT:
         return bytes(codes)

@@ -1,6 +1,3 @@
-"""A launch touches the same compatibility names on its cold capture and on a launch served from the plan cache, on
-every device `krn.devices()` lists, and the result matches NumPy in float64."""
-
 import numpy as np
 
 import krn
@@ -18,5 +15,5 @@ def test_a_cached_launch_touches_what_its_cold_capture_touched() -> None:
             second = kernels.exp_of[device](x).numpy()
         np.testing.assert_allclose(first, np.exp(x.astype(np.float64)), rtol=1e-5)
         np.testing.assert_array_equal(first, second)
-        assert cold, device  # which operations exp touches is each device's version of it
+        assert cold, device
         assert cold == warm

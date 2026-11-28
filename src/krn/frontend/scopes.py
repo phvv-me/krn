@@ -35,9 +35,7 @@ def _bits(name: str, result: Dtype | None) -> Builder:
 
 
 class Dim3:
-    """A launch count along x, y and z, non-negative and below 2**31.
-
-    It takes the integer type it meets in a kernel (CONTRIBUTING rule 52)."""
+    """A launch count along x, y and z, non-negative and below 2**31."""
 
     x: int
     y: int

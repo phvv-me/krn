@@ -80,9 +80,7 @@ def location_of(function: FunctionType) -> Location:
 
 
 def runtime_module(path: str) -> ModuleType | None:
-    """The loaded module whose file is `path`, or None when none is loaded from it (exec text, a notebook cell). Only
-    the modules imported since the last lookup are read, and a miss is remembered until the next import, so a module
-    imported after a miss is found and a repeated miss costs no resolution."""
+    """The loaded module whose file is `path`, or None when none is loaded from it (exec text, a notebook cell)."""
     with _LOCK:
         _read_new_modules()
         if (module := _LOADED.get(path)) is not None:
@@ -124,9 +122,8 @@ def _private_sources() -> tuple[str, ...]:
 
 
 def source_closure(path: Path) -> tuple[tuple[str, str], ...]:
-    """The source at `path` and every user file it imports, transitively, with the digest of its text or `missing`.
-    A relative import is followed from its sibling file, and an absolute import from the loaded module it names. The
-    krn package, the standard library and installed packages are not a user's source, so they are not walked."""
+    """The source at `path` and every user file it imports, transitively, with the digest of its text or `missing`. A
+    relative import is followed from its sibling file, and an absolute import from the loaded module it names."""
     found: dict[str, str] = {}
     pending = [path]
     while pending:
@@ -181,8 +178,7 @@ def _source_file(value: type | FunctionType) -> str | None:
 
 def bound_closure(path: Path) -> tuple[tuple[str, str], ...]:
     """The digest of each user file that the namespace of the kernel at `path` binds (`Module.bind`): a notebook's cell
-    that defines a struct or a kernel the kernel names. It is a capture's key, and kept out of `source_closure`, which
-    the operation bodies compare against their registration."""
+    that defines a struct or a kernel the kernel names."""
     module = Module.find(path)
     if module is None:
         return ()
@@ -394,9 +390,8 @@ class Module:
 
     @cached_property
     def absolute_imports(self) -> tuple[str, ...]:
-        """The dotted names this text imports absolutely, anywhere in it, each one a module it may name.
-        A `from a import b` gives `a` and `a.b`. The tree is walked once: every operation of a file asks for its
-        closure when it is declared, and a walk per operation was most of the time `import krn` took."""
+        """The dotted names this text imports absolutely, anywhere in it, each one a module it may name. A `from a
+        import b` gives `a` and `a.b`."""
         names: list[str] = []
         for statement in ast.walk(self.tree):
             if isinstance(statement, ast.ImportFrom) and statement.level == 0 and statement.module:
@@ -437,10 +432,7 @@ class Module:
         return found
 
     def imported_constant(self, name: str) -> ast.expr | None:
-        """The literal of a constant this file imports from a sibling module, or None.
-
-        It is read from that module's text; the sibling is in the source closure a capture is keyed by, so an edit to
-        it recompiles."""
+        """The literal of a constant this file imports from a sibling module, or None."""
         if name not in self.imports:
             return None
         file, original = self.imports[name]
@@ -554,9 +546,7 @@ class Module:
         return module.kernel_definition(fn, name)
 
     def kernel_definition(self, fn: ast.AST | None, name: str, *, specialized: bool = False) -> ast.FunctionDef:
-        """The checked definition `fn` of the kernel `name`, which this module holds.
-
-        A node of `.on` carries `@x.on`, the one decorator it adds to the kernel decorators."""
+        """The checked definition `fn` of the kernel `name`, which this module holds."""
         if isinstance(fn, ast.FunctionDef | ast.AsyncFunctionDef):
             self.check_decorators(fn)
         if isinstance(fn, ast.AsyncFunctionDef):
@@ -578,13 +568,7 @@ class Module:
 
     def struct(self, node: ast.ClassDef) -> StructDef:
         """Fields and methods of a struct, inherited from its one base: a `@struct` class of this file whose methods the
-        struct's own override. Several bases, a base from elsewhere, a field declared twice and a method decorator
-        other than `@kernel` or `@abstractmethod` are refused rather than merged or dropped: a property or a static
-        method is a descriptor a call would not honor.
-
-        Generic inheritance is positional: subclass and base declare the same parameter names in the same order,
-        and a subscripted base passes those names unchanged.
-        """
+        struct's own override."""
         parameters = tuple(p.name for p in node.type_params if isinstance(p, ast.TypeVar))
         bases = [annotation for annotation in node.bases if ast.unparse(annotation) not in STATELESS_BASES]
         if len(bases) > 1:
@@ -663,16 +647,12 @@ class Module:
 
     @cached_property
     def read_names(self) -> frozenset[str]:
-        """Every name the text reads or writes, found once.
-
-        A bind runs for each function a capture looks up, so it must not walk a large module's tree each time."""
+        """Every name the text reads or writes, found once."""
         return frozenset(node.id for node in ast.walk(self.tree) if isinstance(node, ast.Name))
 
     def bind(self, namespace: Mapping[str, Sketch]) -> None:
         """Name, by value from the namespace of the kernel that reads this text, the krn objects, structs and kernels
-        that the text uses but neither defines nor imports. A notebook's cells share one namespace, so a struct defined
-        in an earlier cell is found here, and a redefinition is found on the next capture. A plain module value is
-        module state and is not bound; the files of the bound user values go into the capture's key."""
+        that the text uses but neither defines nor imports."""
         used = self.read_names
         own = self.defs.keys() | self.imports.keys() | self.names.keys() | self.aliases.keys() | self._type_only.keys()
         bound = {name: namespace[name] for name in used - own if name in namespace and _binds(namespace[name])}

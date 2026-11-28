@@ -1,8 +1,3 @@
-"""Each allocation class of every device `krn.devices()` lists is probed. Device memory takes a host write, a device
-read and write, an explicit sync and a host read, and must return the host's values; a class the device does not
-confirm is refused before any round trip, with the way out named. No class may fault, return wrong values, or be
-admitted by the access without a round trip to test it."""
-
 from functools import partial
 
 import numpy as np

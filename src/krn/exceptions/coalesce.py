@@ -11,13 +11,7 @@ type _Key = tuple[int, int, int, tuple[int, ...], tuple[int, int, tuple[int, ...
 
 
 def coalesce(events: Iterable[ErrorEvent], build: Callable[[ErrorEvent], Exception]) -> list[Member]:
-    """The members of the failures in events. build rebuilds the exception of a member from its first event.
-
-    Two events are one failure when their site, class, chain flags, payload words and cause (its site, class and
-    payload words) are equal. Words compare as bits, so a NaN payload equals itself and -0.0 differs from 0.0. Members
-    come in the order of their first lane, which is (block, thread) order; each keeps its first LANE_SAMPLES lanes.
-    Which lanes a full buffer retained is decided by the device's atomic claims, so this order is for display only.
-    """
+    """The members of the failures in events. build rebuilds the exception of a member from its first event."""
     groups: dict[_Key, list[ErrorEvent]] = {}
     for event in sorted(events, key=attrgetter("block", "thread")):
         groups.setdefault(_key(event), []).append(event)

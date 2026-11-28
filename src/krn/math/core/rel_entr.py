@@ -6,10 +6,7 @@ from ._base import Binary, fp, math, operation
 def rel_entr[F: fp](x: F, y: F) -> F:
     """x * log(x / y) for positive x and y, through log1p((x - y) / y) within half of y, and through log(x / y) beyond;
     zero for x zero and y not below zero; infinity when x or y is below zero, or x is positive and y is zero; NaN when
-    either is NaN (scipy rel_entr).
-
-    Precise, measured on apple_m4 over a dense grid of float32 pairs: 4 ulp.
-    """
+    either is NaN (scipy rel_entr)."""
     near = x * math.log1p((x - y) / y)
     ratio = x / y
     far = x * (math.log(ratio) if ratio > 1e-30 and ratio < 1e30 else math.log(x) - math.log(y))

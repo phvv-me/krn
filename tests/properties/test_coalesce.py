@@ -1,8 +1,3 @@
-"""`coalesce` merges the failures of a launch: equal events become one member, counted, with the first lanes that raised
-them. Hypothesis draws events of two raise sites over a few payloads and lanes in any order; the oracle groups the same
-events in Python in (block, thread) order and keeps each group's first LANE_SAMPLES lanes, so it shares no code with
-the function under test."""
-
 from hypothesis import given, settings
 from hypothesis import strategies as st
 

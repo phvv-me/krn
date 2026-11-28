@@ -1,8 +1,3 @@
-"""Capability refusals on every device `krn.devices()` lists. A feature the target table does not list raises
-`TargetError` naming the feature, the target and the alternative. A limit the target lacks raises `TargetError` with the
-value it has, and a limit the probe cannot read raises `ProbeError` instead, so an unknown limit is never taken for a
-pass."""
-
 import re
 
 import pytest

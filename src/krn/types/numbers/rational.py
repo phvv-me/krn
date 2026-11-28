@@ -9,14 +9,7 @@ if TYPE_CHECKING:
 
 
 class frac[I: sint, U: uint](Ordered):
-    """A fraction of a signed numerator over an unsigned denominator of the same width (owner, 2026-11-20).
-
-    The denominator is above zero and shares no factor with the numerator, so two equal fractions hold the same
-    bits and zero is 0/1. An unsigned denominator holds twice the range of a signed one in the same bits. Its
-    operators are exact until a part leaves its type, where they raise OverflowError. A fraction is built and
-    computed inside a kernel; a host array of it is a record of the two parts. It is one of the reals of
-    `krn.types`, so a function about the reals takes it, and computes on it where its table has a row for fractions
-    or its body is arithmetic and comparisons alone."""
+    """A fraction of a signed numerator over an unsigned denominator of the same width (owner, 2026-11-20)."""
 
     fp: ClassVar[type[float_type]]
     num: I

@@ -28,9 +28,7 @@ class Saved:
 
 class Regions:
     """The try regions of one kernel. `targets` holds where a raise leaves to, the innermost region's dispatch in a try
-    body and the enclosing target in a handler, an `else` or a `finally`. `depth` is the handler nesting, `links` the
-    handled records around the statement, innermost last, `finals` the pending state of the finally blocks around it,
-    and `tries` the try statements, which the refusal of a deferred check reads."""
+    body and the enclosing target in a handler, an `else` or a `finally`."""
 
     def __init__(self, statements: Statements) -> None:
         self.statements = statements
@@ -42,9 +40,7 @@ class Regions:
 
     def try_(self, stmt: Try) -> None:
         """A try statement. Its body, handlers and `else` branch to a dispatch that tests the pending record; its
-        `finally` is entered on every path that leaves the statement, with the pending error saved. A lane that failed
-        before the statement keeps its record and skips the handlers: only a raise in the body reaches the dispatch, and
-        a body that completes runs `else` as Python does."""
+        `finally` is entered on every path that leaves the statement, with the pending error saved."""
         if self.statements.failure is None:
             for body in (stmt.body, stmt.orelse, stmt.final):
                 self.statements.run(body)
@@ -146,10 +142,7 @@ class Regions:
 
     def _finally(self, stmt: Try, entry: str, outer: str, entered: str, flagged: str) -> None:
         """The finally block: it saves the pending record and flag, and runs the body with the scalar flag the lane
-        entered the statement with, so a raised error does not suppress its stores, as Python runs it. A lane that
-        entered failed keeps its stores suppressed through `entered`, which a masked failure also sets. A body that
-        completes restores the saved error, and a raised error then leaves for the outer target; an entered lane's error
-        was never raised, so the statement's end is reached."""
+        entered the statement with, so a raised error does not suppress its stores, as Python runs it."""
         function = self.statements.function
         done = function.label("finally.done")
         function.open(entry)
@@ -178,8 +171,7 @@ class Regions:
 
     def _leave_body(self, body: tuple[Stmt, ...], target: str) -> None:
         """Branches from the end of a try body, handler or `else` to `target`, the block after it. The branch takes the
-        line of the body's last statement, as an arm's does. An empty body has no statement to take a line from, and its
-        fall-through belongs to no statement, so the branch takes line 0."""
+        line of the body's last statement, as an arm's does."""
         function = self.statements.function
         with self.statements.closing(body) if body else function.located_artificial():
             function.emit(f"br label %{target}")

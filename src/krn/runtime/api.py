@@ -55,12 +55,7 @@ log = logging.getLogger(__name__)
 
 
 class Event(ABC):
-    """A point in a stream's order. Awaiting it suspends the awaiting task only; `done()` never blocks.
-
-    `subscribe` is the loop-neutral hook that awaiting is built on: its callback runs once, on the thread that resolves
-    the event. A loop that is not asyncio bridges it with its own thread-safe re-entry, such as Trio's
-    `TrioToken.run_sync_soon`.
-    """
+    """A point in a stream's order. Awaiting it suspends the awaiting task only; `done()` never blocks."""
 
     @abstractmethod
     def done(self) -> bool: ...
@@ -143,9 +138,7 @@ class Stream(Described, ABC):
     @abstractmethod
     def expect(self, launch: PendingLaunch) -> None:
         """Hold this launch's error buffer until a marker recorded after it settles it, once the device has passed the
-        marker: a sync, an event wait or a host read of a tensor the launch wrote does so and raises the failure.
-        The stream holds each expected launch until then, so a failure survives a dropped event; launches settle in
-        launch order."""
+        marker: a sync, an event wait or a host read of a tensor the launch wrote does so and raises the failure."""
 
     @abstractmethod
     def produced(self, arguments: Iterable[HostArgument]) -> None:
@@ -197,20 +190,11 @@ _tokens: ContextVar[tuple[Token[Stream | None], ...]] = ContextVar("krn_stream_t
 
 
 class Graph[**P](ABC):
-    """Recorded launches that replay with one call per graph, typed by the function they were recorded from.
-
-    CUDA uses stream capture, Metal an indirect command buffer built from the dispatches a capture queued, and CPU
-    replays a dependency DAG on its worker pool. CUDA and Metal require the recorded arguments; rebinding raises
-    TargetError. run.graphs=False explicitly selects plain launches on every runtime backend.
-    """
+    """Recorded launches that replay with one call per graph, typed by the function they were recorded from."""
 
     @abstractmethod
     def __call__(self, *args: P.args, **kwargs: P.kwargs) -> None:
-        """Replay with new arguments. The checker verifies them against the recorded function.
-
-        CPU graphs swap tensors and structs by identity. CUDA and Metal require the recorded arguments; record a new
-        graph for new arguments. Mutable tensor contents may change between replays on every backend.
-        """
+        """Replay with new arguments. The checker verifies them against the recorded function."""
 
     @abstractmethod
     def submit(self, *args: P.args, **kwargs: P.kwargs) -> Event: ...
@@ -219,7 +203,7 @@ class Graph[**P](ABC):
 class Device(ABC):
     """One GPU of one discovery generation: its hardware facts (`adapter`), its alias in that session, and the runtime
     state its launches use. A GPU that no backend launches on is an `UnlaunchedDevice`; an NVIDIA GPU is a `CUDADevice`.
-    `default_backend` is named only by a device a backend launches on."""
+    """
 
     default_backend: ClassVar[Backend]
     _settings_override: Settings | None = None
@@ -359,10 +343,7 @@ class Device(ABC):
         )
 
     def require_grid(self, kernel: str, grid: tuple[int, int, int]) -> None:
-        """Raise TargetError for a grid with more blocks along an axis than the device's maximum.
-
-        No axis takes more than 2**31 - 1 blocks on any device, so a block index fits the signed 32-bit integer it may
-        meet in a kernel without a cast. The refusal names the axis and its limit."""
+        """Raise TargetError for a grid with more blocks along an axis than the device's maximum."""
         limits = tuple(min(limit, COUNT_MAX) for limit in self.adapter.limits.max_grid or (COUNT_MAX,) * 3)
         for axis, blocks, limit in zip("xyz", grid, limits, strict=True):
             if blocks > limit:
@@ -405,12 +386,7 @@ class Device(ABC):
     def readings(
         self, *, interval: float | None = None, during: Callable[[], None] | None = None, every: float | None = None
     ) -> Telemetry:
-        """A fresh reading of this device's sensors, never cached.
-
-        It is one snapshot, a sample over `interval` seconds, or a sample over one run of `during`: the readings that
-        come from counters (power, energy, the time at each clock) then describe exactly that work, and `interval` is
-        the time it took. With `every`, a second thread reads the counters at that period while `during` runs, as
-        fast as one reading allows, and `slices` holds the run cut at those readings."""
+        """A fresh reading of this device's sensors, never cached."""
         if (interval is not None and during is not None) or (every is not None and during is None):
             raise ValueError("readings takes an interval or a call to read during, and `every` only with the call")
         if every is not None and every <= 0:
@@ -465,11 +441,8 @@ class Device(ABC):
     def _upload[E: Scalar, R: Rank](
         self, array: np.ndarray, *, packed: bool = False, route: Route = Route.COPY, normalized: bool = False
     ) -> Tensor[E, R]:
-        """A device copy of a host array, with the element type of the array and its strides. The copy is
-        enqueued on the
-        launch stream, not awaited, and the device keeps the host array alive until the copy completes. `packed` copies
-        a float4 array's codes two to a byte as f4e2m1x2; a launch sets it for a parameter declared so. `route` and
-        `normalized` go into the allocation record."""
+        """A device copy of a host array, with the element type of the array and its strides. The copy is enqueued on
+        the launch stream, not awaited, and the device keeps the host array alive until the copy completes."""
 
     def copy[T: Scalar](self, destination: Vector[T], source: Vector[T], *, after: Event) -> Event:
         """Enqueue a copy on a copy engine once `after` has resolved, and return the event that says it is done."""
@@ -492,14 +465,12 @@ class Device(ABC):
         self, destination: Tensor, source: Tensor, nbytes: int, *, after: Event, destination_offset: int = 0
     ) -> Event:
         """Enqueue a copy of the first `nbytes` bytes of `source` into `destination` at `destination_offset`, once
-        `after` has resolved, and return the event that says it is done. Both tensors live on this device. A backend
-        without a byte copy refuses it with the name of the backend."""
+        `after` has resolved, and return the event that says it is done. Both tensors live on this device."""
 
     @abstractmethod
     def copy_out(self, destination: np.ndarray, source: Tensor) -> Event:
-        """Enqueue the copy of a device tensor back into the host array `_upload` copied it from, on the launch
-        stream after the work queued before it, and return the event that says it is done. A backend that keeps its
-        arrays on the host has nothing to copy and refuses it by name."""
+        """Enqueue the copy of a device tensor back into the host array `_upload` copied it from, on the launch stream
+        after the work queued before it, and return the event that says it is done."""
 
     def lane(self) -> Lane:
         """A stream whose tasks are Python callables, for the host stages of a pipeline."""
@@ -517,8 +488,7 @@ class Device(ABC):
         type_arguments: Mapping[str, ElementDtype] | None = None,
     ) -> Launcher[P]:
         """Compile on first use and cache by specialization, on the backend that runs this device's launches. With no
-        launch, infer geometry on every call. One launcher serves each kernel, launch, configuration, type arguments and
-        settings, so its plans outlive the call that made them."""
+        launch, infer geometry on every call."""
         backend = self._backend()
         types = tuple(sorted((type_arguments or {}).items(), key=lambda item: item[0]))
         key = (backend, kernel, launch, cast("Hashable", configuration), types, self.settings.key)
@@ -704,8 +674,7 @@ def _launchable(device: Device) -> Device:
 
 def device(selector: int | str | None = None) -> Device:
     """Without a selector, the default device kernels launch on: the usable GPU of the lowest runtime ordinal. A machine
-    with none raises a DeviceLookupError that says why. With an index, the device at that index of `devices()`; with a
-    device token, the device it names in the current discovery generation. Neither changes a scope."""
+    with none raises a DeviceLookupError that says why."""
     if selector is None:
         return Device.current()
     return _launchable(device_session().device(selector))
@@ -755,8 +724,7 @@ def holds_host_array(argument: HostArgument) -> bool:
 
 def place(arguments: Iterable[HostArgument], explicit: Device | None = None) -> Device:
     """The device a host launch runs on, chosen by `select`: the device a bracket names, else the scope it is entered
-    in, else the one device its arguments live on, else the startup default. The chosen device is opened, and no
-    argument is copied to it."""
+    in, else the one device its arguments live on, else the startup default."""
     return _choose(arguments, explicit).device
 
 

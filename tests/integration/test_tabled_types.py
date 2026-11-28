@@ -1,27 +1,3 @@
-"""A float of 8 bits or fewer computes in its own type on every device.
-
-`f8e4m3fn`, `f8e5m2`, `f6e2m3`, `f6e3m2` and `f4e2m1` take `+ - * /`, the comparisons and the basic functions of
-`krn.math`, each read from a table of every code that capture builds. Every operand is tried: all pairs of codes for
-an operator, all codes for a function of one value, and all pairs of the 6-bit and 4-bit types, with a seeded sample
-of the 8-bit ones, for a function of 2. Two references judge a result. The first is the device itself by another
-route: the operands converted to `f32`, the operation there, and the result converted back, which is the rounding of
-the exact value wherever float32 holds it exactly or to more than twice the digits of the type, so the 2 routes agree
-bit for bit. The second is mpmath at 200 bits, placed on the grid of the type by comparing exact values, with the
-grid read from ml_dtypes: a tie goes to the even code and a value past the range to the largest finite one. NumPy
-gives the special values and the sign of a zero. A tile computes each element as a scalar does, and so does an
-element loaded from a vector packed 2 codes to a byte (`f4e2m1x2`). A function with no table, and a fused product,
-are refused by name with the conversion to write. The FNUZ floats `f8e4m3fnuz` and `f8e5m2fnuz` compute the same
-way and are held to mpmath alone: they have no negative zero and one NaN. A function with no table for them, or
-for the block scale, computes through float32 by the conversion composed in software. A fused
-product of a type of 6 bits or fewer is a table of every triple, `clip` and the `replace_*` functions select by
-the tables of the comparisons, and the block scale `e8m0` multiplies, divides, adds and subtracts as the power of
-two it is.
-
-The complex values of 2 narrow parts compute too. `c8` is one byte, and its operators are tables of every pair of
-bytes: each part of a result is the exact fraction placed on the grid of an `f4e2m1`. `c16` is 2 bytes, too many
-codes for a table of pairs, so its operators are written on its parts and each operation of a part rounds once; a
-function of one `c16` value is 2 tables of its 2 codes, the exact result with each part placed on its grid."""
-
 import ml_dtypes
 import numpy as np
 import pytest
@@ -135,7 +111,6 @@ def test_an_element_of_a_vector_packed_2_codes_to_a_byte_computes_as_an_f4e2m1_o
 def test_a_function_with_no_table_computes_through_float32_and_warns_on_every_device() -> None:
     codes = np.ones(4, ml_dtypes.float8_e4m3fn)
     for device in krn.devices():
-        # j0(1) is 0.7652, which is 0.75 on a grid that steps by 0.0625 there, and 1 * 1 + 1 is 2
         for probe, want in ((callers.unlisted, 0.75), (callers.fused, 2.0)):
             out = np.zeros_like(codes)
             with pytest.warns(PerformanceWarning, match="no f8e4m3fn form"):
@@ -214,7 +189,6 @@ def test_a_c8_operator_is_the_exact_result_with_each_part_placed_on_its_grid_on_
 def test_the_sign_functions_the_size_and_the_equality_of_a_c8_follow_its_2_codes_on_every_device() -> None:
     grid = Grid("f4e2m1")
     first, second = (operand["nibbles"] for operand in byte_pairs())
-    # a zero of either sign is one value, so 2 bytes that differ in the sign of a zero part are equal
     equal = (grid.values[first & 15] == grid.values[second & 15]) & (
         grid.values[first >> 4] == grid.values[second >> 4]
     )
@@ -263,7 +237,6 @@ def test_the_sign_functions_the_size_and_the_equality_of_a_c16_follow_its_2_code
         signs = np.stack([codes ^ np.uint8(0x80), codes ^ np.array([0, 0x80], np.uint8)])
         assert np.array_equal(turned.view(np.uint8).reshape(2, -1, 2), signs), (device.target.arch, "signs")
         assert not differing(size, sizes), (device.target.arch, "abs")
-        # a value equals itself unless a part is a NaN
         assert np.array_equal(same, ~np.isnan(grid.values[codes]).any(axis=1)), (device.target.arch, "equality")
 
 
@@ -273,14 +246,13 @@ def test_a_function_of_a_conjugate_is_the_conjugate_of_the_function_for_c8_and_c
     pairs[:512, 0], pairs[:512, 1] = np.tile(np.arange(256, dtype=np.uint8), 2), np.repeat([0x00, 0x80], 256)
     for values in (every_byte().view(np.uint8).reshape(-1, 1), pairs):
         mirror = values.copy()
-        mirror[:, -1] ^= 0x80  # the sign of the imaginary part is the top bit of the last byte of either type
+        mirror[:, -1] ^= 0x80
         for device in krn.devices():
             out, twin = (np.zeros((5, len(values), values.shape[1]), np.uint8) for _ in range(2))
             dtype = every_byte().dtype if values.shape[1] == 1 else drawn_pairs(31, 1)[0].dtype
             callers.five_of_a_complex[device](values.copy().view(dtype).ravel(), out.view(dtype)[..., 0])
             callers.five_of_a_complex[device](mirror.view(dtype).ravel(), twin.view(dtype)[..., 0])
             twin[..., -1] ^= 0x80
-            # an `f8e4m3fn` NaN has 2 codes, and which one a function gives is not part of the symmetry
             settled = ~((out & 0x7F) == 0x7F).any(axis=2) if values.shape[1] == 2 else np.ones(out.shape[:2], np.bool_)
             wrong = np.argwhere((out != twin).any(axis=2) & settled)
             assert not len(wrong), (device.target.arch, values.shape[1], len(wrong), wrong[:4].tolist())

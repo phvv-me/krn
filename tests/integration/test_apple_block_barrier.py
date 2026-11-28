@@ -1,8 +1,3 @@
-"""The block barrier on every Apple device `krn.devices()` lists: each thread of a block takes its neighbor's value
-through shared memory, with two barriers a round, for 200 rounds. Each round moves every value one slot, so a thread
-that reads before its neighbor has written, or writes before its neighbor has read, leaves a wrong value. The result
-must equal NumPy's rotation of every block exactly."""
-
 import numpy as np
 import pytest
 

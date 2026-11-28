@@ -1,6 +1,3 @@
-"""Every Apple device the session found opens through its own registry id, and an id the system does not list is refused
-by name rather than replaced with the system default device."""
-
 from dataclasses import replace
 
 import pytest
@@ -9,7 +6,7 @@ from krn._devices import DeviceLookupError
 from krn.hw.enums import DeviceKind, Vendor
 from krn.runtime.api import device_session
 
-Metal = pytest.importorskip("Metal")  # an Apple-only case: a host without the Metal framework skips it with the reason
+Metal = pytest.importorskip("Metal")
 AppleGPUDevice = pytest.importorskip("krn.runtime.metal_backend").AppleGPUDevice
 
 

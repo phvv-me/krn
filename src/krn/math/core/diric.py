@@ -39,16 +39,7 @@ def _minus_turns[F: fp](hi: F, lo: F, turns: F) -> tuple[F, F]:
 @Binary
 @operation
 def diric[F: fp](x: F, n: F) -> F:
-    """The Dirichlet kernel sin(n x / 2) / (n sin(x / 2)) of scipy.special.diric, for an integer n >= 1. The argument is
-    reduced to x = 2 pi k + r as a pair, and n r / 2 to a pair reduced again, so the phase of the numerator keeps its
-    digits at large whole x and n; the zeros of sin(x / 2) are exact: there the value is the limit (-1)**((n - 1) k).
-    A non-integer or non-positive n gives NaN.
-
-    Approximate, measured on apple_m4 and neon over the test grid of float32 values: absolute error 2.5e-7 and 1.3e-7
-    (the function is at most one in magnitude); at the whole operands of the integer cell, up to 2**24, the error is 2.1
-    and 1.1 ulp of scipy's value. In float64 on neon it is 2.2e-16 from a 60-digit reference, while scipy's own float64
-    values differ from that reference by 3.5e-14 on the same grid, so the test bound is 1e-12 against scipy.
-    """
+    """The Dirichlet kernel sin(n x / 2) / (n sin(x / 2)) of scipy.special.diric, for an integer n >= 1."""
     turns = math.rint(x / 6.283185307179586)
     rh, rl = _minus_turns(x, x * 0.0, turns)
     half_n = n * 0.5

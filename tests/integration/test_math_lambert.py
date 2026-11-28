@@ -1,8 +1,3 @@
-"""The real Lambert W branches and the Wright omega function on every device `krn.devices()` lists, against scipy
-in float64: the principal branch on [-1/e, 20], the branch k = -1 on [-1/e, 0) with its zero at minus infinity, and
-Wright omega on [-30, 30]. Float32 runs everywhere; float64 runs where the target has FLOAT64, and a target without it
-refuses the name, which the test asserts by name and by its remedy."""
-
 import numpy as np
 import pytest
 from scipy import special as sp

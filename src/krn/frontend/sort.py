@@ -19,12 +19,7 @@ BLOCK = 1024
 
 @kernel
 def bitonic_order(keys: Vector[u32], sorted_keys: Vector[u32], order: Vector[u32], descending: Const[int]) -> None:
-    """The keys of one block in order, and the index each came from. `keys` holds at most BLOCK elements.
-
-    Every step has all threads read their pair, synchronise, and write their own slot, so no thread writes an element
-    another thread may still read. The branches are on the loop indices and on the thread, but every barrier is outside
-    them, since the group must reach each one.
-    """
+    """The keys of one block in order, and the index each came from. `keys` holds at most BLOCK elements."""
     t = thread.index().x
     n = keys.shape[0]
     key_s = shared_array(u32, 1024)
@@ -115,11 +110,7 @@ def gather_row(keys: Vector[u32], order: Vector[u32], sorted_keys: Vector[u32]) 
 
 
 def sort_row(device: Device, keys: np.ndarray, *, descending: bool) -> tuple[np.ndarray, np.ndarray]:
-    """The order that sorts a row of u32 keys stably by value, and the keys in that order, on `device`.
-
-    A row of at most BLOCK keys is one block. A longer row runs the same comparisons as a network over the whole row,
-    padded to a power of two, one launch per step, so the pairs of different blocks meet in global memory.
-    """
+    """The order that sorts a row of u32 keys stably by value, and the keys in that order, on `device`."""
     n = keys.size
     if n <= BLOCK:
         order = np.zeros(n, np.uint32)

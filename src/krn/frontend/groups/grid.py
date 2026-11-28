@@ -29,9 +29,5 @@ def thread_rank() -> u64:
 
 
 def sync() -> None:
-    """A barrier for the whole grid. It needs a cooperative launch, where every block is resident at once.
-
-    The NVIDIA text is a sense-reversing barrier over the launch's workspace, a u32 arrival count and a u32 generation:
-    the last block to arrive resets the count and bumps the generation, and the others spin until it moves. Every block
-    must reach it, and the launch keeps the grid within what the device holds. Apple and CPU targets refuse it."""
+    """A barrier for the whole grid. It needs a cooperative launch, where every block is resident at once."""
     intercepted_by_capture("grid.sync")

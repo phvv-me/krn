@@ -6,13 +6,7 @@ from ._half_settled import _half_settled
 @_libm
 @operation
 def cosh[F: fp](x: F) -> F:
-    """Hyperbolic cosine of x; an infinite argument gives +infinity, and a NaN argument gives NaN.
-
-    Accuracy, vendor figures: Apple 4 ulp (Metal Shading Language, table 8.1); NVIDIA 2 ulp (CUDA programming guide,
-    mathematical functions). Measured: no sampled ULP bound yet.
-    Related: acosh, the inverse of cosh on [1, inf).
-
-    """
+    """Hyperbolic cosine of x; an infinite argument gives +infinity, and a NaN argument gives NaN."""
     intercepted_by_capture("math.cosh")
 
 

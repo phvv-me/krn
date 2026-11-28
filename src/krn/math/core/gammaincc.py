@@ -18,8 +18,7 @@ def _gamma_log_one_plus[F: fp](a: F) -> F:
 def _gamma_small_complement[F: fp](a: F, x: F) -> F:
     """The upper regularized gamma function for 0 < a < 1 and x below a + 1, from Gamma(a, x) = Gamma(a) - gamma(a, x)
     with the terms 1 / a and x**a / a cancelled analytically: Q = -expm1(-w) - exp(-w) a T, where w = log(gamma(1 + a))
-    - a log(x) and T = sum over k >= 1 of (-x)**k / (k! (a + k)). Both terms are of the order of a, so Q keeps its
-    relative accuracy where it is small."""
+    - a log(x) and T = sum over k >= 1 of (-x)**k / (k!"""
     w = _gamma_log_one_plus(a) - a * math.log(x)
     count = a * 0.0 + 1.0
     power = a * 0.0 + 1.0
@@ -36,11 +35,8 @@ def _gamma_small_complement[F: fp](a: F, x: F) -> F:
 @Binary
 @operation
 def gammaincc[F: fp](a: F, x: F) -> F:
-    """The regularized upper incomplete gamma function Q(a, x) = 1 - P(a, x), in [0, 1]: the continued fraction above
-    x = a + 1, and below it the analytic bracket for a below 1 (where Q is small) or one minus the series. Domain and
-    special cases as gammainc, with a = 0 giving 0 for x > 0. Measured against scipy on the table's sample: 11 units in
-    float32 on apple_m4 and 8 on neon, and 20 in float64 on neon, where scipy is itself 1.5e-15 from mpmath at the worst
-    input (a = 1.82, x = 2.58) and krn is 9e-16 from it."""
+    """The regularized upper incomplete gamma function Q(a, x) = 1 - P(a, x), in [0, 1]: the continued fraction above x
+    = a + 1, and below it the analytic bracket for a below 1 (where Q is small) or one minus the series."""
     near = x < a + 1.0
     below = x if near else a + 1.0
     small = _gamma_small_complement(a if a < 1.0 else a * 0.0 + 0.5, below)

@@ -390,9 +390,7 @@ class Dispatcher:
     async def _window[O: OperationOperands](
         self, candidate: Candidate[O], problem: Problem, operands: O, stream: Stream
     ) -> float | None:
-        """Milliseconds per call of the best timed window of a candidate, or None if it declines the problem. A refusal
-        of the candidate's own kernel while it is timed is a decline too: one contender that cannot run the problem
-        leaves the contest to the others, and an exception would end the whole measurement without a winner."""
+        """Milliseconds per call of the best timed window of a candidate, or None if it declines the problem."""
         try:
             candidate.run(problem, operands, stream)
         except (Declined, TargetError) as reason:
@@ -573,16 +571,8 @@ def matmul(
     options: LibOptions | None = None,
     requirement: OperationRequirement | None = None,
 ) -> Matrix:
-    """a @ b with an optional fused epilogue, enqueued on the current stream. Allocates `out` when it is not given,
-    in the type that holds both inputs (the type itself for two equal ones).
-
-    precision="exact" (the default) runs each routine's own arithmetic, with no warning. "strict" asks for full input
-    precision and accumulation. "tf32" and "emulated" are explicit operation choices, never library defaults. On
-    float64 operands "emulated" runs cuBLASLt's FP64 emulation on NVIDIA Ampere and newer, with the mantissa control of
-    `options.mantissa_bits` (0 for the library's dynamic control). An unsupported choice raises TargetError instead of
-    falling through to a different computation.
-    requirement strengthens the scope's reproducibility for this call only; a weaker one raises SettingError.
-    """
+    """a @ b with an optional fused epilogue, enqueued on the current stream. Allocates `out` when it is not given, in
+    the type that holds both inputs (the type itself for two equal ones)."""
     device = _call_device(a, b, bias, out)
     stream = current_stream.get() or device.default_stream
     require_stream_owner(stream.device, device)
@@ -607,9 +597,8 @@ def explain_matmul[A: fp, B: fp](
     options: LibOptions | None = None,
     requirement: OperationRequirement | None = None,
 ) -> Realized:
-    """What `matmul` with these arguments would run and guarantee, planned without enqueuing anything. The bias is
-    left out: choosing a candidate never reads it, and explaining builds no plan. The result type is the one `matmul`
-    allocates for these inputs."""
+    """What `matmul` with these arguments would run and guarantee, planned without enqueuing anything. The bias is left
+    out: choosing a candidate never reads it, and explaining builds no plan."""
     device = _call_device(a, b)
     problem = _matmul_problem(
         a, b, product_type(a.dtype, b.dtype), device.target, Compute(precision), epilogue, options, requirement

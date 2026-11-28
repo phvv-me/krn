@@ -118,8 +118,7 @@ class Boxes:
 
     def logical_conditions(self, count: Reduce, idx: tuple[str, ...]) -> list[str]:
         """The i1 conditions that the row `idx` of `count` is a logical row, which hold together: its coordinate on each
-        axis of the operand but the counted one lies inside the operand's box. Its coordinates are `idx`, without the
-        counted axis when it is kept as a size-1 axis."""
+        axis of the operand but the counted one lies inside the operand's box."""
         operand = count.operand
         if not can_be_invalid(operand, self.masked):
             return []
@@ -214,9 +213,7 @@ class Boxes:
         return tuple(("0", self.function.compute(f"select i1 {whole}, i64 {n}, i64 0")) for n in shape)
 
     def _unfolded(self, box: Box, size: int, step: int) -> Box:
-        """The box of `unfold[size](step=)`: the windows that lie wholly inside the last axis's valid interval. A low is
-        never negative, so the unsigned division rounds up as Python does, and a high below the size takes no window, so
-        the signed division is read only where it is not negative."""
+        """The box of `unfold[size](step=)`: the windows that lie wholly inside the last axis's valid interval."""
         low, high = box[-1]
         rounded = self.function.compute(f"add i64 {low}, {step - 1}")
         first = self.function.compute(f"udiv i64 {rounded}, {step}")

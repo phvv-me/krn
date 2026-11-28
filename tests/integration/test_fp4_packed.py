@@ -1,9 +1,3 @@
-"""Packed float4 elements (f4e2m1x2) on every device `krn.devices()` lists. A host float4 array passed to a parameter
-declared `f4e2m1x2` is copied packed, two codes to a byte with the low nibble first, and a load reads one code and
-decodes it through the E2M1 format, so each value equals ml_dtypes' float4_e2m1fn decode of its code (the OCP MX v1.0
-closed form, signed zero included). A store, a readback and an allocation of packed elements are refused by name, and a
-device tensor of unpacked float4 is refused for a packed parameter."""
-
 import ml_dtypes
 import numpy as np
 import pytest

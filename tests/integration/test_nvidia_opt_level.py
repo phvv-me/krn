@@ -1,11 +1,3 @@
-"""compile.cuda.opt sets libNVVM's optimization level, `-opt=0` to `-opt=3`.
-
-Size and fast-compile have no libNVVM level, so they are refused by name when a kernel is lowered for an NVIDIA target.
-That refusal needs no device: the kernel is captured and lowered for sm_89 and sm_120a on any machine. The levels
-themselves need libNVVM on an NVIDIA card, so their case skips here and runs in the card round: every level computes the
-same values, and the PTX of level 3 is shorter than the PTX of level 0 for a kernel with redundant arithmetic.
-"""
-
 from pathlib import Path
 
 import numpy as np

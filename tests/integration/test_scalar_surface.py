@@ -1,9 +1,3 @@
-"""The scalar surface of basic math on every device `krn.devices()` lists. A comparison with NaN is false except
-`!=`, and signed zeros compare equal. A division by zero gives inf or NaN, and a conversion to int truncates toward
-zero. A domain error (sqrt or log of a negative, log of zero) returns NaN or -inf and raises nothing. The references
-are NumPy's float32 results. The refusals are covered by test_math_exponent_rounding.py (float64 by name) and
-test_integer_division_refusals.py (integer division by zero and minimum divided by -1)."""
-
 import numpy as np
 
 import krn

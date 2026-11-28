@@ -1,16 +1,3 @@
-"""A tile element whose check fails stores nothing, and every other element of the tile keeps its result, on every
-device `krn.devices()` lists.
-
-The check is an `i8` product that overflows (`math.checked_mul`) or an `i32` floor division by -1 of the smallest
-integer, and its value is read through a named binding or written directly. The failing element sits at the first and
-last cells of the matrix, in the middle of a row, in the first column, and in several places at once. The tile of
-4 by 8 gives each lane one element on a GPU; the tile of 16 by 32 gives a lane several, and a CPU lane every one, so a
-failure must not take the elements its lane also owns. One failing element is delivered bare and several as a group.
-
-A loop runs the same statements three times. The element that fails keeps what was stored before its check failed,
-and every later round holds it back, whether the store stands before the check in the loop body or after it.
-"""
-
 from collections.abc import Callable
 
 import numpy as np
@@ -109,8 +96,7 @@ def run(
     outputs: int = 1,
 ) -> tuple[np.ndarray, ...]:
     """The outputs of `function` on `values` resident on `device`, after the delivery it must make: nothing, the bare
-    error of one failing element, or the group of several. A host array is copied back only when the launch succeeds, so
-    the tensors are kept to read what the elements that did not fail wrote."""
+    error of one failing element, or the group of several."""
     held = krn.tensor(values, device=device)
     arrays = tuple(krn.zeros(values.shape, dtype=dtype, device=device) for _ in range(outputs))
     if not failing:
@@ -172,7 +158,7 @@ def test_a_failed_element_keeps_what_a_loop_stored_before_its_check_and_is_held_
     want_count = np.full(SMALL, ROUNDS, np.int64)
     want_product = wrapped(values.astype(np.int64) * 2, 8)
     for cell in failing:
-        want_count[cell], want_product[cell] = 1, 0  # one round stored before the check failed, none after
+        want_count[cell], want_product[cell] = 1, 0
     count, product = run(store_then_check_in_a_loop, device, values, T.i8, failing, outputs=2)
     err_msg = f"on {device.target.arch}, failing {failing}"
     np.testing.assert_array_equal(count, want_count, err_msg=f"the count {err_msg}")

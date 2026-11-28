@@ -29,11 +29,7 @@ FAR_TERMS = (
 @_libm
 @operation
 def erf[F: fp](x: F) -> F:
-    """The error function, 2 / sqrt(pi) times the integral of e**-t**2 from 0 to x; erf(NaN) is NaN.
-
-    Apple: fdlibm's s_erf.c, its rational approximations on [0, 0.84375), [0.84375, 1.25) and [1.25, inf), each odd in
-    x. Measured on apple_m4 over every float32 input: 1.68 ulp on normal inputs; a subnormal input reads as zero.
-    """
+    """The error function, 2 / sqrt(pi) times the integral of e**-t**2 from 0 to x; erf(NaN) is NaN."""
     intercepted_by_capture("math.erf")
 
 

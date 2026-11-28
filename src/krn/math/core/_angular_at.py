@@ -4,8 +4,7 @@ from ._base import fp, operation
 @operation
 def _series_at[F: fp](x: F, c2: F, s: F, m: F, lam: F, start: F, odd: F) -> tuple[F, F]:
     """The series sum a_k x^k and its derivative sum k a_k x^(k-1) over 360 terms of one parity chain: the even chain
-    (odd = 0) starts at a_0 = start, the odd chain (odd = 1) starts at a_1 = start. The chain of the other parity stays
-    zero, so both chains are summed and the result is the one selected by the start."""
+    (odd = 0) starts at a_0 = start, the odd chain (odd = 1) starts at a_1 = start."""
     x2 = x * x
     x_safe = x * 0.0 + 1.0 if x == 0.0 else x
     value = x * 0.0

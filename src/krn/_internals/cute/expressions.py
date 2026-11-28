@@ -80,9 +80,7 @@ type Coords = tuple[str, ...]
 
 
 class CuTeExpressions:
-    """Renders expressions at coordinates. `home` is the thread's own element, `loops` the loops in scope, which decide
-    whether a tile start is provably in range, `bound` the rendered value of each `Local` in scope, read at each use of
-    its name, and `bounds` the proof obligations of the tiles rendered so far."""
+    """Renders expressions at coordinates."""
 
     def __init__(self, home: Coords) -> None:
         self.home = home

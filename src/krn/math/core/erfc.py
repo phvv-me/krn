@@ -49,7 +49,7 @@ def _dd_step(ph, pl, rh, rl, c):
 def _exp_dd_raw(xh, xl):
     """exp(xh + xl) = (hi + lo) * 2**k as a double-float (hi, lo) of order one, and the integer k, for an argument
     clipped below at -100: the exponent k = round(x / ln 2), the remainder in double-float, and its degree-8 Taylor
-    polynomial in double-float. The scale 2**k is left to the caller, so no intermediate is subnormal on Apple."""
+    polynomial in double-float."""
     xh = where(xh < -100.0, -100.0, xh)
     k = (xh * 1.4426950408889634 - 0.5 if xh < 0.0 else xh * 1.4426950408889634 + 0.5).to(i32)
     kf = k.to(f32)
@@ -150,17 +150,7 @@ def _erfc_tail_dd(ax):
 @_libm
 @operation
 def erfc[F: fp](x: F) -> F:
-    """The complementary error function, 1 - erf(x): 2 at -inf, 0 at inf, NaN at NaN.
-
-    Apple, scalar and Vector or Tensor forms: fdlibm's s_erf.c, the same approximations as erf, with
-    erfc(-x) = 2 - erfc(x), and the exponential tail in double-float (one exp of the combined argument, the division
-    by x in double-float).
-    Measured on apple_m4 by sampling 4,194,304 uniform float32 in [-6, 6] against float64: 2.49 ulp worst, at x = 0.814
-    (the near branch, which is the erf approximation); over 1,244,694 uniform float32 in [1.25, 28): 1.95 ulp worst, at
-    x = 1.322. Apple, tile forms: the same approximations with the tail's two exponentials taken from the device's exp,
-    5.41 ulp worst near x = 1.32, since the tile printer does not yet lower the nested calls of the double-float tail.
-    Results below 2**-126 read as zero.
-    """
+    """The complementary error function, 1 - erf(x): 2 at -inf, 0 at inf, NaN at NaN."""
     intercepted_by_capture("math.erfc")
 
 

@@ -4,8 +4,7 @@ from ._base import fp, math, operation
 @operation
 def _stirling_series[F: fp](z: F) -> F:
     """The Stirling remainder c(z) of log(gamma(z)) = (z - 1/2) log z - z + log(2 pi)/2 + c(z), by its series through
-    1/z**13 (the Bernoulli terms B2 to B14); for z >= 10 the next term is below 1e-16. In powers of 1/z**2 the terms
-    alternate in sign, so the coefficients alternate too."""
+    1/z**13 (the Bernoulli terms B2 to B14); for z >= 10 the next term is below 1e-16."""
     inverse = 1.0 / z
     squared = inverse * inverse
     return inverse * math.poly(

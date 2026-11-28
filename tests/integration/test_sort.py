@@ -1,14 +1,3 @@
-"""The block sort on every device `krn.devices()` lists: it is the stable sort of the float32 total order, where -NaN
-lies below -inf, -0.0 below +0.0, and +NaN above +inf, and equal keys keep their indices lowest first in both
-directions.
-Each length from 1 to 1000 is checked against NumPy's stable argsort of the same keys, over bit patterns that hold ties,
-signed zeros, infinities and NaNs with random payloads. The top-k of a row is the first k of its descending order.
-Rows longer than one block run the network over the whole row, and i32 values sort in their signed order through
-`signed_keys`, checked against NumPy's stable argsort of the values themselves.
-
-The same expectation holds on the CPU backend, which runs the threads of a block one after another: the block-shared
-array and the barrier of the network are what it runs there, and the test checks its result like any other device's."""
-
 import numpy as np
 import pytest
 
@@ -19,16 +8,16 @@ from krn.frontend.sort import signed_keys, sort_row
 LENGTHS = tuple(sorted({1, 2, 3, 17, 255, 256, 257, 511, 512, 513, 999, 1000, *range(1, 1001, 37)}))
 SPECIAL = np.array(
     [
-        0x7F800000,  # +inf
-        0xFF800000,  # -inf
-        0x7FC00000,  # +NaN
-        0xFFC00000,  # -NaN
-        0x7F800001,  # a signalling NaN with payload 1
-        0xFF800001,  # its negative
-        0x80000000,  # -0.0
-        0x00000000,  # +0.0
-        0x3F800000,  # 1.0
-        0xBF800000,  # -1.0
+        0x7F800000,
+        0xFF800000,
+        0x7FC00000,
+        0xFFC00000,
+        0x7F800001,
+        0xFF800001,
+        0x80000000,
+        0x00000000,
+        0x3F800000,
+        0xBF800000,
     ],
     np.uint32,
 )
@@ -73,7 +62,7 @@ def test_a_row_longer_than_one_block_is_sorted_by_the_network_on_every_device(de
 def test_i32_values_sort_in_their_signed_order_through_the_key_map_on_every_device(descending: bool) -> None:
     rng = np.random.default_rng(41)
     values = rng.integers(-(2**31), 2**31, 1500, dtype=np.int64).astype(np.int32)
-    values[:6] = [-(2**31), 2**31 - 1, -1, 0, 0, -1]  # the extremes, and ties that must keep their indices
+    values[:6] = [-(2**31), 2**31 - 1, -1, 0, 0, -1]
     widened = values.astype(np.int64)
     want_order = np.argsort(-widened if descending else widened, kind="stable").astype(np.uint32)
     for device in krn.devices():

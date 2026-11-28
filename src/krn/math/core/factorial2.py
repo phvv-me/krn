@@ -5,8 +5,7 @@ from ._is_integer import _is_integer
 @operation
 def factorial2[F: fp](n: F) -> F:
     """The double factorial n!! of an integer n: the product of n, n - 2, ... down to 1 or 2, with 0!! and (-1)!! equal
-    to 1 and a negative n giving zero, as scipy gives it. A non-integer n is NaN, since scipy refuses it without
-    extend="complex", which krn does not offer."""
+    to 1 and a negative n giving zero, as scipy gives it."""
     value = n * 0.0 + 1.0
     term = n * 1.0
     for _ in range(171):

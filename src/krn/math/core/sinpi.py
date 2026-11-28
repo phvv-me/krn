@@ -14,13 +14,7 @@ from .sin import sin
 @_libm
 @operation
 def sinpi[F: fp](x: F) -> F:
-    """Sine of pi * x, with x in units of pi; an infinite argument and a NaN argument give NaN.
-
-    Accuracy, vendor figures: Apple 4 ulp (Metal Shading Language, table 8.1); NVIDIA 1 ulp (CUDA programming guide,
-    mathematical functions). Measured: no sampled ULP bound yet.
-    Related: sin, which takes its argument in radians.
-
-    """
+    """Sine of pi * x, with x in units of pi; an infinite argument and a NaN argument give NaN."""
     intercepted_by_capture("math.sinpi")
 
 

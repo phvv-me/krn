@@ -76,8 +76,7 @@ class KrnHost(Host):
 
 class KrnWindow(Capture):
     """The window krn's profiler opens around one krn call: each kernel the call launched, with its device time, the
-    threads it started, the shared memory a block reserves and its wait between submit and start. The wall time is a
-    plain call's host time, since the window's own setup would inflate the time of a timed call."""
+    threads it started, the shared memory a block reserves and its wait between submit and start."""
 
     def window(self, callee: Callee[None], artifact: Path | None) -> Window:
         wall_ns = callee.call(device=False).host_ns
