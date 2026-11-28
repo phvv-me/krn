@@ -18,7 +18,7 @@ The dated sections this page held until 2026-11-18, the log of `krn.math` it hel
 
 ## State, 2026-11-28 (evening): read this first
 
-- **One tree, on `main`, 95 commits ahead of `origin/main`, nothing pushed.** `pyproject.toml` says 0.0.2 and a push
+- **One tree, on `main`, 99 commits ahead of `origin/main`, nothing pushed.** `pyproject.toml` says 0.0.2 and a push
   of `main` with a new version publishes, so the push waits for the version back at 0.0.1 and for the owner to name
   the next release's deliverable. No working copy lives outside the workspace (owner, 2026-11-28: "we need to stop
   putting important stuff in tmp or in other folders and use mainboard lake from now on"): the unpushed commits are
@@ -37,7 +37,7 @@ The dated sections this page held until 2026-11-18, the log of `krn.math` it hel
     before the change (Metal flushes the subnormals the reference keeps). The Triton and Helion versions that
     share modules had static checks only: they run on the NVIDIA cards.
 - **Tokens** (2026-11-28, [token-levers.md](token-levers.md)): `src` 1,381k to 1,264k, `tests/integration` 403k to
-  355k, the leaderboard's code 1,188k to 427k in 101 folders (owner, 2026-11-28: "the leaderboard code has to be
+  355k, the leaderboard's code 1,188k to 420k in 101 folders (owner, 2026-11-28: "the leaderboard code has to be
   reduced to 500k tokens or less for now"), and 3.6M tokens of generated IR dumps out of git into the lake.
 - **No device-free suite** (owner, 2026-11-28: "why do we have device free tests?"). What ran without a device is the
   lint of the example files and 2 generated tables, 6k tokens: it is a step of the static gate now (`krn-test` inside
@@ -141,7 +141,9 @@ The dated sections this page held until 2026-11-18, the log of `krn.math` it hel
      Mojo and Julia versions we designed are gone (both stay on the 8 folders where every language states a
      source), and so are the Triton and Helion designs of this suite for functions, transposed and depthwise
      convolutions and normalizations, the NumPy convolutions, and MLX's hand-written special functions (MLX's own
-     `expm1` fails the tolerance at small, which is its row now). Open: the next families (matrix products 16
+     `expm1` fails the tolerance at small, which is its row now). Checked at small: krn on the M4 Pro and the RTX
+     5080 (73 rows pass on the card), torch and NumPy on the M4 Pro, MLX in bench-metal, Triton and Helion on the
+     card. Open: the next families (matrix products 16
      folders, reductions and pooling 12, losses 7, scans 5); `common.toml` (95k tokens, 939 a folder: provenance
      text and comments); the 8 strided convolution folders with a written krn kernel, which join the family once
      `Conv` takes a stride (a strided tile read, a waiting form; groups already work); the 5 depthwise folders, which have no krn version until `tile.pad`
