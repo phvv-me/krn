@@ -20,7 +20,6 @@ def yv[F: fp](v: F, x: F) -> F:
     """
     one = math.abs(math.copysign(1.0, x))
     _, y = _jy_guarded(one * v, one * x)
-    # Y(-(n + 1/2), x) is (-1)**n J(n + 1/2, x), which is zero at x = 0 with that sign
     count = math.floor(0.0 - v)
     odd = count - 2.0 * math.floor(count * 0.5)
     half_order = (x == 0.0) and (v < 0.0) and (v - math.floor(v) == 0.5)

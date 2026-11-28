@@ -1,11 +1,3 @@
-"""Prints a legal kernel of the IL as an LLVM module for the dialect of its target.
-
-The legal stage states every node as the target spells it, so the printer only spells: a scalar operation is the
-instruction `Scalars` prints for it today, a vendor node is the call its spelling names, and a region is basic blocks.
-A `for` or `while` keeps its carried values as phis of its head block, and an `if` that yields joins its arms by a phi,
-so no value lives in a stack slot. An operation body is printed once as an internal function that LLVM inlines.
-"""
-
 from collections.abc import Callable
 from contextlib import nullcontext
 from dataclasses import replace
@@ -77,7 +69,6 @@ from .operand import Operand, build, element_of, lanes
 from .scalars import ELEMENT_PREFIXES, LegalScalars
 from .spellings import SPELLINGS
 
-# the sreg register and axis name of each launch coordinate; the other index kinds are the scalar printer's names
 REGISTERS = {
     IndexKind.BLOCK_ID: "ctaid",
     IndexKind.BLOCK_DIM: "ntid",
@@ -91,10 +82,7 @@ RANKS = {
     IndexKind.BLOCK_RANK: "grid.block_rank",
 }
 INLINE = {Inline.AUTO: "alwaysinline", Inline.ALWAYS: "alwaysinline", Inline.NEVER: "noinline"}
-# the reasons today's printer gives for a name or node it has no spelling for: not a kernel the target refuses
 NO_SPELLING = (COORDINATE_REFUSED, MATH_REFUSED, COLLECTIVE_REFUSED, NODE_OPEN)
-# The planned operations this printer spells itself: the rest of the legal stage is vendor nodes. A barrier is direct at
-# block scope only; a group barrier is a vendor node (or nothing) by a legalization row.
 DIRECT = frozenset(
     {Const, Unary, Binary, Math, Select, Cast, Pack, Extract, Insert, Index, Load, Store, PtrAdd}
     | {AllocShared, AllocLocal, Atomic}
@@ -117,16 +105,15 @@ class Printer:
         failure: LaneFailure | None = None,
     ) -> None:
         self.module, self.f, self.kernel, self.types, self.root = module, function, kernel, types, root
-        self.owner = owner  # the IL function being printed, None for the kernel itself
-        self.failure = failure  # the kernel's failure state when it can fail: a body never has one
+        self.owner = owner
+        self.failure = failure
         self.scalars = LegalScalars(function, module.target, lanes_, module.arrays)
         self.access = Access(function)
         self.lanes = lanes_
-        self.default_span = kernel.origin.span if kernel.origin is not None else None  # for a value that has none
+        self.default_span = kernel.origin.span if kernel.origin is not None else None
         self.env: dict[Value, Operand] = {}
-        self.constants: dict[Value, int | float | bool | str] = {}  # the values a `Const` defines, for steps and counts
-        self.slots: dict[Value, str] = {}  # the frame slot of each value that lives across a block barrier
-        # a thread that suspends at a barrier (the host's) keeps what a barrier separates from its use in its frame
+        self.constants: dict[Value, int | float | bool | str] = {}
+        self.slots: dict[Value, str] = {}
         self.crossing = crossing(kernel.body) if owner is None and function.dialect.grid_loops else frozenset()
 
     @property
@@ -229,7 +216,7 @@ class Printer:
                 self._barrier(op)
             case FragZero():
                 self.bind(op.results[0], "zeroinitializer")
-            case Raise():  # a deferred one: the region goes on, and the lane's later effects are held back
+            case Raise():
                 self.fail(op)
             case Call():
                 self._call(op)
@@ -245,8 +232,6 @@ class Printer:
                 self._vendor(op)
             case _:
                 raise Refusal(type(op).__name__, "the printer has no spelling for this operation yet", op.span)
-
-    # scalars, element by element: a vector operation applies the scalar one to each lane, as LLVM would select it
 
     def _each(self, result: Value, operands: tuple[Operand, ...], emit: Callable[..., str]) -> None:
         """Binds `result` to `emit` of the operands, or of each lane of them when the result is a vector. A scalar
@@ -267,7 +252,7 @@ class Printer:
         dtype = result.type
         if not isinstance(dtype, Dtype) or isinstance(op.value, str):
             raise Refusal("const", f"a constant of type {dtype} has no literal", op.span)
-        if is_narrow(dtype):  # a narrow float is a code: the float32 of its value, converted as the scalar printer does
+        if is_narrow(dtype):
             self.bind(result, self.scalars.convert(F32, dtype, self.scalars.narrow.constant(float(op.value)), op.span))
             return
         self.bind(result, Literal.of(op.value, dtype, op.span))
@@ -323,11 +308,10 @@ class Printer:
 
     def _math(self, op: Math) -> None:
         values = self.values(op.args)
-        # a complex value is built from two parts: an argument a literal made a complex value gives its real part
         arguments = (
             tuple(self._real(a, op.span) for a in values) if op.fn is Fn.COMPLEX else self._unified(values, op.span)
         )
-        dtype = element(op.results[0].type)  # the scalar printer reads the type of the result: a complex of two parts
+        dtype = element(op.results[0].type)
         self._each(op.results[0], arguments, lambda *texts: self.scalars.math(op.fn, dtype, texts, op.span))
 
     def _real(self, operand: Operand, span: Span | None) -> Operand:
@@ -363,8 +347,6 @@ class Printer:
             text = self.scalars.convert(I32, result, text, op.span)
         self.bind(op.results[0], text)
 
-    # memory
-
     def _i64(self, value: Value, span: Span | None) -> str:
         """An element index as an `i64` operand: a constant as its number, anything else extended by its signedness."""
         if isinstance(constant := self.constants.get(value), int):
@@ -394,7 +376,7 @@ class Printer:
         if self.failure is None:
             self.bind(result, load())
             return
-        zero = "zeroinitializer" if count > 1 else Literal.of(0, ptr.dtype, op.span)  # a failed lane reads nothing
+        zero = "zeroinitializer" if count > 1 else Literal.of(0, ptr.dtype, op.span)
         self.bind(result, self.failure.value_unless_failed(self.types.of(result.type), zero, load))
 
     def _store(self, op: Store) -> None:
@@ -458,13 +440,13 @@ class Printer:
         dtype, result = op.dtype, op.results[0]
         name = f"local.{result.name or result.id}"
         element = stored(dtype, op.span)
-        if self.dialect.grid_loops and element not in SCALAR_BYTES:  # a host thread keeps its arrays in a sized frame
+        if self.dialect.grid_loops and element not in SCALAR_BYTES:
             raise Refusal("alloc_local", f"a host frame has no size for {element} elements", op.span)
         self.f.array(name, element, op.count)
         view = self.f.local_base(name)
         wanted = self.dialect.pointer(self.dialect.local_space)
         have = self.dialect.local_pointer(element)
-        if have != wanted:  # a typed dialect views the array as its element's pointer, and the IL's pointers are bytes
+        if have != wanted:
             view = self.f.compute(f"bitcast {have} {view} to {wanted}")
         self.define(result, Operand(view, wanted, dtype, self.dialect.local_space))
 
@@ -480,8 +462,6 @@ class Printer:
                     "a grid barrier needs a cooperative launch the IL path does not make yet",
                     op.span,
                 )
-
-    # calls
 
     def _call(self, op: Call) -> None:
         function = self.kernel.function(op.callee)
@@ -580,7 +560,6 @@ class Printer:
         if span is None:
             raise Refusal(op.name, "the primitive has no source span to name it by", None)
         if op.name.startswith(ELEMENT_PREFIXES) or any(argument.is_pointer for argument in arguments):
-            # the old printer reads the memory element a `Load` names, which the IL passes as a value and an address
             raise Refusal(op.name, "a primitive on a memory element is lowered by its own operation", op.span)
         dtype = element(result.type)
         known = tuple(self._known(value) for value in op.args)
@@ -592,7 +571,7 @@ class Printer:
         try:
             self._each(result, arguments, spell)
         except TargetError as error:
-            if error.reason in NO_SPELLING:  # no spelling yet, not a kernel the target refuses
+            if error.reason in NO_SPELLING:
                 raise Refusal(op.name, error.reason, op.span) from error
             raise
 
@@ -604,8 +583,6 @@ class Printer:
         text = spell(self.f, attributes, self.values(op.operands()))
         if op.results:
             self.bind(op.results[0], text)
-
-    # structured control flow
 
     def _step(self, op: For) -> int:
         """The step of a loop, a constant: its sign is what the exit test reads."""
@@ -629,17 +606,16 @@ class Printer:
         entry = f.here()
         head, inside, end = (f.label(name) for name in ("for.head", "for.body", "for.end"))
         slot = f.generated("count")
-        if suspends:  # the trip counter lives in the frame, which the thread's resumed function reads again
+        if suspends:
             f.local(slot, COUNTER_TYPE)
             f.store(slot, start)
-        initial = [operand.text for operand in self.values(op.inits)]  # read before the head: its phis come first
+        initial = [operand.text for operand in self.values(op.inits)]
         f.emit(f"br label %{head}")
         f.open(head)
         counter = None if suspends else f.phi(COUNTER_TYPE, start, entry)
         phis = [f.phi(self.types.of(a.type), text, entry) for a, text in zip(carried, initial, strict=True)]
         current = f.load(slot) if counter is None else counter.name
         dtype = element(index.type)
-        # a bound that a barrier separates from the loop is read in the head, where the thread resumes
         bound = stop if stop is not None else self._i64(op.stop, op.span)
         test = f.compute(f"icmp {LOOP_COMPARE[dtype.kind, step > 0]} {COUNTER_TYPE} {current}, {bound}")
         f.emit(f"br i1 {test}, label %{inside}, label %{end}")
@@ -721,7 +697,7 @@ class Printer:
         second, second_end = self._arm(op.orelse, other, join)
         f.open(join)
         joined = []
-        for index, result in enumerate(op.results):  # every phi first: a spill of a result must not stand between them
+        for index, result in enumerate(op.results):
             llvm_type = self.types.of(result.type)
             arms = [
                 f"[ {values[index].text if values else 'undef'}, %{end} ]"
@@ -735,7 +711,7 @@ class Printer:
         f = self.f
         entry = f.here()
         head, inside, end = (f.label(name) for name in ("while.head", "while.body", "while.end"))
-        initial = [operand.text for operand in self.values(op.inits)]  # read before the head: its phis come first
+        initial = [operand.text for operand in self.values(op.inits)]
         f.emit(f"br label %{head}")
         f.open(head)
         phis = [f.phi(self.types.of(a.type), text, entry) for a, text in zip(op.cond.args, initial, strict=True)]

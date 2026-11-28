@@ -1,9 +1,3 @@
-"""The binary record of one log call: a LOG envelope, then the call's scalar values in its slots.
-
-The envelope is the shared record layout of krn._internals.records, so a device writes these bytes and `decode_record`
-reads them the same way. A call's level is not in its record: the site it names carries it.
-"""
-
 from collections.abc import Sequence
 
 import numpy as np

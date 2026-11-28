@@ -1,8 +1,3 @@
-"""The block: its coordinates in the grid (`blockIdx`), its shape (`blockDim`), the linear rank of the calling thread
-and the barriers. `block.tile` is the sketch's own addition for tile kernels.
-A thread rank is linear over x, y and z with x varying fastest, which is how CUDA numbers the threads of a warp. Bodies
-are signature-only."""
-
 from typing import overload
 
 from ...types.numbers.integer import u1, u32

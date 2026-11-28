@@ -1,13 +1,3 @@
-"""The sine of every number type, in one file.
-
-    sin(x, *, method=None)
-
-`method` picks one of 2 versions when the kernel is compiled, and the result has the type of x. A call that names
-none takes the fastest, which is all a type with one version needs. No device has an approximate body
-yet, so both names give one version: the fast sines of NVIDIA and of Metal bound their absolute error, and near a
-zero of the sine that is not within 2**-11 of the value.
-"""
-
 from ... import math
 from ..._internals.forms import Versioned
 from ..._internals.operation import operation

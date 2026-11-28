@@ -1,5 +1,3 @@
-"""The `cuda.core` device behind `NativeDevice`, and the buffer it allocates behind `NativeBuffer`."""
-
 import threading
 
 from cuda.bindings import driver as cu
@@ -89,7 +87,7 @@ class CoreDevice(NativeDevice):
             raise TypeError(f"a memory pool allocates on a cuda.core stream, not {type(stream).__name__}")
         try:
             return CoreBuffer(self.core.allocate(nbytes, stream=stream.core))
-        except CoreError as error:  # cuda.core names no status on its error, so its text tells this one apart
+        except CoreError as error:
             if "CUDA_ERROR_OUT_OF_MEMORY" not in str(error):
                 raise
             raise MemoryError(f"the device has no {nbytes} free bytes: {error}") from error
@@ -111,4 +109,4 @@ class CoreDevice(NativeDevice):
         check(cu.cuMemFreeHost(address)[0], "cuMemFreeHost")
 
     def sync(self) -> None:
-        check(cu.cuCtxSynchronize()[0], "cuCtxSynchronize")  # the driver's status, so a device fault names its number
+        check(cu.cuCtxSynchronize()[0], "cuCtxSynchronize")

@@ -1,5 +1,3 @@
-"""The chunk form of `normalize`'s `unit`."""
-
 from ... import kernel, struct
 
 

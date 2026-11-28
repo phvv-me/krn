@@ -1,12 +1,3 @@
-"""Today's scalar printer, taking its operands from the legal IL.
-
-A primitive the old printer spells by name (a bit operation, a packed or saturating function, a table read, a
-coordinate, a fence, a libm or fast row) is read there from an `Intrinsic` expression whose arguments are expressions.
-The legal IL's arguments are values the printer has printed already, so each is held under the name of a `Var` of its
-dtype, which `value` reads as that text, and an argument that is a known constant stays a `Const`, since the old code
-reads a table, a mask or a width from the literal itself. The primitive is then spelled by the very code the old path
-runs: a name that code spells is never refused here, and one it does not spell is refused as it is there."""
-
 from ....compiler.dtypes import Dtype
 from ....compiler.ir import Const, Expr, Intrinsic, Var
 from ....errors import Span
@@ -18,8 +9,7 @@ from ...nvvm.scalars import Scalars
 from ...nvvm.shared_arrays import SharedArrays
 from .operand import Operand
 
-HELD = "krn.operand"  # the prefix of the name a held operand answers to, whose dot no user name can carry
-# the primitives whose first operand the old printer reads as the memory element a `Load` names, not as a value
+HELD = "krn.operand"
 ELEMENT_PREFIXES = (*SCOPED_PREFIXES, "cache.", "async_copy.", *TRANSACTION_PREFIXES, "dsmem.")
 
 

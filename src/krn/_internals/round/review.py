@@ -1,5 +1,3 @@
-"""Feature reviews as checkable tables: one row per leaf with its traces and conclusion, approved leaf by leaf."""
-
 import hashlib
 import logging
 import sys

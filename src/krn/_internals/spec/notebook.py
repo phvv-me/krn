@@ -1,6 +1,3 @@
-"""Read an example notebook as the spec and the harness need it: its first markdown cell is the docstring a script would
-carry, and its code cells, in order, are the source. The notebook is JSON, so no notebook library is imported."""
-
 import json
 from collections.abc import Mapping, Sequence
 from pathlib import Path

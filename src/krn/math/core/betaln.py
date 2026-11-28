@@ -19,7 +19,6 @@ def betaln[F: fp](a: F, b: F) -> F:
     right = (b - 0.5) * math.where(a <= b, math.log1p(-a / total), math.log(b / total))
     constant = 0.9189385332046727 - 0.5 * math.log(total)
     value = left + right + constant + (_beta_stirling(a) + _beta_stirling(b) - _beta_stirling(total))
-    # beta(1, b) is 1 / b, so an operand of 1 leaves minus the log of the other, and betaln(1, 1) is an exact zero
     value = math.where(a == 1.0, 0.0 - math.log(b), math.where(b == 1.0, 0.0 - math.log(a), value))
     value = math.where((a == 0.0) or (b == 0.0), a * 0.0 + math.inf, value)
     return math.where((a >= 0.0) and (b >= 0.0), value, math.nan)

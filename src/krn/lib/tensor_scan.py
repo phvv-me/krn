@@ -1,23 +1,3 @@
-"""The host scans of a device tensor: `softmax`, `cumsum` and `cumprod` over one axis, each in a new device tensor of
-its shape. `cumsum` also takes `exclusive`, `reverse` and `where` options, each a scan of its own kernel.
-
-Each op is a library kernel over the middle axis of a rank-3 view (outer, n, inner), as in tensor_reduce: a block owns
-one outer row and 64 inner columns, and the host moves the scanned axis to the middle with a transpose, so no bytes
-move. Ragged extents need no masking: a tile reduction skips invalid lanes and a store leaves them alone.
-
-A softmax takes three passes over its line: the peak, folded in the working type since the GPU refuses a float16 max;
-the sum of e^(x - peak) in the working type; and the normalized write. A line along the last axis of a matrix is a row
-instead, cut into chunks a block each: one launch keeps each chunk's online peak and its sum scaled to it, a second
-joins a row's chunks and writes, so two reads and one write, with every lane of a block on the row.
-
-A cumsum carries each line in the working type, and one cast converts the partial back to the operand's type. The
-working type is f32 for a float of at most 32 bits and the operand's type otherwise, so an integer wraps in its own
-type. A cumsum along a row (the last axis of a matrix or a vector) is a block scan instead: one block a chunk of a row,
-each lane scanning 4 neighboring values, a block inclusive scan joining the lanes, and the block's total carried into
-the next step. Rows too few to fill the device are cut into chunks; a first launch keeps each chunk's sum, so each chunk
-starts from the sum of the chunks before it.
-"""
-
 from collections.abc import Callable
 
 from .. import Blocks, Const, Matrix, Tensor, Tiles, block, cg, kernel, math, pipelined, struct, zeros
@@ -28,10 +8,10 @@ from ..types.numbers.floating import fp
 from ..types.numbers.integer import u1
 from ..types.numbers.scalar import Ordered
 
-ROW_LANES = 512  # the lanes of a block of the row softmax
-SCAN_STEP = 4  # the values each lane of a row scan sums on its own before the block joins the lanes
-SCAN_WIDEST = 1024  # the most lanes of a row scan's block, for 4-byte values; half that for narrower ones
-ROW_BLOCKS = 2048  # the blocks the row softmax aims at, over all rows: several a multiprocessor on any GPU
+ROW_LANES = 512
+SCAN_STEP = 4
+SCAN_WIDEST = 1024
+ROW_BLOCKS = 2048
 
 
 @kernel
@@ -178,7 +158,7 @@ def scan_rows[E: T.Scalar, D: T.Scalar, A: Ordered](
     group = cg.this_thread_block()
     row, part, lane = block.index().x, block.index().y, block.thread_rank()
     carry = acc(0)
-    for p in range(lane, part, scan.lanes):  # the sums of the chunks before this one
+    for p in range(lane, part, scan.lanes):
         carry += parts[row, p]
     carry = group.reduce(carry, cg.plus)
     for start in range(part * scan.chunk, min((part + 1) * scan.chunk, x.shape[1]), scan.lanes * SCAN_STEP):
@@ -226,7 +206,7 @@ def softmax[E: T.Scalar](source: Tensor[E], axis: int) -> Tensor[E]:
     exponentials and the write."""
     if not (element := from_sketch(source.dtype)).is_float:
         raise TypeError(f"softmax takes a float tensor, and this tensor is {element}")
-    if len(source.shape) == 2 and axis in (1, -1):  # a line along the last axis of a matrix is a row
+    if len(source.shape) == 2 and axis in (1, -1):
         return _softmax_rows(source)
     x, order, launch = _scanned(source, axis)
     work, line = to_sketch(_working(element)), (x.shape[0], 1, x.shape[2])
@@ -263,7 +243,7 @@ def row_cumsum[R: T.Scalar](source: Tensor, result: type[R]) -> Tensor[R]:
     )
     parts = empty((outer, chunks), dtype=acc, device=source.device)
     out = empty((outer, n), dtype=result, device=source.device)
-    launch = Blocks(outer, chunks, threads=scan.lanes)  # rows on x, which takes the most blocks
+    launch = Blocks(outer, chunks, threads=scan.lanes)
     if chunks > 1:
         scan_chunk_sums(rows, parts, scan, acc=acc, launch=launch)
     scan_rows(rows, parts, out, scan, acc=acc, launch=launch)
@@ -272,13 +252,11 @@ def row_cumsum[R: T.Scalar](source: Tensor, result: type[R]) -> Tensor[R]:
 
 def _scan_plan(outer: int, n: int, element: Dtype) -> tuple[Scan, int]:
     """The chunks of `outer` rows of `n` values: their lanes and values, and how many a row is cut into."""
-    # the faster of 1024 and 512 lanes on the RTX 4090 (L1_089's written kernel), and no more than a row needs for 4
-    # values a lane, at least a warp, so a short row leaves no lane idle
     widest = SCAN_WIDEST if element.bits >= 32 else SCAN_WIDEST // 2
     lanes = min(widest, max(32, 1 << (-(-n // SCAN_STEP) - 1).bit_length()))
     span = lanes * SCAN_STEP
     chunks = max(1, min(ROW_BLOCKS // outer, n // span))
-    chunk = -(-n // (chunks * span)) * span  # whole steps, so no lane's 4 values cross into the next chunk
+    chunk = -(-n // (chunks * span)) * span
     return Scan(chunk=chunk, lanes=lanes), max(1, -(-n // chunk))
 
 

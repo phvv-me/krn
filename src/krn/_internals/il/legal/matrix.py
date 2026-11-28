@@ -1,13 +1,3 @@
-"""The matrix unit's rows: the fragment ops of the planned stage become `ldmatrix` and `mma.sync` on NVIDIA and the
-simdgroup 8x8 blocks on Apple.
-
-The planned stage names a fragment by role and shape and leaves its lane layout open (`FragType`). The legal stage fixes
-it: on NVIDIA a lane holds a few 32-bit registers that `ldmatrix` fills and `mma.sync` reads, as plain vectors, and on
-Apple a simdgroup holds one opaque 8x8 block. The lane tables are the PTX ISA's, read from `nvvm/mma.py`:
-lane `l` of the A fragment reads the row `(l & 7) + 8 * ((l >> 3) & 1)` and the column `8 * (l >> 4)` of the 16x16
-block, and holds four f32 of the accumulator at row `l // 4 + 8 * (r >> 1)` and column `2 * (l % 4) + (r & 1)`.
-"""
-
 from ....compiler.dtypes import BF16, F16, F32, I32, I64, Dtype
 from ....compiler.ir import Op as Arith
 from ....facts.targets import NV, Apple, Feature, Target
@@ -31,8 +21,8 @@ from .table import Site, row
 
 SM80 = NV[80]
 UNIT = (Feature.TENSOR_CORE,)
-OPERANDS = (F16, BF16)  # the NVIDIA products the m16n8k16 instruction covers, with f32 accumulators
-BLOCKS = (F16, F32)  # the Apple blocks that have a verified load and multiply: bfloat16 keeps the fma fold
+OPERANDS = (F16, BF16)
+BLOCKS = (F16, F32)
 APPLE_BLOCK = (8, 8)
 
 
@@ -55,7 +45,7 @@ def fragment_type(frag: Type, target: Target) -> Type:
 def _zero(b: Builder, op: ops.FragZero, site: Site) -> tuple[Value, ...] | None:
     """A zero fragment stays a node of the legal stage, with the vector or block type of its target, which the printer
     spells as zero registers."""
-    if not isinstance(op.results[0].type, FragType):  # a round before retyped it
+    if not isinstance(op.results[0].type, FragType):
         return None
     zero = b.value(fragment_type(op.results[0].type, site.target))
     b.emit(ops.FragZero(results=(zero,)))

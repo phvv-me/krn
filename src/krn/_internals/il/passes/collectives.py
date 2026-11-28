@@ -1,23 +1,3 @@
-"""The collectives pass: a block-scope reduction, scan or vote becomes group operations, shared slots and barriers.
-
-A portable kernel may say `reduce(op, x, scope=block)`, `scan(...)` or `vote(...)`: what every thread of the block
-takes part in. The planned stage has group scope only (the lanes of one warp or SIMD-group), so this pass writes the
-cross-group part out, in the order today's printer fixes (`nvvm/reduce_tree.py`, `frontend/groups/cg.py`):
-
-- a reduction folds each segment of `tree_width` lanes by one group reduce, and the segment totals in segment order
-  through one shared slot a segment, with two barriers (the second fences the slots' reuse). Lane trees pin the order,
-  so a block under one segment is a segment of its own width, and its total is broadcast from lane 0 so every lane
-  holds one value (the sign of a zero of a maximum may differ between the lanes of a butterfly).
-- a scan scans each group, shares the group totals, and each later group adds the totals before it as a carry.
-- a vote counts the predicate in each group, shares the counts, and sums them in group order.
-
-Group-scope operations pass through unchanged: the legal stage spells them (`nv.redux_sync`, `apple.simd_sum`, or the
-shuffle butterfly of `combine` below). `combine` and `identity` are the one definition of what an operator means, for
-this pass and for the legal rows that expand a group reduce or scan into shuffles.
-
-The pass keeps the kernel's stage: it removes the block-scope collectives, and `verify.planned` is the check.
-"""
-
 from collections.abc import Callable
 from dataclasses import replace
 from math import inf
@@ -76,15 +56,13 @@ __all__ = [
     "softmax_join",
 ]
 
-BARRIER_LEVELS = frozenset(
-    {Level.BLOCK, Level.GROUP, Level.ELEMENTS}
-)  # the loops whose threads reach a barrier unevenly
-PINNED = (("order", "pinned"),)  # the attribute of a group operation whose order a lane tree fixes
+BARRIER_LEVELS = frozenset({Level.BLOCK, Level.GROUP, Level.ELEMENTS})
+PINNED = (("order", "pinned"),)
 BITWISE = frozenset({CombineOp.AND, CombineOp.OR, CombineOp.XOR})
 ON_BOOLEANS = {CombineOp.AND: Arith.LAND, CombineOp.OR: Arith.LOR, CombineOp.XOR: Arith.NE}
 ARITHMETIC = {
     CombineOp.ADD: Arith.ADD,
-    CombineOp.COUNT: Arith.ADD,  # the counts of two pieces of a row add
+    CombineOp.COUNT: Arith.ADD,
     CombineOp.MUL: Arith.MUL,
     CombineOp.AND: Arith.AND,
     CombineOp.OR: Arith.OR,
@@ -110,7 +88,7 @@ def combine(b: Builder, op: CombineOp, previous: Value, value: Value) -> Value:
         case CombineOp.MAX | CombineOp.MIN:
             beats = b.binary(Arith.GT if op is CombineOp.MAX else Arith.LT, previous, value)
             if dtype.is_float:
-                held = b.binary(Arith.NE, previous, previous)  # a NaN differs from itself
+                held = b.binary(Arith.NE, previous, previous)
                 beats = b.binary(Arith.LOR, beats, held)
             return b.select(beats, previous, value)
         case _ if dtype == U1 and op in ON_BOOLEANS:
@@ -248,8 +226,8 @@ class Machine:
     group_width: int
     reduction_width: int
     order: ReductionOrder
-    rows: int = 1  # the blocks of the launch, which the chunks of a long row share the resident blocks with
-    resident: int = 0  # the blocks one launch may hold at once; 0 where chunking buys nothing
+    rows: int = 1
+    resident: int = 0
 
     @classmethod
     def of(cls, target: Target, threads: int, order: ReductionOrder, rows: int = 1) -> Machine:
@@ -326,7 +304,7 @@ def grid_blocks(kernel: Kernel) -> int:
     return blocks
 
 
-type Spells = Callable[[Op], bool]  # whether the target's legal stage spells an operation in one instruction
+type Spells = Callable[[Op], bool]
 
 
 def spells_nothing(op: Op) -> bool:
@@ -361,7 +339,7 @@ class _Lowering(Rewriter):
         self._constants: dict[tuple[bool | int | float, Type, Provenance], Value] = {}
         self._slots: dict[Dtype, Value] = {}
         self._levels: list[Level] = []
-        self._guards: list[tuple[Value, ...]] = []  # the conditions and loop bounds around the operation being visited
+        self._guards: list[tuple[Value, ...]] = []
         self._divergent: frozenset[Value] = frozenset()
 
     def run(self, kernel: Kernel) -> Kernel:
@@ -385,7 +363,7 @@ class _Lowering(Rewriter):
         self._guards.pop()
 
     def visit_While(self, op: While) -> None:
-        self._guards.append(op.inits)  # a loop whose trip count the threads may disagree on is read as divergent
+        self._guards.append(op.inits)
         self.copy(op)
         self._guards.pop()
 
@@ -478,8 +456,6 @@ class _Lowering(Rewriter):
     def _decide(self, op: Op, what: str, why: str) -> None:
         self.decisions.append(Decision("collectives", what, f"size class {SizeClass.BLOCK}: {why}", op.span))
 
-    # reduce
-
     def _reduce(self, op: CombineOp, x: Value, tree: int) -> Value:
         """The block's total of `x` in every thread: each segment reduces, and the totals fold in segment order."""
         b, m = self.builder, self.machine
@@ -516,8 +492,6 @@ class _Lowering(Rewriter):
             loop.yield_(combine(b, op, loop.carried[0], b.load(slots, loop.index)))
         return loop.results[0]
 
-    # scan
-
     def _scan(self, op: Scan, x: Value) -> Value:
         """Each group scans, the last lane of each group shares the group total, and each later group takes the total of
         the groups before it as its carry, folded in group order."""
@@ -547,8 +521,6 @@ class _Lowering(Rewriter):
         """What lane 0 of an exclusive scan takes: the scan's own identity, else the operator's."""
         return self.lookup(op.identity) if op.identity is not None else identity(self.builder, op.op, dtype)
 
-    # vote
-
     def _vote(self, kind: VoteKind, pred: Value) -> Value:
         """The block's count of true predicates: each group counts, shares, and every thread sums the counts in group
         order. `all` is a count of every thread, `any` a nonzero count, `eq` a count of none or of every thread."""
@@ -573,8 +545,6 @@ class _Lowering(Rewriter):
                 return b.binary(
                     Arith.LOR, b.binary(Arith.EQ, total, none), b.binary(Arith.EQ, total, everyone), name="uniform"
                 )
-
-    # shared slots, lanes and constants
 
     def _slot(self, dtype: Dtype) -> Value:
         """The block-shared array of one `dtype` a group, shared by every expansion of that dtype (the second barrier of
@@ -650,7 +620,7 @@ class RowScan:
         self.by_group = groups > 0 and rows >= groups
         self.lanes = width if self.by_group else threads
         self.rows_at_once = groups if self.by_group else 1
-        self.virtual = REDUCTION_WARP if self.lanes == 1 else 0  # the lanes a one-thread row is split into
+        self.virtual = REDUCTION_WARP if self.lanes == 1 else 0
         self.per_lane = -(-cols // (self.virtual or self.lanes))
 
     def run(self, *, exclusive: bool = False, reverse: bool = False, neutral: Value | None = None) -> None:
@@ -676,7 +646,7 @@ class RowScan:
         with b.for_(Level.SERIAL, b.const(0, INDEX), b.const(lanes, INDEX), name="virtual") as each:
             b.store(totals, each.index, self._local(_Row(base, each.index, reverse), seed))
         offset = 1
-        while offset < lanes:  # Hillis-Steele, highest lane first so the lanes below still hold the old totals
+        while offset < lanes:
             with b.for_(Level.SERIAL, b.const(0, INDEX), b.const(lanes - offset, INDEX), name="step") as step:
                 lane = b.sub(b.const(lanes - 1, INDEX), step.index)
                 joined = combine(b, self.op, b.load(totals, b.sub(lane, b.const(offset, INDEX))), b.load(totals, lane))
@@ -691,7 +661,7 @@ class RowScan:
     def _where(self, row: _Row, k: Value) -> tuple[Value, Value]:
         """The element `k` of this lane's run: whether it lies inside the row, and where it is in the buffer."""
         b = self.b
-        at = b.add(b.mul(row.lane, b.const(self.per_lane, INDEX)), k)  # its place along the row
+        at = b.add(b.mul(row.lane, b.const(self.per_lane, INDEX)), k)
         inside = b.lt(at, b.const(self.cols, INDEX))
         along = b.sub(b.const(self.cols - 1, INDEX), at) if row.reverse else at
         return inside, b.add(row.base, along)

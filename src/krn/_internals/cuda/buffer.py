@@ -1,5 +1,3 @@
-"""Device memory as a CUDA array, exchanged without a copy through the CUDA array interface and DLPack."""
-
 from types import CapsuleType
 from typing import TYPE_CHECKING, NotRequired, Protocol, TypedDict, runtime_checkable
 
@@ -41,7 +39,6 @@ class Dlpackable(Protocol):
     def __dlpack_device__(self) -> tuple[int, int]: ...
 
 
-# What keeps a buffer's bytes alive: the cuda.core allocation, the array it was imported from, or a DLPack lease.
 type Owner = Buffer | Interfaced | Lease | NativeBuffer
 
 

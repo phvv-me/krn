@@ -1,5 +1,3 @@
-"""Runtime bridge. Inactive call sites perform only a None comparison."""
-
 from contextlib import AbstractContextManager, nullcontext
 from typing import TYPE_CHECKING
 

@@ -1,11 +1,3 @@
-"""The error buffer of one CUDA launch: page-locked host memory mapped into the device, which the kernel writes its
-records into and the host reads in place once the launch's marker completes. The host clears the transport header and
-writes the capacity before the launch, so a launch that can fail costs no allocation, clear or copy on its stream, and
-the buffer goes back to its stream's pool once read. Only the header is cleared: the kernel writes each record it claims
-before the counter is read, and the host reads only the counted records. An atomic on mapped memory is atomic among the
-device's threads, which is all the counter needs.
-"""
-
 import ctypes
 from collections.abc import Callable
 from functools import cache
@@ -49,7 +41,7 @@ class FailureBuffer:
         self.layout = errors.buffer(capacity)
         self.host, self.address = stream.lease_mapped(self.layout.nbytes)
         self.memory = _view(self.host, self.layout.nbytes)
-        ctypes.memset(self.host, 0, HEADER_BYTES)  # the counter and flags start from nothing
+        ctypes.memset(self.host, 0, HEADER_BYTES)
         _capacity(self.host).value = self.layout.capacity
 
     def read(self, origin: Callable[[], LaunchOrigin] | None) -> PendingLaunch:

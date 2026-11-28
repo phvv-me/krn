@@ -1,11 +1,3 @@
-"""The spelling of each vendor node of the legal IL: a node is one call (legal-nodes.txt), so a spelling reads the
-node's attributes and operands and emits the instructions that call it, and the printer only spells. Each spelling
-returns the text of the node's result, empty for a node with none. A node a spelling table lacks is refused by name,
-with the target and the way out, so a row that legalizes into a node no printer spells never reaches a vendor compiler.
-
-Where today's printer already spells the same operation for a dialect (the shuffle's clamp, the libm names, the fast
-rows), the spelling calls it, so the text of the legal path and of the old one cannot drift."""
-
 from collections.abc import Callable, Mapping
 
 from ....compiler.dtypes import BF16, F16, F32
@@ -26,7 +18,7 @@ SIMD_SHUFFLES = {
     "down": "air.simd_shuffle_down.i32",
     "xor": "air.simd_shuffle_xor.i32",
 }
-SIMD_SUFFIXES = {  # the type of an `air.simd_sum` and `air.simd_prefix_*` operand, by the dtype's name
+SIMD_SUFFIXES = {
     "u32": "u.i32", "i32": "s.i32", "u16": "u.i16", "i16": "s.i16",
     "u8": "u.i8", "i8": "s.i8", "f32": "f32", "f16": "f16",
 }  # fmt: skip

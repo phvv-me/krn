@@ -1,15 +1,3 @@
-"""Capture: read a kernel from its source, type check it with the design's arithmetic and build the IR.
-
-The builder walks the AST once. Each `visit_*` returns a typed IR expression (or a capture-time binding such as a
-tensor, a struct, a slice or a number type) and each `stmt_*` appends IR statements, so the check and the lowering to
-IR are one pass and every node keeps the span of the user's text.
-
-Effects by when they run: at capture, `static_assert`, `static_warn`, `match` on facts, constant folding of foldable
-`int` and `bool` helpers and `len` of register sequences; on the device, `print`, `assert`, `breakpoint`, `block.sync`,
-atomics and stores; never, host I/O, randomness, time and module state (a module variable is refused, since a kernel
-is captured from its source and its cache key is that source, `consts` and `dtypes`).
-"""
-
 import ast
 import builtins
 import copy
@@ -272,15 +260,15 @@ from .whole_array import WHOLE_ARRAY_INDEX, lower_whole_array_return
 log = logging.getLogger(__name__)
 
 type Number = int | float
-type ConstValue = Sketch | Schedule  # a Const field: a number, AUTO, a type, a selector or a schedule
+type ConstValue = Sketch | Schedule
 type ConstValues = Mapping[str, Mapping[str, ConstValue]]
-type Payload = tuple[ArgTag, tuple[Expr, ...]]  # one raise argument: its record tag, and the scalar values it writes
-HOST_MODULE = "krn.runtime.host"  # the module a kernel may not name: its host-only objects are refused by name
-BLOCK_SHARE_DENOMINATOR = 1000  # the largest denominator a float block share is read with, so 1/3 reads as 1/3
-SHAPE_STEPS = frozenset({"pad", "reshape", "unfold", "repeat"})  # the subscripted steps that change a tile's shape
-WHOLE_REDUCTIONS = frozenset({"sum", "prod", "mean", "max", "min"})  # the reductions of a whole tensor in a kernel
-LAYOUT_ORDERS = {"blocked": LayoutKind.BLOCKED, "cyclic": LayoutKind.CYCLIC}  # contiguous runs or round-robin lanes
-BOUND_WORDS = {  # a bound in an error
+type Payload = tuple[ArgTag, tuple[Expr, ...]]
+HOST_MODULE = "krn.runtime.host"
+BLOCK_SHARE_DENOMINATOR = 1000
+SHAPE_STEPS = frozenset({"pad", "reshape", "unfold", "repeat"})
+WHOLE_REDUCTIONS = frozenset({"sum", "prod", "mean", "max", "min"})
+LAYOUT_ORDERS = {"blocked": LayoutKind.BLOCKED, "cyclic": LayoutKind.CYCLIC}
+BOUND_WORDS = {
     "FloatingPoint": "float",
     "fp": "float",
     "Integer": "integer",
@@ -292,16 +280,15 @@ BOUND_WORDS = {  # a bound in an error
     "B": "boolean",
 }
 PACKED_ROWS = {Op.ADD: "vadd", Op.SUB: "vsub", Op.EQ: "vcmpeq", Op.NE: "vcmpne"}
-# the operators of a float of 8 bits or fewer, each by the name of its table (`krn.compiler.tabled`)
 TABLED_OPERATORS = {
     Op.ADD: "add", Op.SUB: "sub", Op.MUL: "mul", Op.DIV: "div",
     Op.LT: "lt", Op.LE: "le", Op.GT: "gt", Op.GE: "ge", Op.EQ: "eq", Op.NE: "ne",
 }  # fmt: skip
-TABLED_COMPLEX = frozenset({Op.ADD, Op.SUB, Op.MUL, Op.DIV, Op.EQ, Op.NE})  # those of a complex value
-ELEMENTWISE_OPERATORS = {"add": Op.ADD, "subtract": Op.SUB, "multiply": Op.MUL}  # the tile operators of `Tile.ein`
+TABLED_COMPLEX = frozenset({Op.ADD, Op.SUB, Op.MUL, Op.DIV, Op.EQ, Op.NE})
+ELEMENTWISE_OPERATORS = {"add": Op.ADD, "subtract": Op.SUB, "multiply": Op.MUL}
 ORDERED_ROWS = {Op.LT: "lt", Op.LE: "le", Op.GT: "gt", Op.GE: "ge"}
-MAX_TRY_DEPTH = 4  # Proposed: each depth holds one set of pending-record registers in the lowered kernel
-UNBOUND_READS = {  # why a name bound only on some paths may be unbound, and the fix, by the kind that binds it so
+MAX_TRY_DEPTH = 4
+UNBOUND_READS = {
     "branch": ("only one path of a runtime branch assigns it", "assign it before the branch"),
     "loop": ("the loop may run no pass", "assign it before the loop"),
     "try": ("a `try` body may raise before it assigns the name", "assign it before the try"),
@@ -552,8 +539,8 @@ class Consumer:
     target: ast.expr
     body: list[ast.stmt]
     outer: Consumer | None
-    frames: tuple[ast.FunctionDef, ...]  # the functions being expanded where the loop is, which its body runs in
-    unbound: dict[str, str]  # the names unbound on some path where the loop is, by the kind that leaves them so
+    frames: tuple[ast.FunctionDef, ...]
+    unbound: dict[str, str]
 
 
 type Held = (
@@ -596,7 +583,7 @@ FINALLY_TILE_FAILURE = (
     "a try with only a finally block cannot hold a lane's deferred tile failure yet; move the checked operation out of "
     "the try"
 )
-NO_ACTIVE_ERROR = Message.constant("No active exception to reraise")  # the text CPython gives an empty bare raise
+NO_ACTIVE_ERROR = Message.constant("No active exception to reraise")
 
 CELLS = (
     ("thread", "index"),
@@ -610,11 +597,11 @@ CELLS = (
 
 @node
 class IntrinsicSpec:
-    dtype: Dtype | None  # None: the type of the first argument
+    dtype: Dtype | None
     required: tuple[str, ...] = ()
     optional: tuple[str, ...] = ()
     types: tuple[Dtype, ...] = ()
-    default_width: int = 0  # the `width` a call leaves out; 0 is the target's warp
+    default_width: int = 0
 
     @property
     def parameters(self) -> tuple[str, ...]:
@@ -625,22 +612,16 @@ class IntrinsicSpec:
         return self.parameters.index("mask") if "mask" in self.parameters else None
 
 
-VENDORS = {"krn.lang.apple": "apple", "krn.lang.nv.instructions": "nv"}  # the modules of pinned vendor instructions
+VENDORS = {"krn.lang.apple": "apple", "krn.lang.nv.instructions": "nv"}
 
-# Composed collectives: `block.sum` has no instruction, so capture inlines the kernel of `cg` that spells it with
-# shuffles (`cg.block_sum`), which then lowers wherever the target has shuffles.
 COMPOSED_COLLECTIVES = {
     "block.sum": "block_sum",
-    "block._max": "block_max",  # the block combine of a whole-tensor max, private to `x.max()`
+    "block._max": "block_max",
     "block._min": "block_min",
     "block._prod": "block_prod",
 }
-# Under canonical numerics on a host, `block.sum` is the staged tree of `host_block_sum`: its one-lane warp has no
-# shuffles to fold the 32-lane tree with.
 HOST_COMPOSED = {"block.sum": "host_block_sum"}
 COLLECTIVE_FILE = Path(__file__).resolve().parents[1] / "frontend" / "groups" / "cg.py"
-# The kernels of a conversion with a rounding mode, by the side each rounds to: a float made whole, a float that
-# becomes another float, and an integer that becomes a float.
 ROUNDED_FILE = Path(__file__).resolve().parents[1] / "math" / "rounded_conversions.py"
 WHOLE = {
     Rounding.DOWN: "whole_down",
@@ -649,7 +630,7 @@ WHOLE = {
     Rounding.AWAY: "whole_away",
 }
 NARROWED = {Rounding.DOWN: "float_down", Rounding.UP: "float_up", Rounding.ZERO: "float_inward"}
-SIDES = {"rd": Rounding.DOWN, "ru": Rounding.UP, "rz": Rounding.ZERO}  # the side a directed function's name ends in
+SIDES = {"rd": Rounding.DOWN, "ru": Rounding.UP, "rz": Rounding.ZERO}
 COUNTED = {Rounding.DOWN: "counted_down", Rounding.UP: "counted_up", Rounding.ZERO: "counted_inward"}
 
 INTRINSICS = {
@@ -666,7 +647,7 @@ INTRINSICS = {
     "block.num_threads": IntrinsicSpec(U32),
     **{f"{scope}.{field}.{axis}": IntrinsicSpec(U32) for scope, field in CELLS for axis in "xyz"},
     "warp.size": IntrinsicSpec(PY_INT),
-    "warp.lane": IntrinsicSpec(U32),  # where a thread is needs no hardware; talking to the other lanes does
+    "warp.lane": IntrinsicSpec(U32),
     "warp.index": IntrinsicSpec(U32),
     **{
         f"warp.{name}": IntrinsicSpec(None, ("x", second), ("width", "mask"))
@@ -716,25 +697,21 @@ FOLDS: dict[Op, Callable[[float, float], float | bool]] = {
 }  # fmt: skip
 INTEGER_ONLY = {Op.AND, Op.OR, Op.XOR, Op.SHL, Op.SHR, Op.MOD}
 COMPARISONS = {Op.LT, Op.LE, Op.GT, Op.GE, Op.EQ, Op.NE}
-MIRRORED = {Op.LT: Op.GT, Op.GT: Op.LT, Op.LE: Op.GE, Op.GE: Op.LE, Op.EQ: Op.EQ, Op.NE: Op.NE}  # `a < b` is `b > a`
-WIDENING = Arithmetic.LOSSLESS  # a comparison of two integers joins them to the common wider type, which never narrows
-COMPLEX_OPS = {Op.ADD, Op.SUB, Op.MUL, Op.DIV}  # the operators a complex value takes; the rest wait for their lowering
-# the same operators on 2 untyped literals, folded as Python folds them
+MIRRORED = {Op.LT: Op.GT, Op.GT: Op.LT, Op.LE: Op.GE, Op.GE: Op.LE, Op.EQ: Op.EQ, Op.NE: Op.NE}
+WIDENING = Arithmetic.LOSSLESS
+COMPLEX_OPS = {Op.ADD, Op.SUB, Op.MUL, Op.DIV}
 COMPLEX_FOLDS: dict[Op, Callable[[complex, complex], complex]] = {
     Op.ADD: operator.add, Op.SUB: operator.sub, Op.MUL: operator.mul, Op.DIV: operator.truediv,
 }  # fmt: skip
-COMPLEX_PARTS = {"real": Fn.REAL, "imag": Fn.IMAG}  # the attributes of a complex value, each a float of its parts
-# a fraction is a pair as a complex value is: its numerator is the first part and its denominator the other
+COMPLEX_PARTS = {"real": Fn.REAL, "imag": Fn.IMAG}
 RATIONAL_PARTS = {"num": Fn.REAL, "den": Fn.IMAG}
 RATIONAL_FILE = Path(__file__).resolve().parents[1] / "math" / "rational_rows.py"
-DYADIC_FILE = Path(__file__).resolve().parents[1] / "math" / "core" / "_dyadic.py"  # a float as a fraction
-REDUCED_FILES = frozenset({RATIONAL_FILE, DYADIC_FILE})  # their fractions are written in lowest terms
-# the rows of a complex value of 2 narrow floats of a byte each, by the operator or the function each serves
+DYADIC_FILE = Path(__file__).resolve().parents[1] / "math" / "core" / "_dyadic.py"
+REDUCED_FILES = frozenset({RATIONAL_FILE, DYADIC_FILE})
 STORED_FILE = Path(__file__).resolve().parents[1] / "math" / "stored_rows.py"
 STORED_ROWS = {Op.ADD: "total", Op.SUB: "difference", Op.MUL: "product", Op.DIV: "quotient"}
 STORED_FUNCTIONS = {"abs": "modulus", "absolute": "modulus", "conj": "conjugate", "conjugate": "conjugate"}
 RATIONAL_ROWS = {Op.ADD: "total", Op.SUB: "difference", Op.MUL: "product", Op.DIV: "quotient"}
-# a comparison of fractions: the row that answers it, whether its operands change places, whether it is negated
 RATIONAL_ORDER = {
     Op.LT: ("less", False, False), Op.GT: ("less", True, False), Op.LE: ("less", True, True),
     Op.GE: ("less", False, True), Op.EQ: ("equal", False, False), Op.NE: ("equal", False, True),
@@ -742,8 +719,6 @@ RATIONAL_ORDER = {
 RATIONAL_TAKES = "they take + - * /, unary - and the comparisons"
 COMPLEX_TAKES = "they take + - * /, unary -, == and !=, and have no order"
 TARGETS = tuple(Target.of(arch) for arch in ("sm_90a", "gfx942", "apple_m5", "avx512"))
-# Names a kernel local may not keep: a local that takes one is renamed. The NVVM printer needs none of them, since its
-# own values carry a dot (`%t.4`), which no Python name has.
 RESERVED = frozenset({
     "bool", "breakpoint", "float", "format", "hasattr", "int", "min", "print", "range", "reversed", "tuple",
     "np", "wrap", "intrinsic", "checked_int", "cx", "arange_tile", "owners", "read", "write", "async_copy",
@@ -768,11 +743,11 @@ STDLIB_REPLACEMENTS = {
     "operator": "write the operator, or pass a `@kernel` function",
 }
 ARITHMETIC = {"add": Op.ADD, "sub": Op.SUB, "mul": Op.MUL, "div": Op.DIV}
-NORMALIZING = ("softmax", "log_softmax")  # take `axis` and keep the shape
+NORMALIZING = ("softmax", "log_softmax")
 FLOATS = (F32, F64)
-PRINTED_FLOATS = (F16, BF16, F32, F64)  # the float types a libm name takes when it prints: the ones its rows name
-ELEMENTWISE_METHODS = frozenset({"where"})  # the elementwise methods that are capture's own, not a delegated operation
-STEPS = frozenset({*ARITHMETIC, *NORMALIZING, "map", "to", *ELEMENTWISE_METHODS})  # steps that have an in-place twin
+PRINTED_FLOATS = (F16, BF16, F32, F64)
+ELEMENTWISE_METHODS = frozenset({"where"})
+STEPS = frozenset({*ARITHMETIC, *NORMALIZING, "map", "to", *ELEMENTWISE_METHODS})
 
 
 def element_dtype(type: ValueType) -> Dtype:
@@ -956,7 +931,7 @@ def entry_params(value: Expr) -> tuple[str, ...]:
     compute a constant from them, so each one is a candidate for the launch to supply."""
     match value:
         case Param(type=ty, path=path) if ty == PY_INT:
-            return (".".join(path),)  # an entry argument, or a field of a struct argument, named `cfg.step`
+            return (".".join(path),)
         case Unary(operand=operand) | Cast(operand=operand):
             return entry_params(operand)
         case Binary(lhs=lhs, rhs=rhs):
@@ -982,13 +957,12 @@ def loop_stored(fn: ast.FunctionDef) -> dict[str, ast.Name]:
     stores: dict[str, ast.Name] = {}
     for loop in own_nodes(fn):
         if isinstance(loop, ast.For | ast.While):
-            # a `for` target and a `while` test run once per pass, so a store there is carried from pass to pass too
             head = loop.target if isinstance(loop, ast.For) else loop.test
             nodes = [*own_nodes(loop), *ast.walk(head)]
             comprehended = {id(n) for c in nodes if isinstance(c, COMPREHENSIONS) for n in ast.walk(c)}
             for node in nodes:
                 if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store) and id(node) not in comprehended:
-                    earlier = stores.get(node.id)  # the first store in the text, which the message names
+                    earlier = stores.get(node.id)
                     if earlier is None or (node.lineno, node.col_offset) < (earlier.lineno, earlier.col_offset):
                         stores[node.id] = node
     return stores
@@ -1170,7 +1144,7 @@ def capture(
     refuse_float64(kernel, builder.target)
     refuse_float128(kernel, builder.target)
     note_touched(kernel)
-    return fold_locals(kernel)  # the producer folds, so debug.capture and every launch read the same IR
+    return fold_locals(kernel)
 
 
 def _captured(module: Module, name: str, make: Callable[[], Builder], site: Location | None) -> tuple[Builder, Kernel]:
@@ -1254,7 +1228,7 @@ def roles(
 
 
 BULK_COPIES = ("bulk.copy", "bulk.store")
-BULK_ALIGNMENT = 16  # bytes: a bulk copy's size, and the offset of each element it reads or writes, are multiples of it
+BULK_ALIGNMENT = 16
 
 
 class ReturnedDtype(Exception):
@@ -1266,7 +1240,6 @@ class ReturnedDtype(Exception):
         self.name, self.dtype = name, dtype
 
 
-# what an operation lowers to: the body to expand with its arguments, or the value of the call itself
 type Lowered = tuple[Module, ast.FunctionDef, list[Binding | None]] | Binding
 
 
@@ -1324,8 +1297,6 @@ class _Services(operation.Services):
         return self.owner.temporary(value)
 
 
-# the launch counts among the intrinsics: per-axis indices and extents, which a launch keeps below 2**31, and the
-# counts inside a block, a cluster or a warp; a grid-wide rank or total can pass 2**31 and keeps its own type
 COUNT_AXES = ("block.index.", "thread.index.", "block.dim.", "grid.dim.")
 COUNT_NAMES = frozenset(
     {
@@ -1338,7 +1309,7 @@ COUNT_NAMES = frozenset(
         "warp.size",
     }
 )
-FLAT_INDEX = "items()"  # the flat index of a `for b, c in items(n, m)` loop, which no Python name spells
+FLAT_INDEX = "items()"
 
 
 def _product(factors: Sequence[Expr], span: Span) -> Expr:
@@ -1359,12 +1330,9 @@ def _parts(flat: Expr, counts: Sequence[Expr], span: Span) -> list[Expr]:
     return parts
 
 
-STAGE_THREADS = 1024  # the most threads a host block takes in a canonical sum: its stage holds one value per thread
+STAGE_THREADS = 1024
 
 
-# The operators of `cg` by the name admission gives them, and the numerics row each one's rounding must be exact in. A
-# sum and a product fold in a canonical tree; a maximum and a minimum pick one of their operands, so every order
-# gives the same bits and they need no tree, only their own row.
 OPERATOR_ROWS = {"cg.plus": "add", "cg.times": "mul", "cg.greater": "maximum", "cg.less": "minimum"}
 TREE_OPERATORS = frozenset({"cg.plus", "cg.times"})
 
@@ -1424,89 +1392,76 @@ class Builder:
         self.structs = structs
         self.values = values
         self.classes = classes
-        self.callees = callees  # the kernel arguments of the entry, by parameter name
-        # the tensors those kernels' partials bind, which the entry takes after its parameters
+        self.callees = callees
         self.operands: list[tuple[str, ParamType]] = []
         self.error_classes = ErrorClassTable()
-        self.handling: list[tuple[str | None, int]] = []  # (name, frame) of the enclosing handlers, outermost first
-        self.finalizing: list[int] = []  # per enclosing finally block, how many handlers enclose it
-        self.errors = ErrorSiteTable()  # the raise sites of the kernel, which its failure transport records
-        self.tries = 0  # how many `try` statements enclose the statement being captured
-        self.caught = 0  # how many `try` bodies with handlers enclose it, which no handler can catch a tile failure in
-        self.finalized = (
-            0  # how many `try` bodies with only a finally enclose it, which the NVVM printer cannot hold one in
-        )
-        self.handlers_captured = False  # a record holds a cause only when a handler is captured
-        self.guards: list[Expr] = []  # the conditions of the runtime `if` statements around the code being captured
-        self.indexing = False  # whether the expression being captured is an index, whose arithmetic keeps its shape
-        self.joins: list[Join] = []  # the helper and composed calls that join a collective under such a guard
-        self.whole_warps: WholeWarps | None = None  # the warp width a block collective of the body reads whole
-        self.single_block: SingleBlock | None = None  # the first whole-tensor reduction, which needs one block
-        self.entry: tuple[str, Span] | None = None  # the entry kernel's name and span, read before any inlining
-        self.operations: list[tuple[FunctionType, OperationKey]] = []  # the registered calls being expanded, outermost
-        self.asked: dict[ast.Call, str] = {}  # the version a call names with `method=`, until its key takes it
-        self.fractions: dict[ast.Call, Expr] = {}  # the fraction operand a call computes in a float for
-        self.versions: list[str] = []  # the version of each body being expanded, which its own calls inherit
-        self.answered: set[ast.Call] = set()  # the calls whose named version a row answered
-        self.definitions: dict[tuple[Location, str], tuple[Module, ast.FunctionDef]] = {}  # each body is read once
-        self.verified: set[tuple[Location, str]] = set()  # the bodies whose source is checked against registration
-        self.bodies: set[ast.FunctionDef] = set()  # the bodies of operations: the call's types chose each one
-        self.sites: dict[FunctionType, Location] = {}  # where each registered function is defined, found once
+        self.handling: list[tuple[str | None, int]] = []
+        self.finalizing: list[int] = []
+        self.errors = ErrorSiteTable()
+        self.tries = 0
+        self.caught = 0
+        self.finalized = 0
+        self.handlers_captured = False
+        self.guards: list[Expr] = []
+        self.indexing = False
+        self.joins: list[Join] = []
+        self.whole_warps: WholeWarps | None = None
+        self.single_block: SingleBlock | None = None
+        self.entry: tuple[str, Span] | None = None
+        self.operations: list[tuple[FunctionType, OperationKey]] = []
+        self.asked: dict[ast.Call, str] = {}
+        self.fractions: dict[ast.Call, Expr] = {}
+        self.versions: list[str] = []
+        self.answered: set[ast.Call] = set()
+        self.definitions: dict[tuple[Location, str], tuple[Module, ast.FunctionDef]] = {}
+        self.verified: set[tuple[Location, str]] = set()
+        self.bodies: set[ast.FunctionDef] = set()
+        self.sites: dict[FunctionType, Location] = {}
         self.types: dict[str, Dtype] = {}
         self.fold_types: dict[str, Dtype] = {}
         self.env: dict[str, Binding] = {name: OperationVal(function) for name, function in (operations or {}).items()}
         self.out: list[Stmt] = []
-        self.steps: list[Step] = []  # the fluent steps as written, in the order capture reaches them
-        self.routes: list[Route] = []  # each operation call's lowering route, in the order capture reaches them
-        self.element_steps: dict[str, FunctionType] = {}  # the fresh names a whole-tensor step calls on each element
+        self.steps: list[Step] = []
+        self.routes: list[Route] = []
+        self.element_steps: dict[str, FunctionType] = {}
         self.locals: dict[str, Var] = {}
         self.tiles: dict[str, Var] = {}
-        # the tile variables of a helper's parameter it never reassigns, bound to a value with no invalid lane: each is
-        # assigned only that value, so a reduction over one needs no empty-row check
         self.whole_tiles: frozenset[str] = frozenset()
         self.shared: list[TensorRef] = []
-        self.shared_names: dict[str, str] = {}  # the name each block-shared array is bound to, for its messages
-        self.shared_first: dict[tuple[str, ...], str] = {}  # the variable each block-shared array is first bound to
+        self.shared_names: dict[str, str] = {}
+        self.shared_first: dict[tuple[str, ...], str] = {}
         self.written: set[tuple[str, ...]] = set()
-        # One identity per struct class and its type arguments, shared by every argument of that type.
         self.specializations: dict[tuple[Span, tuple[Dtype, ...]], StructType] = {}
         self.names = set(RESERVED)
-        self.suffixes: dict[str, int] = {}  # the last suffix `fresh` gave each name, where its search resumes
+        self.suffixes: dict[str, int] = {}
         self.assigned: Counter[str] = Counter()
         self.returned: Binding | None = None
         self.weak: dict[str, Weak] = {}
-        self.augmenting: str | None = None  # the local whose `+=` is being read, which is not a use of its type
-        self.widening: Dtype | Auto | None = None  # inside a `+=` update: the type its floats widen to (Auto: theirs)
-        self.launch_counts: set[str] = set()  # the locals holding a launch count (`is_count`)
+        self.augmenting: str | None = None
+        self.widening: Dtype | Auto | None = None
+        self.launch_counts: set[str] = set()
         self.consumer: Consumer | None = None
-        self.closed: list[list[Stmt]] = []  # statement lists that became tuples, which can no longer be rewritten
-        self.lane_guard: Expr | None = None  # the u1 lanes an arm of a `where` runs on: its failing lanes are these
-        self.scopes: list[
-            tuple[str, dict[str, Binding]]
-        ] = []  # each enclosing runtime branch or loop, with its entry names
-        self.ended_sequences: dict[str, str] = {}  # register sequences a runtime branch or loop bound, by its kind
-        self.maybe_unbound: dict[str, str] = {}  # names bound on some paths only, by the code that binds them
+        self.closed: list[list[Stmt]] = []
+        self.lane_guard: Expr | None = None
+        self.scopes: list[tuple[str, dict[str, Binding]]] = []
+        self.ended_sequences: dict[str, str] = {}
+        self.maybe_unbound: dict[str, str] = {}
         self.tiled = False
-        self.in_map_body = False  # a block map's function is being captured, and its reductions skip the empty check
+        self.in_map_body = False
         self.call_sites: list[Span] = []
-        self.frames: list[ast.FunctionDef] = []  # the functions being expanded, outermost first
-        self.expanding: list[tuple[ast.FunctionDef, str | None]] = []  # each with the struct it runs on
+        self.frames: list[ast.FunctionDef] = []
+        self.expanding: list[tuple[ast.FunctionDef, str | None]] = []
         self.roles: defaultdict[str, set[Role]] = defaultdict(set)
-        self.item_loops: list[tuple[Expr, Var]] = []  # the `n` and `i` of each `for i in items(n)` loop
-        # for each of them, the two counts of a loop read from the grid and the run its threads walk
+        self.item_loops: list[tuple[Expr, Var]] = []
         self.item_grids: list[tuple[tuple[Expr, ...], int]] = []
-        self.exact_items: set[str] = (
-            set()
-        )  # the variables of the whole-array loops, whose tensors must match their count
-        self.owned: frozenset[str] = frozenset()  # the item variables of the `items(n)` loops around the statement
-        self.captures: dict[tuple[str, ...], Capture] = {}  # the global tensors callables reach, by operand path
-        self.returned_dtypes: dict[str, Dtype] = {}  # the element types of returned arrays that earlier captures found
-        self.local_types: dict[Span, Dtype] = {}  # the types of literal locals by their first assignment, found earlier
-        self.literal_vars: set[str] = set()  # the Python-number variables set from literals, typed by first use
-        self.pending: frozenset[str] = (
-            frozenset()
-        )  # the returned arrays whose element type this capture finds, from a store
-        self.adopted: set[tuple[str, Dtype]] = set()  # each Python-number parameter with the type it adopts at a use
+        self.exact_items: set[str] = set()
+        self.owned: frozenset[str] = frozenset()
+        self.captures: dict[tuple[str, ...], Capture] = {}
+        self.returned_dtypes: dict[str, Dtype] = {}
+        self.local_types: dict[Span, Dtype] = {}
+        self.literal_vars: set[str] = set()
+        self.pending: frozenset[str] = frozenset()
+        self.adopted: set[tuple[str, Dtype]] = set()
 
     def kernel(self, fn: ast.FunctionDef) -> Kernel:
         fn = lower_returned_comprehension(fn, self.module)
@@ -1736,8 +1691,8 @@ class Builder:
 
     def bind(self, fn: ast.FunctionDef, arg: ast.arg) -> ParamType | None:
         span = self.module.span(arg)
-        self.names.add(arg.arg)  # a local of an inlined function may not shadow the parameter in the emitted code
-        if isinstance(self.env.get(arg.arg), OperationVal):  # a krn.math function passed as the argument: no operand
+        self.names.add(arg.arg)
+        if isinstance(self.env.get(arg.arg), OperationVal):
             return None
         if (callee := self.callees.get(arg.arg)) is not None:
             self.bind_callee(arg, callee)
@@ -1747,7 +1702,7 @@ class Builder:
         elif arg.annotation is None:
             return self.infer(arg, span)
         elif (bound := type_parameter(arg.annotation)) is not None:
-            self.env[arg.arg] = TypeVal(self.types[bound])  # a `type[X]` parameter is the type X is bound to
+            self.env[arg.arg] = TypeVal(self.types[bound])
             return None
         else:
             annotation = arg.annotation
@@ -1851,8 +1806,6 @@ class Builder:
                 "its type, or dtypes= and ranks= for it",
             )
         if kind.is_py:
-            # a target without 64-bit floats (Apple GPUs) takes a Python float as f32, as `a: T.f32` does, and a
-            # Python bool is a u1 operand
             dtype = U1 if kind == PY_BOOL else F32 if kind == PY_FLOAT and F64 not in self.target.storage else kind
             self.env[arg.arg] = Param(dtype, (arg.arg,), span=span)
             return dtype
@@ -1873,8 +1826,6 @@ class Builder:
         """A runtime operand, or a `Const` parameter folded to the value its call supplies. The value keeps its type:
         `Const[int]` takes an int, `Const[float]` an int or a float, `Const[bool]` a bool. Nothing is rounded to fit."""
         if not self.module.is_const(arg.annotation):
-            # W3: a plain entry argument is a runtime operand, unless a recapture supplies its value because a constant
-            # place needed it (`needs_constant` raised `NeedsConstant`); then it is that constant, unless it is stored
             if dtype == PY_INT and type(self.values.get(arg.arg)) is int and not self.assigned[arg.arg]:
                 return Const(PY_INT, self.values[arg.arg], span=span, argument=arg.arg)
             return Param(U1 if dtype == PY_BOOL else dtype, (arg.arg,), span=span)
@@ -1924,7 +1875,7 @@ class Builder:
                 continue
             resolved = definition.module.resolve(field.annotation, types)
             if isinstance(resolved, Dtype):
-                key = ".".join(path)  # W3: an int field a recapture supplies is that constant, keyed by its dotted name
+                key = ".".join(path)
                 if resolved == PY_INT and type(self.values.get(key)) is int:
                     values[field.name] = Const(PY_INT, self.values[key], span=field.span, argument=key)
                 else:
@@ -2040,7 +1991,7 @@ class Builder:
     def mask(self, node: ast.expr) -> Expr:
         """A u1 value that selects: a scalar test, or a tile mask, which `and`, `or` and a conditional take."""
         value = self.expr(node)
-        if element_dtype(value.type) != U1:  # a tile condition is a tile of u1, so its element type decides
+        if element_dtype(value.type) != U1:
             raise self.error(node, f"condition must be u1, got {value.type}: `{ast.unparse(node)}`")
         return value
 
@@ -2086,10 +2037,9 @@ class Builder:
             return e
         self.type_first_use(e, have, dtype)
         if isinstance(e, Param) and have.is_py and not dtype.is_py:
-            self.adopted.add((".".join(e.path), dtype))  # a Python number parameter adopts this type, checked at launch
+            self.adopted.add((".".join(e.path), dtype))
         if (literal := self.typed_literal(e, dtype, node)) is not None:
             return literal
-        # a conditional of literals is a literal of the type its arms take, and a tile where its test is one
         if isinstance(e, Select) and (have.is_py or have == PY_COMPLEX):
             then, orelse = self.coerce(e.then, dtype, node), self.coerce(e.orelse, dtype, node)
             return Select(retype(e.type, dtype), e.cond, then, orelse, span=e.span)
@@ -2120,7 +2070,7 @@ class Builder:
         have = element_dtype(e.type)
         if isinstance(e, Const) and have.is_py:
             return self.literal_as(e, dtype, node)
-        if have != PY_COMPLEX or isinstance(e, Select):  # each arm of a conditional takes the type on its own
+        if have != PY_COMPLEX or isinstance(e, Select):
             return None
         lifted = self.lifted_complex(e, dtype, node) if dtype.is_complex else None
         if lifted is None:
@@ -2134,7 +2084,7 @@ class Builder:
         the parts."""
         if (reason := (dtype.part or dtype).literal_error(e.value)) is not None:
             raise self.error(node, reason, ConstantOverflowError)
-        if isinstance(e.value, MathConstant) and dtype.is_float:  # its digits rounded once, not its float64 again
+        if isinstance(e.value, MathConstant) and dtype.is_float:
             return Const(dtype, e.value.rounded(dtype), span=e.span)
         return Const(dtype, float(e.value) if dtype.is_float or dtype.is_complex else int(e.value), span=e.span)
 
@@ -2144,7 +2094,7 @@ class Builder:
         if e.type == type:
             return e
         if isinstance(e, Const) and e.dtype.kind is Kind.PY_FLOAT and isinstance(type, Dtype) and type.is_int:
-            return self.literal_as(e, type, node)  # refused with the literal rule's reason and its remedy
+            return self.literal_as(e, type, node)
         adopts = have.is_py and isinstance(type, Dtype) and self.arith.common(have, type) == type
         if isinstance(type, Dtype) and (adopts or (have == PY_COMPLEX and type.is_complex)):
             return self.coerce(e, type, node)
@@ -2255,7 +2205,7 @@ class Builder:
             case Expr() if node.attr == "dtype":
                 return TypeVal(base.dtype)
             case TypeVal(dtype=dtype) if node.attr == "fp" and (wide := self.held_float(dtype)) is not None:
-                return TypeVal(wide)  # the float a function of this integer or fraction type computes in
+                return TypeVal(wide)
             case TypeVal(dtype=dtype) if (limit := type_limit(dtype, node.attr)) is not None:
                 return Const(PY_FLOAT if isinstance(limit, float) else PY_INT, limit, span=self.module.span(node))
             case Expr() if node.attr == "lanes" and base.dtype.kind is Kind.PACKED:
@@ -2325,9 +2275,7 @@ class Builder:
         expression is not evaluated here."""
         match node:
             case ast.Attribute(value=ast.Name(id="target"), attr=attr) if "target" not in self.env:
-                if (
-                    attr not in kernel_facts()
-                ):  # no body reads an undeclared target fact, so it is refused here, by name
+                if attr not in kernel_facts():
                     raise self.error(node, self.refused_fact(attr))
                 return found if isinstance(found := getattr(self.target, attr, None), Enum) else None
             case ast.Name(id=name) if isinstance(bound := self.env.get(name), EnumVal):
@@ -2404,7 +2352,7 @@ class Builder:
             return FunctionVal(function[0], function[1])
         if isinstance(found, float) and (math.isfinite(found) or path.rpartition(".")[2] in ("inf", "nan")):
             return Const(PY_FLOAT, found, span=self.module.span(node))
-        if isinstance(found, int) and not isinstance(found, bool):  # an integer constant of a krn module
+        if isinstance(found, int) and not isinstance(found, bool):
             return Const(PY_INT, found, span=self.module.span(node))
         if found is None and path in self.module.variables:
             return self.module_constant(path, node)
@@ -3003,7 +2951,7 @@ class Builder:
             check = dataclasses.replace(check, cond=self.conjunction(check.cond, self.lane_guard, span))
         if not check.cond.shape:
             return self.guard(check.cond, check.cls, span, check.message, generated=True)
-        if self.caught:  # a masked raise is deferred, so no handler of its try ever catches it
+        if self.caught:
             raise CaptureError(span, CAUGHT_TILE_FAILURE)
         if self.finalized:
             raise CaptureError(span, FINALLY_TILE_FAILURE)
@@ -3030,7 +2978,6 @@ class Builder:
                 checked.append(index)
                 continue
             held = self.temporary(index) if any(impure(part) for part in nested(index)) else index
-            # compared as i64: an extent adopts the type it is compared with, and 256 as a u8 index's type is 0
             wide = held if held.type == PY_INT or held.dtype.bits >= I64.bits else self.widened(held, I64)
             below = self.binary(Op.LT, wide, Const(PY_INT, 0, span=span), node)
             beyond = self.binary(Op.GE, wide, extent, node)
@@ -3064,11 +3011,11 @@ class Builder:
         if isinstance(expr, Var | Const | Param | Dim) or (isinstance(expr, Intrinsic) and not expr.args):
             return expr
         if not any(impure(node) for node in nested(expr)) and (self.indexing or expr.shape):
-            return expr  # a tile is read again at each element, so a pure one stays an expression
+            return expr
         var = Var(expr.type, self.fresh("checked"), span=expr.span)
         self.locals[var.name] = var
         self.out.append(TileAssign(var, expr, span=expr.span) if expr.shape else Assign(var, expr, span=expr.span))
-        if self.is_count(expr):  # a count held for its check is still a count
+        if self.is_count(expr):
             self.launch_counts.add(var.name)
         return var
 
@@ -3097,7 +3044,7 @@ class Builder:
                         else one
                     )
                 if not isinstance(base.type, TileType):
-                    base = self.temporary(base)  # every product reads the base, so an atomic in it runs once
+                    base = self.temporary(base)
                 result: Expr | None = None
                 while n:
                     if n & 1:
@@ -3194,13 +3141,13 @@ class Builder:
                 return (
                     Const(U1, not operand.value, span=span)
                     if isinstance(operand, Const)
-                    else Unary(operand.type, Op.NOT, operand, span=span)  # a tile of answers negates to a tile
+                    else Unary(operand.type, Op.NOT, operand, span=span)
                 )
             case ast.USub() if dtype in tabled.PAIRS:
                 return self.call_row(STORED_FILE, "negative", [operand], node)
             case ast.USub() if dtype in tabled.TABLED or dtype in tabled.COMPLEX:
                 return self.table_read("negative", dtype, [operand], node)
-            case ast.USub() if self.untabled(dtype):  # times -1, which keeps the sign of a zero
+            case ast.USub() if self.untabled(dtype):
                 return self.held_binary(Op.MUL, dtype, operand, Const(PY_FLOAT, -1.0, span=span), node)
             case ast.USub() if not dtype.arithmetic:
                 raise self.stored_only("-", dtype, node)
@@ -3235,7 +3182,7 @@ class Builder:
 
     def visit_IfExp(self, node: ast.IfExp) -> Binding | None:
         cond = self.mask(node.test)
-        if isinstance(cond, Const):  # a capture-time test keeps one branch, which may be a device function or operator
+        if isinstance(cond, Const):
             return self.binding(node.body if cond.value else node.orelse)
         saved, self.out = self.out, []
         then = self.value_arm(node.body)
@@ -3243,7 +3190,7 @@ class Builder:
         orelse = self.value_arm(node.orelse)
         else_body, self.out = self.out, saved
         self.refuse_joined_arms(then, orelse, then_body, else_body, node)
-        if any(isinstance(e.type, TileType) for e in (cond, then, orelse)):  # a tile conditional is `where`
+        if any(isinstance(e.type, TileType) for e in (cond, then, orelse)):
             if then_body or else_body:
                 raise self.error(
                     node,
@@ -3441,7 +3388,6 @@ class Builder:
         them, and each operand is read once."""
         a, b = self.literal_value(lhs), self.literal_value(rhs)
         if a is not None and b is not None:
-            # a Python integer compares by its own value: as a complex it would round past 2**53
             exact = [side.value if isinstance(side, Const) else value for side, value in ((lhs, a), (rhs, b))]
             return Const(U1, (exact[0] == exact[1]) == (op is Op.EQ), span=self.module.span(node))
         first, second = (self.temporary(value) for value in self.complex_pair(lhs, rhs, node))
@@ -3531,7 +3477,7 @@ class Builder:
             case Const(dtype=dtype, value=value) if dtype in (PY_INT, PY_FLOAT):
                 if abs(value) <= sys.float_info.max:
                     return complex(value)
-                return complex(math.inf if value > 0 else -math.inf)  # an integer past every float: a fold refuses it
+                return complex(math.inf if value > 0 else -math.inf)
         return None
 
     def complex_refusal(self, node: ast.AST, what: str) -> CaptureError:
@@ -3691,8 +3637,6 @@ class Builder:
             lhs, rhs = self.complex_operands(op, lhs, rhs, node)
             left, right = element_dtype(lhs.type), element_dtype(rhs.type)
         shift = op in (Op.SHL, Op.SHR)
-        # a shift keeps its left operand's type whatever the count's; a Python integer on the left has none, so it takes
-        # the count's, as a literal beside any other operator does
         keeps = shift and not left.is_py and (right.is_int or right == PY_INT)
         dtype = left if keeps else self.arith.common(left, right)
         if dtype is None:
@@ -3812,7 +3756,7 @@ class Builder:
                 node,
                 f"a packed word converts only to or from a 32-bit integer; from {source} to {dtype}; use pack(...)",
             )
-        narrow = is_narrow(dtype) or is_narrow(source)  # a narrow constant rounds in the printer, not here
+        narrow = is_narrow(dtype) or is_narrow(source)
         if isinstance(e, Const) and not narrow:
             return Const(dtype, convert_constant(dtype, e.value, self.module.span(node)), span=e.span)
         return Cast(retype(e.type, dtype), e, span=self.module.span(node))
@@ -3903,7 +3847,7 @@ class Builder:
         held = self.temporary(e)
         num = self.convert(wanted, self.complex_math(Fn.REAL, held, node), node)
         under = self.convert(denominator_of(source), self.complex_math(Fn.IMAG, held, node), node)
-        if dtype.is_rational:  # the denominator converts as an unsigned integer, and its bits are stored
+        if dtype.is_rational:
             den = self.convert(wanted, self.convert(denominator_of(dtype), under, node), node)
             return self.complex_of_parts(dtype, num, den, node)
         return self.binary(Op.DIV, num, self.convert(dtype, under, node), node)
@@ -4346,7 +4290,7 @@ class Builder:
         )
         match result := signature.return_annotation:
             case None:
-                dtype = U32  # no result, so the call is an effect, as `warp.sync` is
+                dtype = U32
             case _ if result in callee.__type_params__:
                 dtype = values[0].type
             case _ if is_sketch_type(result):
@@ -4393,7 +4337,7 @@ class Builder:
         try:
             file = inspect.getsourcefile(callee)
         except TypeError:
-            return None  # builtin classes have no Python source
+            return None
         if file is None:
             return None
         module = Module.read(Path(file))
@@ -4412,7 +4356,7 @@ class Builder:
         if self.bound_here(node.func):
             return None
         function = operation_source.function_named(self.module, node.func)
-        if function is None:  # a file that no loaded module runs under, such as a notebook cell, reads its imports
+        if function is None:
             function = self.module.sketch(node.func)
         return function if isinstance(function, FunctionType) and operation.registered(function) else None
 
@@ -4440,12 +4384,10 @@ class Builder:
         decorator returns another function, so a decorated helper is refused by name, never expanded undecorated."""
         written = ast.unparse(node.func)
         function = operation_source.function_named(self.module, node.func)
-        # The object is its own definition when it is a module-level def, whatever name the caller imported it under: an
-        # alias (`from m import f as g`) names the same function, and a decorator's wrapper is a closure, never a def.
         if function is not None and not hasattr(function, "__wrapped__") and function.__qualname__ == function.__name__:
             try:
                 definition = operation_source.definition_of(function)
-            except OSError:  # exec text or a notebook cell has no file to read: the refusal below names it
+            except OSError:
                 definition = None
             if definition is not None and function.__code__.co_name == function.__name__:
                 return self.call_function(definition, node)
@@ -4485,13 +4427,13 @@ class Builder:
             annotation = annotations[index] if index < len(annotations) else None
             declared = annotation is not None and (
                 self.declared_dtype(module, annotation) is not None or module.is_const(annotation)
-            )  # a `Const[int]` parameter keeps its own kind, so a typed sibling does not adopt it
+            )
             name = named[index] if index < len(named) else None
             source = bound.get(name) if name else next(filter(None, numbers))
             literal = isinstance(arg, Expr) and (arg.dtype.is_py or arg.dtype == PY_COMPLEX)
             if isinstance(arg, Expr) and literal and not declared and source is not None:
                 target = adopted_dtype(arg.dtype, source)
-                counted = isinstance(annotation, ast.Name) and annotation.id == "int"  # a count stays an integer
+                counted = isinstance(annotation, ast.Name) and annotation.id == "int"
                 if target != arg.dtype and not (counted and (target.is_float or target.is_complex)):
                     arg = self.coerce(arg, target, node)
             adopted.append(arg)
@@ -4570,8 +4512,8 @@ class Builder:
                 Join(site=self.module.span(node), name=joined.name, group=joined.group, guards=tuple(self.guards))
             )
         if len(node.args) > 4 and function is operation_source.named_function("krn.math.fma"):
-            return self.expr(self.fused_chain(node))  # before the mode, which is the 4th of 4 operands
-        if (routed := self.routed(function, node)) is not None:  # before the mode, which reads every keyword
+            return self.expr(self.fused_chain(node))
+        if (routed := self.routed(function, node)) is not None:
             return routed
         function, node = self.selected(function, node)
         if function is operation_source.named_function("krn.math.where"):
@@ -4580,7 +4522,7 @@ class Builder:
             "krn.math._native_row": self.native_row_call,
             "krn.math.polyval": self.polyval_call,
             "krn.math.chebval": self.chebval_call,
-        }  # the functions capture reads itself, each by the name its call is written with
+        }
         for name, call in captured.items():
             if function is operation_source.named_function(name):
                 return call(node)
@@ -4636,7 +4578,7 @@ class Builder:
         expands takes its own version."""
         rest = [keyword for keyword in node.keywords if keyword.arg != "method"]
         plain = ast.copy_location(ast.Call(node.func, node.args, rest), node)
-        if isinstance(method.value, ast.Constant) and method.value.value is None:  # no version is named
+        if isinstance(method.value, ast.Constant) and method.value.value is None:
             return self.call_operation(function, plain)
         if not (isinstance(method.value, ast.Constant) and isinstance(method.value.value, str)):
             raise self.error(method.value, '`method` names a version with a string literal, such as `method="precise"`')
@@ -4777,8 +4719,8 @@ class Builder:
                 return self.fold(node, function.__name__)
             return self.expr(self.left_fold(node))
         pushed: list[tuple[FunctionType, OperationKey]] = []
-        narrowed: list[Dtype] = []  # the narrow float the call computes in f32 for, whose result is rounded back
-        if definition.args.vararg is not None:  # a call of the binary form binds its two named operands, and no more
+        narrowed: list[Dtype] = []
+        if definition.args.vararg is not None:
             definition = copy.copy(definition)
             definition.args = copy.copy(definition.args)
             definition.args.vararg = None
@@ -4876,15 +4818,15 @@ class Builder:
         once to it. Any other call lowers as it is: a narrow float with a table reads it."""
         if not self.target.has(Feature.FLOAT128) and any(
             isinstance(arg, Expr) and element_dtype(arg.type) == F128 for arg in args
-        ):  # the type is what the device lacks, whatever rows the function has
+        ):
             raise float128_refusal(self.target, self.module.span(node))
-        args = self.float_arguments(function, args, node)  # an integer operand takes its float type first
+        args = self.float_arguments(function, args, node)
         held = [
             element_dtype(arg.type) for arg in args if isinstance(arg, Expr) and not isinstance(arg.type, SliceType)
         ]
         narrow = next((dtype for dtype in held if self.is_emulated(dtype)), None)
         if narrow is not None and self.has_table(function.__name__, narrow, len(held)):
-            narrow = None  # the table of every code is the function's form in the type
+            narrow = None
         narrow = narrow or self.half_without_row(function, args, held, node)
         narrow = narrow or self.stored_without_table(function, held)
         if narrow is None or function.__name__ in tabled.SELECTING:
@@ -4892,7 +4834,7 @@ class Builder:
         floats = (narrow, PY_FLOAT)
         target = self.wider(narrow)
         if target in tabled.TABLED and not self.has_table(function.__name__, target, len(held)):
-            target = F32  # the 8-bit float has no table of this function, which computes through f32 as its own does
+            target = F32
         wide = [
             self.emulated(narrow, [arg], node, target)[0]
             if isinstance(arg, Expr) and element_dtype(arg.type) in floats
@@ -5066,8 +5008,8 @@ class Builder:
         if any(dtype.is_float and dtype != target for _, _, _, dtype in found):
             return args
         source = integers[0][2]
-        if target == F64 and not self.target.has(Feature.FLOAT64) and not source.is_rational:  # a fraction's own
-            raise self.error(  # conversion refuses the type by name, as a body written for it would
+        if target == F64 and not self.target.has(Feature.FLOAT64) and not source.is_rational:
+            raise self.error(
                 node,
                 f"`{function.__name__}` of the {source} operand computes in {target}, and {self.target.arch} has no "
                 f"{target}; convert the operand with `x.to(T.f32)`",
@@ -5105,10 +5047,10 @@ class Builder:
         float converts back, and a value that does not come back as itself raises OverflowError. A fraction is
         the quotient of its parts rounded once, as `x.to(T.f32)` gives it: few fractions are a float exactly."""
         if value.dtype.is_rational:
-            self.fractions.setdefault(node, value)  # its result goes back to a fraction (`as_fraction`)
+            self.fractions.setdefault(node, value)
             return self.user_convert(target, value, node)
         digits = value.dtype.bits - int(value.dtype.kind is Kind.SINT)
-        if digits <= target.man + 1:  # the float holds every value of the integer type
+        if digits <= target.man + 1:
             return self.convert(target, value, node)
         span = self.module.span(node)
         operand = self.temporary(value)
@@ -5119,7 +5061,7 @@ class Builder:
         for cond in (
             *(check.cond for check in Checks(back, explicit=True).conditions()),
             changed,
-        ):  # out of range first
+        ):
             self.out.append(self.failure(Check(cond, OverflowError, message), span))
         return wide
 
@@ -5135,7 +5077,7 @@ class Builder:
         when the expansion ends."""
         args = self.defaulted(function, args, node)
         key = self.operation_key(function, args, node)
-        version = key.route or operation.PRECISE  # the version of the row that answers, which the body's calls inherit
+        version = key.route or operation.PRECISE
         self.refuse_whole_tensor(function, key, args, node)
         if (function, key) in self.operations:
             message = f"`{function.__qualname__}` calls itself with the same operands: a body cannot recurse"
@@ -5170,7 +5112,7 @@ class Builder:
             return
         try:
             resolved = operation.resolve(key)
-        except operation.ShapeError:  # the call itself is malformed, which its own lowering reports
+        except operation.ShapeError:
             return
         typed_row = isinstance(resolved, operation.Body) and operation.names_operands(key)
         if isinstance(resolved, operation.Refused) or typed_row:
@@ -5194,14 +5136,13 @@ class Builder:
         module, definition = self.definition_of_function(function)
         named = parameters(definition)
         filled: list[Binding | None] = []
-        # a delegated call binds its receiver first, so the arguments and the parameters line up by position
         for index, arg in enumerate(args):
             parameter = named[index] if index < len(named) else None
             if arg is None and parameter is not None and parameter.arg in fills:
                 fill = fills[parameter.arg]
                 declared = self.declared_dtype(module, parameter.annotation) if parameter.annotation else None
                 literal = Const(PY_FLOAT if isinstance(fill, float) else PY_INT, fill, span=self.module.span(node))
-                arg = literal if declared is None else self.literal_as(literal, declared, node)  # a literal's rules
+                arg = literal if declared is None else self.literal_as(literal, declared, node)
             filled.append(arg)
         return filled
 
@@ -5210,19 +5151,19 @@ class Builder:
         Its primitives' flushes inside the body are covered by its documented bound
         (numerics.composite_intermediate)."""
         flushes = self.target.denormal_flushes
-        if flushes is not None and not flushes:  # measured as keeping denormals: nothing to say
+        if flushes is not None and not flushes:
             return
         if not current_settings().warn.warn_denormal_flush or self.entry is None:
             return
         kernel, anchor = self.entry
-        if flushes is None:  # unmeasured: say so, since nothing is known about its subnormals
+        if flushes is None:
             message = (
                 f"{function.__name__} on {self.target.arch}: the subnormal behavior of {self.target.arch} is "
                 "unmeasured, "
                 "so a device run may differ from an exact run for subnormal inputs; measure the target, or disable "
                 "warn.warn_denormal_flush"
             )
-        elif function.__name__ in flushes:  # the table names the function: its own statement, whatever lowers it
+        elif function.__name__ in flushes:
             message = denormal_message(function.__name__, self.target)
         else:
             message = (
@@ -5252,16 +5193,14 @@ class Builder:
         as an f32 and `pow(x, 2.0)` takes the type of `x` for its `F | float` parameter."""
         module, definition = self.definition_of_function(function)
         operands, plain = self.declared_operands(module, definition, args)
-        # a condition is no number, and a complex literal has no type to give
         typed = next((dtype for dtype in operands if not dtype.is_py and dtype not in (U1, PY_COMPLEX)), None)
         adopted = [dtype if keep else adopted_dtype(dtype, typed) for dtype, keep in zip(operands, plain, strict=True)]
         bound = {
             parameter.arg: arg.dtype
             for parameter, arg in zip(parameters(definition), args, strict=False)
             if isinstance(arg, TypeVal)
-        }  # a type argument binds the type parameter its annotation names, as `to=` binds `I` in `checked_cast`
+        }
         selectors = [i for i, (dtype, keep) in enumerate(zip(adopted, plain, strict=True)) if keep and dtype == PY_INT]
-        # the container of the call: a tile operand makes it a tile call, else a tensor operand a tensor call
         types = [arg.type for arg in args if isinstance(arg, Expr)]
         kind = next(
             (
@@ -5500,7 +5439,7 @@ class Builder:
         spans: dict[Source, Span] = {}
         for source, value in [*enumerate(node.args), *keywords.items()]:
             omitted = lower is not None and isinstance(value, ast.Constant) and value.value is None
-            given[source] = None if omitted else self.argument(by_source[source], value)  # None takes the default
+            given[source] = None if omitted else self.argument(by_source[source], value)
             spans[source] = self.module.span(value)
         site = self.module.span(node)
         args = [None if source is None else given[source] for source in sources]
@@ -5524,7 +5463,7 @@ class Builder:
         it reads is recorded, so a registration after the capture makes the capture stale."""
         if not isinstance(node.func, ast.Name):
             return None
-        callee = module.known(node.func.id) or module.namespace.get(node.func.id)  # a kernel of this file is not bound
+        callee = module.known(node.func.id) or module.namespace.get(node.func.id)
         function = getattr(callee, "fn", None)
         if not isinstance(function, FunctionType) or not operation.routed(function):
             return None
@@ -5554,7 +5493,7 @@ class Builder:
         if annotation is None or len(members := union_members(annotation)) == 1:
             name = element_name(annotation)
             dtype = (
-                value.dtype  # a type argument binds the parameter its annotation names, as `to: type[N]` binds N
+                value.dtype
                 if isinstance(value, Expr | TypeVal)
                 else value.ref.type.dtype
                 if isinstance(value, TensorVal)
@@ -5628,7 +5567,7 @@ class Builder:
             return True
         sketch = to_sketch(dtype)
         for bound in bound_classes(module, union_members(typevar.bound)):
-            if get_origin(bound) is not None and sketch == bound:  # a parameterized member such as u32 is one dtype
+            if get_origin(bound) is not None and sketch == bound:
                 return True
             if isinstance(bound, type) and issubclass(get_origin(sketch) or sketch, bound):
                 return True
@@ -5655,14 +5594,13 @@ class Builder:
         names the body reads where a parameter does not shadow them."""
         module.check_decorators(fn)
         written, fn = fn, branch_returns.single(fn)
-        if written in self.bodies:  # the body of an operation stays one once its returns are rewritten
+        if written in self.bodies:
             self.bodies.add(fn)
         expansion = (fn, owner.definition.name if owner is not None else None)
         if expansion in self.expanding:
             raise self.error(
                 site, f"`{fn.name}` calls itself: recursion is not supported, since a helper is expanded at each call"
             )
-        # `ThreadBlock.reduce` reads one slot per warp, so a partial warp's total drops out; the scans are not refused.
         if (
             owner
             and owner.definition.name == "ThreadBlock"
@@ -5694,11 +5632,9 @@ class Builder:
         self.check_block(module, fn, list(zip(params, args, spans, strict=True)), site, enclosing)
         caller_unbound = self.maybe_unbound
         saved = (self.env, self.module, self.returned, self.consumer, self.types, self.assigned, caller_unbound)
-        # as in Python, a name the function assigns is its own local, so an enclosing binding of it stays unchanged
         inherited = {name: value for name, value in (enclosing or {}).items() if name not in assigned}
         scope: dict[str, Binding] = {**inherited, **({"self": owner} if owner else {})}
         self.env, self.module, self.returned = scope, module, None
-        # a closure reads the enclosing names it inherits as the caller left them; a parameter shadows its own name
         parameter_names = {param.arg for param in params}
         self.maybe_unbound = {
             name: kind for name, kind in caller_unbound.items() if name in inherited and name not in parameter_names
@@ -5712,7 +5648,7 @@ class Builder:
         try:
             self.record_captures(fn, enclosing, owner, assigned)
             pure = not self.may_write(module, fn) and not any(isinstance(arg, FunctionVal | StructVal) for arg in args)
-            pending: list[tuple[str, Expr]] = []  # the tile arguments that became locals, with the value each reads
+            pending: list[tuple[str, Expr]] = []
             bound = len(self.out)
             for param, default, arg, span in zip(params, defaults, args, spans, strict=True):
                 if arg is None and default is not None:
@@ -5724,12 +5660,11 @@ class Builder:
             start = len(self.out)
             for statement in fn.body:
                 self.stmt(statement)
-            for name, value in pending:  # a statement the body emitted reads the argument where the body does
+            for name, value in pending:
                 self.out[start:] = substitute_statements(self.out[start:], name, value)
             result = self.returned
-            if "fused" in decorators(fn):  # the body's own steps first: a named step forces its arguments into names
+            if "fused" in decorators(fn):
                 self.check_fused(fn, [*self.out[start:], *self.out[bound:start]], result)
-            # a union return keeps the type its body made, so only a single-member annotation is checked against it
             single = fn.returns is not None and len(union_members(fn.returns)) == 1
             if fn.returns is not None and (declared := self.declared(fn, fn.returns)) is not None:
                 self.check_tile_result(fn, fn.returns, declared, result)
@@ -5743,7 +5678,7 @@ class Builder:
                 if returns not in (
                     PY_INT,
                     PY_FLOAT,
-                ):  # `-> int` and `-> Idx` return whatever type the body made
+                ):
                     result = self.exact(result, returns, fn.returns, f"the result of `{fn.name}`")
             elif single and isinstance(result, TensorVal):
                 self.tensor_result(module, fn, result.ref.type)
@@ -5760,7 +5695,7 @@ class Builder:
                 raise TargetError(
                     error.feature, error.target, error.reason + context, error.instead, span=error.span
                 ) from None
-            if isinstance(error, NeedsConstant):  # the launch recaptures with its entries, so a helper passes them on
+            if isinstance(error, NeedsConstant):
                 raise NeedsConstant(CaptureError(error.span, message), error.entries) from None
             raise CaptureError(error.span, message) from None
         finally:
@@ -5866,8 +5801,6 @@ class Builder:
         stores = loop_stored(fn)
         carried = param.arg in stores
         if param.annotation is None:
-            # a constant the body never reassigns stays a constant, so a call's literal reaches what needs one (a
-            # reduction's axis), and a float literal stays one, so its use gives it a type
             constant = (
                 isinstance(arg, Const) and not carried and (arg.dtype == PY_FLOAT or not self.assigned[param.arg])
             )
@@ -5876,12 +5809,10 @@ class Builder:
             else:
                 self.env[param.arg] = arg
             return None
-        if isinstance(arg, FunctionVal | TypeVal):  # a function or a type is bound as it is: it has no value to check
+        if isinstance(arg, FunctionVal | TypeVal):
             self.env[param.arg] = arg
             return None
         if generic_union(fn, param.annotation) or either:
-            # a scalar argument the body reassigns is a variable, as a plain type parameter's is: a loop carries the
-            # variable from pass to pass, and an expression bound in its place would be re-read on every pass
             if isinstance(arg, Expr) and ((not isinstance(arg, Const) and self.assigned[param.arg]) or carried):
                 self.assign_argument(param, arg, span, carried=carried)
             else:
@@ -6346,7 +6277,6 @@ class Builder:
                 f"{self.target.warp_size}-lane warps, and its registers hold no {REDUCTION_WARP}-lane row to scan. "
                 "Instead: reduce the tile on the host, or launch on a target with 32-lane warps",
             )
-        # a column scan is the row scan of the transposed tile, transposed back
         scanned = base if axis % 2 == 1 else Transpose(TileType(base.dtype, base.shape[::-1]), base, span=span)
         width = scanned.shape[1]
         if not (width % REDUCTION_WARP == 0 or (REDUCTION_WARP % width == 0 and width & (width - 1) == 0)):
@@ -6821,7 +6751,6 @@ class Builder:
             self.assigned[first] = self.assigned[term] = 2
             prefix = [
                 ast.Assign([ast.Name(first, ast.Store())], ast.Constant(True)),
-                # defined before the loop on every path, so the else branch's read of the result is well formed
                 ast.Assign([target], ast.Constant(0)),
             ]
             body = [
@@ -6880,7 +6809,7 @@ class Builder:
         raise self.error(node, "`copy` belongs to async kernels, which are not lowered in this slice")
 
     def call_breakpoint(self, node: ast.Call) -> None:
-        if os.environ.get("PYTHONBREAKPOINT") == "0":  # Python's own no-op hook: the kernel's breakpoint is no-op too
+        if os.environ.get("PYTHONBREAKPOINT") == "0":
             return
         self.out.append(Breakpoint(span=self.module.span(node)))
 
@@ -7257,7 +7186,7 @@ class Builder:
         if (exact := self.exact_to(base, node)) is not None:
             return exact
         second = node.args[1] if len(node.args) == 2 else None
-        local = isinstance(second, ast.Name) and second.id in self.env  # a local name is no mode of `krn.types`
+        local = isinstance(second, ast.Name) and second.id in self.env
         mode = Rounding.NEAREST if second is None else None if local else self.module.sketch(second)
         if node.keywords or len(node.args) not in (1, 2) or not isinstance(mode, Rounding):
             raise self.error(node, "krn's `.to` takes a dtype; devices are chosen with the launch")
@@ -7305,7 +7234,7 @@ class Builder:
             )
         if dtype.is_float:
             return self.rounded_to_float(dtype, base, mode, node)
-        if source.is_int or mode is Rounding.ZERO:  # an integer is whole already, and toward zero is the plain side
+        if source.is_int or mode is Rounding.ZERO:
             return self.user_convert(dtype, base, node)
         return self.user_convert(dtype, self.call_rounded(WHOLE[mode], [base], node), node)
 
@@ -7328,7 +7257,6 @@ class Builder:
             )
         if source.is_float:
             return self.call_rounded(NARROWED[mode], [base, node.args[0]], node)
-        # the nearest kernel converts through float32, and holds the value in the range of that type
         ends = self.ends_inside(source, F32 if nearest else dtype)
         return self.call_rounded("counted_nearest" if nearest else COUNTED[mode], [base, node.args[0], *ends], node)
 
@@ -7494,7 +7422,7 @@ class Builder:
         name = COMPOSED_COLLECTIVES[path]
         if path in HOST_COMPOSED and self.host_canonical():
             name = HOST_COMPOSED[path]
-            self.whole_warps = WholeWarps(self.target.arch, REDUCTION_WARP)  # the staged tree reads whole groups of 32
+            self.whole_warps = WholeWarps(self.target.arch, REDUCTION_WARP)
         found = Module.read(COLLECTIVE_FILE).lookup(name)
         if found is None:
             raise self.error(node, f"`{path}` has no kernel in `cg` to inline")
@@ -7730,7 +7658,7 @@ class Builder:
         prints as the same pairs. Every thread computes its warp's copy of the tree from the same elements, and each
         thread takes lane 0's result, so every thread holds the same bits whatever the thread count of the launch.
         """
-        if self.target.loop_blocks:  # the host's lanes are the threads of a block, staged through shared memory
+        if self.target.loop_blocks:
             return self.staged_canonical(name, ref, dtype, acc, counts, size, node)
         span = self.module.span(node)
         lanes = Const(I64, REDUCTION_WARP, span=span)
@@ -7743,7 +7671,7 @@ class Builder:
         held_key, total_key = self.fresh("held"), self.fresh("lane_total")
         held, total = self.declare(held_key, I32, node), self.declare(total_key, acc, node)
         self.out.append(Assign(held, Const(I32, 0, span=span), span=span))
-        self.out.append(Assign(total, Const(acc, _identity(name, acc), span=span), span=span))  # read only when held
+        self.out.append(Assign(total, Const(acc, _identity(name, acc), span=span), span=span))
         round_key, index_key = self.fresh("round"), self.fresh("index")
         round_var, index = self.declare(round_key, I64, node), self.declare(index_key, I64, node)
         loaded = self.coerce(Load(dtype, ref, tuple(_parts(index, counts, span)), span=span), acc, node)
@@ -7760,8 +7688,6 @@ class Builder:
             partner_held = self.declare(self.fresh("partner_held"), I32, node)
             self.out.append(Assign(partner, self._shuffle("shfl_xor", total_key, str(distance), node), span=span))
             self.out.append(Assign(partner_held, self._shuffle("shfl_xor", held_key, str(distance), node), span=span))
-            # the partner's lane joins this one when both hold a value, and replaces an empty one when it alone holds
-            # one
             joined = Assign(total, self.combine_element(name, total, partner, span), span=span)
             takes = Assign(total, partner, span=span)
             partner_holds = Binary(U1, Op.NE, partner_held, none, span=span)
@@ -7844,7 +7770,7 @@ class Builder:
         """A block-shared array of one slot for each thread of a host block, of `dtype`."""
         ref = TensorRef((f"shared{len(self.shared)}",), TensorType(dtype, 1), STAGE_THREADS, span=span)
         self.shared.append(ref)
-        self.written.add(ref.path)  # the butterfly stores every turn, as a user's store into a shared array is recorded
+        self.written.add(ref.path)
         return ref
 
     def _exchange(
@@ -8001,7 +7927,7 @@ class Builder:
             whole = any(isinstance(arg, TensorVal) for arg in args)
             numbers = self.error(node, f"`{key.table.name}` takes numbers")
             raise self.function_of_tensor(key.table.name, node) if whole else numbers
-        values = [arg for arg in args if isinstance(arg, Expr)]  # a type argument binds a parameter and is no operand
+        values = [arg for arg in args if isinstance(arg, Expr)]
         operands = tuple(
             self.coerce(v, dtype, node) for v, dtype in zip(self.aligned(values, node), key.operands, strict=True)
         )
@@ -8027,7 +7953,7 @@ class Builder:
         settings = current_settings().warn
         size = operations(expr)
         warns = self.target.software_fallback_warns and settings.warn_software_fallback
-        if isinstance(expr, Intrinsic) or not warns or self.operations:  # inside a body: not the user's call
+        if isinstance(expr, Intrinsic) or not warns or self.operations:
             return
         if size < settings.software_fallback_min_instructions:
             return
@@ -8176,7 +8102,7 @@ class Builder:
             acc=acc,
             serves=serves,
             span=Span.of_method(self.module.file, node),
-        )  # the step points at its method name, as every fluent step does
+        )
         return reduced if self.in_map_body else self.checked(reduced)
 
     def block_call(self, base: Expr, func: ast.Subscript, node: ast.Call) -> Expr:
@@ -8258,7 +8184,7 @@ class Builder:
                 dilation=dilation,
                 span=self.module.span(node),
             )
-            self.held_maximum(top, pure)  # the failures of each block's maximum, before its exponentials read it
+            self.held_maximum(top, pure)
             value = self.convert(base.dtype, value, node)
         if name == pure:
             return value
@@ -8322,7 +8248,6 @@ class Builder:
             raise self.error(fn, str(error)) from error
         placeholder = Var(type=TileType(base.dtype, block), name=self.fresh("block"), span=self.module.span(node))
         mark, outer = len(self.out), self.in_map_body
-        # A reduction's empty check cannot fire on a logical lane: that lane is valid, so its row has a valid lane.
         self.in_map_body = True
         try:
             result = self.expand(
@@ -8738,10 +8663,10 @@ class Builder:
         try:
             declared = self.module.resolve(node.annotation, self.types)
         except CaptureError:
-            declared = None  # an annotation that is not a number type says nothing here
+            declared = None
         if isinstance(node.target, ast.Name) and isinstance(declared, Dtype) and declared not in (PY_INT, PY_FLOAT):
             value = self.expr(node.value)
-            lifted = isinstance(value.type, TileType) and value.type.dtype == declared  # the type of each element
+            lifted = isinstance(value.type, TileType) and value.type.dtype == declared
             typed = value if lifted else self.exact(value, declared, node, f"variable `{node.target.id}`")
             self.assign_name(node.target.id, typed, node, self.module.span(node))
             return
@@ -8852,7 +8777,7 @@ class Builder:
                 raise self.error(node, f"`{name}` cannot hold several values; unpack them: `a, b = ...`")
             case Const() | Math(type=Dtype(kind=Kind.COMPLEX, bits=0)) if self.assigned[name] == 1 and not isinstance(
                 existing, Var
-            ):  # a literal assigned once stays a literal, so its use gives it a type
+            ):
                 self.env[name] = value
             case Expr(type=TileType() as tile):
                 self.tiled = True
@@ -8868,10 +8793,10 @@ class Builder:
                 else:
                     var = self.declare(name, TileType(tile.dtype, tile.shape, self.lane_kind(value, node)), node)
                 self.out.append(TileAssign(var, value, span=span))
-                if tile.dtype.is_py and isinstance(value, Fill):  # `zeros(r, c)`: its first accumulation types it
+                if tile.dtype.is_py and isinstance(value, Fill):
                     self.weak[name] = Weak([(self.out, len(self.out) - 1)])
                 if self.assigned[name] == 1 and not has_invalid_lane(value, self.whole_tiles):
-                    self.whole_tiles |= {var.name}  # its one value has no invalid lane, so no reduction of it is empty
+                    self.whole_tiles |= {var.name}
             case Expr():
                 if isinstance(existing, Var) and isinstance(existing.type, Dtype):
                     existing = self.retype(name, existing, element_dtype(value.type), node) or existing
@@ -8896,7 +8821,7 @@ class Builder:
                     if isinstance(value, Const):
                         self.weak[name].sites.append((self.out, len(self.out) - 1))
                     else:
-                        del self.weak[name]  # a computed value: this local keeps the type it has
+                        del self.weak[name]
 
     def seeded(self, value: Expr, node: ast.AST) -> Expr:
         """`value` converted to the type an earlier capture found for the literal local set first at `node`."""
@@ -8993,7 +8918,7 @@ class Builder:
             raise self.error(node, f"cannot store a tile into a single element of `{name}`")
         value = self.rounded(value, dtype, node)
         found = element_dtype(value.type)
-        adopts = found.is_py and self.arith.common(found, dtype) == dtype  # a literal takes the element's type
+        adopts = found.is_py and self.arith.common(found, dtype) == dtype
         if found != dtype and not adopts and not (found == PY_COMPLEX and dtype.is_complex):
             raise self.error(node, f"cannot store {value.type} into {dtype} tensor `{name}`")
         checked = tuple(self.checked_indices(ref, items, node))
@@ -9284,7 +9209,6 @@ class Builder:
         with self.under(cond):
             body = self.open_block(node.body)
         arms = [] if terminates(node.body) else [(dict(self.maybe_unbound), set(self.env))]
-        # the else arm starts from the names before the `if`, and the names the then arm bound are unbound on its path
         self.maybe_unbound = {**entry, **{name: "branch" for name in set(self.env) - known}}
         with self.under(cond):
             orelse = self.open_block(node.orelse)
@@ -9318,7 +9242,7 @@ class Builder:
         for name in joined:
             picked = ast.IfExp(test, chosen[name], ast.Name(name, ast.Load()))
             self.stmt(self.named(name, picked, node))
-        for name in {*first, *other}.difference(joined):  # bound on one path only, so unbound after the `if`
+        for name in {*first, *other}.difference(joined):
             self.maybe_unbound[name] = "branch"
 
     def held_name(self, name: str, node: ast.AST, prefix: str) -> ast.Name:
@@ -9418,11 +9342,10 @@ class Builder:
         known, entry = set(self.env), dict(self.maybe_unbound)
         self.caught += bool(node.handlers)
         self.finalized += bool(node.finalbody) and not node.handlers
-        body = self.block(node.body)  # captured in source order, so a local's first assignment types it, as in Python
+        body = self.block(node.body)
         self.caught -= bool(node.handlers)
         self.finalized -= bool(node.finalbody) and not node.handlers
         after_body = dict(self.maybe_unbound)
-        # a handler may start after any statement of the body, so the names the body binds are unbound in it
         raised = {**entry, **{name: "try" for name in set(self.env) - known}}
         arms: list[tuple[dict[str, str], set[str]]] = []
         handlers = []
@@ -9735,7 +9658,6 @@ class Builder:
             with self.under(test):
                 body = self.block(case.body)
             arms = [] if terminates(case.body) else [(dict(self.maybe_unbound), set(self.env))]
-        # the arms after this one, and the no-match path, start with the names this arm bound unbound
         self.maybe_unbound = {**entry, **{name: "branch" for name in set(self.env) - known}}
         orelse = self.match_arms(subject, rest, node)
         arms.append((dict(self.maybe_unbound), set(self.env)))
@@ -10027,7 +9949,7 @@ class Builder:
         for argument, count in zip(call.args, counts, strict=True):
             if not (element_dtype(count.type).is_int or element_dtype(count.type) == PY_INT):
                 raise self.error(argument, f"`items(n)` needs an integer count, got {count.type}")
-        dtype = I64  # a launch keeps every extent below 2**62, so the index and its advance never leave 64 bits
+        dtype = I64
         bindings: list[tuple[Var, Expr]] = []
         sized = [self.coerce(count, dtype, node) for count in counts]
         if len(counts) == 1:
@@ -10047,13 +9969,10 @@ class Builder:
         if names == [WHOLE_ARRAY_INDEX]:
             self.exact_items.add(index.name)
         self.out.append(Assign(index, geometry("grid.thread_rank"), span=span))
-        # the index stays below the count, so index plus stride stays in i64 and the advance needs no check
         advance: Stmt = Assign(index, Binary(dtype, Op.WADD, index, stride, span=span), span=span)
-        # a thread of the gridded form walks its run one index at a time
         step: Stmt = Assign(index, Binary(dtype, Op.WADD, index, Const(dtype, 1, span=span), span=span), span=span)
         bind = tuple(Assign(var, part, span=span) for var, part in bindings)
         grid = self.grid_pair(index, total, sized, bindings, call) if gridded else None
-        # the gridded form ends a thread's loop at the end of its run, which is the count for any other launch
         runs = grid is None and self.target.contiguous_items
         count = self.coerce(total, dtype, node)
         stop = self.item_stop(index, count, stride, node) if runs else count if grid is None else grid[2]
@@ -10075,7 +9994,6 @@ class Builder:
         if grid is None:
             self.out.extend((divided, *(() if cut is None else cut[1])))
             return
-        # two loops, not one loop that chooses its names: a compiler flattens such a choice and divides in both
         on_grid, pair, _ = grid
         read = While(condition, (*pair, *body, step), span=span, items=index)
         self.out.append(If(on_grid, (read,), (divided,), span=span))
@@ -10277,7 +10195,7 @@ class Builder:
                 dict(self.maybe_unbound),
             )
             self.inline(module, fn, loop, owner, consumer)
-            self.join_arms(known, [(entry, known)], "loop")  # a generator may yield nothing, so its body may not run
+            self.join_arms(known, [(entry, known)], "loop")
             return
         if isinstance(loop, ast.Call):
             name = dotted(loop.func)
@@ -10338,7 +10256,7 @@ class Builder:
             return
         span = self.module.span(node)
         dtype = lo.dtype
-        counts = self.is_count(lo) and self.is_count(hi)  # so the variable runs between two counts
+        counts = self.is_count(lo) and self.is_count(hi)
         if not isinstance(hi, Const):
             hi = self.expr(self.hold(hi, node, "_stop"))
         leaving = self.leaving(node, leave)
@@ -10360,7 +10278,7 @@ class Builder:
         span, dtype = self.module.span(node), lo.dtype
         counter, end = self.fresh("_index"), self.fresh("_end")
         if not (isinstance(bound := self.env.get(target), Var) and bound.name in self.locals):
-            self.declare(target, dtype, node)  # an earlier loop's variable is out of scope here: the loop gets its own
+            self.declare(target, dtype, node)
         self.out.append(Assign(self.declare(counter, dtype, node), self.coerce(lo, dtype, node), span=span))
         self.env[end] = hi
         test = ast.Compare(ast.Name(counter, ast.Load()), [ast.Lt()], [ast.Name(end, ast.Load())])
@@ -10471,7 +10389,7 @@ class Builder:
         )
 
     def stride_offset(self, first: Expr, index: Expr, step: int, node: ast.AST, *, previous: bool = False) -> Expr:
-        if previous:  # `count - 1` is not computed for an empty range, where it would underflow a register type
+        if previous:
             span, dtype = self.module.span(node), element_dtype(index.type)
             last = self.binary(Op.SUB, index, Const(PY_INT, 1, span=span), node)
             index = Select(

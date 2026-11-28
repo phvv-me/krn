@@ -1,5 +1,3 @@
-# One-call bottleneck profiling and GPU-contention gating.
-
 from typing import TYPE_CHECKING
 
 from ..enums import Activity
@@ -55,8 +53,6 @@ def _run[T, S](
         fn()
     if sync is not None:
         sync()
-    # No kinds named is the default: the profiler asks for what the host collects and reports it unavailable where the
-    # host collects nothing. Named kinds are a request, so the profiler refuses the ones the host lacks.
     deep = Profiler.Feature.ACTIVITY if kinds else Profiler.Feature(0)
     named = Profiler.Feature.SPANS | Profiler.Feature.DEVICE | deep
     with Profiler(

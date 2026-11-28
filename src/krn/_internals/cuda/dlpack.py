@@ -1,10 +1,3 @@
-"""DLPack exchange of device buffers: the capsule that exports one, and the lease on the tensor another library exports.
-
-An export keeps its buffer alive in a registry until a consumer runs the managed tensor's deleter. A consumer takes the
-capsule's tensor as a lease, and the lease runs the deleter when it is collected. A capsule nobody took releases its
-export at a later export, once nothing holds the capsule, since a capsule's own destructor cannot run Python.
-"""
-
 import ctypes
 import sys
 from types import CapsuleType
@@ -17,13 +10,12 @@ from ..dlpack_abi import DELETER, DLDataType, DLDevice, DLManagedTensor, DLTenso
 if TYPE_CHECKING:
     from .buffer import DeviceBuffer
 
-KDL_CUDA = 2  # the DLPack device type of CUDA device memory
+KDL_CUDA = 2
 _NAME, _TAKEN = b"dltensor", b"used_dltensor"
-_KINDS = {"i": 0, "u": 1, "f": 2, "b": 6}  # kDLInt, kDLUInt, kDLFloat, kDLBool
+_KINDS = {"i": 0, "u": 1, "f": 2, "b": 6}
 _CODES = {code: kind for kind, code in _KINDS.items()}
-_UNHELD = 2  # references to a capsule held by its export alone: the export's attribute, and the argument of getrefcount
+_UNHELD = 2
 
-# taken by item, so each is a function object of krn's own (see `krn.runtime.interop`)
 _api = ctypes.pythonapi
 _new_capsule = _api["PyCapsule_New"]
 _new_capsule.restype, _new_capsule.argtypes = ctypes.c_void_p, [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_void_p]
@@ -36,7 +28,7 @@ _capsule_rename.restype, _capsule_rename.argtypes = ctypes.c_int, [ctypes.c_void
 _decref = _api["Py_DecRef"]
 _decref.restype, _decref.argtypes = None, [ctypes.c_void_p]
 
-_EXPORTS: dict[int, _Export] = {}  # managed tensor address -> the export it describes, alive until its deleter runs
+_EXPORTS: dict[int, _Export] = {}
 
 
 class Lease:

@@ -1,12 +1,3 @@
-"""The rows every target has: the lowest-ranked form of a node, which a more specific row of a vendor replaces.
-
-A group reduction or scan is a butterfly or a Hillis-Steele ladder of shuffles, in the order today's lane tree fixes
-(`nvvm/reduce_tree.py`): a lane's own value is the first operand of every combine, so the order of a float sum and the
-NaN a maximum keeps are the same on every target. A target with a native sum (`nv.redux_sync`, `apple.simd_sum`)
-replaces it where the mode allows. The planned shuffles these rows emit are legalized in the next round, by the rows of
-the target. Nodes a target spells itself stay (`keep`), and an atomic is checked against the target's table.
-"""
-
 from ....compiler.dtypes import I32, U32
 from ....compiler.ir import Op as Arith
 from ....errors import TargetError

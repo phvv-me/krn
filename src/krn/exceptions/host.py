@@ -1,9 +1,3 @@
-"""Host delivery: the kernel's failures as the exceptions it raised, with where they came from as notes.
-
-deliver is the one host path a launch's failures take: equal failures become one member, each member is rebuilt once,
-and the launch raises what assemble returns for them.
-"""
-
 from collections.abc import Sequence
 
 from .._internals.dataclass import value

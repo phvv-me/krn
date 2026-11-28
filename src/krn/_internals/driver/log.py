@@ -1,26 +1,19 @@
-"""The driver's own error log, read after a failed call so that the error carries the driver's words.
-
-The log is the buffer of at most 100 entries that `cuLogsDumpToMemory` copies out. The entry point is probed first, and
-a read that cannot complete says why: the entry point is missing or cannot be called, the dump returned a status, or
-the buffer could not hold every retained entry. Device exception records are krn's own and are never read here.
-"""
-
 from enum import StrEnum, auto
 from types import ModuleType
 
 from ..dataclass import value
 
 ENTRY_POINT = "cuLogsDumpToMemory"
-CAPACITY = 25_600  # bytes that hold every retained entry, as the CUDA Programming Guide documents
-NOT_FOUND, NOT_SUPPORTED, INVALID_VALUE = 500, 801, 1  # CUDA_ERROR_NOT_FOUND, CUDA_ERROR_NOT_SUPPORTED, INVALID_VALUE
-TRUNCATION_WORD = "truncated"  # the guide prepends a notice but does not spell it; matched on the first line
+CAPACITY = 25_600
+NOT_FOUND, NOT_SUPPORTED, INVALID_VALUE = 500, 801, 1
+TRUNCATION_WORD = "truncated"
 
 
 class LogState(StrEnum):
-    COMPLETE = auto()  # every retained entry is in `text`
-    UNAVAILABLE = auto()  # the entry point is absent or could not be called; `detail` says which
-    FAILED = auto()  # the dump returned a status; `detail` keeps its number
-    TRUNCATED = auto()  # the buffer could not hold every retained entry; `text` is what fit, if anything
+    COMPLETE = auto()
+    UNAVAILABLE = auto()
+    FAILED = auto()
+    TRUNCATED = auto()
 
 
 @value

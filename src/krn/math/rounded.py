@@ -1,11 +1,3 @@
-"""The operations a rounding mode selects: `math.add(a, b, T.rd)` lowers as `add_rd` here does.
-
-Each is the float32 operation rounded toward one side. `krn.math` names them as the modes of `add`, `sub`, `mul`,
-`div`, `fma`, `recip` and `sqrt`, and registers on them the rows of the other float types (`half_directed`,
-`half_fused`, `wide_rows`); a mode of `sqrt` or `recip` of a half is a table of every code.
-None is public.
-"""
-
 from .. import math
 from .._internals.operation import native, operation
 from ..compiler.dtypes import F32

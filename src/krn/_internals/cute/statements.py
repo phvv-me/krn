@@ -1,10 +1,3 @@
-"""Prints the statements of a tile-only kernel as CuTe DSL, one indented line per statement, for the thread's element.
-
-A tile statement runs in every thread, at the thread's coordinates, so a tile store writes the thread's element and a
-matrix product accumulates its reduction in a loop over the tile's inner axis. `pipelined` and `stages` on a loop are
-scheduling hints that CuTe DSL does not take here, so they print as a plain `range` loop.
-"""
-
 from ...compiler.ir import (
     Accumulate,
     Assign,
@@ -81,7 +74,7 @@ class CuTeStatements(Statements):
                 lines = [f"{pad}if {expressions.render(cond, ())}:", *self.block(then, depth + 1)]
                 return lines + ([f"{pad}else:", *self.block(orelse, depth + 1)] if orelse else [])
             case CopyIssue() | CopyComplete() | Consume() | Release():
-                return []  # a copy prints nothing: its ring reads print as the plain loads of their tiles
+                return []
             case _:
                 raise self.refuse(stmt)
 

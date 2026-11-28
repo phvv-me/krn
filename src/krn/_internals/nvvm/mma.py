@@ -1,9 +1,3 @@
-"""The matrix product of one warp: `mma.sync.aligned.m16n8k16` with f16 or bf16 operands and f32 accumulators, its
-operands loaded from shared memory by `ldmatrix`. The fragment tables are the PTX ISA's: a lane holds the registers
-that the `*_elements` methods name, and the tests check that every element of each operand is held exactly once.
-Every instruction is an `llvm.nvvm` intrinsic that llvmlite's NVPTX backend compiles to the expected PTX, so no
-inline PTX is written."""
-
 from ...compiler.dtypes import BF16, F16, Dtype
 from ...errors import Span, TargetError
 from .address import SHARED_SPACE, TileAddress
@@ -13,7 +7,7 @@ from .llvm_type import TARGET
 MMA = "llvm.nvvm.mma.m16n8k16.row.col.{suffix}"
 LDMATRIX = "llvm.nvvm.ldmatrix.sync.aligned.m8n8.{count}{transpose}.b16"
 MMA_SUFFIX = {F16: "f32.f32", BF16: "bf16"}
-A_REGISTER_ORIGIN = ((0, 0), (8, 0), (0, 8), (8, 8))  # the (row, col) of each A register's first element
+A_REGISTER_ORIGIN = ((0, 0), (8, 0), (0, 8), (8, 8))
 NOT_COVERED = "the mma.sync m16n8k16 path covers f16 and bf16 operands with f32 accumulators"
 OPEN_INSTEAD = "keep the per-element fma fold, which is the matrix product of every other route"
 F32_STRUCT = "{float, float, float, float}"

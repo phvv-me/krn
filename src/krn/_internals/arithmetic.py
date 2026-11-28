@@ -1,6 +1,3 @@
-"""Integer arithmetic the divisions share and the standard library lacks. Host side; kernels use `krn.math.cdiv`."""
-
-
 def ceildiv(numerator: int, denominator: int) -> int:
     """The smallest integer not below `numerator / denominator`, for any nonzero denominator.
 

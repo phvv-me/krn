@@ -1,5 +1,3 @@
-"""`Conv`, a convolution's arguments, applied by calling it on the input and the weights."""
-
 from ... import Tensor
 from ... import types as T
 from ..._internals.dataclass import value

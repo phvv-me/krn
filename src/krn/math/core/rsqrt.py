@@ -21,7 +21,7 @@ def _rsqrt(_: Services, operands: tuple[Expr, ...], shape: Shape, span: Span) ->
 
 @Versioned
 @_elementwise
-@native(NV, nvvm={F16: "libm.rsqrt", BF16: "libm.rsqrt"})  # `hrsqrt` of the CUDA headers
+@native(NV, nvvm={F16: "libm.rsqrt", BF16: "libm.rsqrt"})
 @compose(_rsqrt, NV, Apple, operands=FLOAT32_64)
 @operation
 def rsqrt[F: fp](x: F) -> F:
@@ -46,7 +46,6 @@ def rsqrt[F: fp](x: F) -> F:
     low = fma(x, estimate, -high)
     residual = fma(-high, estimate, 1.0) - low * estimate
     refined = fma(0.5 * estimate, residual, estimate)
-    # a zero, an infinity and a NaN estimate are the answer already, and their residual is no number
     return where((estimate - estimate == 0.0) and (estimate != 0.0), refined, estimate)
 
 
@@ -58,7 +57,7 @@ def _(x: bf16):
     reciprocal root is that of half the count, times 2**66, and a NaN below zero."""
     word = bitcast(x, u16)
     result = rsqrt(x.to(f32)).to(x.dtype)
-    if (word & 0x7F80) == 0 and (word & 0x007F) != 0:  # a subnormal x; a branch keeps the other values as they are
+    if (word & 0x7F80) == 0 and (word & 0x007F) != 0:
         above = (rsqrt((word & 0x007F).to(f32) * 0.5) * 7.378697629483821e19).to(x.dtype)
         result = where(word > 0x8000, nan, above)
     return result

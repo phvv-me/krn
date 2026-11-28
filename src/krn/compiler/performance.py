@@ -1,5 +1,3 @@
-"""Warnings about computed compiler facts, independent of compiler choices."""
-
 import warnings
 from threading import RLock
 
@@ -43,7 +41,6 @@ def warn_once(
     with _lock:
         if key in _seen:
             return
-        # Mark after emission so warnings promoted to errors remain repeatable.
         warnings.warn_explicit(f"{source} on {target}: {message}", category, span.file, span.line)
         _seen.add(key)
 

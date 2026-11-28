@@ -1,7 +1,3 @@
-"""The log-gamma function and the regularized incomplete gamma and beta functions of scipy.special, as plain krn code
-over the strict primitives of `krn.math`. Each keeps scipy's special cases: a domain error gives NaN, and the limits
-at zero and infinity are those of the regularized functions. Each docstring states its measured error on the device."""
-
 from ... import math
 from ..._internals.forms import RealVersioned
 from ..._internals.operation import operation
@@ -10,7 +6,6 @@ from ...types.numbers.floating import f32, fp
 from ._loggamma_one_to_two import _loggamma_one_to_two
 from ._stirling_series import _stirling_series
 
-# the approximate f32 version: SHIFTS steps up to LIMIT, then Stirling's series 1 / (12 y) - 1 / (360 y**3) + ...
 SHIFTS = 8
 LIMIT = 8.0
 HALF_LOG_TWO_PI = 0.9189385332046727
@@ -46,10 +41,10 @@ def gammaln[F: fp](x: F) -> F:
     is 3e-16 in float64 and 1e-7 in float32."""
     arg = math.where(x < 0.0, 1.0 - x, math.where(x < 1.0, x + 1.0, x))
     direct = _lgamma_from_one(arg)
-    sine = math.sinpi(x - math.rint(x))  # the nearest integer is removed exactly, so a pole's sine is exactly zero
+    sine = math.sinpi(x - math.rint(x))
     reflected = 1.1447298858494002 - math.log(math.abs(sine)) - direct
     value = math.where(x < 0.0, reflected, math.where(x < 1.0, direct - math.log(x), direct))
-    value = math.where(x == -math.inf, x + x, value)  # scipy's gammaln(-inf) is -inf, although gamma(-inf) is NaN
+    value = math.where(x == -math.inf, x + x, value)
     return math.where(x == math.inf, x, value)
 
 

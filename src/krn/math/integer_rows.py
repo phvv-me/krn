@@ -1,13 +1,3 @@
-"""The integer rows of the functions of `krn.math` that are closed over the integers.
-
-A function of the reals whose result for an integer is an integer of the same type takes that integer: a rounding
-leaves it as it is, an extremum picks one operand, a positive difference, a sign taken from another value and a
-product with a sum stay whole, and a test of a float's special values has one answer. Each row is
-krn source in the operand's own type, so nothing is converted: `floor(i)` is `i`, never a float. A function whose
-result leaves the integers (`sqrt`, `exp`, `div`) has no row, and is refused by name with the conversion to write.
-`krn.math` registers each row on its function for the integer types it takes.
-"""
-
 from .. import math
 from ..types.numbers.integer import Integer, i32, u1
 

@@ -1,12 +1,3 @@
-"""Every device intrinsic, the vendors that lower it, and where numba-cuda-mlir's `cuda` namespace lands in it.
-
-A row lists the vendors with a lowering (`lowered`) and, among them, the ones whose lowering is a software sequence
-(`composed`). A row on a vendor outside `lowered` is refused, and the message names the target. The table holds no
-source text: each backend writes its own instructions from the row name. `NUMBA_CUDA_MLIR` is the list of names of
-numba-cuda-mlir 0.6.0 that the tests check against (copied from nvidia.github.io/numba-cuda-mlir/latest/reference/
-kernel.html on 2026-10-31).
-"""
-
 import math
 import re
 import struct
@@ -56,20 +47,18 @@ def sig(text: str, *, T: str = "") -> Signature:
 class Entry:
     name: str
     summary: str
-    lowered: frozenset[str]  # the vendors that lower the row; any other target refuses the call
+    lowered: frozenset[str]
     feature: Feature | None = None
     note: str = ""
-    numba: tuple[str, ...] = field(default=())  # the names in numba-cuda-mlir this entry covers
-    composed: frozenset[str] = frozenset()  # the vendors among `lowered` whose lowering is a software sequence
+    numba: tuple[str, ...] = field(default=())
+    composed: frozenset[str] = frozenset()
     signature: Signature | None = None
     reference: Reference | None = None
     sm: int = 0
     parts: tuple[str, ...] = ()
     atomic: tuple[AtomicOp, str] | None = None
-    collective: bool = False  # every lane of its group must reach it: a barrier, or a lane-exchanging operation
-    impure: bool = (
-        False  # changes state that a second evaluation would repeat: a write, an arrival, a fence or a collective
-    )
+    collective: bool = False
+    impure: bool = False
 
     def lowers(self, target: Target) -> bool:
         """The target's printer spells the row, and the target's level meets the minimum the row names (no minimum on
@@ -84,8 +73,8 @@ class Entry:
 
 
 _ALL_VENDORS = frozenset({"nv", "amd", "apple", "cpu", "intel"})
-_PRINTERS = {target.vendor: target.dialect for target in all_targets()}  # the printer each vendor's row is spelled by
-_NV_ONLY = frozenset({"nv"})  # NVIDIA SIMD rows: `krn.lang.nv` SIMD and the dot products krn.math prints on NVIDIA
+_PRINTERS = {target.vendor: target.dialect for target in all_targets()}
+_NV_ONLY = frozenset({"nv"})
 
 
 def _axes(name: str, summary: str, lowered: frozenset[str], numba: str) -> list[Entry]:
@@ -109,7 +98,6 @@ def _warp_reduce_reference(op: str, *values: int, bits: int, kind: str) -> int:
     return _signed(result & mask, bits) if kind == "s" else result & mask
 
 
-# Standard-library reference semantics; vendor lowerings are independent below.
 def _inverse_erf(x: float) -> float:
     if abs(x) == 1:
         return math.copysign(math.inf, x)
@@ -408,7 +396,6 @@ def _packed_encode(value: float, bf: bool) -> int:
             return int.from_bytes(struct.pack("<e", value), "little")
         except OverflowError:
             return 0xFC00 if value < 0 else 0x7C00
-    # Round the binary64 significand directly, avoiding a binary32 double rounding.
     word = int.from_bytes(struct.pack("<d", value), "little")
     sign = (word >> 48) & 0x8000
     if not math.isfinite(value):
@@ -482,10 +469,6 @@ def _packed_reference(op: str, bf: bool, *values: Number, bits: int, kind: str) 
     return result
 
 
-# The precise Metal function of each libm name krn lowers, read by the AIR printer and by the catalog alike. Metal's fast
-# forms (air.fast_*) are never used: a row named `fast.<name>` prints the precise `<name>` function on Apple, which the
-# AIR dialect resolves by dropping `fast_`, so the two targets differ in the bits of a result, never in its accuracy
-# class. A name missing here has no precise Metal function, and is refused.
 METAL_LIBM: Mapping[str, str] = {
     "exp": "air.exp", "exp2": "air.exp2", "exp10": "air.exp10", "log": "air.log", "log2": "air.log2",
     "log10": "air.log10", "sin": "air.sin", "cos": "air.cos", "tan": "air.tan", "asin": "air.asin",
@@ -493,12 +476,10 @@ METAL_LIBM: Mapping[str, str] = {
     "rsqrt": "air.rsqrt", "fmod": "air.fmod", "nextafter": "air.nextafter", "ldexp": "air.ldexp",
     "copysign": "llvm.copysign", "round": "air.round", "sinh": "air.sinh", "cosh": "air.cosh", "asinh": "air.asinh",
     "acosh": "air.acosh", "atanh": "air.atanh", "sinpi": "air.sinpi", "cospi": "air.cospi", "tanpi": "air.tanpi",
-    "sqrt": "llvm.sqrt",  # the LLVM intrinsic every float32 square root prints, at the half width for f16
+    "sqrt": "llvm.sqrt",
     "ceil": "llvm.ceil", "trunc": "llvm.trunc", "rint": "llvm.rint", "abs": "llvm.fabs", "floor": "llvm.floor",
 }  # fmt: skip
 
-# The C library's precise float functions the host CPU backend calls, by the names krn gives them: float32 is `name` with
-# an `f` appended. A name missing here has no C library form that the backend lowers, and is refused.
 HOST_LIBM: frozenset[str] = frozenset(
     {
         "exp", "exp2", "exp10", "log", "log2", "log10", "pow", "sin", "cos", "tan", "asin", "acos", "atan", "atan2",
@@ -506,19 +487,13 @@ HOST_LIBM: frozenset[str] = frozenset(
         "cbrt", "hypot", "erf", "erfc", "log1p", "expm1", "copysign", "nextafter",
     }
 )  # fmt: skip
-# `sinpi`, `cospi` and `tanpi` are not among them: no host libm exports them, and the sine of x times a rounded pi is
-# not their value at a whole x or a large one, so `krn.math` gives the CPU rows that reduce x first
 
-# The libm functions Metal has for a half too, under the same name
 METAL_HALF: frozenset[str] = frozenset(
     {"acos", "asin", "cos", "cosh", "exp", "exp10", "exp2", "log", "log10", "log2", "sin", "sinh", "tanh"}
 )
-# The libm functions krn takes from NVIDIA's own headers for a half, `h<name>` of `cuda_fp16.h` and `cuda_bf16.h`,
-# and from its compiler for a binary128, `__nv_fp128_<name>`: the ones linked and measured so far
 NV_HALF: frozenset[str] = frozenset({"exp", "log", "sin", "tanh"})
 NV_QUAD: frozenset[str] = frozenset({"exp", "log", "sin", "tanh"})
 
-# The libm names libdevice has no function of, so NVIDIA prints none for them and the operation composes the result
 LIBDEVICE_LACKS: frozenset[str] = frozenset({"tanpi"})
 
 
@@ -618,13 +593,10 @@ _BIT_ROWS = (
     ),
     ("lop3", "a: u32, b: u32, c: u32, table: const -> u32", ""),
 )
-# the rows NVIDIA composes from PTX bit instructions; funnelshift is one CUDA intrinsic
 _BIT_NV_WRAPPED = ("bfe", "bfi", "lop3", "byte_perm")
 
 
-COMPOSED_ON_APPLE = frozenset(
-    {"erf", "erfc", "expm1", "hypot", "log1p"}
-)  # Apple composites (krn.math), no precise Metal form
+COMPOSED_ON_APPLE = frozenset({"erf", "erfc", "expm1", "hypot", "log1p"})
 
 
 def _libm_entry(name: str, params: str, summary: str) -> Entry:
@@ -843,7 +815,6 @@ ENTRIES += tuple(
     for name, signature in _PACKED_ROWS
 )  # fmt: skip
 
-# The atomics the Intel backend lowers to one built-in on block scope; INC and DEC have none there.
 INTEL_BLOCK_ATOMICS = frozenset(
     {
         AtomicOp.ADD,
@@ -868,8 +839,6 @@ def _cache_reference(x: Number, *, bits: int, kind: str) -> Number:
     return x
 
 
-# The Metal and host printers refuse these hints by name, so neither lowers them (probed on apple_m4 and neon,
-# 2026-11-13); ldca and stwb are the two both lower, and the prefetches are no-ops on both. The row stays on nv and amd.
 _METAL_AND_HOST_REFUSE_CACHE_HINT = frozenset({"ldg", "ldcg", "ldcs", "ldlu", "ldcv", "stcg", "stcs", "stwt"})
 
 
@@ -925,7 +894,6 @@ def _round_binary32(value: Fraction, mode: str, negative: bool, *, square_root: 
         math.isqrt(scaled.numerator // scaled.denominator) if square_root else scaled.numerator // scaled.denominator
     )
     if lower >= 1 << 24:
-        # The hypothetical next lattice point is 2**128; its midpoint with FLT_MAX is the RN overflow threshold.
         nearest_overflows = value >= (1 << 128) - (1 << 103)
         infinite = nearest_overflows if mode == "rn" else mode == ("rd" if negative else "ru")
         return _bits_float(sign | (0x7F800000 if infinite else 0x7F7FFFFF))
@@ -1010,7 +978,6 @@ BY_NAME = {entry.name: entry for entry in ENTRIES}
 FUNCTIONS: dict[str, Entry] = {entry.name: entry for entry in ENTRIES if entry.signature is not None}
 
 OPERATORS: dict[str, str] = {
-    # the numba-cuda-mlir names that are plain Python in this language, and what to write instead
     "shared.array": "shared_array(dtype, size)",
     "local.array": "local_array(dtype, size)",
     "const.array_like": "constant(values)",

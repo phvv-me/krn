@@ -1,18 +1,3 @@
-"""The textual form of the IL, as docs/ir-grammar.md states it: `format_kernel` prints a kernel, a dispatch plan
-included. `parse_kernel` in `il.parse` reads the text back, so `canonicalize(parse_kernel(format_kernel(k))) ==
-canonicalize(k)`. This module needs no lark, so `explain()` prints the planned text without the parser's dependency.
-
-The text is one operation a line over single-assignment values. An operation's result is `%name: type`, a constant, an
-entry argument, a loop variable or a region argument is a bare `name`, and a value without a name hint is `%0`, `%1` and
-so on. Two values that share a hint are told apart by a suffix (`acc`, `acc.1`), which the reader strips again. Every
-operation prints its attributes inside `<>` and its operands inside `()` from the fields its class declares, so a new
-operation, a vendor node of the legal stage included, needs no change here. A source span is not printed.
-
-A hint is spelled as a name (every other character becomes `_`), so a hint such as `grid.x` reads back as `grid_x`: a
-kernel whose hints are names round-trips exactly, and any kernel prints to text that is a fixed point of print, parse
-and print. The printer refuses a region on an operation other than `for`, `if` and `while`.
-"""
-
 import json
 import re
 from collections import Counter
@@ -28,18 +13,16 @@ from .regions import Dispatches, Function, Inline, Kernel, Region
 from .types import PtrType, Type, VecType
 from .values import Value
 
-RESERVED = frozenset({"true", "false", "none", "inf", "nan"})  # names the reader gives a meaning of their own
+RESERVED = frozenset({"true", "false", "none", "inf", "nan"})
 LAUNCH_AXES = "xyz"
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _PATH = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*")
-SPECIAL_OPS = frozenset(
-    {ops.Const, ops.Load, ops.Store, ops.Call, ops.For, ops.If, ops.While}
-)  # printed by their own forms
+SPECIAL_OPS = frozenset({ops.Const, ops.Load, ops.Store, ops.Call, ops.For, ops.If, ops.While})
 _HEAD_FIELDS: dict[type[Op], frozenset[str]] = {
     ops.Binary: frozenset({"op"}),
     ops.Unary: frozenset({"op"}),
     ops.Index: frozenset({"kind", "axis"}),
-}  # fields the printed head carries
+}
 
 
 def format_kernel(plan: Kernel | Dispatches) -> str:
@@ -77,7 +60,7 @@ def _word(text: str) -> str:
     return text if _PATH.fullmatch(text) and text not in RESERVED else json.dumps(text)
 
 
-type Scalar = bool | int | float | str | Enum | Type | None  # what an attribute or a constant holds
+type Scalar = bool | int | float | str | Enum | Type | None
 type Attribute = Scalar | tuple[Attribute, ...]
 
 
@@ -96,7 +79,7 @@ def _scalar(value: Scalar) -> str:
             return repr(value)
         case str():
             return _word(value)
-    return str(value)  # a type node spells itself
+    return str(value)
 
 
 def _attribute(value: Attribute) -> str:

@@ -1,12 +1,3 @@
-"""How much of a launch one thread runs in sequence, read from the loops of a kernel's body.
-
-A launch has a width, the threads it starts, and a depth, the loop passes one of those threads runs one after another.
-On a GPU a thread waits for each load of a pass in turn (about 100 ns a pass on the Apple M4 Pro, 2026-11-14), so the
-time of a launch is at least its depth times that latency, however many threads run beside it: a row walked by one
-thread is slow whatever the device. A thread with nearly nothing to do is the opposite waste, since starting it is the
-cost. `passes` counts the depth before anything runs, so `explain()` can say which of the two a launch risks.
-"""
-
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 
@@ -15,7 +6,7 @@ from .ir import Assign, Expr, For, If, Kernel, Stmt, Try, While
 from .space import Operand, Unreadable, closed, evaluate
 from .validity import walk
 
-DEEP = 4096  # passes beyond which one thread's chain, not the device's rate, is likely to set the time of a launch
+DEEP = 4096
 
 
 @value
@@ -63,7 +54,7 @@ class _Counter:
         match statement:
             case For(lo=lo, hi=hi, step=step, body=body):
                 return self._trips(lo, hi, step) * max(1, self.of(body))
-            case While(items=index, body=body):  # a plain `while` has no count to read
+            case While(items=index, body=body):
                 self.open |= index is None
                 return (1 if index is None else self.strided) * max(1, self.of(body))
             case If(then=then, orelse=orelse):
@@ -89,7 +80,6 @@ def passes(kernel: Kernel, arguments: Mapping[str, Operand], threads: int) -> Pa
     for statement in walk(kernel.body):
         if isinstance(statement, Assign):
             written[statement.var.name].append(statement.value)
-    # a local the two forms of an `items(n, m)` loop both write holds one value when the writes are one expression
     single = {name: values[0] for name, values in written.items() if all(value == values[0] for value in values)}
     counter = _Counter(arguments, -(-max(counts, default=1) // threads), single)
     count = counter.of(kernel.body)

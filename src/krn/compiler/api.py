@@ -1,5 +1,3 @@
-"""Frontend slice of krn: capture a kernel from its source, check it, lower it and print the target's source."""
-
 from ..errors import CaptureError
 from .artifacts import emit, inspect_kernel
 from .capture import capture

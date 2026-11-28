@@ -1,8 +1,3 @@
-"""Which device runs a launch: explicit launch, device scope, the one device the arguments live on, then the default.
-
-Pure over devices, so it never builds or opens one and never copies memory.
-"""
-
 from collections.abc import Iterable
 from enum import StrEnum, auto
 from typing import TYPE_CHECKING

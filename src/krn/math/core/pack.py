@@ -24,7 +24,7 @@ def _pack(lower: Services, operands: tuple[Expr, ...], shape: Shape, span: Span)
         if index:
             part = lower.binary(Op.SHL, part, Const(U32, index * lane.bits, span=span))
         word = part if word is None else lower.binary(Op.OR, word, part)
-    assert word is not None  # a packed word has at least two lanes
+    assert word is not None
     return lower.convert(packed(lane), word)
 
 

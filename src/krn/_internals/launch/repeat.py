@@ -1,5 +1,3 @@
-"""A recent launch of a launcher, kept so that a call with the same arguments submits it again."""
-
 import weakref
 from collections.abc import Callable, Hashable, Sequence
 from dataclasses import is_dataclass
@@ -19,7 +17,6 @@ if TYPE_CHECKING:
     from ...backends.staged import Staged
     from ...runtime.api import HostArgument
 
-# a number type, a kernel and a struct of numbers are held as themselves
 type Held = weakref.ref[Tensor] | tuple[type, str] | Sketch | Kernel | Form | DataclassInstance
 
 
@@ -75,7 +72,7 @@ def layout_key(arguments: Sequence[HostArgument]) -> tuple[Hashable, ...] | None
     the same layouts take it encoded again: each tensor's type and view but for its owner, and each other value as
     `Repeat` holds it. None for two tensors of one storage, which only a launch's full checks admit, and for a value
     no launch is kept encoded for."""
-    storages: set[int] = set()  # each storage keeps one allocation record, which its views share
+    storages: set[int] = set()
     key: list[Hashable] = []
     for argument in arguments:
         if isinstance(argument, Tensor):
@@ -84,7 +81,7 @@ def layout_key(arguments: Sequence[HostArgument]) -> tuple[Hashable, ...] | None
             storages.add(id(argument.allocation))
             key.append(view_key(argument))
         elif isinstance(argument, Kernel | Form):
-            key.append((Kernel, id(argument)))  # a kernel by identity, as `Repeat` holds it
+            key.append((Kernel, id(argument)))
         elif (
             is_sketch_type(argument)
             or is_dataclass(argument)

@@ -1,5 +1,3 @@
-"""Shared host storage, validation, and synchronous snapshots."""
-
 from math import isfinite
 
 import numpy as np

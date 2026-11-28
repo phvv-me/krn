@@ -1,10 +1,3 @@
-"""Profiling kernels: records, reports, benchmarks and stage profiles.
-
-`Profiler` and `span` record regions, `Profile` and its reports read them, `benchmark` and `compare` time kernels,
-`latency` times one hot and cold, and `profile_stages` splits a pipeline into its stages. `Tracer` and `Vendor` name
-the vendor tracers that feed the records; the `perf` extra installs the ones of this machine.
-"""
-
 from .benchmark import BenchSample, benchmark, compare
 from .bottleneck.report import ProfileReport
 from .enums import Activity, Bound

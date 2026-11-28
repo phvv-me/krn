@@ -1,5 +1,3 @@
-"""What the brackets of a kernel name: one device, one launch geometry or one declared configuration, never a mix."""
-
 from typing import TYPE_CHECKING
 
 from .api import Device, Launch

@@ -1,5 +1,3 @@
-"""How a vendor's GPU runs a tile of short lines: the shape `constants.TILE_SHAPES` holds for each vendor."""
-
 from ... import Const, struct
 
 

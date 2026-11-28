@@ -1,10 +1,3 @@
-"""A relayout of a register tile between two lane maps, through shared memory, printed as IR. When an element changes
-lane, a barrier first frees the staging tile for reuse, each lane stores the elements it owns under the source map at
-their swizzled addresses, a second barrier orders those stores before any load, and each lane then loads the elements
-it owns under the target map. The relayout carries these barriers itself, so the user never writes one for it. The
-compile-time check that the stores and loads are bank free is `Layout.verify_exchange`, run when the exchange is
-built."""
-
 from ...compiler.lanes import Layout
 from ...compiler.layout import SharedLayout
 from .address import SHARED_SPACE, SharedAddress

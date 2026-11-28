@@ -1,5 +1,3 @@
-"""The device memory of one allocation, which `CUDATensor` addresses and the device library frees."""
-
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING
 

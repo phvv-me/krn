@@ -1,5 +1,3 @@
-"""The reductions `normalize` takes when it is given none: no center, and no scale."""
-
 from ... import kernel
 
 

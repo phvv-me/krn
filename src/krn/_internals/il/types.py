@@ -1,9 +1,3 @@
-"""The types of IL values, and the enums every stage shares.
-
-A scalar is krn's own `Dtype`. The rest are small frozen nodes: a vector of one dtype, a pointer into an address space,
-and the portable and legal extras (a tile, a strided view, a matrix fragment, a vendor fragment, a compile-time fact).
-"""
-
 from enum import StrEnum, auto
 
 from ...compiler.dtypes import I32, U1, Dtype
@@ -13,9 +7,9 @@ from ..dataclass import node
 class Stage(StrEnum):
     """The three legal sets of nodes of one IL, each checked by its verifier (`il.verify`)."""
 
-    PORTABLE = auto()  # what the source says: tiles, views, mutable locals, no schedule, no lanes
-    PLANNED = auto()  # a thread's own loops, explicit staging, group operations, no vendor name
-    LEGAL = auto()  # every node has a spelling in the target's dialect; vendor nodes are named here
+    PORTABLE = auto()
+    PLANNED = auto()
+    LEGAL = auto()
 
 
 class Space(StrEnum):
@@ -154,8 +148,8 @@ class FactType:
 
 type Type = Dtype | VecType | PtrType | TileType | ViewType | FragType | VendorType | FactType
 
-INDEX = I32  # the type of an index value (block.id, thread.id, ...) and of a loop variable unless a value says more
-BOOL = U1  # the type of a comparison, a vote and a mask test
+INDEX = I32
+BOOL = U1
 
 
 def element(type_: Type) -> Dtype:

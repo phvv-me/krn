@@ -1,5 +1,3 @@
-"""Acceptance of an attempt by its evidence: named cases pass and fetched artifacts hash; then lake retention."""
-
 import hashlib
 import json
 import logging

@@ -16,7 +16,7 @@ def _ei_series[F: fp](x: F) -> F:
     for k in range(1, 111):
         power = power * x / k
         total = total + power / k
-    return 0.5772156649015329 + math.log(x) + total  # gamma, Euler's constant
+    return 0.5772156649015329 + math.log(x) + total
 
 
 @kernel

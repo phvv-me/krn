@@ -1,8 +1,3 @@
-"""`info(dtype)`: the limits of a number type, as `numpy.finfo` and `numpy.iinfo` give them, in one function. A float
-has `bits`, `min`, `max`, `eps`, `tiny` and `resolution`; an integer has `bits`, `min` and `max`. Both read the largest
-finite value of `Dtype.max_finite`. On the host the fields are Python numbers, and in a kernel `T.info(x.dtype).max` is
-a weak number that adopts the type it meets."""
-
 import math
 from typing import overload
 

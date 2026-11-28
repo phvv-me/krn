@@ -1,20 +1,3 @@
-"""The warp: the lockstep group of lanes, 32 on NVIDIA and Apple and 64 on AMD CDNA.
-
-`size()` is a capture-time constant of the target, so one source covers both widths, and masks are always 64-bit
-(`Mask`). A `mask` left out means every lane of the warp, and a `width` left out means the whole warp; a smaller power
-of two makes sub-warp segments, as in CUDA's shuffle-xor, which takes the mask, the value, the lane mask and the
-width. Bodies are signature-only: the lowering per target is in `catalog.py`, and the sub-warp groups of `cg` are
-built from these functions. The collectives `sum`, `exclusive_sum`, `argmax` and `argmin` are operations whose bodies
-are the kernels of `cg` over the shuffles, so the CPU and Intel targets, which have none, refuse them. `sum` prints one
-instruction where the target has it: `simd_sum` on Apple for integers of 8 to 32 bits, which wrap at the width as the
-butterfly does, and for floats of 16 and 32 bits under `reproducibility=native`; `redux.sync` on NVIDIA from sm_80 for
-32-bit integers. `exclusive_sum` prints `simd_prefix_exclusive_sum` on Apple for the same integers.
-
-`warp.sum` is a device-semantics operation: its lane width is the target's warp size. A portable reduction never uses
-its tree; it uses the canonical reduction tree of `targets.REDUCTION_WARP`, a fixed 32-lane tree over the elements
-that every target emits, the CPU included, as a software tree (`reduce-canonical`).
-"""
-
 from ..._internals.operation import (
     NO_SHUFFLE,
     NO_SHUFFLE_INSTEAD,
@@ -149,7 +132,7 @@ _SIMD_INTEGERS: dict[Dtype, str] = {
     sint(16): "s.i16",
     U8: "u.i8",
     sint(8): "s.i8",
-}  # the suffix of each integer width that the Apple `simd_sum` and `simd_prefix_exclusive_sum` names take
+}
 
 
 @native(
@@ -158,8 +141,6 @@ _SIMD_INTEGERS: dict[Dtype, str] = {
     impure=True,
     air={dtype: f"air.simd_sum.{suffix}" for dtype, suffix in _SIMD_INTEGERS.items()},
 )
-# Native only: the hardware float sum adds in the pairwise order of offsets 1 to 16, which differs from the butterfly in
-# the last bits, and repeatable and portable pin an order, so they keep the butterfly (CONTRIBUTING rule 13).
 @native(
     Apple,
     collective=True,
@@ -234,7 +215,6 @@ def argmin[T: Scalar](value: T, index: u32) -> tuple[T, u32]:
     return cg.warp_argmin(value, index)
 
 
-# the operands warp.sum takes: integers other than bool, and floats
 _SUMMABLE = (INTEGERS - {U1}) | {F16, BF16, F32, F64}
 refuse(
     sum,
@@ -261,7 +241,6 @@ refuse(
 refuse(exclusive_sum, Intel, reason=NO_SHUFFLE, instead=NO_SHUFFLE_INSTEAD)
 refuse(argmax, Intel, reason=NO_SHUFFLE, instead=NO_SHUFFLE_INSTEAD)
 refuse(argmin, Intel, reason=NO_SHUFFLE, instead=NO_SHUFFLE_INSTEAD)
-# the CPU's one-lane warp answers each lane with its own value, which is not the 32-lane result of the other targets
 ONE_LANE = (
     "warp.{} over the CPU's one-lane warp is each lane's own value, but on every other target it combines 32 lanes, "
     "and the CPU has no 32-lane warp to combine"

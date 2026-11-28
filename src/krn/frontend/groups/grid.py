@@ -1,9 +1,3 @@
-"""The grid: its shape (`gridDim`), the linear ranks of the calling thread and block, and the grid barrier.
-
-Ranks are linear over x, y and z with x varying fastest (`grid_group::thread_rank()` of Cooperative Groups), so
-`grid.thread_rank()` is the index of one item per thread whatever the launch shape. Capture lowers every call here at
-its call site, so each body refuses the host call by name."""
-
 from ...types.numbers.integer import u32, u64
 from ..declarations import intercepted_by_capture
 from ..scopes import Dim3

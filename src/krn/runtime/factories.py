@@ -1,15 +1,3 @@
-"""Host tensors made like torch. `tensor` reads an object through the first interop standard that claims it, in the
-order `krn.runtime.interop` registers them; the factories allocate or fill a tensor on the device they name, or on
-`krn.device()` when none is named.
-
-The standards are DLPack, the CUDA array interface (refused by name), the NumPy array protocol, the buffer protocol,
-then nested sequences and Python scalars. A DLPack producer in host memory is shared without a copy when the CPU device
-can share it (`copy=None`), else copied; `copy=True` always copies, and `copy=False` raises a `TargetError` naming why a
-view is impossible. A copy is dense and C-ordered, so a strided or Fortran-ordered input is normalized, and the
-allocation record names the route taken. Python floats take float32, Python ints int64 and bools bool, as torch does;
-an array keeps its own dtype.
-"""
-
 from typing import overload
 
 import numpy as np
@@ -28,8 +16,8 @@ from .api import Device
 from .arguments import card_dtype, require_dims
 from .interop import ArrayExport, Nested, Request, Source, host_array, read_export
 
-type ArrayLike = Tensor | np.ndarray | Nested  # what the *_like forms read their shape and dtype from
-type Element = type[Scalar] | Selector  # an element type, or a selector the target resolves
+type ArrayLike = Tensor | np.ndarray | Nested
+type Element = type[Scalar] | Selector
 type Shape = int | tuple[int, ...]
 
 
@@ -111,7 +99,6 @@ def _place(export: ArrayExport, dtype: type[Scalar] | None, target: Device, copy
     copied otherwise; device memory is imported on its owner, which the DLPack standard checked is `target`."""
     if export.host:
         array = host_array(export)
-        # the producer's own live memory, which a device may share; a copy the producer made, or a fallback, is copied
         view = array if export.producer is not None and not export.copied else None
         return _from_host(array, dtype, target, copy, export.route, view=view)
     if dtype is None:
@@ -122,7 +109,7 @@ def _place(export: ArrayExport, dtype: type[Scalar] | None, target: Device, copy
             "pass dtype= with the element type the array holds",
         )
     view = target._import_dlpack(_device_producer(export), dtype, write=False, copy=False)
-    return view.copy() if copy is True else view  # a device import has no copy route, so a copy copies the view
+    return view.copy() if copy is True else view
 
 
 def _device_producer(export: ArrayExport) -> SupportsDLPack:
@@ -132,7 +119,7 @@ def _device_producer(export: ArrayExport) -> SupportsDLPack:
     return export.producer
 
 
-_DLPACK_KINDS = "biufc"  # the NumPy dtype kinds NumPy exports through DLPack; an ml_dtypes element is a void kind
+_DLPACK_KINDS = "biufc"
 
 
 def _unshared_reason(array: np.ndarray, target: Device, view: SupportsDLPack | None) -> str:

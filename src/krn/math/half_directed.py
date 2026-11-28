@@ -1,16 +1,3 @@
-"""The sum, the product and the quotient of 2 half precision values rounded toward one side, in the type itself.
-
-Each row takes the result the type rounds to nearest and steps it one place where the exact result lies on the other
-side of it: toward minus infinity, plus infinity or zero. The side is the sign of the exact residual. A sum reads it
-from the error of the sum, which the type holds exactly (Dekker's Fast2Sum). A product and a quotient read it from an
-exact comparison of integers: the significands of 2 halves multiply into 22 bits at most, so that product is formed
-in a `u32`, an integer, and no float wider than the operand's is computed. An overflow, an underflow and a subnormal
-result need no case of their own: the place next to an infinity is the largest finite value, and the place next to a
-zero the smallest subnormal. An exact zero sum takes the sign IEEE 754 gives it in each mode.
-
-`krn.math` registers the rows for `f16` and `bf16` on the targets that have no directed instruction for them.
-"""
-
 from .. import math
 from ..frontend.kernel import kernel
 from ..types.numbers.floating import fp
@@ -24,7 +11,7 @@ def _parts[H: fp](x: H) -> tuple[u32, i32]:
 
     A subnormal has no hidden bit and counts from the field of 1, so every finite value is split exactly."""
     size = math.bitcast(x, u16) & 0x7FFF
-    unit = int(1.0 / x.dtype.eps)  # 2**digits, the place of the exponent field: 1024 in f16, 128 in bf16
+    unit = int(1.0 / x.dtype.eps)
     field = size // unit
     fraction = size & (unit - 1)
     significand = math.where(field == 0, fraction, fraction | unit)
@@ -42,13 +29,13 @@ def _order[H: fp](x: H, y: H, z: H) -> i32:
     second, low = _parts(y)
     third, own = _parts(z)
     product = first * second
-    places = own - high - low + (16384 // unit - 1) + (10 if unit == 1024 else 7)  # of z above the product's unit
+    places = own - high - low + (16384 // unit - 1) + (10 if unit == 1024 else 7)
     lifted = third << math.min(math.max(places, places * 0), places * 0 + 21).to(u32)
     raised = product << math.min(math.max(-places, places * 0), places * 0 + 10).to(u32)
     one = places * 0 + 1
     near = math.where(raised > lifted, one, math.where(raised < lifted, -one, one * 0))
-    above = math.where(third > 0, -one, math.where(product > 0, one, one * 0))  # z stands more than 21 places up
-    below = math.where(product > 0, one, math.where(third > 0, -one, one * 0))  # z stands more than 10 places down
+    above = math.where(third > 0, -one, math.where(product > 0, one, one * 0))
+    below = math.where(product > 0, one, math.where(third > 0, -one, one * 0))
     return math.where(places > 21, above, math.where(places < -10, below, near))
 
 

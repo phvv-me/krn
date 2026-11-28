@@ -1,5 +1,3 @@
-"""The machine inventory as text: facts, hardware insights and the opt-in install line."""
-
 import json
 from dataclasses import asdict
 

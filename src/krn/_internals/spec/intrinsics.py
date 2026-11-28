@@ -1,14 +1,9 @@
-"""The coverage matrix of the device intrinsics: every catalog entry, its route on NVIDIA and on Apple, and the reason
-for each refusal, rendered as the table of `docs/intrinsics.md`. The rows come from `krn.facts.catalog` only, so the
-table and the catalog cannot disagree; `missing` names any entry the text lacks a row for.
-"""
-
 from collections.abc import Iterable
 from pathlib import Path
 
 from ...facts.catalog import ENTRIES, Entry
 
-ROOT = Path(__file__).resolve().parents[4]  # the krn.py repository
+ROOT = Path(__file__).resolve().parents[4]
 DOC = ROOT / "docs" / "intrinsics.md"
 VENDORS = (("nv", "NVIDIA"), ("apple", "Apple"))
 

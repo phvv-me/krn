@@ -10,8 +10,6 @@ from ._scalars import _scalars
 from ._spheroidal_broadcast import _broadcast
 from ._spheroidal_characteristic_value import _characteristic_value
 
-# The validated limits (module docstring) per dtype: (max n, max m, max |c|) for the characteristic values and
-# (max n, max m) for the angular functions.
 CV_LIMITS: dict[type, tuple[int, int, float]] = {np.float64: (30, 10, 30.0), np.float32: (10, 8, 15.0)}
 
 

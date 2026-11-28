@@ -1,7 +1,3 @@
-"""The shared-memory address of one element of a tile, printed as IR: the row-major byte offset under the tile's row
-stride, with the XOR swizzle of its word applied as `SharedLayout` places it, so the printed address is the one the
-compile-time bank check verified."""
-
 from abc import ABC, abstractmethod
 
 from ...compiler.layout import WORD_BYTES, SharedLayout
@@ -11,7 +7,7 @@ from .shared_arrays import SharedArrays
 
 SHARED_SPACE = 3
 SHARED = Pointer.of(SHARED_SPACE)
-BYTE_WORD_SHIFT = 2  # a shared word is four bytes
+BYTE_WORD_SHIFT = 2
 
 
 class TileAddress(ABC):

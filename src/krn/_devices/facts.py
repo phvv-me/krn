@@ -1,6 +1,3 @@
-"""The sensor readings of a device, timestamped. A reading is never a compile input: the compile facts a fingerprint
-covers are the adapter's own (`Device.fingerprint`), so a changed free-memory figure changes no fingerprint."""
-
 from dataclasses import field, replace
 from datetime import datetime, timedelta
 from itertools import accumulate

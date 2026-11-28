@@ -1,5 +1,3 @@
-"""Small actionable rules over an inventory and fresh readings."""
-
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
@@ -19,8 +17,6 @@ _BINDINGS = {
 }
 _EXTRAS = {Vendor.NV: "nvidia", Vendor.AMD: "amd", Vendor.APPLE: "apple", Vendor.INTEL: "intel"}
 _NATIVE_SOURCES = {"drm", "sysctl", "wgpu"}
-# Throttling needs a thermal or power-brake reason, a power cap under load, or a temperature near the slowdown.
-# HW_SLOWDOWN is the umbrella bit that some boards set at idle, so it counts only through the bits it covers.
 _THERMAL_REASONS = frozenset({"HW_THERMAL_SLOWDOWN", "SW_THERMAL_SLOWDOWN", "HW_POWER_BRAKE_SLOWDOWN"})
 _BUSY_PERCENT = 50
 _NEAR_SLOWDOWN_C = 5

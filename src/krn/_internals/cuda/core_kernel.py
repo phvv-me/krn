@@ -1,5 +1,3 @@
-"""The `cuda.core` kernel behind `NativeKernel`, loaded from the cubin bytes a cache or a compiler holds."""
-
 import ctypes
 from collections.abc import Sequence
 
@@ -45,7 +43,7 @@ class CoreKernel(NativeKernel):
             raise TypeError(f"a CUDA kernel launches on a CUDA stream, not {type(stream).__name__}")
         if not cooperative and cluster is None:
             held, pointers = self._packed
-            if held is not arguments:  # one tuple read and replaced whole, so a concurrent launch sees a matching pair
+            if held is not arguments:
                 pointers = (ctypes.c_void_p * len(arguments))(*map(ctypes.addressof, arguments))
                 self._packed = (arguments, pointers)
             x, y, z = grid

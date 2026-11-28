@@ -1,5 +1,3 @@
-"""Records passed to kernels by value, and compile-time fields."""
-
 import sys
 from dataclasses import dataclass, fields
 from typing import TYPE_CHECKING, cast, dataclass_transform
@@ -9,8 +7,8 @@ from ..types.numbers.scalar import Scalar
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance
 
-STRUCT_FILE = "__krn_file__"  # the file a struct was declared in, which capture reads its source from
-_DECLARED: dict[str, list[type]] = {}  # every struct class by its name, in the order the classes were declared
+STRUCT_FILE = "__krn_file__"
+_DECLARED: dict[str, list[type]] = {}
 
 
 @dataclass_transform(frozen_default=True)
@@ -23,7 +21,7 @@ def struct[C: type](cls: C) -> C:
     """
     setattr(cls, STRUCT_FILE, sys._getframe(1).f_code.co_filename)
     _DECLARED.setdefault(cls.__name__, []).append(cls)
-    return cast(C, dataclass(frozen=True)(cls))  # the checker cannot see that dataclass returns the class it was given
+    return cast(C, dataclass(frozen=True)(cls))
 
 
 def declared_struct(name: str) -> type | None:
@@ -49,4 +47,4 @@ class Auto:
         return "AUTO"
 
 
-AUTO = Auto()  # "let the compiler decide from the target": `pipelined(..., stages=AUTO)`
+AUTO = Auto()

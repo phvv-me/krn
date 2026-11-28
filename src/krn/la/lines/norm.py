@@ -1,5 +1,3 @@
-"""The chunk form of `la.norm`."""
-
 from ... import Const, kernel, math, struct
 from .partials import highest, lowest, magnitudes_about, squares_about
 

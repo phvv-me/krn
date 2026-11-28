@@ -1,5 +1,3 @@
-"""Waiting for the device work queued on streams, bounded, and never abandoned half way."""
-
 import asyncio
 import logging
 from collections.abc import Iterable
@@ -32,7 +30,7 @@ async def drain(streams: Iterable[Stream], timeout: float | None = None) -> None
             waiting.cancel()
             await asyncio.wait((waiting,))
             if not waiting.cancelled():
-                waiting.exception()  # the cancelled gather ends with CancelledError set: retrieved here, not logged
+                waiting.exception()
             raise TimeoutError(_busy(streams, limit))
         try:
             await asyncio.wait((waiting,), timeout=remaining)

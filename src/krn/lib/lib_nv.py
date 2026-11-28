@@ -1,13 +1,3 @@
-"""What the NVIDIA vendor adapters (`lib_cublaslt`, `lib_cusparse`) share.
-
-Tensors and streams are read through the two open CUDA interfaces, `__cuda_array_interface__` and `__cuda_stream__`,
-which our backend, `cuda.core` and torch all implement, so an adapter never imports a backend. Scratch memory is
-taken on the default stream and synchronized before anyone uses it, inside `relaxed_capture`: that is legal while
-another stream is being captured (measured on an RTX 5080 with cuSPARSE 12.8), and the pointer stays valid in the
-graph. Planning is not: a plan made while a capture is open leaves the library unable to enqueue into it, so an adapter
-plans before and says in `capturable` whether it did.
-"""
-
 import threading
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
@@ -95,7 +85,7 @@ def matrix_address(tensor: Tensor) -> tuple[int, bool]:
 
 def handle(stream: Stream) -> int:
     """The CUstream of one of our CUDA streams: the runtime's class, not a protocol, so a foreign stream is refused."""
-    from ..runtime.cuda_backend import CUDAStream  # local: the backend imports cuda-bindings, which a Mac lacks
+    from ..runtime.cuda_backend import CUDAStream
 
     if not isinstance(stream, CUDAStream):
         raise TypeError(f"{type(stream).__name__} is not a CUDA stream of the krn backend")

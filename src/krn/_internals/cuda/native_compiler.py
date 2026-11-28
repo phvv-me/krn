@@ -1,5 +1,3 @@
-"""The compiler that turns the NVVM IR krn prints into the PTX and the cubin a device library loads."""
-
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
 

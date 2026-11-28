@@ -1,7 +1,3 @@
-"""NumPy's elementwise names that krn.math lacked: the sign, the sign-bit and infinity predicates, the NaN-aware
-log-sum-exp pair, heaviside, the angle conversions and float_power. Each is composed from the krn.math functions it
-names; the functions take float operands except where an integer form is stated."""
-
 from ..._internals.forms import Folded
 from ..._internals.operation import operation
 from ...frontend.tensor import Tensor

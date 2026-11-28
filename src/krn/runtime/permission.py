@@ -1,11 +1,3 @@
-"""What a tensor may do with its memory: the record each DLPack import keeps, and the check a launch makes before a
-store.
-
-An imported tensor shares the producer's bytes, so krn records three things per import, independently: whether a
-kernel may store to the bytes (`write`), whether the caller allowed a read-only copy when the device cannot share them
-(`copy`), and whether the bytes are still the producer's (`borrowed`). Memory krn allocates is writable and owned.
-"""
-
 import numpy as np
 
 from .._internals.dataclass import value

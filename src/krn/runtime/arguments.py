@@ -1,7 +1,3 @@
-"""The host-side view of a kernel argument, shared by every backend: the numpy dtype of each scalar a kernel argument
-holds, the view of a host array over the storage that owns its bytes, and the helpers that read a launch's arguments by
-type (its struct layout, Const values, element types and copies)."""
-
 import operator
 import sys
 from collections.abc import Buffer, Callable, Mapping, Sequence
@@ -65,7 +61,7 @@ from .api import HostArgument
 
 try:
     import ml_dtypes
-except ImportError:  # numpy has no bfloat16: its host type is ml_dtypes, an optional install
+except ImportError:
     ml_dtypes = None
 
 if TYPE_CHECKING:
@@ -76,16 +72,10 @@ if TYPE_CHECKING:
 type Argument = HostArgument
 type Value = int | float | np.ndarray | Mapping[str, Value]
 
-# NumPy has no complex type of two float16 parts, so a c32 array is a record of the two, the real part first:
-# four bytes an element, as the device holds it
 HALF_COMPLEX = np.dtype([("real", np.float16), ("imag", np.float16)])
-# a fraction is a record of its two integers, the signed numerator first and the unsigned denominator after it,
-# as the device holds it
 RATIONAL_NUMPY = {
     dtype: np.dtype([("num", f"int{dtype.bits // 2}"), ("den", f"uint{dtype.bits // 2}")]) for dtype in RATIONAL
 }
-# NumPy has no binary128 (its longdouble is the x87 format on x86), so an f128 array is a record of the 2 words
-# of 64 bits of each value, the low one first, as the device holds it
 QUAD = np.dtype([("low", np.uint64), ("high", np.uint64)])
 NUMPY = {
     U1: np.dtype(np.bool_), U8: np.dtype("uint8"), uint(16): np.dtype("uint16"), U32: np.dtype("uint32"),
@@ -97,9 +87,7 @@ NUMPY = {
     F16X2: np.dtype("uint32"), BF16X2: np.dtype("uint32"),
     **RATIONAL_NUMPY,
 }  # fmt: skip
-DTYPES = {dtype: proto for proto, dtype in NUMPY.items() if proto.kind is not Kind.PACKED}  # a word is a u32 array
-# a card holds bf16 as ml_dtypes' bfloat16, two bytes an element; the host table has none, as numpy has no bfloat16
-# a narrow float is one byte an element, its code, as ml_dtypes' fp8, fp6, fp4 and e8m0 types hold it
+DTYPES = {dtype: proto for proto, dtype in NUMPY.items() if proto.kind is not Kind.PACKED}
 NARROW_NUMPY = (
     {
         fp(4, 3): np.dtype(ml_dtypes.float8_e4m3fn),
@@ -112,14 +100,11 @@ NARROW_NUMPY = (
         fp(8, 0, signed=False): np.dtype(ml_dtypes.float8_e8m0fnu),
         fp(3, 4): np.dtype(ml_dtypes.float8_e3m4),
         C16: np.dtype([("real", ml_dtypes.float8_e4m3fn), ("imag", ml_dtypes.float8_e4m3fn)]),
-        # NumPy has no 4-bit field: a c8 array is a record of the one byte that holds both codes
         C8: np.dtype([("nibbles", np.uint8)]),
     }
     if ml_dtypes is not None
     else {}
 )
-# a sub-byte integer is packed two or four to a byte on a device, low lane first (`PackedDescriptor`); its host array
-# holds one element a byte, as ml_dtypes' int2, uint2, int4 and uint4 do, and only a host copy packs it
 SUB_BYTE_NUMPY = (
     {
         sint(2): np.dtype(ml_dtypes.int2),
@@ -130,11 +115,6 @@ SUB_BYTE_NUMPY = (
     if ml_dtypes is not None
     else {}
 )
-# NumPy and ml_dtypes have no type of the other widths below a byte: an array of one is a record of the one byte
-# that holds each element, its field named after the type, as a c8 array is. An integer's byte holds its value, and
-# a float's its code. A whole byte an element is as fast to read as packed bits and has an address to write
-# (owner's question, 2026-11-20: 4-bit values packed 2 a byte run at the same speed on an RTX 5080 and 9 to 27%
-# slower on the CPUs)
 BYTE_NUMPY = {
     **{uint(bits): np.dtype([(f"u{bits}", np.uint8)]) for bits in (3, 5, 6, 7)},
     **{sint(bits): np.dtype([(f"i{bits}", np.int8)]) for bits in (1, 3, 5, 6, 7)},
@@ -144,7 +124,7 @@ CARD_NUMPY = NUMPY | (
     {BF16: np.dtype(ml_dtypes.bfloat16)} | NARROW_NUMPY | SUB_BYTE_NUMPY | BYTE_NUMPY if ml_dtypes is not None else {}
 )
 CARD_DTYPES = {dtype: proto for proto, dtype in CARD_NUMPY.items() if proto.kind is not Kind.PACKED}
-INT64 = range(-(1 << 63), 1 << 63)  # a `Const` int is emitted as an int64 literal, so no larger value can be a constant
+INT64 = range(-(1 << 63), 1 << 63)
 
 
 @cache
@@ -153,7 +133,7 @@ def dtype_name(element: np.dtype) -> str:
     return str(element)
 
 
-_FOUND: dict[tuple[type[Scalar], int], np.dtype] = {}  # each scalar type's numpy dtype, by the table that holds it
+_FOUND: dict[tuple[type[Scalar], int], np.dtype] = {}
 
 
 def numpy_dtype[S: Scalar](dtype: type[S], table: Mapping[Dtype, np.dtype] = NUMPY) -> np.dtype:
@@ -202,7 +182,6 @@ def host_view(array: np.ndarray, lowering: Lowering = Lowering.CPU) -> ViewDescr
     as UnalignedArrayError, before the view is built."""
     require_aligned(array)
     owner = array
-    # as_strided leaves an interface object as the base, which holds the storage behind its own base
     while (base := owner.base) is not None and hasattr(base, "__array_interface__"):
         owner = base
     view = ViewDescriptor(

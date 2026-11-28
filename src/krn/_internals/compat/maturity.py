@@ -1,9 +1,3 @@
-"""docs/maturity.md derived from the compatibility matrix: each family's cells on each target, counted by what ran.
-
-A row states what the records show and cites no test path. Regenerate after `krn-compat`:
-`mb run --env krn python -m krn._internals.compat.maturity`. The file is generated; edit this module instead.
-"""
-
 import logging
 from collections.abc import Iterable
 from dataclasses import dataclass

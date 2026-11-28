@@ -1,13 +1,3 @@
-"""Constant tables: the byte an index of codes reads from a table fixed when the kernel was captured.
-
-A function of a float of 8 bits or fewer is the table of its result for every code (`krn.compiler.tabled`). The IR
-carries a table as an intrinsic whose name holds its bytes, `table.<bits of a code>.<hex>`, so the text of a kernel is
-still all that keys it. Here the bytes become a private constant array of the module, in the target's constant address
-space, and a call reads the byte at the index its operands' codes form: the first operand in the high bits. A table
-of a half precision value (`krn.compiler.half_tables`) has codes of 16 bits, read from the bits of the operand, and
-holds a word of 16 bits for each, least significant byte first.
-"""
-
 from ...compiler.dtypes import U1
 from ...compiler.ir import TABLE_PREFIX, Intrinsic
 from .function import Function
@@ -26,7 +16,7 @@ class Tables:
         f = self.function
         width, _, spelled = expr.name.removeprefix(TABLE_PREFIX).partition(".")
         data = bytes.fromhex(spelled)
-        wide = int(width) > 8  # a code of 16 bits is an i16 operand, and its entry is 2 bytes
+        wide = int(width) > 8
         unit = "i16" if wide else "i8"
         index = "0"
         for operand in operands:

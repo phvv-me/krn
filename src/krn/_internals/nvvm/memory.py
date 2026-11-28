@@ -1,8 +1,3 @@
-"""Prints the element loads, stores and extents of the tensors a kernel reads and writes. A launch tensor is a
-`ptr addrspace(1)` parameter with the ABI's extent, stride and offset fields beside it, so an element is at its offset
-plus each cell times its stride. A block-shared array is a dense module global in address space 3, so its one cell is
-its element offset. Bool elements and tensors nested in a struct wait for their items."""
-
 from typing import TYPE_CHECKING
 
 from ...compiler.dtypes import U1, Dtype, Kind
@@ -22,18 +17,18 @@ if TYPE_CHECKING:
 
 GLOBAL_SPACE = 1
 SHARED_SPACE = 3
-CLUSTER_SPACE = 7  # the shared memory of every block of a cluster, addressed through the cluster window
+CLUSTER_SPACE = 7
 SPACES = {Space.GLOBAL: GLOBAL_SPACE, Space.SHARED: SHARED_SPACE}
 INDEX = "i64"
-MAPA = "llvm.nvvm.mapa.shared.cluster"  # the cluster-window address of a block-shared address and a block rank
+MAPA = "llvm.nvvm.mapa.shared.cluster"
 DIM_OPEN = "the NVVM printer reads the extents of launch tensors only (#nvvm-memory)"
-READ_ONLY = "nc"  # the cache operator of a load through the read-only cache, `ld.global.nc`
+READ_ONLY = "nc"
 _NO_OPERATOR = "has no LLVM 22 spelling: a nontemporal access prints a plain ld or st, which keeps the default operator"
 _OTHER_INSTRUCTION = "has no LLVM 22 spelling: a volatile access prints ld.volatile or st.volatile, another instruction"
 _NO_PREFETCH = (
     "has no PTX form LLVM 22 selects: llvm.prefetch prints nothing, and llvm.nvvm.prefetch aborts the compile"
 )
-CACHE_REFUSED = {  # the hints with no spelling in LLVM 22's NVPTX, each with the reason
+CACHE_REFUSED = {
     "cache.ldcg": f"the .cg load {_NO_OPERATOR}",
     "cache.ldcs": f"the .cs load {_NO_OPERATOR}",
     "cache.ldlu": f"the .lu load {_OTHER_INSTRUCTION}",
@@ -107,7 +102,7 @@ class Memory:
         if dtype == U1:
             byte = self.function.compute(f"load i8, {pointer}, align 1")
             return self.function.compute(f"icmp ne i8 {byte}, 0")
-        if _fills_a_byte(dtype):  # the low bits of the byte are the value, whatever the host left above them
+        if _fills_a_byte(dtype):
             byte = self.function.compute(f"load i8, {pointer}, align 1")
             return self.function.compute(f"trunc i8 {byte} to {ScalarType.of(dtype, span)}")
         return self.function.compute(f"load {ScalarType.of(dtype, span)}, {pointer}, align {_alignment(dtype)}")
@@ -153,7 +148,7 @@ class Memory:
                 span=span,
             )
         kind = "f" if dtype.kind is Kind.FLOAT else "i"
-        address_type, _, address = pointer.rpartition(" ")  # `invoke` types each operand, so the address goes bare
+        address_type, _, address = pointer.rpartition(" ")
         return self.function.invoke(
             f"llvm.nvvm.ldg.global.{kind}.{kind}{dtype.bits}.p1",
             ScalarType.of(dtype, span),
@@ -202,7 +197,7 @@ class Memory:
             byte = self.function.compute(f"zext i1 {value} to i8")
             self.function.emit(f"store i8 {byte}, {pointer}, align 1")
             return
-        if _fills_a_byte(dtype):  # the byte holds the value as an int8 or a uint8 does, so a host reads it as one
+        if _fills_a_byte(dtype):
             opcode = "sext" if dtype.kind is Kind.SINT else "zext"
             byte = self.function.compute(f"{opcode} {ScalarType.of(dtype, span)} {value} to i8")
             self.function.emit(f"store i8 {byte}, {pointer}, align 1")
@@ -236,7 +231,7 @@ class Memory:
             base, linear = self.shared.operand(self.symbol(ref)), cells[0]
         else:
             base, linear = f"%{llvm_name(qualified(ref.path))}", self._linear(ref, cells)
-        whole_byte = dtype == U1 or _fills_a_byte(dtype)  # a u1 and a sub-byte integer are one byte in memory
+        whole_byte = dtype == U1 or _fills_a_byte(dtype)
         stored = "i8" if whole_byte else ScalarType.of(dtype, span)
         return self.function.dialect.element_pointer(
             self.function, SPACES[ref.space], stored, dtype.storage_bytes, base, linear

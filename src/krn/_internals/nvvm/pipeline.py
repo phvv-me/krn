@@ -1,15 +1,10 @@
-"""The copy ring of a `pipelined(stages=S)` loop. The asynchronous copies of iteration k land in stage `k mod S` of one
-shared buffer while earlier stages are computed. Each iteration commits one group of copies and waits until at most
-S-2 groups are in flight, so its own group has landed, and one barrier then publishes every lane's copies. The loop
-printer in statements.py orders these calls, and tiles.py prints the chunks of each copy."""
-
 from ...compiler.ir import TensorRef
 from ..dataclass import value
 from .function import Function
 from .memory import GLOBAL_SPACE, SHARED_SPACE
 from .pointer import bare
 
-COPY = "llvm.nvvm.cp.async.{kind}.shared.global.{nbytes}.s"  # the source-size form zero-fills past the bytes it copies
+COPY = "llvm.nvvm.cp.async.{kind}.shared.global.{nbytes}.s"
 COMMIT = "llvm.nvvm.cp.async.commit.group"
 WAIT = "llvm.nvvm.cp.async.wait.group"
 WAIT_ALL = "llvm.nvvm.cp.async.wait.all"

@@ -1,7 +1,3 @@
-"""The exponent of a float and the integer nearest to it, as C's logb, ilogb, llrint and llround give them, as plain krn
-code over `frexp` and `trunc`. Each splits x into its whole part and an exact fraction first, so the fraction is never
-rounded and the tie cases are decided exactly."""
-
 from ... import math
 from ..._internals.operation import operation
 from ...types import i32

@@ -1,22 +1,3 @@
-"""Memory views and tiles. A Tile lives in registers or shared memory and its layout is inferred, never written.
-
-A tensor is indexed like a numpy array. Scalar indices read and write one element (the SIMT path), and slices read and
-write tiles, so `c[rows, cols] = a[rows, k : k + bk] @ b[k : k + bk, cols]` needs no load or store call. A slice
-extent must be a compile-time constant (`lo : lo + C`, or `block.index().x.tile(C)`); a runtime stop takes its constant
-capacity from `bounded(lo, stop, C)`. Elements past the edge of a tensor
-are *invalid lanes*: they read as zero, take part in nothing (a reduction skips them, an elementwise operation keeps
-them invalid, a matrix product counts them as zero) and are not stored, so there is no mask to forget. Scalar indexing
-is typed up to rank 3 in this sketch.
-
-A bare int axis or parameter is a runtime value; compile-time values come only from literals, target facts and
-Const fields.
-
-A tensor or a tile carries its rank as a literal, `Tensor[E, L[2]]` (the same as `Matrix[E]`), and its extents are
-runtime values, so no type names an extent and `int` is never a type argument. A rank that nothing fixes is `Rank`, the
-default. Elementwise operations keep the rank of their operand through a method-scoped `D: Rank`, so broadcasting stays
-legal, and a mismatched rank is refused by both checkers (`tests/typing/variance_bad.py`).
-"""
-
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from enum import StrEnum, auto
@@ -36,11 +17,9 @@ from .tile import Rank, Tile
 if TYPE_CHECKING:
     from ..runtime.api import Device
 
-type DeviceArg = Device | int | str | None  # None is the device `krn.device()` names
+type DeviceArg = Device | int | str | None
 
-HOST_FACTORIES: dict[
-    str, Callable[..., Tensor]
-] = {}  # the host forms of the names below, filled by krn.runtime.factories
+HOST_FACTORIES: dict[str, Callable[..., Tensor]] = {}
 
 
 def kernel_form_on_host(name: str, form: str, host: str) -> TypeError:
@@ -74,8 +53,6 @@ class SupportsDLPack(Protocol):
     def __dlpack_device__(self) -> tuple[int, int]: ...
 
 
-# Deviation until step 5: the trailing parameters carry the static extents a launch checks (`Vector[f32, 4]`), and are
-# not part of the type; step 5 moves them to `Annotated` metadata, as CONTRIBUTING rule 45 specifies.
 type Vector[E: Scalar, N = int] = Tensor[E, L[1]]
 type Matrix[E: Scalar, R = int, C = int] = Tensor[E, L[2]]
 type Tensor3[E: Scalar, A = int, B = int, C = int] = Tensor[E, L[3]]
@@ -100,12 +77,12 @@ class Space(StrEnum):
     the cheapest place the target offers; a kernel names another on purpose.
     """
 
-    GLOBAL = auto()  # launch tensors, inputs and outputs, allocated by the host before the launch runs
+    GLOBAL = auto()
     REGISTERS = auto()
     SHARED = auto()
-    TENSOR_MEMORY = auto()  # per-SM accumulator memory of Blackwell datacenter parts, a capture error elsewhere
-    LOCAL = auto()  # per-thread memory that the compiler may place in global memory when registers run out
-    CLUSTER_SHARED = auto()  # the shared memory of every block in a cluster, addressed across blocks
+    TENSOR_MEMORY = auto()
+    LOCAL = auto()
+    CLUSTER_SHARED = auto()
 
     @classmethod
     def of(cls, name: str) -> Space:

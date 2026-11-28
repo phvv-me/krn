@@ -1,11 +1,3 @@
-"""Measured results: the device receipts of the hardware-gated tests, and how they become a cell's device runs.
-
-A receipt is one case's record in `DIR/<machine>/<case>.json`. `read` gathers a directory's receipts, `failures` names
-the device receipts that did not pass, and `attach` adds each passing device receipt as a run of the cell it names,
-which `Support.at(scope)` reads as DEVICE_TESTED. A receipt that names a cell the analysis does not call native or
-composed is an error: a measured mismatch never passes silently.
-"""
-
 from collections.abc import Iterable
 from dataclasses import replace
 from pathlib import Path
@@ -48,7 +40,7 @@ def attach(matrix: Matrix, receipts: Iterable[Receipt]) -> Matrix:
             if support is None:
                 if feature == receipt.scope.feature:
                     raise ValueError(f"measured {feature} on {target} has no cell in the matrix")
-                continue  # a name the run touched that the matrix does not hold names no cell
+                continue
             if support.status not in (Status.NATIVE, Status.COMPOSED):
                 raise ValueError(f"{feature} on {target} is {support.status}, yet a run matched it")
             run = Run(scope=replace(receipt.scope, feature=feature), tolerance=receipt.threshold)

@@ -1,19 +1,16 @@
-"""A failed driver or compiler call, keeping the status number, the entry point that returned it and the
-driver's log."""
-
 from .log import DriverLog, LogState
 
 STICKY_STATUSES = frozenset(
     {
-        700,  # CUDA_ERROR_ILLEGAL_ADDRESS
-        702,  # CUDA_ERROR_LAUNCH_TIMEOUT
-        710,  # CUDA_ERROR_ASSERT
-        714,  # CUDA_ERROR_HARDWARE_STACK_ERROR
-        715,  # CUDA_ERROR_ILLEGAL_INSTRUCTION
-        716,  # CUDA_ERROR_MISALIGNED_ADDRESS
-        719,  # CUDA_ERROR_LAUNCH_FAILED
+        700,
+        702,
+        710,
+        714,
+        715,
+        716,
+        719,
     }
-)  # the statuses after which the context of the process is unusable for every later call
+)
 
 
 class CUDAError(RuntimeError):

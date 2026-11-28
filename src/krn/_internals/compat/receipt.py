@@ -1,11 +1,3 @@
-"""The receipt: what one case ran, where, against what, and what it found. One shape serves every level, from an
-inspection to a device run, and only a receipt that `validate` accepts and `Receipt` builds may leave the repository.
-
-A receipt's evidence is its level's own (`Level.evidence()`), its result is legal with that evidence (`legal`), and its
-device is the one the level names: none for inspect and capture, a GPU for device.
-`dumps` writes canonical JSON that `validate` checks against `krn/_internals/receipts/schema.json`; `loads` reads it.
-"""
-
 import json
 import re
 from dataclasses import asdict
@@ -88,9 +80,7 @@ class Receipt:
     evidence_location: str = ""
     exercised: tuple[str, ...] = ()
     warnings: tuple[str, ...] = ()
-    test: str = (
-        ""  # the test node the case ran as, so one case id (`example-000`, `reconcile-mean`) can cover many tests
-    )
+    test: str = ""
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "artifacts", tuple(tuple(pair) for pair in self.artifacts))

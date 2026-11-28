@@ -1,7 +1,3 @@
-"""The CuTe text of one kernel: its kernel function, its parameters, the block it runs in, and the bounds its tiles must
-meet at launch. `module` adds the host function that launches it for one grid, since CuTe DSL takes the grid as a
-literal of the host function."""
-
 from ..dataclass import value
 from .bounds import Bound
 

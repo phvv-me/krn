@@ -1,5 +1,3 @@
-"""Persistent library tuning winners, each with the envelope it was measured in."""
-
 import json
 import os
 from dataclasses import dataclass, field
@@ -39,4 +37,4 @@ class TuningDb:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         temporary = self.path.with_suffix(f".{os.getpid()}.tmp")
         temporary.write_text(json.dumps({"winners": self.winners, "envelopes": self.envelopes}, indent=1))
-        temporary.replace(self.path)  # atomic, so concurrent processes never read half a file
+        temporary.replace(self.path)

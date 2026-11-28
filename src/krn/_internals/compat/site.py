@@ -1,5 +1,3 @@
-"""The site-facing views of the matrix: a summary and one shard per target, so no reader loads the whole matrix."""
-
 import json
 from collections.abc import Mapping
 

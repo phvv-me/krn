@@ -1,14 +1,3 @@
-"""Write the "Supported on" block at the end of each public function docstring of krn.math and krn.fast.math, from a
-compatibility matrix.
-
-`stale_modules` names the modules whose blocks disagree with a matrix, and `--write` rewrites them. The matrix is the
-committed `../krn.dev/data/compat/matrix.json` by default, which tests/_internals/compat checks the blocks against. A
-function's block reads each vendor's targets over all the function's operand types: a target whose operand types differ
-names them after its best status.
-
-Run `mb run --env krn python -m krn._internals.compat.docstrings --write` from the workspace root to rewrite the blocks.
-"""
-
 import ast
 import importlib
 import logging
@@ -33,7 +22,10 @@ MAX_LINES = 8
 VENDORS = {"nv": "NVIDIA", "apple": "Apple", "amd": "AMD", "intel": "Intel", "cpu": "CPU"}
 RANK = {Status.NATIVE: 0, Status.COMPOSED: 1, Status.REFUSED: 2, Status.UNKNOWN: 3}
 LOG = logging.getLogger(__name__)
-APP = cyclopts.App(name="docstrings", help=__doc__.splitlines()[0])
+APP = cyclopts.App(
+    name="docstrings",
+    help='Write the "Supported on" block at the end of each public function docstring of krn.math and krn.fast.math.',
+)
 
 
 @value

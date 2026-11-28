@@ -1,11 +1,3 @@
-"""Construction schemas of the builtin exception classes a kernel may raise.
-
-A device passes the recorded arguments to the constructor positionally and unchanged, which is what Python does for the
-same call, so `args`, `code`, `errno`, `value` and the repr of a rebuilt error are Python's own. A schema only bounds
-the positional count, where the constructor rejects more or documents a bound. A builtin missing here cannot be raised.
-ADMITTED names the builtins a kernel may raise and catch; REFUSED gives the category of every other builtin.
-"""
-
 import builtins
 from enum import StrEnum, auto
 
@@ -30,7 +22,6 @@ class Schema:
 _ANY = Schema()
 _ONE = Schema(most=1)
 _OS = Schema(most=5)
-# BlockingIOError's third argument, characters_written, must be an int, which a device's float or bool would violate.
 _BLOCKING = Schema(most=2)
 
 SCHEMAS: dict[type[BaseException], Schema] = {
@@ -127,7 +118,6 @@ ADMITTED: frozenset[type[Exception]] = frozenset(
     }
 )
 
-# The REPL's SyntaxError for unfinished input: a builtin that typeshed does not declare, so it is looked up by name.
 INCOMPLETE_INPUT = vars(builtins)["_IncompleteInputError"]
 
 REFUSED: dict[type[BaseException], Category] = {

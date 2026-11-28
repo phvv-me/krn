@@ -1,31 +1,3 @@
-"""The family kernel of the lines: one skeleton for every normalization along a row, the parts that differ passed in.
-
-A line is a row of a matrix, as in `krn.la.lines`, or, for a rank-3 tensor, a column along its middle axis (a node of
-the same kernel, chosen by the rank of the argument). Each line of `x` is moved by a center, mapped by `by`, reduced by
-`reduce` and written by `then`:
-
-    moved = row - center(row)         # a reduction of the row, or `origin` for none
-    mapped = by(moved)                # what each value adds to the reduction: exp, abs, square, a power
-    y[r, :] = then(moved, mapped, reduce(mapped))
-
-`then` takes the moved row, the mapped row and the reduction, since a stable log softmax needs `moved - log(total)`
-where a softmax needs `mapped / total`, and neither should recompute the other's input. Each member of the family is
-this kernel with its four parts:
-
-| member         | center    | by                | reduce   | then                |
-| softmax        | amax      | exp               | total    | quotient            |
-| log softmax    | amax      | exp               | total    | minus_log           |
-| layer norm     | mean      | square            | mean     | over_root (p=2)     |
-| RMS norm       | origin    | square            | mean     | over_root (p=2)     |
-| L1, L2, Lp     | origin    | power (p)         | total    | over_root (p)       |
-| L-infinity     | origin    | abs               | amax     | over_root (p=1)     |
-
-The kernel names no size, dtype or target. The planner reads the length of a row and picks a thread, a simdgroup or
-warp, a block or several blocks for it, the dtype is `E` and the accumulator `A`, and a target's instruction sits
-under `exp`, `rsqrt` and the reductions. A part that needs another body for one target or dtype states it with
-`part.on`, the same decorator every kernel has.
-"""
-
 from ... import Matrix, Tensor, items, kernel, math
 from ... import types as T
 

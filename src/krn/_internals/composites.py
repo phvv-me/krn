@@ -1,9 +1,3 @@
-"""The files of `krn.math.core` whose private kernels are the composite bodies of an operation.
-
-A subnormal flush inside such a body is reported once, for the operation that calls it, and not for each
-primitive of the body (`krn.compiler.numerics`, `krn.compiler.capture`). The other files of the folder hold
-functions written as plain kernels, whose primitives report for themselves."""
-
 from types import FunctionType
 
 COMPOSITE_FILES = frozenset(

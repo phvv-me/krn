@@ -1,24 +1,3 @@
-"""The failure state of an NVVM kernel that can fail: the record a failing lane builds, the flags that mark the lane as
-failed, and the return block that reports the record once.
-
-A raise or a failed check writes its record unless the lane has failed already, sets the flag, and branches to its
-target: the return block, or the dispatch of the try region around it (`regions.Regions`). A deferred check (Rule 5 of
-#error-barriers, `exits.deferred_checks`) does the same without branching, so the lane keeps reaching the kernel's
-barriers, with its later stores and atomics suppressed, and leaves at the end. Every exit meets in the return block,
-which passes the record to `_krn_report` when the flag is set.
-
-A masked raise (a tile check) never branches. Each element it fails is reported at once, with the values of that
-element, and the element is failed from then on through the MASKED flag, which holds back every later raise, store,
-load and atomic of the lane while it works on that element. A lane that owns several elements of a tile keeps one bit
-for each, in an array of its registers, which the entry block clears for the frame of every masked raise of the kernel
-(`masked_raise_frames`): the loop over such a frame (`in_element`) loads the element's bit into MASKED on entering the
-element, and stores it back on leaving, so the elements that did not fail go on, in every statement that deals the
-same tile out to the lanes the same way, wherever it stands in the kernel. Any other statement, and the code between
-element loops, holds the lane back as a whole, through the same flag, which then holds ANY: that an element of the
-lane failed. The scalar record, which the return block reports, is never written after a masked element, so no record
-is reported twice.
-"""
-
 from collections.abc import Callable, Sequence
 from functools import partial
 from typing import TYPE_CHECKING
@@ -42,8 +21,8 @@ from .record import REPORT, TYPE, ErrorRecord
 if TYPE_CHECKING:
     from .scalars import Scalars
 
-BUFFER = "krn.err"  # the launch's error buffer, the kernel's last parameter; its dot keeps a user parameter off it
-BUFFER_SPACE = 1  # the address space of the launch's buffer, the same as its tensors'
+BUFFER = "krn.err"
+BUFFER_SPACE = 1
 
 
 def buffer_parameter(dialect: Dialect) -> Parameter:
@@ -53,12 +32,12 @@ def buffer_parameter(dialect: Dialect) -> Parameter:
     return Parameter(type=dialect.pointer(BUFFER_SPACE), name=BUFFER, air=air)
 
 
-FLAG = "krn.failed"  # the i1 that a failed lane sets when its scalar record is written, which the return block reports
-MASKED = "krn.masked"  # the i1 that holds back the work the lane is at: the element it works on, else the lane
-ANY = "krn.masked.any"  # the i1 that says some element of a masked raise has failed and been reported in this lane
-RECORD = "krn.record"  # the lane's own record, built before it is reported
+FLAG = "krn.failed"
+MASKED = "krn.masked"
+ANY = "krn.masked.any"
+RECORD = "krn.record"
 RETURN = "return"
-NO_ITEM = -1  # the item of a record outside every `items` loop
+NO_ITEM = -1
 
 
 @value
@@ -98,9 +77,9 @@ class Failure:
         self.function = function
         self.record = ErrorRecord(slots, function.dialect)
         self.deferred = deferred
-        self.masked_raises = bool(frames)  # whether the kernel has a masked raise, wherever it stands
+        self.masked_raises = bool(frames)
         function.local(RECORD, TYPE)
-        function.struct_bytes[TYPE] = self.record.size  # a host frame holds the record, so it needs its size
+        function.struct_bytes[TYPE] = self.record.size
         function.local(FLAG, "i1")
         function.local(MASKED, "i1")
         function.local(ANY, "i1")
@@ -109,7 +88,7 @@ class Failure:
         function.store(ANY, "false")
         layouts = dict.fromkeys(frame for frame in frames if frame is not None)
         self._arrays = {frame: number for number, frame in enumerate(layouts)}
-        self._scopes = 0  # the element loops of those frames the code being printed is inside of
+        self._scopes = 0
         for frame in self._arrays:
             function.array(self._array(frame), "i1", frame.registers)
             function.counted(frame.registers, partial(self._set, frame, flag="false"))

@@ -1,7 +1,3 @@
-"""The explained refusals of the CuTe translator. A thread-level construct points at cuda-python, which runs it; a tile
-construct the translator does not print yet names the item that adds it; a launch whose tiles would run past their
-tensor names the tile, the tensor and its size."""
-
 from ...compiler.ir import Expr, Stmt
 from ...errors import TargetError
 from ..tile_dsl.refusal import TileRefusal

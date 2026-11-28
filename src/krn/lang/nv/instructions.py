@@ -1,13 +1,3 @@
-"""NVIDIA's PTX instructions on lanes, matrices, copies and math, one function per PTX opcode, spelled as PTX spells it
-with the dots made underscores (`shfl.sync.bfly` is `shfl_sync_bfly`).
-
-Each is the instruction itself: an NVIDIA device runs it, and every other target refuses the call by name. A name here
-is the name of the legal node that carries it through the compiler (`nv.shfl_sync` with the mode `bfly`), so a kernel
-that writes one pins that instruction, and a kernel that writes the portable form (`warp.shfl_xor`, `warp.sum`, `@`)
-lets the compiler pick the same instruction where the target has it. A function that returns the registers of a lane
-returns a tuple of 32-bit words, in the order PTX lists them. The instruction's minimum architecture is in its
-docstring."""
-
 from ...frontend.declarations import native_only
 from ...frontend.tensor import Tensor
 from ...types.numbers.floating import bf16, f16, f32, f64

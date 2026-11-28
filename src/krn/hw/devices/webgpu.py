@@ -1,5 +1,3 @@
-"""Portable adapter identity and WebGPU limits."""
-
 from collections.abc import Mapping
 
 try:

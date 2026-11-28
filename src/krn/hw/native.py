@@ -1,5 +1,3 @@
-"""Linux kernel files not covered by the host libraries."""
-
 from contextlib import suppress
 from pathlib import Path
 

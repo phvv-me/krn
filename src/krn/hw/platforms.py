@@ -1,5 +1,3 @@
-"""The single operating-system dispatch key and the helper that spreads one implementation over several systems."""
-
 import platform
 
 from patos import value_dispatch

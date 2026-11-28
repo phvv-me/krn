@@ -1,30 +1,3 @@
-"""The host side: devices, streams, events, launches and graphs. Python that stays out of the way of the device.
-
-The rules this module is built around:
-
-* Every enqueue is non-blocking and returns at once. Completion is an `Event`, and an `Event` is awaitable, so a device
-  is one more thing an `asyncio` program waits for. A waiter thread resolves the future with
-  `loop.call_soon_threadsafe`: it blocks in a blocking-sync event on CUDA or HIP, in a shared-event listener on Metal,
-  and a finished task is the signal on the CPU pool. No host function is used on the completion path, because a host
-  function is never called once the CUDA context has an error, and an `await` built on it would hang forever. On the
-  free-threaded build the waiter runs Python in parallel with the event loop.
-* The current stream is a `ContextVar`. Each asyncio task and each thread has its own, so concurrent tasks use
-  separate streams without passing one around, and `async with device.stream():` scopes it to the task.
-* The device scope is a `ContextVar` the same way: `with device:` makes it the device of the task, and `device()`
-  reads it.
-* A launch has a slow path (the first call: capture, compile, cache) and a fast path (every call after). The fast path
-  is a prebound `Launcher` or `Bound`: arguments marshalled into one preallocated struct, one driver call, no kwargs
-  parsing, no allocation. A graph removes even that driver call per kernel.
-
-This module is the contract. A vendor implements `Device`, `Stream`, `Event`, `Launcher`, `Bound` and `Graph`, and its
-device class is the `DEVICE` of the module `VENDOR_MODULES` names for its vendor; everything above (kernels, families,
-examples) is written against these classes only. The backend a launch runs on is a `krn.backends.Backend` instance.
-`Device.current()` finds the system with `detect()` and picks the backend of its vendor.
-
-The binding ABI for other languages (Rust, JavaScript) is narrow: it needs `capture` to the emitted `Unit.source`
-and the launch descriptor of `Launcher`, and nothing from `krn.frontend`.
-"""
-
 import asyncio
 import hashlib
 import logging
@@ -64,7 +37,7 @@ from ..types.numbers.floating import FloatingPoint, Selector
 from ..types.numbers.scalar import Scalar
 from .settings import Settings, current_settings, retained
 
-COUNT_MAX = 2**31 - 1  # the most blocks along a grid axis, so a block index fits a signed 32-bit integer
+COUNT_MAX = 2**31 - 1
 
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance
@@ -76,7 +49,7 @@ if TYPE_CHECKING:
 
 type Launch = Items | Blocks | Tiles
 type HostArgument = Tensor | np.ndarray | np.generic | Scalar | int | float | complex | Fraction | DataclassInstance
-type Returned = Tensor | tuple[Tensor, ...] | None  # the array a kernel returns, the arrays of several, or none
+type Returned = Tensor | tuple[Tensor, ...] | None
 
 log = logging.getLogger(__name__)
 
@@ -115,12 +88,12 @@ class Event(ABC):
     def _wake(self, loop: asyncio.AbstractEventLoop, future: asyncio.Future[None]) -> None:
         try:
             loop.call_soon_threadsafe(self._deliver, future)
-        except RuntimeError:  # the loop closed while its task waited, and nobody is left to resume
+        except RuntimeError:
             log.debug("event completed after its event loop closed")
 
     def _deliver(self, future: asyncio.Future[None]) -> None:
         error = self.error
-        if future.done():  # the awaiting task was cancelled, so no task is left to raise a failure of the event
+        if future.done():
             if error is not None:
                 log.error("an awaited event failed after its waiter was cancelled", exc_info=error)
         elif error is None:
@@ -248,13 +221,13 @@ class Device(ABC):
     state its launches use. A GPU that no backend launches on is an `UnlaunchedDevice`; an NVIDIA GPU is a `CUDADevice`.
     `default_backend` is named only by a device a backend launches on."""
 
-    default_backend: ClassVar[Backend]  # the backend a launch uses unless one is configured
+    default_backend: ClassVar[Backend]
     _settings_override: Settings | None = None
 
     def __init__(self, adapter: Adapter, alias: int, generation: int) -> None:
         self.adapter, self.alias, self.generation = adapter, alias, generation
         self._launchers: dict[Hashable, Launcher[...]] = {}
-        self._launchers_lock = threading.Lock()  # built here: a cached property has no lock of its own
+        self._launchers_lock = threading.Lock()
 
     def __repr__(self) -> str:
         return f"Device(alias={self.alias}, {self.token}, {self.adapter.architecture})"
@@ -445,7 +418,7 @@ class Device(ABC):
         if during is not None:
             started = time.perf_counter()
             sensors = self.adapter.during(during, every)
-            interval = sensors.window_s or time.perf_counter() - started  # the counters' own window where they have one
+            interval = sensors.window_s or time.perf_counter() - started
         else:
             sensors = self.adapter.snapshot() if interval is None else self.adapter.sample(interval=interval)
         return Telemetry(
@@ -547,8 +520,6 @@ class Device(ABC):
         launch, infer geometry on every call. One launcher serves each kernel, launch, configuration, type arguments and
         settings, so its plans outlive the call that made them."""
         backend = self._backend()
-        # A configuration is a frozen struct, hashable by value; the checker sees the `DataclassInstance` it is typed as
-        # as possibly unhashable. The type arguments are a frozen view of the mapping, so the key is hashable too.
         types = tuple(sorted((type_arguments or {}).items(), key=lambda item: item[0]))
         key = (backend, kernel, launch, cast("Hashable", configuration), types, self.settings.key)
         with self._launchers_lock:
@@ -607,12 +578,11 @@ current_device: ContextVar[Device | None] = ContextVar("krn_current_device", def
 _device_tokens: ContextVar[tuple[Token[Device | None], ...]] = ContextVar("krn_device_tokens", default=())
 
 
-# each vendor's device module, imported on first use: its `DEVICE` is the vendor's device class
 VENDOR_MODULES = {Vendor.NV: "krn.runtime.cuda_backend", Vendor.APPLE: "krn.runtime.metal_backend"}
-HOST_MODULE = "krn.runtime.cpu_backend"  # the host CPU's device module, whose `DEVICE` is the class `_build_host` makes
+HOST_MODULE = "krn.runtime.cpu_backend"
 _SESSION_LOCK = threading.Lock()
 _SESSION: DeviceSession | None = None
-_GENERATION = 0  # the newest discovery generation; each rediscovery starts the next
+_GENERATION = 0
 
 
 class UnlaunchedDevice(Device):

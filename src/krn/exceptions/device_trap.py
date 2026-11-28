@@ -1,16 +1,12 @@
-"""A breakpoint() in a launched kernel. A device breakpoint stops only under cuda-gdb, so a launch with no cuda-gdb
-attached is refused before it is enqueued, naming each breakpoint. A trap a launch reaches anyway maps to
-BreakpointFault."""
-
 import os
 from pathlib import Path
 
 from .._internals.driver import CUDAError
 from ..errors import Span, TargetError
 
-TRAP_STATUSES = frozenset({715, 719})  # ILLEGAL_INSTRUCTION and LAUNCH_FAILED: a breakpoint with no debugger
-PROC = Path("/proc")  # the process table the tracer is read from; a test points it at a fake one
-DEBUGGER = "cuda-gdb"  # a prefix: the wrapper execs cuda-gdb-python3.N-tui, and comm keeps 15 characters of its name
+TRAP_STATUSES = frozenset({715, 719})
+PROC = Path("/proc")
+DEBUGGER = "cuda-gdb"
 
 
 class BreakpointFault(CUDAError):
@@ -29,7 +25,7 @@ def tracer_command(proc: Path) -> str | None:
 
 def refuse_without_debugger(sites: tuple[Span, ...], arch: str) -> None:
     """Refuse a launch of a kernel with breakpoints unless cuda-gdb traces this process, naming each breakpoint."""
-    if not sites:  # a kernel with no breakpoint needs no tracer, so a launch reads no /proc entry for it
+    if not sites:
         return
     tracer = tracer_command(PROC) or ""
     if tracer.startswith(DEBUGGER):

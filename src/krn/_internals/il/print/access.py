@@ -1,9 +1,3 @@
-"""Loads and stores through a pointer value of the legal IL: the address of an element in a memory space, and the
-access of a scalar or of a vector of `count` of them. A bool is the byte of its storage that is not zero, and an
-integer below 8 bits that fills a byte is that byte, as `nvvm.memory` stores them. The alignment is the element's
-unless the operation proves more, since an access that promises the alignment of its whole vector reads a misaligned
-one wrongly."""
-
 from ....compiler.dtypes import U1, Dtype, Kind
 from ....errors import Span, TargetError
 from ...nvvm.function import Function

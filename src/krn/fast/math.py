@@ -1,18 +1,3 @@
-"""Precision-losing math, each name paired with the strict `krn.math` function of the same name and signature.
-
-Each function is its own operation, declared with numerics FAST. Its definition states the accuracy its vendor gives the
-fast form, as the vendor's own sources state it, or as measured on the named device. Bounds apply only in the stated
-ranges. The strict functions use precise math. A fused multiply-add gives up no precision, so it is `krn.math.fma`.
-
-Apple: every fast function prints the precise `air.*` form of the same function, since Metal's `air.fast_*` forms are
-never used, so the two targets differ in the bits of a result, not in its accuracy class. Apple also flushes float32
-subnormals for strict and fast math alike: the module is built with denormals disabled, so `sqrt(1e-40)` is 0 on every
-Apple row, and a subnormal operand or result reads as zero wherever the function flushes it.
-
-CPU: no approximate native form exists, so each fast function is its strict function, with the accuracy measured for
-that function on neon. The CPU keeps float32 subnormals and flushes none.
-"""
-
 from typing import overload
 
 from .. import math as strict

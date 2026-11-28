@@ -9,7 +9,7 @@ def _gamma_series[F: fp](a: F, x: F) -> F:
     terms fall below float64 rounding after about 100 steps at a = 100 and 150 at a = 200."""
     term = 1.0 / a
     total = term
-    count = a * 0.0 + 1.0  # the counter as a float of the operand's type
+    count = a * 0.0 + 1.0
     for _ in range(200):
         term = term * x / (a + count)
         total = total + term

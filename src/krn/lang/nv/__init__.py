@@ -1,18 +1,3 @@
-"""NVIDIA's N:M structured sparse products, on the sparse tensor cores (`mma.sp`): `nm_matmul(a, b)` multiplies an `NM`
-matrix by a dense matrix of the same dtype. The rows are 2:4 for f16, bf16, s8, u8, e4m3 (from sm_89) and e5m2 (from
-sm_89), and 1:2 for f32 operands with `precision="tf32"`, which the unit reads at tf32. The product is f32, and i32 for
-s8 and u8 (s32 accumulators that wrap).
-
-The kernel is printed by `krn._internals.nvvm.sparse_mma`, compiled by libNVVM and launched on the stream the operands
-are on, from the cuda-python backend's compiler and kernels. A device without the instruction's sparse tensor cores (a
-target that is not NVIDIA, or below the instruction's sm) is refused by name before anything is compiled.
-
-The NVIDIA SIMD instructions on packed 32-bit words (`vaddss4`, `vsetgts2`, the video `viaddmax_*` and `vsads4`) are
-below, one function per instruction. Each is a kernel construct that capture reads by name: an NVIDIA device runs it,
-and every other target refuses the call by name. The portable packed lanes are the `krn.math` functions on packed
-words, such as `saturating_add`.
-"""
-
 import ctypes
 import threading
 from typing import Literal as L
@@ -189,13 +174,13 @@ from .instructions import (
     vote_sync_uni as vote_sync_uni,
 )
 
-MIN_SM = 80  # the sparse m16n8k32 instruction runs on sm_80 and newer
+MIN_SM = 80
 _LOCK = threading.Lock()
-_CUBINS: dict[tuple[str, str], bytes] = {}  # by architecture and kernel name: one compile per pair
-_KERNELS: dict[tuple[int, str], NativeKernel] = {}  # by device ordinal and kernel name: loaded in that device's context
+_CUBINS: dict[tuple[str, str], bytes] = {}
+_KERNELS: dict[tuple[int, str], NativeKernel] = {}
 
 
-type DenseOperand[E: Scalar] = Matrix[E] | Tensor[E]  # a matrix, or a view of any rank
+type DenseOperand[E: Scalar] = Matrix[E] | Tensor[E]
 
 
 @overload

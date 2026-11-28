@@ -1,20 +1,3 @@
-"""Building IL, and rebuilding it.
-
-`Builder` appends operations to the current region and returns the value each defines, inferring the result's type
-(`load` reads it from the pointer, `lt` makes booleans, `binary` keeps the operands'). Regions are context managers:
-
-    b = KernelBuilder("axpy", Stage.PLANNED)
-    x, n = b.param("x", PtrType(Space.GLOBAL, F32)), b.param("n", I32)
-    ...
-    with b.for_(Level.ELEMENTS, lo, hi, inits=(acc,)) as loop:
-        acc2 = b.add(loop.carried[0], b.load(x, loop.index))
-        loop.yield_(acc2)
-    total = loop.results[0]
-
-`Rewriter` rebuilds a kernel operation by operation: a pass subclasses it and writes one `visit_<Class>` method per
-operation it changes. Everything else is copied with its operands renamed through what the pass has bound.
-"""
-
 from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import replace
@@ -158,10 +141,8 @@ class Builder:
     def __init__(self, ids: Ids | None = None) -> None:
         self.ids = ids or Ids()
         self._stack: list[list[Op]] = [[]]
-        self.span: Span | None = None  # stamped on every operation emitted without its own
-        self.notes: tuple[Attr, ...] = ()  # appended to the attrs of every operation emitted, as ("row", "...")
-
-    # values and regions
+        self.span: Span | None = None
+        self.notes: tuple[Attr, ...] = ()
 
     def value(self, type_: Type, name: str | None = None) -> Value:
         return self.ids.value(type_, name)
@@ -214,8 +195,6 @@ class Builder:
         self.emit(cls(*args, results=(result,)))
         return result
 
-    # constants
-
     def const(
         self, value: ConstValue, type_: Type, *, name: str | None = None, provenance: Provenance | None = None
     ) -> Value:
@@ -235,8 +214,6 @@ class Builder:
         return self.const(
             value, FactType(type_) if isinstance(type_, str) else type_, name=fact, provenance=Provenance.target(fact)
         )
-
-    # scalar arithmetic
 
     def unary(self, op: Arith, x: Value, *, name: str | None = None) -> Value:
         return self._one(ops.Unary, with_dtype(x.type, U1) if op is Arith.NOT else x.type, op, x, name=name)
@@ -293,8 +270,6 @@ class Builder:
     def index(self, kind: IndexKind, axis: Axis = Axis.X, type_: Type = INDEX, *, name: str | None = None) -> Value:
         return self._one(ops.Index, type_, kind, axis, name=name)
 
-    # memory
-
     def load(self, ptr: Value, index: Value, width: int = 1, *, name: str | None = None) -> Value:
         """`ptr[index]`; `width` above 1 loads that many consecutive elements as a vector."""
         dtype = element(ptr.type)
@@ -327,8 +302,6 @@ class Builder:
         name: str | None = None,
     ) -> Value:
         return self._one(ops.Atomic, value.type, op, ptr, index, value, compare, scope, name=name)
-
-    # collectives
 
     def reduce(
         self,
@@ -387,8 +360,6 @@ class Builder:
     def match(self, kind: MatchKind, x: Value, *, name: str | None = None) -> Value:
         return self._one(ops.Match, U32 if kind is MatchKind.ANY else U1, kind, x, name=name)
 
-    # matrix fragments
-
     def frag_zero(self, role: FragRole, rows: int, cols: int, dtype: Dtype, *, name: str | None = None) -> Value:
         return self._one(ops.FragZero, FragType(role, rows, cols, dtype), name=name)
 
@@ -403,8 +374,6 @@ class Builder:
     def mma(self, a: Value, b: Value, c: Value, *, name: str | None = None) -> Value:
         return self._one(ops.Mma, c.type, a, b, c, name=name)
 
-    # calls
-
     def call(self, callee: str, args: Sequence[Value], result_types: Sequence[Type] = ()) -> tuple[Value, ...]:
         results = tuple(self.value(t) for t in result_types)
         self.emit(ops.Call(callee, tuple(args), results=results))
@@ -412,8 +381,6 @@ class Builder:
 
     def intrinsic(self, name: str, args: Sequence[Value], type_: Type, *, result_name: str | None = None) -> Value:
         return self._one(ops.Intrinsic, type_, name, tuple(args), name=result_name)
-
-    # terminators
 
     def yield_(self, *values: Value) -> None:
         self.emit(ops.Yield(values))
@@ -425,8 +392,6 @@ class Builder:
         """The lane fails at `site`. Immediate (the default): it runs no further, so end an `if`'s then region with it.
         `deferred`: it records the failure and keeps reaching later barriers with its effects suppressed."""
         self.emit(ops.Raise(site, values, deferred))
-
-    # structured control flow
 
     @contextmanager
     def for_(
@@ -464,8 +429,6 @@ class Builder:
         yield loop
         loop.results = tuple(self.value(v.type, v.name) for v in inits)
         self.emit(ops.While(tuple(inits), loop._cond, loop._body, results=loop.results))
-
-    # portable: locals, views, tiles
 
     def local_get(self, name: str, type_: Type) -> Value:
         return self._one(ops.LocalGet, type_, name, name=name)

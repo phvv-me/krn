@@ -1,11 +1,3 @@
-"""What the body of a kernel says about its launch: the iteration space and the cooperative barrier.
-
-Capture records the `items(n)` loops and their variables. The block tiles are found here, in the slices that load and
-store tensors: a slice that starts at `block.index.<axis> * size` makes grid axis `axis` cover `size` elements of the
-dimension it slices. A launcher evaluates the extents on the arguments and gets a geometry, so `k(a, b, c)` needs no
-geometry in brackets. A body that says nothing needs `launch=`.
-"""
-
 import dataclasses
 import operator
 from collections import Counter, defaultdict
@@ -52,7 +44,7 @@ from .validity import EmptyMean, children, walk
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance
 
-ITEM_GRID = "items().grid"  # the prefix of the locals of an `items(n, m)` loop that reads its pair from the grid
+ITEM_GRID = "items().grid"
 
 type Number = np.generic | Scalar | int | float | complex | Fraction
 type Operand = Tensor | np.ndarray | Number | Mapping[str, Operand] | DataclassInstance
@@ -237,7 +229,7 @@ def geometry(kernel: Kernel, values: Sequence[Operand], threads: int) -> Items |
         count = max(1, *(extent(kernel, axis, arguments) for axis in strided))
         if len(strided) == 1 and strided[0].counts:
             rows, cols = (evaluate(each, arguments) for each in strided[0].counts)
-            covered = threads * strided[0].run  # the second indices one block covers
+            covered = threads * strided[0].run
             if cols >= covered:
                 return Blocks(ceildiv(cols, covered), max(1, rows), threads=threads)
         return Items(count)

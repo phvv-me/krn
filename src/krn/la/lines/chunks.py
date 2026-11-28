@@ -1,10 +1,3 @@
-"""The schedule of long lines, read twice and written once. A line is cut into chunks across blocks: the chunks'
-partials first, then each chunk's write, whose block finishes its line's center and divisor from the partials, a few
-dozen values a line. Lines that fill the device one block each take one launch (`line_block`): a block keeps its line's
-partials, waits for its threads, and writes the line, so the second read finds the line in L2. Lines too few for that
-take two launches, the writes in reverse so that their first reads find in L2 the values the first launch read last.
-"""
-
 from ... import Blocks, Matrix, Tensor, block, kernel, math
 from ... import types as T
 from .constants import AT_HIGHEST
@@ -13,12 +6,12 @@ from .log_softmax import LogSoftmax
 from .partials import Plan, allocate, chunk_peaks, chunk_sums, middle
 from .softmax import Softmax
 
-LANES = 512  # the lanes of a block of the chunked schedule
-BLOCKS = 2048  # the blocks the chunked schedule aims at over all lines: several a multiprocessor on any GPU
-STEP = 8192  # the values one tile store of the chunked schedule writes, a whole number of 16-byte runs for any type
-AFFINE = 0  # the write of each value: (x - center) / divisor,
-EXP = 1  # exp(x - max) / sum, the softmax's,
-LOG = 2  # or x - max - log(sum), the log softmax's
+LANES = 512
+BLOCKS = 2048
+STEP = 8192
+AFFINE = 0
+EXP = 1
+LOG = 2
 
 
 @kernel
@@ -52,7 +45,7 @@ def line_block[E: T.fp](x: Matrix[E], parts: Matrix[T.f32], y: Matrix[E], scale,
         chunk_sums(x, parts, plan)
     else:
         chunk_peaks(x, parts, plan)
-    block.sync()  # a block barrier over device memory too, so every thread reads the partials the block wrote
+    block.sync()
     write_chunk(x, parts, y, scale, plan)
 
 
@@ -76,7 +69,7 @@ def _run(lines: Tensor, out: Tensor, center: int, scale: Scale, write: int) -> N
     outer, length = lines.shape
     plan, chunks = _plan(outer, length, write, center)
     parts = allocate(lines, chunks)
-    launch = Blocks(outer, chunks, threads=LANES)  # lines on x, which takes the most blocks
+    launch = Blocks(outer, chunks, threads=LANES)
     if chunks == 1:
         line_block(lines, parts, out, scale, plan, launch=launch)
         return
@@ -87,5 +80,5 @@ def _run(lines: Tensor, out: Tensor, center: int, scale: Scale, write: int) -> N
 def _plan(outer: int, length: int, write: int, center: int) -> tuple[Plan, int]:
     """The plan of lines of `length` values, `outer` of them, and the count of chunks each is cut into."""
     chunks = max(1, min(BLOCKS // outer, length // LANES))
-    chunk = -(-length // (chunks * STEP)) * STEP  # whole steps, so no store crosses into the next chunk
+    chunk = -(-length // (chunks * STEP)) * STEP
     return Plan(chunk=chunk, lanes=LANES, length=T.f32(length), write=write, center=center), -(-length // chunk)

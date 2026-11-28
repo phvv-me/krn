@@ -1,27 +1,16 @@
-"""Size classes: which level of the machine a region over `elements` elements of one row runs at.
-
-Size is a specialization axis (owner, 2026-11-26): a softmax of 4 entries is one thread's work, one of a million needs
-groups, blocks and the grid. A region takes one of four classes, from target facts and the launch alone, so the
-launcher can compute the class before capture and key a plan by it, and a new extent of the same class reuses the plan.
-
-The cut points below are provisional: the widths come from the target's facts, the thresholds are first values that the
-test phase calibrates per device (`explain()` says so wherever it names a class). The number of chunks is one function,
-`chunk_count`, so that calibration touches one place.
-"""
-
 from enum import StrEnum, auto
 
-SERIAL_ELEMENTS = 8  # a thread folds up to this many elements itself: a vector's worth, where a shuffle tree costs more
-LANE_ELEMENTS = 8  # a lane of a group folds up to this many elements before the shuffles
-MAX_REGISTERS = 32  # the elements a thread holds of a tile, the budget of one block's share
-PER_THREAD = 4  # a chunk keeps at least this many elements a thread, so a block still has work to hide its latency
+SERIAL_ELEMENTS = 8
+LANE_ELEMENTS = 8
+MAX_REGISTERS = 32
+PER_THREAD = 4
 
 
 class SizeClass(StrEnum):
-    THREAD = auto()  # one thread's work: a serial fold, no collective
-    GROUP = auto()  # the lanes of one group share it: shuffles, no shared memory, no barrier
-    BLOCK = auto()  # the block shares it: group partials through shared slots and a barrier
-    GRID = auto()  # more than a block holds, and the launch has room: chunks over blocks, the chunks pass
+    THREAD = auto()
+    GROUP = auto()
+    BLOCK = auto()
+    GRID = auto()
 
 
 def chunk_count(elements: int, threads: int, rows: int, resident: int) -> int:

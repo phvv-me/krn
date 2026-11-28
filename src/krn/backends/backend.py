@@ -1,5 +1,3 @@
-"""The contract each backend implements: what it admits, lowers, compiles and launches, and the refusals they share."""
-
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, ClassVar
@@ -79,10 +77,10 @@ class Backend(ABC):
     `krn.backends.register` are what `resolve` finds by name and `serving` picks for a target."""
 
     name: ClassVar[str]
-    own_source: ClassVar[bool] = False  # True for a backend that prints a source of its own in `lower`
-    allocates_returns: ClassVar[bool] = True  # False: a launch cannot allocate the array a kernel returns yet
+    own_source: ClassVar[bool] = False
+    allocates_returns: ClassVar[bool] = True
     makes: ClassVar[frozenset[debug.Artifact]] = frozenset({debug.Artifact.IR, debug.Artifact.SOURCE})
-    source_suffix: ClassVar[str] = "py"  # the extension of the SOURCE text: Python here, `ll` for NVVM IR
+    source_suffix: ClassVar[str] = "py"
 
     def __repr__(self) -> str:
         return f"{type(self).__name__}()"
@@ -164,7 +162,6 @@ class Backend(ABC):
 
         `configuration` is passed first on every call when the kernel takes a record. `type_arguments` are the type
         parameters the call names by keyword."""
-        # a local import: launcher imports the runtime, which imports this module, so a top-level import is a cycle
         from ..runtime.launcher import Launcher
 
         return Launcher(self, device, kernel, launch, configuration, type_arguments)

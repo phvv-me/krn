@@ -1,6 +1,3 @@
-"""The integer descriptors: `uint[L[W]]` and `sint[L[W]]` with their aliases `u1`..`u64` and `i2`..`i64`, the index
-type `Idx`, and the packed words of 8-bit and 16-bit lanes."""
-
 import numbers
 from typing import TYPE_CHECKING, ClassVar, Self, get_args, get_origin, overload
 
@@ -15,8 +12,6 @@ class Integer(Ordered):
     """Non-generic base of the integer types, which declares every operator the integer types share, so a generic body
     over `Integer` type-checks; the widths add only their own names."""
 
-    # No runtime values: the width of the type, and the float a function of it computes in (the float of its
-    # width, f16 for 16 bits and fewer), which a kernel reads at capture: `x.dtype.bits`, `x.dtype.fp`.
     bits: ClassVar[int]
     fp: ClassVar[type[FloatingPoint]]
 
@@ -164,8 +159,6 @@ class sint[W: int](Integer):
     Python does, and `divmod(a, b)` is `(a // b, a % b)`."""
 
 
-# Device types register so isinstance(x, numbers.Integral) holds and math.sqrt(x) works through __float__.
-# Inheriting int instead would make mixed widths pass the checkers.
 numbers.Integral.register(Integer)
 
 

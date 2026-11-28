@@ -1,5 +1,3 @@
-"""The sets of operand types, and the bit patterns, that the rows of `krn.math` are registered over."""
-
 from collections.abc import Callable, Sequence
 
 from ..._internals.operation import FLOAT32_64, FloatFamily
@@ -59,7 +57,7 @@ NUMBERS = INTEGERS | FLOAT32_64 | {PY_INT, PY_FLOAT}
 PACKED_LANES = frozenset({Feature.PACKED_LANES})
 
 
-ABSOLUTE_RESULT = {I8X4: U8X4, I16X2: U16X2}  # the unsigned word that holds the absolute difference of a signed word
+ABSOLUTE_RESULT = {I8X4: U8X4, I16X2: U16X2}
 
 
 PACKED_FLOAT = frozenset({F16X2, BF16X2})
@@ -80,11 +78,6 @@ WIDER = {U8: U16, U16: U32, U32: U64}
 NARROWER = {U16: U8, U32: U16, U64: U32}
 
 
-# The mask-and-shift steps of Morton codes from the bit-hacks page
-# (https://graphics.stanford.edu/~seander/bithacks.html#InterleaveBMN), as (shift, mask) pairs. A spread widens an
-# n-bit value to 2n bits by `x = (x | x << shift) & mask` for each step in order. A compaction, its inverse, takes the
-# even bits of a 2n-bit word back into n bits by `x = (x | x >> shift) & mask` in order, and its first step has shift
-# 0. Each table is keyed by the n-bit type.
 BIT_SPREAD: dict[Dtype, tuple[tuple[int, int], ...]] = {
     U8: ((4, 0x0F0F), (2, 0x3333), (1, 0x5555)),
     U16: ((8, 0x00FF00FF), (4, 0x0F0F0F0F), (2, 0x33333333), (1, 0x55555555)),

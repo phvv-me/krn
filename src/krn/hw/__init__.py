@@ -1,5 +1,3 @@
-"""Machine inventory with cached facts and explicit live readings."""
-
 from .libraries import Libraries, LibraryLoader, LibraryNotFound, LoadedLibrary
 from .peaks import PeakRates, PeakSource
 from .report import report

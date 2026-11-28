@@ -1,13 +1,3 @@
-"""Narrow floats (fp8, fp6, fp4 and e8m0) converted in software where the target has no conversion instruction.
-
-A narrow float is one code per byte, with the format's sign in the top bit of the code. A conversion decodes a code to
-float32 with integer bit operations and encodes a float32 with round to nearest even and the PTX `.satfinite` rule:
-an overflow or an infinity becomes the largest finite value, a NaN becomes the canonical NaN (the largest positive NaN
-code), and a format without NaN maps a NaN to its largest positive value. The composed text lives in
-`krn._internals.nvvm.narrow_floats`. Every composed conversion warns, naming its format, its target and the native
-target.
-"""
-
 from typing import Final, NoReturn
 
 from ..errors import PerformanceWarning, Span, TargetError
@@ -20,23 +10,18 @@ from .performance import warn_once
 FORMATS: Final[dict[Dtype, FloatFormat]] = {
     fp(4, 3): E4M3FN, fp(5, 2): E5M2, fp(2, 3): E2M3, fp(3, 2): E3M2, fp(2, 1): E2M1, fp(8, 0, signed=False): E8M0,
     fp(4, 3, fnuz=True): E4M3FNUZ, fp(5, 2, fnuz=True): E5M2FNUZ,
-    fp(3, 4): FloatFormat(3, 4),  # f8e3m4, with an infinity and NaNs as ml_dtypes' float8_e3m4 has
-    # the other floats of 3 to 7 bits, every code a number: no instruction converts one, and none has a host type
+    fp(3, 4): FloatFormat(3, 4),
     **{
         fp(exp, man): FloatFormat(exp, man, special=Special.NONE)
         for exp, man in ((1, 1), (1, 2), (1, 3), (2, 2), (3, 1), (4, 1), (2, 4), (3, 3), (4, 2), (5, 1))
     },
 }  # fmt: skip
-# The FNUZ fp8 floats: composed like the OCP formats, never native, and never a product (`refuse_product`).
 FNUZ_DTYPES: Final = (fp(4, 3, fnuz=True), fp(5, 2, fnuz=True))
-# The narrow floats a plain `@` refuses: FNUZ, and e8m0, which is a block scale rather than an element.
 PRODUCT_REFUSED: Final = (*FNUZ_DTYPES, fp(8, 0, signed=False))
 NAMES: Final[dict[FloatFormat, str]] = {fmt: str(dtype) for dtype, fmt in FORMATS.items()}
 
 
-# The formats some target converts in one instruction: the OCP fp8, fp6 and fp4.
 INSTRUCTED: Final = (fp(4, 3), fp(5, 2), fp(2, 3), fp(3, 2), fp(2, 1))
-# The 8-bit floats a narrower float computes in, in the order they are tried: each has a table of every code.
 HOLDERS: Final = (fp(4, 3), fp(5, 2), fp(3, 4))
 
 

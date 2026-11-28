@@ -1,5 +1,3 @@
-"""Call-site numerical choices, explained independently of compiler-wide options."""
-
 import ast
 from collections.abc import Iterable, Iterator
 from functools import cache
@@ -38,7 +36,6 @@ from .ir import (
 from .performance import warn_once
 from .validity import children, walk
 
-# The strict float32 operations a target may flush, by the names of `facts.targets.denormal_flushes`.
 _OPERATIONS = {
     Op.ADD: "add",
     Op.SUB: "sub",
@@ -52,24 +49,21 @@ _OPERATIONS = {
     Op.NE: "compare",
 }
 _COMPARISONS = frozenset({Op.LT, Op.LE, Op.GT, Op.GE, Op.EQ, Op.NE})
-FLOAT32_NORMAL_MIN = 2.0**-126  # a float32 below this magnitude is subnormal
-SUM_SHIELD = 2.0**-100  # a literal this large has a half ulp above every subnormal, so none survives a sum with it
-# The float32 operations a reduction runs on each lane, as every backend's lane tree spells them: adds, muls and
-# comparisons for a maximum or minimum. A mean is a sum divided by its count, so its division is not a lane operation.
+FLOAT32_NORMAL_MIN = 2.0**-126
+SUM_SHIELD = 2.0**-100
 _REDUCTIONS = {
     Reduction.SUM: ("add",),
     Reduction.PROD: ("mul",),
     Reduction.MAX: ("compare",),
     Reduction.MIN: ("compare",),
 }
-_ROUTINE_ORDER = (Reduction.SUM, Reduction.PROD)  # the orders a portable request cannot yet pin
-# A float result of these depends on the order it is summed in; maxima and integer sums do not.
+_ROUTINE_ORDER = (Reduction.SUM, Reduction.PROD)
 ORDER_SENSITIVE_REDUCTIONS = frozenset({Reduction.SUM, Reduction.PROD})
-_INTEGER_FUNCTIONS = frozenset({Fn.ABS, Fn.MAXIMUM, Fn.MINIMUM})  # the functions that are exact on integers
+_INTEGER_FUNCTIONS = frozenset({Fn.ABS, Fn.MAXIMUM, Fn.MINIMUM})
 ZERO_SIGN_OPS = (
     "max",
     "min",
-)  # the float atomics whose result for equal zeros of either sign NVIDIA leaves unspecified
+)
 ZERO_SIGN_ATOMICS = frozenset({"atomic max", "atomic min"})
 ZERO_SIGN = (
     "the sign of zero is unspecified: NVIDIA's float atomic max and min may keep +0 or -0 for equal zeros, where the "
@@ -102,7 +96,7 @@ def strict_operations(kernel: Kernel) -> tuple[tuple[str, Span], ...]:
             ):
                 found.append((_OPERATIONS[op], expression.span))
             case Math(fn=fn) if expression.dtype == F32:
-                found.append((fn.value, expression.span))  # a Math function is named as the flush table names it
+                found.append((fn.value, expression.span))
             case Intrinsic(name=name) if expression.dtype == F32 and _libm_name(name) is not None:
                 found.append((_libm_name(name) or name, expression.span))
             case Reduce(op=op, acc=acc) if acc == F32:
@@ -367,7 +361,7 @@ def _operations(found: Expr) -> tuple[tuple[str, Dtype], ...]:
         case Binary(op=op, lhs=lhs, rhs=rhs):
             operand = lhs.dtype if _number(lhs.dtype) else rhs.dtype
             if operand == U1 or not _number(operand):
-                return ()  # a boolean operation computes nothing on the device: u1 is an integer kind, so test it
+                return ()
             return _named(_binary(op, operand), operand)
         case Unary(op=op, operand=operand):
             if operand.dtype == U1 or not _number(operand.dtype):

@@ -1,12 +1,3 @@
-"""What a compilation leaves behind for inspection: the IR as text, the text the serving backend compiles, and the
-PTX, cubin and SASS of its build.
-
-`inspect_kernel` builds only the artifacts `KRN_DEBUG_KEEP` names (both the IR and the text when none is named; `all`
-is every one the serving backend makes), saves them to `KRN_DEBUG_DUMP_DIR`, and returns an `Inspection` whose
-attributes are the artifacts, `inspection.source` for the text. `keep_launch` does the same for a launch under
-`KRN_DEBUG_KEEP`, from the build the launch compiles.
-"""
-
 import dataclasses
 import logging
 from dataclasses import is_dataclass

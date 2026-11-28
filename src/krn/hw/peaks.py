@@ -1,5 +1,3 @@
-"""Immutable roofline ceilings and per-number provenance."""
-
 from collections.abc import Callable, Mapping
 from dataclasses import field
 from enum import StrEnum, auto

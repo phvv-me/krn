@@ -1,12 +1,10 @@
-"""Intel Sysman identity and live sensors through the pyzes binding."""
-
 import ctypes
 from collections.abc import Callable
 from functools import partial
 
 try:
     import pyzes
-except ImportError, OSError:  # pyzes opens libze_loader while importing, so a missing runtime raises OSError
+except ImportError, OSError:
     pyzes = None
 
 from ...errors import ProbeError

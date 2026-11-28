@@ -1,14 +1,3 @@
-"""The host's reading of a kernel's launch: values defined at the top level from constants, entry scalars and the grid.
-
-    il.launch_extents(kernel, scalars)        # ((blocks...), (threads...)), one to three counts each
-    il.evaluate(kernel, workspace.count, scalars)
-
-`scalars` maps a scalar parameter's name (the ABI names: `n`, and `x_n0` for the first extent of a tensor `x`) to its
-value. An `argument` constant is a constant in the body, so it needs no entry. A value the host cannot compute (a load,
-a pointer, a value inside a region) raises `ValueError` naming the operation: the launch of a kernel is expressed from
-what the host knows, so that is a bug in whichever pass built it, never a fallback.
-"""
-
 import math
 from collections.abc import Mapping
 

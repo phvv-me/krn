@@ -1,15 +1,3 @@
-"""Prints the packed lane operations of `krn.lang.nv` (`simd.<op><lanes>`) and the general functions on packed types
-(`general.<op>.<packed>`, which are the same rows) as plain integer bit sequences, with no inline PTX: each lane is
-shifted out of its 32-bit word, computed in a wider integer where a saturation needs the room, clamped by a compare and
-a select, truncated, and shifted back in. A packed comparison is an LLVM vector compare of the lanes, sign-extended to
-all ones where it holds, and a `vset` comparison zero-extends it to 1 per lane. The rules are: an `ss` result clamps to
-the signed range of its lane, a `us` result to `[0, 2**width - 1]`, a min or max compares signed or unsigned by its
-suffix, and an absolute difference is the unsigned distance of two lanes, an average rounds ties away from zero when
-signed and up when unsigned, `vhaddu` truncates, and a sum of absolute differences adds the distances of its lanes. The
-dot products are NVVM's `idp4a` and `idp2a`. The operations outside those rows are refused by name until their lowering
-is written.
-"""
-
 from typing import TYPE_CHECKING
 
 from ...compiler.dtypes import BF16, F16, Dtype, Kind
@@ -48,12 +36,8 @@ COMPARE_OPS = frozenset({f"{stem}{relation}" for stem in ("vcmp", "vset") for re
 SUM_OPS = frozenset({"vsads", "vsadu"})
 ROW_OPS = frozenset({*LANE_OPS, *UNARY_OPS, *COMPARE_OPS, *SUM_OPS})
 DOT_ROWS = frozenset({"dp4a", "dp2a_lo", "dp2a_hi"})
-VIDEO_CORES = frozenset(  # the `__vi*` names before `_`; vibmax and vibmin pick the lane as vimax and vimin do
-    {"viaddmax", "viaddmin", "vibmax", "vibmin", "vimax", "vimin", "vimax3", "vimin3"}
-)
-PREDICATE_PARTS = (".pred", ".pred_hi", ".pred_lo")  # the predicate results of a predicated video call, by halfword
-# the lane operation a general function on a packed type prints, by the sign of its lanes: a label that `_lane`
-# computes as a shift-and-compare sequence, not an NVIDIA instruction spelling (no inline PTX is emitted)
+VIDEO_CORES = frozenset({"viaddmax", "viaddmin", "vibmax", "vibmin", "vimax", "vimin", "vimax3", "vimin3"})
+PREDICATE_PARTS = (".pred", ".pred_hi", ".pred_lo")
 GENERAL_ROWS = {
     ("saturating_add", "i"): "vaddss",
     ("saturating_add", "u"): "vaddus",
@@ -65,8 +49,8 @@ GENERAL_ROWS = {
     ("min", "u"): "vminu",
     ("abs_diff", "i"): "vabsdiffs",
     ("abs_diff", "u"): "vabsdiffu",
-    ("avg", "u"): "vavgu",  # the signed average is composed half up: vavgs rounds ties away from zero
-    ("neg", "i"): "vneg",  # a wrapping negation of each lane, as vnegss saturates
+    ("avg", "u"): "vavgu",
+    ("neg", "i"): "vneg",
     ("neg", "u"): "vneg",
 }
 OPEN = "the packed lane operation {name} has no NVVM lowering yet (#nvvm-math)"
@@ -309,12 +293,12 @@ class Packed:
         return self.function.compute(f"select i1 {below}, {wide} {low}, {wide} {capped}")
 
 
-PAIR_LANES = {"half2": (F16, "f16"), "bfloat162": (BF16, "bf16")}  # the lane's float type and its intrinsic suffix
+PAIR_LANES = {"half2": (F16, "f16"), "bfloat162": (BF16, "bf16")}
 PAIR_PREFIXES = tuple(f"{module}." for module in PAIR_LANES)
 PAIR_BINARY = {"add": "fadd", "sub": "fsub", "mul": "fmul"}
 PAIR_INTRINSIC = {"fma": "fma"}
-SIGN_BITS = 0x80008000  # xor flips the sign of both lanes
-MAGNITUDE_BITS = 0x7FFF7FFF  # and clears the sign of both lanes
+SIGN_BITS = 0x80008000
+MAGNITUDE_BITS = 0x7FFF7FFF
 
 
 class FloatPair:

@@ -14,11 +14,6 @@ from .isfinite import isfinite
 from .log import log
 from .where import where
 
-# The precise composites of the functions Metal has no precise form of. NVIDIA keeps libdevice's printed rows; Apple
-# takes the bodies below, which are plain krn code over exp, log, sqrt, fma and copysign. The rows name f32, since the
-# AIR dialect refuses float64 before any row (DIALECT_REFUSED). A subnormal operand reads as zero on Apple, since the
-# device flushes float32 subnormals.
-
 
 @Unary
 @_libm
@@ -35,10 +30,9 @@ def cbrt[F: fp](x: F) -> F:
 
 @add_row(cbrt, Apple, operands=frozenset({F32}))
 def _cbrt_apple[F: fp](x: F) -> F:
-    a = copysign(x, 1.0)  # |x| that keeps the operand's type
+    a = copysign(x, 1.0)
     y = exp(log(a) / 3.0)
     y = y + (a / (y * y) - y) / 3.0
-    # a finite a that is not positive is zero (a subnormal is flushed by the multiply, not by copysign), with x's sign
     return copysign(y, x) if a > 0.0 and isfinite(a) else copysign(a * 0.0, x) if isfinite(a) else copysign(a, x)
 
 
@@ -59,7 +53,7 @@ def _(x: f16):
     settle the rounding (`_half_settled`)."""
     fast = cbrt(x.to(f32))
     result = fast.to(x.dtype)
-    if not _half_settled(fast, x):  # a branch: the f64 function runs for few values
+    if not _half_settled(fast, x):
         result = cbrt(x.to(f64)).to(x.dtype)
     return result
 
@@ -72,7 +66,7 @@ def _(x: bf16):
     cube root is that of half the count, times 2**-44, with the sign of x."""
     word = bitcast(x, u16)
     result = cbrt(x.to(f32)).to(x.dtype)
-    if (word & 0x7F80) == 0 and (word & 0x007F) != 0:  # a subnormal x; a branch keeps the other values as they are
+    if (word & 0x7F80) == 0 and (word & 0x007F) != 0:
         above = (cbrt((word & 0x007F).to(f32) * 0.5) * 5.684341886080802e-14).to(x.dtype)
         result = where(word > 0x8000, -above, above)
     return result

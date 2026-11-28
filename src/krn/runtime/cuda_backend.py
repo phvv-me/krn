@@ -1,14 +1,3 @@
-"""The CUDA device of the runtime: its context, streams, events and stream-ordered memory over `cuda.core`.
-
-A launch on this device runs on its default backend, cuda-python (`krn.backends.cuda_python`), unless a backend is
-configured. That backend has libNVVM compile the printed NVVM IR to a cubin, which `cuda.core` loads, and launches it on
-a stream of this device. The stream keeps each launch's arguments and error buffer until a marker after the launch
-settles them, so a failure reaches the caller at its next sync, event wait or host read of a written tensor.
-
-Memory is stream ordered: a tensor is valid on the stream that allocated it and on any stream that waited for an event
-recorded after the allocation, and it returns to the pool on its allocation stream when the last reference goes.
-"""
-
 import ctypes
 import logging
 import math
@@ -148,7 +137,7 @@ class CUDAStream(Stream):
         self._device = device
         self.core, self.handle = core, core.handle
         self._keeper = Keeper()
-        self._expected = ExpectedLaunches()  # the launches with an error buffer no marker has settled yet
+        self._expected = ExpectedLaunches()
 
         debug.watch(self)
 
@@ -229,12 +218,12 @@ class CUDAStream(Stream):
             self._expected.cover(),
             self._keeper,
         )
-        if not self.capturing:  # a capture's events cannot be queried, and a graph holds its own arguments
+        if not self.capturing:
             self._keeper.mark(event)
         return event
 
     def wait(self, event: Event) -> None:
-        if isinstance(event, Joined):  # a join is the markers of several streams: wait for each of them
+        if isinstance(event, Joined):
             for member in event.members:
                 self.wait(member)
             return
@@ -247,7 +236,7 @@ class CUDAStream(Stream):
         """Make this stream the producer of every tensor the arguments pass, since a launch may write them.
 
         An argument that passes no tensor is skipped, so the caller may pass every argument of a launch."""
-        for argument in arguments:  # a tensor is marked directly: a launch passes mostly tensors
+        for argument in arguments:
             if isinstance(argument, CUDATensor):
                 argument.producer = self
             else:
@@ -256,7 +245,7 @@ class CUDAStream(Stream):
 
     def sync(self) -> None:
         try:
-            self.record().wait()  # the marker delivers the failures of the launches before it, as an await does
+            self.record().wait()
         finally:
             self.release()
 
@@ -348,7 +337,6 @@ class CUDATensor[T: Scalar, R: Rank = Rank](HostTensor[T, R, _Storage]):
         storage: _Storage | None = None,
     ) -> None:
         self._device, self.buffer, self.shape, self._view = device, buffer, view.shape, view
-        # the element type is the type argument the caller promised, as in a CPUTensor
         self.dtype = cast(type[T], dtype)
         self._element, self._host_dtype = from_sketch(dtype), numpy_dtype(dtype, CARD_NUMPY)
         self._storage = _Storage(Allocation(provider=Provider.POOL, pool=device.token)) if storage is None else storage
@@ -378,7 +366,7 @@ class CUDATensor[T: Scalar, R: Rank = Rank](HostTensor[T, R, _Storage]):
         self.device.activate()
         if self.producer is not None and self.producer is not stream:
             marker = self.producer.record()
-            marker.wait()  # the producer's failures reach this read, as a blocking sync delivers them; NEEDS CUDA RUN
+            marker.wait()
             stream.wait(marker)
         view, span = self._view, np.empty(self.nbytes, np.uint8)
         with stream.copying(SpanKind.D2H, self.nbytes):
@@ -459,7 +447,7 @@ class CUDADevice(Device, ContextDevice):
     """One NVIDIA GPU: its streams, its stream-ordered memory and the programs loaded into its context. Its adapter is
     its physical identity, so two cards of one architecture are two devices with their own context and memory."""
 
-    default_backend = cuda_python  # no backend configured: libNVVM compiles the NVVM IR, cuda.core launches the cubin
+    default_backend = cuda_python
 
     def __init__(self, adapter: Adapter, alias: int, generation: int) -> None:
         if not isinstance(target := adapter.target, NV) or (ordinal := adapter.ordinal) is None:
@@ -471,8 +459,8 @@ class CUDADevice(Device, ContextDevice):
         self._native = self._stack.device(ordinal)
         self._layouts: dict[tuple[int, tuple[int, ...]], tuple[ViewDescriptor, int]] = {}
         self._context = ThreadContext(self._native.set_current, self._stack.current_context)
-        self._programs: dict[str, NativeKernel] = {}  # the kernels loaded into this context, by program key
-        self._opted_in: set[str] = set()  # the programs whose dynamic shared limit this card has raised
+        self._programs: dict[str, NativeKernel] = {}
+        self._opted_in: set[str] = set()
         self._programs_lock = threading.Lock()
         native = self.native
         found = native.compute_capability[0] * 10 + native.compute_capability[1]
@@ -482,10 +470,9 @@ class CUDADevice(Device, ContextDevice):
         self.settings.validate(target)
         self.waiter = Waiter(f"krn-cuda-waiter-{ordinal}")
         self._default_stream = CUDAStream(self, native.create_stream())
-        # every other stream of the device, for its sync; the default stream is held above
         self._streams: weakref.WeakSet[CUDAStream] = weakref.WeakSet()
         self._streams_lock = threading.Lock()
-        self.traps: dict[str, tuple[Span, ...]] = {}  # the breakpoint sites of each launched kernel, by name
+        self.traps: dict[str, tuple[Span, ...]] = {}
 
     @property
     def ordinal(self) -> int:
@@ -604,7 +591,7 @@ class CUDADevice(Device, ContextDevice):
         tensor: CUDATensor[T, R] = CUDATensor(self, memory, to_sketch(element), view, _Storage(allocation))
         with stream.copying(SpanKind.H2D, view.span_bytes):
             stream.core.upload(tensor.pointer, source.ctypes.data, view.span_bytes)
-        stream.keep_launch("upload", (source, tensor))  # the copy reads the host source until it completes
+        stream.keep_launch("upload", (source, tensor))
         stream.produced((tensor,))
         return tensor
 
@@ -651,13 +638,11 @@ class CUDADevice(Device, ContextDevice):
     ) -> CUDATensor[T, L[2]]:
         resolved = dtype.resolve(self.target) if isinstance(dtype, Selector) else dtype
         view, nbytes = self._layout(resolved, shape)
-        if stream.capturing:  # a graph's memory lives as long as the graph, so it is never pooled
+        if stream.capturing:
             storage = _Storage(Allocation(provider=Provider.GRAPH, pool=self.token))
             return CUDATensor(self, self.native.allocate_graph(nbytes, stream.core), resolved, view, storage)
         storage = _Storage(Allocation(provider=Provider.POOL, pool=self.token))
-        memory = self._pooled(nbytes, stream)  # the capture check above bound the context
-        # the storage outlives every view and every launch that reads it, so its memory is idle once it has gone; its
-        # free is ordered on the stream it came from, back into the driver's pool, which the next allocation reuses
+        memory = self._pooled(nbytes, stream)
         weakref.finalize(storage, memory.free, stream.core)
         return CUDATensor(self, memory, resolved, view, storage)
 
@@ -767,8 +752,6 @@ class CUDADevice(Device, ContextDevice):
         try:
             return self.native.allocate(nbytes, stream.core)
         except MemoryError:
-            # the launches queued before hold their arguments until the device has run them (`keep_launch`); once it
-            # has, the tensors their callers dropped free their memory into the pool
             self.sync()
             return self.native.allocate(nbytes, stream.core)
 
@@ -813,4 +796,4 @@ class CUDADevice(Device, ContextDevice):
             raise
 
 
-DEVICE = CUDADevice  # the class `krn.runtime.api` builds the NVIDIA GPUs with
+DEVICE = CUDADevice

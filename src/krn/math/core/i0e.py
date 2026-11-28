@@ -1,7 +1,3 @@
-"""Modified Bessel functions of the first kind of orders 0 and 1 (i0, i0e, i1, i1e) of scipy.special, composed in plain
-krn code: positive power series on [0, 8], Cephes' Chebyshev fits of the scaled functions above 8, and the unscaled
-value rebuilt by e**|x|. Each keeps scipy's special cases."""
-
 from ... import math
 from ..._internals.forms import RealVersioned
 from ..._internals.operation import operation

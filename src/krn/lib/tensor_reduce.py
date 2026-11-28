@@ -1,16 +1,3 @@
-"""The host reductions of a device tensor: `sum`, `max`, `min` and `mean` over one axis, or over every axis.
-
-Each op is a library kernel over the middle axis of a rank-3 view (outer, n, inner): a block owns one outer row and
-64 inner columns, and a pipelined loop folds 64-row tiles of the reduced axis into a (1, 64) accumulator. The host
-moves the reduced axis to the middle with a transpose, and adds or drops extents of one with size-one views, so no
-bytes move. A reduction over every axis runs one axis at a time. Ragged extents need no masking: a tile reduction
-skips invalid lanes and a store leaves them alone.
-
-The fold runs in its working type: f32 for a sum or mean of a float of at most 32 bits, the operand's type otherwise,
-so a float64 sums in f64 and an integer wraps in its own type. A partial keeps the working type between the axes of an
-every-axis reduction, and one cast converts the result to the operand's type. A max or min is exact in the operand type.
-"""
-
 from .. import Tensor, Tiles, block, kernel, math, pipelined, zeros
 from .. import types as T
 from ..compiler.dtypes import F32, I32, Dtype, from_sketch, to_sketch

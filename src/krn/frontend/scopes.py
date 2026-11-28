@@ -1,8 +1,3 @@
-"""Shared scope types, bit and math helpers, and memory declarations.
-
-Execution functions live in `groups`; `Mask` covers both 32-lane and 64-lane warps.
-"""
-
 from .._internals.operation import (
     Builder,
     Libm,

@@ -13,9 +13,9 @@ def frexp[F: fp](x: F) -> tuple[F, i32]:
     exactly; the exponent comes from log2, corrected by one step where log2 rounds across a power of two. Apple flushes
     float32 subnormal operands, so there a subnormal x returns (x, 0)."""
     magnitude = math.abs(x)
-    unit = math.copysign(1.0, magnitude)  # 1.0 in x's type: a literal alone has no dtype in a kernel
-    tiny = magnitude < 7.888609052210118e-31  # 2**-100
-    a = math.where(tiny, magnitude * 1.2676506002282294e30, magnitude)  # 2**100 scales a subnormal exactly
+    unit = math.copysign(1.0, magnitude)
+    tiny = magnitude < 7.888609052210118e-31
+    a = math.where(tiny, magnitude * 1.2676506002282294e30, magnitude)
     good = a > 0.0 and a < math.inf
     held = math.where(good, a, unit)
     estimate = math.floor(math.log2(held)) + unit

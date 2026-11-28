@@ -1,7 +1,3 @@
-"""Reads a kernel file with `ast`, never importing it (the API bodies are signature-only), and evaluates annotation
-ASTs against the names the file imports from `krn`, so forward references and names that cannot be imported are
-safe. Those names are the real objects of the package (`T.f16`, `T.fp.mmax(16)`, `AUTO`, `Feature`), found by import."""
-
 import ast
 import builtins
 import hashlib
@@ -50,27 +46,27 @@ TENSOR_RANKS = {"Vector": 1, "Matrix": 2, "Tensor3": 3}
 PY_NAMES = {"int": PY_INT, "float": PY_FLOAT}
 KERNEL_DECORATORS = frozenset({"kernel", "family", "variant"})
 FOLDABLE = frozenset({"int", "bool"})
-STATELESS_BASES = frozenset({"ABC", "abc.ABC", "object"})  # bases that add no field or method
-METHOD_MARKERS = frozenset({"kernel", "abstractmethod"})  # decorators that leave a method a plain function to call
+STATELESS_BASES = frozenset({"ABC", "abc.ABC", "object"})
+METHOD_MARKERS = frozenset({"kernel", "abstractmethod"})
 
 
 class Role(StrEnum):
     """What a use of a function makes it. Capture records the roles a function played; none is declared."""
 
-    ENTRY = auto()  # launched from the host
-    CALLEE = auto()  # called from a kernel and expanded where it is called
-    CONFIGURED = auto()  # its first parameter is a `@struct` with `Const` fields: one specialization per configuration
-    FOLDED = auto()  # called with capture-time constants only and evaluated while capturing
+    ENTRY = auto()
+    CALLEE = auto()
+    CONFIGURED = auto()
+    FOLDED = auto()
 
 
 def plain[T](value: T) -> T | FunctionType:
     """The function behind a `Kernel` or an operation form: capture reads its source, not the wrapper around it."""
     if isinstance(value, Form):
         return value.function
-    return cast(FunctionType, value.fn) if isinstance(value, Kernel) else value  # a Kernel wraps the function it marks
+    return cast(FunctionType, value.fn) if isinstance(value, Kernel) else value
 
 
-type Location = tuple[str, int]  # the file of a definition and the line its first decorator (or def) starts at
+type Location = tuple[str, int]
 
 
 def first_line(fn: FuncOrClass) -> int:
@@ -114,10 +110,10 @@ def _read_new_modules() -> None:
             _LOADED[str(Path(loaded_file).resolve())] = loaded
 
 
-_LOADED: dict[str, ModuleType] = {}  # the loaded module of each file, by its path and by its resolved path
-_SCANNED: set[str] = set()  # the names of the sys.modules entries already read
-_MISSING: set[str] = set()  # the paths no loaded file matched, until a module is imported
-_LOCK = threading.Lock()  # the scan and the lookup run as one step, so a lookup never sees a half-filled index
+_LOADED: dict[str, ModuleType] = {}
+_SCANNED: set[str] = set()
+_MISSING: set[str] = set()
+_LOCK = threading.Lock()
 
 
 @cache
@@ -142,7 +138,6 @@ def source_closure(path: Path) -> tuple[tuple[str, str], ...]:
             found[str(current)] = "missing"
             continue
         found[str(current)] = module.digest
-        # a package's `__init__.py` is read for the names it re-exports, not walked: inside krn it imports the package
         pending.extend(sibling for sibling, _ in module.imports.values() if sibling.name != "__init__.py")
         pending.extend(_absolute_sources(module))
     return tuple(sorted(found.items()))
@@ -180,7 +175,7 @@ def _source_file(value: type | FunctionType) -> str | None:
         return file
     try:
         return inspect.getsourcefile(value)
-    except TypeError:  # a class with no module file, which is not a struct of krn
+    except TypeError:
         return None
 
 
@@ -193,7 +188,6 @@ def bound_closure(path: Path) -> tuple[tuple[str, str], ...]:
         return ()
     found = [(file, Module.find(Path(file))) for file in module.bound_files]
     files = sorted((file, found_module.digest if found_module else "missing") for file, found_module in found)
-    # a bound constant that a call reads as a mode (`mode = T.rd` in an earlier cell) selects another operation
     modes = sorted((name, repr(value)) for name, value in module.bound.items() if isinstance(value, Enum))
     return (*files, *modes)
 
@@ -290,11 +284,11 @@ class StructDef:
     name: str
     type_params: tuple[str, ...]
     fields: tuple[FieldDef, ...]
-    methods: dict[str, ast.FunctionDef]  # the methods a receiver of this class has: its own over its base's
+    methods: dict[str, ast.FunctionDef]
     module: Module
     span: Span
     base: StructDef | None = None
-    own: tuple[ast.FunctionDef, ...] = ()  # the methods this class's body defines, by identity
+    own: tuple[ast.FunctionDef, ...] = ()
 
     def defining(self, method: ast.FunctionDef) -> StructDef | None:
         """The class of this chain whose own body defines `method`, this class first, or None if none does."""
@@ -331,7 +325,6 @@ def slice_args(subscript: ast.expr) -> list[ast.expr]:
     return subscript.elts if isinstance(subscript, ast.Tuple) else [subscript]
 
 
-# every text parsed, unbounded: a bound below krn's own closure re-parsed it at each declaration (24 s imports)
 PARSED: dict[tuple[Path, str], Module] = {}
 
 
@@ -340,7 +333,7 @@ def _text(path: Path) -> tuple[Path, str] | None:
     or `exec` registered with linecache under that name, which keeps its own name. None when neither has the text."""
     try:
         return path.resolve(strict=True), path.read_text()
-    except OSError:  # no file, a directory, a zip member or a file without read permission: linecache may hold it
+    except OSError:
         text = "".join(linecache.getlines(str(path)))
         return (path, text) if text else None
 
@@ -383,7 +376,7 @@ class Module:
         self.path = path
         self.file = str(path)
         self.tree = _without_metadata(ast.parse(text, filename=self.file))
-        self.digest = hashlib.sha256(text.encode()).hexdigest()  # of the text the tree came from, for a capture's key
+        self.digest = hashlib.sha256(text.encode()).hexdigest()
         checked = [s for n in self.tree.body if isinstance(n, ast.If) and _type_checking(n) for s in n.body]
         statements = [*self.tree.body, *checked]
         self.defs: dict[str, FuncOrClass] = {
@@ -398,18 +391,16 @@ class Module:
         self.aliases: dict[str, ast.Assign | ast.TypeAlias] = {
             pair[0]: pair[1] for n in statements if (pair := _alias_of(n))
         }
-        self.bound: dict[str, Sketch] = {}  # the values of the kernel's namespace that this text uses, by name (`bind`)
-        self.bound_files: tuple[str, ...] = ()  # the user files those values come from, for a capture's key
-        self.namespace: Mapping[str, Sketch] = {}  # the kernel's namespace as `bind` saw it, naming this text's kernels
-        # Module state a kernel cannot read: it is captured from source, so a value here is not part of its cache key
+        self.bound: dict[str, Sketch] = {}
+        self.bound_files: tuple[str, ...] = ()
+        self.namespace: Mapping[str, Sketch] = {}
         self.variables = frozenset(name for n in self.tree.body for name in _assigned(n))
-        self.constants = self._constants()  # the exception: names bound once to number literals
+        self.constants = self._constants()
         self._resolved: dict[str, Sketch] | None = None
-        # What only a type checker imports: annotations may name it, so it is imported when one first does
         self._type_only: dict[str, ast.ImportFrom] = {
             (a.asname or a.name): n for n in checked if isinstance(n, ast.ImportFrom) for a in n.names
         }
-        self._expanding: list[str] = []  # the aliases being resolved, to refuse a cycle by name
+        self._expanding: list[str] = []
 
     @cached_property
     def absolute_imports(self) -> tuple[str, ...]:
@@ -475,7 +466,6 @@ class Module:
         """The file a relative import reads: the module's own file, or its package's `__init__.py`."""
         base = self.path.parent.joinpath(*[".."] * (node.level - 1))
         named = base.joinpath(*(node.module or "").split("."))
-        # `from . import x` names the package itself, whose `__init__.py` would read its own imports again
         return named / "__init__.py" if node.module and named.is_dir() else named.with_suffix(".py")
 
     def _package_names(self, statements: Iterable[ast.stmt]) -> dict[str, Sketch]:
@@ -547,7 +537,7 @@ class Module:
             file, original = self.imports[name]
             sibling = Module.find(file)
             return sibling.lookup(original) if sibling is not None else None
-        value = self.known(name) or declared_struct(name)  # a struct argument whose class this file never names
+        value = self.known(name) or declared_struct(name)
         if isinstance(value, FunctionType):
             file = _source_file(value)
             module = Module.find(Path(file)) if file is not None else None
@@ -556,11 +546,10 @@ class Module:
                 found = module.lookup(value.__name__)
                 if found and KERNEL_DECORATORS & set(decorators(found[1])):
                     return found
-        if isinstance(value, type) and is_dataclass(value):  # a struct imported from a krn module, read as a sibling's
+        if isinstance(value, type) and is_dataclass(value):
             file = _source_file(value)
             module = Module.find(Path(file)) if file is not None else None
             if module is not None:
-                # the field annotations of a struct name krn through the namespace of its own cell
                 module.bind(value.__init__.__globals__)
                 return module.lookup(value.__name__)
         return None
@@ -700,7 +689,6 @@ class Module:
         module state and is not bound; the files of the bound user values go into the capture's key."""
         used = self.read_names
         own = self.defs.keys() | self.imports.keys() | self.names.keys() | self.aliases.keys() | self._type_only.keys()
-        # a value `_binds` admits is a krn object, a struct or a kernel, the same kinds the names table holds
         bound = {name: namespace[name] for name in used - own if name in namespace and _binds(namespace[name])}
         self.namespace = namespace
         self.bound = bound
@@ -722,14 +710,14 @@ class Module:
                 try:
                     return self.is_const(ast.parse(text, mode="eval").body)
                 except SyntaxError:
-                    return False  # `resolve` reports an unparsable annotation where it is used
+                    return False
             case ast.Subscript(value=head):
                 return getattr(self.sketch(head), "__name__", None) == "Const"
         return False
 
     def evaluate(self, node: ast.expr) -> Sketch | None:
         """A compile-time value built from literals and `krn` names only: `T.fp.emax(8)`, `T.uint[T.L[3]]`."""
-        for part in ast.walk(node):  # load the type-only names first: eval sees only what is in `names`
+        for part in ast.walk(node):
             if isinstance(part, ast.Name):
                 self.known(part.id)
         try:
@@ -748,7 +736,7 @@ class Module:
                     parsed = ast.parse(text, mode="eval").body
                 except SyntaxError:
                     raise CaptureError(self.span(node), f"unsupported annotation `{text}`") from None
-                for part in ast.walk(parsed):  # the failures of a string annotation point at the string in the file
+                for part in ast.walk(parsed):
                     ast.copy_location(part, node)
                 return self.resolve(parsed, types)
             case ast.Name(id=name) if types and name in types:
@@ -756,15 +744,14 @@ class Module:
             case ast.Name(id=name) if name in PY_NAMES:
                 return PY_NAMES[name]
             case ast.BinOp(left=left, op=ast.BitOr(), right=ast.Constant(value=None)):
-                return self.resolve(left, types)  # `X | None`: a parameter with a default takes it for a None argument
+                return self.resolve(left, types)
             case ast.BinOp(left=left, op=ast.BitOr(), right=right) if self.python_number(right) or self.python_number(
                 left
             ):
-                # `u32 | int`: the type, and a Python number of its kind is welcome where it is expected
                 typed = left if self.python_number(right) else right
                 return self.resolve(typed, types)
             case ast.Name(id=name) if getattr(self.known(name), "__name__", None) == "Idx":
-                return PY_INT  # an index of any integer width: the caller's type is used
+                return PY_INT
             case ast.Name(id=name) if (found := self.lookup(name)) and isinstance(found[1], ast.ClassDef):
                 return found[0].struct(found[1])
             case ast.Subscript(value=ast.Name(id=name)) if (found := self.lookup(name)) and isinstance(
@@ -780,7 +767,7 @@ class Module:
             ):
                 args = slice_args(arg)
                 match kind:
-                    case "Const":  # a `Const[bool]` is a Python bool; a plain `bool` names no krn type
+                    case "Const":
                         return PY_BOOL if ast.unparse(args[0]) == "bool" else self.resolve(args[0], types)
                     case "Vector" | "Matrix" | "Tensor3":
                         return TensorType(self.dtype(args[0], types), TENSOR_RANKS[kind])
@@ -820,7 +807,7 @@ class Module:
         kind = get_origin(alias.__value__).__name__
         if element in alias.__type_params__:
             return TensorType(bound[element.__name__], TENSOR_RANKS[kind])
-        if element in (fp, Integer):  # `T.vfp` and its kin: a width that only a type parameter can bind
+        if element in (fp, Integer):
             raise CaptureError(
                 self.span(node),
                 f"`{ast.unparse(node)}` is a vector of any width, which a signature cannot name yet: write a type "

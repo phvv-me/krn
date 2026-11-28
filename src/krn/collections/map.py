@@ -1,9 +1,3 @@
-"""Fixed integer maps: batched operations, constant defaults, no order or popitem.
-
-len and items sync. Updates publish values in a separate launch before
-queries. Repeated keys in a batch take the last input value, as in dict.update.
-"""
-
 from typing import cast
 
 import numpy as np
@@ -37,7 +31,6 @@ class Map[K: Key, V: Key](Table[K]):
     def get(self, keys: Vector[K], default: V) -> Vector[V]:
         batch = self._keys(keys)
         if self._values is None:
-            # Python preserves the boxed generic alias; checkers lose V through Scalar's Self attribute.
             dtype = cast(type[V], default.__orig_class__)
             self._values = self.device._empty(dtype, self.slot_count + 1)
         out = self.device._empty(self._values.dtype, keys.shape[0])

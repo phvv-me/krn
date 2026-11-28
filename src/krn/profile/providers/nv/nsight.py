@@ -1,14 +1,10 @@
-# The Nsight Systems and Nsight Compute executables a profiling run shells out to, found through the CUDA toolkit finder
-# so that neither needs to be on PATH. Nsight Compute reads hardware counters, and whether this user may read them shows
-# only in its output, so the run is refused by that output rather than by the driver's settings or the user's id.
-
 from pathlib import Path
 
 from ...._internals.cuda.toolkit import require
 from ...exceptions import PermissionRefusal
 from .refusal import PRIVILEGE_REASON, PRIVILEGE_REMEDY
 
-NO_COUNTERS = "ERR_NVGPUCTRPERM"  # the driver's answer, in ncu's output, to a user it grants no counters
+NO_COUNTERS = "ERR_NVGPUCTRPERM"
 
 
 def nsys() -> Path:

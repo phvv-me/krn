@@ -1,20 +1,3 @@
-"""Lane ownership of a tile: which lane and register of its group hold each element, and the checks that a mapping
-keeps every element once, banks free and ordered by a barrier wherever a value changes lane.
-
-A blocked layout gives each lane a run of consecutive registers (position = lane * registers + register), so a lane
-reads a contiguous slice. A cyclic layout deals the elements out round-robin (position = register * lanes + lane), so
-neighbouring elements sit in neighbouring lanes. Every lane takes ceil(n / lanes) registers, so when the lanes do not
-divide the n elements, some slots hold no element: their position is past the last element, and a layout with such
-slots is padded. `lane_map` is the one place an element is assigned a lane and a register, and the printer reads it. An
-element that changes lane between two layouts of one tile must be ordered by a barrier or a shuffle, which
-`moves_between_lanes` reports.
-
-A register access, a read or a store, is a phase in which every lane touches its own element at once. The tile lives in
-shared memory under one layout, so the stores and the reads of every phase must be bank free: `ThreadMap` checks that
-for a two-dimensional tile, and `as_thread_map` gives it only to a layout without padding. The barrier that orders an
-exchange is the printer's, which always places one between the stores and the loads.
-"""
-
 from collections.abc import Callable, Sequence
 from enum import StrEnum, auto
 from functools import cached_property

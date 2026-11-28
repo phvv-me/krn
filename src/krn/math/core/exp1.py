@@ -1,7 +1,3 @@
-"""Exponential and related integrals of scipy.special: E1 (exp1), Ei (expi), E_n (expn), the sine and cosine integrals
-(sici), the hyperbolic sine and cosine integrals (shichi) and the dilogarithm (spence), each composed from exp, log and
-fixed-length series or continued fractions in plain krn code. Each keeps scipy's special cases."""
-
 from ... import math
 from ..._internals.forms import Unary
 from ..._internals.operation import operation
@@ -18,7 +14,7 @@ def _e1_series[F: fp](x: F) -> F:
     for k in range(1, 25):
         power = power * -x / k
         total = total + power / k
-    return -0.5772156649015329 - math.log(x) - total  # gamma, Euler's constant
+    return -0.5772156649015329 - math.log(x) - total
 
 
 @kernel

@@ -1,6 +1,3 @@
-"""The base of every device scalar: the value a kernel holds, its explicit conversions, `planned`, which marks an API
-not yet built, and `host_arithmetic`, which refuses the operators of a device type on the host."""
-
 import sys
 from abc import ABC
 from typing import TYPE_CHECKING, Literal, NoReturn, Self, overload
@@ -12,7 +9,7 @@ from ..rounding import Rounding
 if TYPE_CHECKING:
     from .floating import FloatingPoint, Selector
 
-L = Literal  # a one-letter spelling for type-level integers: uint[L[3]]
+L = Literal
 
 
 def planned(feature: str) -> NoReturn:

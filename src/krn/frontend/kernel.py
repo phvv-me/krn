@@ -1,5 +1,3 @@
-"""Kernel objects, structs, targets, launch geometry and the kernel decorators."""
-
 import contextvars
 import sys
 import weakref
@@ -47,15 +45,10 @@ if TYPE_CHECKING:
     from ..runtime.settings import Settings
 
 
-# A keyword of a call: an argument by its name, or a number type that binds a type parameter (`A=T.f16`).
 type Keyword = HostArgument | type[Scalar]
-# a tensor's type and view but for its storage: what a launch encoded for it reads of it
 type View = tuple[type, tuple[int, ...], tuple[int, ...], str, str, int]
-# what a value other than a tensor is compared by: itself, its text, or a partial's kernel and the text of its numbers
 type Comparable = Keyword | str | tuple[Kernel, tuple[str, ...], tuple[tuple[str, str], ...]]
-# how `Recent` holds one argument: a tensor weakly with its view and device, any other by its type and value
 type Held = tuple[weakref.ref[Tensor], tuple[View, Device]] | tuple[type, Comparable]
-# what else chose a launcher: keyword names, geometry, the bracket's device and configuration, scope, settings
 type Rest = tuple[
     tuple[str, ...], Launch | None, Launch | None, Device | None, DataclassInstance | None, Device | None, Settings
 ]
@@ -90,11 +83,9 @@ class Kernel[**P, R = None, S = HostArgument, **Q = ...]:
         **kwargs: Keyword,
     ) -> Return | None:
         """Launch on the device these arguments place it on, evaluating the body's iteration space on them."""
-        # Binding Return through self keeps pyrefly from substituting R's None default in overload consistency checks.
-        # A host launcher ignores the return type used when this kernel is captured as a callee.
         if (placed := self._placed.get(None)) is None:
             placed = self._placed[None] = Placed(self, None)
-        if (hot := placed.hot) is not None and hot.take(args, launch, kwargs):  # its context already pins the settings
+        if (hot := placed.hot) is not None and hot.take(args, launch, kwargs):
             return None
         return self._launch(placed, args, launch, kwargs)
 
@@ -162,7 +153,7 @@ class Kernel[**P, R = None, S = HostArgument, **Q = ...]:
         with ThreadPoolExecutor(max_workers=len(found)) as pool:
             futures: dict[Device, Future[dict[str, np.ndarray]]] = {
                 device: pool.submit(contextvars.copy_context().run, self._run_copies, device, launch, args, kwargs)
-                for device in found  # each thread starts in its own copy of this caller's context, scopes included
+                for device in found
             }
         results, failures = self._collect(futures)
         if failures:
@@ -186,18 +177,16 @@ class Kernel[**P, R = None, S = HostArgument, **Q = ...]:
 
     def __init__(self, fn: Callable[P, R]) -> None:
         self.fn = fn
-        self.name: str = getattr(fn, "__name__", type(fn).__name__)  # a partial or callable object has no __name__
+        self.name: str = getattr(fn, "__name__", type(fn).__name__)
         self._shape: tuple[int, type[DataclassInstance] | None] | None = None
-        self.recent: Recent | None = None  # the launcher of the last call made of device tensors and numbers
+        self.recent: Recent | None = None
         self._extents: dict[str, tuple[int | None, ...]] | None = None
-        self._placed: dict[Device | None, Placed[P, R]] = {}  # the device brackets made so far, and the call's (None)
-        self._routes: dict[Location, Kernel] = {}  # the routed kernel of each body a target selects
-        self.base: FunctionType | None = (
-            None  # the function of the root kernel this node descends from; None for a root
-        )
-        self.key: Condition | None = None  # the condition of this node, its parent's and its own, None for a root
-        self.binds: dict[str, frozenset[Dtype]] | None = None  # the dtypes its annotations and its parents' allow
-        self.ranks: dict[str, int] | None = None  # the ranks its annotations and its parents' name, by parameter
+        self._placed: dict[Device | None, Placed[P, R]] = {}
+        self._routes: dict[Location, Kernel] = {}
+        self.base: FunctionType | None = None
+        self.key: Condition | None = None
+        self.binds: dict[str, frozenset[Dtype]] | None = None
+        self.ranks: dict[str, int] | None = None
 
     @overload
     def on[T](self, body: Callable[..., T], /) -> Kernel[..., T]: ...
@@ -269,7 +258,6 @@ class Kernel[**P, R = None, S = HostArgument, **Q = ...]:
         `Gain(factor=2).apply(x)` passes the struct as `self`. Read on the class, the kernel itself."""
         if instance is None:
             return self
-        # a bound kernel calls the kernel with the receiver first, which the checker does not follow through MethodType
         return cast("Kernel[..., R, S, Q]", MethodType(self, instance))
 
     def _refuse_before_launch(
@@ -287,13 +275,13 @@ class Kernel[**P, R = None, S = HostArgument, **Q = ...]:
         self, device: Device, launch: Launch | None, args: Iterable[HostArgument], kwargs: Mapping[str, HostArgument]
     ) -> dict[str, np.ndarray]:
         """One device's launch on its own copies of the NumPy arguments, returning the host copies it wrote."""
-        current_stream.set(None)  # the context carries the caller's stream, which belongs to the caller's device
+        current_stream.set(None)
         bound = Placed(self, None, device=device).bind(
             *(_copied(argument) for argument in args),
             launch=launch,
             **{name: _copied(argument) for name, argument in kwargs.items()},
         )
-        bound.submit()  # a launch with NumPy arguments settles before it returns, so the copies are complete
+        bound.submit()
         return {
             ".".join(path): array
             for name, argument in bound.arguments.items()
@@ -420,7 +408,7 @@ class Recent:
         """How one value matches what holds it, or None.
 
         It matches as the same tensor or an equal value, or as another tensor of the view on the same device."""
-        if not isinstance(tensor := held[0], weakref.ref):  # a loop passes the very object it held, which matches first
+        if not isinstance(tensor := held[0], weakref.ref):
             return Match.EXACT if held[1] is value or held == (type(value), _comparable(value)) else None
         if tensor() is value:
             return Match.EXACT
@@ -448,16 +436,12 @@ class Recent:
         self.held, self.rest, self.launcher = held, rest, launcher
         self.distinct = _distinct(values)
         self.replay: Replay | None = None
-        self.generation = (
-            operation.generation()
-        )  # a registration after this call makes its launcher stale (decision 10)
+        self.generation = operation.generation()
 
     def again(self, values: tuple[Keyword, ...], rest: Rest) -> bool:
         """Queue the prepared launch on a call of `values` that matches this one, or return False."""
         if (replay := self.replay) is None or self.match(values, rest) is None:
             return False
-        # `order` points only at values the launcher's parameters take, and none takes a type parameter's keyword,
-        # the one kind of value that is no host argument, so the filter drops nothing
         operands = tuple([value for value in map(values.__getitem__, replay.order) if not isinstance(value, type)])
         return self.launcher.replay(replay, operands)
 
@@ -468,7 +452,7 @@ class Recent:
         very objects it held, which one pass of identities finds first."""
         if rest != self.rest or len(values) != len(self.held) or self.generation != operation.generation():
             return None
-        if all(map(_is_held, self.held, values, strict=True)):  # the lengths are equal, checked above
+        if all(map(_is_held, self.held, values, strict=True)):
             return Match.EXACT
         found = [self._matched(held, value) for held, value in zip(self.held, values, strict=True)]
         if None in found:
@@ -563,7 +547,7 @@ class Placed[**P, R]:
             if name not in names:
                 continue
             try:
-                found[name] = as_dtype(value)  # a type of krn.T, or a dtype
+                found[name] = as_dtype(value)
             except TypeError:
                 raise TypeError(
                     f"{self.kernel.name}: the type parameter {name} takes a number type such as T.f16, not {value!r}"
@@ -596,9 +580,6 @@ class Placed[**P, R]:
         self: Placed[P, Return], *args: HostArgument, launch: Launch | None = None, **kwargs: Keyword
     ) -> Return:
         taken = (hot := self.hot) is not None and hot.take(args, launch, kwargs)
-        # Return is bound through self, as in `Kernel.__call__`. The launcher hands back the arrays as `Returned`;
-        # the kernel's own annotation says which of them, and capture has checked the body against it, which the
-        # checker cannot see. A call the hot launch takes returns nothing, as a repeat does.
         return cast("Return", None if taken else self.run(args, launch, kwargs))
 
     def run(self, args: tuple[HostArgument, ...], launch: Launch | None, kwargs: Mapping[str, Keyword]) -> Returned:
@@ -614,7 +595,7 @@ class Placed[**P, R]:
         bound = self._values(kwargs)
         returned = launcher(*args, **bound)
         recent = self.kernel.recent
-        if recent is not None and recent.replay is None and recent.match(values, rest) is Match.EXACT:  # its own memo
+        if recent is not None and recent.replay is None and recent.match(values, rest) is Match.EXACT:
             recent.replay = launcher.replay_of(args, bound, tuple(kwargs))
         return returned
 
@@ -649,12 +630,11 @@ class Placed[**P, R]:
         device: Device | None = None,
         configuration: DataclassInstance | None = None,
     ) -> None:
-        # A host launch discards callee return types and configured-call metadata, as SourceLauncher does.
         self.kernel, self.launch = cast("Kernel[P, R]", kernel), launch
         self.device, self.configuration = device, configuration
-        self.hot: Hot | None = None  # the launch an identical call takes (`launcher.Hot`)
-        self._cold: Replay | None = None  # the prepared launch that pins nothing, so no hot launch is made again
-        self._seen: tuple[int, ...] = ()  # the objects of the last call a similar match served
+        self.hot: Hot | None = None
+        self._cold: Replay | None = None
+        self._seen: tuple[int, ...] = ()
 
     def _default(self, count: int) -> DataclassInstance | None:
         """The struct's defaults, when a call of `count` arguments leaves the configuration out.
@@ -776,7 +756,7 @@ def kernel[**P, R](fn: Callable[P, R]) -> Kernel[P, R]:
     return Kernel(fn)
 
 
-target: Target = Target.of("sm_90a")  # the target of the kernel being captured; a constant in every kernel body
+target: Target = Target.of("sm_90a")
 
 
 def static_assert(condition: bool, message: str) -> None:

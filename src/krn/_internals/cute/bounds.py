@@ -1,10 +1,3 @@
-"""The launch-time proof that every tile a kernel reads or writes lies inside its tensor.
-
-CuTe DSL has no padded load and no skipped store, so each tile must lie inside its tensor. The translator cannot know
-the tensor sizes or the grid, so it records one `Bound` per tile slice, and the backend checks each bound against the
-launch: the last start a block index or a loop reaches, plus the tile's extent, must not pass the end of the axis.
-"""
-
 from collections.abc import Mapping
 
 from ...compiler.ir import (

@@ -1,5 +1,3 @@
-"""Fractions of two integers: `frac[I, U]`, the rational numbers a device holds exactly, and its named widths."""
-
 import numbers
 from typing import TYPE_CHECKING, ClassVar, Self, get_args
 
@@ -20,8 +18,6 @@ class frac[I: sint, U: uint](Ordered):
     `krn.types`, so a function about the reals takes it, and computes on it where its table has a row for fractions
     or its body is arithmetic and comparisons alone."""
 
-    # No runtime value: the float a function of the fraction computes in (f32, or f64 for parts over 16 bits),
-    # which a kernel reads at capture: `x.dtype.fp`.
     fp: ClassVar[type[float_type]]
     num: I
     den: U

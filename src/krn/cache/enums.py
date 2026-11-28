@@ -1,5 +1,3 @@
-"""The enumerations of the cache division."""
-
 from enum import StrEnum, auto
 
 

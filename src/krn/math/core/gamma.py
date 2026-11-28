@@ -1,8 +1,3 @@
-"""The gamma function of scipy.special, as plain krn code: a degree-24 Chebyshev fit of gamma on [1, 2] carries the
-value, the recurrence gamma(z) = (z - 1) gamma(z - 1) brings every argument below 10 into that interval, the Stirling
-series with its power split carries the rest, and the reflection formula covers the negative axis. The fit's
-coefficients are written out inline, since a kernel body cannot read a module constant."""
-
 from ... import math
 from ..._internals.forms import RealVersioned
 from ..._internals.operation import operation
@@ -73,9 +68,9 @@ def gamma[F: fp](x: F) -> F:
     reflection gamma(x) = pi / (sin(pi x) (-x) gamma(-x)): -x is exact where 1 - x would round, and the nearest integer
     is removed from the sine exactly. Measured against mpmath at 40 digits, in ulp of the result, on random samples:
     float64 on neon (0, 171) 5 ulp, (-171, 0) 7 ulp; float32 on apple_m4 and neon (0, 35) 7 ulp, (-35, 0) 7 ulp."""
-    arg = math.where(x > 0.0, x, -x)  # -x is exact, where 1 - x would round; gamma(1 - x) = -x gamma(-x)
+    arg = math.where(x > 0.0, x, -x)
     small = _gamma_below_ten(arg)
-    capped = math.where(arg < 172.0, arg, 172.0)  # past 172 gamma overflows, so the power stops there and stays finite
+    capped = math.where(arg < 172.0, arg, 172.0)
     root = math.pow(capped, 0.5 * capped - 0.25) * math.exp(-0.5 * capped)
     series = 2.5066282746310002 * math.exp(_stirling_series(capped))
     large = series * root * root

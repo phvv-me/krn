@@ -1,5 +1,3 @@
-"""The `cuda.core` stream behind `NativeStream`, plus the driver's stream capture that `cuda.core` leaves out."""
-
 import threading
 import weakref
 from collections import defaultdict
@@ -15,7 +13,6 @@ from .native_event import NativeEvent
 from .native_stream import NativeStream
 from .status import check
 
-# mapped into the device and usable from every context, so one pool serves every stream of the process
 MAPPED = int(cu.CU_MEMHOSTALLOC_DEVICEMAP) | int(cu.CU_MEMHOSTALLOC_PORTABLE)
 
 
@@ -25,7 +22,7 @@ class MappedPool:
 
     def __init__(self) -> None:
         self._idle: defaultdict[int, list[tuple[int, int]]] = defaultdict(list)
-        self._lock = threading.Lock()  # a launch's buffer is released by the thread that settles it
+        self._lock = threading.Lock()
 
     def lease(self, nbytes: int) -> tuple[int, int]:
         with self._lock:
@@ -60,10 +57,10 @@ class CoreStream(NativeStream):
 
     def __init__(self, core: Core, *, owned: bool = False) -> None:
         self.core, self._owned, self._capturing = core, owned, False
-        self._handle = int(core.handle)  # read once: `cuda.core` builds it again at each read, and every launch asks
-        self._sizes: dict[int, int] = {}  # the bytes of each page-locked buffer this stream allocated, by address
-        self._spare: dict[int, list[int]] = {}  # the released ones by size
-        self._lock = threading.Lock()  # a launch's buffer is released by the thread that settles it
+        self._handle = int(core.handle)
+        self._sizes: dict[int, int] = {}
+        self._spare: dict[int, list[int]] = {}
+        self._lock = threading.Lock()
         if owned:
             CoreStream._owned_streams[self.handle] = self
 
@@ -94,7 +91,7 @@ class CoreStream(NativeStream):
 
     def end_capture(self) -> CoreGraph:
         status, graph = cu.cuStreamEndCapture(self.core.handle)
-        self._capturing = False  # an invalidated capture ends too, even when the driver refuses its graph
+        self._capturing = False
         check(status, "cuStreamEndCapture")
         try:
             status, executable = cu.cuGraphInstantiate(graph, 0)

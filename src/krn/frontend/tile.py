@@ -1,9 +1,3 @@
-"""The tile: a block-cooperative value of a shape fixed at capture, in registers or shared memory.
-
-Its operations fuse into the surrounding kernel; element access exists only through them. See `krn.frontend.memory`
-for the tensor model and why the rank is a literal.
-"""
-
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, NoReturn, overload
 from typing import Literal as L
@@ -39,8 +33,6 @@ else:
     math = HostMath()
 
 type _Blocks = int | float | tuple[int | float, ...]
-# The rank of a Tensor or a Tile. The class parameter R appears only in results and in `self`, never in an operand, so
-# the checkers infer it covariant: a rank-two tile is a `Tile[E]`, the rank not known yet.
 type Rank = L[0, 1, 2, 3, 4, 5, 6, 7, 8]
 
 
@@ -179,7 +171,7 @@ class Tile[E: Scalar, R: Rank = Rank]:
     def __matmul__[F: fp](self: Tile[F, L[2]], other: Tile[F, L[2]]) -> Tile[fp, L[2]]: ...
 
     @overload
-    def __matmul__[F: fp](self: Tile[F], other: Tile[F]) -> Tile[fp, L[2]]: ...  # a slice of any rank; capture checks 2
+    def __matmul__[F: fp](self: Tile[F], other: Tile[F]) -> Tile[fp, L[2]]: ...
 
     def __matmul__(self, other: Tile[E]) -> Tile:
         """Product with the default accumulator: float32 for fp8, f16, bf16 and f32, and float64 for f64.
@@ -847,7 +839,7 @@ class Tile[E: Scalar, R: Rank = Rank]:
     def ein(self: Tile[E, L[2]], expr: str, other: Tile[E, L[2]], *, op: Elementwise) -> Tile[E, L[2]]: ...
 
     @overload
-    def ein(self: Tile[E, L[2]], expr: str, *, op: str) -> Tile[E, L[1]]: ...  # capture refuses an op it does not run
+    def ein(self: Tile[E, L[2]], expr: str, *, op: str) -> Tile[E, L[1]]: ...
 
     def ein(self, expr: str, other: Tile | None = None, *, op: str | None = None) -> Tile:
         """Index-string tile operations, captured in a kernel: `a.ein("m k, k n -> m n", b)` is `a @ b` in an f32 tile,

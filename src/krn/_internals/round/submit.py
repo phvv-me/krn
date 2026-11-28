@@ -1,5 +1,3 @@
-"""Submissions to Mainboard that survive a lost reply: intent first, the job named by its token, reconciled after."""
-
 import json
 import logging
 import re

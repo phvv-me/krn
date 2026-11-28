@@ -1,5 +1,3 @@
-# Names why CUPTI refused an activity request, so an unavailable kind reads as a cause and a remedy.
-
 import os
 from collections.abc import Generator
 from contextlib import contextmanager
@@ -9,17 +7,14 @@ from ....errors import TargetError
 from ...exceptions import PermissionRefusal
 from . import bindings
 
-# The CUpti_result codes with a cause krn can name, as integers: `int(cupti.Result.X)`.
 ERROR_NOT_COMPATIBLE = 14
 ERROR_INSUFFICIENT_PRIVILEGES = 35
 ERROR_MULTIPLE_SUBSCRIBERS_NOT_SUPPORTED = 39
 
-# The variable that attaches a CUDA injection profiler before the program runs, and the tools it can name by path.
 INJECTION_VARIABLE = "CUDA_INJECTION64_PATH"
 _INJECTED_TOOLS = {"nsight-systems": "Nsight Systems", "nsight-compute": "Nsight Compute"}
 _MEMORY_MAP = Path("/proc/self/maps")
 
-# The owner's one remedy for a profiling permission refusal, shared by CUPTI counters and ncu.
 PRIVILEGE_REMEDY = (
     "as root, either grant the driver's profiler capability to this user (R610 drivers and later: "
     "`setfacl -m u:<user>:r /dev/nvidia-caps/nvidia-cap<minor>`, the profiler-device minor from "
@@ -33,8 +28,6 @@ SUBSCRIBER_REMEDY = (
     "profile with Feature.MARKERS under Nsight Systems or Nsight Compute, where each launch sits in an NVTX range, or "
     "profile with krn's profiler alone, then retry"
 )
-# CUPTI's own wording is "the current operation is not compatible with the current state of the object"; another
-# attached CUPTI client sets that state, and it is the cause seen under Nsight Systems.
 NOT_COMPATIBLE_REASON = "CUPTI's activity state does not allow this request, which an attached CUPTI client sets up"
 NOT_COMPATIBLE_REMEDY = (
     "detach the other CUPTI client (unset CUDA_INJECTION64_PATH, or stop Nsight Systems or Nsight Compute), then "
@@ -71,7 +64,7 @@ def injected_tool() -> TargetError | None:
     """
     if not (value := os.environ.get(INJECTION_VARIABLE)) or not bindings.has_cuda:
         return None
-    bindings.driver.cuInit(0)  # a failure maps nothing, so the check below reads no tool and CUPTI names its own error
+    bindings.driver.cuInit(0)
     if str(Path(value).resolve()) not in mapped_pathnames():
         return None
     tool = next((name for key, name in _INJECTED_TOOLS.items() if key in value), "a CUDA injection tool")

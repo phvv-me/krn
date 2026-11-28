@@ -1,6 +1,3 @@
-# AMD annotation backend: ROCTx ranges, visible under `rocprofv3 --marker-trace`. The module
-# imports only where `roctx` does, and the providers package skips it otherwise.
-
 from ctypes import c_char_p, c_uint64
 from typing import ClassVar
 

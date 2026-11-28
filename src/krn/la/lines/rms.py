@@ -1,5 +1,3 @@
-"""The chunk form of `math.rms`."""
-
 from ... import Const, kernel, math, struct
 from .partials import squares_about
 

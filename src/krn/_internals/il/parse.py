@@ -1,11 +1,3 @@
-"""The reader of the IL text, as docs/ir-grammar.md states it: `parse_kernel` reads what `text.format_kernel` printed,
-so `canonicalize(parse_kernel(format_kernel(k))) == canonicalize(k)` for a kernel whose hints are names. Lark is a
-development dependency, so only round-trip tools and tests import this module; `explain()` needs the printer alone.
-
-The grammar is `parse.lark` beside this module. The reader refuses what it does not recognise and names the line and
-column where it stopped.
-"""
-
 import json
 import re
 from collections.abc import Generator, Sequence
@@ -101,9 +93,9 @@ def parse_kernel(text: str) -> Kernel | Dispatches:
     return _Reader().visit(tree)
 
 
-type FieldValue = Attribute | Value | tuple[Value | None, ...]  # what one field of an operation holds
-type Raw = int | float | _Quoted | list[Raw] | Tree | Token  # an attribute as the text wrote it
-type Annotation = type | str | UnionType | GenericAlias | TypeAliasType  # the annotation of a dataclass field
+type FieldValue = Attribute | Value | tuple[Value | None, ...]
+type Raw = int | float | _Quoted | list[Raw] | Tree | Token
+type Annotation = type | str | UnionType | GenericAlias | TypeAliasType
 
 
 def _error(at: Token | Tree, message: str) -> ILParseError:
@@ -152,7 +144,6 @@ def _heads() -> dict[str, tuple[type[Op], dict[str, FieldValue]]]:
 def _construct(cls: type[Op], arguments: dict[str, FieldValue], results: tuple[Value, ...]) -> Op:
     """The operation of class `cls` with the fields the text gave, which the class's own schema has matched to its
     fields by name and position."""
-    # the keyword arguments follow the dataclass fields of `cls`, which the checker cannot read from a class variable
     return cls(**cast(dict[str, Never], arguments), results=results)
 
 
@@ -576,7 +567,7 @@ class _Reader(Interpreter):
                 return tuple(int(_token(i)) for i in node.children)
             case Tree(data="type_ref") if node.children[1] is None:
                 head = self.path(node.children[0])
-                return _dtypes().get(head, head)  # a dtype, or a word the type names (a space, a role, a layout)
+                return _dtypes().get(head, head)
             case _:
                 return self.visit(node)
 
@@ -679,7 +670,7 @@ def _const_value(node: Tree | Token) -> bool | int | float | str:
         case _ if text in ("inf", "nan"):
             value = float(text)
         case _:
-            value = text  # a member of the enum a fact type names
+            value = text
     return value
 
 

@@ -1,5 +1,3 @@
-# A swept study: one collection policy, many input points, one row each, point beside profile.
-
 import time
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Sequence

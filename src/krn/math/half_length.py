@@ -1,15 +1,3 @@
-"""The length sqrt(a * a + b * b) of 2 half precision values with one rounding, on the integers of their bits.
-
-The square of a significand of 11 bits has 22, so the sum of the 2 squares is an exact integer in a `u64` once the
-significand of the larger power of two is shifted up to the other's unit, by 20 places at most; past that distance the
-smaller square lies below every place the rounding reads and is kept as one sticky bit. The sum is shifted by an even
-count until its first bit is bit 60 or 61, its integer root is found by Newton's iteration on integers, and a
-remainder is one more sticky bit. That root, of 31 bits and a sticky one, is rounded once to the type by the step the
-fused product uses (`half_fused`). No square overflows or underflows, and no float is computed at all.
-
-`krn.math` registers the row for `f16` and `bf16` where a target has no `hypot` for the type.
-"""
-
 from .. import math
 from ..frontend.kernel import kernel
 from ..types.numbers.floating import fp
@@ -78,7 +66,7 @@ def length[H: fp](x: H, y: H) -> H:
     size, places = _rooted(math.where(total == 0, total * 0 + 1, total))
     exponent = field - (16384 // unit - 1) - (10 if unit == 1024 else 7) - places - 1
     bits = math.where(total == 0, size.to(u16) * 0, _placed(x, size, exponent, u1(0), u1(1)))
-    top = (32768 // unit - 1) * unit  # the bits of an infinity
+    top = (32768 // unit - 1) * unit
     endless = (math.bitcast(x, u16) & 0x7FFF) == top or (math.bitcast(y, u16) & 0x7FFF) == top
     special = math.where(endless, math.bitcast(bits * 0 + top, x.dtype), x + y)
     return math.where(_is_finite(x) and _is_finite(y), math.bitcast(bits, x.dtype), special)

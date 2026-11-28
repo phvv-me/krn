@@ -1,16 +1,3 @@
-"""The constants of `krn.math`, each at the precision of the type that asks.
-
-    x * cte.log2e          in a kernel: 1 / ln 2 in the type of x, rounded once to it
-    cte.ln2[T.f32]         ln 2 rounded once to f32, by name
-    cte.log2e.scaled(52)   1 / ln 2 times 2**52 as an integer, for a kernel that computes on integers
-
-A function of `krn.math` writes no number but 0 and 1 (owner, 2026-11-20): every other one is named here and takes
-the type of the operand beside it, as a literal does. A `Constant` is held to 100 digits and rounded once to that
-type. The numbers of an approximation, a handover point and the coefficients of a polynomial, are the digits their
-source prints, so each is a plain number, or a tuple of them with the constant term first for `math.polyval`.
-`krn.math.pi` and its like are Python floats, the values rounded to float64.
-"""
-
 from .._internals.math_constant import MathConstant as Constant
 
 pi = Constant(

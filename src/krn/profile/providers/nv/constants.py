@@ -1,14 +1,11 @@
 from ...enums import Activity
 
-# The feature a CUPTI refusal names in its TargetError.
 ACTIVITY = "CUPTI activity"
 
-# The ActivityKind members kept as typed records, as integers: `int(cupti.ActivityKind.X)`.
 CONCURRENT_KERNEL = 10
 MEMCPY = 1
 MEMSET = 2
 
-# Each Activity flag -> its CUPTI ActivityKind enum-member name.
 CUPTI_KIND = {
     Activity.KERNEL: "CONCURRENT_KERNEL",
     Activity.MEMCPY: "MEMCPY",

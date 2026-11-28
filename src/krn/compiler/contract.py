@@ -1,5 +1,3 @@
-"""The numerical contract's vocabulary: how strictly a launch repeats its bits and which changes keep them equal."""
-
 from dataclasses import field
 from enum import STRICT, Flag, StrEnum, auto
 from typing import TYPE_CHECKING, Self

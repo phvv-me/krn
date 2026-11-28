@@ -1,23 +1,9 @@
-"""A `return` in a branch, rewritten before capture into one return at the end.
-
-    if x != x:
-        return x
-    y = x * 2.0
-    return y
-
-The statements after an `if` that returns move into the arms that do not, so each path ends in its own `return`.
-Each of those becomes an assignment to one result name, and the function returns that name as its last statement,
-which is the shape capture takes. Where the function names one return type, each assignment carries it, so
-`return 1` in one arm is a 1 of that type. The rewrite adds no IR node. A `return` inside a loop, a `with`, a `try` or a
-`match`, and a `return` with no value, are left where they are, and capture refuses them by name.
-"""
-
 import ast
 import copy
 import functools
 from collections.abc import Sequence
 
-RESULT = "_returned"  # the name the result of a rewritten function is assigned to
+RESULT = "_returned"
 
 
 def _returns_in(statement: ast.If) -> bool:
@@ -75,7 +61,7 @@ def _assigned(block: Sequence[ast.stmt], returns: ast.expr | None) -> list[ast.s
 def single(fn: ast.FunctionDef) -> ast.FunctionDef:
     """`fn` with one `return` as its last statement, where it returns from the arms of `if` statements; else `fn`."""
     closed = _closed(fn.body)
-    if closed[-1] is fn.body[-1] or not _always_returns(closed):  # nothing moved, or a path with no value
+    if closed[-1] is fn.body[-1] or not _always_returns(closed):
         return fn
     body = _assigned(closed, fn.returns)
     if any(isinstance(node, ast.Return) for statement in body for node in ast.walk(statement)):

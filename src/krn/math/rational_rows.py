@@ -1,20 +1,3 @@
-"""The arithmetic of a fraction of two integers, written over its parts.
-
-A rational value is a signed numerator over an unsigned denominator above zero of the same width (owner,
-2026-11-20), and the two share no factor, so two equal fractions hold the same bits and zero is 0/1. Each row keeps
-that form. A row computes on the size of the numerator, an unsigned integer of the denominator's type, and places
-the sign last (`_placed`), so a product of a numerator and a denominator stays in one type. The sign travels as
-a signed integer that is below zero where the fraction is, as the exclusive or of 2 numerators is where a product
-is. A sum, a product and a
-quotient divide by the greatest common divisors before they multiply, as Knuth's Algorithm 4.5.1 does; past the type
-they raise OverflowError, since every product and sum of parts is a checked one, and nothing is computed in a wider
-type (owner, 2026-11-18). A comparison multiplies across in the type of the denominators, checked alike. A zero
-divisor is an integer division by zero.
-
-The capture compiler calls a row for each operator of a rational value (`Capture.rational_binary`), and `krn.math`
-registers the rows of its functions.
-"""
-
 from .. import math
 from ..frontend.kernel import kernel
 from ..types.numbers.integer import sint, u1, uint
@@ -36,7 +19,7 @@ def _placed[Q: frac, S: sint, U: uint](like: Q, sign: S, size: U, den: U) -> Q:
 def _lowest[Q: frac, S: sint, U: uint](like: Q, sign: S, size: U, den: U) -> Q:
     """`size` over `den` in lowest terms, negative where `sign` is. A zero `den` divides by zero."""
     shared = math.gcd(size, den)
-    return _placed(like, sign, size // shared, (den // den) * (den // shared))  # den // den raises for a zero
+    return _placed(like, sign, size // shared, (den // den) * (den // shared))
 
 
 @kernel
@@ -64,7 +47,7 @@ def total[Q: frac](x: Q, y: Q) -> Q:
     mine = math.checked_mul(math.abs(x.num).to(x.den.dtype), y.den // common)
     other = math.checked_mul(math.abs(y.num).to(x.den.dtype), left)
     apart = (x.num < 0) != (y.num < 0)
-    added = math.checked_add(math.where(apart, mine - mine, mine), other)  # checked only where the signs agree
+    added = math.checked_add(math.where(apart, mine - mine, mine), other)
     size = math.where(apart, math.where(mine > other, mine - other, other - mine), added)
     again = math.gcd(size, common)
     sign = math.where(apart and (other > mine), y.num, x.num)
@@ -97,7 +80,7 @@ def reciprocal[Q: frac](x: Q) -> Q:
 
     A zero x divides by zero, and a denominator past the numerator's type raises OverflowError."""
     size = math.abs(x.num).to(x.den.dtype)
-    return _placed(x, x.num, (size // size) * x.den, size)  # size // size raises for a zero x
+    return _placed(x, x.num, (size // size) * x.den, size)
 
 
 @kernel

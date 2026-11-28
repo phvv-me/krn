@@ -1,17 +1,3 @@
-"""The fused product a * b + c of 3 half precision values with one rounding, on the integers of their bits.
-
-A half has a significand of 11 bits at most, so the product of 2 has 22 and a `u64` holds it beside the third value
-with room to spare: each term is shifted until its first bit is bit 61, the term of the smaller power of two is
-moved down to the other's with every bit it loses kept as one sticky bit, and the 2 are added or subtracted as
-integers. The sum is exact but for that sticky bit, which stands below every place a rounding reads, so the one
-rounding that follows is the rounding of the exact value: to nearest with ties to even, or toward minus infinity,
-plus infinity or zero. A subnormal result drops more bits in the same rounding, and a result past the range is an
-infinity or the largest finite value, by the mode. No float is computed at all, so none is wider than the operand's.
-
-`krn.math` registers the rows for `f16` and `bf16` where a target has no fused instruction for the type, and the
-directed ones on every target.
-"""
-
 from .. import math
 from ..frontend.kernel import kernel
 from ..types.numbers.floating import fp
@@ -43,7 +29,7 @@ def _terms[H: fp](a: H, b: H, c: H) -> tuple[u64, u64, i32, u1]:
 
     The first is exact; the second holds a sticky bit where it was moved down past its last bit."""
     unit = int(1.0 / a.dtype.eps)
-    span = 16384 // unit - 1 + (10 if unit == 1024 else 7)  # the bias and the digits: the exponent of a unit
+    span = 16384 // unit - 1 + (10 if unit == 1024 else 7)
     first, high = _parts(a)
     second, low = _parts(b)
     third, own = _parts(c)
@@ -60,10 +46,10 @@ def _total[H: fp](a: H, b: H, c: H) -> tuple[u64, i32, u1]:
 
     2 terms of one sign add; of 2 signs the smaller is taken from the larger, whose sign the result has."""
     top, moved, exponent, ahead = _terms(a, b, c)
-    crossed = (math.bitcast(a, u16) ^ math.bitcast(b, u16)) >= 0x8000  # the product is negative
+    crossed = (math.bitcast(a, u16) ^ math.bitcast(b, u16)) >= 0x8000
     under = math.bitcast(c, u16) >= 0x8000
-    leading = (ahead and crossed) or (not ahead and under)  # the sign of the term that stands first
-    turned = crossed != under and top < moved  # the second term is the larger: the result has its sign
+    leading = (ahead and crossed) or (not ahead and under)
+    turned = crossed != under and top < moved
     size = math.where(crossed == under, top + moved, math.where(top >= moved, top - moved, moved - top))
     return size, exponent, u1((leading and not turned) or (turned and not leading))
 
@@ -89,13 +75,13 @@ def _placed[H: fp](like: H, size: u64, exponent: i32, outward: u1, nearest: u1) 
     it. The exponent field counts down to 1 and a smaller result drops the bits a subnormal has no place for; a
     carry out of the significand moves into the field by the addition itself."""
     unit = int(1.0 / like.dtype.eps)
-    first = 63 - math.clz(size).to(i32)  # the place of the first bit
-    field = exponent + first + (16384 // unit - 1)  # the exponent field the first bit asks for
+    first = 63 - math.clz(size).to(i32)
+    field = exponent + first + (16384 // unit - 1)
     kept, state = _cut(size, first - (10 if unit == 1024 else 7) + math.max(1 - field, field * 0))
     even = state == 3 or (state == 2 and (kept & 1) == 1)
     grown = (nearest and even) or (not nearest and outward and state != 0)
     bits = (math.max(field, field * 0 + 1) - 1).to(u64) * unit + kept + math.where(grown, kept * 0 + 1, kept * 0)
-    top = bits * 0 + (32768 // unit - 1) * unit  # the bits of an infinity
+    top = bits * 0 + (32768 // unit - 1) * unit
     return math.where(bits >= top, math.where(nearest or outward, top, top - 1), bits).to(u16)
 
 

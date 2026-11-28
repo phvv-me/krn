@@ -1,12 +1,3 @@
-"""Prints complex values, each a vector of its two parts, the real part first, as numpy stores a complex element.
-
-No target has a complex scalar, and every printed dialect has a vector of two floats, so a complex value is that
-vector: a load, a store, a select, a sum, a difference and a negation are the vector's own instructions. A product and
-a quotient are computed from the parts, in NumPy's order of operations, so the device gives NumPy's bits wherever its
-float arithmetic is IEEE. Every other complex function is krn source over the parts (`krn.math`), so this file prints
-arithmetic and the parts only.
-"""
-
 from ...compiler.dtypes import Dtype, complex_of, part_of
 from ...compiler.ir import Fn, Op
 from ...errors import Span, TargetError
@@ -108,7 +99,7 @@ class ComplexParts:
         )
 
     def joined(self, dtype: Dtype, real: str, imaginary: str, span: Span | None) -> str:
-        if dtype.shares_a_byte:  # the first code in the low 4 bits of the byte, the other above it
+        if dtype.shares_a_byte:
             low = self.function.compute(f"and i8 {real}, 15")
             return self.function.compute(f"or i8 {low}, {self.function.compute(f'shl i8 {imaginary}, 4')}")
         vector, part = ScalarType.of(dtype, span), ScalarType.of(part_of(dtype), span)

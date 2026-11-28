@@ -1,17 +1,3 @@
-"""Legalization rows: a planned node to the nodes a target spells.
-
-A row is keyed by a planned node's class and its variant (the op, mode or function name that tells one node of a class
-from another), and restricted like an operation row (`operation.Rule`): target classes, named architectures, an arch
-minimum, required features, operand dtypes and reproducibility modes. The best row of a node is the one `rank` puts
-last, in the order `operation._rank` uses for its own rows, so a table of target rows reads like a table of operation
-rows. Two rows of equal rank that could match one node are refused when the second is registered (ir-levels rule 3).
-A class with no row at all is spelled directly by every target; a class with rows refuses a node none of them matches.
-
-A guard (a test of the node itself: its width, a lane every lane shares, a note) cannot be ranked, so two guarded rows
-of one class that tie on everything else count as overlapping and are refused: give a pair of guarded rows different
-variants, dtypes or a rank term, or put the test inside one row and let it return None to keep the node.
-"""
-
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping
 from enum import StrEnum, auto
@@ -53,7 +39,7 @@ class Site:
         return operand in self.consts
 
 
-type Result = tuple[Value, ...] | None  # the values that replace a node's results, or None: the node stays as it is
+type Result = tuple[Value, ...] | None
 type Rewrite = Callable[[Builder, Op, Site], Result]
 type Guard = Callable[[Op, Site], bool]
 
@@ -109,7 +95,7 @@ def variant_of(op: Op) -> str | None:
         case ops.Shuffle(mode=mode):
             return mode.value
         case ops.Reduce(kinds=kinds, scope=scope):
-            combine = kinds[0].combine if len(kinds) == 1 else None  # a plain one-value reduction, else a tuple
+            combine = kinds[0].combine if len(kinds) == 1 else None
             return f"{'tuple' if combine is None else combine.value}.{scope.value}"
         case ops.Scan(op=combine, scope=scope):
             return f"{combine.value}.{scope.value}"
@@ -124,7 +110,7 @@ def variant_of(op: Op) -> str | None:
         case ops.Atomic(op=atomic):
             return atomic.value
         case ops.Intrinsic(name=name):
-            return name.partition(".")[0]  # its family: libm, fast, rounded, table, header
+            return name.partition(".")[0]
         case ops.Math(fn=fn):
             return fn.value
         case ops.FragLoad(results=(result,)):
@@ -277,8 +263,6 @@ def row[N: Op](
     replace the node's results, in order, or None to keep the node."""
 
     def register(action: Callable[[Builder, N, Site], Result]) -> Callable[[Builder, N, Site], Result]:
-        # The table calls an action only for a node of `kind`, so a rewrite typed for N is called with an N: the cast
-        # names that, which a checker cannot follow through a table keyed by class.
         TABLE.add(
             Row(
                 name=name,

@@ -1,12 +1,3 @@
-"""The pieces of a function of an integer whose result is an integer of the same type: the exact value rounded.
-
-A result type that holds few values makes a function short (owner, 2026-11-20: "these cases are chances for
-optimizations"). e**n fits an integer type for few n (5 of them for an i8, 22 for an i32, 44 for an i64) and the
-logarithm of an integer takes as few values, so each is a list of constants fixed when the kernel is captured, read
-by comparisons, and no float is computed. The sine of an integer is -1, 0 or 1 by the place of its angle in a turn,
-which is the fraction of x / (2 pi): integer products with the bits of 1 / (2 pi).
-"""
-
 from decimal import ROUND_CEILING, ROUND_HALF_EVEN, Decimal, localcontext
 from functools import cache
 
@@ -24,7 +15,7 @@ from ._operand_sets import Shape
 from ._scalars_only import _scalars_only
 
 WHOLE = frozenset({*INTEGERS, *SUB_BYTE_INTEGERS})
-DIGITS = 60  # decimal digits of the constants: e**44 has 20, so a rounding of one is far from a tie
+DIGITS = 60
 
 
 @cache

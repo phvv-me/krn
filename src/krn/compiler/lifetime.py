@@ -1,18 +1,3 @@
-"""Liveness of block-shared buffers: when a buffer may be read, written, updated or released.
-
-A buffer is filled by a store or by an atomic update, and read by consumers. A buffer may be refilled only after its
-consumers have passed a barrier. Capture drives the ledger over every kernel body through `check_shared_lifetime`:
-loads read, stores and atomic updates refill, and barriers clear the readers and the writes. The order of asynchronous
-copies is checked by `async_order`.
-
-Two accesses to one element stay unordered without a barrier unless both name it through the same thread's element: its
-own index, or the block rank plus a whole number of block widths, which no other thread of the block can name. Updates
-commute, so two updates need no barrier between them. A tile barrier, a `warp.sync` over aligned tiles of W lanes,
-orders a read of an element of the reader's own tile (its tile base plus a rank below W) after the writes of that
-tile's lanes, when every write since the last block barrier was a thread's own element. The arms of a branch run at
-once on different threads, so the else arm meets what the then arm did.
-"""
-
 from collections import Counter
 from collections.abc import Callable, Iterable
 from functools import partial
@@ -53,10 +38,9 @@ def block_barrier(name: str) -> bool:
     return name.startswith(("block.", "grid.", "cluster.")) and collective(name)
 
 
-# A launch is one-dimensional, so thread.index.y and .z are 0 in every thread and name no element of their own.
 OWN_ELEMENT = frozenset({"block.thread_rank", "grid.thread_rank", "thread.index.x"})
-type Element = tuple[Expr, ...]  # the index of an element, each thread's own index as the node that names it
-type Elements = dict[Element | None, Span | None]  # each element since the last barrier and its latest span
+type Element = tuple[Expr, ...]
+type Elements = dict[Element | None, Span | None]
 type Accesses = dict[str, Elements]
 
 
@@ -72,7 +56,7 @@ class SharedLedger:
         self._reads: Accesses = {}
         self._stored: Accesses = {}
         self._updated: Accesses = {}
-        self._tile: int | None = None  # the width of a tile barrier that follows every write since the last barrier
+        self._tile: int | None = None
 
     def fork(self) -> SharedLedger:
         """A copy of this state, for an arm of a branch to run on."""
@@ -146,7 +130,7 @@ class SharedLedger:
             raise _race(
                 buffer, "is refilled before its readers passed a barrier", ("read", conflicts[0]), ("write", span)
             )
-        self._tile = None  # a write after a tile barrier is not fenced by it
+        self._tile = None
 
 
 def _copied(accesses: Accesses) -> Accesses:

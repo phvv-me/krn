@@ -1,5 +1,3 @@
-"""krn's CPU timer: kbench's, since a CPU call returns when it has finished and has no device window."""
-
 from typing import TYPE_CHECKING
 
 from kbench.timers import CPUTimer as HostCPUTimer

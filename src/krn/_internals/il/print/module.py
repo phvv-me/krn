@@ -1,6 +1,3 @@
-"""The module of a printed legal kernel: today's `Module`, whose kernel function is an `SsaFunction`. The backends take
-the same `Module` the old printer returns, so nothing after the printer changes."""
-
 from ....errors import Span
 from ....facts.targets import Feature
 from ...nvvm.argument_block import ArgumentBlock

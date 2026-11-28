@@ -1,5 +1,3 @@
-# Per-kernel launch efficiency: waves, tail quantisation and achieved bandwidth.
-
 import math
 from collections import defaultdict
 from statistics import median
@@ -165,7 +163,6 @@ class EfficiencyReport:
             return name
         parts: list[str] = []
         index = 3
-        # Each part is spelled `<length><identifier>`, so `5numba` is `numba`.
         while index < len(name) and name[index].isdigit():
             end = index
             while end < len(name) and name[end].isdigit():

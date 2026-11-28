@@ -1,12 +1,3 @@
-"""Well-formedness of a captured kernel, checked once before a backend emits it.
-
-Capture checks each expression as it builds it. The rules here need the whole body: a local read on a path that never
-assigned it, a value whose type disagrees with its destination, a `written` set that misses a store, the launch facts
-the body needs, the storage layout of each block-shared array, and the order of asynchronous copies (`async_order`).
-Which threads reach a barrier is an admission rule of the backends (`exits.check_collectives`), not a rule here. Each
-rule raises a `CaptureError` at the span of the node that breaks it, so no backend sees a kernel that breaks one.
-"""
-
 from collections.abc import Iterable, Iterator
 
 from ..errors import CaptureError, Span

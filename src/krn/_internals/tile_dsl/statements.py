@@ -1,9 +1,3 @@
-"""The statement printer's shared skeleton: a block prints its statements one indented line each, an empty block prints
-`pass`, and a statement no translator admits is refused by name, as a thread-level one or an open one.
-
-A translator subclasses `Statements`, names its refusal class and its thread-level statement types, and implements
-`_statement` for the statements it prints."""
-
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from typing import ClassVar

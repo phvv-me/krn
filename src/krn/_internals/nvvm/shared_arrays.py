@@ -1,8 +1,3 @@
-"""The block-shared arrays of a printed module. The arrays that fit the 48 KiB of static shared memory are module
-globals, and the rest share one extern dynamic array, each at its offset, which the launch sizes with
-`Module.dynamic_shared`. On AIR a global is an array pointer, so each array's operand is its `i8` view, which an access
-offsets by bytes and bitcasts to its element."""
-
 from ...compiler.admission import STATIC_SHARED_BYTES
 from ...compiler.capture import BULK_ALIGNMENT
 from .dialect import THREADGROUP_SPACE, Dialect
@@ -21,7 +16,7 @@ class SharedArrays:
     def __init__(self, dialect: Dialect) -> None:
         self._dialect = dialect
         self._globals: list[str] = []
-        self._arguments: list[tuple[str, int, int]] = []  # host only: each argument's operand, bytes and alignment
+        self._arguments: list[tuple[str, int, int]] = []
         self._operands: dict[str, str] = {}
         self._static = 0
         self._dynamic = 0

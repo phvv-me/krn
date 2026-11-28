@@ -1,7 +1,3 @@
-"""The host of the CPU backend: this machine's LLVM target, which the printed module names, and the in-process JIT that
-compiles a module to native code. llvmlite is the optional `cpu` extra, so the module imports anywhere and the backend
-reports the missing package by name."""
-
 import ctypes
 import platform
 import re
@@ -13,24 +9,19 @@ from typing import TYPE_CHECKING
 from ..errors import CompileFailure, TargetError
 from .dataclass import value
 
-if TYPE_CHECKING:  # the checkers read the library's types; at run time the cpu extra may be absent
+if TYPE_CHECKING:
     import llvmlite
     import llvmlite.binding as llvm
 else:
     try:
         import llvmlite
         import llvmlite.binding as llvm
-    except ImportError:  # the cpu extra is not installed: every use of this module names the extra
+    except ImportError:
         llvmlite = None
         llvm = None
 
 REMEDY = "install the cpu extra, krn[cpu], which adds llvmlite"
-# the library of the compiler runtime LLVM's code generation calls by name, by system; macOS keeps it in libSystem
 COMPILER_RUNTIME = {"Linux": "libgcc_s.so.1"}
-# The speed level of the IR pipeline and of the code generation where `compile.cpu.opt` names none. Measured on the
-# M4 Pro, 2026-11-19: level 3 adds nothing to the first launch (51 ms against 57 ms for a small kernel, 873 ms
-# against 867 ms for one of gamma, erfc and digamma, which capture dominates), and a branch-free `exp` of 4.2
-# million halves takes 0.61 ms where level 2 takes 1.12 ms.
 OPTIMIZATION = 3
 
 
@@ -120,11 +111,9 @@ def compile(text: str, entry: str, arguments: int, level: int | None = None) -> 
     default."""
     _runtime()
     layout = host()
-    # the debug text is parsed only once it verifies: LLVM aborts the process on a broken module with debug information
     try:
         llvm.parse_assembly(_without_debug(text)).verify()
     except RuntimeError as error:
-        # a barrier inside an expression breaks the dominance the phase split needs; any other refusal is the printer's
         if "does not dominate" in str(error):
             raise TargetError(
                 "the printed module of a kernel with block barriers",

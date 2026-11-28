@@ -1,5 +1,3 @@
-"""Exception classes with the small integer ids a kernel's `raise` and `except` compare."""
-
 import json
 import sys
 from dataclasses import dataclass
@@ -10,7 +8,6 @@ from .._internals.dataclass import value
 from .device_safe import Member, Reason, device_safe
 from .schemas import is_builtin
 
-# The builtins every program starts with, in this fixed order, so their ids match across programs.
 BUILTINS: tuple[type[BaseException], ...] = (
     BaseException,
     BaseExceptionGroup,
@@ -57,9 +54,7 @@ BUILTINS: tuple[type[BaseException], ...] = (
     DeprecationWarning,
     RuntimeWarning,
 )
-# A class id is stored in the device record as a u16.
 MAX_ID = 0xFFFF
-# Namespace entries that Python fills in on first access without changing what a class does.
 _VOLATILE = frozenset({"__annotations_cache__"})
 
 
@@ -124,7 +119,7 @@ class ErrorClassTable:
     Equality compares the classes in id order, which the other entries follow.
     """
 
-    _classes: list[type[BaseException]]  # the entries equality compares
+    _classes: list[type[BaseException]]
 
     def __init__(self) -> None:
         self._ids: dict[type[BaseException], int] = {}

@@ -1,5 +1,3 @@
-"""A graph recorded from one stream's work and replayed on any stream, holding what its nodes read for its lifetime."""
-
 from collections.abc import Callable
 from contextlib import suppress
 

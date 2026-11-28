@@ -1,20 +1,3 @@
-"""The Weber function W(a, x) and its derivative, as scipy.special.pbwa(a, x), for real a and real x. W is the real
-solution of w'' + (x^2/4 - a) w = 0 fixed by its behaviour at infinity, and it is determined by its initial values:
-
-    W(a, 0) = 2^(-3/4) |Gamma(1/4 + i a/2) / Gamma(3/4 + i a/2)|^(1/2),
-    W'(a, 0) = -2^(-1/4) |Gamma(3/4 + i a/2) / Gamma(1/4 + i a/2)|^(1/2),
-
-so W(a, x) = W(a, 0) y_e(x) + W'(a, 0) y_o(x), where y_e and y_o are the even and odd real Maclaurin solutions of the
-same equation, with the real three-term recurrence (k + 2)(k + 1) c_(k+2) = a c_k - c_(k-2) / 4 (c_0 = 1 for y_e, c_1 =
-1 for y_o). The moduli of the Gamma ratio are computed in real arithmetic: ln|Gamma(s + i y)| = ln Gamma(s) - (1/2)
-sum_k ln(1 + y^2 / (s + k)^2), with the tail of the sum taken from its asymptotic form. The series are entire, so they
-hold for all x; they lose digits to cancellation at large |x| and large a, so the validated region is -4 <= a <= 2 and
-|x| <= 6 (measured against mpmath pcfw: 3e-13 for a <= 0, 2e-10 at a = 2, and 3e-8 to 5e-6 at a = 4 and 6 on the
-positive side). float32, measured on the same region: value 1.3e-5 to 3.4e-4 and slope up to 1.2e-3 relative (the
-Gamma-modulus sum and the W(a, 0) constants carry about 1e-5 of float32 rounding). The earlier NaN in float32 was
-overflow of x^(2m) in the series (about 10^72 at x = 4, beyond float32); the series now carry the terms already
-multiplied by the power, so nothing overflows. Outside the region the result is NaN."""
-
 import numpy as np
 
 from ... import math

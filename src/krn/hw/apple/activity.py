@@ -1,5 +1,3 @@
-"""What the Apple GPU did between two samples of its counters."""
-
 from collections import defaultdict
 from collections.abc import Sequence
 from typing import Self

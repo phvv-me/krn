@@ -1,9 +1,3 @@
-"""The `CoreStack` over `cuda.core`: the device count, the NVVM compiler, the cubin kernels and the foreign streams.
-
-Only the backend and the cute and cutile stacks import this module, and only once `cuda.core` is installed: `cuda.core`
-ships for Linux, so the backend's module must import anywhere.
-"""
-
 from functools import cache, lru_cache
 
 from cuda.bindings import driver as cu

@@ -1,15 +1,3 @@
-"""Generate `unicode_tables.py` beside this module: character classes and full case mappings as paged tables.
-
-Everything comes from the running CPython (`unicodedata` and the `str` methods), so the tables are the oracle the string
-tests compare with, by construction, for `unicodedata.unidata_version`. A page is 256 code points and equal pages are
-stored once, the paging of cutok's `PagedTable` (cutoken/tables.py in research/cuda-tokenization), which reads a value
-in two loads. Case mappings are the unconditional full mappings of one code point (`str.upper`, `str.lower`,
-`str.casefold`); the context rule of final sigma is code in the kernel, and the classes below carry what it needs.
-
-    mb run --env krn python -m krn.data._unicode_codegen          write the module
-    mb run --env krn python -m krn.data._unicode_codegen --check  exit 1 when the module is stale
-"""
-
 import base64
 import inspect
 import logging
@@ -112,7 +100,7 @@ def dense_tables() -> dict[str, np.ndarray]:
     )
     for cp in range(SCALARS):
         if 0xD800 <= cp < 0xE000:
-            continue  # surrogates are not scalar values and UTF-8 cannot hold them
+            continue
         c = chr(cp)
         flags[cp] = classes(c)
         for name, method in methods.items():

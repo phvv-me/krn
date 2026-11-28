@@ -1,5 +1,3 @@
-"""Internal heuristic decision modes."""
-
 from enum import StrEnum, auto
 
 

@@ -1,8 +1,3 @@
-"""Prints the elementwise functions of a scalar as LLVM. LLVM intrinsics name the operations it has exactly, libdevice
-(`__nv_*`) computes the transcendentals, and the rest are written as expressions of their operands. Half precision
-computes in single precision and rounds once, since libdevice has no half functions. Integer forms exist only where no
-overflow check is needed."""
-
 import math
 
 from ...compiler.dtypes import F32, F64, Dtype, Kind
@@ -19,11 +14,8 @@ from .literal import Literal
 from .llvm_type import TARGET, ScalarType
 
 INTRINSIC = {Fn.SQRT: "sqrt", Fn.ABS: "fabs", Fn.FLOOR: "floor", Fn.CEIL: "ceil", Fn.TRUNC: "trunc", Fn.ROUND: "rint"}
-# the general functions that the scalar printer computes by libdevice, which the operations' rows do not spell
 LIBDEVICE = {Fn.EXP: "exp", Fn.LOG: "log"}
-# the fast rows the dialect's own forms print
 APPROXIMATE = frozenset({"fast.sqrt", "fast.recip", "fast.div", "fast.tanh", "fast.exp2", "fast.rsqrt"})
-# the `fast.*` rows and ldexp that libdevice computes, by its name; the `libm.*` rows print through `libm`
 LIBDEVICE_ROWS = {
     "fast.exp": "fast_exp", "fast.exp10": "fast_exp10", "fast.log": "fast_log",
     "fast.log2": "fast_log2",
@@ -35,13 +27,10 @@ SUFFIXES = {
     "bfloat": "bf16",
     "float": "f32",
     "double": "f64",
-}  # the LLVM float types, by intrinsic suffix
-# the binary32 operations of the `rounded.<op>_<mode>` rows, each spelled as the NVVM intrinsic
-# `llvm.nvvm.<op>.<mode>.f` (`llvm.nvvm.add.rm.f` and its siblings, which compile to PTX `add.rm.f32`); the modes are
-# the NVVM spellings of the rounding directions: rd is round toward minus infinity (rm), ru toward plus infinity (rp)
+}
 ROUNDED = ("add", "mul", "div", "fma", "sqrt", "rcp")
 ROUNDED_MODE = {"rd": "rm", "ru": "rp", "rz": "rz"}
-ORDERED = frozenset({Fn.MAXIMUM, Fn.MINIMUM})  # the functions with an integer form, which needs no check
+ORDERED = frozenset({Fn.MAXIMUM, Fn.MINIMUM})
 NO_LOWERING = "the NVVM printer has no lowering for this function yet"
 COMPLEX_OPEN = "the NVVM printer has no lowering for complex values yet"
 NO_INTEGER = "the function has no integer form; its result is a float"
@@ -112,7 +101,6 @@ class MathFunctions:
                 "convert the operand to a float with .to(T.f32) first",
                 span=span,
             )
-        # the float64 exp10 has no composition with a measured bound, so it keeps the host's own call
         composed = name in HOST_COMPOSED and dtype.bits in (32, 64) and (name != "exp10" or dtype.bits == 32)
         if self.function.dialect.name == "host" and composed:
             return self._host_composed(name, dtype, operands[0])
@@ -150,7 +138,7 @@ class MathFunctions:
         its libdevice call, or `copysign` or `ldexp` as its libdevice call. A row with no name is refused by name."""
         if row.startswith(LIBM_PREFIX):
             return self.libm(row.removeprefix(LIBM_PREFIX), dtype, operands, span)
-        if row.startswith(HEADER_PREFIX):  # the vendor header's own function, linked by the backend's compiler
+        if row.startswith(HEADER_PREFIX):
             return header_calls.printed(self.function, row, ScalarType.of(dtype, span), dtype.bits, operands[0])
         if (row not in LIBDEVICE_ROWS and row not in APPROXIMATE) or dtype.kind is not Kind.FLOAT:
             raise TargetError(
@@ -269,11 +257,6 @@ class MathFunctions:
         return SUFFIXES[ScalarType.of(dtype)]
 
 
-# The host functions the C library does not export, which the host printer composes in float64 and rounds once. Measured
-# on the Mac over 327,713 float32 samples in [-8, 8] and [-1024, 1024] plus every half integer in [-8, 8]: sinpi, cospi
-# and tanpi equal their float64 formulas (sin, cos and their quotient of pi * x) in every sample, 0 ulp. The formula is
-# accurate to about 1e-12 absolute, and it does not return the exact zeros at integers and half integers (it gives about
-# 1.2e-16 there), so the ulp distance from an exact zero is large. exp10 is 0 ulp against the float64 reference.
 HOST_COMPOSED = {
     "exp10": "exp2 of x * log2(10) in float64, rounded to float32",
     "sinpi": "sin of pi * x in float64, rounded to the operand's type",
@@ -287,7 +270,6 @@ def _spelled(target: Target, name: str, dtype: Dtype) -> str:
     and the name itself for anything else."""
     if name.startswith(LIBM_PREFIX):
         function = name.removeprefix(LIBM_PREFIX)
-        # the float64 exp10 keeps the host's own call, since it has no composition with a measured bound
         composed = function in HOST_COMPOSED and dtype.bits in (32, 64) and (function != "exp10" or dtype.bits == 32)
         if target.dialect == "host" and composed:
             return HOST_COMPOSED[function]
@@ -308,7 +290,7 @@ register_lowers(
 )
 register_spelling(HOST.name, _spelled)
 register_lowers(HOST.name, lambda name: name.startswith(LIBM_PREFIX) and name.removeprefix(LIBM_PREFIX) in HOST_LIBM)
-register_lowers(NVVM.name, lambda name: name.startswith("llvm.nvvm.redux."))  # a raw symbol a native row names
+register_lowers(NVVM.name, lambda name: name.startswith("llvm.nvvm.redux."))
 
 
 def _rounded_row(name: str) -> bool:
@@ -316,5 +298,5 @@ def _rounded_row(name: str) -> bool:
     return name.startswith("rounded.") and op in ROUNDED and mode in ROUNDED_MODE
 
 
-register_lowers(NVVM.name, _rounded_row)  # the directed rows that NVIDIA rounds in one instruction
+register_lowers(NVVM.name, _rounded_row)
 register_lowers(AIR.name, lambda name: name.startswith("air."))

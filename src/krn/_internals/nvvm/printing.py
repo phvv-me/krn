@@ -1,17 +1,3 @@
-"""Prints the `print` statement of a kernel: its literal text and values, separated by spaces, as Python prints them.
-
-On NVIDIA it is a call to `vprintf` whose format ends in a newline. A value is written to an argument buffer that the
-call reads, one field each in the order of the format's conversions. An integer prints as `%lld` or `%llu`, a float as
-`%g`, and a bool as `True` or `False`, which `%s` prints from a pointer picked by a select. The device holds the lines
-until the next sync, and the order of the lines of different lanes is not specified.
-
-On Apple, Metal has no printf, so each lane's print is one `air.os_log` call. Its subsystem is `org.krn`, its category
-the kernel's name, and its format a constant of `%ld`, `%lu` and `%g` with no newline, since the host ends each line.
-The arguments are the fields of a struct, which the call reads as C varargs. A bool picks between two constant formats
-with a select, since a format is a constant. Every call first adds one to the launch's line counter, kept or not, so the
-host can report the lines the log buffer dropped.
-"""
-
 from abc import ABC, abstractmethod
 
 from ...compiler.dtypes import U1, Dtype, Kind
@@ -29,9 +15,9 @@ from .scalars import Scalars
 VPRINTF = "vprintf"
 OS_LOG = "air.os_log"
 SUBSYSTEM = "org.krn"
-INFO = 1  # AIR's os_log level of info, which Metal reports as Info
-LINES = "krn.lines"  # the launch's buffer whose first word counts every line its lanes emit, kept or not
-Field = tuple[str, str]  # an argument: its LLVM type and the operand that holds it
+INFO = 1
+LINES = "krn.lines"
+Field = tuple[str, str]
 
 
 @value
@@ -72,8 +58,8 @@ class Printing(ABC):
     """Prints `print` statements into one function. The operands are computed by `prepare` in every lane, since they may
     hold a collective, and `call` writes them and prints, so the caller decides whether a lane prints at all."""
 
-    UNSIGNED: str  # the conversion of an unsigned integer, which is widened to 64 bits
-    SIGNED: str  # the conversion of a signed integer, which is widened to 64 bits
+    UNSIGNED: str
+    SIGNED: str
 
     def __init__(self, function: Function, scalars: Scalars) -> None:
         self.function = function

@@ -1,21 +1,3 @@
-"""The N:M structured sparse tensor core product, `mma.sp::ordered_metadata.sync.aligned`, as NVVM IR: one kernel per
-instruction shape and tiling, and the GEMM that tiles a whole product with it.
-
-A block computes a `block_m` by `block_n` tile of C with `warps_m` by `warps_n` warps. Each warp owns a warp tile of
-fragments, one 16 by 8 block of C each: a fragment is one `mma.sp`, which multiplies the 16 by K compressed A rows of
-its block, the metadata words of those rows and a dense K by 8 B operand. The block walks K in stages of `stage_steps`
-instruction steps. A stage's A rows, B rows and metadata are copied into shared memory through a ring of `stages`
-buffers: one buffer is a synchronous copy, more are a cp.async ring that keeps `stages - 1` stages in flight. Fragments
-come from shared memory by `ldmatrix` for 16-bit elements and by scalar loads for the others.
-
-The rows of `INSTRUCTIONS` are the shapes proven bit-exact on the owned cards: 2:4 for f16, bf16, s8 and u8 at
-m16n8k32, 1:2 for tf32 at m16n8k8, and 2:4 for e4m3 and e5m2 at m16n8k64 from sm_89. Lane `4g + t` supplies the A
-registers of rows g and g+8 and the B registers of column g, and the metadata word of its slot; the fragments and
-metadata layouts follow the PTX ISA 9.4 (sections 9.7.16.6.2 and 9.7.16.6.3, figures 116 to 140). The metadata of a
-block is laid out per 16-row block, row group g and slot, with the words of every K step contiguous, so a stage copies
-whole runs of it. Every instruction is an `llvm.nvvm` intrinsic that libNVVM compiles, so no inline PTX is written.
-"""
-
 from ...compiler.dtypes import BF16, F16, F32, U8, Dtype, from_sketch, sint
 from ...errors import TargetError
 from ...types import f8e4m3fn, f8e5m2
@@ -30,13 +12,13 @@ DATALAYOUT = (
     "e-p:64:64:64-p6:32:32:32-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-i128:128:128-f32:32:32-f64:64:64-f128:128:128"
     "-v16:16:16-v32:32:32-v64:64:64-v128:128:128-n16:32:64-a:8:8"
 )
-WORD2 = "{ i32, i32 }"  # the result of one ldmatrix.x2
-WORD4 = "{ i32, i32, i32, i32 }"  # the result of one ldmatrix.x4
-MAX_DYNAMIC_BYTES = 99 * 1024  # the opt-in limit of dynamic shared memory per block on sm_86, sm_89 and sm_120
+WORD2 = "{ i32, i32 }"
+WORD4 = "{ i32, i32, i32, i32 }"
+MAX_DYNAMIC_BYTES = 99 * 1024
 ELEMENT_TYPE = {1: "i8", 2: "i16", 4: "i32"}
-VECTOR_TYPE = {4: "i32", 8: "<2 x i32>", 16: "<4 x i32>"}  # a synchronous copy moves a chunk as one vector
-PAD = 16  # bytes a shared row carries past its data, so the eight rows of an ldmatrix fall on distinct banks
-STAGE_STEPS = (1, 2, 4)  # a copy moves at most 16 bytes, so a stage's metadata run is 4 bytes for each step
+VECTOR_TYPE = {4: "i32", 8: "<2 x i32>", 16: "<4 x i32>"}
+PAD = 16
+STAGE_STEPS = (1, 2, 4)
 FRAGMENTS = ("ldmatrix", "scalar")
 NOT_COVERED = (
     "the sparse tensor core rows are f16, bf16, s8 and u8 at 2:4, e4m3 and e5m2 at 2:4 from sm_89, and f32 at 1:2 "
@@ -277,8 +259,6 @@ class Tiling:
         )
 
 
-# The candidates in order of preference: the first one that covers a product runs it. The last is one fragment per
-# block, which covers every product whose rows and columns are multiples of 16 and 8.
 TILINGS = (
     Tiling(block_m=128, block_n=128, warps_m=2, warps_n=4, stage_steps=2, stages=3, fragments="ldmatrix"),
     Tiling(block_m=64, block_n=16, warps_m=4, warps_n=1, stage_steps=2, stages=3, fragments="ldmatrix"),
@@ -381,7 +361,7 @@ class _Geometry:
 
     def __init__(self, ins: Instruction, tile: Tiling) -> None:
         self.steps = tile.stage_steps
-        self.step_bytes = 8 * ins.a_regs  # compressed bytes of one A row in one instruction step
+        self.step_bytes = 8 * ins.a_regs
         self.stage_a = self.step_bytes * self.steps
         self.a_row = self.stage_a + PAD
         self.a_per_row = self.stage_a // 16

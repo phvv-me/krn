@@ -1,11 +1,3 @@
-"""The valid box of a tile in the printed kernel: per axis, the half-open interval of
-valid lanes in tile coordinates, and a tile that cannot be invalid has its full box. A count's lanes are the logical
-rows of its operand, the rows inside the box on every axis but the counted one, so a row past the tensor's edge reports
-no empty row while a logical row with no valid lane along the axis still reports one. A box is the same in every lane
-of a tile, so each bound is one i64 operand, and a masked tile variable keeps its box in local scalars beside its
-values.
-"""
-
 from ...compiler.ir import (
     Binary,
     Bitcast,
@@ -40,7 +32,7 @@ from .function import Function
 from .llvm_type import TARGET
 from .scalars import Scalars
 
-Box = tuple[tuple[str, str], ...]  # per axis, the (low, high) i64 operands of the half-open interval of valid lanes
+Box = tuple[tuple[str, str], ...]
 SIDES = ("low", "high")
 UNPRINTED = "its logical rows are not printed yet, so a count over it is not lowered"
 
@@ -114,7 +106,7 @@ class Boxes:
                 is_elementwise(expr)
             ):
                 return self._lanewise(expr)
-            case Blocked():  # a block has no box of its own, so the operand's box stands for it
+            case Blocked():
                 return self._lanewise(expr)
         raise TargetError(
             f"the logical rows of {type(expr).__name__}",

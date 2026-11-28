@@ -1,9 +1,3 @@
-"""The multiply that `lib_ours` launches: one tiled kernel, with the bias and the activation chosen by constants.
-
-A `Const[bool]` folds its branch at capture, so each combination is its own program with no test left in it. The
-accumulator is float32 whatever the operands are, and the result is rounded once, to the type of `out`.
-"""
-
 from .. import (
     Const,
     Matrix,
@@ -13,7 +7,7 @@ from .. import (
     kernel,
     pipelined,
     struct,
-    zeros,  # capture reads this line
+    zeros,
 )
 
 

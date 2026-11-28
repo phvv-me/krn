@@ -42,7 +42,7 @@ def _(x: bf16):
     reciprocal is that of the count, times 2**133 in 2 steps, which is an infinity for a count of 32 or less."""
     word = bitcast(x, u16)
     result = recip(x.to(f32)).to(x.dtype)
-    if (word & 0x7F80) == 0 and (word & 0x007F) != 0:  # a subnormal x; a branch keeps the other values as they are
+    if (word & 0x7F80) == 0 and (word & 0x007F) != 0:
         above = (1.0 / (word & 0x007F).to(f32) * 7.378697629483821e19 * 1.4757395258967641e20).to(x.dtype)
         result = where(word > 0x8000, -above, above)
     return result

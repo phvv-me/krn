@@ -1,45 +1,3 @@
-"""Looking inside a kernel and a running process, for people and for agents.
-
-Four layers, each usable without the others.
-
-1. The kernel body. `breakpoint()`, `print(...)` and `assert` run on the device. On the cuda-python backend a kernel
-   that holds `breakpoint()` is built for debugging: each breakpoint is a device trap at its line, which stops
-   an attached cuda-gdb with the named scalars in scope, and a launch with no debugger attached is refused before it is
-   enqueued. `PYTHONBREAKPOINT=0` drops the breakpoints at capture, as Python does. A `print` on the cuda-python backend
-   follows three rules: its lines reach file descriptor 1 at the next sync, not when they are printed; their order
-   across threads is unspecified, so compare them as a multiset; and the device writes into a fixed FIFO of about 1 MiB
-   (`CU_LIMIT_PRINTF_FIFO_SIZE`), where a line past a full FIFO is lost without a count, so krn never claims a complete
-   transcript. A `print` on the Apple GPU follows the same first two rules, in the same format, and its launch has a
-   1 MiB log buffer with a count of every line its lanes emit: a line the buffer drops is reported as a warning on the
-   `krn` logger, which names the lost count, so the transcript is complete or the loss is named.
-2. The generated code. `KRN_DEBUG_KEEP=ir,source` saves the IR and the source the serving backend lowers the kernel
-   to (`.ll` NVVM text on cuda-python, `.py` elsewhere), and `Inspection` hands them over as attributes,
-   `inspection.source`. On cuda-python, `ptx` and `cubin` come from the build the launch uses, and `sass` is nvdisasm's
-   listing of that cubin, refused by name when no nvdisasm is found. Every cuda-python build keeps its line tables: each
-   instruction names the Python line of its statement, and libNVVM and the cubin keep them. A build of a kernel with
-   `breakpoint()` adds the device debug information, `-g` at no optimization, with a DILocalVariable for each named
-   scalar. Cute and cutile refuse a kernel with `breakpoint()` by name.
-3. The native tools. `Debugger` objects build the command line of the tool that wraps the Python interpreter:
-   `CUDAGdb` and `ComputeSanitizer`, with scripted commands so an agent can drive them in batch mode and read the
-   transcript. A sanitizer reruns a launch in a child process and counts the errors of its report: `ComputeSanitizer`
-   on NVIDIA, and `ShaderValidation`, Metal's validation layer, on an Apple GPU, which reports each invalid device or
-   constant access on stderr with the kernel and the byte offset.
-4. The process. Python 3.14 added a way to attach to a running interpreter and run a script in it
-   (`sys.remote_exec`, `python -m pdb -p PID`; docs.python.org/3/howto/remote_debugging.html). `attach(pid)` uses it to
-   fetch a `snapshot()` of the streams, queues and thread stacks of a live process as JSON. The script runs only when
-   the interpreter reaches a safe point, so a process blocked inside a driver call never answers: `install()`
-   registers a signal that dumps every thread's stack from the C level, which works there too.
-
-A failure a kernel raised reads back to its source with `locate(error)`: the raise line and its text, the logical item,
-the lane, and the launch's line, target and requested geometry. `Failure.typed_ir(target)` gives the kernel's typed IR.
-
-The environment variables, all optional, are read once into `Debug`. No variable switches the debug build: a kernel's
-`breakpoint()` calls do.
-
-    KRN_DEBUG_KEEP         ir, source, ptx, cubin, sass, metallib or all: artifacts to save (all: the serving backend's)
-    KRN_DEBUG_DUMP_DIR     where saved artifacts go (default: the current directory)
-    KRN_DEBUG_DIAG         warnings,remarks,remarks{ptxas},1 or decisions: diagnostics and backend decisions"""
-
 import faulthandler
 import inspect
 import json
@@ -82,13 +40,13 @@ type Json = bool | int | float | str | list[Json] | dict[str, Json] | None
 class Artifact(StrEnum):
     """What a compilation can leave behind for inspection."""
 
-    IR = auto()  # the typed IR of the captured kernel, as text
-    SOURCE = auto()  # the text the backend compiles: NVVM IR on cuda-python, the lowered source on the tile backends
-    PTX = auto()  # libNVVM's PTX of the build the launch uses (cuda-python)
-    CUBIN = auto()  # the linked cubin of that build, as bytes (cuda-python)
-    SASS = auto()  # the disassembly of the cubin, through nvdisasm (cuda-python)
-    METALLIB = auto()  # the linked metallib of that build, as bytes (metal)
-    ASSEMBLY = auto()  # the native assembly the JIT generates for the build, after the pipeline its level names (cpu)
+    IR = auto()
+    SOURCE = auto()
+    PTX = auto()
+    CUBIN = auto()
+    SASS = auto()
+    METALLIB = auto()
+    ASSEMBLY = auto()
 
 
 CALLEE_NOTE = "Capture expands every user callee at its call site; inline decisions apply to emitted helpers only."
@@ -108,19 +66,19 @@ class Explanation:
     roles: tuple[tuple[str, tuple[str, ...]], ...]
     cap: str | None = None
     callee_note: str = CALLEE_NOTE
-    algorithm: str = ""  # the family variant chosen and the rule or pin behind it; empty outside a family
-    cache: str = ""  # digest of the specialization key this plan is cached under
+    algorithm: str = ""
+    cache: str = ""
     basis: str = "compile-time metadata; no kernel ran to produce this"
-    steps: tuple[tuple[str, str, str], ...] = ()  # each fluent step: method and position, and how it joins the chain
-    regions: tuple[tuple[str, str, str], ...] = ()  # each region boundary: what, where, and why it ends the chain
-    placement: tuple[tuple[str, str, str], ...] = ()  # where the launch runs and why: owners, winner, stream, cache
-    signature: tuple[tuple[str, str, str], ...] = ()  # each parameter's bound type, and whether its annotation gave it
-    threads: int = 0  # every thread the launch starts: its grid times the threads of a block
-    passes: int = 0  # the loop passes one thread runs in sequence (`krn.compiler.depth`); a lower bound when open
-    parallelism: tuple[tuple[str, str, str], ...] = ()  # the rows of the two: the width, the depth and what it says
-    path: str = ""  # `il` when the build printed the planned and legal IL, `fallback` when today's printer did
-    refusal: str = ""  # on the fallback, the piece that refused the kernel and why
-    planned: str = ""  # the kernel's text at the planned stage of the IL, empty when the build never reached it
+    steps: tuple[tuple[str, str, str], ...] = ()
+    regions: tuple[tuple[str, str, str], ...] = ()
+    placement: tuple[tuple[str, str, str], ...] = ()
+    signature: tuple[tuple[str, str, str], ...] = ()
+    threads: int = 0
+    passes: int = 0
+    parallelism: tuple[tuple[str, str, str], ...] = ()
+    path: str = ""
+    refusal: str = ""
+    planned: str = ""
 
     @classmethod
     def refused(cls, kernel: str, placement: tuple[tuple[str, str, str], ...]) -> Self:
@@ -139,7 +97,6 @@ class Explanation:
         )
 
     def to_json(self) -> dict[str, Json]:
-        # Convert tuples too, so a JSON round trip preserves the returned value.
         return {
             "kernel": self.kernel,
             "target": self.target,
@@ -200,9 +157,7 @@ _KEEP_CHOICES = "ir, source, ptx, cubin, sass, metallib, or all"
 
 @value
 class Debug:
-    keep: frozenset[Artifact] | None = field(
-        default=frozenset(), metadata={"vendors": ("nv", "amd", "apple", "cpu")}
-    )  # None: every artifact the serving backend makes, which KRN_DEBUG_KEEP=all asks for
+    keep: frozenset[Artifact] | None = field(default=frozenset(), metadata={"vendors": ("nv", "amd", "apple", "cpu")})
     dump_dir: Path = field(default=Path(), metadata={"vendors": ("nv", "amd", "apple", "cpu")})
     diagnostics: frozenset[str] = field(default=frozenset(), metadata={"vendors": ("nv", "amd", "apple", "cpu")})
     decisions: bool = field(default=False, metadata={"vendors": ("nv", "amd", "apple", "cpu")})
@@ -251,9 +206,9 @@ class Inspection:
     """The artifacts of one compiled kernel. A missing one is absent, not empty: `KRN_DEBUG_KEEP` says what to build."""
 
     kernel: str
-    artifacts: Mapping[Artifact, str | bytes]  # the cubin is bytes, every other artifact text
-    source_suffix: str  # the extension of the SOURCE text, from the backend that made it
-    digest: str  # the first eight hex of the lowering's key: one name per specialization and line-info setting
+    artifacts: Mapping[Artifact, str | bytes]
+    source_suffix: str
+    digest: str
 
     @property
     def ir(self) -> str:
@@ -340,9 +295,9 @@ class Snapshot:
     python: str
     free_threaded: bool
     argv: list[str]
-    environment: dict[str, str]  # the KRN_* variables
-    objects: list[dict[str, Json]]  # what the watched objects describe: streams, devices, queues
-    threads: dict[str, list[str]]  # the stack of every thread, innermost frame last
+    environment: dict[str, str]
+    objects: list[dict[str, Json]]
+    threads: dict[str, list[str]]
 
     def to_json(self) -> str:
         return json.dumps(asdict(self), indent=1)
@@ -397,7 +352,7 @@ def attach(pid: int, *, timeout: float = 10.0) -> Snapshot:
         script.write_text(_SCRIPT.format(part=str(result) + ".part", result=str(result)))
         sys.remote_exec(pid, str(script))
         deadline = time.monotonic() + timeout
-        while not result.exists():  # the script file must outlive the injection, so the wait is inside the `with`
+        while not result.exists():
             if time.monotonic() > deadline:
                 raise TimeoutError(
                     f"process {pid} did not reach a safe point in {timeout}s; it may be blocked in a native call: "
@@ -475,13 +430,13 @@ class CUDAGdb(Debugger):
 
 
 class Sanitizer(StrEnum):
-    MEMCHECK = auto()  # out-of-bounds and misaligned accesses
-    RACECHECK = auto()  # shared-memory data races
-    SYNCCHECK = auto()  # invalid barriers and warp collectives
-    INITCHECK = auto()  # reads of uninitialized global memory
+    MEMCHECK = auto()
+    RACECHECK = auto()
+    SYNCCHECK = auto()
+    INITCHECK = auto()
 
 
-SUMMARY = re.compile(r"ERROR SUMMARY: (\d+) error")  # compute-sanitizer's count of the errors it reports
+SUMMARY = re.compile(r"ERROR SUMMARY: (\d+) error")
 INVALID_ACCESS = re.compile(r"^Invalid Metal usage: Invalid (?:load|store) in '(?:device|constant)'", re.MULTILINE)
 
 
@@ -579,7 +534,6 @@ class Failure:
         target is the one the kernel ran on: launch.target names only the family. consts and dtypes are the ones the
         launch used, when the kernel takes them.
         """
-        # Local: the compiler imports this module at its top, and the artifacts module imports the backends.
         from krn.compiler import api
         from krn.compiler.artifacts import format_ir
 
@@ -629,11 +583,10 @@ def capture[R](
         as the launch binds it. Without samples, `dtypes` gives each array parameter's element type and `ranks` its
         rank, by parameter name.
     """
-    # local: the launch capture imports the runtime, which imports this module, so the import waits for a call
     from krn._internals.launch.capture import capture_kernel
-    from krn.compiler import api  # local: the compiler imports this module at its top, so the import waits for a call
-    from krn.runtime.api import Device as DeviceBase  # local: the runtime imports this module at its top
-    from krn.runtime.api import device  # local: the runtime imports this module at its top
+    from krn.compiler import api
+    from krn.runtime.api import Device as DeviceBase
+    from krn.runtime.api import device
 
     match target:
         case None:
@@ -663,7 +616,7 @@ def capture[R](
 def emit(kernel: Kernel, target: Target) -> str:
     """The text the backend a launch of `target` runs on lowers `kernel` to, once that backend admits it. A launch
     refuses a target its configured backend does not admit; this text does not."""
-    from krn.compiler import api  # local: the compiler imports this module at its top, so the import waits for a call
+    from krn.compiler import api
 
     return api.emit(kernel, target)
 
@@ -677,6 +630,6 @@ def inspect_kernel(
 ) -> Inspection:
     """The artifacts of `kernel` for `target`, built by the backend `emit` names for `target`: the ones `debug.keep`
     names, unless `artifacts` is given. An artifact that backend does not make is refused by name."""
-    from krn.compiler import api  # local: the compiler imports this module at its top, so the import waits for a call
+    from krn.compiler import api
 
     return api.inspect_kernel(kernel, target, debug=debug, artifacts=artifacts)

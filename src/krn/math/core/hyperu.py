@@ -41,6 +41,6 @@ def hyperu[F: fp](a: F, b: F, z: F) -> F:
     at_zero = math.where(
         a > 0.0,
         math.where(b < 1.0, math.gamma(1.0 - b) / math.gamma(a - b + 1.0), math.inf),
-        1.0,  # U(0, b, z) is one for every b and z, so one is the limit where SciPy gives an infinity
+        1.0,
     )
     return math.where(z > 0.0, positive, math.where((z == 0.0) and (a >= 0.0), at_zero, math.nan))

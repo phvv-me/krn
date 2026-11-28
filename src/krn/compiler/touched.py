@@ -1,6 +1,3 @@
-"""The compatibility names a capture touches, recorded while a `recording()` block is open. The recorder opens one
-around each case; outside one, `note` returns at once and computes nothing."""
-
 from collections.abc import Generator
 from contextlib import contextmanager
 from contextvars import ContextVar

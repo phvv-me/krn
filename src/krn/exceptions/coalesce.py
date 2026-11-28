@@ -1,5 +1,3 @@
-"""The distinct failures of a launch: equal failure events merged into one member, with its count and a few lanes."""
-
 from collections.abc import Callable, Iterable
 from operator import attrgetter
 
@@ -7,7 +5,7 @@ from .._internals.records import slot_word
 from .group import Member
 from .records import ErrorEvent
 
-LANE_SAMPLES = 4  # lanes a member keeps for its notes
+LANE_SAMPLES = 4
 
 type _Key = tuple[int, int, int, tuple[int, ...], tuple[int, int, tuple[int, ...]] | None]
 

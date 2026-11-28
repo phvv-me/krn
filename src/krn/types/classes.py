@@ -1,5 +1,3 @@
-"""The classes of a number: `x.is_(T.nan | T.inf)`."""
-
 import functools
 import operator
 from enum import Flag, auto
@@ -29,7 +27,6 @@ class Class(Flag):
         return functools.reduce(operator.or_, (MIRRORED[member] for member in self), Class(0))
 
 
-# each class and the class of its negated values
 MIRRORED = {
     Class.SIGNALING_NAN: Class.SIGNALING_NAN,
     Class.QUIET_NAN: Class.QUIET_NAN,
@@ -44,12 +41,10 @@ MIRRORED = {
 }
 signaling, quiet = Class.SIGNALING_NAN, Class.QUIET_NAN
 nan = signaling | quiet
-inf = Class.POSITIVE_INFINITY  # plus infinity; `-inf` is minus infinity (owner, 2026-11-18)
+inf = Class.POSITIVE_INFINITY
 normal = Class.NEGATIVE_NORMAL | Class.POSITIVE_NORMAL
 subnormal = Class.NEGATIVE_SUBNORMAL | Class.POSITIVE_SUBNORMAL
 zero = Class.NEGATIVE_ZERO | Class.POSITIVE_ZERO
 finite = normal | subnormal | zero
-negative = (
-    Class.NEGATIVE_INFINITY | Class.NEGATIVE_NORMAL | Class.NEGATIVE_SUBNORMAL | Class.NEGATIVE_ZERO
-)  # a NaN has no side
+negative = Class.NEGATIVE_INFINITY | Class.NEGATIVE_NORMAL | Class.NEGATIVE_SUBNORMAL | Class.NEGATIVE_ZERO
 positive = Class.POSITIVE_INFINITY | Class.POSITIVE_NORMAL | Class.POSITIVE_SUBNORMAL | Class.POSITIVE_ZERO

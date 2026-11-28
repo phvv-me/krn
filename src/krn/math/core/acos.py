@@ -39,6 +39,6 @@ def _(x: f16):
     settle the rounding (`_half_settled`)."""
     fast = acos(x.to(f32))
     result = fast.to(x.dtype)
-    if not _half_settled(fast, x):  # a branch: the f64 function runs for few values
+    if not _half_settled(fast, x):
         result = acos(x.to(f64)).to(x.dtype)
     return result

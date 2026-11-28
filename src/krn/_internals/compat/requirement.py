@@ -1,9 +1,3 @@
-"""What a test needs from the machine, checked against the vocabularies of the target tables.
-
-A `requires(...)` mark on a test becomes one `Requirement`. A key or a value outside its vocabulary is an error when the
-test is collected, so a misspelled requirement never selects nothing.
-"""
-
 from dataclasses import fields
 from typing import Self
 

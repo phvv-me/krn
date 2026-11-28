@@ -1,9 +1,3 @@
-"""A table kept on a device between launches: built and uploaded once, counted in bytes, and let go least recently used
-first once the device holds more than its budget (`cache.device_bytes`). Any constant a kernel reads can be one: a
-lookup table, a vocabulary, the Unicode case tables of `krn.data.strings`, which cutok keeps on its card the same way.
-A table that a caller still holds stays alive after the cache lets it go: the budget bounds what krn retains, never what
-a program uses."""
-
 import threading
 import weakref
 from collections.abc import Callable

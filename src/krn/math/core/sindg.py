@@ -1,8 +1,3 @@
-"""Trigonometry in degrees, cosm1, sinc and radian of scipy.special and torch.special, as plain krn code over the
-pi-scaled functions of `krn.math`. An angle is reduced modulo 180 degrees by an exact subtraction, the sign of the
-removed half turns is applied to sine and cosine, and the reduced angle is evaluated from its complementary angle when
-it exceeds 45 degrees, so a value near zero or near a pole keeps its digits. Multiples of 90 degrees are exact."""
-
 from ..._internals.forms import Unary
 from ..._internals.operation import operation
 from ...types.numbers.floating import fp

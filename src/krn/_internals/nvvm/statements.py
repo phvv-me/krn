@@ -1,8 +1,3 @@
-"""Prints the statements of a kernel body as basic blocks: assignments to scalar locals, and the `if`, `while` and `for`
-that branch between them, with the raises, stores and tile stores of a kernel that can fail. A statement outside
-that set is refused with the item that prints it.
-"""
-
 from collections.abc import Callable
 from contextlib import AbstractContextManager, nullcontext
 
@@ -50,14 +45,14 @@ NODE_OPEN = "the NVVM printer lowers this statement in a later item (#nvvm-memor
 TILE_OPEN = "tile variables print with #nvvm-memory and #nvvm-tiles"
 ONE_STAGE = "a copy ring of one stage has no copy in flight during the compute, so it is no pipeline"
 ONE_STAGE_INSTEAD = "use stages=2 or more, or drop stages= to print the loop plainly"
-COPY_MARKERS = (CopyIssue, CopyComplete, Consume, Release)  # the statements the ring's loop prints itself
-COMPOUND = (If, While, For, Try)  # the statements with a join after them, which no statement of the body owns
-DEBUG_TRAP = "llvm.debugtrap"  # LLVM's trap, which the NVPTX backend lowers to `brkpt`, a stop for an attached debugger
-COUNTER_TYPE = "i64"  # the trip counter of a range loop, wide enough that no bound within one step of a type wraps
+COPY_MARKERS = (CopyIssue, CopyComplete, Consume, Release)
+COMPOUND = (If, While, For, Try)
+DEBUG_TRAP = "llvm.debugtrap"
+COUNTER_TYPE = "i64"
 LOOP_COMPARE = {
     (Kind.SINT, True): "slt",
     (Kind.SINT, False): "sgt",
-    (Kind.PY_INT, True): "slt",  # a Python int is an i64, so its loop counts signed
+    (Kind.PY_INT, True): "slt",
     (Kind.PY_INT, False): "sgt",
     (Kind.UINT, True): "ult",
     (Kind.UINT, False): "ugt",
@@ -100,7 +95,7 @@ class Statements:
         )
         self.scalars.fragment_reads = self.tiles.fragment_read
         self.printing = printing_for(function, self.scalars)
-        self.indices: list[Var] = []  # the index variables of the `items` loops around the statement, innermost last
+        self.indices: list[Var] = []
         self.regions = Regions(self)
 
     def run(self, body: tuple[Stmt, ...]) -> None:
@@ -144,7 +139,7 @@ class Statements:
             case Effect(value=value):
                 self.scalars.value(value)
             case Breakpoint():
-                self.function.call(DEBUG_TRAP, "void", ())  # its !dbg is this statement's line, where it stops
+                self.function.call(DEBUG_TRAP, "void", ())
             case _:
                 raise TargetError(
                     type(stmt).__name__,
@@ -230,8 +225,6 @@ class Statements:
         bound = self._i64(loop.hi)
         stop = None
         if self.function.dialect.shared_arguments and not isinstance(loop.hi, Const):
-            # a host thread resumes at a barrier inside the body and reaches the head from that phase, where a bound
-            # computed before the loop does not dominate the test, so the head reloads it from a slot
             stop = self.function.generated("stop")
             self.function.local(stop, COUNTER_TYPE)
             self.function.store(stop, bound)

@@ -1,15 +1,3 @@
-"""NVIDIA's own header functions linked into a kernel, with the function inside the kernel and no call left.
-
-A kernel that calls `krn.lang.nv.cuda_fp16.hexp` declares a symbol that carries the header, its C++ type and the
-function (`krn_h9cuda_fp166__half4hexp`). NVRTC compiles a wrapper of one line a function, which only calls the
-header's function (the C++ the owner allows, 2026-11-19: "it is fine to write C++ if it is just calling a
-function"), to link-time IR. No header is named here: the declaration under `krn.lang` names the 3, and one wrapper
-serves them all, so a new header is a file of declarations and nothing in the compiler. libNVVM compiles the kernel
-to link-time IR too, with its kernels named in `llvm.used`, without which the link drops them and returns an empty
-module. nvJitLink links the 2 with optimization. Measured on an RTX 4090: the same code as krn's own definition at
-every `f16` value, the same time, 13 ms once a process for NVRTC and under 1 ms a kernel for the link.
-"""
-
 import re
 from functools import cache
 
@@ -21,26 +9,21 @@ from ...errors import CompileFailure, first_message
 from ..nvvm import header_calls
 from ..nvvm.header_calls import SYMBOL
 
-type Functions = tuple[tuple[str, str], ...]  # the (bits, symbol) of each header call of a module, sorted
+type Functions = tuple[tuple[str, str], ...]
 
 DECLARED = re.compile(rf"^declare i(\d+) @({SYMBOL}\w+)\(", re.MULTILINE)
 KERNEL = re.compile(r"^define ptx_kernel void @([^\s(]+)\(", re.MULTILINE)
-# a function of a value of more than 64 bits, which goes by the addresses of 2 stack slots
 POINTED = re.compile(rf"^declare void @({SYMBOL}\w+)\(ptr, ptr\)", re.MULTILINE)
-# a function the compiler itself holds, declared and not included: `header.builtin.<type>.<function>`
 BUILTIN = "builtin"
 DECLARATION = "__device__ __cudart_builtin__ {kind} {function}({kind} x);\n"
 POINTED_WRAPPER = 'extern "C" __device__ void {symbol}(const {kind}* x, {kind}* out) {{ *out = {function}(*x); }}\n'
-# the C++ integer that carries the bits of a value of each width between a kernel and a header's function
 CARRIERS = {"8": "unsigned char", "16": "unsigned short", "32": "unsigned int", "64": "unsigned long long"}
-# one wrapper for every header: the bits a kernel passes become the header's own type, which the declaration
-# names, the header's function is called, and the bits of its result come back
 WRAPPER = (
     'extern "C" __device__ {carrier} {symbol}({carrier} x) {{ '
     "{kind} a; memcpy(&a, &x, sizeof(x)); {kind} r = {function}(a); "
     "{carrier} out; memcpy(&out, &r, sizeof(out)); return out; }}\n"
 )
-LINK_TIME = "-gen-lto"  # the libNVVM flag that leaves link-time IR in place of PTX
+LINK_TIME = "-gen-lto"
 
 
 def called(text: str) -> Functions:
@@ -95,7 +78,7 @@ def wrapper(functions: Functions) -> str:
     """The C++ source of one header's symbols, each a call of the header's function and nothing else. One header a
     source, so that a name 2 headers share, as `hexp` of a half and of a bfloat16, is one function in each."""
     named = [(bits, symbol, *header_calls.named(symbol)) for bits, symbol in functions]
-    (header,) = {header for _, _, header, _, _ in named}  # one header a source, which an empty list lacks
+    (header,) = {header for _, _, header, _, _ in named}
     lines = (
         WRAPPER.format(carrier=CARRIERS[bits], symbol=symbol, kind=kind, function=function)
         for bits, symbol, _, kind, function in named

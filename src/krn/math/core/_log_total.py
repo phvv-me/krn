@@ -13,7 +13,7 @@ def _log_total(power: i32, size: u64, exponent: i32, below: u1) -> tuple[u64, i3
     of 2**-40; the logarithm is below one half, so the power gives the sign."""
     whole = math.abs(power).to(u64) << 40
     part = _shifted(size, exponent + 40)
-    apart = (power < 0) != below  # of 2 signs: the logarithm is taken from the power
+    apart = (power < 0) != below
     joined = math.where(apart, whole - part, whole + part)
     lone = power == 0
     negative = math.where(lone, below, u1(power < 0))

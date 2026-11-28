@@ -1,11 +1,3 @@
-"""Messages: constant text and typed fields, rendered in the printf subset every backend can print.
-
-The contract, identical on the host and on the device. Integers take `d i u x X o c`: a signed value is read as its
-64-bit two's complement for `u x X o`, a bool is 0 or 1, and `c` takes codes 0 to 127 only. Floats take `f F e E g G`
-and have no default, so every float states its precision. Constant text takes `s`. Flags are `<` (left, printf `-`),
-`+` or space, and `0`. Conversions (`!r`, `!a`, `!s`) and `b` have no printf form and are refused.
-"""
-
 import ast
 import re
 from collections.abc import Sequence

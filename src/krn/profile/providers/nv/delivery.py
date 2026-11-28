@@ -1,6 +1,3 @@
-# CUPTI's one process-wide activity subscription: it hands out buffers and takes each completed
-# one back, copying its records into the collector capturing now.
-
 import itertools
 from dataclasses import replace
 from typing import TYPE_CHECKING, ClassVar
@@ -19,8 +16,6 @@ if TYPE_CHECKING:
     from .collector import CUPTICollector
 
 _BUFFER_SIZE = 8 * 1024 * 1024
-# The calls still awaiting their record. A call whose record never comes (its activity kind is off) holds its entry
-# until the map passes this bound, so the map is bounded whatever a session leaves unrecorded.
 _CORRELATION_CAPACITY = 65_536
 
 
@@ -95,8 +90,6 @@ class Delivery:
             return
         target = cls.active[-1]
         with target.lock:
-            # Tainted until every record converts, so a failed conversion leaves the collector
-            # refusing its evidence rather than handing back a silently shortened trace.
             tainted, target.callback_failed = target.callback_failed, True
             target.dropped_records += target.correlations.absorb(activities, cls.correlation_kind)
             for record in [record for act in activities if (record := cls._copied(act, target.correlations))]:

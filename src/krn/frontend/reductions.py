@@ -1,15 +1,3 @@
-"""The reductions of a tile, one operation each: `sum`, `prod`, `mean`, `norm`, `logsumexp`, `max` and `min`.
-
-A call reduces `axis` (default -1) and keeps or drops it with `keepdims`. Its accumulator and its result are type
-parameters bound by keyword, `Acc=` and `D=`, as rule 7 binds them. The result is the operand's type unless `D=` names
-another. The accumulator is f32 for a float of at most 32 bits, f64 for a float64, and the operand's type for an
-integer, unless `Acc=` names one. The two keywords are independent: `Acc=` never changes the result, and `D=` never
-changes the accumulator. Each conversion into the accumulator and out of it is checked as `.to(...)` is.
-
-The lane order of a float sum is the core's (`_internals/nvvm/reduce_tree.py`), so a target reorders a reduction only as
-the numeric scope allows. Each operation's row is its one definition: the policy, the keywords and the IR it builds.
-"""
-
 from types import FunctionType
 
 from .._internals.operation import AlignedBuilder, Services, compose_aligned, operation
@@ -60,7 +48,7 @@ def _constant(arg: Expr | None, default: int | bool, span: Span, what: str) -> i
 def _tile(name: str, args: Args, span: Span, *, floats: bool) -> tuple[Expr, int, bool, Dtype]:
     """The tile a reduction reduces, its axis as a non-negative index, its keepdims and its element type. A reduction
     that needs floats refuses an integer tile by name, as the float functions do."""
-    base, axis, keepdims, *_ = args  # the type arguments follow, and each reads its binding from the services
+    base, axis, keepdims, *_ = args
     if base is None or not isinstance(base.type, TileType):
         raise CaptureError(span, f".{name}() reduces a tile, got {base.type if base is not None else 'nothing'}")
     rank = len(base.type.shape)

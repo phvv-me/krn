@@ -1,8 +1,3 @@
-"""IEEE remainder and remquo as plain krn code, exact for every finite pair: |x| is reduced modulo |y| by subtracting
-|y| * 2**k, level by level from the largest. Each subtraction is exact (its operands lie within a factor of two, so
-Sterbenz applies), so the partial remainder is exact at every step, and the quotient's low three bits fall out of the
-same loop, because the level-k subtraction adds 2**k to the quotient."""
-
 from ... import math
 from ..._internals.operation import operation
 from ...types import i32

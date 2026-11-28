@@ -1,5 +1,3 @@
-"""The ring one launch writes: a fixed number of records, and a head counter that counts every call, kept or not."""
-
 from functools import cached_property
 
 from .._internals.dataclass import value

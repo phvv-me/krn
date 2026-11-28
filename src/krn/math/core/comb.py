@@ -1,8 +1,3 @@
-"""The combinatorial functions of scipy.special as plain krn code: the binomial and permutation counts, the factorial
-and its double and multi-step forms. An integer count is an exact product over fixed 170-step loops, exact in the
-operand's type while the products are, and the generalized forms (a real N or k) use the gamma function's log-form.
-There is no exact= keyword: the result is in the operand's type, as in every other krn function."""
-
 from ... import math
 from ..._internals.operation import operation
 from ...types.numbers.floating import fp

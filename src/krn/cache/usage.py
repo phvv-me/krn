@@ -1,5 +1,3 @@
-"""What krn's caches hold now: the compiled programs on disk and the tables on each device, in entries and bytes."""
-
 from pathlib import Path
 
 from .._internals.dataclass import value

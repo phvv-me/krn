@@ -14,7 +14,6 @@ from .abs import abs
 from .constants import ERF_NEAR, ERF_NEAR_TERMS
 from .copysign import copysign
 
-# least squares fits on Chebyshev nodes against scipy's float64 erf, lowest power first
 EDGE = 3.92
 FAR_TERMS = (
     -1.128566026687622,
@@ -42,8 +41,6 @@ def erf[F: fp](x: F) -> F:
     intercepted_by_capture("math.erf")
 
 
-# over every normal f32 below 4 (erf is 1 past 3.92) on the M4 Pro, 2026-11-27: the approximate version 2.471 units at
-# x = 0.4728, the precise one 1.677 at x = 0.0542
 erf.within(f32, approx={Apple: 2.5}, precise={Apple: 1.68})
 
 
@@ -87,6 +84,6 @@ def _(x: f16):
     settle the rounding (`_half_settled`)."""
     fast = erf(x.to(f32))
     result = fast.to(x.dtype)
-    if not _half_settled(fast, x):  # a branch: the f64 function runs for few values
+    if not _half_settled(fast, x):
         result = erf(x.to(f64)).to(x.dtype)
     return result

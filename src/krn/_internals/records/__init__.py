@@ -1,8 +1,3 @@
-"""The diagnostic records krn.log and krn.exceptions share: scalar tags and slot words, messages, sites and envelopes.
-
-This package imports nothing from krn.log or krn.exceptions, so both of them depend on it and not on each other.
-"""
-
 from .envelope import (
     CAUSE_TRUNCATED,
     EXPLICIT_CAUSE,

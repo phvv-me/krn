@@ -1,15 +1,3 @@
-"""The operations of the IL: one frozen slotted node a kind, over `Value` operands.
-
-Every operation has `results` (the values it defines), `span` (the source line it came from, outside equality) and
-`attrs` (open notes such as `("row", "reduce add i32 NV>=sm_80")` or `("why", ...)`, printed after the operation).
-The other fields are the operation's own and fall in three kinds, which `schema` lists in declaration order for the
-printer, the parser and the generic walkers: operands (a `Value`, a tuple of them, or `Value | None`), regions (a
-`Region`), and attributes (anything else: enums, ints, names, types).
-
-`stages` says in which stages an operation may stand. Vendor nodes subclass `VendorOp` (legal only) and are found by
-`all_ops()` once their module is imported.
-"""
-
 from collections.abc import Callable
 from dataclasses import field, fields, replace
 from enum import StrEnum, auto
@@ -31,7 +19,6 @@ if TYPE_CHECKING:
 
 type Attr = tuple[str, int | str | bool]
 
-# what an operation's own field holds: the argument types of an operation's constructor, for the builder
 type OpArg = (
     Value
     | Type
@@ -80,13 +67,13 @@ ARITH_BY_NAME = {name: member for member, name in ARITH_NAMES.items()}
 COMPARISONS = frozenset({Arith.LT, Arith.LE, Arith.GT, Arith.GE, Arith.EQ, Arith.NE})
 LOGICAL = frozenset({Arith.LAND, Arith.LOR, Arith.NOT})
 UNARY = frozenset({Arith.NEG, Arith.NOT, Arith.INVERT})
-PREDICATES = COMPARISONS | LOGICAL | {Arith.MUL_OVERFLOWS}  # the operations whose result is a boolean
+PREDICATES = COMPARISONS | LOGICAL | {Arith.MUL_OVERFLOWS}
 
 
 class CastKind(StrEnum):
-    CONVERT = auto()  # the value, rounded or saturated as the target dtype's conversion does
-    WRAP = auto()  # an integer's low bits (a truncating or modular cast)
-    BITCAST = auto()  # the same bits under another type of the same width
+    CONVERT = auto()
+    WRAP = auto()
+    BITCAST = auto()
 
 
 class IndexKind(StrEnum):
@@ -94,10 +81,10 @@ class IndexKind(StrEnum):
     BLOCK_DIM = "block.dim"
     THREAD_ID = "thread.id"
     GRID_DIM = "grid.dim"
-    LANE_ID = "lane.id"  # the lane in its group: no axis
-    GROUP_ID = "group.id"  # the group in its block: no axis
-    THREAD_RANK = "thread.rank"  # the linear thread of its block: no axis
-    BLOCK_RANK = "block.rank"  # the linear block of the grid: no axis
+    LANE_ID = "lane.id"
+    GROUP_ID = "group.id"
+    THREAD_RANK = "thread.rank"
+    BLOCK_RANK = "block.rank"
 
     @property
     def has_axis(self) -> bool:
@@ -117,8 +104,8 @@ class BarrierScope(StrEnum):
 
 
 class CollectiveScope(StrEnum):
-    GROUP = auto()  # the lanes of one simdgroup or warp
-    BLOCK = auto()  # the threads of a block: the collectives pass expands it into group operations and barriers
+    GROUP = auto()
+    BLOCK = auto()
 
 
 class CombineOp(StrEnum):
@@ -129,7 +116,7 @@ class CombineOp(StrEnum):
     AND = auto()
     OR = auto()
     XOR = auto()
-    COUNT = auto()  # `TileReduce` only: the number of valid elements along the axis, an i32; the values are not read
+    COUNT = auto()
 
 
 class VoteKind(StrEnum):
@@ -140,8 +127,8 @@ class VoteKind(StrEnum):
 
 
 class OnlineKind(StrEnum):
-    SOFTMAX = auto()  # (peak, total): the maximum and the sum of exp(x - peak)
-    MOMENTS = auto()  # (mean, m2): the mean and the sum of (x - mean)**2
+    SOFTMAX = auto()
+    MOMENTS = auto()
 
 
 class FoldKind(StrEnum):
@@ -199,8 +186,8 @@ class MatchKind(StrEnum):
 
 
 class FieldKind(StrEnum):
-    OPERAND = auto()  # a `Value`, or `Value | None`
-    OPERANDS = auto()  # a tuple of `Value` (an entry may be None when the annotation says `Value | None`)
+    OPERAND = auto()
+    OPERANDS = auto()
     REGION = auto()
     ATTR = auto()
 
@@ -320,9 +307,6 @@ def all_ops() -> list[type[Op]]:
     return found
 
 
-# scalar arithmetic
-
-
 @node
 class Const(Op):
     """A constant, with the reason it is one (W3). The value's type is the result's type; a `FactType` result holds an
@@ -332,8 +316,6 @@ class Const(Op):
 
     value: ConstValue = field(compare=False)
     provenance: Provenance
-    # What equality and hashing read in place of `value`, so a kernel equals itself and a printer cannot lose a
-    # distinction: NaN equals NaN, -0.0 differs from 0.0, True from 1 (Python's == says the opposite on each).
     key: str = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -441,9 +423,6 @@ class Index(Op):
         return f"{self.kind}.{self.axis}" if self.kind.has_axis else str(self.kind)
 
 
-# memory
-
-
 @node
 class Load(Op):
     """`ptr[index]`, `index` counting elements of the pointer's dtype. A vector result loads that many consecutive
@@ -513,9 +492,6 @@ class Atomic(Op):
     value: Value
     compare: Value | None = None
     scope: MemoryScope = MemoryScope.DEVICE
-
-
-# collectives, planned and portable
 
 
 @node
@@ -602,9 +578,6 @@ class Match(Op):
     x: Value
 
 
-# matrix fragments, planned and portable
-
-
 @node
 class FragZero(Op):
     """A zero fragment; its role and shape are the result's `FragType`."""
@@ -649,9 +622,6 @@ class Mma(Op):
     c: Value
 
 
-# calls
-
-
 @node
 class Call(Op):
     """A call of an IL function of the kernel (`Kernel.function(callee)`); the results are its return values."""
@@ -679,9 +649,6 @@ class VendorOp(Op):
     A subclass sets `mnemonic` to its vendor name and declares its own fields."""
 
     stages: ClassVar[frozenset[Stage]] = LEGAL_ONLY
-
-
-# terminators
 
 
 @node
@@ -740,9 +707,6 @@ class Raise(Op):
         return not self.deferred
 
 
-# structured control flow
-
-
 @node
 class For(Op):
     """`for index in level(start, stop, step)`. The body's arguments are the index, then one per carried value; it ends
@@ -780,9 +744,6 @@ class While(Op):
     inits: tuple[Value, ...]
     cond: Region
     body: Region
-
-
-# portable only: mutable locals, views and tiles
 
 
 @node
@@ -975,7 +936,7 @@ class TileScan(Op):
     x: Value
     axis: int
     exclusive: bool = False
-    reverse: bool = False  # scan from the end of the axis
+    reverse: bool = False
 
 
 @node

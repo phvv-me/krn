@@ -1,10 +1,3 @@
-"""The whole-array return: `return x + y` and `return x.sqrt()` in an entry kernel are written out before the return
-grammar reads the body, as `out = empty_like(x)`, one store per item in an `items` loop, and `return out`, the shape
-that `return [f(v) for v in x]` lowers to. The operands read one element type, and each is read at the loop index, so
-the loop is exact (`Axis.exact`): a longer or shorter operand is refused by name at launch, with no truncation. Python
-numbers adopt the element type. Each refusal names the source, and every lowered statement sits on the user's return
-line. Vector operands only so far: a Matrix output needs its block tiles, which are not lowered yet."""
-
 import ast
 import copy
 from collections.abc import Mapping
@@ -16,10 +9,10 @@ from .dtypes import Sketch
 from .ir import TensorType
 from .source import Module
 
-WHOLE_ARRAY_INDEX = "_at"  # the index of the loop a whole-array return writes; capture marks loops that use it exact
+WHOLE_ARRAY_INDEX = "_at"
 OUT = "_whole"
 ARITHMETIC = (ast.Add, ast.Sub, ast.Mult, ast.Div)
-METHODS = {"sqrt": "_krn_sqrt", "relu": "_krn_relu", "exp": "_krn_exp", "abs": "abs"}  # the unary methods, by name
+METHODS = {"sqrt": "_krn_sqrt", "relu": "_krn_relu", "exp": "_krn_exp", "abs": "abs"}
 MATH = {"_krn_sqrt": "krn.math.sqrt", "_krn_relu": "krn.math.relu", "_krn_exp": "krn.math.exp"}
 
 

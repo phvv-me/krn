@@ -1,14 +1,3 @@
-"""The conversions of `x.to(T, mode)`: a conversion that must round, rounded toward the side its mode names.
-
-A conversion rounds in 3 places: a float to an integer, a float to a float that does not hold it, and an integer to a
-float with fewer bits than the integer. `x.to(T)` truncates in the first and rounds to nearest in the other 2; a mode
-(`T.rn`, `T.rd`, `T.ru`, `T.rz`) names another side, and `T.ra`, ties away from zero, names one only for a float to an
-integer. A float becomes whole on its side before it converts. A float or an integer that becomes a float converts to
-nearest and steps one float where the nearest one lies on the wrong side, which the conversion back shows exactly: a
-value of the narrower type is always a value of the wider one. Capture inlines each kernel here by name
-(`rounded_convert` in `compiler/capture.py`); none is public.
-"""
-
 from .. import math
 from ..frontend.kernel import kernel
 from ..types.numbers.floating import f32, fp
@@ -96,5 +85,5 @@ def counted_nearest[I: Integer, N: fp](whole: I, to: type[N], lowest: float, hig
     above = wide > highest or (wide >= lowest and back > whole)
     inexact = above or wide < lowest or back < whole
     bits = math.bitcast(wide, u32)
-    toward = math.where((wide > 0.0) == above, bits - 1, bits + 1)  # the float32 next toward the integer
+    toward = math.where((wide > 0.0) == above, bits - 1, bits + 1)
     return math.bitcast(math.where(inexact and (bits & 1) == 0, toward, bits), f32).to(to)

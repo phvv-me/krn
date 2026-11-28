@@ -1,10 +1,3 @@
-"""Regions, functions and the kernel: the containers of operations, and how to walk them.
-
-A `Region` holds region arguments (a loop's index and carried values) and operations in order. A region that yields
-values ends in a terminator (`Yield`, `Condition`, `Return`). A `Kernel` is the unit every pass takes and returns: the
-entry body, its launch, and the IL functions its `call`s name.
-"""
-
 from collections.abc import Callable, Iterator
 from dataclasses import field, replace
 from enum import StrEnum, auto
@@ -102,7 +95,7 @@ class Kernel:
     decisions: tuple[Decision, ...] = ()
     workspaces: tuple[Workspace, ...] = ()
     origin: CapturedKernel | None = field(default=None, compare=False, repr=False)
-    dynamic_shared: int = 0  # the extern shared bytes a launch requests beyond the `alloc_shared` arrays
+    dynamic_shared: int = 0
 
     def function(self, name: str) -> Function:
         for function in self.functions:
@@ -186,7 +179,7 @@ def canonicalize(kernel: Kernel) -> Kernel:
 
     params = tuple(map(renumber, kernel.params))
     pointers = tuple(renumber(w.ptr) for w in kernel.workspaces)
-    body = remap_region(kernel.body, renumber)  # the launch and the counts are defined in the body: look them up after
+    body = remap_region(kernel.body, renumber)
     launch = Launch(tuple(map(renumber, kernel.launch.grid)), tuple(map(renumber, kernel.launch.block)))
     workspaces = tuple(Workspace(ptr, renumber(w.count)) for ptr, w in zip(pointers, kernel.workspaces, strict=True))
     functions = tuple(

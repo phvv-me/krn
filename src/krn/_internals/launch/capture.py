@@ -1,5 +1,3 @@
-"""Capture a `@kernel` function for one target, with the host arguments that fix its constants, dtypes and structs."""
-
 import inspect
 import os
 import sys
@@ -50,7 +48,7 @@ def type_parameters[**P, R, S, **Q](function: Kernel[P, R, S, Q]) -> Mapping[str
     return {
         name: get_args(a)[0].__name__
         for name, a in _annotations(function).items()
-        if get_origin(a) is type and hasattr(get_args(a)[0], "__constraints__")  # a type parameter, not a type
+        if get_origin(a) is type and hasattr(get_args(a)[0], "__constraints__")
     }
 
 
@@ -237,11 +235,10 @@ def _composition[R](
     passed = {typed[name]: arg for name, arg in zip(names, arguments, strict=True) if name in typed}
     operands = operand_arguments(dict(zip(names, arguments, strict=True)))
     path = Path(inspect.getsourcefile(function.fn) or inspect.getfile(function.fn))
-    # before the key: the cells the kernel names are part of it; a callable with no globals has no namespace to bind
     Module.read(path).bind(function.fn.__globals__ if isinstance(function.fn, FunctionType) else {})
     return Composition(
         path=path,
-        name=getattr(function.fn, "__qualname__", function.name),  # `Class.method` for a method of a struct
+        name=getattr(function.fn, "__qualname__", function.name),
         target=target,
         arithmetic=Arithmetic.STRICT,
         settings=current_settings(),

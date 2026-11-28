@@ -1,24 +1,3 @@
-"""The matrix pass: a portable `tile.dot` becomes staging and group-level fragment products in the planned stage, or the
-fma fold where the target has no matrix unit for it.
-
-The target states one fact, `matrix_unit`: the block one product computes (16x8x16 on NVIDIA, 8x8x8 on Apple, none
-elsewhere). The pass reads it, and the dtypes the unit takes, as constants of the planned text. No vendor name enters:
-a block is `frag.load`, `mma` and `frag.store` over `FragType` values, and legalization spells them.
-
-Where a dot takes the unit, each operand is staged in block-shared memory (`tile.store` of the operand tile into a
-padded stage, bracketed by two barriers), and each group of lanes owns a grid of unit blocks of the product, keeps their
-accumulators as fragments across the k loop, and reads each operand block once for every product it feeds. A dot whose
-accumulator is carried by a serial loop and read only by its own dots keeps the fragments across that loop as well, and
-leaves them after it: straight into the tensor by `frag.store` where the loop's result is only stored whole into a
-float32 tensor (a block that crosses the tensor's edge, or a tensor whose columns are not unit stride, passes through
-a scratch block of its group), or through one float32 tile in shared memory that a later tile operation reads. Any
-other dot adds a product tile, stored through shared memory, to its accumulator.
-The fold is a serial k loop of one fused multiply-add per element, over broadcast views of the staged operands, and
-needs no lane coordinates: `tile.load` of a view with stride 0 along an axis repeats the element along it.
-
-The pass runs before `tiles`, which lowers every `tile.store`, `tile.load` and elementwise tile operation it emits.
-"""
-
 import math
 from collections.abc import Callable
 from dataclasses import replace
@@ -56,16 +35,12 @@ from ..regions import Decision, Kernel, Region, defs, kernel_ops, uses, walk
 from ..types import INDEX, FragRole, FragType, Level, PtrType, Space, TileType, ViewType, element
 from ..values import Value
 
-# Whether a product reads its operand blocks straight from device memory where it can (Apple's `simdgroup_load` takes a
-# device pointer). Measured on apple_m4, 2026-11-27 (kbench mid, 9 matmul folders): correct, but 4% to 18% slower on 7
-# of them than staging through threadgroup memory (11% faster with a transposed A), since a simdgroup's tile here is
-# too small to reuse in registers what staging shares across the block. Off until a simdgroup holds a larger tile.
 DIRECT_GLOBAL = False
 
 
 class RouteKind(StrEnum):
-    MMA = auto()  # the matrix unit's block product
-    FMA = auto()  # the fold: one fused multiply-add per product, in k order
+    MMA = auto()
+    FMA = auto()
 
 
 class ProductShape(StrEnum):
@@ -74,10 +49,10 @@ class ProductShape(StrEnum):
     row: a product's choice is the unit or the lanes' fold, and its rungs are blocks of the unit. It is a function of
     the tile extents, which are constants of the kernel, so it is part of the specialization key already."""
 
-    THIN = auto()  # fewer rows, columns or terms than one block of the unit: the lanes fold it
-    RAGGED = auto()  # blocks, but not whole ones
-    FEW = auto()  # whole blocks, fewer than the groups of a block can each take
-    WHOLE = auto()  # whole blocks that tile the groups of the block
+    THIN = auto()
+    RAGGED = auto()
+    FEW = auto()
+    WHOLE = auto()
 
 
 @value
@@ -87,16 +62,16 @@ class MatrixFacts:
     block collective are `collectives.Machine`'s."""
 
     unit: MatrixUnit
-    dtypes: frozenset[Dtype]  # the operand dtypes the unit multiplies into float32
-    group_width: int  # the lanes of one group that issues a block product
-    threads: int  # the threads of a block
-    shared_bytes: int  # the block-shared bytes the kernel may take
+    dtypes: frozenset[Dtype]
+    group_width: int
+    threads: int
+    shared_bytes: int
     order: ReductionOrder
 
     @classmethod
     def of(cls, target: Target, *, threads: int, order: ReductionOrder) -> MatrixFacts:
         """The matrix facts of `target`: the dtypes are the floats the unit multiplies in pairs into float32."""
-        pairs = target.tensor_core  # capability tokens, named as the compiler's dtypes are
+        pairs = target.tensor_core
         dtypes = frozenset(d for d in (F16, BF16, F32) if (Token(str(d)), Token(str(d)), Token(str(F32))) in pairs)
         return cls(
             unit=target.matrix_unit,
@@ -141,7 +116,7 @@ class Route:
 
     kind: RouteKind
     why: str
-    shape: ProductShape | None = None  # None where the target has no unit to measure against
+    shape: ProductShape | None = None
 
 
 @value
@@ -244,7 +219,7 @@ class _Origin:
     col: Value
 
 
-type _StageKey = tuple[str, Dtype, int]  # a staged operand: its role, dtype and element count
+type _StageKey = tuple[str, Dtype, int]
 
 
 @node
@@ -278,22 +253,22 @@ class MatrixPass(Pass):
 class _Lowering(Rewriter):
     def __init__(self, facts: MatrixFacts) -> None:
         self.facts = facts
-        self.hoisted: list[Op] = []  # the block-shared allocations, which stand at the top of the kernel's body
+        self.hoisted: list[Op] = []
         self.decisions: list[Decision] = []
-        self._stages: dict[_StageKey, Value] = {}  # the operand stages, reused by the dots in turn
-        self._reserved: set[_StageKey] = set()  # the stages the planned dots will take
-        self._spent = 0  # the block-shared bytes the planned dots take
+        self._stages: dict[_StageKey, Value] = {}
+        self._reserved: set[_StageKey] = set()
+        self._spent = 0
         self._plans: dict[int, tuple[Product, Route]] = {}
-        self._held: dict[Value, _Held] = {}  # a chain's accumulator by the value its next dot reads
-        self._loops: dict[int, _Resident] = {}  # the loops that keep accumulators in fragments, by their yield
+        self._held: dict[Value, _Held] = {}
+        self._loops: dict[int, _Resident] = {}
         self._zeros: set[Value] = set()
         self._uses: dict[Value, list[Op]] = {}
         self._defs: dict[Value, Op | None] = {}
         self._constants: dict[Value, bool | int | float | str] = {}
-        self._frag_only: set[int] = set()  # the dots whose accumulator leaves as fragments: no product tile
-        self._loop_indices: set[Value] = set()  # the indices of loops that count up from a non-negative start
-        self._pending: dict[int, _Held] = {}  # the tile stores that take fragments straight into their tensor, by id
-        self._fact_values: dict[str, Value] = {}  # the target facts the lowered dots read, by name
+        self._frag_only: set[int] = set()
+        self._loop_indices: set[Value] = set()
+        self._pending: dict[int, _Held] = {}
+        self._fact_values: dict[str, Value] = {}
         self._fact_ops: list[Op] = []
 
     def run(self, kernel: Kernel) -> Kernel:
@@ -334,8 +309,6 @@ class _Lowering(Rewriter):
     def _times(self, fact: str, count: int) -> Value:
         """`count` multiples of the target fact `fact`, as a value."""
         return self._fact(fact) if count == 1 else self.builder.mul(self._fact(fact), self._c(count))
-
-    # dots
 
     def visit_Dot(self, op: Dot) -> None:
         product, route = self._plan(op)
@@ -426,8 +399,6 @@ class _Lowering(Rewriter):
             )
         self._spent += nbytes
 
-    # staging
-
     def _shared(self, key: _StageKey | None, dtype: Dtype, count: int) -> Value:
         """A block-shared allocation at the top of the kernel; a keyed one is reused by later dots."""
         if key is not None and key in self._stages:
@@ -453,7 +424,6 @@ class _Lowering(Rewriter):
             pointer = self._shared((role, dtype, count), dtype, count)
             view = b.make_view(pointer, (self._c(rows), self._c(cols)), (self._c(stride), self._c(1)), self._c(0))
             zero = self._c(0)
-            # an element invalid in the operand is zero in the stage, so a product adds nothing for it
             b.emit(
                 TileStore(
                     view,
@@ -471,8 +441,6 @@ class _Lowering(Rewriter):
 
     def _c(self, number: int) -> Value:
         return self.builder.const(number, INDEX)
-
-    # the matrix unit
 
     def _origin(self, grid: Grid) -> _Origin:
         """The first row and column of the blocks this group owns, from its index in the block."""
@@ -529,7 +497,6 @@ class _Lowering(Rewriter):
             with branch.then():
                 branch.yield_(*self._products(product, (sources[0], sources[1]), grid, origin, frags))
             with branch.orelse():
-                # the staged path reads each operand where it is used, so no load stands in the direct path
                 tiles = (self._reload(parts[0][0]), self._reload(parts[1][0]))
                 stages = self._stage(product, *tiles)
                 branch.yield_(*self._products(product, self._sources(stages), grid, origin, frags))
@@ -642,8 +609,6 @@ class _Lowering(Rewriter):
         held = _Held(frags, grid, origin)
         tile = self._materialize((product.m, product.n), held, reserved=id(op) not in self._frag_only, op=op)
         return tile if op.acc in self._zeros else self.builder.add(self.lookup(op.acc), tile)
-
-    # loops that keep the accumulator in fragments
 
     def visit_For(self, op: For) -> None:
         chains = self._chains(op)
@@ -878,8 +843,6 @@ class _Lowering(Rewriter):
                 with b.if_(guard) as branch, branch.then():
                     b.store(ptr, index, value)
         b.barrier(BarrierScope.GROUP)
-
-    # the fold
 
     def _fold(self, product: Product, acc: Value, lhs: Value, rhs: Value) -> Value:
         """`acc + lhs @ rhs` with one fused multiply-add per product, in k order: the k loop carries the accumulator

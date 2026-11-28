@@ -1,5 +1,3 @@
-"""How many failures a launch had: the occurrences the device counted, the records it kept, and whether it wrapped."""
-
 from typing import Self
 
 from .._internals.dataclass import value

@@ -1,5 +1,3 @@
-"""The three line functions: `normalize`, `softmax` and `log_softmax`."""
-
 from ... import Tensor, math
 from ... import types as T
 from . import chunks

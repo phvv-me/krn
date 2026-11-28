@@ -1,28 +1,3 @@
-"""The pairs pass: two dependent reductions of one row become one pass over it, with a combine that is known.
-
-A normalize row reduces twice, the second about the first's result: a center (the maximum, or the mean), then the sum of
-something about the center (`exp(x - max)`, or `(x - mean)**2`), and only then writes. Planned as written, a long row is
-read three times, where the hand library reads it once. The two have a combine that folds a row piece by piece, so the
-pass replaces the pair by one `TileOnline` operation whose lowering folds each lane's elements in one pass:
-
-- `SOFTMAX`: (peak, total) with total the sum of exp(x - peak). Two pieces join as
-  (m, s) + (m', s') = (M, s * exp(m - M) + s' * exp(m' - M)) with M the larger peak (the online maximum of Milakov and
-  Gimelshein).
-- `MOMENTS`: (mean, m2) with m2 the sum of (x - mean)**2. Two pieces of counts n and n' join as Chan's update, with
-  delta = mean' - mean, n + n' elements, mean + delta * n' / (n + n'), and m2 + m2' + delta**2 * n * n' / (n + n')
-  (Welford's pass is the case of one element a piece).
-
-The pieces are a lane's elements inside a block (`softmax_block`, `moments_block` join the lanes) and the chunks of a
-long row across blocks (the chunks pass carries the pair through its workspaces). The fold's order is the plan's: a
-declared reduction may be evaluated in any order (decision 2), so a pinned or canonical order of the contract keeps the
-two passes, and the decision says so. Every count of the same lanes in a region is folded once.
-
-The pass matches only the precise `exp` and a mean over the row's extent: on apple_m4 (2026-11-26) the one-pass
-lowering ran 10% to 30% slower than the separate folds at every row a block holds (softmax 512 x 393,216, layer norm
-112 x 2,097,152 and 4096 x 4096), so the family kernels' `fast.exp` and counted `mean` stay separate folds until it
-is as cheap as they are.
-"""
-
 from collections.abc import Mapping
 from dataclasses import replace
 
@@ -55,8 +30,8 @@ from ..regions import Decision, Kernel, Region, uses
 from ..types import TileType, Type
 from ..values import Value
 
-CHAINED = frozenset({CombineOp.ADD, CombineOp.MUL, CombineOp.MAX, CombineOp.MIN})  # the kinds a chain folds as one
-MAX_FOLD_RANK = 3  # the rank a `TileFold` takes
+CHAINED = frozenset({CombineOp.ADD, CombineOp.MUL, CombineOp.MAX, CombineOp.MIN})
+MAX_FOLD_RANK = 3
 
 
 def softmax_block(b: Builder, peak: Value, total: Value, scope: CollectiveScope) -> tuple[Value, Value]:
@@ -158,7 +133,7 @@ class _Rewrite:
             for outer in region.ops
             if isinstance(outer, TileReduce) and (inner := self._inner(outer, defs)) is not None
         }
-        joined = {outer: inner for outer, inner in joined.items() if inner not in joined}  # two at a time
+        joined = {outer: inner for outer, inner in joined.items() if inner not in joined}
         if not joined or self.order is not ReductionOrder.ROUTINE:
             return region
         inners = set(joined.values())

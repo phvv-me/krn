@@ -1,8 +1,3 @@
-"""The operation a method of a receiver's class lowers as, derived from the method rather than marked. A property is a
-reduction when `krn.frontend.reductions` registers its name. A method is a delegate when its body is a single return of
-`math.<name>(self, ...)` and `krn.math` registers `<name>`. Each class is read once from its source, and each name is
-derived once. This module imports the operation core, so the frontend types never import it."""
-
 import ast
 import inspect
 from functools import cache

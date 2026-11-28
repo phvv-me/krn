@@ -1,10 +1,6 @@
-# The accelerator bindings, each present only where its package is installed. A binding that did
-# not import leaves its name unbound and its `has_` flag False, so each use is gated on the flag.
-
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    # Local stubs describe the optional wheels without requiring them on macOS.
     from cuda.bindings import driver
 
     from . import _cupti as cupti

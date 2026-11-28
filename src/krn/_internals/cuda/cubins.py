@@ -1,5 +1,3 @@
-"""The builds a process compiled, kept on disk under the identity they were built from."""
-
 import base64
 import json
 import logging
@@ -9,7 +7,7 @@ from ..artifacts import ArtifactIdentity, ArtifactStore
 from .native_compiler import Build, Sass
 
 log = logging.getLogger(__name__)
-SUFFIX = ".build3"  # the entry layout: a layout change is a new suffix, so an older entry is a miss by construction
+SUFFIX = ".build3"
 
 
 class Cubins:

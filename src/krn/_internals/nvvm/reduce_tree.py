@@ -1,15 +1,3 @@
-"""The lane tree of a block reduction, printed in the PINNED order, which the Metal lane tree also computes.
-
-Lane t folds the elements t, t + L, ... of the reduced axis in index order, from the identity of the operation. The
-lanes of each warp combine through an xor butterfly with offsets halving from half the warp down to 1, each lane
-combining its own value first. The warps combine in warp order through shared memory: lane 0 of each warp stores its
-value, and every lane folds the warp values in order. A block under one warp (1, 2, 4, 8 or 16 lanes) is partial, and a
-partner at or past
-its last lane is skipped rather than combined with an identity. Every lane above the block holds only identities on
-the way to lane 0's result, and combining with an identity returns the value exactly, so the skipped combine leaves
-the result bit for bit the same. An integer tree sums int32 values, which is exact in any order, so it counts the valid
-elements of a reduction the same way."""
-
 from collections.abc import Callable
 
 from ...compiler.dtypes import F32
@@ -24,10 +12,10 @@ from .function import Function
 from .literal import Literal
 from .llvm_type import TARGET
 
-WORD_BYTES = 4  # each shared partial is one 32-bit word
+WORD_BYTES = 4
 FULL_MASK = "-1"
-PARTIAL = "@krn.lane.partial"  # the shared array of one float per warp that a kernel's float lane trees share
-PARTIAL_COUNT = "@krn.lane.count"  # the shared array of one int32 per warp that a kernel's integer lane trees share
+PARTIAL = "@krn.lane.partial"
+PARTIAL_COUNT = "@krn.lane.count"
 IDENTITY = {
     Reduction.SUM: -0.0,
     Reduction.PROD: 1.0,
@@ -247,7 +235,7 @@ def on_tree(found: Expr) -> bool:
         case Blocked(template=template, operand=operand):
             spec = BLOCK_TEMPLATES[template]
             if spec.kind is BlockKind.MAP:
-                return False  # its body's reductions fold in index order, not on the lane tree
+                return False
             if spec.kind is BlockKind.KEEP:
                 return operand.dtype == F32
             return spec.arithmetic or operand.dtype in TREE_DTYPES

@@ -1,18 +1,3 @@
-"""Decide every cell of the compatibility matrix by compiling a probe kernel for each target.
-
-A probe is a feature, the kernel source that calls it (None when the row is read from the tables alone), and a judge.
-For each target the analyzer captures and emits the kernel. The outcome is:
-- a TargetError: REFUSED, with the error's reason and alternative;
-- any other CaptureError: REFUSED, with the message as the reason and `ALTERNATIVE` as the alternative, since krn's own
-  refusal names no alternative of its own;
-- NotImplementedError or ValueError: UNKNOWN, with the message, because krn has not classified it as a refusal;
-- success: the judge decides NATIVE or COMPOSED, from the lowering table or the dispatcher.
-
-A compiled cell is COMPILE_TESTED, and a probe with no source is read from the tables alone, so its cell is DECLARED.
-
-Warnings are silenced: the analysis reads the outcome, and a fallback warning reports the same fact in another form.
-"""
-
 import inspect
 import tempfile
 import warnings
@@ -66,8 +51,8 @@ SAMPLES = (
     U8, U16, U32, U64, sint(8), sint(16), sint(32), sint(64), F16, BF16, F32, F64, I8X4, U8X4, I16X2, U16X2,
 )  # fmt: skip  # the dtypes every krn.math function is judged on, one probe for each
 COMPARISONS = frozenset({Op.EQ, Op.NE, Op.LT, Op.LE, Op.GT, Op.GE})
-EXCLUDED = frozenset({"kernel", "sum"})  # not functions a kernel calls on values
-PREDICATES = ("isnan", "isfinite")  # a boolean result, stored as one byte
+EXCLUDED = frozenset({"kernel", "sum"})
+PREDICATES = ("isnan", "isfinite")
 NUMBER_TYPES = (
     "f64", "f32", "f16", "bf16", "f8e4m3fn", "f8e5m2", "f8e4m3fnuz", "f8e5m2fnuz", "f6e2m3", "f6e3m2", "f4e2m1",
     "u8", "u16", "u32", "u64", "i8", "i16", "i32", "i64",
@@ -218,10 +203,10 @@ def dispatched(function: FunctionType, operands: tuple[Dtype, ...]) -> Judge:
                 note = f"{name} is a Python body that expands to IR on {target.arch}"
                 return Support(status=Status.COMPOSED, evidence=Evidence.COMPILE_TESTED, result=Result.PASS, note=note)
             case operation.Built(build=build) | operation.Aligned(build=build):
-                values = tuple(Var(d, f"operand{k}", span=SPAN) for k, d in enumerate(operands))  # run-time values
+                values = tuple(Var(d, f"operand{k}", span=SPAN) for k, d in enumerate(operands))
                 try:
                     lowered = build(_Shape(), values, None, SPAN)
-                except CaptureError as error:  # a builder refuses an operand by name, as capture would
+                except CaptureError as error:
                     return Support(
                         status=Status.REFUSED,
                         evidence=Evidence.COMPILE_TESTED,
@@ -229,7 +214,7 @@ def dispatched(function: FunctionType, operands: tuple[Dtype, ...]) -> Judge:
                         note=error.message,
                         instead="convert the operands as the note says",
                     )
-                if not isinstance(lowered, Expr):  # a general function returns one value, never a packed tuple
+                if not isinstance(lowered, Expr):
                     return Support(status=Status.NATIVE, evidence=Evidence.COMPILE_TESTED, result=Result.PASS)
                 expr = fold_expr(lowered)
                 size = operations(expr)
@@ -288,7 +273,6 @@ def matmul(dtype: Dtype) -> Judge:
     label, accumulator = narrow.label(dtype), narrow.label(F32)
 
     def judge(target: Target) -> Support:
-        # the registry names its dtypes with facts tokens (`Dtype.F16`, value `f16`), so the match is by label
         if any(a.value == label and b.value == label and acc.value == accumulator for a, b, acc in target.tensor_core):
             return Support(status=Status.NATIVE, evidence=Evidence.COMPILE_TESTED, result=Result.PASS)
         return Support(

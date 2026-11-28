@@ -1,5 +1,3 @@
-"""A checked kernel lowered for one target: the text a backend compiles and the options that change its meaning."""
-
 from functools import cached_property
 from hashlib import sha256
 from typing import TYPE_CHECKING

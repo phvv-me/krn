@@ -48,9 +48,7 @@ def _gamma_prefactor[F: fp](a: F, x: F) -> F:
     """x**a * exp(-x) / gamma(a), with the cancelling logarithms rearranged: with d = x - a, the exponent is
     a log1p(d / a) - d + (log a - log(2 pi)) / 2 - c(a), so the large terms a log x and x never meet."""
     offset = x - a
-    near = (
-        math.abs(offset) < 0.5 * a
-    )  # log1p keeps the digits of d / a; far from the mode, log of x / a is exact enough
+    near = math.abs(offset) < 0.5 * a
     log_term = math.where(near, a * math.log1p(offset / a), a * math.log(x / a))
-    correction = 0.5 * math.log(a) - 0.9189385332046727 - _stirling_error(a) - offset  # summed before the large term
+    correction = 0.5 * math.log(a) - 0.9189385332046727 - _stirling_error(a) - offset
     return math.exp(log_term + correction)

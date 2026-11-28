@@ -1,14 +1,3 @@
-"""The graph of an Apple GPU: the dispatches a function queues, built once into an indirect command buffer and replayed
-with one call.
-
-An indirect command has no setBytes, so the argument block of every dispatch is copied into one shared constant buffer
-that the commands bind by offset, and the scalars of a graph are fixed at record time like its geometry. The descriptor
-inherits neither buffers nor pipeline state, so each command sets its own pipeline and buffers. The commands are
-concurrent, so each command after the first waits on a barrier, which keeps the order the function queued them in. The
-graph holds every buffer, every pipeline and the command buffer itself, and each replay makes every buffer resident
-before it executes.
-"""
-
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
@@ -26,8 +15,8 @@ if TYPE_CHECKING:
 
     from .metal_backend import AppleGPUDevice, AppleStream
 
-ALIGN = 16  # the offset of each packed scalar in the constant buffer, aligned for every element type
-USAGE = Metal.MTLResourceUsageRead | Metal.MTLResourceUsageWrite  # each replay makes every buffer resident for both
+ALIGN = 16
+USAGE = Metal.MTLResourceUsageRead | Metal.MTLResourceUsageWrite
 
 
 class _Constants:
@@ -116,7 +105,7 @@ class MetalReplay[**P](RecordedGraph[P]):
 
     def _queue(self, *args: P.args, **kwargs: P.kwargs) -> AppleStream:
         stream = self.device.launch_stream()
-        self.device.commands.commit()  # the replay is a command buffer of its own, after the launches queued before it
+        self.device.commands.commit()
         self.graph.launch(self.device.queue)
         stream.keep_launch("graph", (self.graph,))
         stream.produced((*args, *kwargs.values()))

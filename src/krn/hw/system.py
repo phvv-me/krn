@@ -1,5 +1,3 @@
-"""Process-cached inventory; live readings remain explicit."""
-
 import logging
 from collections import Counter
 from collections.abc import Callable
@@ -167,7 +165,6 @@ class System:
     python: PythonRuntime
     limits: Limits
     adapters: tuple[Adapter, ...] = ()
-    # Records whose descriptor ties several adapters of earlier providers: neither merged nor aliased.
     unattributed: tuple[Adapter, ...] = ()
     probe_failures: tuple[str, ...] = ()
 

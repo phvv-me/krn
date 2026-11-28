@@ -1,10 +1,3 @@
-"""The failures of one launch as Python exceptions: one failure raised bare, or a counted KernelErrorGroup.
-
-A launch with exactly one actual failure raises that failure itself. Several failures, or a failure whose count is not
-known exactly, raise a KernelErrorGroup: each distinct failure once with the occurrences it stands for, and a
-DiagnosticsLostError member for the failures that were not retained. Totals count occurrences, never retained samples.
-"""
-
 from collections.abc import Sequence
 from itertools import islice
 from types import CodeType

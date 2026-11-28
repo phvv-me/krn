@@ -1,10 +1,3 @@
-"""The NVVM route of `cuda.core`: libNVVM compiles the IR to PTX and nvJitLink links that PTX into a cubin. A
-module that calls a vendor header's function is linked with the header first (`header_link`).
-
-`cuda.core` refuses `cubin` as the target of an NVVM program (only `ptx` and `ltoir` are supported), so the cubin is
-always linked from PTX here.
-"""
-
 from collections.abc import Sequence
 from functools import cache
 from pathlib import Path
@@ -36,13 +29,13 @@ class CoreCompiler(NativeCompiler):
         from one build. `lineinfo` asks the PTX-to-cubin step for the line tables libNVVM writes under its flag; `debug`
         asks for the full debug information at no optimization, as the `-g -opt=0` flags ask libNVVM."""
         functions = header_link.called(text)
-        if functions:  # a vendor header's functions: link-time IR, linked with the header's own definitions
+        if functions:
             kernel = self._compiled(header_link.marked(text), (*flags, header_link.LINK_TIME))
             ptx = header_link.linked(self.arch, kernel, functions)
         else:
             ptx = self._compiled(text, flags).decode()
         wide = header_link.pointed(text)
-        if wide:  # functions of a value of more than 64 bits: the kernel's PTX linked with their wrappers' PTX
+        if wide:
             return Build(ptx=ptx, cubin=header_link.joined(self.arch, ptx, wide, lineinfo=lineinfo, debug=debug))
         optimize = False if debug else None
         options = ProgramOptions(arch=self.arch, lineinfo=lineinfo, debug=debug, device_code_optimize=optimize)

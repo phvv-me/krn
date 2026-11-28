@@ -1,5 +1,3 @@
-"""Host inventory from Python libraries, with explicit platform dispatch."""
-
 import os
 import platform
 import sys

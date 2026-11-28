@@ -1,8 +1,3 @@
-"""The thread: its coordinates in the block (`threadIdx`), the fences that order its own memory writes, and the clocks.
-
-Read an axis straight from the call, `thread.index().x`. Capture lowers every call here at its call site, so each body
-refuses the host call by name."""
-
 from ...types.numbers.integer import u32, u64
 from ..declarations import intercepted_by_capture
 from ..scopes import Dim3

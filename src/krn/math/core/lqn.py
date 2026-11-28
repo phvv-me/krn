@@ -1,9 +1,3 @@
-"""The Legendre functions of the second kind on the cut, for real x in (-1, 1): Q_n(x) as scipy.special.lqn, and
-Q_n^mu(x) as scipy.special.lqmn in the Ferrers form (with scipy's sign convention). Q_0 = (1/2) log((1 + x) / (1 - x)),
-the three-term recurrence in the degree is stable on (-1, 1), and the orders follow from Q_n^0 and Q_n^1 by the
-recurrence in mu. The derivatives come from (1 - x^2) Q' = (mu - n - 1) Q_(n+1)^mu + (n + 1) x Q_n^mu. Outside (-1, 1)
-the values are NaN."""
-
 import numpy as np
 
 from ... import math

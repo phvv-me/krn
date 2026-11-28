@@ -1,11 +1,3 @@
-"""Cross-process locks on owned devices: one per card (`host:card`) and one per whole host (`host`), for timing.
-
-A card holder takes its host shared and its card exclusive, so cards of one host run together while two holders of
-one card never do. A whole-host holder takes the host exclusive, so it is refused while any card holder runs and blocks
-new ones. The kernel drops a flock when its holder exits however it exits, so a crashed run leaves no stale lock to
-clean up. A forked child that keeps the descriptor keeps the lock; the programs a run executes do not inherit it.
-"""
-
 import fcntl
 import os
 import re

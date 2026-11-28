@@ -1,5 +1,3 @@
-"""The rows that are registered on the functions of `krn.math` after all of them exist."""
-
 import itertools
 from collections.abc import Callable, Sequence
 from types import FunctionType
@@ -295,7 +293,7 @@ def _register_integers() -> None:
     )
     for function, body in rows:
         add_row(function, Target, operands=INTEGERS)(body)
-    add_row(ilogb, Target, operands=INTEGERS)(integer_rows.whole_exponent)  # the place of the highest bit
+    add_row(ilogb, Target, operands=INTEGERS)(integer_rows.whole_exponent)
 
 
 def _register_half() -> None:
@@ -349,7 +347,7 @@ def _register_bit_halves() -> None:
         own = underlying(function)
         if own is not None and (missing := _halves_without(own, family)):
             add_row(own, family, operands=missing)(plain(body))
-    for family in (NV, Apple, CPU):  # the rows of another shape: a flag, and a pair
+    for family in (NV, Apple, CPU):
         others = ((signbit, bit_rows.negative_bit), (modf, bit_rows.split), (frexp, bit_rows.parted))
         for function, other in others:
             own = underlying(function)

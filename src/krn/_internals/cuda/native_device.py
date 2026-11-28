@@ -1,5 +1,3 @@
-"""The GPU a device library drives: its identity, its context, and the streams and memory it allocates."""
-
 from abc import ABC, abstractmethod
 
 from .dlpack import Lease

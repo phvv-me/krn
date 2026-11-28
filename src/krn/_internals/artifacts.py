@@ -1,11 +1,3 @@
-"""The identity a compiled artifact is cached under, and the sidecar record a stored artifact must match to load.
-
-An artifact is the output of one route, which names its frontend, lowering compiler, native compiler, bridge, runtime
-and target, for one source under one flag set and semantic snapshot. Its identity names all of them, so a change to any
-one is another artifact. A stored artifact is reused only when its sidecar record equals the identity it would be built
-under now; a record that is missing or differs is rejected with a warning and rebuilt, never loaded.
-"""
-
 import fcntl
 import hashlib
 import json
@@ -24,7 +16,7 @@ from .dataclass import value
 from .route import RouteIdentity
 
 log = logging.getLogger(__name__)
-type JsonValue = bool | int | float | str | Sequence[JsonValue] | Mapping[str, JsonValue] | None  # covariant containers
+type JsonValue = bool | int | float | str | Sequence[JsonValue] | Mapping[str, JsonValue] | None
 
 
 @value

@@ -1,9 +1,3 @@
-"""Prints one checked kernel of the IR as an NVVM module: its parameters are the ABI's slots in `ir.slots` order, then
-the launch's error buffer when the kernel can fail, the same order the backend passes its arguments in. Its block-shared
-arrays are module globals, and its body is what `Statements` prints, with the failure state of `Failure`. A callable's
-captured tensor is a parameter or a field of one, so it has its slots already; aliased returned arrays are refused with
-the item that prints them."""
-
 from collections.abc import Iterator
 
 from ...compiler.admission import target_refusal
@@ -43,10 +37,7 @@ CAPTURES_OPEN = (
     "the NVVM printer has no launch slot for a tensor that a callable captures outside the kernel's parameters"
 )
 ALIAS_OPEN = "the NVVM printer prints returned arrays with aliases in a later item (#nvvm-memory)"
-# A `Const` scalar keeps its launch field, packed as the launch record packs it ("q" and "d"), though its body reads the
-# value folded at capture.
 PY_PARAMETER = {Kind.PY_INT: "i64", Kind.PY_FLOAT: "double"}
-# The Metal type each LLVM scalar is reported as, and the bytes it occupies in a constant buffer.
 METAL_TYPE = {
     "i1": "bool",
     "i8": "char",
@@ -54,14 +45,14 @@ METAL_TYPE = {
     "i32": "int",
     "i64": "long",
     "half": "half",
-    "bfloat": "bfloat",  # Metal 3.1 and later; the toolchain check below names the first form it rejects
+    "bfloat": "bfloat",
     "float": "float",
     "double": "double",
     "<4 x i8>": "char4",
     "<2 x i16>": "short2",
-    "<2 x i32>": "int2",  # a fraction: its numerator, then its denominator
+    "<2 x i32>": "int2",
     "<2 x i64>": "long2",
-    "<2 x i8>": "char2",  # a complex value: its real part, then its imaginary part
+    "<2 x i8>": "char2",
     "<2 x half>": "half2",
     "<2 x float>": "float2",
 }
@@ -187,7 +178,7 @@ class KernelPrinter:
         """An AIR argument. A tensor's pointer is a device buffer, read and written in place. Every other scalar is
         described as a constant buffer of its own size, which `argument_block.split` makes an entry of the block."""
         if slot.role == "ptr":
-            below_a_byte = slot.dtype.is_int and slot.dtype.bits < 8  # a flag or a sub-byte integer: one byte
+            below_a_byte = slot.dtype.is_int and slot.dtype.bits < 8
             element = "i8" if below_a_byte else ScalarType.of(slot.dtype.widened, kernel.span)
             type_name = cls._metal_type(element, dialect, kernel.span)
             air = AirArgument(type_name=type_name, space=DEVICE_SPACE, access="air.read_write")
@@ -243,9 +234,7 @@ class KernelPrinter:
     def _llvm(slot: Slot, kernel: Kernel) -> str:
         if slot.role == "ptr":
             return Pointer.of(GLOBAL_SPACE)
-        if (
-            slot.dtype.kind is Kind.PACKED
-        ):  # a packed scalar is passed as its 32-bit word, which its lanes are read from
+        if slot.dtype.kind is Kind.PACKED:
             return "i32"
         if slot.dtype.kind in PY_PARAMETER:
             return PY_PARAMETER[slot.dtype.kind]

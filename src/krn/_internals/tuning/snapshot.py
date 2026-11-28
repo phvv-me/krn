@@ -1,11 +1,3 @@
-"""The private buffers a replay writes: one per copy of a `Replay`, filled from the call's own tensors once the
-producers have finished.
-
-Each alias is copied from its own tensor to its offset in the copy, so tensors that overlapped in the call still
-overlap, at the same distance, in the copy. Only the copies are ever written, so a replay cannot change what the
-application reads.
-"""
-
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Self
 

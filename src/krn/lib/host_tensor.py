@@ -1,6 +1,3 @@
-"""The host methods every backend's device tensor shares: its record, its layout, the copy, einsum and reduction
-kernels, the scans of `tensor_scan`, and the elementwise math of `tensor_elementwise`."""
-
 from .. import types as T
 from .._devices.allocation import Allocation
 from ..frontend.ein import Op
@@ -99,6 +96,5 @@ class HostTensor[E: T.Scalar, R: Rank = Rank, S: TensorStorage = TensorStorage](
         return softmax(self, axis)
 
 
-# attached rather than declared, so the checkers see the frontend `Tensor`'s declarations and no conflicting override
 for _name, _method in elementwise_methods().items():
     setattr(HostTensor, _name, _method)

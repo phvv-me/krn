@@ -1,7 +1,3 @@
-"""The explained refusals of a tile DSL translator: a thread-level construct points at cuda-python, which runs it, and a
-construct the translator does not print yet names the item that adds it. A translator subclasses `Refusal` with its
-target name and reasons, and its own refusals beside them."""
-
 from typing import ClassVar
 
 from ...compiler.ir import Expr, Intrinsic, Stmt

@@ -1,9 +1,3 @@
-"""The row of `nextafter` for a half precision operand, which walks the grid of the operand's own type.
-
-The grid of `f16` or `bf16` is walked through the value's bits, an integer that counts the floats of one sign upward,
-so the step never leaves the 16 bits of the value. `krn.math` registers the row for the half precision types.
-"""
-
 from .. import math
 from ..frontend.kernel import kernel
 from ..types.numbers.floating import fp

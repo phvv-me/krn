@@ -1,6 +1,3 @@
-"""Stream and argument access: a launch submits only its own device's work and reads only memory its device owns, both
-refused before any driver call."""
-
 from typing import TYPE_CHECKING
 
 from ..errors import AccessError, StreamOwnerError

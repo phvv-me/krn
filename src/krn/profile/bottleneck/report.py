@@ -1,5 +1,3 @@
-# One-call bottleneck reporting: run a callable, say where the GPU time went.
-
 from collections.abc import Sequence
 
 from krn._internals.dataclass import value
@@ -117,7 +115,6 @@ class ProfileReport:
             device_busy_ns=split.device_busy_ns,
             compute_pct=split.compute_pct,
             memcpy_pct=split.memcpy_pct,
-            # Bytes per nanosecond equals GB/s.
             achieved_bandwidth_gbps=split.total_memcpy_bytes / copy_ns if copy_ns > 0 else None,
             peak_bandwidth_gbps=peak_bandwidth_gbps
             if peak_bandwidth_gbps is not None

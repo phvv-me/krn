@@ -1,21 +1,3 @@
-"""Kernel families: one contract, several implementations, picked by what the target can do.
-
-A family starts from a portable kernel that every target can run. Specialized variants are added next to it, each with
-a rule that says where it applies, and the rules compose the three dispatch styles of `krn`:
-
-    @gemm.variant(targets.NV)                        by type of target, like type_dispatch
-    @gemm.variant(arch={"sm_90a"})                     by value, like value_dispatch
-    @gemm.variant(requires={Feature.TENSOR_MEMORY})    by capability, which no type or value expresses
-
-Selection picks the most specific rule that matches: a pinned architecture beats a feature set, more required features
-beat fewer, and a vendor type beats the portable kernel, a derived vendor type beating its base. Two rules of equal
-specificity on one target are an error, and `audit` runs the selection over a list of targets so a missing or ambiguous
-case fails in CI, not on the cluster.
-Every variant has the signature of the portable kernel, which the type checker verifies, so callers never learn which
-one runs. `krn.configure(**{"run.variants": {"gemm": "portable"}})` pins a family
-when a specialized variant misbehaves on one system.
-"""
-
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Concatenate, overload
@@ -37,7 +19,6 @@ class AmbiguousVariant(LookupError):
     """Two variants of one family match a target with the same specificity."""
 
 
-# The configured signature of a family: its configuration record S, then the parameters P that every variant shares.
 type FamilyKernel[S: DataclassInstance, **P] = Kernel[Concatenate[S, P], None, S, P]
 
 
@@ -143,7 +124,7 @@ class Family[S: DataclassInstance, **P]:
     def __call__(self, *args: HostArgument, launch: Geometry, **kwargs: HostArgument) -> None: ...
     @retained
     def __call__(self, *args: HostArgument, launch: Geometry | None = None, **kwargs: HostArgument) -> None:
-        device = place((*args, *kwargs.values()))  # the variant must match the device the call is placed on
+        device = place((*args, *kwargs.values()))
         self.select(device.target).kernel(*args, launch=launch, **kwargs)
 
     @retained

@@ -1,9 +1,5 @@
-"""The numbers of `krn.math`, and the fitted tables its core functions share."""
-
 import math as _math
 
-# the near side of the approximate f32 erf, fitted to scipy's float64 erf, lowest power first: x ERF_NEAR_TERMS(x**2)
-# below ERF_NEAR (erf, erfc, ndtr)
 ERF_NEAR = 0.921875
 ERF_NEAR_TERMS = (
     1.1283791065216064,
@@ -14,8 +10,6 @@ ERF_NEAR_TERMS = (
     -0.0005986208561807871,
 )
 
-# the approximate f32 I0 and I1, fitted to scipy: x**k TERMS(x**2) up to BESSEL_I_EDGE, and sqrt(x) e**-x I(x) as
-# a Chebyshev series in 16 / x - 1 past it
 BESSEL_I_EDGE = 8.0
 I0_NEAR_TERMS = (
     1.0,

@@ -1,11 +1,3 @@
-"""The measured error of a kernel against a reference, in units of the last place and in relative and absolute terms.
-
-`error_report` compares two arrays; `measure` runs a kernel on inputs and evaluates a reference on the same inputs as
-the kernel receives them. The reference is SciPy or NumPy in float64, rounded to the result's dtype before the
-comparison, so an overflow matches infinity. CORE-MATH is the oracle the roadmap names; it is not in the environment, so
-a function whose reference is a float64 library is measured against that library and says so in its docstring.
-"""
-
 from collections.abc import Callable
 
 import numpy as np

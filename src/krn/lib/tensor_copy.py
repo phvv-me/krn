@@ -1,11 +1,3 @@
-"""The copy behind `Tensor.copy()`: each element is read through the source's strides and stored at its own index in new
-contiguous storage, so a view of any strides becomes a dense array that its copy owns.
-
-A tile of the matrix copies its elements and the ragged edge is invalid lanes, which a store leaves alone, so one kernel
-serves every shape. `Tensor.copy()` takes a vector or a matrix, as its contract says; `contiguous` also copies a
-rank-three view, one element per item, for the flattens of `ein`.
-"""
-
 from .. import Matrix, Tensor, Vector, block, items, kernel
 from .. import types as T
 

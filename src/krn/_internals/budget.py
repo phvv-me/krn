@@ -1,28 +1,13 @@
-"""Bounded specialization caches. Reads take no lock; a write holds the map's own lock, so eviction never races an
-insert. A holder keeps the value it read, so evicting an entry never invalidates a launch already in flight, and a
-later call with an evicted key compiles it again rather than failing.
-
-Exhaustion is legal reuse, never an error: a full map evicts its oldest entry and logs it, and the next use of that key
-compiles the same specialization under the same settings snapshot, because the key holds every input of the build.
-
-The key of every cached specialization is shape, type, layout and numerical policy: shape enters only through rank,
-layout enters as its layout class (axis order, unit stride, alignment and divisibility classes, broadcast axes), never
-as extents or addresses, so one specialization serves every view of one class, type is the dtype and struct Const
-values, and numerical policy is the settings key.
-
-The artifact directories on disk are bounded by count the same way, with eviction under a lock in `artifacts.py`.
-"""
-
 import logging
 import threading
 from collections.abc import Hashable, Iterator, ValuesView
 
 log = logging.getLogger(__name__)
 
-SPECIALIZATIONS = 128  # entries kept per map: launchers and programs per device, plans per launcher
-STRIPES = 64  # build locks per table; a key shares a lock with some others, which only serializes their builds
-ARTIFACTS = 512  # payloads kept on disk per artifact directory; the least recently used go first
-ARTIFACT_GRACE = 60.0  # seconds a payload is protected after its last use, so a loader can open it before eviction
+SPECIALIZATIONS = 128
+STRIPES = 64
+ARTIFACTS = 512
+ARTIFACT_GRACE = 60.0
 
 
 class BoundedMap[K: Hashable, V]:

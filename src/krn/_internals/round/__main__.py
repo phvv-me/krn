@@ -1,5 +1,3 @@
-"""Entry point of `python -m krn._internals.round`, the `krn-round` task of the workspace."""
-
 import logging
 import sys
 

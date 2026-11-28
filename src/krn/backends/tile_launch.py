@@ -1,7 +1,3 @@
-"""The launch records the tile backends share: a CUDA stream read through its protocol, and the arguments a tile
-kernel's parameters take. A tensor passes as the device array it is, and a number as a numpy scalar of the parameter's
-dtype, so the tile compiler types it as the kernel declares."""
-
 from collections.abc import Iterator, Mapping, Sequence
 
 import numpy as np

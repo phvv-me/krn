@@ -1,12 +1,3 @@
-"""The index-string notation of `Tensor.ein`: the parser and the solver, over axis names and lengths only.
-
-`x.ein("a [b] -> a", op="sum")` names every axis. Unbracketed axes are the loop and stay in the output, bracketed axes
-are reduced by `op`, and an output group `(a b)` flattens two axes. Two inputs with no `op` contract their one shared
-axis, a matrix product. Two inputs with `op="subtract"` or `"multiply"` combine elementwise, every axis named on both
-and in the output. The forms this notation runs are the only ones accepted: any other expression is refused by name,
-with the form to write instead. The lowering is `krn.lib.tensor_ein`.
-"""
-
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from functools import cache

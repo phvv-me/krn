@@ -1,13 +1,3 @@
-"""The interop standards krn reads arrays through, and the exports they read into.
-
-Each standard is an adapter, a `Standard` subclass that patos registers, with `can_read(obj)` and `read(obj, request)`.
-`read_export` tries the adapters in registration order, which is the order the classes below are defined in: DLPack,
-the CUDA array interface (refused by name), the NumPy array protocol, then nested sequences and Python scalars. The
-first adapter that claims an object reads it into an `ArrayExport`: the shape, the strides in elements, the element
-type, the handles that address its memory, and the owner that keeps that memory alive. `krn.tensor` places the export
-on its target (`runtime/factories.py`), and a host export becomes a NumPy view with no copy through `host_array`.
-"""
-
 import ctypes
 from abc import ABC, ABCMeta, abstractmethod
 from collections.abc import Buffer, Hashable, Mapping, Sequence
@@ -33,25 +23,23 @@ from .arguments import CARD_NUMPY, card_dtype, numpy_dtype
 
 try:
     import ml_dtypes
-except ImportError:  # the bfloat16 and narrow float codes need ml_dtypes, an optional install
+except ImportError:
     ml_dtypes = None
 
 if TYPE_CHECKING:
     from .api import Device
 
-KDL_METAL = 8  # kDLMetal of the DLPack standard, the device type of an MPS tensor
-_READ_ONLY, _IS_COPIED, _SUBBYTE_PADDED = 1, 2, 4  # the DLPACK_FLAG_BITMASK_ bits of the versioned record
+KDL_METAL = 8
+_READ_ONLY, _IS_COPIED, _SUBBYTE_PADDED = 1, 2, 4
 _LEGACY, _VERSIONED = b"dltensor", b"dltensor_versioned"
-_TAKEN = {_LEGACY: b"used_dltensor", _VERSIONED: b"used_dltensor_versioned"}  # the capsule names point at these
+_TAKEN = {_LEGACY: b"used_dltensor", _VERSIONED: b"used_dltensor_versioned"}
 
-# (DLPack code, bits) of the element types krn reads, and the NumPy dtype each one is
 _DL_NUMPY = {
     (0, 8): np.int8, (0, 16): np.int16, (0, 32): np.int32, (0, 64): np.int64,
     (1, 8): np.uint8, (1, 16): np.uint16, (1, 32): np.uint32, (1, 64): np.uint64,
     (2, 16): np.float16, (2, 32): np.float32, (2, 64): np.float64,
     (6, 8): np.bool_,
 }  # fmt: skip
-# the ml_dtypes types of the codes krn stores one element a byte, which is how a padded FP6 or FP4 array holds them
 _ML_DTYPES = {
     (4, 16): "bfloat16", (10, 8): "float8_e4m3fn", (12, 8): "float8_e5m2", (11, 8): "float8_e4m3fnuz",
     (13, 8): "float8_e5m2fnuz", (14, 8): "float8_e8m0fnu", (15, 6): "float6_e2m3fn", (16, 6): "float6_e3m2fn",
@@ -61,10 +49,8 @@ _DL_UNREAD = {
     (7, 8): "float8_e3m4",
     (8, 8): "float8_e4m3",
     (9, 8): "float8_e4m3b11fnuz",
-}  # DLPack's names krn reads no type for
+}
 
-# taken by item, so each is krn's own function object: an attribute of `ctypes.pythonapi` is shared by the whole
-# process, and warp sets other argument types on it at import
 _api = ctypes.pythonapi
 _capsule_is_valid = _api["PyCapsule_IsValid"]
 _capsule_is_valid.restype, _capsule_is_valid.argtypes = ctypes.c_int, [ctypes.c_void_p, ctypes.c_char_p]
@@ -104,8 +90,8 @@ type Source = (
 
 
 class HandleKind(StrEnum):
-    HOST_POINTER = auto()  # an address in host memory
-    DEVICE_POINTER = auto()  # an address in device memory, valid on the device its handle names
+    HOST_POINTER = auto()
+    DEVICE_POINTER = auto()
 
 
 @value
@@ -148,7 +134,7 @@ def take(capsule: CapsuleType) -> DLPackLease:
     return DLPackLease(address, versioned=name == _VERSIONED)
 
 
-type Owner = Buffer | SupportsDLPack | DLPackLease | Tensor  # what keeps an export's memory alive
+type Owner = Buffer | SupportsDLPack | DLPackLease | Tensor
 
 
 @value
@@ -278,7 +264,7 @@ class Standard(Registry, ABC):
     """An interop standard krn reads an object through. The subclasses register in the order the module defines them,
     which is the order `read_export` tries them in."""
 
-    protocol: ClassVar[str]  # the name the refusal of an unsupported object lists
+    protocol: ClassVar[str]
 
     @classmethod
     @abstractmethod
@@ -430,7 +416,7 @@ class DLPack(Standard):
         if device_type == DLDevice.CPU:
             try:
                 lease = take(_capsule(obj, request, None))
-            except BufferError as caught:  # DLPack cannot describe the memory: ml_dtypes, misaligned strides
+            except BufferError as caught:
                 if request.copy is False:
                     raise _unshared(caught, request) from None
                 return _host_copy(obj, request)
@@ -498,7 +484,7 @@ class BufferProtocol(Standard):
     def read(cls, obj: Source, request: Request) -> ArrayExport:
         if not isinstance(obj, Buffer):
             raise TypeError(f"{type(obj).__name__} exports no buffer")
-        array = np.asarray(memoryview(obj))  # the exporter's format names the element: bytes are uint8, not text
+        array = np.asarray(memoryview(obj))
         return _array_export(array, owner=array, route=Route.BUFFER, arch=request.target.target.arch)
 
 

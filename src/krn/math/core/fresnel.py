@@ -1,9 +1,3 @@
-"""The Fresnel integrals S(x) = integral of sin(pi t**2 / 2) and C(x) = integral of cos(pi t**2 / 2) over [0, x] of
-scipy.special (fresnel), as the pair (S(x), C(x)), both odd, both one half at infinity. The power series serves |x| at
-most 1.6, composite 12-point Gauss-Legendre over 32 panels serves 1.6 to 5 (each panel is at most 5/32 long, where the
-rule is exact to float64 rounding), and the Abramowitz and Stegun 7.3.9 and 7.3.10 asymptotic auxiliary functions serve
-beyond 5 with the phase pi x**2 / 2 reduced exactly modulo 2 pi."""
-
 from ... import math
 from ..._internals.operation import operation
 from ...frontend.kernel import kernel

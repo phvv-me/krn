@@ -1,5 +1,3 @@
-"""A fixed pool of slots, each with its own device stream, lent to one task at a time."""
-
 import asyncio
 import logging
 from collections.abc import AsyncGenerator, Callable

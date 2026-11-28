@@ -1,11 +1,3 @@
-"""Opaque matrix instructions and library compute modes: what the vendor documents, what was recovered on hardware, and
-whether either says the bits equal the portable arithmetic. An entry is evidence about one compute, never a promise
-that its bits repeat across targets.
-
-Sources: PTX ISA (wgmma, mma.sync), Metal Shading Language (simdgroup matrix functions), cuBLAS and cuBLASLt compute
-types, and the krn note on `Tile.mma` in `frontend/memory.py` for the recovered Hopper FP8 accumulation.
-"""
-
 from enum import StrEnum, auto
 
 from .._internals.dataclass import value
@@ -13,9 +5,9 @@ from .targets import Opaque, Target
 
 
 class Provenance(StrEnum):
-    DOCUMENTED = auto()  # the vendor's text describes the behavior, including what it leaves open
-    RECOVERED = auto()  # measured or reverse-engineered on hardware; the recorded evidence is required
-    UNKNOWN = auto()  # the vendor leaves the behavior unstated and nothing has been recovered
+    DOCUMENTED = auto()
+    RECOVERED = auto()
+    UNKNOWN = auto()
 
 
 @value

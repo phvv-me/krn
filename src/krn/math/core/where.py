@@ -18,7 +18,7 @@ def _where(lower: Services, operands: tuple[Expr | None, ...], shape: Shape, spa
     """The select of `x` where the condition holds, else `y`: the two values must be one type, and the operands arrive
     aligned and adopted to it, so a literal takes the type of the other value."""
     condition, x, y = operands
-    assert condition is not None and x is not None and y is not None  # `where` takes three operands
+    assert condition is not None and x is not None and y is not None
     if condition.dtype != U1:
         raise CaptureError(span, f"`where` needs a u1 condition, got {condition.type}; compare with <, > or ==")
     if x.dtype != y.dtype:

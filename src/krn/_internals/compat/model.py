@@ -1,10 +1,3 @@
-"""The compatibility matrix as data: features, targets, and the support of each feature on each target.
-
-A cell has four fields that do not imply one another: its implementation (`status`), the evidence behind it, the result
-of what ran, and the reproducibility of its bits. `legal` is the one rule that joins evidence and result. The JSON form
-is sorted and versioned, so a regenerated file differs only where a cell changed.
-"""
-
 import json
 from collections.abc import Mapping
 from dataclasses import asdict, field
@@ -16,44 +9,44 @@ from ..dataclass import value
 from .requires import Requires
 
 SCHEMA = "krn.compat.matrix"
-VERSION = 5  # 4 carried the levels krn no longer has; a v4 file is rejected by version, not misread
+VERSION = 5
 
 
 class Status(StrEnum):
-    NATIVE = auto()  # one hardware instruction or library call
-    COMPOSED = auto()  # a software sequence: correct everywhere, with a cost
-    REFUSED = auto()  # the target cannot compile it; the note is the reason and `instead` the alternative
-    UNKNOWN = auto()  # not analyzed, or analyzed to an error krn does not classify as a refusal
+    NATIVE = auto()
+    COMPOSED = auto()
+    REFUSED = auto()
+    UNKNOWN = auto()
 
 
 class Evidence(StrEnum):
-    DECLARED = auto()  # a document or a table says so, and nothing ran it
-    COMPILE_TESTED = auto()  # krn captured and emitted it for this target, and the vendor compiler accepted it
-    DEVICE_TESTED = auto()  # it executed on the named device
+    DECLARED = auto()
+    COMPILE_TESTED = auto()
+    DEVICE_TESTED = auto()
 
 
 class Result(StrEnum):
-    PASS = auto()  # what ran agreed with what was expected
-    FAIL = auto()  # what ran did not agree
-    SKIP = auto()  # an optional lane was not run
-    EXPECTED_FAILURE = auto()  # a documented refusal, raised as documented
-    UNAVAILABLE = auto()  # a required device or tool is absent
-    UNKNOWN = auto()  # never run
+    PASS = auto()
+    FAIL = auto()
+    SKIP = auto()
+    EXPECTED_FAILURE = auto()
+    UNAVAILABLE = auto()
+    UNKNOWN = auto()
 
 
 class Reproducibility(StrEnum):
-    NATIVE = auto()  # the target's own arithmetic, with no promise about its bits
-    REPEATABLE = auto()  # identical bits for identical input bits under a declared envelope
-    PORTABLE = auto()  # identical bits across a named set of targets, operations and dtypes
-    UNKNOWN = auto()  # not decided
+    NATIVE = auto()
+    REPEATABLE = auto()
+    PORTABLE = auto()
+    UNKNOWN = auto()
 
 
 class Level(StrEnum):
     """How far a case ran. The examples and the receipts name the same levels."""
 
-    INSPECT = auto()  # read from a document or a table, nothing compiled
-    CAPTURE = auto()  # captured and emitted for a target
-    DEVICE = auto()  # an accelerator
+    INSPECT = auto()
+    CAPTURE = auto()
+    DEVICE = auto()
 
     def evidence(self) -> Evidence:
         match self:

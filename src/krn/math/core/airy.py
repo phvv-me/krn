@@ -1,11 +1,3 @@
-"""The Airy functions Ai and Bi of `krn.math` and their derivatives, as scipy.special (airy, airye) and torch.special
-(airy_ai). For x above 9.5 they are the Abramowitz and Stegun 10.4.59 to 10.4.62 asymptotic forms in zeta = 2/3 x**1.5,
-with the terms built by recurrence; for 0.5 below x at most 9.5 they are the modified Bessel functions of order 1/3 and
-2/3 of zeta (DLMF 9.6.2 and 9.6.6 and their derivatives) through the kv and iv of this package; for -2 at most x at most
-0.5 they are the Maclaurin series of f and g (A&S 10.4.2 to 10.4.5); for x below -9.5 they are the A&S 10.4.60 to
-10.4.63 forms in zeta. Between -9.5 and -2 they are the Bessel functions of the first kind of order 1/3 and 2/3 of zeta
-(`krn.math.jv`), by DLMF 9.6.6."""
-
 from ..._internals.operation import operation
 from ...types.numbers.floating import fp
 from ._airy_unscaled import _airy_unscaled

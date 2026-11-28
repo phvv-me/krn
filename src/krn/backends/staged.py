@@ -1,5 +1,3 @@
-"""A launch a backend encoded once, which a later launch of the same arguments submits again."""
-
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from typing import TYPE_CHECKING

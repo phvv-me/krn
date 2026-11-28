@@ -4,7 +4,6 @@ from ..._internals.operation import operation
 from ...facts.targets import Apple
 from ...types.numbers.floating import f32, fp
 
-# the approximate f32 version: STEPS recurrence steps up to LIMIT, then the asymptotic series in 1 / y**2
 STEPS = 6
 LIMIT = 6.0
 PI = 3.141592653589793

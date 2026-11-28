@@ -1,13 +1,3 @@
-"""The natural logarithm of every number type, in one file.
-
-    log(x, *, method=None)
-
-`method` picks one of 2 versions when the kernel is compiled, and the result has the type of x. A call that names
-none takes the fastest, which is all a type with one version needs. `"approx"` is NVIDIA's fast instruction
-for an f32, and `"precise"` the function of the device, or krn's own kernel where that is faster, as on a CPU. A
-type or a device with no approximate body takes the precise version: Metal has one logarithm.
-"""
-
 from ... import math
 from ..._internals.forms import Versioned
 from ..._internals.operation import operation

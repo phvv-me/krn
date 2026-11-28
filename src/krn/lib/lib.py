@@ -1,24 +1,3 @@
-"""One call reaches the best implementation on the machine: a vendor library or one of our kernels.
-
-The root `lib` names this dispatch module; the dense and sparse algebra it routes to is the package `krn.la`.
-
-    lib.matmul(a, b, epilogue=Epilogue.BIAS_GELU, bias=bias)
-    lib.spmv(csr, x)
-
-A sparse matrix is a struct of dense tensors (`krn.la.sparse`), and a vendor sparse library is one more candidate
-next to our kernels, which run every format.
-
-Candidates are classes in vendor adapter modules (`lib_cublaslt`, `lib_cusparse`, `lib_mps`, `lib_ours`), imported by
-name when the machine lists their library, or when it is NVIDIA, whose wheels the loader cannot see. A library whose
-adapter is planned gets a `Planned` candidate that refuses by name. A candidate that cannot run says why in
-`unavailable` or `refusal`, and one that finds out only
-while planning raises `Declined`. A `contender` is a variant (one cuSPARSE algorithm, one of our two SpMV kernels) that
-no static order picks and the tuner times against the leaders on the caller's own operands.
-
-Use krn.configure(lib=krn.Lib(mode="ours", matmul="vendor", tune="off")) or krn.config.lib.matmul.
-Each dispatch reads the current immutable snapshot; library filters have no environment form.
-"""
-
 import asyncio
 import logging
 import os
@@ -77,11 +56,10 @@ from .candidates import (
 )
 
 log = logging.getLogger(__name__)
-TUNE_MILLISECONDS = 20.0  # the length of one timed window of the tuner
+TUNE_MILLISECONDS = 20.0
 TUNE_WINDOWS = 4
 
 
-# The vendor libraries a target must list in `Target.libraries` to use: a library outside this set has no vendor limit.
 VENDOR_LIBRARIES = frozenset({"cublaslt", "cusparse", "hipblaslt", "mps", "mkl", "onednn"})
 
 
@@ -125,11 +103,11 @@ class Dispatcher:
     seen: dict[str, int] = field(default_factory=dict)
     measuring: list[Thread] = field(default_factory=list)
     measurements: list[Measurement] = field(default_factory=list)
-    failed: BaseException | None = None  # a measuring thread's failure, raised on the caller's next launch
+    failed: BaseException | None = None
     choices: dict[tuple[type[Candidate], Problem], Choice] = field(default_factory=dict)
     declined: dict[tuple[type[Candidate], Problem], dict[str, str]] = field(default_factory=dict)
     scope: NumericContract = field(default_factory=NumericContract)
-    streams: weakref.WeakSet[Stream] = field(default_factory=weakref.WeakSet)  # the streams launches have used so far
+    streams: weakref.WeakSet[Stream] = field(default_factory=weakref.WeakSet)
 
     def launch[O: OperationOperands](
         self, kind: type[Candidate[O]], problem: Problem, operands: O, stream: Stream
@@ -143,7 +121,7 @@ class Dispatcher:
         try:
             self._launch(kind, problem, operands, stream, layout)
         finally:
-            for name in layout:  # a decline for these operands' layout does not hold for the next call's
+            for name in layout:
                 self.declined.get((kind, problem), {}).pop(name, None)
 
     def _launch[O: OperationOperands](
@@ -152,9 +130,9 @@ class Dispatcher:
         while True:
             candidate = self.choose(kind, problem, capturing=stream.capturing, operands=operands)
             streams = len(self.streams | {stream})
-            self._refuse_streams(candidate, problem, streams)  # refuses before anything is enqueued
+            self._refuse_streams(candidate, problem, streams)
             if problem.arithmetic is not None:
-                self._effective(candidate, problem)  # refuses before anything is enqueued
+                self._effective(candidate, problem)
             try:
                 candidate.run(problem, operands, stream)
             except Declined as reason:
@@ -164,7 +142,7 @@ class Dispatcher:
                 self.choices.pop((kind, problem), None)
                 log.info("lib: %s declined %s: %s", candidate.name, problem.op, reason)
             else:
-                self.streams.add(stream)  # counted only once it has enqueued, so a refused launch leaves no trace
+                self.streams.add(stream)
                 return
 
     def resolved(self, problem: Problem) -> Problem:
@@ -268,13 +246,13 @@ class Dispatcher:
             operands is not None
             and len(eligible) > 1
             and not capturing
-            and not _bit_exact(problem.contract.reproducibility)  # timings differ between runs, so the winner would too
+            and not _bit_exact(problem.contract.reproducibility)
             and (self.tune == "eager" or (self.tune == "lazy" and seen == 8))
         ):
             contest = [*pool, *(c for c in eligible if c.contender)]
             thread = Thread(target=self._measured, args=(choice.key, problem, contest, operands), daemon=True)
             self.measuring.append(thread)
-            thread.start()  # the caller never waits
+            thread.start()
         return pool[0]
 
     def _stored(self, choice: Choice, eligible: Sequence[Candidate], problem: Problem) -> Candidate | None:
@@ -294,7 +272,6 @@ class Dispatcher:
                 problem.op,
             )
         elif all(c.name != stored for c in choice.eligible):
-            # a graph capture filters a candidate out of `eligible` without disqualifying it, so only `choice` decides
             log.info("lib: %s is no longer eligible for %s; its stored winner is dropped", stored, problem.op)
             self.tuning.drop(choice.key)
         return None
@@ -389,10 +366,10 @@ class Dispatcher:
             Measurement(key, algorithms[name], problem.contract.key, ms) for name, ms in times.items()
         ]
         if not (contest := [c for c in contest if c.name in times]):
-            return  # every candidate declined; the call itself raises when it runs
+            return
         best = min(contest, key=lambda c: times[c.name])
         if times[best.name] > 0.9 * times[contest[0].name]:
-            best = contest[0]  # within 10 percent is noise: keep the static preference of the target
+            best = contest[0]
         self.tuning.put(key, best.name, self._envelope(best, problem, best.name).key)
         log.info("lib: %s %s -> %s %s", problem.op, problem.bucket, best.name, times)
 
@@ -401,11 +378,9 @@ class Dispatcher:
     ) -> dict[str, float]:
         device = default_device()
         stream = device.stream()
-        with stream:  # the private output is allocated in this stream's order, which a device with ordered memory needs
+        with stream:
             operands = operands.private(device)
         times: dict[str, float] = {}
-        # The candidate timed first reads slow on tiny products (measured: 42 us for a 12 us kernel), so a second
-        # sweep in the opposite order gives every candidate a turn that is not the first.
         for sweep in (list(contest), list(reversed(contest))):
             for candidate in sweep:
                 if (milliseconds := await self._window(candidate, problem, operands, stream)) is not None:
@@ -419,7 +394,7 @@ class Dispatcher:
         of the candidate's own kernel while it is timed is a decline too: one contender that cannot run the problem
         leaves the contest to the others, and an exception would end the whole measurement without a winner."""
         try:
-            candidate.run(problem, operands, stream)  # warm-up: plans and workspaces stay out of the timing
+            candidate.run(problem, operands, stream)
         except (Declined, TargetError) as reason:
             log.info("lib: %s declined %s while timing: %s", candidate.name, problem.op, reason)
             return None
@@ -436,7 +411,7 @@ class Dispatcher:
             end = stream.record()
             await end
             windows.append(end.elapsed_since(begin) / repeats)
-        return min(windows[1:])  # the first window lets the clocks ramp up; the host adds noise to the others
+        return min(windows[1:])
 
 
 def fingerprint(candidates: Mapping[Op, Sequence[Candidate]]) -> str:
@@ -460,14 +435,13 @@ def _dispatcher(key: str, target: Target) -> Dispatcher:
     missing."""
     snapshot = _snapshots[key]
     machine = System.detect()
-    listed: list[Candidate] = [*lib_ours.CANDIDATES]  # each adapter lists its instances
+    listed: list[Candidate] = [*lib_ours.CANDIDATES]
     if "MetalPerformanceShaders" in machine.libraries:
         listed += lib_mps.CANDIDATES
     if "cublaslt" in target.libraries:
         listed += lib_cublaslt.CANDIDATES
     if "cusparse" in target.libraries:
         listed += lib_cusparse.CANDIDATES
-    # a planned candidate is refused by name when the machine lists its library
     listed += [candidate for candidate in PLANNED if candidate.library in machine.libraries]
     found: dict[Op, list[Candidate]] = {op: [] for op in Op}
     for candidate in listed:
@@ -615,8 +589,8 @@ def matmul(
     precision = Compute(precision)
     result = out if out is not None else device._empty(product_type(a.dtype, b.dtype), a.shape[0], b.shape[1])
     problem = _matmul_problem(a, b, result.dtype, device.target, precision, epilogue, options, requirement)
-    if precision.reduced:  # after the refusals, so a mode a target cannot run is refused without a warning first
-        caller = sys._getframe(2)  # frame 1 is the retained wrapper; the user's call is frame 2
+    if precision.reduced:
+        caller = sys._getframe(2)
         _warn_reduced_accumulation(precision, device.target.arch, Span(caller.f_code.co_filename, caller.f_lineno, 1))
     operands = Operands(a, b, result, bias)
     dispatcher(device.target).launch(MatmulCandidate, problem, operands, stream)

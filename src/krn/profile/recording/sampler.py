@@ -12,7 +12,6 @@ if TYPE_CHECKING:
     from ...hw.devices.base import Adapter
     from .recorder import SpanRecorder
 
-# Why a vendor's device lists no processes, and the remedy that fits that vendor's driver.
 _UNATTRIBUTED: dict[Vendor, tuple[str, str]] = {
     Vendor.NV: (
         "the driver returned no process list for this device, so no reading can be attributed to this process",

@@ -1,5 +1,3 @@
-"""Hardware-gated optional dependency recommendations."""
-
 from typing import Literal
 
 from patos import value_dispatch

@@ -1,5 +1,3 @@
-"""Log sites: one per log call in a kernel, interned on every field and numbered in a table a cached program reloads."""
-
 from typing import Self
 
 from .._internals.dataclass import value

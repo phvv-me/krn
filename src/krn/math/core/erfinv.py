@@ -1,10 +1,3 @@
-"""The inverse error functions and the scaled complementary error function of scipy.special, as plain krn code over the
-strict primitives of `krn.math`. erfinv and erfcinv start from Giles's single-precision approximation of the inverse
-error function, whose tail variable is -log of the product of the operand's two complements, and take four Newton
-steps: on erf where erf resolves the step, and on log erfc of the exact complement in the tail. erfcx is exp(x**2)
-erfc(x) below 2 and the Laplace continued fraction above. erfinv takes `method=`: on an Apple GPU its approximate
-version is Giles's estimate alone, as CUDA's erfinvf and Mojo write it."""
-
 from ... import math
 from ..._internals.forms import RealVersioned
 from ..._internals.operation import operation
@@ -35,7 +28,6 @@ def erfinv[F: fp](y: F) -> F:
     return math.where(magnitude < 1.0, value, math.where(magnitude == 1.0, y * math.inf, math.nan))
 
 
-# every f32 in (-1, 1) with a normal result, on the M4 Pro, 2026-11-27 (worst: 3.756 at 0.2718, 2.252 at 5.3e-38)
 erfinv.within(f32, approx={Apple: 3.76}, precise={Apple: 2.26})
 
 

@@ -1,11 +1,3 @@
-"""The checked signature of a device function: the types its parameters and result are declared with, and its effects,
-transitively through the device functions its body calls by name.
-
-A `FunctionVal` is the one representation of a named `def`, a local `def` and a `lambda`, so a signature is computed
-from the definition it holds and never kept apart from it. Capture checks a call against the declared types, and the
-effects of a callee reach its caller, so a summary is what a callback has to satisfy.
-"""
-
 import ast
 from collections.abc import Iterator, Mapping
 from dataclasses import replace
@@ -21,9 +13,8 @@ from .source import Resolved
 if TYPE_CHECKING:
     from .capture import FunctionVal
 
-# the composed collectives: capture inlines the `cg` kernels that spell them with shuffles, so no row prints them
 COMPOSED = frozenset({"block.sum"})
-GROUPS = ("", *operation.Group)  # the threads a collective needs, narrowest first; "" is none
+GROUPS = ("", *operation.Group)
 
 
 def collective(name: str) -> bool:
@@ -55,8 +46,8 @@ type Typed = Resolved | Unbound | DeclaredTile | None
 @value
 class Parameter:
     name: str
-    type: Typed  # None when the parameter is not annotated
-    default: bool  # a call may leave it out
+    type: Typed
+    default: bool
 
 
 @value
@@ -127,11 +118,9 @@ def _effects(fn: FunctionVal, active: frozenset[ast.FunctionDef]) -> Effects:
     own = list(_own_nodes(definition))
     local = {n.id for n in own if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
     local |= {n.name for n in own if isinstance(n, ast.FunctionDef)}
-    local -= set(params)  # a reassigned parameter still stands for the caller's argument before its first assignment
+    local -= set(params)
     aliases = _aliases(own)
     callees = {n: fn.callee(n.func.id) for n in own if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
-    # a store's base and an argument of a device function are no read of their contents: a callee's reads reach here
-    # through `_through`, and a plain store reads nothing of the buffer it writes (an augmented one loads it first)
     passed = {arg for call, callee in callees.items() if callee is not None for arg in _arguments(call)}
     augmented = {n.target for n in own if isinstance(n, ast.AugAssign)}
     references = {

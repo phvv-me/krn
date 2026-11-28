@@ -1,8 +1,3 @@
-"""The lane ownership of a tile printed as IR: the row-major coordinates of the element that a lane holds in each
-register, computed from the lane's index by the layout's own strides (`compiler/lanes.py`). A thread then reads and
-writes only the elements it owns. A register is a constant, so each coordinate is one multiply or add and a mixed-
-radix split."""
-
 from collections.abc import Iterator
 from math import prod
 
@@ -44,7 +39,7 @@ from ...frontend.blocks import BLOCK_TEMPLATES, BlockKind
 from ..dataclass import value
 from .function import Function
 
-TREE_DTYPES = (F16, BF16, F32)  # the float reductions the lane tree computes, widened to float32 first
+TREE_DTYPES = (F16, BF16, F32)
 
 
 class Distribution:
@@ -182,9 +177,7 @@ def reads_in_place(reduce: Reduce, lanes: int, sequential: bool) -> bool:
     i * ceil(cols / lanes) on: the elements t, t + lanes, ... of that row, which `LaneTree` deals it in index order. A
     `sequential` block folds each row on its thread, so no reduction reads in place there."""
     tile = reduce.operand.type
-    tree = (
-        reduce.acc in TREE_DTYPES or reduce.op is Reduction.COUNT
-    )  # a count is the integer lane tree of the same lanes
+    tree = reduce.acc in TREE_DTYPES or reduce.op is Reduction.COUNT
     if sequential or not isinstance(tile, TileType) or tile.layout is not LayoutKind.CYCLIC or not tree:
         return False
     *leading, cols = tile.shape

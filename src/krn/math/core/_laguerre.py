@@ -21,6 +21,5 @@ def _laguerre[F: fp](n: i32 | int, x: F) -> F:
         index = index + 1.0
     infinite = _leading_power(n, -x)
     zero = _zero_like(x)
-    # x - x is NaN for an infinite x, where the recurrence computes inf - inf, and for a NaN x, which stays one
     reached = math.where(x - x != 0.0, math.where(x == x, infinite, current), _past(infinite, current))
     return math.where(n < 0, zero, math.where(n == 0, zero + 1.0, reached))

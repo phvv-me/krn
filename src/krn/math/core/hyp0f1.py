@@ -1,8 +1,3 @@
-"""The confluent and Gauss hypergeometric functions of scipy.special, as plain krn code over fixed-count power series.
-hyp1f1 uses Kummer's transformation for negative arguments, so every term of its series is positive; hyp2f1 uses
-Pfaff's transformation for z below -1/2, and its series converges for z below one. Each docstring states its domain
-and its measured error."""
-
 from ..._internals.operation import operation
 from ...types.numbers.floating import fp
 

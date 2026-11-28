@@ -14,7 +14,7 @@ def _beta_prefactor[F: fp](a: F, b: F, x: F) -> F:
     left = math.where(math.abs(offset) < 0.5 * a, a * math.log1p(offset / a), a * math.log(x * total / a))
     right = math.where(math.abs(offset) < 0.5 * b, b * math.log1p(-offset / b), b * math.log((1.0 - x) * total / b))
     constant = 0.5 * math.log(a * b / total) - 0.9189385332046727 + _beta_stirling(total) - _beta_stirling(a)
-    exponent = left + (right + (constant - _beta_stirling(b)))  # the small terms first, so one rounding meets the large
+    exponent = left + (right + (constant - _beta_stirling(b)))
     return math.exp(exponent)
 
 

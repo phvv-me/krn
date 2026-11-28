@@ -10,7 +10,7 @@ def _erfc_tail[F: fp](ax: F) -> F:
     """fdlibm's erfc on [1.25, inf): exp(-z * z - 9/16) * exp((z - ax) * (z + ax) + R / S) / ax, with z the 12-bit high
     part of ax, so that z * z is exact. The exponent is split so that its rounding stays small. Past 28 the value
     underflows, so ax is clamped."""
-    t = ax if ax < 28.0 else recip(ax) * 0.0 + 28.0  # 28 for every larger ax, infinity included
+    t = ax if ax < 28.0 else recip(ax) * 0.0 + 28.0
     s = 1.0 / (t * t)
     numerator = polyval(
         s,

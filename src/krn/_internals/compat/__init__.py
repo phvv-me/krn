@@ -1,8 +1,3 @@
-"""The compatibility matrix: which features compile on which targets, as data.
-
-`krn._internals.compat.analyze.analyze` builds a matrix from probes; `dumps` and `loads` write and read its JSON.
-"""
-
 from .model import (
     Evidence,
     Feature,

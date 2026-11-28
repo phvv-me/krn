@@ -1,5 +1,3 @@
-"""HIP properties and optional SMI management readings."""
-
 from collections.abc import Callable
 from functools import partial
 from typing import TYPE_CHECKING
@@ -74,9 +72,6 @@ def _peak(handle: ProcessorHandle) -> PeakRates:
     smi = amdsmi
     if smi is None:
         return PeakRates()
-    # gpu_metrics reports bandwidth at MAX memory clock in decimal GB/s;
-    # vram_info's value is at CURRENT clock, unsuitable as a static peak.
-    # https://rocm.docs.amd.com/projects/amdsmi/en/latest/reference/amdsmi-py-api.html
     reader = getattr(smi, "amdsmi_get_gpu_metrics_info", None)
     metrics = (_smi(lambda: reader(handle)) if reader is not None else None) or {}
     value = positive(lambda: metrics["vram_max_bandwidth"])

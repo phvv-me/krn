@@ -1,9 +1,3 @@
-"""The kernels of the convolution family; `Call` picks one and lays the tensors out for it.
-
-The tap and the channel step are counters that the one loop carries: a loop nested around a product, or a division by
-a run-time extent, costs as much as a step does (L1_063 at mid on the M4 Pro, 2026-11-27: 65 ms nested, 37.6 carried).
-"""
-
 from ... import Tensor, block, kernel, zeros
 from ... import types as T
 from .constants import ROWS, STEP, TILE

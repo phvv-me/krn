@@ -1,12 +1,3 @@
-"""Prints the ordering points of a kernel: the memory fences, the cluster barrier of sm_90a, and the grid barrier.
-
-A fence is the dialect's fence at the order and scope its name spells: NVVM's `fence` instruction, or Metal's
-`air.atomic.fence`. The proxy fence is `llvm.nvvm.fence.proxy.async`.
-The cluster barrier is the `barrier.cluster` pair, arrive then wait. The grid barrier is sense-reversing over the
-launch's workspace `krn.grid`, a u32 arrival count followed by a u32 generation: the first thread of each block arrives
-on the count at device scope, the last arrival resets the count and bumps the generation, and the others spin until the
-generation moves. Each block brackets the protocol with `barrier0`, so its other threads wait for their first thread."""
-
 from ...errors import Span, TargetError
 from .coordinates import Coordinates
 from .function import Function
@@ -14,8 +5,8 @@ from .llvm_type import TARGET
 from .parameter import Parameter
 from .pointer import Pointer
 
-GRID = "krn.grid"  # the launch's grid-barrier workspace, a cooperative kernel's last parameter after krn.err
-GRID_SPACE = 1  # the address space of the workspace, the same as the launch's tensors'
+GRID = "krn.grid"
+GRID_SPACE = 1
 GRID_PARAMETER = Parameter(type=Pointer.of(GRID_SPACE), name=GRID)
 PROXY_FENCE = "llvm.nvvm.fence.proxy.async"
 FENCES = {

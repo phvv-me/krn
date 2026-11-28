@@ -1,20 +1,3 @@
-"""Folds the named tile bindings of a kernel into the statement that reads them, so an elementwise chain is one
-expression.
-
-A named binding is a region of its own: the printer keeps each of its elements in a local array and fills the array in
-a loop of its own, and a store that reads it cannot take the wide path. A binding whose value reads its operands
-elementwise, with no collective, becomes a `Local` of the statement that reads it, which evaluates the value once per
-element where that statement reads it. A binding that a statement reads other than in place, or that more than one
-statement reads, stays a binding. The masked raises that guard a statement read with it: they take the same `Local`
-beside it, so a checked chain folds too.
-
-A binding folds only when all of these hold: its name is bound once in the whole kernel; every statement that reads
-the name stands later in the block of the binding itself, none in a nested block, and all of them end in one sink; each
-read is in place; the names its value reads are not bound again before the sink; and a value that loads from memory
-crosses no write, so only bindings and masked raises stand between it and its sink, and the sink does not store to a
-tensor it loads. A block is folded in a loop, a branch or the kernel body; the body of a `try` is not folded.
-"""
-
 from collections import Counter
 from collections.abc import Iterator, Sequence
 from dataclasses import replace

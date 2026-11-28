@@ -1,11 +1,3 @@
-"""Which values of a legal kernel live across a block barrier.
-
-A host thread suspends at a barrier and its function is entered again at the next one, so a value computed before the
-barrier is not defined where the function resumes: it has to live in the thread's frame, as a stack slot. A value is
-across a barrier when a barrier stands between its definition and a use, or when a loop that holds a barrier reads a
-value defined outside the loop (the next trip resumes after the barrier too). Positions number the operations in the
-order the printer prints them, so a nested region lies between the operation that owns it and the next one."""
-
 from collections.abc import Iterator
 
 from ....compiler.dtypes import Dtype
@@ -30,7 +22,7 @@ class _Positions:
         self.defined: dict[Value, int] = {}
         self.used: list[tuple[Value, int]] = []
         self.barriers: list[int] = []
-        self.loops: list[tuple[int, int]] = []  # the first and last position inside each loop
+        self.loops: list[tuple[int, int]] = []
         self.constants: set[Value] = set()
 
     def tick(self) -> int:
@@ -53,7 +45,7 @@ class _Positions:
         inner = tuple(op.regions())
         if inner:
             first = self.at + 1
-            if isinstance(op, For):  # the bound is read at the head of every trip, so it lies inside the loop
+            if isinstance(op, For):
                 self.used.append((op.stop, first))
             for region in inner:
                 self.region(region)
@@ -72,7 +64,7 @@ def crossing(body: Region) -> frozenset[Value]:
     found = set()
     for value, use in positions.used:
         if (definition := positions.defined.get(value)) is None or value in positions.constants:
-            continue  # a parameter or a literal is defined everywhere
+            continue
         if any(definition < b < use for b in positions.barriers) or any(
             first <= use <= last and definition < first for first, last in held
         ):

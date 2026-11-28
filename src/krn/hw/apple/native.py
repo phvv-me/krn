@@ -1,5 +1,3 @@
-"""Optional Apple private readers; failures have no reading."""
-
 import ctypes
 import struct
 

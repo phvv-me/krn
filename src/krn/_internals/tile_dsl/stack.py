@@ -1,9 +1,3 @@
-"""The entry points a tile DSL stack shares: whether its package is installed, the visible devices, and the loading of
-printed text as a module. The text is registered with `linecache` under a name of its own, so `inspect` reads the source
-of a decorated function as it does for a file.
-
-Each translator's stack imports its package inside the calls that need it, since the packages ship for Linux only."""
-
 import linecache
 from hashlib import sha256
 from importlib.util import find_spec

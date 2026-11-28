@@ -1,6 +1,3 @@
-"""Raise sites: the class a kernel raised, where, and the constructor arguments it passed,
-as krn._internals.records tags."""
-
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from functools import cached_property
@@ -10,7 +7,6 @@ from .._internals.dataclass import value
 from .._internals.records import JSON, Message, Scalar, Site, SiteTable, Tag
 from .._internals.records.jsonio import json_int, json_list, json_text
 
-# One argument: a runtime scalar takes its Tag, a str argument is a Message (constant text, or text built from scalars).
 type ArgTag = Tag | Message
 
 
@@ -65,7 +61,7 @@ class ErrorSiteTable(SiteTable[RaiseSite]):
     """The raise sites of a program: a raise with the same kernel, position, class and arguments keeps its id.
     Equality compares the sites in id order, under the same ids."""
 
-    _sites: list[RaiseSite]  # the entries equality compares; SiteTable.__init__ sets them
+    _sites: list[RaiseSite]
 
     def __hash__(self) -> int:
         """Hashed by its sites: an interned site changes the value, so hash a table once its kernel is captured."""

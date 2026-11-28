@@ -1,21 +1,3 @@
-"""Cooperative Groups, in the names of CUDA's `cooperative_groups`, written in the kernel language itself.
-
-A group value says which threads take part in a collective, so `reduce` and the scans name their participants instead
-of assuming the warp. The structs are small values whose methods delegate to `warp`, `block` and `grid`; capture reads
-this file like `sparse.py` and inlines them, so one lowering serves every target.
-
-    tile = cg.tiled_partition(cg.this_thread_block(), 8)
-    total = tile.reduce(x[i], cg.plus)          # also cg.reduce(tile, x[i], cg.plus)
-
-How each group lowers: a `Tile` of up to `warp.size()` lanes by shuffles over its segment of the warp; a `ThreadBlock`
-by shuffles inside each warp and one slot per warp in shared memory (the block must be a whole number of warps);
-`Coalesced`, `labeled_partition` and `binary_partition` by the active mask or `match_any` of the warp; `Grid` by the
-grid barrier, which needs a cooperative launch; `Cluster` by the cluster barrier of sm_90a and later. A target that
-cannot do one refuses it at capture, naming the reason and the architectures that can. A method that CUDA documents
-for tiles only (`reduce`, the scans) is extended to blocks. `exclusive_scan` takes the identity of its operator and
-gives rank 0 that value, so no operator inherits a zero it does not have.
-"""
-
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from typing import overload
@@ -27,12 +9,9 @@ from ..records import Const, struct
 from ..scopes import ffs, popc, shared_array
 from . import block, cluster, grid, warp
 
-BLOCK_THREADS = 1024  # the most threads a block holds, so its slots hold one value a warp
+BLOCK_THREADS = 1024
 type Operator[T] = Callable[[T, T], T]
 type PairOperator[T, U] = Callable[[T, U, T, U], tuple[T, U]]
-
-# `Scalar` has no operators for the checkers, so each operator is an overload for the typed face and a plain body for
-# capture, which reads the body and types it by the arguments.
 
 
 @overload
@@ -142,7 +121,6 @@ def bit_xor(a, b):
     return a ^ b
 
 
-# Comparisons for the checkers, as the operators above: `Scalar` has none, so the arg reduction calls these.
 @overload
 def ranks_above[T: Scalar](a: T, b: T) -> bool: ...
 
@@ -436,9 +414,6 @@ class Tile(Subgroup):
         return self.parent.size() // self.lanes
 
     def mask(self) -> u64:
-        # a tile as wide as the warp is every lane, and its mask is a constant of the tile's width, which the SIMD-group
-        # barrier of Apple requires; a narrower tile shifts its width to its base, a bit mask of the lane that is below
-        # the warp size because tiles are powers of two, so the plain shift is in range
         return (
             u64((1 << self.lanes) - 1)
             if self.lanes == warp.size()
@@ -721,10 +696,6 @@ def exclusive_scan[T: Scalar](group: Group, x: T, op: Operator[T], identity: T) 
     return group.exclusive_scan(x, op, identity)
 
 
-# The warp kernels are the bodies of the operations `warp.sum`, `warp.exclusive_sum`, `warp.argmax` and `warp.argmin`,
-# which capture expands at each call, so every target that has shuffles lowers them through the tree below unless a
-# native row takes the call. `block.sum` is the only collective still composed through a table, `COMPOSED_COLLECTIVES`
-# in capture, which inlines `block_sum` below.
 @kernel
 def warp_sum[T: Scalar](x: T) -> T:
     return tiled_partition(this_thread_block(), warp.size()).reduce(x, plus)

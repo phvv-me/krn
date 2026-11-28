@@ -1,11 +1,3 @@
-"""The arithmetic of a complex value of 2 narrow floats, a byte each.
-
-`c16` has 65,536 codes, too many for a table of every pair, so its operators are written on its 2 parts, each of which
-computes by the tables of its type: every operation of a part rounds once, as the halves of a `c32` do. A function
-of one value is 2 tables of the 2 codes of its operand (`krn.compiler.tabled`), so it is the exact result with each
-part rounded once. Capture calls each row here for the operator or the function it names.
-"""
-
 from .. import math
 from ..frontend.kernel import kernel
 from ..types.numbers.floating import cfp

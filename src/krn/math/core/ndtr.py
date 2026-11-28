@@ -1,7 +1,3 @@
-"""The normal distribution functions and the logistic and logit functions of scipy.special, as plain krn code over
-erfc, erfcx, erfcinv and softplus. ndtr is 0.5 erfc(-x / sqrt 2); log_ndtr uses erfcx below zero, so its tail stays
-finite where ndtr underflows; ndtri is -sqrt 2 erfcinv(2 p), and ndtri_exp composes it with exp."""
-
 from ... import math
 from ..._internals.forms import RealVersioned
 from ..._internals.operation import operation

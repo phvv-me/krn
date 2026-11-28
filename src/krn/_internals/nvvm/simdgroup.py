@@ -1,12 +1,3 @@
-"""The simdgroup matrix of Apple's AIR: 8x8 blocks held by one simdgroup, loaded and stored from threadgroup memory and
-multiplied into float32 accumulators. A simdgroup's lanes hold no element of a block that the tile layout names, so the
-blocks are read and written through memory only, never through a lane's registers.
-
-The symbols are the ones Apple's own libraries call (`air.simdgroup_matrix_8x8_*`). The pairing of the two `<2 x i64>`
-operands of a load and a store follows Apple's call sites and is checked by the differential test on the M4 Pro.
-Operands are float16 blocks, or float32 blocks under reproducibility=native (the planner keeps other modes on the fold).
-"""
-
 from ...compiler.dtypes import F16, F32, Dtype
 from ...compiler.matrix import MMA_COLS, MMA_ROWS
 from ...errors import Span
@@ -14,11 +5,10 @@ from .address import SHARED_SPACE, TileAddress
 from .distribute import Fragment, block_origin
 from .function import Function
 
-BLOCK = 8  # the side of one simdgroup matrix
-ZERO = "zeroinitializer"  # an all-zero accumulator, which Apple's calls pass as their starting value
-STORE = "air.simdgroup_matrix_8x8_store.v64f32.p3f32"  # threadgroup stores are not in Apple's libraries: see the probe
-DEVICE_STORE = "air.simdgroup_matrix_8x8_store.v64f32.p1f32"  # the same store into device memory
-# The load and multiply symbols of each operand dtype: the block's LLVM element and vector, and Apple's names for them.
+BLOCK = 8
+ZERO = "zeroinitializer"
+STORE = "air.simdgroup_matrix_8x8_store.v64f32.p3f32"
+DEVICE_STORE = "air.simdgroup_matrix_8x8_store.v64f32.p1f32"
 BLOCKS = {
     F16: ("half", "<64 x half>", "air.simdgroup_matrix_8x8_load.v64f16.p3f16", "v64f32.v64f16.v64f16.v64f32"),
     F32: ("float", "<64 x float>", "air.simdgroup_matrix_8x8_load.v64f32.p3f32", "v64f32.v64f32.v64f32.v64f32"),

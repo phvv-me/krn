@@ -1,18 +1,3 @@
-"""Proofs that a kernel `while` loop finishes, read from its source.
-
-A loop finishes when one integer counter in its test moves toward a bound on every pass, and the body keeps that bound.
-The proof reads the source, so a short-circuit `and` still bounds the loop: `i < n and load(v, i)` stops at `n` whatever
-the call returns. Each form moves the counter exactly once per pass, at the top level of the body:
-
-- a rising counter `c < b` moved by `c += 1`;
-- a falling counter `c > b` moved by `c -= 1`, or halved by `c //= k` (k >= 2) or `c >>= k` (k >= 1) when `b` is a
-  constant the counter cannot pass: 0 for `>`, and 1 for `>=`.
-
-A unit step cannot wrap the counter, because the comparison has already converted the bound to the counter's type. A
-`continue` of the loop may follow the step, never precede it, since it would skip the step. A step of any other size,
-a counter assigned under an `if`, a `continue` ahead of the step, and a bound the test or the body changes are refused.
-"""
-
 import ast
 from collections import Counter
 from collections.abc import Iterator, Sequence

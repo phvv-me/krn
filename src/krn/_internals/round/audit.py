@@ -1,5 +1,3 @@
-"""Evidence audit of the roadmap: each path, test and item id a page names, checked against the tree and item states."""
-
 import logging
 import re
 import sys

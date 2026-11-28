@@ -1,14 +1,3 @@
-"""The host elementwise ops of a device tensor: the unary math of `krn.math` (`x.gelu()`, `x.tanh()`, ...)
-and the operators `+ - * / **` between a device tensor and a Python number or a same-shape device tensor.
-
-Each op is one library kernel over the flat storage of its operands, one element per thread. A kernel takes its scalar
-function as a kernel argument, so one generic kernel per arity serves every function in the tables below. A float of at
-most 32 bits computes in f32, and one cast returns the operand's type. A function with versions (`tanh`) computes in
-the element's own type instead, whatever number type that is, as it does for one value in a kernel, and takes
-`method=`. A view whose elements are not row-major is copied first, with a PerformanceWarning that names the copy's
-bytes, so the kernel reads one dense vector.
-"""
-
 import warnings
 from collections.abc import Callable
 from math import prod
@@ -182,7 +171,6 @@ _UNARY: Final = {
     "erf": _erf,
     "neg": _neg,
 }
-# the functions with versions, each computed in the element's own type: the kernel of each `method=`
 _VERSIONS: Final = {
     "exp": {"approx": _exp, "precise": _exp_precise, "native": _exp_native},
     "log": {"approx": _log, "precise": _log_precise, "native": _log_native},

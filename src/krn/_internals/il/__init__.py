@@ -1,13 +1,3 @@
-"""krn's planned language: one IL in three stages (portable, planned, legal), each checked by its verifier.
-
-Private to krn: users and examples never import it. The pieces:
-
-- `types`, `values`, `ops`, `regions`: what a kernel is made of.
-- `builder`: `Builder` and `KernelBuilder` to make it, `Rewriter` to rebuild it.
-- `verify`: `portable`, `planned` and `legal` check a kernel against its stage.
-- `context`: `Refusal`, `Context` and the `Pass` contract.
-"""
-
 from . import ops, verify
 from .builder import Branch, Builder, KernelBuilder, Loop, Loop2, Rewriter
 from .context import Context, Pass, Refusal

@@ -1,12 +1,3 @@
-"""The vendor nodes of the legal stage, one class an instruction a target spells.
-
-Each node is one call: its operands already have the types its spelling takes, because the rows of `nv`, `apple` and
-`host` split wide values into 32-bit words and build clamps, strides and masks as planned arithmetic. The attribute
-values are the spellings the printer reads (`shfl.sync.bfly`, `redux.sync.umin`), so a StrEnum member is its text. The
-dotted names are the ones `krn.lang.nv` and `krn.lang.apple` expose. `/tmp/krn/il/legal-nodes.txt` gives each node's
-LLVM spelling.
-"""
-
 from enum import StrEnum, auto
 from typing import ClassVar
 
@@ -19,14 +10,14 @@ class NVShuffle(StrEnum):
     IDX = auto()
     UP = auto()
     DOWN = auto()
-    BFLY = auto()  # the xor of CUDA's own name
+    BFLY = auto()
 
 
 class NVVote(StrEnum):
     BALLOT = auto()
     ALL = auto()
     ANY = auto()
-    UNI = auto()  # every lane of the mask agrees
+    UNI = auto()
 
 
 class NVRedux(StrEnum):
@@ -74,9 +65,9 @@ class NarrowFormat(StrEnum):
 
 
 class Rounding(StrEnum):
-    RM = auto()  # toward minus infinity
-    RP = auto()  # toward plus infinity
-    RZ = auto()  # toward zero
+    RM = auto()
+    RP = auto()
+    RZ = auto()
 
 
 class RoundedOp(StrEnum):

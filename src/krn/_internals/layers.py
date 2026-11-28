@@ -1,10 +1,3 @@
-"""The three layers a backend is built from, each with its own identity type and its own versioned registry.
-
-A compiler identity names what wrote a program's text. A device runtime names the vendor's devices, memory and launches.
-A library adapter wraps a vendor library that a candidate may call. Each registry holds one layer only, so a library is
-never listed as a compiler.
-"""
-
 from abc import ABC, abstractmethod
 from enum import StrEnum, auto
 from typing import TYPE_CHECKING, ClassVar

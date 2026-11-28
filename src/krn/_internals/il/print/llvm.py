@@ -1,6 +1,3 @@
-"""The LLVM text of the IL's types, for one dialect: a scalar is `ScalarType`'s, a vector is LLVM's, and a pointer is
-the dialect's pointer of the address space its `Space` names."""
-
 from ....compiler.dtypes import Dtype, Kind
 from ....errors import Span
 from ...nvvm.dialect import Dialect
@@ -9,7 +6,7 @@ from ...nvvm.memory import GLOBAL_SPACE, SHARED_SPACE
 from ..context import Refusal
 from ..types import PtrType, Space, Type, VecType, VendorType
 
-SIMDGROUP_BLOCK = "apple.simdgroup_matrix"  # the vendor type of an 8x8 block held by one simdgroup
+SIMDGROUP_BLOCK = "apple.simdgroup_matrix"
 BLOCK_ELEMENTS = 64
 
 
@@ -34,13 +31,13 @@ class Types:
     def of(self, type_: Type, span: Span | None = None) -> str:
         """The LLVM type of a value of `type_`."""
         match type_:
-            case Dtype(kind=Kind.PY_FLOAT):  # a launch's Python float is the double the argument block holds
+            case Dtype(kind=Kind.PY_FLOAT):
                 return "double"
             case Dtype():
                 return ScalarType.of(type_, span)
             case VecType(n=n, dtype=dtype):
                 part = ScalarType.of(dtype, span)
-                if part.startswith("<"):  # LLVM has no vector of vectors: a complex or rational is one already
+                if part.startswith("<"):
                     raise Refusal(str(type_), "a vector of a multi-part element has no LLVM type", span)
                 return f"<{n} x {part}>"
             case PtrType(space=space):

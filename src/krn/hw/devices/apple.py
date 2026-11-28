@@ -1,5 +1,3 @@
-"""Metal identity and limits; IOKit supplies the GPU core count."""
-
 import time
 from collections.abc import Callable
 from dataclasses import replace
@@ -144,8 +142,6 @@ class AppleProbe(Probe[ReadingAdapter]):
         architecture = f"apple_m{generation}" if generation.isdigit() else None
         info = _mlx_info()
         mlx_name, mlx_arch = info.get("device_name"), info.get("architecture")
-        # Unified memory is the Metal runtime's own report that the GPU shares the CPU's memory, and Apple GPUs keep it
-        # cache coherent; the chip generation is not read.
         unified = device.hasUnifiedMemory()
         return AppleAdapter(
             vendor=Vendor.APPLE,

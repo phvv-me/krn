@@ -1,16 +1,3 @@
-"""Install krn into clean environments with pip and uv, run a script in each, and write a receipt of every row.
-
-Run `mb run --env krn python -m krn._internals.release SCRIPT --out DIR` from the workspace root. `--install local`
-(the default) builds one wheel and one sdist of this checkout, and each gets a row per installer; `--install
-krn==VERSION` installs that release from the index instead. A row makes a fresh venv, installs the requirement with each
-`--extra` as an extra, runs SCRIPT twice from an empty directory with only PATH, a fresh TMPDIR and KRN_TARGET (from
-`--target`) in its environment, then runs a probe with `-I`. A row fails when the installer warns about a missing extra,
-a step exits non-zero, or the probe disagrees with the artifact, the target or the import location. `--hide TOOL` drops
-every PATH directory holding an executable TOOL, and that row passes only when SCRIPT fails and its stderr names TOOL
-and "install". The exit code is 1 when any row fails. `receipt.json` under DIR records the git state, the artifact
-digests, every step's exit code, duration and output tail, and the frozen packages of each row.
-"""
-
 import hashlib
 import json
 import logging
@@ -34,7 +21,10 @@ from ..dataclass import value
 
 ROOT = Path(__file__).resolve().parents[4]
 LOG = logging.getLogger(__name__)
-APP = cyclopts.App(name="verify-install", help=__doc__.splitlines()[0])
+APP = cyclopts.App(
+    name="verify-install",
+    help="Install krn into clean environments with pip and uv, run a script in each, and write a receipt of every row.",
+)
 TIMEOUT = 900
 TAIL = 2000
 MISSING_EXTRA = ("does not provide the extra", "does not have an extra named")

@@ -1,6 +1,3 @@
-"""The spelling of a name in LLVM text. A user's name is any Python identifier, which may be non-ASCII, so a name LLVM
-does not read bare is printed quoted, with each byte outside printable ASCII and each quote or backslash escaped."""
-
 import re
 
 BARE = re.compile(r"[-a-zA-Z$._][-a-zA-Z$._0-9]*")

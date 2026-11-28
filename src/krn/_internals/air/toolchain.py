@@ -1,8 +1,3 @@
-"""The Metal toolchain that turns AIR text into a metallib: `metal-as` assembles the text and `metallib` links it
-into the library the Metal runtime loads. Both ship with Xcode's Metal Toolchain and are found through `xcrun` under
-`DEVELOPER_DIR`, so the Command Line Tools never answer for them.
-"""
-
 import logging
 import os
 import platform
@@ -21,7 +16,7 @@ log = logging.getLogger(__name__)
 
 XCODE = Path("/Applications/Xcode.app/Contents/Developer")
 REMEDY = "install Xcode's Metal Toolchain: xcodebuild -downloadComponent MetalToolchain"
-TIMEOUT = 300  # seconds, bounding a hung assembler
+TIMEOUT = 300
 
 
 class AssemblyError(RuntimeError):

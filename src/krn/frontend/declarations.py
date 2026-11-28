@@ -1,7 +1,3 @@
-"""The two bodies a declared operation may have, and no placeholder (CONTRIBUTING rule 44). A body either is real krn
-code, or calls one of these helpers: `intercepted_by_capture` for a declaration the kernel compiler lowers at its call,
-and `native_only` for an operation that has no host or portable form and only a target lowers natively."""
-
 from typing import NoReturn
 
 

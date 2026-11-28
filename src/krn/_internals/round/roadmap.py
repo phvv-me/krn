@@ -1,5 +1,3 @@
-"""The roadmap folder as the round reads it: each item's state, dependencies and writable paths, from its headings."""
-
 import re
 from collections.abc import Iterator
 from dataclasses import replace

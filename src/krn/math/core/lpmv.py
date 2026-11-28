@@ -1,18 +1,3 @@
-"""The associated Legendre function of general degree, P_v^m(x) for integer order m >= 0 and real degree v, as
-scipy.special.lpmv(m, v, x) on [-1, 1]: the Ferrers function with the Condon-Shortley phase, by the hypergeometric
-series in z = (1 - x) / 2,
-
-    P_v^m(x) = (1/2)^m (1 - x^2)^(m/2) prod_(i < m) (i - v)(i + v + 1) / (i + 1) * F(m - v, m + v + 1; m + 1; z).
-
-The series converges like z^k with 200 terms, so it is accurate only on a measured region: float64 relative error at
-most 1e-8 for x >= -0.7 and degree v <= 12.5 (order m <= 5); beyond x < -0.8 the error grows to O(1) at x = -0.99, and
-beyond v about 15 it grows to 1e-3 at v = 20 and to unusable values at v = 30. In float32 the series is accurate only
-near x = 1 (4e-6 for x >= 0.9 and v <= 10); it loses digits to cancellation elsewhere (5e-4 at x = 0, 0.12 at
-x = -0.7). Integer v reduces to a polynomial (or to zero for v < m), so it agrees with assoc_legendre_p. Compensated
-summation was measured and does not help: the float32 error is in the terms, not the accumulation. Outside the
-validated region (float64: x >= -0.7 and v <= 12.5; float32: x >= 0.9 and v <= 10) the result is NaN, and so is x
-outside [-1, 1]; the reflection to x < -0.7 through the Ferrers connection formula is not implemented."""
-
 import numpy as np
 
 from ... import math

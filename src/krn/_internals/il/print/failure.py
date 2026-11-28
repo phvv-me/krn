@@ -1,13 +1,3 @@
-"""The failure of a lane in a legal kernel: `Raise(site, values)` records the site and its values in the lane's record
-and sets the lane's flag, as today's printer does for a raise. A lane that failed earlier records nothing and takes no
-exit, so the barriers it reaches stay those of the other lanes; its later stores and loads are held back. A check that
-a barrier follows (Rule 5 of #error-barriers, `deferred_checks`) records and keeps going, and every other raise leaves
-for the return block, which reports the record once.
-
-A raise noted `("scope", "element")` inside a loop over a thread's elements fails the one element its index names
-(ruling 7): the element is reported at once, and a failed bit per register of the loop, which every loop of the same
-trip count reads (`Failure.in_element`), holds back that element's later work and no other element's."""
-
 from collections.abc import Mapping, Sequence
 
 from ....compiler.ir import Chain, Raise

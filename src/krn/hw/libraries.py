@@ -1,5 +1,3 @@
-"""Cached native library discovery and loading without detection commands."""
-
 import ctypes
 import os
 from abc import ABC, abstractmethod
@@ -111,7 +109,6 @@ def _linux_nv_filenames(name: str) -> tuple[str, ...]:
 otherwise(nv_filenames, "Darwin")
 
 
-# The NVIDIA driver libraries and the BLAS libraries krn loads; nothing else is looked up through a NVIDIA loader.
 _NV_NAMES = frozenset({"nvml", "cuda", "cublas", "cusparse"})
 
 
@@ -235,7 +232,6 @@ class FrameworkLoader(SonameLoader):
         return _spec(name).filenames
 
     def find(self, name: str) -> Path | None:
-        # dyld also locates entries in the shared cache with no file on disk.
         if dyld_find is None:
             return None
         for candidate in self.candidates(name):
@@ -281,7 +277,6 @@ def _pathfinder() -> ModuleType | None:
 
 
 class NVLoader(SonameLoader):
-    # Pathfinder knows the CUDA Toolkit libraries only; the driver ones (NVML, libcuda) load by exact soname.
     source = "cuda.pathfinder"
 
     @classmethod

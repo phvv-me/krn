@@ -1,5 +1,3 @@
-# The `Profile`, the result of a profiling session, and what you do with it.
-
 import json
 from dataclasses import asdict, fields
 from pathlib import Path
@@ -28,10 +26,8 @@ from .timeline import DeviceTimeline
 if TYPE_CHECKING:
     from os import PathLike
 
-# 1 is the mainboard-era file without launch, peak or schema fields; 2 has no launch spans; 3 has no joined records;
-# 5 has neither the activity gap nor the failed launch spans
 SCHEMA_VERSION = 6
-_NESTED = frozenset({"peak", "clock_fit"})  # fields `save` writes by hand, not as flat JSON values
+_NESTED = frozenset({"peak", "clock_fit"})
 
 
 @value
@@ -45,7 +41,7 @@ class Profile:
 
     host: str = ""
     device: str = ""
-    hardware_id: str = ""  # the identity token of the GPU the session read; "" when no GPU was read
+    hardware_id: str = ""
     device_evidence: DeviceEvidence = DeviceEvidence.UNSOUGHT
     activity_gap: str = ""
     summaries: tuple[RegionSummary, ...] = ()
@@ -53,16 +49,16 @@ class Profile:
     kernels: tuple[KernelTrace, ...] = ()
     memcpys: tuple[MemcpyTrace, ...] = ()
     memsets: tuple[MemsetTrace, ...] = ()
-    activities: tuple[ActivityRecord, ...] = ()  # runtime/driver/sync/... when enabled
+    activities: tuple[ActivityRecord, ...] = ()
     dropped_spans: int = 0
-    dropped_samples: int = 0  # device readings a span's bounded buffer evicted before it closed
+    dropped_samples: int = 0
     dropped_activities: int = 0
-    dropped_launch_spans: int = 0  # the oldest host spans of launches and copies, evicted once `max_spans` is full
-    unmatched_spans: int = 0  # launch spans of a collected activity kind that no device record names
-    unjoined_records: int = 0  # device records whose launch span an eviction dropped
-    foreign_records: int = 0  # device records no launch names: work krn did not launch, counted and not attributed
-    launch_spans: tuple[LaunchSpan, ...] = ()  # the host spans of the launches and copies, joined to device records
-    clock_fit: ClockFit | None = None  # the session's device-to-host clock map, None when it has none
+    dropped_launch_spans: int = 0
+    unmatched_spans: int = 0
+    unjoined_records: int = 0
+    foreign_records: int = 0
+    launch_spans: tuple[LaunchSpan, ...] = ()
+    clock_fit: ClockFit | None = None
     peak: PeakRates | None = None
     coherent: bool | None = None
     arch_key: str | None = None

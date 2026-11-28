@@ -1,12 +1,3 @@
-"""The shared-memory layout of a tile: its logical shape, the lane distribution of each instruction that reads it, and
-the row padding or XOR swizzle that keeps those reads free of bank conflicts. The three are separate values, so padding
-or a swizzle changes where a word lives without moving any element or lane.
-
-Shared memory has 32 banks of 4-byte words, so a row stride repeats its bank pattern every 128 bytes. A phase, the
-bytes one instruction reads in one wavefront, is conflict free when no bank serves two different words. A word that
-several lanes read counts once.
-"""
-
 import math
 from collections import Counter
 from collections.abc import Iterator, Sequence
@@ -16,9 +7,9 @@ from .._internals.dataclass import value
 BANKS = 32
 WORD_BYTES = 4
 WINDOW_BYTES = BANKS * WORD_BYTES
-WARP_LANES = 32  # the lanes of a warp, which a shared access splits into wavefronts before the bank check
-SHARED_ALIGNMENT = 16  # bytes, the alignment the memory model gives shared rows (compiler.memory_model)
-RING_NAME = "ring"  # the name a staged loop's copy ring gives its shared buffer, which the printer aligns for cp.async
+WARP_LANES = 32
+SHARED_ALIGNMENT = 16
+RING_NAME = "ring"
 
 
 class SwizzleError(ValueError):

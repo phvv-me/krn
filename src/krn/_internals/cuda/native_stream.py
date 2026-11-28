@@ -1,5 +1,3 @@
-"""The queue a device library runs work on, which `CUDAStream` orders and captures through."""
-
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING
 

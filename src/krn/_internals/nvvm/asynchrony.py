@@ -1,9 +1,3 @@
-"""Prints the asynchronous calls of a kernel. The `async_copy` calls: a copy is one `cp.async` of 4, 8 or 16 bytes from
-global to block-shared memory, a commit closes the calling thread's group, and a wait keeps at most a count of groups in
-flight. The copies are the ones the `pipelined` ring prints in pipeline.py, which this module reuses. The transaction
-calls: a shared mbarrier, whose phase completes once its arrivals and the bytes its bulk copies carry have all landed,
-and the bulk copies in each direction."""
-
 from typing import TYPE_CHECKING
 
 from ...compiler.ir import Const, Expr, Intrinsic, Load
@@ -16,7 +10,7 @@ if TYPE_CHECKING:
     from .failure import Failure
     from .scalars import Scalars
 
-BYTES_PER_ELEMENT = 4  # the element types of `async_copy.copy` are 4 bytes wide
+BYTES_PER_ELEMENT = 4
 SHARED = Pointer.of(SHARED_SPACE)
 GLOBAL = Pointer.of(GLOBAL_SPACE)
 MBARRIER_INIT = "llvm.nvvm.mbarrier.init.shared"
@@ -28,7 +22,7 @@ BULK_LOAD = "llvm.nvvm.cp.async.bulk.global.to.shared.cta"
 BULK_STORE = "llvm.nvvm.cp.async.bulk.shared.cta.to.global"
 BULK_COMMIT = "llvm.nvvm.cp.async.bulk.commit.group"
 BULK_WAIT = "llvm.nvvm.cp.async.bulk.wait.group"
-WAIT_TRIES = 1 << 26  # the tries of a barrier wait before its kernel traps
+WAIT_TRIES = 1 << 26
 TRANSACTION_PREFIXES = ("mbarrier.", "bulk.")
 
 

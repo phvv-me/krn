@@ -1,12 +1,3 @@
-"""Prints one tile-only checked kernel as CuTe DSL: a `cute.kernel` in which each thread owns one element of its block's
-tile. A block's threads take the shape of the tile of its first store, the second axis along x so that a warp reads
-consecutive columns.
-
-Its parameters are the launch tensors and scalars in declaration order. A struct of `Const` fields has no launch field
-and is folded at capture, so it is not a parameter. A kernel with block-shared memory, per-lane errors, a grid barrier,
-a captured tensor, a returned array or a struct with fields is refused before any text is printed.
-"""
-
 import math
 from collections.abc import Iterator, Sequence
 

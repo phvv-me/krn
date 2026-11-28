@@ -1,7 +1,3 @@
-"""The CPU's rows: a warp is one lane, so a shuffle reads the own value, a vote is the own predicate and a warp barrier
-waits for nothing, which are the forms `dialect.HOST` prints today. A libm function is the C library's, and a fast row
-is the precise function, since a CPU has no approximate native form."""
-
 from ....compiler.ir import Fn
 from ....facts.targets import CPU
 from .. import ops

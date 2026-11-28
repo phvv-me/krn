@@ -46,8 +46,8 @@ from .trace import (
 from .tracer import Tracer
 
 _MAX_SPANS = 100_000
-_PACKAGE = f"{Path(__file__).parent}/"  # a notice names the caller's line, skipping the frames of the profile package
-_SPAN_IDS = count(1)  # the external correlation id of each launch span, never 0 so that no record reads as untagged
+_PACKAGE = f"{Path(__file__).parent}/"
+_SPAN_IDS = count(1)
 _ACTIVITY_OF = {
     SpanKind.KERNEL: NativeActivity.KERNEL,
     SpanKind.H2D: NativeActivity.MEMCPY,
@@ -67,7 +67,6 @@ class Profiler:
     Span hooks never fail a launch: outside an active session `marked` only executes the launch.
     """
 
-    # A plain alias: a PEP 695 `type` is a TypeAliasType, which would not forward `Profiler.Feature.SPANS`.
     Feature = Feature
     Activity = NativeActivity
 
@@ -132,7 +131,6 @@ class Profiler:
             raise RuntimeError("a Profiler instance cannot be entered twice")
         wanted = self.collection.features
         if wanted & (self.Feature.DEVICE | self.Feature.ACTIVITY | self.Feature.MARKERS | self.Feature.COUNTERS):
-            # Handed no probe, discover the host's own cards rather than collecting nothing.
             self.gpus = self.gpus or tuple(
                 device for device in System.detect().visible_adapters if device.kind is DeviceKind.GPU
             )

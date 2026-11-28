@@ -1,8 +1,3 @@
-"""The elementwise result of an entry kernel: `return [f(v) for v in x]` and `return x.map(f)` are written out before
-the return grammar reads the body, as `out = empty_like(x)`, one store per item in an `items` loop, and `return out`.
-Chains fuse, so `x.map(f).map(g)` is one loop. Each refusal names the source, and every lowered statement sits on the
-user's return line."""
-
 import ast
 import copy
 
@@ -11,9 +6,9 @@ from ..frontend.iteration import items
 from ..frontend.memory import empty_like
 from .source import Module
 
-ITEM = "_v"  # the item of the array a comprehension iterates, before it is written over the source
+ITEM = "_v"
 INDEX, OUT = "_at", "_mapped"
-KRN_NAMES = {"items": items, "empty_like": empty_like}  # the names the lowered loop calls, bound in the file if absent
+KRN_NAMES = {"items": items, "empty_like": empty_like}
 
 
 class _Substitute(ast.NodeTransformer):

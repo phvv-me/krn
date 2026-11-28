@@ -1,12 +1,3 @@
-"""Annotations read as values: the one place krn reads a signature or a class's annotations.
-
-Python 3.14 defers every annotation (PEP 649), so a name defined later in a module, or one imported only under
-`TYPE_CHECKING`, has no value yet when the annotation is written. `signature` and `hints` read with FORWARDREF: a name
-that resolves now is its value, and one that does not stays a `ForwardRef` instead of raising. `evaluated` resolves a
-`ForwardRef` that a dataclass captured when its class was built, or a string an author quoted, in the module that
-defines it, so a name defined after a configuration struct is found when the struct is read.
-"""
-
 import inspect
 from annotationlib import Format, ForwardRef, get_annotations
 from collections.abc import Callable, Hashable

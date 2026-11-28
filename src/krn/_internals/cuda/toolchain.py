@@ -1,9 +1,3 @@
-"""The NVIDIA toolchain this process runs on, named the way a cubin's cache identity names its route.
-
-The versions are read from the installed distributions, so an upgraded libNVVM or cuda-core is another artifact. A
-distribution that is not installed is refused by name; nothing here falls back to a version it did not read.
-"""
-
 from importlib.metadata import PackageNotFoundError, version
 
 from ...errors import TargetError

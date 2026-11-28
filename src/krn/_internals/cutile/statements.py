@@ -1,9 +1,3 @@
-"""Prints the statements of a tile-only kernel as cuTile Python, one indented line per statement.
-
-`pipelined` and `stages` on a loop are scheduling hints: cuTile infers the latency of each load itself, so they print
-as a plain `range` loop.
-"""
-
 from ...compiler.ir import (
     Accumulate,
     Assign,
@@ -57,7 +51,7 @@ class CuTileStatements(Statements):
                 product = f"ct.mma({self.expressions.render(lhs)}, {self.expressions.render(rhs)}, {acc.name})"
                 return [f"{pad}{acc.name} = {product}"]
             case CopyIssue() | CopyComplete() | Consume() | Release():
-                return []  # a copy prints nothing: its ring reads print as the plain loads of their tiles
+                return []
             case For(var=var, lo=lo, hi=hi, step=step, body=body):
                 start, stop = self.expressions.render(lo), self.expressions.render(hi)
                 self.expressions.loops[var.name] = stmt

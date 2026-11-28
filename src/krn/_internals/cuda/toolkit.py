@@ -1,12 +1,8 @@
-"""The executables of the CUDA toolkit, such as nvdisasm, compute-sanitizer and cuda-gdb: found on PATH, else in the
-newest toolkit installed under /usr/local. A tool runs as a subprocess; finding one is not a compile step.
-"""
-
 import re
 import shutil
 from pathlib import Path
 
-TOOLKIT_ROOT = Path("/usr/local")  # where a CUDA toolkit installs as cuda-<version>
+TOOLKIT_ROOT = Path("/usr/local")
 
 
 def find(name: str) -> Path | None:

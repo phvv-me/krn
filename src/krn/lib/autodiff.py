@@ -1,11 +1,3 @@
-"""Backward passes attached to host functions, so a kernel pipeline trains inside PyTorch.
-
-A differentiable function composes launches. Its adjoint is a second function of the saved input, the output and the
-output gradient, written with the same kernels. Registration is typed: the adjoint must accept what the forward
-takes and returns, and must return the gradient with the input's type. The binding to `torch.library.custom_op` and
-`torch.autograd` is generated, so the same function works eagerly and under `torch.compile`.
-"""
-
 from collections.abc import Callable
 
 

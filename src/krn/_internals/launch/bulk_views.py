@@ -1,7 +1,3 @@
-"""The launch check of the bulk copies a kernel makes. A bulk copy moves one run of bytes from an aligned base, so each
-launch tensor a bulk copy reads or writes must be a dense view whose base is 16-byte aligned. The IR does not carry the
-strides of a launch view, so the names are read once per plan and the views are checked at each launch."""
-
 from collections.abc import Mapping
 
 from ...compiler.capture import BULK_ALIGNMENT, BULK_COPIES

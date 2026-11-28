@@ -1,5 +1,3 @@
-"""Briefs for one assigned attempt, and the reuse key that says whether an accepted receipt still answers a question."""
-
 import hashlib
 import json
 import logging

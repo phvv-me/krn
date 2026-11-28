@@ -1,5 +1,3 @@
-"""krn's Metal timer: kbench's, waiting on krn's own queue, with the busy time of the kernels krn submitted."""
-
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
@@ -12,7 +10,7 @@ from .timers import Timer, window_busy_ns
 
 try:
     import Metal
-except ImportError:  # no PyObjC Metal on this host: the Metal timer is never selected
+except ImportError:
     Metal = None
 
 if TYPE_CHECKING:

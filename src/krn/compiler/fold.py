@@ -1,5 +1,3 @@
-"""Constant folding of the integer operations a lowering builds, and the count of the operations an expression emits."""
-
 import operator
 from collections.abc import Callable, Sequence
 from dataclasses import replace
@@ -27,7 +25,7 @@ _FOLDS: dict[Op, Callable[..., int | bool]] = {
     Op.NE: operator.ne,
     Op.LAND: lambda a, b: a and b,
     Op.LOR: lambda a, b: a or b,
-}  # fiddly operations (division, shifts, floats) stay in the emitted text
+}
 
 
 def operations(expr: Expr) -> int:
@@ -66,10 +64,10 @@ def fold(expr: Expr) -> Expr:
                 result = _FOLDS[op](*values)
                 if isinstance(result, bool):
                     return Const(expr.type, result, span=expr.span)
-                if expr.type.kind is Kind.PY_INT:  # a Python int has no width to wrap against
+                if expr.type.kind is Kind.PY_INT:
                     return Const(expr.type, result, span=expr.span)
                 return Const(expr.type, _wrapped(expr.type, result), span=expr.span)
-            if op in (Op.LAND, Op.LOR):  # the constant decides `a && b` when false and `a || b` when true
+            if op in (Op.LAND, Op.LOR):
                 for known, other in ((lhs, rhs), (rhs, lhs)):
                     if isinstance(known, Const):
                         decides = op is Op.LOR

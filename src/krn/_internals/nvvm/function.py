@@ -1,6 +1,3 @@
-"""One LLVM function of a module, a `ptx_kernel`: its typed parameters, its basic blocks, the stack slots of its scalar
-locals, and, with line tables, the debug locations of its instructions."""
-
 import hashlib
 import re
 from collections.abc import Callable, Generator, Sequence
@@ -18,15 +15,12 @@ if TYPE_CHECKING:
     from ...compiler.dtypes import Dtype
     from ...errors import Span
 
-ENTRY = "krn.entry"  # the first block, named with a dot as every block is, so no parameter takes its name
-# The NVVM spec's `emissionKind` for line information alone (value 3); `FullDebug` (value 1) needs libNVVM's -g.
+ENTRY = "krn.entry"
 LINE_TABLES = "DebugDirectivesOnly"
-FULL_DEBUG = "FullDebug"  # the emission of the variable records, which `-g` makes libNVVM keep
-# 0x14: the source is Python. The spec names no tag, so the card rows (compute-sanitizer, cuda-gdb) decide it; a tool
-# that refuses it gets the tag it accepts, and the reason is written here.
+FULL_DEBUG = "FullDebug"
 LANGUAGE = "DW_LANG_Python"
 PYTHON_BITS = 64
-DWARF_ENCODING = {  # the DWARF base type of each scalar kind a variable record can name
+DWARF_ENCODING = {
     Kind.SINT: "DW_ATE_signed",
     Kind.PY_INT: "DW_ATE_signed",
     Kind.UINT: "DW_ATE_unsigned",
@@ -64,7 +58,7 @@ class Lines:
 
     def __init__(self, metadata: Metadata, main: str, *, debug: bool = False) -> None:
         self.metadata = metadata
-        self.debug = debug  # whether the variable records are kept, which full emission carries
+        self.debug = debug
         self._files: dict[str, str] = {}
         self._types: dict[str, str] = {}
         emission = FULL_DEBUG if debug else LINE_TABLES
@@ -100,7 +94,7 @@ class Lines:
         if (encoding := "DW_ATE_boolean" if dtype == U1 else DWARF_ENCODING.get(dtype.kind)) is None:
             return None
         name = str(dtype)
-        if name not in self._types:  # a Python int or float has no width of its own: it is an i64 or a double
+        if name not in self._types:
             size = dtype.bits or PYTHON_BITS
             self._types[name] = self.metadata.node(f'!DIBasicType(name: "{name}", size: {size}, encoding: {encoding})')
         return self._types[name]
@@ -134,9 +128,9 @@ def _folded(arguments: Sequence[Parameter]) -> list[str]:
     return [f"  %{llvm_name(each.name)} = {each.folded}" for each in reversed(arguments) if each.folded]
 
 
-RESUME_BYTES = 8  # the resume word at byte 0 of a thread's frame; the first local follows it
-FRAME_ALIGN = 16  # a thread's frame is a multiple of this, so each thread's frame starts aligned
-ARRAY_TYPE = re.compile(r"[\[<](?P<count>\d+) x (?P<element>.+)[\]>]")  # "[N x T]" and the vector "<N x T>"
+RESUME_BYTES = 8
+FRAME_ALIGN = 16
+ARRAY_TYPE = re.compile(r"[\[<](?P<count>\d+) x (?P<element>.+)[\]>]")
 SCALAR_BYTES = {"i1": 1, "i8": 1, "i16": 2, "i32": 4, "i64": 8, "half": 2, "float": 4, "double": 8, "ptr": 8}
 
 
@@ -196,12 +190,12 @@ class Function:
         self.name = name
         self.parameters = parameters
         self.dialect = dialect
-        self.asynchronous = asynchronous  # whether the target has the asynchronous copy (cp.async), from its features
-        self.block = block  # the numbers of an AIR kernel, which the entry block loads from the argument block
-        self._systems: dict[str, Parameter] = {}  # the system values an AIR function reads, as arguments after its own
+        self.asynchronous = asynchronous
+        self.block = block
+        self._systems: dict[str, Parameter] = {}
         self._blocks: list[tuple[str, list[str]]] = [(ENTRY, [])]
         self._slots: dict[str, str] = {}
-        self._arrays: dict[str, tuple[str, str]] = {}  # each local array's type and its element type
+        self._arrays: dict[str, tuple[str, str]] = {}
         self._declared: dict[str, str] = {}
         self._names = 0
         self._lines: Lines | None = None
@@ -209,18 +203,18 @@ class Function:
         self._subprogram = ""
         self._scopes: dict[str, str] = {}
         self._places: dict[tuple[str, int, int], str] = {}
-        self._anchor = ""  # the attachment of what the function makes outside any statement: its def line
+        self._anchor = ""
         if lines is not None and span is not None:
             self._lines, self._file = lines, span.file
             self._subprogram = lines.subprogram(name, span)
             self._anchor = self._place(span)
-        self._at = self._anchor  # the attachment of each instruction the open statement emits
-        self._unowned = ""  # the attachment of a branch no statement owns, made on first use
-        self._named: set[str] = set()  # the locals the debug records already name
-        self._entry: list[str] = []  # the entry block's debug slots, stores and declarations, after its own allocas
-        self._phases: list[tuple[int, str]] = []  # host only: each block barrier's resume id and continuation block
-        self.frame_bytes = 0  # host only: the bytes of one thread's frame, set when a resumable function is printed
-        self.struct_bytes: dict[str, int] = {}  # host only: the bytes of each struct-typed local, by its LLVM type
+        self._at = self._anchor
+        self._unowned = ""
+        self._named: set[str] = set()
+        self._entry: list[str] = []
+        self._phases: list[tuple[int, str]] = []
+        self.frame_bytes = 0
+        self.struct_bytes: dict[str, int] = {}
 
     @contextmanager
     def located(self, span: Span) -> Generator[None]:
@@ -493,7 +487,7 @@ class Function:
             f"{self.dialect.local_view(self.slot(name), array, element)}{self._anchor}"
             for name, (array, element) in self._arrays.items()
         ]
-        slots += self._entry  # the debug slots and records name the allocas above, so they come after them
+        slots += self._entry
         body = []
         prologue = [] if self.block is None else self.block.loads(self.dialect)
         prologue += _folded(self.arguments)

@@ -1,9 +1,3 @@
-"""Prints the `bits` rows as LLVM: bit fields and byte permutes from shifts and masks, funnel shifts from
-`llvm.fshl` and `llvm.fshr` (NVPTX lowers them to `shf`), and a `lop3` table as the OR of its minterms. Each reads a
-field's position and length by their low eight bits, and clamps a funnel shift at 32. Only generic LLVM operations are
-used, so a printed row also runs on the host.
-"""
-
 from typing import TYPE_CHECKING
 
 from ...compiler.dtypes import Dtype, Kind

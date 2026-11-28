@@ -1,5 +1,3 @@
-"""Schedule defaults, lane and thread rules, and rows that explain a kernel's regions, steps, routes and numerics."""
-
 from collections.abc import Iterator
 
 from krn._internals.dataclass import node
@@ -12,7 +10,7 @@ from .space import spelled
 from .validity import children, lane_exchange, walk
 
 MAX_THREADS = 1024
-WARP = REDUCTION_WARP  # the width of a reduction warp on every target: a wave of 64 reduces as two logical warps
+WARP = REDUCTION_WARP
 
 
 @node
@@ -22,7 +20,7 @@ class Defaults:
     inline_limit: int = 64
     element_threads: int = 256
     tile_threads: int = 128
-    unroll: int = 2  # items per thread of an `items` loop: the CUDA family scored best at 2
+    unroll: int = 2
 
 
 DEFAULTS = Defaults()
@@ -155,7 +153,7 @@ def relayout_rows(kernel: ir.Kernel) -> tuple[tuple[str, str, str], ...]:
         for node in _expressions(root)
         if isinstance(node, ir.Relayout)
     ]
-    sites = {node.span: node for node in found}  # a tile used twice inlines its relayout at each use, one site
+    sites = {node.span: node for node in found}
     return tuple(
         (
             f"relayout {number}",

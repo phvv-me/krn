@@ -1,19 +1,3 @@
-"""Lane-parallel arithmetic on packed words: four 8-bit or two 16-bit lanes in one 32-bit word, computed in one step.
-
-Every function takes packed words only (`i8x4`, `u8x4`, `i16x2`, `u16x2`) and gives one packed word back, lane by
-lane with the same rules as the scalar function of `krn.math` on each lane. The seven functions are the lane operations
-of the packed rows: `saturating_add` and `saturating_sub` (`vaddss`, `vaddus`, `vsubss`, `vsubus`), `max` and `min`
-(`vmaxs`, `vmaxu`, `vmins`, `vminu`), `abs_diff` (`vabsdiffs`, `vabsdiffu`), `avg` on unsigned lanes (`vavgu`, which
-rounds half up) and `neg` (`vneg`, a wrapping negation). Each computes its lanes by the rule above on every target.
-On NVIDIA the native row of each is selected (`krn.math` registers it for targets with packed lanes), and the NVVM
-printer prints it as the lane sequence of shifts and compares, not as a PTX instruction: the names above are labels of
-those sequences, not instruction spellings, and no inline PTX is emitted. The lane sequences are shared with `krn.math`,
-not copied.
-
-Scalars and signed averages are refused by name: `krn.math` takes scalars, and its signed average rounds ties away from
-zero where the instruction does not, so the signed lanes have no direct form here.
-"""
-
 from collections.abc import Sequence
 from typing import overload
 
@@ -31,7 +15,7 @@ from ..types.numbers.integer import Packed
 
 PACKED = frozenset({I8X4, U8X4, I16X2, U16X2})
 SIGNED_PACKED = frozenset({I8X4, I16X2})
-SCALARS = frozenset(INTEGERS | FLOAT32_64 | {PY_INT, PY_FLOAT})  # what krn.math takes and this module refuses
+SCALARS = frozenset(INTEGERS | FLOAT32_64 | {PY_INT, PY_FLOAT})
 REFUSE_SCALAR = "krn.simd takes packed words (i8x4, u8x4, i16x2, u16x2), and this operand is a scalar"
 INSTEAD_SCALAR = (
     "call krn.math on the scalars, which also computes every lane of a word, or pack the lanes with krn.math.pack"

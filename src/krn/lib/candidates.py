@@ -1,6 +1,3 @@
-"""The candidate vocabulary of the library dispatch: the operations, modes, problems and candidate classes that `lib`
-weighs and that each vendor adapter subclasses. It imports nothing from the dispatch, so adapters can import it."""
-
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
@@ -66,10 +63,10 @@ class Epilogue(StrEnum):
 
 
 class Compute(StrEnum):
-    EXACT = auto()  # each routine's own omitted-control arithmetic, the default; nothing is reduced by the request
-    STRICT = auto()  # full input precision and the accumulator the dtypes name (pedantic f32 on cuBLASLt)
-    TF32 = auto()  # cuBLAS 32F_FAST_TF32 and oneDNN fpmath tf32; MPSMatrixMultiplication has no such mode
-    EMULATED = auto()  # cuBLAS BF16x9 (fp32) and fixed-point (fp64), Ozaki schemes
+    EXACT = auto()
+    STRICT = auto()
+    TF32 = auto()
+    EMULATED = auto()
 
     @property
     def reduced(self) -> bool:
@@ -78,7 +75,7 @@ class Compute(StrEnum):
 
 
 type Precision = Compute | Literal["exact", "strict", "tf32", "emulated"]
-_EMULATED_WORKSPACE = 2 << 30  # cuBLAS fixed-point emulation takes about 1 GB at 4096^3 and never more than 8 GB
+_EMULATED_WORKSPACE = 2 << 30
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -205,11 +202,11 @@ class Candidate[O: OperationOperands](ABC):
     name: ClassVar[str]
     op: ClassVar[Op]
     origin: ClassVar[Origin]
-    version: ClassVar[str] = ""  # fallback for adapters without a runtime library version query
-    precisions: ClassVar[frozenset[Compute]] = frozenset({Compute.EXACT, Compute.STRICT})  # the modes it runs as-is
-    guarantees: ClassVar[frozenset[Reproducibility]] = frozenset({Reproducibility.NATIVE})  # the requests its bits meet
-    invariances: ClassVar[Invariance] = Invariance(0)  # the changes its bits stay equal under
-    contender: ClassVar[bool] = False  # a variant that only the tuner and a stored winner pick, never the static order
+    version: ClassVar[str] = ""
+    precisions: ClassVar[frozenset[Compute]] = frozenset({Compute.EXACT, Compute.STRICT})
+    guarantees: ClassVar[frozenset[Reproducibility]] = frozenset({Reproducibility.NATIVE})
+    invariances: ClassVar[Invariance] = Invariance(0)
+    contender: ClassVar[bool] = False
 
     def algorithm(self, problem: Problem, operands: O) -> str:
         """The algorithm this route runs for these operands, as a benchmark record names it: its name, unless the
@@ -300,7 +297,7 @@ class Planned(MatmulCandidate):
 
     op = Op.MATMUL
     origin = Origin.VENDOR
-    library: ClassVar[str]  # the library the machine lists, as the loader names it
+    library: ClassVar[str]
 
     def unavailable(self, target: Target) -> str | None:
         return (
@@ -327,4 +324,4 @@ class Onednn(Planned):
     name, library = "onednn", "dnnl"
 
 
-PLANNED: tuple[Planned, ...] = (Hipblaslt(), Mkl(), Onednn())  # refuse by name where their library is listed
+PLANNED: tuple[Planned, ...] = (Hipblaslt(), Mkl(), Onednn())

@@ -1,6 +1,3 @@
-"""Where a registered body is: its definition in its file, the closure of source it reaches, and the function a callee
-expression names in the caller's namespace. Kept apart from the operation core, which is about rows and keys."""
-
 import ast
 import hashlib
 from importlib import import_module

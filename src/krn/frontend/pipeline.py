@@ -1,25 +1,3 @@
-"""The pieces that turn streams into a pipeline: host lanes, tickets, bounded rings, a coalescing egress, transfers.
-
-An LLM serving engine is one chain from a request to a token: tokenize, schedule, copy the plan to the device, replay
-the step, copy the sampled tokens back, detokenize, stream out. The study of vLLM, SGLang, TensorRT-LLM, llama.cpp and
-MLX (notes/round5/serving) found one structure under all five, and these types are that structure:
-
-* a stage's output event is the next stage's wait event, and every stage is a `Lane`, a stream whose work may be
-  Python, so host stages and device stages order against each other with the same `Event`;
-* every in-flight buffer is a `Channel` of `Slot`s, a ring with two directions of event (`ready` for the consumer,
-  `free` for the producer), which is also the credit-based backpressure;
-* the sampled token stays on the device and the host learns it one step late, so a stage is planned while the previous
-  one runs, and depth 2 is the whole benefit (depth 3 only adds stale tokens);
-* a copy is elided when memory is shared, never the ordering: `route(...)` says ELIDE, COPY, STAGE or MAP from where
-  the data is, where it must be, and what the machine's `Memory` allows, so the pipeline code is identical on a
-  discrete GPU, GH200 and GB10, Apple silicon, an MI300A and a CPU alone.
-
-Completion is signalled by a waiter thread that blocks in a blocking-sync event (CUDA, HIP) or a shared-event
-listener (Metal), not by a host function: a host function never runs once the CUDA context has an error, so an
-`await` built on it can hang forever. Only `Memory` and `route` are implemented here; the rest is the contract, and a
-runnable toy engine that obeys it (15 tests, both interpreter builds) is in notes/round5/serving/proto.
-"""
-
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Sequence
 from enum import StrEnum, auto
@@ -81,8 +59,8 @@ class Slot[T]:
     """One slot of a ring: the value, an event for the consumer and an event for the producer."""
 
     value: T
-    ready: Event  # the producer's data is usable once this resolves
-    free: Event  # the slot may be reused once this resolves
+    ready: Event
+    free: Event
 
     @abstractmethod
     def publish(self, ready: Event) -> None:
@@ -119,16 +97,16 @@ class Latest[T](ABC):
 
 
 class Place(StrEnum):
-    HOST = auto()  # pageable host memory
-    PINNED = auto()  # page-locked host memory the device can copy from at full speed
+    HOST = auto()
+    PINNED = auto()
     DEVICE = auto()
 
 
 class Move(StrEnum):
-    ELIDE = auto()  # no copy: the same bytes are visible to both sides, only the ordering remains
-    COPY = auto()  # a copy engine or a blit between pinned and device memory
-    STAGE = auto()  # copy through a pinned staging buffer first
-    MAP = auto()  # the device reads host memory in place (small data, mapped or unified addressing)
+    ELIDE = auto()
+    COPY = auto()
+    STAGE = auto()
+    MAP = auto()
 
 
 @node

@@ -1,8 +1,3 @@
-"""The parameters of a printed kernel: the launch ABI's slots, in the order the runtime fills them, which the IL
-kernel's origin names until the IL restates them. One place builds them from today's kernel, so the day the IL carries
-its own ABI, one function changes. A launch with workspaces has them in its origin as one-dimensional tensor
-parameters, named as the workspace pointers are, so they are slots like any other and bound by name."""
-
 from ....compiler.ir import Kernel as IrKernel
 from ...dataclass import node
 from ...nvvm.argument_block import ArgumentBlock, split

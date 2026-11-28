@@ -1,5 +1,3 @@
-"""The check every driver call the core adapters make passes through."""
-
 from cuda.bindings import driver as cu
 
 from ..driver import CUDAError, read_log

@@ -1,11 +1,3 @@
-"""The function of a printed legal kernel: today's `Function` with the two things single-assignment regions need.
-
-A loop's header holds one phi a loop-carried value, whose back-edge value is known only after the body is printed, so a
-phi names its back edge by a token that `text` fills. A helper (an IL function that a `call` names) is an internal
-function with a result, printed before the kernel and inlined by LLVM, so one body is printed once however many sites
-call it (ir-levels rule 2).
-"""
-
 import re
 
 from ....errors import Span

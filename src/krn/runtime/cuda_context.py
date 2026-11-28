@@ -1,12 +1,3 @@
-"""The CUDA context a thread drives a device through.
-
-A thread has one current context at a time, and a call on a thread whose current context is another one fails with
-CUDA_ERROR_INVALID_CONTEXT. Another library may make its own context current on a thread that a device already bound,
-so a binding is never trusted for good: each driver boundary reads the thread's current context and binds the device's
-only when it differs. A program can then be compiled, loaded and launched from any thread a program runs on, and
-alternating between devices on one thread keeps each call in its own context.
-"""
-
 from collections.abc import Callable
 
 
@@ -22,7 +13,7 @@ class ThreadContext:
 
     def __init__(self, bind: Callable[[], None], current: Callable[[], int]) -> None:
         self._bind, self._current = bind, current
-        self._handle: int | None = None  # learned by the first bind, which leaves the device's context current
+        self._handle: int | None = None
 
     def activate(self) -> None:
         """One driver read per call, and a bind only when the thread's current context is not this device's."""

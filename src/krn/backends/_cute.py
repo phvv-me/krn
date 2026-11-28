@@ -1,13 +1,3 @@
-"""The CuTe DSL backend: a tile-only kernel printed as a `cute.kernel` in which each thread owns one element of its
-block's tile, launched by a jit host that CuTe DSL compiles for the grid and the argument types.
-
-It admits sm_86 and sm_89, the two cards the CuTe trial measured; other cards are refused at admission until they are
-measured. Before each launch it proves that every tile lies inside its tensor, since CuTe DSL has no padded load and no
-skipped store, and it refuses a launch that would run past an end. The translator admits no thread-level statement and
-points thread-level code at cuda-python. This module imports anywhere: nvidia-cutlass-dsl ships for Linux only, so
-`krn._internals.cute.stack` imports it inside the calls that need it.
-"""
-
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
@@ -88,7 +78,7 @@ class CuteBackend(Backend):
         if threads != 1:
             raise Refusal.threads(threads)
         grid = (x, y, z)
-        if 0 not in grid:  # an empty grid has no work to queue, and CuTe DSL refuses a zero-sized launch
+        if 0 not in grid:
             printed = CuTeKernel.emit(kernel)
             converted = launch_arguments(kernel, arguments, self.name)
             shapes: Shapes = {

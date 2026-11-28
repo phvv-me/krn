@@ -1,9 +1,3 @@
-"""Compile levels: the client's own `logging` loggers decide which kernel calls are compiled in.
-
-A logger named `saxpy` in krn is `logging.getLogger("krn.saxpy")`, so a client configures it like any other logger.
-The kernel a call sits in is record metadata, never part of the name.
-"""
-
 import logging
 from collections.abc import Iterable
 

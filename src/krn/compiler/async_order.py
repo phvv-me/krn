@@ -1,16 +1,3 @@
-"""The order of asynchronous copies: each copy is issued, completed, consumed and released, in that order.
-
-A copy fills one stage of a ring buffer, named by its buffer, its stage index and its generation (the lap of the ring
-that it belongs to). A consumer reads a stage only after the completion of that same generation, and a completion
-orders only the copy it names: it does not complete a later matrix operation or any other memory, a barrier does not
-complete a copy, and a token from an earlier lap cannot satisfy a later dependency. A stage stays occupied from its
-issue until its release, so a new generation waits for the release of the one before it.
-
-This is the serialized reading: a loop body must leave each copy stage as it found it, so each iteration finishes its
-copies before the next one starts. Overlapping schedules are a later lowering's concern and need none of these rules
-changed.
-"""
-
 from dataclasses import replace
 from functools import reduce
 

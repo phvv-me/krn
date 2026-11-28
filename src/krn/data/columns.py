@@ -1,13 +1,3 @@
-"""Columns in the layout that libcudf and Arrow share, so a column can be handed to either without a copy.
-
-A fixed width `Column[F]` is `values` and `valid`. A variable width `Lists[F]` adds `offsets` (`i32`, `rows + 1`
-entries, absolute positions in `values`); strings are `Lists[u8]`. Validity is `u32` words, bit `row % 32` of word
-`row // 32`, least significant bit first, 1 for a value that is not null. It is always allocated, all ones for the
-rows of a column with no nulls, so a kernel never branches on its absence. A null value is undefined, and the
-offsets of a null list are equal. Every host buffer has a positive multiple of 64 bytes of capacity, zero past the
-logical size; kernels read `rows`, never the length of a buffer.
-"""
-
 from collections.abc import Callable, Sequence
 from enum import StrEnum, auto
 from typing import TYPE_CHECKING, overload
@@ -22,7 +12,7 @@ from ..runtime.arguments import numpy_dtype
 from ..types import Scalar, f16, f32, f64, i8, i16, i32, i64, u1, u8, u16, u32, u64
 from ..types.numbers.floating import widens_to
 
-if TYPE_CHECKING:  # strings.py builds on these columns, so its structs are named for the checker only
+if TYPE_CHECKING:
     from .strings import Documents, Strings, Unicode
 
 type Argument = int | np.ndarray | Column | Lists | Strings | Documents | Unicode
@@ -138,7 +128,7 @@ def gather_values[A: Scalar, B: Scalar](src: Column[A], index: Vector[i64], out:
     for item in items(out.rows):
         i = item.to(u32)
         good = False
-        if index[i] >= 0:  # a negative row is a null: it is never converted to an index
+        if index[i] >= 0:
             j = u64(index[i])
             if j < u64(src.rows):
                 good = src.is_valid(u32(j))
@@ -380,7 +370,7 @@ def gather_lengths[A: Scalar](src: Lists[A], index: Vector[i64], lengths: Output
         i = item.to(u32)
         length = i32(0)
         good = False
-        if index[i] >= 0:  # a negative row is a null: it is never converted to an index
+        if index[i] >= 0:
             j = u64(index[i])
             if j < u64(src.rows):
                 good = src.is_valid(u32(j))
@@ -396,7 +386,7 @@ def gather_lists[A: Scalar, B: Scalar](src: Lists[A], index: Vector[i64], out: L
     for item in items(out.rows):
         i = item.to(u32)
         good = False
-        if index[i] >= 0:  # a negative row is a null: it is never converted to an index
+        if index[i] >= 0:
             j = u64(index[i])
             if j < u64(src.rows):
                 good = src.is_valid(u32(j))

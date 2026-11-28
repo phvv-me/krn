@@ -13,7 +13,7 @@ def _gamma_log_one_plus[F: fp](a: F) -> F:
     """log(gamma(1 + a)) for 0 <= a <= 1 to the accuracy of the operand: the sum 1 + a rounds, so its exact residual
     enters through psi at the rounded sum, and the fit of _loggamma_one_to_two carries the rounded sum."""
     total = 1.0 + a
-    residual = a - (total - 1.0)  # exact, since total - 1 is exact for total in [1, 2]
+    residual = a - (total - 1.0)
     return _loggamma_one_to_two(total) + residual * digamma(total)
 
 

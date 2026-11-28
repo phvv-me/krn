@@ -1,7 +1,3 @@
-"""Launch checks shared by every backend: what a tensor argument may be for the kernel that receives it. Each backend
-compares its own element type and rank, since it owns the mapping from krn dtypes to its host arrays; the refusal is
-worded here once."""
-
 from collections.abc import Mapping, Sequence
 from dataclasses import fields, is_dataclass
 from itertools import combinations
@@ -69,7 +65,7 @@ def check_extents(
     for name, dims in declared.items():
         array = arguments.get(name)
         if not isinstance(array, np.ndarray | Tensor) or len(array.shape) != len(dims):
-            continue  # a rank that differs is refused by the backend that launches it
+            continue
         for axis, (want, extent) in enumerate(zip(dims, array.shape, strict=True)):
             if want is not None and want != extent:
                 raise TypeError(

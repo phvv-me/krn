@@ -1,5 +1,3 @@
-"""The license check that admits an upstream file into a brief: its header names a license, its repository bounds it."""
-
 import hashlib
 import itertools
 import re

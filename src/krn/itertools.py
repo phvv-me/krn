@@ -1,14 +1,3 @@
-"""itertools and more-itertools over the row `x[start:stop]` of a vector: generators that capture expands in place.
-
-    for a, b in pairwise(x, start, stop):
-        ...
-
-A row is a vector with its `start` and `stop`, as a CSR row is; `start <= stop` holds, an empty row has `start == stop`.
-Sizes and steps are capture-time constants, and unsigned bounds never wrap: every count is built with `max`.
-A helper that only moves elements is generic in their type (`S` is the element type of the vector); the ones that add or
-compare them (`accumulate`, `running_max`, `running_min`) take f32, since a static checker cannot add an `S`.
-"""
-
 from collections.abc import Iterator
 
 from krn import Matrix, Vector, kernel

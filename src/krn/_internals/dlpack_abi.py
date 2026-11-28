@@ -1,10 +1,3 @@
-"""The C records of the DLPack protocol (dlpack.h), as `ctypes` structures, one set of fields in the header's order.
-
-Strides are in elements, not bytes, as DLPack defines them. The deleter receives the address of the managed tensor it
-belongs to, and releases the memory the tensor describes. A versioned tensor (`dltensor_versioned` capsule) carries the
-version and the flags before its tensor; a legacy one (`dltensor` capsule) is the record `DLManagedTensor`.
-"""
-
 import ctypes
 
 

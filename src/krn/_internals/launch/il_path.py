@@ -1,16 +1,3 @@
-"""The IL path of a build: the checked IR of a launch through the bridge, the passes and legalization, to the text the
-backend's `lower_legal` prints.
-
-    captured IR -> bridge -> constants -> pairs -> chunks -> matrix -> tiles -> collectives -> planned stage (verified)
-                -> legalize -> legal stage (verified by legalize) -> backend.lower_legal -> Lowered
-
-A piece that cannot take a kernel raises an `il.Refusal` that names the node and why, and the build falls back to
-today's `backend.lower`. So does a backend that prints its own source (it does not override `lower_legal`). Any other
-exception of a piece is a bug of that piece and propagates. The fallback is scaffolding: it goes when the census shows
-full coverage, and no user switch reaches it. `Trace` records the path a build took, which `explain()` shows with the
-planned text.
-"""
-
 import logging
 from collections.abc import Mapping
 from dataclasses import replace
@@ -119,7 +106,7 @@ def lowered(
         )
     try:
         return backend.lower(for_lowering(ir), target, geometry), trace
-    except CaptureError as error:  # today's path refused as well: the refusal that came first is named first
+    except CaptureError as error:
         raise after_refusal(error, trace.reason) from None
 
 
@@ -139,8 +126,6 @@ def _run(
     planned = None
     try:
         kernel = bridge(ir, context)
-        # SPEC ruling 6: chunks read the declared reductions, so they follow constants; matrix emits the tile loads
-        # and stores that tiles lowers; collectives take what tiles leaves, keeping what the target spells whole
         for each in (
             ConstantsPass(values, pins),
             PairPass(),

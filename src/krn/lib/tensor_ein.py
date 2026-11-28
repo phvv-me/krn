@@ -1,11 +1,3 @@
-"""`Tensor.ein` on the host: an index-string expression run as views and the library ops that exist.
-
-An identity permutes the input's axes and flattens its output groups as views. A reduction moves the kept axes to the
-front in output order and folds the reduced axes into one, so `reduce` sees a matrix and reduces its last axis. A
-matrix product passes the two inputs to `matmul`, transposed as views to (m, k) and (k, n). A flattened group that the
-strides cannot express is copied first, and that copy is a PerformanceWarning naming its bytes.
-"""
-
 import operator
 import warnings
 from collections.abc import Callable, Mapping, Sequence
@@ -23,7 +15,7 @@ from . import lib
 from .tensor_copy import contiguous
 from .tensor_reduce import reduce
 
-_COPY_RANK = 3  # the highest rank `contiguous` copies
+_COPY_RANK = 3
 _ELEMENTWISE: dict[Elementwise, Callable[[Tensor, Tensor], Tensor]] = {
     "add": operator.add,
     "subtract": operator.sub,
@@ -31,7 +23,7 @@ _ELEMENTWISE: dict[Elementwise, Callable[[Tensor, Tensor], Tensor]] = {
 }
 
 
-TILE = 16  # the square tile of a batched product: one block per tile of each batch
+TILE = 16
 
 
 @kernel
@@ -87,7 +79,7 @@ def _reduce(source: Tensor, op: Reduction, expression: Expression, lengths: Mapp
     return _flatten(total, _shape(expression.output, lengths))
 
 
-BATCHED = (T.f32, T.f16, T.bf16, T.f64)  # the operand types of the batched product, each kept in `T.acc` of it
+BATCHED = (T.f32, T.f16, T.bf16, T.f64)
 
 
 def _batched(a: Tensor, b: Tensor) -> Tensor:

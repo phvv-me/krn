@@ -1,20 +1,3 @@
-"""krn.gpu: one typed Python language for NVIDIA, AMD, Apple and CPU kernels.
-
-The root holds the kernel language itself. Everything else is grouped:
-
-    T          element types, type selectors, limits  T.f16, T.fp.mmax(16), T.acc(T.f16), T.info(T.f16).max
-    host       devices, streams, graphs, settings    host.Device.current(), host.Settings
-    device     the default device, or one by index  krn.device(), krn.device(1)
-    devices    each device krn can launch on         tuple(krn.devices())
-    debug      breakpoints, artifacts, attach        debug.attach(pid), debug.CUDAGdb()
-    catalog    every intrinsic per vendor            catalog.BY_NAME["warp.ballot"].lowers(target)
-    targets    the hardware tables                   targets.NV, targets.Target.of("sm_100a")
-    quantization block-scaled number formats         quantization.NVFP4(), QMatrix
-    la         linear algebra: norms, normalize      la.norm(tile), la.normalize(x, center=math.mean), la.sparse
-    lib        vendor libraries behind plain calls   lib.matmul(a, b)
-    log        kernel logging and its levels         log.get("saxpy")
-"""
-
 from . import debug, log, simd
 from . import types as T
 from ._internals.operation import seal_all as _seal_operations
@@ -94,12 +77,11 @@ from .runtime.settings import (
 )
 
 # isort: split
-# `la` holds `normalize`, whose reductions are krn.math kernels: it loads the compiler, which reads the names above
 from . import la
 
 __version__ = "0.0.1"
 
-_seal_operations()  # every operation is registered by now, so each refusal's way out is checked before a call
+_seal_operations()
 
 __all__ = [
     "AUTO",

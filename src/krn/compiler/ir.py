@@ -1,16 +1,3 @@
-"""The typed IR: structured statements over expressions that carry a type and the user's source span.
-
-Scalars are SIMT values. A tile is a value of fixed shape, block-cooperative, and every extent is a capture-time
-constant, so an emitter never needs a shape at run time.
-
-Every lowering keeps these or refuses with a `TargetError`: dtype and shape in each type; the strided layout of launch
-tensors (`TensorType`, whose shape, element strides and element offset travel in the ABI, row-major being the contiguous
-case); the address space of each reference (`TensorRef.space`);
-effects as statements (`Store`, `Sync`, and `Effect` around an `Atomic` or intrinsic) and the kernel's `written` set;
-the accumulation of `Reduce`, whose operand is typed in its accumulator (capture converts into it, and the result out of
-it), and of `Accumulate`, whose accumulator is a float32 tile; and the numerical permissions of `Kernel.contract`.
-"""
-
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import field, fields, replace
 from enum import StrEnum, auto
@@ -28,7 +15,7 @@ from .memory_model import Scope
 if TYPE_CHECKING:
     from ..exceptions import ProgramErrors, RaiseSite
 
-IR_GRAMMAR_VERSION = 27  # the version of docs/ir-grammar.md this IR follows; the round-trip printer reads it
+IR_GRAMMAR_VERSION = 27
 
 
 class Op(StrEnum):
@@ -57,10 +44,10 @@ class Op(StrEnum):
     NEG = auto()
     NOT = "!"
     INVERT = "~"
-    WADD = "wrapping_add"  # modular: the low bits of the exact result, never a range error
+    WADD = "wrapping_add"
     WSUB = "wrapping_sub"
     WMUL = "wrapping_mul"
-    MUL_OVERFLOWS = auto()  # a predicate of two integers of one type: whether their product leaves the type
+    MUL_OVERFLOWS = auto()
 
 
 class Fn(StrEnum):
@@ -80,19 +67,15 @@ class Fn(StrEnum):
     MAXIMUM = auto()
     MINIMUM = auto()
     FMA = auto()
-    COMPLEX = auto()  # the complex value of two real parts, `c64(real, imag)`
-    REAL = auto()  # the real part of a complex value, a float of its component type
+    COMPLEX = auto()
+    REAL = auto()
     IMAG = auto()
-    CONJ = auto()  # the conjugate of a complex value, the same complex type
+    CONJ = auto()
 
 
 COMPLEX_FUNCTIONS = frozenset({Fn.COMPLEX, Fn.REAL, Fn.IMAG, Fn.CONJ})
-LIBM_PREFIX = (
-    "libm."  # the printed name of a libm function: an `Intrinsic` of this name is an elementwise float function
-)
-# the name of a read of a constant table by the codes of its operands (`krn.compiler.tabled`): elementwise too
+LIBM_PREFIX = "libm."
 TABLE_PREFIX = "table."
-# the printed names each lane evaluates by itself: libm, a table, a vendor's fast instruction and its header function
 LANEWISE = (LIBM_PREFIX, TABLE_PREFIX, "fast.", "header.")
 
 
@@ -101,7 +84,7 @@ class Reduction(StrEnum):
     MIN = auto()
     SUM = auto()
     PROD = auto()
-    COUNT = auto()  # the valid lanes as an int32: the denominator of a mean, which capture writes as SUM / COUNT
+    COUNT = auto()
 
 
 class Serves(StrEnum):
@@ -150,8 +133,8 @@ type ParamType = Dtype | TensorType | StructType
 class TensorRef:
     path: tuple[str, ...]
     type: TensorType
-    extent: int = 0  # elements of a block-shared array, 0 for global memory
-    span: Span | None = field(default=None, compare=False)  # where a block-shared array is declared, for a refusal
+    extent: int = 0
+    span: Span | None = field(default=None, compare=False)
 
     @property
     def space(self) -> Space:
@@ -199,7 +182,7 @@ class Expr(Node):
 @node
 class Const(Expr):
     value: int | float | bool
-    argument: str | None = field(default=None, compare=False)  # the entry argument this value was folded from, if any
+    argument: str | None = field(default=None, compare=False)
 
 
 @node
@@ -331,10 +314,8 @@ class Scan(Expr):
     axis: int
     op: ScanOp
     exclusive: bool
-    fallback: Fallback | None = field(default=None, compare=False)  # today's lowering of this scan, built at capture
-    refusal: str | None = field(default=None, compare=False)  # why today's lowering cannot take it, when it cannot
-    # `fallback` and `refusal`: scaffolding for the fallback path, exactly one set; inline.py splices or raises them
-    # before today's lowering, and the IL bridge never reads either
+    fallback: Fallback | None = field(default=None, compare=False)
+    refusal: str | None = field(default=None, compare=False)
 
 
 @node
@@ -344,8 +325,7 @@ class Reverse(Expr):
 
     operand: Expr
     axis: int
-    refusal: str | None = field(default=None, compare=False)  # scaffolding for the fallback path: today's lowering has
-    # no reversal, so inline.py raises this; the IL bridge never reads it
+    refusal: str | None = field(default=None, compare=False)
 
 
 @node
@@ -353,7 +333,7 @@ class Call(Expr):
     """A call of a `Function` of the same kernel: `args` bind to its parameters in order, and the call's value is the
     function's result. Each argument is an expression of the caller's scope; the callee reads only its parameters."""
 
-    function: str  # the `Function.name` this call names
+    function: str
     args: tuple[Expr, ...]
 
 
@@ -918,7 +898,7 @@ class SingleBlock:
     size: Expr
     span: Span
     canonical: bool = False
-    staged: int = 0  # a host stages each thread's lane value in block-shared memory: the most threads that stage holds
+    staged: int = 0
 
 
 @node
@@ -957,24 +937,22 @@ class Kernel:
     shared: tuple[TensorRef, ...]
     body: tuple[Stmt, ...]
     written: frozenset[tuple[str, ...]]
-    tiled: bool  # the body needs a block to cooperate, so a CPU runs it as one thread per block
+    tiled: bool
     span: Span
-    space: tuple[Axis, ...] = ()  # what the launch geometry is read from; empty when the body does not say
-    cooperative: bool = False  # the body calls `grid.sync()`, so the launch must be cooperative
-    contract: NumericContract = field(default_factory=NumericContract)  # frozen at capture, never re-read
-    outputs: tuple[Handle, ...] = ()  # the arrays the kernel returns, each allocated by the host once per launch
-    errors: ProgramErrors | None = (
-        None  # the failure transport, when a lane can raise; None for a kernel that cannot fail
-    )
-    captures: tuple[Capture, ...] = field(default=(), compare=False)  # tensors callables reach without an argument
-    steps: tuple[Step, ...] = field(default=(), compare=False)  # the fluent steps as written, in evaluation order
-    routes: tuple[Route, ...] = field(default=(), compare=False)  # each operation call's lowering route, for `explain`
-    whole_warps: WholeWarps | None = field(default=None, compare=False)  # set when a block collective reads whole warps
-    single_block: SingleBlock | None = field(default=None, compare=False)  # set by a whole-tensor reduction
-    arch: str = "sm_89"  # the architecture the kernel was captured for, which its printed module is compiled for
-    dense: frozenset[str] = frozenset()  # the tensor parameters whose arguments are dense and row-major at capture
-    adopted: tuple[tuple[str, Dtype], ...] = ()  # each Python-number parameter with a type it adopts at a use, in order
-    functions: tuple[Function, ...] = ()  # each operation body and helper a `Call` names, once per chosen route
+    space: tuple[Axis, ...] = ()
+    cooperative: bool = False
+    contract: NumericContract = field(default_factory=NumericContract)
+    outputs: tuple[Handle, ...] = ()
+    errors: ProgramErrors | None = None
+    captures: tuple[Capture, ...] = field(default=(), compare=False)
+    steps: tuple[Step, ...] = field(default=(), compare=False)
+    routes: tuple[Route, ...] = field(default=(), compare=False)
+    whole_warps: WholeWarps | None = field(default=None, compare=False)
+    single_block: SingleBlock | None = field(default=None, compare=False)
+    arch: str = "sm_89"
+    dense: frozenset[str] = frozenset()
+    adopted: tuple[tuple[str, Dtype], ...] = ()
+    functions: tuple[Function, ...] = ()
 
     @property
     def abi(self) -> tuple[tuple[str, ParamType], ...]:
@@ -1164,7 +1142,7 @@ def qualified(path: tuple[str, ...]) -> str:
 def slots(name: str, type: ParamType) -> list[Slot]:
     """The flat C fields of one parameter, in declaration order, each named by its qualified path."""
     match type:
-        case Dtype(part=Dtype()):  # no C call passes a pair alike, so it is its first part, then the other
+        case Dtype(part=Dtype()):
             return [Slot(qualified((name, part)), part_of(type), "scalar") for part in type.parts]
         case Dtype():
             return [Slot(name, type, "scalar")]

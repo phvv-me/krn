@@ -1,12 +1,3 @@
-"""Our own kernels behind `lib.matmul`, `lib.spmv` and `lib.spmm`, launched on the stream the call was given.
-
-The multiply is the kernel of `lib_kernels`: it takes every epilogue (SILU included, which cuBLASLt lacks) and
-accumulates in float32. The sparse products are the kernels of `sparse`, which run every format of that module. They
-run wherever the runtime has a backend and are the candidates `krn.configure(lib="ours")` leaves. A 2:4 `NM` matrix
-has one candidate, `ours:nm24`, the sparse tensor core product of `krn.lang.nv`, which refuses every other target by
-name. Vendor adapters are checked against these references.
-"""
-
 from functools import cache
 from hashlib import sha256
 from pathlib import Path
@@ -32,7 +23,7 @@ from .candidates import (
 )
 from .lib_kernels import MatmulTiling, matmul_epilogue
 
-FLAGS = {  # which constants an epilogue sets
+FLAGS = {
     Epilogue.NONE: {},
     Epilogue.BIAS: {"bias": True},
     Epilogue.RELU: {"relu": True},
@@ -66,8 +57,6 @@ class _KernelVersion:
 
 class Ours(_KernelVersion, MatmulCandidate):
     name, op, origin = "ours", Op.MATMUL, Origin.OURS
-    # EXACT and STRICT both accumulate in float32 here, the omitted-control path of the kernel; TF32 and EMULATED are
-    # not implemented, so the base set (EXACT and STRICT) stays.
     guarantees = frozenset({Reproducibility.NATIVE, Reproducibility.REPEATABLE})
 
     def refusal(self, problem: Problem, target: Target) -> str | None:
@@ -86,7 +75,7 @@ class Ours(_KernelVersion, MatmulCandidate):
 
     def run(self, problem: Problem, operands: Operands, stream: Stream) -> None:
         a, b, out = operands.a, operands.b, operands.out
-        bias = operands.bias or stream.device._empty(a.dtype, 1)  # read only with a bias, on the call's device
+        bias = operands.bias or stream.device._empty(a.dtype, 1)
         tiling = MatmulTiling(**FLAGS[problem.epilogue])
         with stream:
             matmul_epilogue[tiling](a, b, bias, out)
@@ -111,7 +100,7 @@ class OursSpmv(_KernelVersion, SpmvCandidate):
     kernels every time."""
 
     name, op, origin = "ours", Op.SPMV, Origin.OURS
-    guarantees = frozenset({Reproducibility.NATIVE, Reproducibility.REPEATABLE})  # COO is refused under REPEATABLE
+    guarantees = frozenset({Reproducibility.NATIVE, Reproducibility.REPEATABLE})
 
     def refusal(self, problem: Problem, target: Target) -> str | None:
         if reason := sparse_refusal(problem, target):

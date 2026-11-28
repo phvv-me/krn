@@ -1,11 +1,7 @@
-"""Python's argument rules for a call to a device function: which argument fills each parameter. The rules decide before
-a function is expanded, so a refused call is named at the call with the callee and the argument that breaks them.
-"""
-
 import ast
 from collections.abc import Sequence
 
-type Source = int | str  # the position of a positional argument, or the name of a keyword argument
+type Source = int | str
 
 
 class BindingError(Exception):

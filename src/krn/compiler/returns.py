@@ -1,34 +1,3 @@
-"""The return grammar: the kernel body shapes that may return arrays, and the rule each other shape breaks.
-
-    out = empty_like(x)
-    for i in items(x.shape[0]):
-        out[i] = x[i] + 2
-    return out
-
-The host allocates each returned array before the launch, with a shape read from validated input metadata (`x.shape`,
-`x.shape[k]` or a constant), so its size is known before the launch. `empty(shape, dtype=...)` and
-`empty_like(x, dtype=...)` leave the array uninitialized, and `full(shape, value, dtype=...)` starts it at a Python
-number, so a launch may write part of it or accumulate into it with atomics. An uninitialized array has each element
-written once: every axis is covered by exactly one of four rules, and the array's one store is what the rules check.
-
-- items: a top-level `for i in items(n):` over a rank-one array's extent `n`, which stores `out[i]` in its body.
-- thread: a top-level `i = grid.thread_rank()` and the guard `if i < n:` around `out[i]`, for a rank-one array. The
-  launch takes one thread per element.
-- pipelined: a top-level `for c in pipelined(n, tile):` whose body stores `out[..., c, ...]`, with `n` the extent of
-  that axis.
-- block: a top-level `r = block.tile(size)`, or `r, c = block.tile(a, b)`, whose name indexes the axis. The grid of
-  blocks follows the axis extent.
-
-The store sits directly in the body of its items, pipelined or thread loop, or at the top level, so no branch can skip
-an element. An uninitialized array is never read or aliased, since its storage is undefined until it is written. Its
-element type is concrete and byte-addressable, since packed and sub-byte stores wait for the physical store that owns
-them. Rank zero is refused: a one-element vector stands in for a scalar, read on the host with `.item()`.
-
-Vocabulary: `empty`, `empty_like` and `full` are the host-planned storage of a returned array, and only this grammar may
-use them in a kernel body. `memory.array` copies host data into initialized storage on the host; a zero-copy view of
-foreign memory is `from_dlpack`. `global.array` cannot exist, because `global` is a Python keyword.
-"""
-
 import ast
 from collections.abc import Callable, Mapping
 from math import prod
@@ -90,7 +59,7 @@ UNDER_IF = (
     "every element and select its value, as `{name}[i] = x[i] if x[i] > 0.0 else 0.0`"
 )
 
-type Extent = int | tuple[str, int]  # a constant, or axis `axis` of the input array `param`, as `(param, axis)`
+type Extent = int | tuple[str, int]
 
 
 def spell(extent: Extent) -> str:

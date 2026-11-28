@@ -31,7 +31,7 @@ def _cos_composed[F: fp](x: F) -> F:
 
 @Versioned
 @_libm
-@native(NV, nvvm={BF16: "libm.cos"})  # `hcos` of cuda_bf16.hpp: the f32 cosine, rounded once
+@native(NV, nvvm={BF16: "libm.cos"})
 @operation
 def cos[F: fp](x: F) -> F:
     """Cosine; an infinite argument and a NaN argument give NaN.

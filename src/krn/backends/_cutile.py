@@ -1,13 +1,3 @@
-"""The cuTile backend: a tile-only kernel printed as the `cuda.tile` function that cuTile compiles and launches on the
-caller's stream. The translator admits no thread-level statement; it names each refusal and points thread-level code
-at cuda-python.
-
-It admits Ampere, Ada and Blackwell. Hopper (sm_90a) is refused, since tileiras 13.2 has no sm_90. cuTile chooses the
-block size and the instructions itself, and its Python API has no switch for fused multiply-add, flush-to-zero or
-division, so the strict CUDA options are not claimed on this backend. This module imports anywhere: cuda-tile ships for
-Linux only, so `krn._internals.cutile.stack` imports it inside the calls that need it.
-"""
-
 import threading
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
@@ -33,7 +23,7 @@ if TYPE_CHECKING:
     from ..runtime.api import Event, HostArgument, Stream
 
 HOPPER = 90
-AMPERE = 80  # the lowest compute capability the tile route admits: sm_75 falls to a named refusal, never to this route
+AMPERE = 80
 
 
 class CuTileBackend(Backend):
@@ -44,7 +34,7 @@ class CuTileBackend(Backend):
     allocates_returns = False
 
     def __init__(self) -> None:
-        self._functions: dict[str, Function] = {}  # by lowered key, compiled on the first call for the key
+        self._functions: dict[str, Function] = {}
         self._functions_lock = threading.Lock()
 
     def unavailable_reason(self) -> str | None:
@@ -91,7 +81,7 @@ class CuTileBackend(Backend):
         threads = planned.threads
         if threads != 1:
             raise Refusal.threads(threads)
-        if 0 not in (x, y, z):  # cuTile rejects an empty grid, and an empty launch has no work to queue
+        if 0 not in (x, y, z):
             CuTileStack.launch(
                 cuda_stream(stream, self.name), (x, y, z), function, launch_arguments(kernel, arguments, self.name)
             )

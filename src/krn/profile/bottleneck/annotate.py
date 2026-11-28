@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from ..spans import SpanToken
 
 _tracer: Tracer | None = None
-_TRACER_LOCK = threading.Lock()  # detection runs once: the first thread to ask detects, the rest read its result
+_TRACER_LOCK = threading.Lock()
 _tool_id = sys.monitoring.PROFILER_ID
 _codes: tuple[CodeType, ...] = ()
 _frames: ContextVar[list[SpanToken] | None] = ContextVar("krn_auto_spans", default=None)
@@ -72,7 +72,6 @@ def _on_unwind(code: CodeType, offset: int, exc: BaseException) -> None:
 def _callbacks() -> tuple[tuple[int, Callable[..., None]], ...]:
     """Each PEP 669 event of the profiler tool paired with this module's span callback for it."""
     events = sys.monitoring.events
-    # A return or yield event passes the code, offset and value, none of which the span needs.
     return (
         (events.PY_START, _on_start),
         (events.PY_RESUME, _on_start),

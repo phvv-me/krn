@@ -1,13 +1,3 @@
-"""Checks for the examples and the scripts that run kernels: a result close to its reference at the precision of its
-element type, a refusal that must be raised, and the devices a script runs on.
-
-`assert_close` takes krn tensors, NumPy arrays or Python numbers. Its tolerance is `4 * eps * sqrt(accumulation) *
-max|expected|`, with eps the machine epsilon of the element type and `accumulation` the length of the sums that made the
-values (1 for elementwise results): the leading constant of the example contract's threshold `4 * eps * sqrt(K) *
-max|a| * max|b|`. With `ulp` it allows that many spacings of the element type at each expected value instead. Integers
-and booleans must match exactly.
-"""
-
 import logging
 import math
 import re
@@ -25,7 +15,7 @@ from .types.numbers.scalar import Scalar
 
 __all__ = ["assert_close", "each_device", "label", "on_each_device", "refuses"]
 
-_FACTOR = 4  # the leading constant of the C4 threshold `4 * eps * sqrt(K) * max|a| * max|b|`
+_FACTOR = 4
 
 
 def assert_close(

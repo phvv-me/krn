@@ -1,10 +1,3 @@
-"""The float rows of functions of `krn.math` written for the integers that have a meaning for a float too.
-
-The average of 2 values and a sum or a difference held inside the type are integer functions first: an integer
-overflows or wraps, and these say what happens instead. A float has the same question at the top of its range, where a
-sum becomes an infinity. `krn.math` registers each row on its function for every float type.
-"""
-
 from .. import math
 from ..types.numbers.floating import fp
 

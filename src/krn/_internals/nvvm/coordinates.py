@@ -1,9 +1,3 @@
-"""Reads the coordinates that the IR names as `Intrinsic` nodes with no operands: the axes of the thread, block and
-grid, the ranks and counts the catalog defines over them, the warp's lane and index, the lane masks, the cluster's ranks
-and axes, and the clocks. An axis is one
-`llvm.nvvm.read.ptx.sreg.*` register. Ranks are linear over the axes, x fastest; a 64-bit name widens its 32-bit parts
-before it multiplies."""
-
 from ...errors import Span, TargetError
 from .function import Function
 from .llvm_type import TARGET

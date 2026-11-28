@@ -40,8 +40,6 @@ def expn[F: fp](n: F, x: F) -> F:
     Precise, measured on apple_m4 over a dense grid of float32 pairs (orders 0 to 64, x from 0 to large): 14 ulp,
     the worst at the continued fraction's entry near x = 25.
     """
-    # Named steps, not one nested expression: ty's check time grows exponentially with the depth of nested calls of an
-    # overloaded function (https://github.com/astral-sh/ty/issues/5041), and four nested `where` calls never finished.
     invalid = (x < 0.0) or (n < 0.0) or (n > 64.0) or (n != math.floor(n))
     tail = math.where(x > 1.0, _expn_fraction(x, n), _expn_recurrence(x, n))
     positive = math.where(n == 0.0, math.exp(-x) / x, tail)

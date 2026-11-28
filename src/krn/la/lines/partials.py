@@ -1,22 +1,14 @@
-"""The partials of a long line's chunks: the two kernels that write them, one block a chunk, and the kernels each chunk
-form reads them through, one block a line.
-
-A chunk's partials are its sum shifted by the line's first value, its sum of shifted squares, its largest and
-smallest values, its sum of magnitudes and the shift, in the slots named below; the softmax's chunks keep their
-maximum and their sum of exponentials scaled to it instead.
-"""
-
 from ... import Const, Matrix, Tensor, block, cg, kernel, math, struct
 from ... import types as T
 from ...runtime.factories import empty
 from .constants import AT_HIGHEST, AT_LOWEST, AT_MEAN
 
-SUM = 0  # the slots of a chunk's partials: its sum shifted by the line's first value,
-SQUARES = 1  # its sum of shifted squares,
-HIGHEST = 2  # its largest value,
-LOWEST = 3  # its smallest value,
-MAGNITUDES = 4  # its sum of magnitudes,
-SHIFT = 5  # and the line's first value
+SUM = 0
+SQUARES = 1
+HIGHEST = 2
+LOWEST = 3
+MAGNITUDES = 4
+SHIFT = 5
 PARTS = 6
 
 
@@ -120,7 +112,7 @@ def magnitudes_about(parts, row, middle, plan):
     sum of magnitudes."""
     moved = folded(parts, row, SUM, plan) - plan.length * (middle - parts[row, SHIFT])
     low, top, magnitudes = lowest(parts, row, plan), highest(parts, row, plan), folded(parts, row, MAGNITUDES, plan)
-    return moved if middle == low else -moved if middle == top else magnitudes  # every thread reaches each collective
+    return moved if middle == low else -moved if middle == top else magnitudes
 
 
 @kernel

@@ -1,26 +1,3 @@
-"""The chunks pass: a declared reduction or scan along an axis longer than a block's share runs as phases over chunks.
-
-A kernel whose block takes a whole row of `n` elements and reduces or scans it leaves most of the device idle when it
-has few rows. The plan then cuts the axis into `chunks` pieces of `chunk` elements, one block each, and the kernel
-becomes a sequence of phases separated by a grid barrier (`Barrier(DEVICE)` at the top level of the body, which the
-legal stage turns into separate launches sharing the workspace, or into a cooperative grid sync where the target has
-one):
-
-- a reduction's phase has each block reduce its own chunk and store the partial in the workspace;
-- a later phase reads a reduction's value as the fold of the partials in chunk order, and a scan's value as the scan of
-  the chunk joined with the combined partials of the chunks before it (after it, for a reverse scan);
-- a value that a later phase needs is computed again there from the loads: nothing but the workspace and the kernel's
-  parameters lives across a barrier, so each phase is a launch of its own.
-
-The number of phases is the depth of the reductions: softmax is three (the maximum, the sum, the normalized values),
-a cumulative sum two. Every phase is built from the declared operations alone, and the source never names a chunk.
-
-The pass reads the kernel's top level, one rank-1 tile along the axis, in the portable stage before `tiles`. A kernel
-it cannot cut, or has no reason to (too few elements, a grid that already fills the device, an order the contract
-pins), is returned as it is with one decision that says why. The chunk count follows from the target's resident
-blocks and the length, never from the user.
-"""
-
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from functools import cached_property
@@ -78,16 +55,15 @@ from ..verify import divergent_values
 from .collectives import Machine, SizeClass, accumulator, combine, identity, moments_join
 from .pairs import OnlineKind, TileOnline
 
-type Declared = TileReduce | TileScan | TileOnline | TileFold  # the declared operations a row is cut for
+type Declared = TileReduce | TileScan | TileOnline | TileFold
 DECLARED = (TileReduce, TileScan, TileOnline, TileFold)
 CLONEABLE = (
     Const, Index, MakeView, ViewDim, TileLoad, TileStore, Store, Fill, Arange, Broadcast, Unary, Binary, Math, Select,
     Cast, TileReduce, TileScan, TileOnline, TileFold, TileRaise,
 )  # fmt: skip
-EFFECTS = (TileStore, Store)  # the ops a row's chain ends in
-# the ops with no effect but their result; a tile raise checks each element of its rows, in the phase that tests it
+EFFECTS = (TileStore, Store)
 PURE = (*(kind for kind in CLONEABLE if kind not in (*EFFECTS, TileRaise)), Load)
-PURE_NAMES = ("libm.", "fast.", "table.", "header.", "grid.", "block.")  # the intrinsics that only read or compute
+PURE_NAMES = ("libm.", "fast.", "table.", "header.", "grid.", "block.")
 
 
 def pure(op: Op) -> bool:
@@ -123,7 +99,7 @@ def _anchor(op: TileStore | Store | If | TileRaise) -> Value:
     return op.cond if isinstance(op, If | TileRaise) else op.value
 
 
-ORDERED = frozenset({CombineOp.ADD, CombineOp.MUL})  # the operators whose float result depends on the order of the fold
+ORDERED = frozenset({CombineOp.ADD, CombineOp.MUL})
 
 
 def combining(op: Declared) -> CombineOp:
@@ -207,9 +183,9 @@ class _RowsLoop:
         with b.region() as made:
             count = b.const(stop, INDEX, name="rows") if isinstance(stop, int) else stop
             row = b.index(IndexKind.BLOCK_ID, Axis.X, index.type, name="row")
-        indices = {index, loop.cond.args[0]} if isinstance(loop, While) else {index}  # the loop's index, both its names
-        moved = [op.remap(lambda found: row if found in indices else found) for op in body]  # nested regions too
-        keep = {count, *kernel.launch.block}  # the launch extents are read by the host, not by an operation
+        indices = {index, loop.cond.args[0]} if isinstance(loop, While) else {index}
+        moved = [op.remap(lambda found: row if found in indices else found) for op in body]
+        keep = {count, *kernel.launch.block}
         ops = self._live((*kernel.body.ops[:-1], *invariant, *made.ops, *self._once(moved, b)), keep)
         return replace(kernel, body=Region(kernel.body.args, tuple(ops)), launch=Launch((count,), kernel.launch.block))
 
@@ -296,7 +272,7 @@ class _RowsLoop:
             if op is None or not pure(op):
                 raise Unchunked("its row count is computed inside the rows loop, so the grid cannot take it")
             if op in order:
-                order.remove(op)  # a value both needed early and late: after everything it reads
+                order.remove(op)
             order.append(op)
             pending.extend(op.operands())
         return order[::-1]
@@ -350,7 +326,6 @@ class ChunkPass(Pass):
                 except Unchunked as declined:
                     if flat is kernel:
                         raise
-                    # a row too long for one thread's own tile still runs as a block per row, uncut
                     built, how = flat, f"a {size} class row of {n} elements is one block per row, uncut: {declined}"
             elif size is SizeClass.BLOCK and flat is not kernel:
                 built, how = flat, f"a {size} class row of {n} elements is one block of the grid's x axis, with no cut"
@@ -427,7 +402,7 @@ class ChunkPass(Pass):
         them) into runs of its first axis, as many as the `work` elements ask for and its first axis holds. A row that
         cannot be cut raises the reason."""
         wanted = machine.chunks(work)
-        if wanted == 1:  # phases around one chunk would only add a launch and a trip through the workspace
+        if wanted == 1:
             raise Unchunked(
                 f"{machine.rows} rows fill the target's {machine.resident} resident blocks, so each row is one chunk"
             )
@@ -507,7 +482,7 @@ class _Reduction:
     op: Declared
     parts: tuple[Value, ...]
     dtype: Dtype
-    level: int  # the phase that computes its partials: the depth of its operand
+    level: int
 
 
 class _Phases:
@@ -544,7 +519,7 @@ class _Phases:
         with b.region() as scope:
             rows = self._clone_value(self.kernel.launch.grid[0])
             block = tuple(self._clone_value(extent) for extent in self.kernel.launch.block)
-            count = b.mul(rows, b.const(plan.chunks, rows.type), name="partials")  # a partial a row and a chunk
+            count = b.mul(rows, b.const(plan.chunks, rows.type), name="partials")
             grid = (rows, b.const(plan.chunks, INDEX, name="chunks"))
             last = max(self.levels.get(_anchor(s), 0) for s in self.stores)
             for phase in range(last + 1):
@@ -637,7 +612,7 @@ class _Phase:
         """The chunk's partial, stored once by the first thread of the block into slot `row * chunks + part`."""
         b = self.b
         chunk = self.value(_operand(red.op))
-        if combining(red.op) is not CombineOp.COUNT:  # a count reads no values, so there is nothing to convert
+        if combining(red.op) is not CombineOp.COUNT:
             chunk = self._convert(chunk, red.dtype)
         partials = self._partials(red, chunk)
         slot = b.add(b.mul(self.row, b.const(self.plan.chunks, INDEX)), self.part)
@@ -663,8 +638,6 @@ class _Phase:
             case TileFold():
                 return b.tile_fold(red.op.kinds, (chunk,), red.op.axes)
         return (b.tile_reduce(combining(red.op), chunk, 0),)
-
-    # values
 
     @property
     def part(self) -> Value:
@@ -784,8 +757,6 @@ class _Phase:
                 rebuilt = replace(op, **cut)
         self._commit(op, rebuilt)
 
-    # joined partials
-
     def _join(self, red: _Reduction) -> None:
         """The value of a reduction or scan of an earlier phase: the fold of every partial, or the scan of the chunk
         joined with the partials of the chunks before it."""
@@ -798,9 +769,7 @@ class _Phase:
         if isinstance(op, TileReduce | TileFold):
             self._give(original, self._fold(red.parts[0], combining(op)))
             return
-        chunk = self._convert(
-            self.value(op.x), red.dtype
-        )  # the scan accumulates in `red.dtype`, rounded once at the end
+        chunk = self._convert(self.value(op.x), red.dtype)
         scanned = b.value(chunk.type, original.name)
         b.emit(replace(op, x=chunk, results=(scanned,)))
         carry = b.fill(self._carry(red), (self.plan.chunk,))
@@ -831,7 +800,7 @@ class _Phase:
             self._give(op.results[1], loop.results[0])
             return
         mean, spread, counted = red.parts
-        state = (counted, mean, spread)  # the order of Chan's join: count, mean, m2
+        state = (counted, mean, spread)
         with b.for_(
             Level.SERIAL, b.const(1, INDEX), stop, inits=tuple(self._partial(p, zero) for p in state), name="chunk"
         ) as loop:

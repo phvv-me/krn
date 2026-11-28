@@ -1,18 +1,3 @@
-"""The Voigt profile of scipy.special, the convolution of a Gaussian and a Lorentzian, as plain krn code over the
-real part of the Faddeeva function w(z) = exp(-z**2) erfc(-iz).
-
-Its real part is Weideman's rational form with N = 32 terms (S. Weideman, SIAM J. Numer. Anal. 31 (1994)
-1497-1518): w(z) = 2 p(Z) / (L - iz)**2 + 1 / (sqrt(pi) (L - iz)), with Z = (L + iz) / (L - iz),
-L = sqrt(N / sqrt(2)), and p a polynomial of degree N - 1 in Z. Its 32 real coefficients are the Taylor
-coefficients of p on the unit disk, found offline by a discrete Fourier transform on the unit circle from
-the exact w in 50-digit arithmetic; the series reproduces w to 3e-13 relative over the upper half plane
-tested. From |z| = 16 the real part is 8 levels of Laplace's continued fraction
-w(z) = (i / sqrt(pi)) / (z - (1/2) / (z - 1 / (z - (3/2) / (z - ...)))), which is right to 5e-16 there, where the
-rational form keeps 6e-13: in the far tail of a profile that is thousands of units of a float64. Below the real
-axis w(z) = 2 exp(-z**2) - w(-z) gives the real part. Negative sigma and negative
-gamma follow scipy, which continues the same function; sigma = 0 is the Lorentzian limit and gamma = 0 the
-Gaussian."""
-
 from ... import math
 from ..._internals.operation import operation
 from ...types.numbers.floating import fp

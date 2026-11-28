@@ -1,5 +1,3 @@
-"""A graph that replays the very arguments it was recorded with, as CUDA and Metal record one."""
-
 import operator
 from abc import abstractmethod
 from typing import ClassVar
@@ -14,7 +12,7 @@ class RecordedGraph[**P](Graph[P]):
     A call queues the replay and holds the graph until the device passes it. `submit` also records the marker it
     returns, which a plain call does not pay for."""
 
-    kind: ClassVar[str]  # the graph's name in a refusal: CUDA, Metal
+    kind: ClassVar[str]
 
     @abstractmethod
     def _queue(self, *args: P.args, **kwargs: P.kwargs) -> Stream:
@@ -35,7 +33,7 @@ class RecordedGraph[**P](Graph[P]):
         if (
             len(args) != len(recorded_args)
             or any(map(operator.is_not, args, recorded_args, strict=True))
-            or (  # the keywords only where some were passed or recorded, as a generator costs more than the test
+            or (
                 (kwargs or recorded_kwargs)
                 and (
                     kwargs.keys() != recorded_kwargs.keys()

@@ -1,11 +1,3 @@
-"""The histogram of integer keys on a device: each key adds to its bin through `atomic.add`, and the counts are exact.
-
-`histogram(keys, bins)` counts the keys that hold each value of `range(bins)`, as `numpy.bincount` does. With `weights`
-it sums each key's float32 weight instead. A key outside `range(bins)` is refused by name before any atomic runs, since
-an add to a bin the array does not hold is not defined. An empty input has zero counts. The keys' bounds come from the
-device's own minimum and maximum, so the check reads the keys once and launches nothing for a refused input.
-"""
-
 from .. import Items, Vector, atomic, grid, kernel
 from .. import types as T
 

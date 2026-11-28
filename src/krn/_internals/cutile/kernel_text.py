@@ -1,10 +1,3 @@
-"""Prints one tile-only checked kernel as the `cuda.tile` module whose `ct.kernel` function cuTile compiles.
-
-Its parameters are the launch tensors and scalars in declaration order. A struct of `Const` fields has no launch field
-and is folded at capture, so it is not a parameter. A kernel with block-shared memory, per-lane errors, a grid barrier,
-a captured tensor, a returned array or a struct with fields is refused before any text is printed.
-"""
-
 from ...compiler.ir import Kernel, ParamType, StructType
 from .expressions import CuTileExpressions
 from .refusal import Refusal

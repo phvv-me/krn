@@ -1,15 +1,3 @@
-"""Counter-based random numbers: Philox-4x32-10 of Random123, one 32-bit word per call.
-
-`rng.philox4x32(c0, c1, c2, c3, k0, k1, word)` returns word `word` (0 to 3) of the block that the counter words (c0 the
-least significant) and the key words (k0 the least significant) name. Every operand is a u32 scalar, or a tile of u32
-for a draw per lane, and the result has the same shape. A block depends only on its arguments, so the stream is
-reproducible and any counter can be drawn out of order. The published known-answer vectors of Random123 pin it.
-
-`rng.dropout(x, counter, seed, keep_below, keep)` drops the elements of a float scalar or tile by that stream: each
-element's mask is word 0 of its own counter under `seed`, so the mask does not depend on the order or the device that
-draws it. `rng.keep_threshold(p)` gives `keep_below` for a drop probability p.
-"""
-
 from typing import overload
 
 from .._internals.operation import operation, refuse
@@ -52,7 +40,6 @@ def philox4x32(
     key and keeps the low words, then the key steps by the two constants. Ten rounds, as Random123 specifies. The rounds
     are written out, since a loop does not carry the counter from one round to the next in an operation body.
     """
-    # round 1
     p0 = u64(0xD2511F53) * c0.to(u64)
     p1 = u64(0xCD9E8D57) * c2.to(u64)
     n0 = (p1 >> 32).to(u32) ^ c1 ^ k0
@@ -60,7 +47,6 @@ def philox4x32(
     c1, c3 = p1.to(u32), p0.to(u32)
     c0, c2 = n0, n2
     k0, k1 = k0 + 0x9E3779B9, k1 + 0xBB67AE85
-    # round 2
     p0 = u64(0xD2511F53) * c0.to(u64)
     p1 = u64(0xCD9E8D57) * c2.to(u64)
     n0 = (p1 >> 32).to(u32) ^ c1 ^ k0
@@ -68,7 +54,6 @@ def philox4x32(
     c1, c3 = p1.to(u32), p0.to(u32)
     c0, c2 = n0, n2
     k0, k1 = k0 + 0x9E3779B9, k1 + 0xBB67AE85
-    # round 3
     p0 = u64(0xD2511F53) * c0.to(u64)
     p1 = u64(0xCD9E8D57) * c2.to(u64)
     n0 = (p1 >> 32).to(u32) ^ c1 ^ k0
@@ -76,7 +61,6 @@ def philox4x32(
     c1, c3 = p1.to(u32), p0.to(u32)
     c0, c2 = n0, n2
     k0, k1 = k0 + 0x9E3779B9, k1 + 0xBB67AE85
-    # round 4
     p0 = u64(0xD2511F53) * c0.to(u64)
     p1 = u64(0xCD9E8D57) * c2.to(u64)
     n0 = (p1 >> 32).to(u32) ^ c1 ^ k0
@@ -84,7 +68,6 @@ def philox4x32(
     c1, c3 = p1.to(u32), p0.to(u32)
     c0, c2 = n0, n2
     k0, k1 = k0 + 0x9E3779B9, k1 + 0xBB67AE85
-    # round 5
     p0 = u64(0xD2511F53) * c0.to(u64)
     p1 = u64(0xCD9E8D57) * c2.to(u64)
     n0 = (p1 >> 32).to(u32) ^ c1 ^ k0
@@ -92,7 +75,6 @@ def philox4x32(
     c1, c3 = p1.to(u32), p0.to(u32)
     c0, c2 = n0, n2
     k0, k1 = k0 + 0x9E3779B9, k1 + 0xBB67AE85
-    # round 6
     p0 = u64(0xD2511F53) * c0.to(u64)
     p1 = u64(0xCD9E8D57) * c2.to(u64)
     n0 = (p1 >> 32).to(u32) ^ c1 ^ k0
@@ -100,7 +82,6 @@ def philox4x32(
     c1, c3 = p1.to(u32), p0.to(u32)
     c0, c2 = n0, n2
     k0, k1 = k0 + 0x9E3779B9, k1 + 0xBB67AE85
-    # round 7
     p0 = u64(0xD2511F53) * c0.to(u64)
     p1 = u64(0xCD9E8D57) * c2.to(u64)
     n0 = (p1 >> 32).to(u32) ^ c1 ^ k0
@@ -108,7 +89,6 @@ def philox4x32(
     c1, c3 = p1.to(u32), p0.to(u32)
     c0, c2 = n0, n2
     k0, k1 = k0 + 0x9E3779B9, k1 + 0xBB67AE85
-    # round 8
     p0 = u64(0xD2511F53) * c0.to(u64)
     p1 = u64(0xCD9E8D57) * c2.to(u64)
     n0 = (p1 >> 32).to(u32) ^ c1 ^ k0
@@ -116,7 +96,6 @@ def philox4x32(
     c1, c3 = p1.to(u32), p0.to(u32)
     c0, c2 = n0, n2
     k0, k1 = k0 + 0x9E3779B9, k1 + 0xBB67AE85
-    # round 9
     p0 = u64(0xD2511F53) * c0.to(u64)
     p1 = u64(0xCD9E8D57) * c2.to(u64)
     n0 = (p1 >> 32).to(u32) ^ c1 ^ k0
@@ -124,7 +103,6 @@ def philox4x32(
     c1, c3 = p1.to(u32), p0.to(u32)
     c0, c2 = n0, n2
     k0, k1 = k0 + 0x9E3779B9, k1 + 0xBB67AE85
-    # round 10
     p0 = u64(0xD2511F53) * c0.to(u64)
     p1 = u64(0xCD9E8D57) * c2.to(u64)
     n0 = (p1 >> 32).to(u32) ^ c1 ^ k0

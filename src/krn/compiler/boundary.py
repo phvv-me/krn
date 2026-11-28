@@ -1,13 +1,3 @@
-"""The boundary between the common semantic IR and a backend: ordered adapter passes that lower a kernel for one target,
-and the typed records that carry what a pass must keep across them.
-
-A pass declares the IR kinds it accepts and the kinds it produces. `lower` checks both sides of every pass: an illegal
-node is refused before the pass runs or after it, and a kernel that loses or moves an effect, a source span, an
-exception region, a memory declaration or a numeric guarantee fails at the boundary of the pass that did it, never
-inside a backend. Every failure names the pass, the target and the original source location. The records are in-process
-dataclasses; a serialized schema waits for a process that needs one.
-"""
-
 import hashlib
 import marshal
 from abc import ABC, abstractmethod

@@ -1,11 +1,3 @@
-"""Composed software routes of strict float functions, for the targets whose hardware has no native instruction of them.
-
-Each route is plain krn code over the float operations every target has: add, subtract, multiply, divide, comparisons
-and conditional expressions, with no bit access and no fused multiply-add. The product of two floats is split exactly by
-Dekker's method and each sum is tested exactly by an error-free expansion, so each route is correctly rounded wherever
-the float arithmetic is IEEE. This module imports nothing from `krn.math`: the operations there bind these routes.
-"""
-
 from ...frontend.kernel import kernel
 from ...types.numbers.floating import fp
 
@@ -43,13 +35,13 @@ def _sqrt_candidate[F: fp](m: F) -> F:
     s = 0.5 * (s + m / s)
     s = 0.5 * (s + m / s)
     for _ in range(3):
-        split = 4097.0 * s  # 2**12 + 1, Veltkamp's splitting constant for a 24-bit significand
+        split = 4097.0 * s
         high = split - (split - s)
         low = s - high
         square = s * s
         square_error = ((high * high - square) + 2.0 * high * low) + low * low
-        residual = m - square  # exact: m and the square agree to a factor of two, by Sterbenz
-        spacing = s * 1.1920928955078125e-07  # 2**-23, the spacing of the candidates
+        residual = m - square
+        spacing = s * 1.1920928955078125e-07
         up = _sign_carrier(residual, -square_error, -spacing) > 0.0
         down = _sign_carrier(residual, -square_error, spacing) <= 0.0
         s = s + 1.1920928955078125e-07 if up else s - 1.1920928955078125e-07 if down else s
@@ -67,10 +59,10 @@ def sqrt_composed[F: fp](x: F) -> F:
     CPU host with subnormals compared (no flush); on apple_m4 exhaustive over zero and normal inputs only, because
     Apple flushes the subnormal lanes. The CPU host now prints the native root, which gives the same bits (see the
     handoff)."""
-    small = x < 5.421010862427522e-20  # 2**-64
-    t = x * 1.8446744073709552e19 if small else x  # 2**64
-    one = x * 0.0 + 1.0  # a float of x's type, which the factors below take
-    r = one * 2.3283064365386963e-10 if small else one  # 2**-32
+    small = x < 5.421010862427522e-20
+    t = x * 1.8446744073709552e19 if small else x
+    one = x * 0.0 + 1.0
+    r = one * 2.3283064365386963e-10 if small else one
     small = t < 5.421010862427522e-20
     t = t * 1.8446744073709552e19 if small else t
     r = r * 2.3283064365386963e-10 if small else r
@@ -79,22 +71,22 @@ def sqrt_composed[F: fp](x: F) -> F:
     r = r * 2.3283064365386963e-10 if small else r
     p2 = one
     m = t
-    big = m >= 1.8446744073709552e19  # 4**32
+    big = m >= 1.8446744073709552e19
     m = m * 5.421010862427522e-20 if big else m
     p2 = p2 * 4294967296.0 if big else p2
-    big = m >= 4294967296.0  # 4**16
+    big = m >= 4294967296.0
     m = m * 2.3283064365386963e-10 if big else m
     p2 = p2 * 65536.0 if big else p2
-    big = m >= 65536.0  # 4**8
+    big = m >= 65536.0
     m = m * 1.52587890625e-05 if big else m
     p2 = p2 * 256.0 if big else p2
-    big = m >= 256.0  # 4**4
+    big = m >= 256.0
     m = m * 0.00390625 if big else m
     p2 = p2 * 16.0 if big else p2
-    big = m >= 16.0  # 4**2
+    big = m >= 16.0
     m = m * 0.0625 if big else m
     p2 = p2 * 4.0 if big else p2
-    big = m >= 4.0  # 4**1
+    big = m >= 4.0
     m = m * 0.25 if big else m
     p2 = p2 * 2.0 if big else p2
     root = _sqrt_candidate(m) * p2 * r

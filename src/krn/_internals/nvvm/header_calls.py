@@ -1,16 +1,8 @@
-"""A call of a vendor header's own function, such as `hexp` of `cuda_fp16.h`, as the NVVM printer writes it.
-
-A printed name `header.<header>.<its C++ type>.<function>` becomes a call of a symbol that carries the 3, on the bits
-of the value in an integer of its width, which the backend's compiler then links from the header itself
-(`krn._internals.cuda.header_link`).
-"""
-
 from .function import Function
 
-# the printed names that are a header's function: `header.<header>.<its C++ type>.<function>`
 HEADER_PREFIX = "header."
-SYMBOL = "krn_h"  # the symbols the linked wrapper defines, one a function: `krn_h9cuda_fp166__half4hexp`
-OPERAND, RESULT = "krn.wide.operand", "krn.wide.result"  # the 2 stack slots of a value of more than 64 bits
+SYMBOL = "krn_h"
+OPERAND, RESULT = "krn.wide.operand", "krn.wide.result"
 
 
 def symbol(row: str) -> str:

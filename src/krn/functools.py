@@ -1,5 +1,3 @@
-"""es-toolkit's scalar arithmetic and row helpers, with caller-owned storage and precomputed integer keys."""
-
 from krn import Vector, atomic, kernel
 from krn.types import Idx, f32, u32
 

@@ -12,5 +12,4 @@ def zeta[F: fp](s: F, q: F) -> F:
     q = 0 for s > 1, as scipy's; any other argument gives NaN. Euler-Maclaurin with nine terms and six Bernoulli
     corrections."""
     value = math.where((s == 1.0) or (q == 0.0), s * 0.0 + math.inf, _zeta_shifted(s, q))
-    # at s = 1 the sum is infinite for every q, so a NaN q changes nothing there, as SciPy has it
     return math.where((s >= 1.0) and ((q >= 0.0) or ((s == 1.0) and (q != q))), value, math.nan)

@@ -1,13 +1,3 @@
-"""Forms of the basic float functions on the bits of a half precision value, for a device with no instruction for them.
-
-`f16` and `bf16` both hold their sign in bit 15 of a 16-bit word, so the sign functions are one mask for the 2 types.
-A whole-number rounding clears the bits of the fraction that lie below the place of one, which the exponent field
-gives, so it never leaves the 16 bits of the value: nothing here is computed in a wider type. Each row is exact. A
-row reads the bits of a scalar or of an element of a tensor; a tile keeps the refusal of its function.
-
-`krn.math` registers each row for the half types on the targets whose own row refuses them (`_register_bit_halves`).
-"""
-
 from .. import math
 from ..frontend.kernel import kernel
 from ..types.numbers.floating import fp
@@ -30,12 +20,12 @@ def negative_bit[H: fp](x: H) -> u1:
 def toward_zero[H: fp](x: H) -> H:
     """x without its fraction, with the sign of x, so a value in (-1, 0) is a negative zero."""
     bits = math.bitcast(x, u16)
-    unit = int(1.0 / x.dtype.eps)  # 2**digits, the place of the exponent field: 1024 in f16, 128 in bf16
-    bias = 16384 // unit - 1  # the exponent field of one
+    unit = int(1.0 / x.dtype.eps)
+    bias = 16384 // unit - 1
     exponent = (bits & 0x7FFF) // unit
-    below = exponent < bias  # a size under one keeps its sign alone
+    below = exponent < bias
     places = math.min(math.where(below, exponent * 0, exponent - bias), exponent * 0 + 15)
-    step = (exponent * 0 + unit) >> places  # the place of the last whole bit, zero where every bit is whole
+    step = (exponent * 0 + unit) >> places
     kept = math.where(step == 0, bits, bits & ~(step - 1))
     return math.bitcast(math.where(below, bits & 0x8000, kept), x.dtype)
 
@@ -76,8 +66,8 @@ def parted[H: fp](x: H) -> tuple[H, i32]:
     fraction = size & (unit - 1)
     shift = math.clz(math.where(fraction == 0, size * 0 + 1, fraction)) - math.clz(size * 0 + unit)
     moved = (fraction << math.where(field == 0, shift, shift * 0)) & (unit - 1)
-    lost = math.where(field == 0, shift.to(i32) - 1, shift.to(i32) * 0)  # a subnormal counts from the field of 1
-    held = size == 0 or field == 32768 // unit - 1  # a zero, an infinity or a NaN
+    lost = math.where(field == 0, shift.to(i32) - 1, shift.to(i32) * 0)
+    held = size == 0 or field == 32768 // unit - 1
     mantissa = (bits & 0x8000) | ((bias - 1) * unit) | moved
     exponent = field.to(i32) - bias + 1 - lost
     return math.bitcast(math.where(held, bits, mantissa), x.dtype), math.where(held, exponent * 0, exponent)
@@ -95,7 +85,7 @@ def scaled[H: fp](x: H, exponent: i32) -> H:
     low = math.bitcast(mantissa, u16)
     field = own + math.max(math.min(exponent, exponent * 0 + 65536), exponent * 0 - 65536) + (16384 // unit - 2)
     significand = (low & (unit - 1)) | unit
-    places = math.max(math.min(1 - field, field * 0 + 15), field * 0 + 1).to(u16)  # the bits a subnormal result drops
+    places = math.max(math.min(1 - field, field * 0 + 15), field * 0 + 1).to(u16)
     kept = significand >> places
     rest = significand & ((places * 0 + 1 << places) - 1)
     half = places * 0 + 1 << (places - 1)

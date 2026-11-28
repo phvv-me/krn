@@ -1,14 +1,3 @@
-"""The pass from the planned stage to the legal one: each node with a row becomes what the row says, until every node is
-one the target spells.
-
-A row may emit planned nodes of its own (the butterfly of a group reduction is planned shuffles), so the pass runs again
-until a round rewrites nothing. A fragment a row retypes (an accumulator carried by a loop) retypes its loop's
-arguments and results with it. A loop distributed over a level's units (blocks, threads, lanes) becomes the serial loop
-that one unit runs, since the dialects have no distributed loop. A kernel with device barriers is split into one launch
-a phase (`dispatch.split`), each legalized alone. The result is checked by the legal verifier, which names any node that
-does not belong.
-"""
-
 from collections.abc import Callable
 from dataclasses import replace
 
@@ -25,8 +14,8 @@ from .dispatch import split
 from .shared import convert
 from .table import TABLE, Direct, Refused, Site, Table, refusal
 
-MAX_ROUNDS = 8  # the deepest chain of rows that emit planned nodes: reduce, then shuffle, with room to spare
-DIRECT = (ops.FragZero,)  # the planned classes the legal stage keeps: a zero fragment, spelled by its type
+MAX_ROUNDS = 8
+DIRECT = (ops.FragZero,)
 
 
 def constants(kernel: Kernel) -> dict[Value, ConstValue]:
@@ -61,7 +50,6 @@ class Legalizer(Rewriter):
             self.copy(op)
             return
         if not replacements and isinstance(op, ops.Intrinsic):
-            # a vendor call that is an effect, as `warp.sync` is, has a dummy result nothing reads: a zero stands in
             replacements = tuple(self.builder.const(0, old.type) for old in op.results)
         for old, new in zip(op.results, replacements, strict=True):
             self.bind(old, new)

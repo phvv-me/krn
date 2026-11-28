@@ -1,10 +1,3 @@
-"""A launch-planned global allocation, checked on the host before the launch that fills it.
-
-The host allocates a returned array once per launch, so its size is fixed before any kernel runs: non-negative extents,
-a concrete byte-addressable element type, bytes that fit the target, and, when the result is returned uninitialized,
-a launch whose writes cover each element once.
-"""
-
 from functools import cached_property
 from math import prod
 

@@ -1,7 +1,3 @@
-# Apple annotation and kernel-time backend: `os_signpost` intervals, shown in Instruments, and the GPU time of each
-# Metal command buffer a profiled launch submits. The module never imports `os_signpost` at load time, and on a
-# free-threaded build with the GIL off the signpost tracer refuses signposts by name instead of importing it.
-
 import sys
 import sysconfig
 import threading
@@ -22,11 +18,11 @@ if TYPE_CHECKING:
 
 _SUBSYSTEM = "org.krn.profile"
 _NANOSECONDS = 1e9
-_COMPLETED = 4  # MTLCommandBufferStatusCompleted, the one status whose GPU stamps are read
-_FINISHED = frozenset({4, 5})  # completed or faulted: a faulted command buffer's stamps are not read
-_CORRELATED: ContextVar[int] = ContextVar("krn_metal_span", default=0)  # the launch span of the submit on this thread
-_collector: MetalCollector | None = None  # the collector of the one active profiling session
-_COLLECTOR_LOCK = threading.Lock()  # checked and set in one step: a second collector is refused, not swapped in
+_COMPLETED = 4
+_FINISHED = frozenset({4, 5})
+_CORRELATED: ContextVar[int] = ContextVar("krn_metal_span", default=0)
+_collector: MetalCollector | None = None
+_COLLECTOR_LOCK = threading.Lock()
 
 
 @value

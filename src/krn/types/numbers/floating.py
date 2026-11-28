@@ -1,25 +1,3 @@
-"""Device number types as short lowercase generics, the way Rust names its primitives: u8 and f32 are aliases.
-
-    uint[L[3]]        an unsigned 3-bit integer      u3 = uint[L[3]] is the alias, u8 and u32 the same way
-    sint[L[8]]        a signed 8-bit integer         (`int` is taken by Python, so signed is `sint`)
-    fp[L[5], L[10]]   exponent bits, mantissa bits, and a convention that defaults to ieee: f16
-    cfp[f32]          a pair of floats: c64
-
-Arithmetic is closed inside one type (`uint[W] + uint[W]` raises OverflowError outside 0..2**W-1) and a Python literal
-adopts the type, so unlike floats or unlike integers never mix, a static error in ty and pyrefly. An integer meeting a
-float takes its type, by C's usual arithmetic conversions, and f32 beside a Python float. A float of fewer than 16 bits
-(fp8, fp6, fp4, e8m0) is stored and converted, not computed: `.to(T.f32)` is its arithmetic, and capture refuses the
-rest. `+=` widens a narrower float to its accumulator and a store rounds once to its tensor's type; other float
-conversions are explicit. Aliases are plain assignments because a `type` alias is not callable at runtime. `uint[3]`
-also works at runtime but static checkers reject the bare int, so write `uint[L[3]]` or the alias. The format parameters
-are invariant through `_format`, which declares them, since the checkers infer a phantom parameter loosely.
-
-The types register with the `numbers` ABCs (`Integral`, `Real`, `Complex`) and do not inherit from `int` or `float`:
-registration answers `isinstance` at run time, while a subclass would let `u8 + u32` pass both checkers and make
-`2 * n` an `int` in pyrefly (notes/round9/numbers-decision.md). Hence `Idx` (any integer width), the one static
-spelling that `int` cannot give.
-"""
-
 import numbers
 from abc import ABC, abstractmethod
 from enum import StrEnum, auto
@@ -60,10 +38,7 @@ class FloatingPoint[E: int, M: int, S](Ordered):
     A bare `FloatingPoint` bound admits any format.
     """
 
-    # No runtime value: pins the phantom format parameters invariant for the checkers.
     _format: tuple[E, M, S]
-    # No runtime values: the facts of a format, which a kernel reads from the type of a value at capture
-    # (`x.dtype.eps`) and the host reads with `T.info`.
     bits: ClassVar[int]
     eps: ClassVar[float]
     tiny: ClassVar[float]
@@ -229,8 +204,6 @@ class cfp[F: FloatingPoint](Scalar):
         return host_arithmetic(self)
 
 
-# Device types register so isinstance(x, numbers.Integral) holds and math.sqrt(x) works through __float__.
-# Inheriting int instead would make mixed widths pass the checkers.
 numbers.Real.register(FloatingPoint)
 numbers.Complex.register(cfp)
 
@@ -248,8 +221,6 @@ f8e3m4 = fp[L[3], L[4], ieee]
 f6e3m2 = fp[L[3], L[2], nonan]
 f6e2m3 = fp[L[2], L[3], nonan]
 f4e2m1 = fp[L[2], L[1], nonan]
-# the other floats of 3 to 7 bits, every code a number, as the formats above are: each exponent and
-# mantissa width that fits
 f3e1m1 = fp[L[1], L[1], nonan]
 f4e1m2 = fp[L[1], L[2], nonan]
 f5e1m3 = fp[L[1], L[3], nonan]

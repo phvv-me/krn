@@ -1,6 +1,3 @@
-"""What each device keeps of krn's tables: every kept table with its bytes, least recently used first, so one budget
-bounds them whatever their types (`cache.device_bytes`)."""
-
 import logging
 import threading
 import weakref

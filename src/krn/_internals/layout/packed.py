@@ -1,11 +1,3 @@
-"""Sub-byte storage: logical elements packed into fixed-width storage units, never fractional-byte strides.
-
-A storage unit of `unit_bits` holds `unit_bits // bits` lanes of `bits` each. Element k sits in lane `lane_offset + k`,
-counted across units. `LOW_FIRST` puts lane 0 in the low bits of its unit and `HIGH_FIRST` in the high bits. Elements
-never straddle a unit, so a 6-bit element takes a 24-bit unit of four lanes. Bits no lane covers are unused: above the
-last lane for `LOW_FIRST`, below it for `HIGH_FIRST`.
-"""
-
 from collections.abc import Iterable, Mapping, Sequence
 from enum import StrEnum, auto
 from functools import cached_property
@@ -22,7 +14,7 @@ class PackOrder(StrEnum):
 
 class Support(StrEnum):
     ADMITTED = auto()
-    PENDING = auto()  # the contract for this operation is not defined yet
+    PENDING = auto()
 
 
 @value

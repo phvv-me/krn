@@ -1,23 +1,8 @@
-"""Linear algebra: vector norms and normalization, products of tiles, and the building blocks of factorizations.
-
-`norm(x, axis, keepdims, ord)` is the vector norm of a tile, NumPy's `linalg.vector_norm`. `normalize(x, axes,
-center=..., scale=...)`, `softmax` and `log_softmax` run over each line of a device tensor (`krn.la.lines`), the
-center and the scale reductions such as `krn.math.mean` and `partial(krn.math.rms, eps=1e-5)`.
-
-`tril_half_diagonal` runs inside a kernel on a tile of any shape, from masks built with `arange` and `where`. The
-Cholesky factor and the triangular solve are not here yet: each must refuse a non-positive pivot or a zero diagonal by
-name, and a tile operation has no such refusal today, so they are planned in roadmap/11-solvers/linalg.md rather than
-shipped as silent NaN.
-
-Sparse formats and their builders are the submodules `krn.la.sparse` and `krn.la.sparse_build`.
-"""
-
 from ..frontend.memory import Tile, arange
 from ..types.numbers.floating import f32, fp
 from ..types.numbers.scalar import L
 
 # isort: split
-# The kernel decorator loads the runtime, which must find the tile types above already defined, or the import cycles.
 from ..frontend.kernel import kernel
 from .lines import Statistic, log_softmax, norm, normalize, normalize_rows, origin, softmax, unit
 from .sparse import N2M4, NM, Coo, Rows

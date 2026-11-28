@@ -1,14 +1,3 @@
-"""Metal Performance Shaders: Apple's own matrix multiply on the GPU, for float32 and float16 buffers.
-
-`multiply` is the work: it encodes an `MPSMatrixMultiplication` on a command buffer. The candidate hands it the Metal
-buffers of the tensors, which the Metal backend of the runtime provides as `tensor.buffer` and `stream.queue`; until
-that backend exists, `multiply` is driven directly. MPS has no epilogue. Apple documents no precision mode for
-`MPSMatrixMultiplication`, so EXACT and STRICT encode the same call and no f16 accumulation is promised; no Metal run
-has measured it.
-
-PyObjC's Metal bindings are imported on first use, so importing this module on any machine stays cheap.
-"""
-
 import platform
 from importlib.util import find_spec
 from typing import TYPE_CHECKING

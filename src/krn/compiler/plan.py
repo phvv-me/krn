@@ -1,5 +1,3 @@
-"""The schedule of one launch, decided in one place and read by the launcher, the backends and `explain`."""
-
 import os
 from dataclasses import replace
 

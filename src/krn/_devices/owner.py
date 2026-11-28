@@ -1,6 +1,3 @@
-"""The physical owner of a foreign array and the stream it is exchanged on, both read from the device its exporter
-names. The owner is never guessed from the pointer."""
-
 from enum import IntEnum, auto
 from typing import TYPE_CHECKING
 

@@ -1,5 +1,3 @@
-"""The one authority on assignments: which ready tasks are free, and which attempts may take their files and devices."""
-
 import logging
 import re
 import sys

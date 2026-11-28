@@ -1,22 +1,3 @@
-"""Block-scaled and narrow number formats: element types, their packing, and where their scales sit.
-
-A `Format` is one element type of the family. `elem` says what each code means, `storage` how codes pack into bytes, and
-`placement` where the scales the hardware reads beside the codes sit. A plain format carries no scale (`Plain16`,
-`Int4`); a `BlockFormat` adds one scale per block along the last axis (`MXFP4`, `NVFP4`, `MXFP8` and the DeepSeek fp8
-recipe). Each fact is stated once, on its class. The standard names are canonical; `mx4`, `mx8` and `nv4` are the same
-objects under token-compact spellings.
-
-Fixed-function hardware adapters stay with the backends. Vendor names (torch dtypes, ml_dtypes, PTX types, MLX modes)
-belong to the lowering registry. FloatFormat decodes every code of the torch float8 dtypes and of the ml_dtypes float4,
-float6, float8 and bfloat16 types (checked exhaustively in the format lane, see notes/training-formats.md).
-
-QMatrix holds the packed codes and scales of a matrix, and QTile, the block-scaled tile, is planned (#quant-block); both
-are frontend types, reached from here on first use, because the frontend imports this module through the device facts,
-so a load-time import would be a cycle. `quantize` and `dequantize` (MX) and `quantize_nvfp4` and `dequantize_nvfp4`
-(NVFP4) turn a float vector into codes and scales inside a kernel and back, on whole tensors, and live in
-`krn.frontend.block_scaling` for the same reason.
-"""
-
 import math
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
@@ -38,22 +19,22 @@ if TYPE_CHECKING:
 
 
 class Special(StrEnum):
-    IEEE = auto()  # all-ones exponent is inf (m=0) or NaN: fp32, fp16, bf16, e5m2, e4m3
-    FN = auto()  # finite, only the all-ones pattern is NaN: e4m3fn
-    FNUZ = auto()  # finite, NaN is 0b1000_0000, no negative zero, bias+1: e4m3fnuz, e5m2fnuz
-    FNU = auto()  # unsigned finite, only all-ones is NaN: e8m0fnu, ue5m3
-    NONE = auto()  # every code is a number: e2m1fn, e2m3fn, e3m2fn
+    IEEE = auto()
+    FN = auto()
+    FNUZ = auto()
+    FNU = auto()
+    NONE = auto()
 
 
 class Storage(StrEnum):
-    BYTE = auto()  # one code per uint8 (ml_dtypes, torch float8)
-    X2 = auto()  # two 4-bit codes per uint8, low nibble first (torch float4_e2m1fn_x2, triton fp4, Int4)
+    BYTE = auto()
+    X2 = auto()
 
 
 class ScalePlacement(StrEnum):
-    NONE = auto()  # no scale: the codes are the values
-    SWIZZLED = auto()  # a separate tensor the matrix unit reads in its block-scaled product (mma.block_scale)
-    PARTIAL_SUMS = auto()  # a coarse float32 scale, applied to the partial sums outside the unit
+    NONE = auto()
+    SWIZZLED = auto()
+    PARTIAL_SUMS = auto()
 
 
 @dataclass(frozen=True)
@@ -62,8 +43,8 @@ class FloatFormat:
     man_bits: int
     signed: bool = True
     special: Special = Special.IEEE
-    bias: int | None = None  # None: 2^(e-1)-1, plus 1 for FNUZ
-    subnormals: bool = True  # False only for E8M0, where exponent field 0 is 2^-bias, not zero
+    bias: int | None = None
+    subnormals: bool = True
 
     @property
     def bits(self) -> int:
@@ -112,7 +93,7 @@ class IntFormat:
 E5M2 = FloatFormat(5, 2)
 E4M3 = FloatFormat(4, 3)
 E4M3FN = FloatFormat(4, 3, special=Special.FN)
-E4M3FNUZ = FloatFormat(4, 3, special=Special.FNUZ)  # the fp8 of AMD gfx942, the Sirius MI300A
+E4M3FNUZ = FloatFormat(4, 3, special=Special.FNUZ)
 E5M2FNUZ = FloatFormat(5, 2, special=Special.FNUZ)
 E8M0 = FloatFormat(8, 0, signed=False, special=Special.FNU, bias=127, subnormals=False)
 UE5M3 = FloatFormat(5, 3, signed=False, special=Special.FNU)
@@ -225,7 +206,6 @@ class NVFP4(BlockFormat):
     tensor_scale: FloatFormat | None = FP32
 
 
-# Token-compact spellings of the standard names (two tokens each against three); the standard names stay canonical.
 mx4 = MXFP4
 mx8 = MXFP8
 nv4 = NVFP4

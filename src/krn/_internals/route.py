@@ -1,20 +1,10 @@
-"""The route a compiled artifact or a support claim was made on, with every part named once.
-
-A route is the frontend revision that captured the kernel, the adapter that drives it, the lowering compiler path
-(nested, outermost first, so a Helion kernel lowered through Triton keeps both names), the native compiler that builds
-the source, the execution bridge that loads and launches the result, the runtime that owns the device, the execution
-backend when a frontend hands execution to another system (TileLang's `execution_backend`, which is not the target), and
-the target. Each part is its own field, so the same target under another bridge or runtime is another route, and no
-claim names only a vendor.
-"""
-
 from enum import StrEnum, auto
 from functools import cached_property
 
 from .dataclass import value
 from .layers import CompilerIdentity, RuntimeIdentity
 
-FRONTEND = "0.0.1"  # krn's own frontend revision; a route through another frontend names that frontend's revision
+FRONTEND = "0.0.1"
 
 
 @value

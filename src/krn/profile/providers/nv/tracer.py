@@ -1,5 +1,3 @@
-# NVIDIA annotation + deep trace: NVTX ranges and the CUPTI Activity collector.
-
 import threading
 from typing import ClassVar
 
@@ -13,9 +11,8 @@ from .constants import ACTIVITY, CUPTI_KIND
 from .refusal import injected_tool, refusing
 
 _supported_kinds: Activity | None = None
-# The kinds CUPTI refused for a cause krn names, each with that cause as the error a request for it raises.
 _refused: dict[Activity, TargetError] = {}
-_PROBE_LOCK = threading.Lock()  # one probe at a time: it toggles CUPTI's process-wide kinds, and results land together
+_PROBE_LOCK = threading.Lock()
 
 
 class NVTXTracer(Tracer):
@@ -26,7 +23,6 @@ class NVTXTracer(Tracer):
 
     @classmethod
     def is_available(cls) -> bool:
-        # Either capability is enough: NVTX gives annotation, CUPTI gives deep trace.
         return bindings.has_nvtx or bindings.has_cupti
 
     @staticmethod
@@ -68,7 +64,7 @@ class NVTXTracer(Tracer):
 
     def require(self, kinds: Activity) -> Activity:
         """Raise the named cause for a requested kind CUPTI refused, otherwise require as the base does."""
-        self.supported()  # the probe that fills `_refused`
+        self.supported()
         for flag, cause in _refused.items():
             if flag in kinds:
                 raise cause

@@ -1,6 +1,3 @@
-"""The explained refusals of the cuTile translator: a thread-level construct points at cuda-python, which runs it, and a
-tile construct the translator does not print yet names the item that adds it."""
-
 from ...compiler.ir import Expr, Stmt
 from ...errors import TargetError
 from ..tile_dsl.refusal import TileRefusal

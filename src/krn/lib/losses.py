@@ -1,18 +1,3 @@
-"""The family kernel of the losses: a scaled sum of one term over every record.
-
-`mean_of` is `total[0] = scale * sum(term(first, second))`. The term is a tile function of the two inputs that the
-caller writes, so mean squared error, Huber, hinge and KL divergence are a term of the elements, and cross entropy and
-the triplet margin a term of the rows (a column of one value a row, reduced along axis 1 inside the term, with
-`keepdims=True` so that it stays a matrix). `scale` is
-the inverse of the count the mean divides by: the elements for the elementwise losses, the rows for the row losses and
-the batch for KL's `batchmean`.
-
-The kernel names no size, dtype or target: the whole-tensor sum is a declared reduction, so the plan reads its extent
-and picks a thread, a group, a block or several blocks with a combine, and the inputs are widened to f32, the type a sum
-of floats of 32 bits or fewer accumulates in. A term that reads a third tensor takes it from a `functools.partial`,
-which makes it an operand of the launch.
-"""
-
 from .. import Matrix, Vector, kernel
 from .. import types as T
 

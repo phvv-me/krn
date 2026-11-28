@@ -1,10 +1,3 @@
-"""The contract of a block: a device function composed where it is called. A block is an ordinary `@kernel` callable, so
-its contract is read from what it already declares: a `Tile[dtype, R]` annotation fixes the dtype and the rank of a
-tile it takes or returns, and its effects say which buffers it writes and which it reads, and whether it joins a
-barrier or a collective. Each composition site checks the call against that contract, and nothing here adds a template
-language.
-"""
-
 import ast
 from collections.abc import Callable, Collection, Mapping
 from operator import attrgetter
@@ -38,8 +31,6 @@ def unlowered(template: str, dtype: Dtype) -> tuple[str, str] | None:
     return None
 
 
-# The abstract number sets a tile annotation may name in place of an element type: the set, its name in a refusal, and
-# whether a dtype is a member.
 NUMBER_SETS = (
     (FloatingPoint, "a float", attrgetter("is_float")),
     (Integer, "an integer", attrgetter("is_int")),
@@ -54,7 +45,7 @@ class DeclaredTile:
 
     dtype: Dtype | None
     shape: tuple[int | None, ...] | None
-    admits: tuple[str, Callable[[Dtype], bool]] | None = None  # an abstract number set: its name, and its membership
+    admits: tuple[str, Callable[[Dtype], bool]] | None = None
 
     def refusal(self, tile: TileType) -> str | None:
         """Why `tile` does not fit the declaration, as the rest of the sentence, or None when it fits."""
@@ -91,7 +82,7 @@ def tile_annotation(
             parsed = ast.parse(annotation.value, mode="eval").body
         except SyntaxError:
             return None
-        for part in ast.walk(parsed):  # an error in the text points at the string in the file, as `resolve` does
+        for part in ast.walk(parsed):
             ast.copy_location(part, annotation)
         return tile_annotation(module, parsed, types, generic)
     if not (
@@ -102,7 +93,7 @@ def tile_annotation(
     free = isinstance(dtype_node, ast.Name) and dtype_node.id in generic and dtype_node.id not in types
     rank = literal_rank(module, dims[0]) if len(dims) == 1 else None
     shape = None if rank is None else (None,) * rank
-    named = module.sketch(dtype_node)  # an abstract number set names no element type: the body's type must be a member
+    named = module.sketch(dtype_node)
     for abstract, name, member in NUMBER_SETS:
         if named is abstract:
             return DeclaredTile(dtype=None, shape=shape, admits=(name, member))

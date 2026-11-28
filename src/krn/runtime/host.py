@@ -1,16 +1,3 @@
-"""host: everything the Python program around the kernels uses, grouped so that it does not crowd the kernel language.
-
-from krn import host
-
-host.Device.current()     the device kernels launch on, found from the machine, never registered
-host.device(selector)     the device at an index of krn.devices(), or of a device token, one object per device
-host.Stream, host.Event   in-order queues and awaitable points in them
-host.Graph                recorded launches that replay with one call
-host.Settings             immutable grouped settings snapshots
-host.Ladder               precision ladders
-host.System.detect()      machine inventory and compiler target
-"""
-
 from krn.backends import Backend
 from krn.frontend.pipeline import (
     Channel,

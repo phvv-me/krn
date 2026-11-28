@@ -2,8 +2,6 @@ from ... import math
 from ...frontend.kernel import kernel
 from ...types.numbers.floating import f32
 
-# x erfcx(x) as a Chebyshev series in u = 1/x over [LOW, HIGH] = [1/10, 1/0.921875], least squares against scipy's
-# float64 values, lowest term first
 LOW = 0.1
 MID = 0.5923728813559322
 SPREAD = 2.030981067125646

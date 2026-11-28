@@ -1,5 +1,3 @@
-# Vendor code-annotation backends: named timeline ranges.
-
 import importlib
 import time
 from typing import TYPE_CHECKING, ClassVar

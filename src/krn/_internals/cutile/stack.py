@@ -1,10 +1,3 @@
-"""The cuda.tile entry points the cuTile backend reaches: whether the package is installed, the visible devices, the
-`ct.kernel` function a printed module defines, and its launch on a caller's stream.
-
-Only the backend imports this module. `cuda.tile` and `cuda.core` ship for Linux only, so each is imported inside the
-method that needs it, and the backend's module imports anywhere.
-"""
-
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING
 

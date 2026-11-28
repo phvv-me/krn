@@ -1,10 +1,3 @@
-"""The device stack the cuda-python backend reaches: the device count, the NVVM compiler for an architecture, the
-kernels of a cubin and the streams of foreign handles.
-
-This module imports no `cuda.core`, so a test subclasses the contract on any host. `CUDACoreStack` implements it over
-`cuda.core` in its own module.
-"""
-
 from abc import ABC, abstractmethod
 
 from .native_compiler import NativeCompiler

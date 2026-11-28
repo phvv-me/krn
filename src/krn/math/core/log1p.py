@@ -38,7 +38,7 @@ def _(x: bf16):
     That GPU reads a subnormal as zero. This function of a subnormal x rounds to x itself, so x is returned as it
     is, by a branch: a select of 2 bf16 values there reads a subnormal one as zero."""
     result = x
-    if (bitcast(x, u16) & 0x7F80) != 0:  # a branch, not a select
+    if (bitcast(x, u16) & 0x7F80) != 0:
         result = log1p(x.to(f32)).to(x.dtype)
     return result
 
@@ -51,6 +51,6 @@ def _(x: f16):
     settle the rounding (`_half_settled`)."""
     fast = log1p(x.to(f32))
     result = fast.to(x.dtype)
-    if not _half_settled(fast, x):  # a branch: the f64 function runs for few values
+    if not _half_settled(fast, x):
         result = log1p(x.to(f64)).to(x.dtype)
     return result

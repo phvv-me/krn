@@ -1,17 +1,3 @@
-"""A kernel with grid barriers is several launches: a `Barrier(DEVICE)` at the top level of the body ends one launch and
-starts the next, and nothing a launch computes lives on but what it wrote to a workspace.
-
-The chunk plan of `passes/chunks.py` builds the kernel so: every device barrier is a direct operation of the body,
-no value crosses one (a phase rebuilds the constants and indices it needs), and the values that must cross go through
-a workspace buffer, the same pointer in every phase. So a phase is its operations cut at the barriers, plus the launch
-extents and workspace counts the launch is made of, which are defined in the body's first operations. A phase that
-reads a value of another phase is refused by name.
-
-Shared and local memory last one launch, so a launch that reads a top-level `alloc_shared` or `alloc_local` declares it
-again (the same value, empty); what a phase leaves in one does not reach the next, and the plan passes it through a
-workspace.
-"""
-
 from dataclasses import replace
 
 from .. import ops
@@ -20,10 +6,8 @@ from ..ops import BarrierScope, Op
 from ..regions import Kernel, Region
 from ..values import Value
 
-# the operations a launch may recompute: every launch of the plan has the same grid and block, so a coordinate
-# (`thread.rank`, `block.id`) a pass hoisted above the first barrier means the same in each
 PURE = (ops.Const, ops.Binary, ops.Unary, ops.Cast, ops.Select, ops.Math, ops.Index)
-DECLARED = (ops.AllocShared, ops.AllocLocal)  # memory of one launch: each launch that reads one declares it again
+DECLARED = (ops.AllocShared, ops.AllocLocal)
 
 
 def _walk(found: tuple[Op, ...]) -> list[Op]:

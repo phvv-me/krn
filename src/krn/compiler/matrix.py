@@ -1,5 +1,3 @@
-"""Matrix-unit routes, fragment frames and block-shared staging budgets, independent of the text emitters."""
-
 import math
 
 from .._internals.dataclass import value
@@ -23,9 +21,9 @@ def pipeline_stages(stage_bytes: int, budget: int, body: tuple[Stmt, ...], ringe
     )
 
 
-MMA_ROWS, MMA_COLS, MMA_DEPTH = 16, 8, 16  # the shape of one product: rows of A and C, columns of B and C, and k
-MATRIX_DTYPES = frozenset({F16, BF16})  # the operand dtypes the m16n8k16 product covers, with float32 accumulators
-ROUTE_MMA, ROUTE_FMA = "mma", "fma"  # the routes of a dot: the matrix unit's product tile, and the per-element fold
+MMA_ROWS, MMA_COLS, MMA_DEPTH = 16, 8, 16
+MATRIX_DTYPES = frozenset({F16, BF16})
+ROUTE_MMA, ROUTE_FMA = "mma", "fma"
 
 
 @value
@@ -199,15 +197,11 @@ class _Planner:
         self.distributed, self.ringed, self.matrix_dtypes = distributed, ringed, matrix_dtypes
         self.fragment_tile = fragment_tile
         self.fragmentable = _fragment_names(body) if matrix_fragments else frozenset()
-        self.dots: list[
-            tuple[Accumulate, TileType]
-        ] = []  # every dot of the body in print order, with its accumulator's type
+        self.dots: list[tuple[Accumulate, TileType]] = []
         self.plans: dict[int, ProductPlan] = {}
-        self.held: dict[
-            str, list[tuple[Accumulate, int, int]]
-        ] = {}  # the matrix-unit dots of each accumulator, with their operand and product bytes
-        self.demoted: dict[str, str] = {}  # the reason each accumulator takes the fma fold for all its dots
-        scratch = fragment_tile and bool(self.fragmentable)  # the scratch blocks are reserved before any dot is planned
+        self.held: dict[str, list[tuple[Accumulate, int, int]]] = {}
+        self.demoted: dict[str, str] = {}
+        scratch = fragment_tile and bool(self.fragmentable)
         self.spent = plane(scratch_shape(lanes), F32.storage_bytes)[1] if scratch else 0
 
     def plan(self) -> Products:

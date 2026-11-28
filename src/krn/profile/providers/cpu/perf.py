@@ -1,10 +1,3 @@
-"""Hardware counters through perf_event_open(2), called through the C library the loader opens.
-
-perf_event_open has no libc wrapper, so the struct layout is spelled here and checked by a test. A hybrid Intel CPU
-has one PMU per core type (cpu_core, cpu_atom): a generic event is opened on each and summed, so a thread that never
-ran on a core type reads a true zero there. Counters follow the calling thread and the threads it creates while open.
-"""
-
 import ctypes
 import errno
 import os
@@ -29,10 +22,10 @@ PMU_ROOT = Path("/sys/bus/event_source/devices")
 PARANOID = Path("/proc/sys/kernel/perf_event_paranoid")
 CORE_PMUS = ("cpu_core", "cpu_atom", "cpu")
 PERF_TYPE_HARDWARE = 0
-ATTR_SIZE = 112  # PERF_ATTR_SIZE_VER5, the largest layout every kernel since 4.1 accepts
+ATTR_SIZE = 112
 ERRNO_LOCATION = "__error" if sys.platform == "darwin" else "__errno_location"
 SYSCALL_NUMBER = {"x86_64": 298, "aarch64": 241}
-HYBRID_SHIFT = 32  # bits 32-39 of a hardware config name the core PMU on a hybrid CPU
+HYBRID_SHIFT = 32
 FLAG_DISABLED = 1 << 0
 FLAG_INHERIT = 1 << 1
 FLAG_EXCLUDE_KERNEL = 1 << 5

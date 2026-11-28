@@ -20,7 +20,6 @@ def assoc_legendre_p[F: fp](n: i32 | int, m: i32 | int, x: F) -> F:
         order = order + 1.0
     odd = math.floor(order * 0.5) * 2.0 != order
     sign = math.where(odd, x * 0.0 - 1.0, x * 0.0 + 1.0)
-    # (n + |m|)! / (n - |m|)! as the product of the whole numbers between, one rounding per factor
     product = x * 0.0 + 1.0
     factor = count - order + 1.0
     for _ in range(-2 * m):

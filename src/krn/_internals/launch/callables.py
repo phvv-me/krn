@@ -1,9 +1,3 @@
-"""Kernels and partials of kernels passed as host arguments. A kernel takes no runtime operand: the compiler expands the
-function the parameter names, which its source identifies. A partial binds values to that function as a call would: a
-Python number is a literal of the body, and a NumPy array or device tensor is a runtime operand of the launch, named for
-its parameter and slot and passed after the entry's own parameters.
-"""
-
 import inspect
 from collections.abc import Hashable, Mapping
 from functools import Placeholder, cache, partial, partialmethod

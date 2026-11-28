@@ -1,7 +1,3 @@
-"""Admission of a block size by the lane trees of a kernel, shared by the backends that tree over lanes, and the launch
-values that every backend passes. Only the reductions `on_tree` names are lane trees: a sequential fold admits any
-block."""
-
 from dataclasses import fields, is_dataclass
 from fractions import Fraction
 

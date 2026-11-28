@@ -1,10 +1,3 @@
-"""The CPU backend: the host LLVM IR that `krn._internals.nvvm` prints for this machine, compiled in process by llvmlite
-and called through ctypes. The blocks of a launch split into chunks over a thread pool; a chunk runs its blocks one
-after another on one pool thread, with its own block-shared arrays, and a launch is complete when it returns.
-
-The target is the host's own row (`System.cpu_target`), and its capability receipt is `krn._internals.jit.host()`.
-"""
-
 import ctypes
 import os
 import threading
@@ -45,7 +38,6 @@ if TYPE_CHECKING:
     from ..frontend.geometry import Geometry
     from ..runtime.api import Event, HostArgument, Stream
 
-# The C type of one slot of a kernel's entry: a scalar's format, a pointer, or an int64 for a shape, stride or offset.
 type CType = type[
     ctypes.c_bool
     | ctypes.c_uint8
@@ -61,7 +53,6 @@ type CType = type[
     | ctypes.c_void_p
 ]
 
-# The C types of the scalar launch formats the host can pass. A format outside this table (float16) is refused.
 CTYPES: dict[str, CType] = {
     "?": ctypes.c_bool,
     "B": ctypes.c_uint8,
@@ -75,11 +66,9 @@ CTYPES: dict[str, CType] = {
     "f": ctypes.c_float,
     "d": ctypes.c_double,
 }
-# The grid's block counts, the block's thread counts, then the half-open range of linear block ranks one call runs.
 GEOMETRY = (ctypes.c_int32,) * 6 + (ctypes.c_int64, ctypes.c_int64)
 WORKERS = os.cpu_count() or 1
-CHUNKS_PER_WORKER = 4  # the blocks of a parallel launch are split into this many calls per pool thread, for balance
-# The pool that runs the blocks of a launch. Each call releases the GIL, so its blocks run at once.
+CHUNKS_PER_WORKER = 4
 _POOL = ThreadPoolExecutor(max_workers=WORKERS, thread_name_prefix="krn-cpu")
 
 
@@ -103,9 +92,9 @@ def _run_blocks(program: Program, natives: list[int | float], geometry: tuple[in
             future.result()
     finally:
         for future in futures:
-            future.cancel()  # the chunks not yet started never run
+            future.cancel()
         interrupted = False
-        while True:  # the running ones end before the arguments can be freed, even under repeated interrupts
+        while True:
             try:
                 wait(futures)
             except KeyboardInterrupt:
@@ -133,7 +122,7 @@ class CPUBackend(Backend):
     calling thread. Its state is the program of each key, which no device owns."""
 
     name = "cpu"
-    source_suffix = "ll"  # the host text is LLVM IR, as NVVM's and AIR's are
+    source_suffix = "ll"
     makes = Backend.makes | {debug.Artifact.ASSEMBLY}
 
     def __init__(self) -> None:
@@ -144,7 +133,7 @@ class CPUBackend(Backend):
         if not jit.available():
             return "llvmlite is not installed, so the CPU backend cannot compile kernels: install krn[cpu]"
         try:
-            _ = System.detect().cpu_target  # the lookup raises when no row fits this machine
+            _ = System.detect().cpu_target
         except HardwareError as error:
             return f"this machine has no CPU row: {error}"
         return None
@@ -218,10 +207,10 @@ class CPUBackend(Backend):
         planned = plan(kernel, geometry, lowered.target)
         x, y, z = planned.grid
         threads = planned.threads
-        if 0 not in (x, y, z, threads):  # an empty grid has no work to run
+        if 0 not in (x, y, z, threads):
             natives = _natives(kernel.abi, arguments)
             pending = None if kernel.errors is None else self._pending(kernel.errors)
-            if pending is not None:  # the launch's error buffer follows the arguments, as the printer declares it
+            if pending is not None:
                 natives.append(pending.memory.ctypes.data)
             _run_blocks(program, natives, (x, y, z, threads))
             if pending is not None:
@@ -255,8 +244,8 @@ class CPUBackend(Backend):
         return {debug.Artifact.ASSEMBLY: jit.assembly(lowered.text, _optimization(lowered))}
 
 
-LEVEL_OPTION = "cpu.opt="  # the lowering's option that carries the speed level, so each level keys its own program
-CPU_LEVELS = {Opt.O0: 0, Opt.O1: 1, Opt.O2: 2, Opt.O3: 3}  # the speed levels llvmlite's pipeline takes
+LEVEL_OPTION = "cpu.opt="
+CPU_LEVELS = {Opt.O0: 0, Opt.O1: 1, Opt.O2: 2, Opt.O3: 3}
 
 
 def _level(target: Target) -> int:

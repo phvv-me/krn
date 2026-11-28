@@ -1,25 +1,3 @@
-"""Bind a krn operator to `torch.library.custom_op`, the one place its schema and admission rules are written.
-
-An operator takes `torch.Tensor`, `int`, `float` or `bool` and returns a fresh `torch.Tensor`, so its schema carries no
-write annotation and torch refuses, at each call, an output that shares storage with an input. An in-place adapter names
-every tensor it writes in `mutates`: the schema then carries the matching `(a!)` annotation, and the operator returns
-`None`. A write to a tensor argument that `mutates` does not name is refused before it runs, since a dispatch mode
-reads the schema of every operator the body calls. A device outside `cpu`, `cuda` and `mps`, tensors on two devices,
-or a non-contiguous tensor, is refused before the body runs, never copied.
-
-The fake implementation is the same admitted body run on fake tensors, so `torch.compile` and `torch.export` infer the
-output without a launch, and the write refusal applies there too. A body that branches on tensor values therefore cannot
-be compiled: a failure a compiled forward must report goes through an in-place flag that the caller reads before the
-output is consumed. The function `register_autograd` attaches a backward to a fresh-output operator; the inputs it names
-are the only ones saved for it.
-
-The adapter adds no synchronization: the body returns once its torch operations are queued, so on a device the
-output may still be in flight. A failure the body raises reaches the caller at the call, before any consumer runs,
-because its own check reads a value and so waits for the device. A failure a flag records reaches the caller only
-through `boundary`, which waits for the device, reads the flag and raises. The adapter never calls it, so a consumer
-that skips it reads the output unchecked.
-"""
-
 import functools
 from annotationlib import Format, get_annotations
 from collections.abc import Callable, Iterable
@@ -41,7 +19,7 @@ def register(
     name: str, fn: Callable[..., torch.Tensor | None], *, mutates: tuple[str, ...] = ()
 ) -> torch.library.CustomOpDef:
     """Register `fn` as the operator `krn::<name>`; `mutates` lists the tensor parameters it writes in place."""
-    hints = get_annotations(fn, format=Format.VALUE)  # a schema takes the real types, so every name must resolve
+    hints = get_annotations(fn, format=Format.VALUE)
     parameters = signature(fn).parameters
     for parameter in parameters.values():
         hint = hints.get(parameter.name)

@@ -1,5 +1,3 @@
-"""A sliding window over awaitables: at most `depth` in flight, results in submission order, and no waves."""
-
 import asyncio
 from collections import deque
 from collections.abc import AsyncIterator, Awaitable, Iterable

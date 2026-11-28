@@ -1,13 +1,3 @@
-"""UTF-8 rows as flat vectors, with literal operations and two-pass byte producers.
-
-Except for the two validators, character operations require well-formed UTF-8. Positions are code points unless
-the name says bytes. Null rows have equal adjacent offsets; byte producers preserve that invariant. Buffers use
-i32 offsets and the host refuses more than 2**31 - 1 bytes. Validity is always allocated, and every buffer has a
-positive multiple of 64 bytes of capacity. No operation allocates in a kernel. Case mappings are the full mappings
-of Python's `str.upper`, `str.lower` (with final sigma) and `str.casefold` (conditions C and F), from
-the tables of `unicode_tables.py`; there is no simple-mapping variant.
-"""
-
 from collections.abc import Iterator, Sequence
 from enum import IntEnum, auto
 
@@ -46,7 +36,7 @@ def _unicode(device: Device) -> Unicode:
     return Unicode(**tables)
 
 
-UNICODE = Resident(_unicode)  # `UNICODE.on(device)` is the class and case tables on a device, uploaded once
+UNICODE = Resident(_unicode)
 
 
 @kernel
@@ -204,13 +194,11 @@ def from_integers_bytes(values: Vector[i64], row: u32) -> Iterator[u8]:
     value = values[row]
     if value < 0:
         yield u8(45)
-        # The u64 image of a negative value is 2**64 - |value|, and its two's complement is |value|: both wraps are the
-        # intended values, so -2**63 gives 2**63 with no overflow.
         magnitude = u64(0) - u64(value)
     else:
         magnitude = u64(value)
     power = u64(1)
-    for _ in range(19):  # magnitude is at most 2**63, so 18 multiplications reach its power of ten
+    for _ in range(19):
         if magnitude // power >= 10:
             power *= 10
     while power > 0:
@@ -237,7 +225,7 @@ def invalid_byte(s: Strings, row: u32) -> u32:
     """Unicode Table 3-7; a bad sequence is reported at its opening byte, including truncation."""
     at = s.begin(row)
     end = s.end(row)
-    size = end - at  # every pass moves past at least one byte, so this many passes reach the end
+    size = end - at
     bad = u32(0xFFFFFFFF)
     k = u32(0)
     while at < end and bad == 0xFFFFFFFF and k < size:
@@ -370,7 +358,7 @@ def split_ranges(s: Strings, row: u32, delimiter: Vector[u8]) -> Iterator[tuple[
         at = first
         end = s.end(row)
         while at < end:
-            if at >= first and matches(s, at, end, delimiter):  # bytes before `first` belong to a delimiter
+            if at >= first and matches(s, at, end, delimiter):
                 yield first, at
                 first = at + u32(delimiter.shape[0])
             at += 1
@@ -488,8 +476,6 @@ def parsed_integer(s: Strings, row: u32) -> Iterator[i64]:
         at += 1
     if good:
         if negative:
-            # The two's complement of the magnitude is the intended value, so the wrap is exact; read as i64 it is
-            # -2**63 for 2**63, and a positive magnitude of at most 2**63 - 1 reads back unchanged.
             magnitude = u64(0) - magnitude
         yield i64(magnitude)
 
@@ -678,7 +664,7 @@ def strip_bytes(s: Strings, row: u32, u: Unicode, side: u32) -> Iterator[u8]:
     if s.is_valid(row):
         first = s.begin(row)
         last = s.end(row)
-        size = last - first  # each pass moves past one code point, so this many passes reach either end of the row
+        size = last - first
         done = side == 1
         k = u32(0)
         while first < last and not done and k < size:

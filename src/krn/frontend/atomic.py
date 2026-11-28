@@ -1,36 +1,3 @@
-"""Atomic read-modify-write on one element of a tensor, with the same names and the same result on every vendor.
-
-Every function takes the tensor, the index (an int, or a tuple with one int per axis) and the operand, applies the
-operation to `tensor[index]` as one indivisible step and returns the value the element had before:
-
-    atomic.add(counts, bin, 1)              histogram
-    atomic.max(best, 0, score)              running maximum
-    old = atomic.cas(lock, 0, 0, 1)         try to take a lock: 0 means this thread got it
-
-The eleven names are the ones of numba-cuda-mlir's `cuda.atomic` (`and_` and `or_` keep the underscore of the keyword),
-and the accepted element types are a superset of its page: unsigned add, subtract, minimum and maximum are there too,
-because the hardware has them. What differs between vendors is only how an operation is lowered, and `plan(...)` says:
-
-    NATIVE     one instruction of the target's atomic unit
-    CAS_LOOP   a compare-and-swap loop over the bit pattern of the element, correct but slower under contention
-    REFUSED    the capture fails, naming the target and the reason (a 64-bit atomic on Apple, an add on a bool)
-
-A float32 add or subtract on NVIDIA is always a CAS_LOOP. The native instruction flushes subnormals to zero, and the
-form that keeps them (`atom.global.add.noftz.f32`) has no spelling in LLVM 22, the IR krn prints for NVIDIA, and inline
-PTX is not allowed, so the planner never names it and the loop is the only lowering that keeps every subnormal.
-
-Which instructions exist is an inference from the vendors' documentation and is checked only where a backend can
-compile the lowering (CUDA through NVVM).
-
-The contract every lowering meets: the operand is naturally aligned to its element width (every launch tensor and shared
-array is); integer results wrap at the element width; float add and subtract are IEEE round to nearest, so NaN
-propagates and overflow gives infinity; float max and min are maxNum and minNum; compare-and-swap compares bit patterns
-and is strong. Every atomic is relaxed: it orders only its own element, and a handoff that publishes other memory takes
-a fence (`thread.fence_*`). The scope is inferred from the memory: BLOCK on a shared array and DEVICE on global memory.
-`MemoryScope` and `check_atomic` state the rules that the typed IR carries; a floating atomic promises no order of
-updates, so a reduction that must repeat bit for bit cannot use one.
-"""
-
 import math
 from collections.abc import Iterable
 from enum import StrEnum, auto
@@ -51,8 +18,8 @@ class AtomicOp(StrEnum):
     OR = auto()
     XOR = auto()
     EXCH = auto()
-    INC = auto()  # wraps to zero: 0 if old >= value else old + 1
-    DEC = auto()  # wraps to the limit: value if old == 0 or old > value else old - 1
+    INC = auto()
+    DEC = auto()
     MAX = auto()
     MIN = auto()
     CAS = auto()
@@ -116,12 +83,12 @@ class Strategy(StrEnum):
 class Plan:
     strategy: Strategy
     reason: str = ""
-    flushes: bool = False  # the instruction exists but flushes subnormals, so a loop runs instead
+    flushes: bool = False
 
 
 _INTS = frozenset({"i32", "u32", "i64", "u64"})
 _FLOATS = frozenset({"f32", "f64"})
-_HALVES = frozenset({"f16", "bf16"})  # floating add, sub, max and min on 16 bits: a 32-bit word CAS, see nvvm
+_HALVES = frozenset({"f16", "bf16"})
 OPERANDS: dict[AtomicOp, frozenset[str]] = {
     AtomicOp.ADD: _INTS | _FLOATS | _HALVES,
     AtomicOp.SUB: _INTS | _FLOATS | _HALVES,
@@ -135,7 +102,7 @@ OPERANDS: dict[AtomicOp, frozenset[str]] = {
     AtomicOp.MIN: _INTS | _FLOATS | _HALVES,
     AtomicOp.CAS: _INTS,
 }
-ORDER_SENSITIVE = frozenset({AtomicOp.ADD, AtomicOp.SUB})  # a floating sum changes with the order its updates arrive
+ORDER_SENSITIVE = frozenset({AtomicOp.ADD, AtomicOp.SUB})
 
 
 class MemoryScope(StrEnum):

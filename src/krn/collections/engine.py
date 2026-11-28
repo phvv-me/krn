@@ -1,10 +1,3 @@
-"""Bounded linear probing with splitmix64 and an all-ones side slot.
-
-The immutable last key word holds the empty pattern; side[0] publishes its presence.
-Set insert and lookup may share a launch. Map payloads are published in a later
-launch; readers must follow that launch. There are no inter-workgroup waits.
-"""
-
 from enum import IntEnum, auto
 
 from .. import Vector, atomic, items, kernel

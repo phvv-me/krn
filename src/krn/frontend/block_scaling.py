@@ -1,26 +1,3 @@
-"""Block-scaled quantization inside a kernel: codes and scales of a float vector, and back.
-
-The format is the types of the arrays the caller passes. The codes hold the element format (fp8, fp6 or fp4), the
-scales hold the scale format, and a block is `codes.shape[0] // scales.shape[0]` values. One body serves MXFP8, MXFP6
-and MXFP4; NVFP4 has its own pair, since its E4M3 scale and tensor scale follow another rule. The block sizes, scale
-formats and roundings are stated on the classes in `krn.quantization`, which these bodies must match.
-
-MX (OCP Microscaling Formats v1.0): a block of 32 takes the e8m0 scale 2^(floor(log2 amax) - emax), where emax is the
-largest exponent of the element format, found by saturating a large value into it. A block of zeros takes scale 1, and
-a block holding a NaN takes the NaN scale, with NaN elements. NVFP4 (NVIDIA): a block of 16 takes the E4M3 scale
-amax / 6 / tensor_scale, rounded to E4M3, and its elements are x / (scale * tensor_scale) in the element format. The
-caller passes tensor_scale = amax_tensor / (448 * 6), since a kernel holds no whole-tensor reduction yet.
-
-An integer with a scale is the same storage with integer codes (`quantize_integers`): an `i8`, `i16` or `i32`
-code times the power of two of its block, where the block is a value, a row, a tile or the whole vector by the
-length of the scales array. `dequantize` reads it back as it reads MX codes. `scaled_product` and `scaled_sum` are
-the arithmetic that carries the scale: the codes are multiplied or added as integers and the scales follow.
-`quantize_affine` and `dequantize_affine` are the other integer form, a float32 scale and a zero point a block
-(owner, 2026-11-18), which holds a range that is not centered on zero in every code.
-
-A function of a block-scaled vector returns the same format with new scales: `mapped`.
-"""
-
 from .. import items, kernel, math
 from .. import types as T
 
@@ -31,7 +8,7 @@ def quantize(x, codes, scales) -> None:
 
     A block is `codes.shape[0] // scales.shape[0]` values."""
     size = codes.shape[0] // scales.shape[0]
-    saturated = T.f32(2.0**100).to(codes.dtype).to(T.f32)  # a value past every format saturates to its maximum
+    saturated = T.f32(2.0**100).to(codes.dtype).to(T.f32)
     emax = math.ilogb(saturated)
     for b in items(scales.shape[0]):
         amax = T.f32(0.0)
@@ -72,7 +49,7 @@ def mapped(function, codes, scales, out, out_scales) -> None:
     the function, `quantize_nvfp4`) until a block-scaled value is one argument: its 2 tensor scales would give a
     fused kernel 7 parameters."""
     size = codes.shape[0] // scales.shape[0]
-    emax = math.ilogb(T.f32(2.0**100).to(out.dtype).to(T.f32))  # a value past every format saturates to its maximum
+    emax = math.ilogb(T.f32(2.0**100).to(out.dtype).to(T.f32))
     for b in items(scales.shape[0]):
         held = scales[b].to(T.f32)
         amax = T.f32(0.0)

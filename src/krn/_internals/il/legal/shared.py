@@ -1,6 +1,3 @@
-"""What the rows of every target share: emitting a vendor node, changing an integer's width, and moving a scalar as the
-32-bit words a shuffle carries."""
-
 from ....compiler.dtypes import I32, U1, U32, Kind, sint, uint
 from ....compiler.ir import Op as Arith
 from ..builder import Builder
@@ -111,8 +108,6 @@ def join(b: Builder, pieces: tuple[Value, ...], type_: Type) -> Value:
     return whole if dtype == unsigned else b.cast(whole, dtype, CastKind.BITCAST)
 
 
-# the names of `fast.<name>`, the rows of `krn.fast`, that a target spells: its approximate instruction, its libm
-# form, or the precise function where it has no fast form
 FAST_NAMES = frozenset(
     {
         "sqrt",

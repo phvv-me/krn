@@ -28,6 +28,6 @@ def _gamma_invert[F: fp](a: F, y: F, lower: F) -> F:
     x = math.exp((low + high) * 0.5)
     for _ in range(2):
         mass = math.where(tail > 0.5, gammainc(a, x), gammaincc(a, x))
-        density = math.exp((a - 1.0) * math.log(x) - x - gammaln(a))  # the derivative of P; Q has its negative
+        density = math.exp((a - 1.0) * math.log(x) - x - gammaln(a))
         x = math.where(x > 0.0, x - (2.0 * tail - 1.0) * (mass - target) / density, x)
     return x

@@ -1,12 +1,3 @@
-"""Float64 values of functions of one number that Python and NumPy compute well, for the tables of the narrow types.
-
-A table of every code (`tabled`, `half_tables`) needs the value of its function at each value of the type, in
-float64, near enough that one rounding to the type is the rounding of the exact value. The elementary functions are
-NumPy's. The functions here are the others the standard library reaches: the gamma function and its logarithm, the
-sines and cosines of turns and of degrees after an exact reduction of the argument, and a few closed forms written so
-they keep their digits. Each follows the special values the function of its name has in `krn.math`.
-"""
-
 import math
 from collections.abc import Callable
 
@@ -28,7 +19,7 @@ def _gamma(x: float) -> float:
         return math.nan
     try:
         return math.gamma(x)
-    except OverflowError:  # past 171.6 the value has no float64: it is an infinity in every narrower type too
+    except OverflowError:
         return math.inf
 
 
@@ -105,7 +96,6 @@ def _logit(p: float) -> float:
     return float(np.log(np.float64(p)) - np.log1p(np.float64(-p))) if 0.0 <= p <= 1.0 else math.nan
 
 
-# the function of one value by its name in `krn.math`, over float64
 SPECIAL: dict[str, Callable[[float], float]] = {
     "gamma": _gamma,
     "gammaln": _gammaln,

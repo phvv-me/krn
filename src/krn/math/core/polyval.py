@@ -1,12 +1,3 @@
-"""A polynomial and a Chebyshev series of coefficients written at the call.
-
-These are the blocks the bodies of `krn.math` share for their fits: one place decides how every polynomial of the
-library is evaluated. The kernel compiler writes a call out as the arithmetic of the calling kernel (`Capture.
-polyval_call`, `Capture.chebval_call`), so a coefficient is a literal of the type of x, the value is read once, and a
-half precision body that uses them still computes in half precision. The names and the order of the arguments are
-those of `numpy.polynomial`.
-"""
-
 from collections.abc import Sequence
 
 from ..._internals.operation import operation

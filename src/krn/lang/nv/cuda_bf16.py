@@ -1,10 +1,3 @@
-"""NVIDIA's bfloat16 functions, the definitions of `cuda_bf16.h` itself.
-
-Each is the header's own function, linked into the kernel that calls it: `cuda_bf16.hexp(x)` is `hexp` of that header,
-on an NVIDIA device, and every other target refuses the call by name. `krn.math` takes these for a `bf16` on an NVIDIA
-device, so a kernel calls one here only to name the vendor's function itself.
-"""
-
 from ..._internals.operation import native, operation
 from ...compiler.dtypes import BF16
 from ...facts.targets import NV

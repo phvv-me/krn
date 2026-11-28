@@ -17,8 +17,6 @@ from .isfinite import isfinite
 from .log import log
 from .where import where
 
-# the approximate f32 version: x NEAR_TERMS(x) below CUT, fitted to expm1(x) / x by relative least squares, lowest
-# power first
 CUT = 0.5
 NEAR_TERMS = (
     1.0,
@@ -99,7 +97,7 @@ def _expm1_apple_fdlibm[F: fp](x: F) -> F:
 @add_row(expm1, Apple, operands=frozenset({F32}), kinds=frozenset({Container.TILE}))
 def _expm1_apple[F: fp](x: F) -> F:
     u = exp(x)
-    scaled = (u - 1.0) / log(u) * x  # named before the conditional: the logarithm is statements on this device
+    scaled = (u - 1.0) / log(u) * x
     value = u - 1.0 if x >= 1.0 or u == 0.0 else scaled
     return x if u == 1.0 else value if isfinite(u) else u
 
@@ -120,7 +118,7 @@ def _(x: bf16):
     That GPU reads a subnormal as zero. This function of a subnormal x rounds to x itself, so x is returned as it
     is, by a branch: a select of 2 bf16 values there reads a subnormal one as zero."""
     result = x
-    if (bitcast(x, u16) & 0x7F80) != 0:  # a branch, not a select
+    if (bitcast(x, u16) & 0x7F80) != 0:
         result = expm1(x.to(f32)).to(x.dtype)
     return result
 
@@ -133,7 +131,7 @@ def _(x: f16):
     settle the rounding (`_half_settled`)."""
     fast = expm1(x.to(f32))
     result = fast.to(x.dtype)
-    if not _half_settled(fast, x):  # a branch: the f64 function runs for few values
+    if not _half_settled(fast, x):
         result = expm1(x.to(f64)).to(x.dtype)
     return result
 

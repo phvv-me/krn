@@ -1,7 +1,3 @@
-"""krn's host for the benchmark harness: the facts of its device that every row names, the device timer every language
-shares on it, and the device clock that times krn's own launches. `default_host` is registered under the `kbench.hosts`
-entry point group, so kbench times every language on this device."""
-
 import os
 from collections.abc import Callable
 from contextlib import suppress
@@ -30,7 +26,6 @@ from .cuda_timer import CUDATimer
 from .metal_timer import MetalTimer
 from .timers import Timer
 
-# the timers a host chooses among, the first that accepts its device
 TIMERS: tuple[type[Timer], ...] = (CUDATimer, MetalTimer, CPUTimer)
 
 

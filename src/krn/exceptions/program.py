@@ -1,9 +1,3 @@
-"""One kernel's failure transport as a backend holds it, and the settlement of a launch's buffer into its exception.
-
-A backend keeps a PendingLaunch per launch until that launch's completion is observed, then settles it. settle_all
-settles several in launch order, so every backend raises a failure the same way.
-"""
-
 import ctypes
 import hashlib
 import threading
@@ -69,7 +63,6 @@ class PendingLaunch:
     origin: Callable[[], LaunchOrigin] | None = None
     on_failure: list[Callable[[Exception], None]] = field(default_factory=list)
     release: Callable[[], None] | None = None
-    # the buffer's counter and flags as one word, when the backend reads it in place: zero settles the launch at once
     header: ctypes.c_uint64 | None = None
 
     def settle(self) -> Exception | None:
@@ -100,7 +93,7 @@ class ExpectedLaunches:
 
     def __init__(self) -> None:
         self._launches: deque[tuple[int, PendingLaunch]] = deque()
-        self._expected = 0  # the number of the newest launch expected, which numbers the next one
+        self._expected = 0
         self._lock = threading.Lock()
 
     def expect(self, launch: PendingLaunch) -> None:

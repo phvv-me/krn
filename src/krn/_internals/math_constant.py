@@ -1,5 +1,3 @@
-"""A constant of `krn.math.cte`: a real number held to 100 digits, given at the precision of the type that asks."""
-
 from fractions import Fraction
 from typing import Self
 

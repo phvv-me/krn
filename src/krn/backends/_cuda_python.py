@@ -1,12 +1,3 @@
-"""The cuda-python backend: the NVVM IR that `krn._internals.nvvm` prints, compiled by libNVVM and nvJitLink,
-and launched on the caller's CUDA stream through `cuda.core`.
-
-It admits the NVIDIA targets from sm_80 up. A kernel the printer does not print yet is refused by the printer's
-explained error, at admission. Its libNVVM numerics come from the kernel's contract (`numeric_flags`), so the cubin
-cache key names the flags the cubin was built with. This module imports anywhere: `cuda.core` ships for Linux only, so
-the device stack is imported once `available()` has found it.
-"""
-
 import ctypes
 import logging
 import re
@@ -81,9 +72,9 @@ if TYPE_CHECKING:
     from ..runtime.api import Device, Event, HostArgument, Launch, Stream
 
 MIN_SM = 80
-NV_EXTRA = ("cuda-core", "cuda-bindings", "cuda-pathfinder", "nvidia-nvjitlink", "nvidia-nvvm")  # krn[nvidia]
-_BUILDS: dict[str, Build] = {}  # process-wide, by lowered key: one compile per key, whatever device launches it
-_CUDA_TYPES: dict[type, bool] = {}  # whether each stream type a launch was given speaks the CUDA stream protocol
+NV_EXTRA = ("cuda-core", "cuda-bindings", "cuda-pathfinder", "nvidia-nvjitlink", "nvidia-nvvm")
+_BUILDS: dict[str, Build] = {}
+_CUDA_TYPES: dict[type, bool] = {}
 CTYPES: dict[str, Callable[..., Argument]] = {
     "?": ctypes.c_bool,
     "b": ctypes.c_int8,
@@ -115,8 +106,8 @@ class Program:
     key: str
     cubin: bytes
     kernel: IrKernel
-    traps: tuple[Span, ...]  # the breakpoint sites a device fault of its launches names
-    dynamic_shared: int  # the extern shared bytes a launch requests beyond the static arrays
+    traps: tuple[Span, ...]
+    dynamic_shared: int
 
 
 class ContextDevice(ABC):
@@ -153,15 +144,14 @@ class Encoded(Staged):
     parameters: tuple[Argument, ...]
     traps: tuple[Span, ...]
     written: tuple[int, ...]
-    abi: tuple[tuple[str, ParamType], ...] = ()  # the parameters, which a rebound launch encodes again
+    abi: tuple[tuple[str, ParamType], ...] = ()
     errors: ProgramErrors | None = None
     origin: Callable[[], LaunchOrigin] | None = None
-    # a prepared launch's slot for the error buffer's address, last among `parameters`, written at each start
     failure: ctypes.c_uint64 | None = None
 
     def start(self, stream: Stream, arguments: Sequence[HostArgument]) -> None:
         """Queue the launch, in its span while a profiling session collects them."""
-        if (grid := self.grid) is not None:  # CUDA rejects an empty grid, and an empty launch has no work to queue
+        if (grid := self.grid) is not None:
             handle = _handle(stream)
             if launches.session is None:
                 self._enqueue(stream, handle, grid)
@@ -175,7 +165,7 @@ class Encoded(Staged):
                     self._enqueue(stream, handle, grid)
         stream.note_traps(self.name, self.traps)
         stream.produced(arguments[index] for index in self.written)
-        stream.keep_launch(self.name, tuple(arguments))  # the tensors live as long as the launch reads them
+        stream.keep_launch(self.name, tuple(arguments))
 
     def submit(self, stream: Stream, arguments: Sequence[HostArgument]) -> Event:
         self.start(stream, arguments)
@@ -192,7 +182,7 @@ class Encoded(Staged):
         failures = FailureBuffer(core, self.errors, current_settings().errors.capacity)
         if self.failure is None:
             parameters = (*parameters, ctypes.c_uint64(failures.address))
-        else:  # the tuple stays the one the kernel packed, so nothing is packed again
+        else:
             self.failure.value = failures.address
         self.native.launch(core, grid, self.threads, self.shared, parameters, cluster=self.cluster)
         stream.expect(failures.read(current_origin() or self.origin))
@@ -317,9 +307,8 @@ class CudaPythonBackend(Backend):
     source_suffix = "ll"
 
     def __init__(self) -> None:
-        self._programs: dict[str, Program] = {}  # by lowered key: one program per key, whatever device launches it
+        self._programs: dict[str, Program] = {}
         self._programs_lock = threading.Lock()
-        # the last print of each context, held per thread or task so concurrent plans never share one slot
         self._held_module: ContextVar[tuple[IrKernel, int, Module] | None] = ContextVar(
             "cuda_python_held_module", default=None
         )
@@ -343,7 +332,7 @@ class CudaPythonBackend(Backend):
         printed, `lower` or `lower_legal`, which a build runs next, before compilation."""
         if (refusal := target_refusal(boundary.lower(kernel, target, PASSES).kernel, target)) is not None:
             raise refusal.error()
-        check_numerics(kernel, target)  # the numeric settings a device refuses are refused here
+        check_numerics(kernel, target)
         _refuse_clusters(kernel, target, geometry)
         threads = plan(kernel, geometry, target).threads
         admit_lanes(kernel, threads, target)
@@ -431,20 +420,20 @@ class CudaPythonBackend(Backend):
     def launch(self, lowered: Lowered, arguments: Sequence[HostArgument], geometry: Geometry, stream: Stream) -> Event:
         program = self._program(lowered)
         kernel, shared = program.kernel, program.dynamic_shared
-        refuse_without_debugger(program.traps, lowered.target.arch)  # before the stream admits or enqueues anything
-        stream.admit(lowered.kernel.name, tuple(arguments))  # refused before enqueue once the stream is quarantined
+        refuse_without_debugger(program.traps, lowered.target.arch)
+        stream.admit(lowered.kernel.name, tuple(arguments))
         if (encoded := self._encoded(program, lowered, arguments, geometry, stream)) is not None:
             return encoded.submit(stream, tuple(arguments))
         device = _context_device(stream)
         native = device.load(program)
-        if shared:  # before the occupancy reads below, which size the launch to the dynamic bytes it asks
+        if shared:
             device.opt_in(program, shared)
         planned = plan(kernel, geometry, lowered.target)
         x, y, z = planned.grid
         threads = planned.threads
         if kernel.cooperative:
             x, y, z, threads = self._resident(native, kernel, (x, y, z, threads), shared, geometry, stream)
-        if 0 not in (x, y, z):  # CUDA rejects an empty grid, and an empty launch has no work to queue
+        if 0 not in (x, y, z):
             with marked(
                 lowered.kernel.name,
                 lowered.target.arch,
@@ -466,9 +455,7 @@ class CudaPythonBackend(Backend):
         stream.note_traps(lowered.kernel.name, program.traps)
         written = {path[0] for path in kernel.written} | {handle.name for handle in kernel.outputs}
         stream.produced(argument for (name, _), argument in zip(kernel.abi, arguments, strict=True) if name in written)
-        stream.keep_launch(
-            lowered.kernel.name, tuple(arguments)
-        )  # the struct's tensors live as long as the launch reads them
+        stream.keep_launch(lowered.kernel.name, tuple(arguments))
         return stream.record()
 
     def stage(
@@ -495,7 +482,7 @@ class CudaPythonBackend(Backend):
             return None
         device = _context_device(stream)
         native = device.load(program)
-        if shared:  # before any occupancy read, which sizes the launch to the dynamic bytes it asks
+        if shared:
             device.opt_in(program, shared)
         planned = plan(kernel, geometry, lowered.target)
         x, y, z = planned.grid
@@ -566,7 +553,7 @@ class CudaPythonBackend(Backend):
         parameters: list[Argument] = list(_c_arguments(kernel.abi, arguments))
         failures = None
         if kernel.errors is not None:
-            failures = FailureBuffer(core, kernel.errors, current_settings().errors.capacity)  # mapped: no memset
+            failures = FailureBuffer(core, kernel.errors, current_settings().errors.capacity)
             parameters.append(ctypes.c_uint64(failures.address))
         workspace = None
         if kernel.cooperative:
@@ -587,7 +574,7 @@ class CudaPythonBackend(Backend):
             core, grid, threads, shared_bytes, tuple(parameters), cooperative=kernel.cooperative, cluster=cluster
         )
         if workspace is not None:
-            core.free(workspace)  # stream ordered: the release runs after the launch that reads the workspace
+            core.free(workspace)
         if failures is not None:
             with marked(
                 f"readback {kernel.name}",
@@ -600,7 +587,7 @@ class CudaPythonBackend(Backend):
                 launch=kernel.name,
             ):
                 pending = failures.read(current_origin())
-            stream.expect(pending)  # the launch's origin, which a failure carries
+            stream.expect(pending)
 
     def launcher[**P, R, S, **Q](
         self,
@@ -673,7 +660,7 @@ def _native_options(kernel: IrKernel) -> tuple[str, ...]:
     return (LINEINFO, DEBUG_INFO, NO_OPTIMIZATION) if _debug_build(kernel) else (LINEINFO,)
 
 
-NVVM_LEVELS = {Opt.O0: 0, Opt.O1: 1, Opt.O2: 2, Opt.O3: 3}  # the -opt=<n> levels libNVVM takes
+NVVM_LEVELS = {Opt.O0: 0, Opt.O1: 1, Opt.O2: 2, Opt.O3: 3}
 
 
 def optimization_flags(target: Target, *, debug: bool) -> tuple[str, ...]:
@@ -741,8 +728,8 @@ def _static_shared_bytes(text: str) -> int:
 
 CAPTURED_ERRORS = "its error buffer is read back after the launch, and a graph has no marker to settle that read"
 CAPTURED_ERRORS_INSTEAD = "launch the kernel outside the graph, which settles its errors at the next sync"
-GRID_WORKSPACE_BYTES = 8  # the grid barrier's u32 arrival count and generation, which every cooperative launch zeroes
-CLUSTER_NAMES = ("cluster.", "dsmem.")  # the intrinsics of a thread block cluster, which a cluster launch alone runs
+GRID_WORKSPACE_BYTES = 8
+CLUSTER_NAMES = ("cluster.", "dsmem.")
 
 
 def _cooperative_grid(
@@ -925,7 +912,7 @@ def _c_scalar(dtype: Dtype, number: Number) -> Argument:
         )
     if dtype.is_int and not dtype.fits(number):
         raise OverflowError(f"{number} does not fit {dtype}, the type of its parameter: pass a value in its range")
-    if fmt == "e":  # half: the kernel reads the 16 bits of the value
+    if fmt == "e":
         return ctypes.c_uint16(struct.unpack("<H", struct.pack("<e", number))[0])
     return CTYPES[fmt](number)
 

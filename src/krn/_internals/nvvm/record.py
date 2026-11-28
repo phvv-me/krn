@@ -1,16 +1,3 @@
-"""The error record of an NVVM kernel that can fail: the envelope of `krn._internals.records` as a packed struct, and
-`_krn_report`, the module function that claims the next slot of the launch's buffer and copies a failed lane's record
-there.
-
-The buffer is the transport of `krn.exceptions.transport`: the claim counter at byte 0, the flags at byte 4, the
-capacity at byte 8, then `capacity` records. A lane builds its record in its own memory and reports it once, from the
-kernel's return block, so the copy is of a complete record. A claim past the capacity stores nothing, and the claim that
-wraps the counter sets the saturated flag, as the host expects.
-
-On AIR the same record and the same function are printed with typed pointers: the buffer is an `i8` pointer that each
-access bitcasts to the word it reads or writes, and the record is reached through a typed pointer to its struct.
-"""
-
 from ...exceptions.transport import COUNTER_MAX, FLAG_SATURATED, HEADER_BYTES
 from ..records.envelope import VERSION, RecordKind, envelope_size
 from .dialect import Dialect
@@ -18,7 +5,6 @@ from .function import Function
 
 TYPE = "%krn.record"
 REPORT = "_krn_report"
-# The packed fields in the envelope's order, each with its index in the struct. The pad keeps `class` at byte 4.
 FIELD_INDEX = {
     "version": 0,
     "kind": 1,
@@ -33,7 +19,7 @@ FIELD_INDEX = {
     "item": 11,
     "args": 12,
 }
-FIELD_TYPE = {  # the LLVM type of each named field, which a typed pointer to it names
+FIELD_TYPE = {
     "version": "i8",
     "kind": "i8",
     "flags": "i8",
@@ -47,7 +33,7 @@ FIELD_TYPE = {  # the LLVM type of each named field, which a typed pointer to it
     "item": "i64",
 }
 ARGS = FIELD_INDEX["args"]
-BUFFER = 1  # the address space of the launch's buffer, the same as its tensors'
+BUFFER = 1
 
 
 class ErrorRecord:

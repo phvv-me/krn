@@ -23,11 +23,9 @@ def _sqrt(_: Services, operands: tuple[Expr, ...], shape: Shape, span: Span) -> 
 @Rounded
 @_elementwise
 @native(Apple, air={F16: "libm.sqrt"})
-# NVIDIA's own `hsqrt` of each half, linked from the CUDA headers: krn.lang.nv.cuda_fp16 and cuda_bf16
 @native(NV, nvvm={F16: "header.cuda_fp16.__half.hsqrt", BF16: "header.cuda_bf16.__nv_bfloat16.hsqrt"})
-# NVIDIA's FP128 function of a binary128, which NVRTC holds: declared and linked as PTX on the devices that have it
 @native(NV, requires=[Feature.FLOAT128], nvvm={F128: "header.builtin.__float128.__nv_fp128_sqrt"})
-@compose(_sqrt, CPU, operands=frozenset({F16}))  # the root instruction of the type, which rounds once
+@compose(_sqrt, CPU, operands=frozenset({F16}))
 @compose(_sqrt, NV, Apple, CPU, operands=FLOAT32_64)
 @operation
 def sqrt[F: fp](x: F) -> F:
@@ -76,11 +74,11 @@ def _from_parts[C: cfp](x: C) -> C:
     size = math.hypot(real, imag)
     root = math.sqrt(math.abs(real) * 0.5 + size * 0.5) * unscale
     other = x.imag / (root + root)
-    right = x.dtype(root, other)  # real >= 0
-    left = x.dtype(math.abs(other), math.copysign(root, imag))  # real < 0
+    right = x.dtype(root, other)
+    left = x.dtype(math.abs(other), math.copysign(root, imag))
     regular = right if real >= 0.0 else left
-    zero = x.dtype(0.0, x.imag)  # the root of a zero of either sign is +0, and keeps the imaginary zero
-    lifted = x.dtype(math.inf, x.imag)  # an infinite imaginary part gives inf +- inf i, whatever the real part
+    zero = x.dtype(0.0, x.imag)
+    lifted = x.dtype(math.inf, x.imag)
     flat = x.dtype(x.real, math.copysign(0.0, imag)) if real > 0.0 else x.dtype(0.0, math.copysign(math.inf, imag))
     special = lifted if math.isinf(x.imag) else flat if math.isinf(x.real) and imag == imag else regular
     return zero if largest == 0.0 else special

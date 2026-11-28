@@ -1,18 +1,3 @@
-"""Which exits of a kernel can leave a barrier waiting, and which collectives some threads of their group never reach.
-
-An uncaught `raise` ends its lane. The other lanes of the block that still have a barrier ahead, or come back to one
-through a loop, then wait for it forever. `check_exits` refuses such an exit at capture, naming the raise and the
-barrier it would strand, unless no barrier can follow it, every lane of the block takes it together (its path depends
-only on block-uniform values), or the kernel is tiled. A `try` region that contains a barrier is refused as a whole,
-since a handler would resume some lanes past it. A compiler-generated check (a checked operation) that would be refused
-is deferred instead: its lane records the error and keeps reaching the barriers (`deferred_checks`).
-
-The same walk judges each collective by its path, as `#group-uniform` states: a block operation needs a path that is
-block-uniform, a warp operation one that is warp-uniform (the same, plus `warp.index()`). Krn's own code is exempt, and
-a tiled kernel is exempt from the warp rule only. A helper call that joins a collective under a runtime `if` is judged
-by the conditions around the call, which capture records as a `Join`, so that the refusal names the helper.
-"""
-
 import dataclasses
 from collections import Counter
 from collections.abc import Mapping, Sequence
@@ -80,13 +65,11 @@ UNIFORM_INTRINSICS = (
     "cluster.block_index.",
     "grid.block_rank",
 )
-WARP_UNIFORM_INTRINSICS = (*UNIFORM_INTRINSICS, "warp.index")  # every lane of a warp shares its index
-GRID_UNIFORM_INTRINSICS = ("block.dim.", "grid.dim.", "cluster.dim_blocks.")  # the same in every block of the grid
+WARP_UNIFORM_INTRINSICS = (*UNIFORM_INTRINSICS, "warp.index")
+GRID_UNIFORM_INTRINSICS = ("block.dim.", "grid.dim.", "cluster.dim_blocks.")
 UNIFORM_FOR_GROUP = {"warp": WARP_UNIFORM_INTRINSICS, "block": UNIFORM_INTRINSICS, "grid": GRID_UNIFORM_INTRINSICS}
-PARTICIPANT_SOURCES = frozenset(
-    {"warp.active_mask", "warp.ballot", "warp.match_any", "warp.match_all"}
-)  # the lanes named
-QUERIES = frozenset({"warp.active_mask"})  # the lanes executing now: a query that joins nothing, so it is never refused
+PARTICIPANT_SOURCES = frozenset({"warp.active_mask", "warp.ballot", "warp.match_any", "warp.match_all"})
+QUERIES = frozenset({"warp.active_mask"})
 JOIN_REFUSAL = "`{name}` joins a barrier or a collective, so every thread of its group must reach it, but this {place}"
 BRANCH_PLACE = "call is under a runtime `if` that some threads skip: move the call out of the branch"
 GUARD_PLACE = (
@@ -102,7 +85,7 @@ class Join:
 
     site: Span
     name: str
-    group: str  # the threads that must all reach it: "warp", "block" or "grid"
+    group: str
     guards: tuple[Expr, ...]
 
 
@@ -144,8 +127,6 @@ def check_tile_collectives(kernel: Kernel) -> None:
     _raise_first(_walk(kernel).tiles)
 
 
-# The participant mask of a warp operation: the fourth argument of the shuffles (the lane mask or delta is the second,
-# and stays per lane), the first of the ballot, the second of the reductions.
 PARTICIPANT_MASK_ARGUMENT: Mapping[str, int] = {
     "warp.shfl": 3,
     "warp.shfl_up": 3,
@@ -153,7 +134,7 @@ PARTICIPANT_MASK_ARGUMENT: Mapping[str, int] = {
     "warp.shfl_xor": 3,
     "warp.ballot": 1,
 }
-LANE_VARYING = ("warp.lane", "thread.", "block.thread_rank", "grid.thread_rank")  # what differs between the lanes
+LANE_VARYING = ("warp.lane", "thread.", "block.thread_rank", "grid.thread_rank")
 MASK_REFUSAL = (
     "`{name}` takes a participant mask that the lanes it names must share, but this mask reads the lane index or a "
     "thread index: compute it from values every lane shares, such as a ballot or a constant; for a tile of lanes use "
@@ -242,9 +223,9 @@ def declares_participants(mask: Expr, definitions: Mapping[str, Expr], warp_size
         return False
     if not isinstance(resolved, Const):
         return False
-    if not warp_size:  # no target: any mask but none names participants
+    if not warp_size:
         return resolved.value != 0
-    full = (1 << warp_size) - 1  # the bits beyond the warp's lanes name no lane, so a 32-bit full mask is full on a CPU
+    full = (1 << warp_size) - 1
     return int(resolved.value) & full != full
 
 
@@ -311,11 +292,11 @@ class _Exits:
         self.definitions = single_assignments(kernel.body)
         self.anywhere = _single_definitions(kernel.body)
         self.warp_size = warp_size
-        self.failures: list[tuple[Span, str]] = []  # the exits and `try` regions that strand a barrier
-        self.collectives: list[tuple[Span, str]] = []  # the collectives some threads of their group do not reach
-        self.tiles: list[tuple[Span, str]] = []  # the tile collectives under a path some lanes of the block skip
-        self.deferred: set[int] = set()  # the raise sites of generated checks that run deferred, Rule 5
-        self.barriers: dict[int, bool] = {}  # whether each statement is a barrier, by its identity
+        self.failures: list[tuple[Span, str]] = []
+        self.collectives: list[tuple[Span, str]] = []
+        self.tiles: list[tuple[Span, str]] = []
+        self.deferred: set[int] = set()
+        self.barriers: dict[int, bool] = {}
 
     def block(self, body: tuple[Stmt, ...], after: Span | None, path: _Path) -> Span | None:
         """The first barrier reached from the top of `body`; `after` is the first one reached once `body` ends."""
@@ -396,7 +377,6 @@ class _Exits:
     def scope(self, statement: Stmt, *, warps_only: bool = False) -> tuple[str, str] | None:
         """The collective a statement joins, and the widest group it needs; None when every collective it makes names
         its own participants, or is a query. `warps_only` keeps the warp operations, which a static partition makes."""
-        # On a one-lane warp a block collective of krn's code has no warp operation to find, so its barrier is the join
         if isinstance(statement, Sync) and (not warps_only or self.warp_size == 1):
             return "block.sync", "block"
         checked = [
@@ -446,12 +426,12 @@ class _Exits:
         return self.block(node.body, orelse, guarded)
 
     def exit(self, statement: Raise | Reraise, after: Span | None, path: _Path) -> None:
-        if isinstance(statement, Raise) and statement.cond is not None:  # a masked raise never ends its lane early
+        if isinstance(statement, Raise) and statement.cond is not None:
             self.deferred.add(statement.site.id)
             return
         if after is None or path.uniform or self.kernel.tiled or self.caught(statement, path):
             return
-        if isinstance(statement, Raise) and statement.generated:  # Rule 5: the lane records and keeps reaching barriers
+        if isinstance(statement, Raise) and statement.generated:
             self.deferred.add(statement.site.id)
             return
         self.failures.append((statement.span, EXIT_REFUSAL.format(barrier=after)))

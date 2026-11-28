@@ -1,5 +1,3 @@
-"""The chunk form of `math.mean_abs`."""
-
 from ... import kernel, struct
 from .partials import magnitudes_about
 

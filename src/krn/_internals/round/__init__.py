@@ -1,5 +1,3 @@
-"""Coordination for parallel krn implementers: isolated tree snapshots, then briefs, submissions and acceptance."""
-
 import logging
 
 import cyclopts
@@ -7,7 +5,10 @@ import cyclopts
 from . import accept, audit, brief, coordinator, provenance, review, snapshot, submit
 
 LOG = logging.getLogger(__name__)
-APP = cyclopts.App(name="krn-round", help=__doc__.splitlines()[0])
+APP = cyclopts.App(
+    name="krn-round",
+    help="Coordination for parallel krn implementers: tree snapshots, then briefs, submissions and acceptance.",
+)
 APP.command(snapshot.take_snapshot, name="snapshot")
 APP.command(snapshot.show_patch, name="patch")
 APP.command(snapshot.apply_patch, name="apply")

@@ -1,19 +1,12 @@
-"""The argument block of an AIR kernel: every number of a launch in one constant buffer of 8-byte words. A launch then
-binds each tensor's buffer and one block, where one constant buffer a number cost a bind each: 12 binds took 27
-microseconds a dispatch on the M4 Pro and two buffers with one block take 14 (2026-11-15). Metal binds buffer indices 0
-to 30, so the buffers past the first 30 are entries too, each the buffer's GPU address. The entry block loads each entry
-under its parameter's own name, so the body reads it as it reads an argument. The host fills the block and makes the
-buffers it reaches resident (`krn.backends._metal`)."""
-
 from ..dataclass import value
 from .dialect import CONSTANT_SPACE, Dialect
 from .names import llvm_name
 from .parameter import AirArgument, Parameter
 
-BIND_LIMIT = 31  # the buffer indices a kernel binds, 0 to 30 (`air.max_device_buffers`)
-BOUND = BIND_LIMIT - 1  # the buffers a kernel with a block binds as arguments, which leaves the block an index
-BLOCK = "krn.block"  # the block's parameter, named with a dot as the printer's other generated names are
-WORD = 8  # bytes of one entry
+BIND_LIMIT = 31
+BOUND = BIND_LIMIT - 1
+BLOCK = "krn.block"
+WORD = 8
 
 
 @value

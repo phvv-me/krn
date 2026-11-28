@@ -1,17 +1,3 @@
-"""The composed IR of a kernel, cached by what its capture reads: the source of its file (or of the notebook cell or
-`exec` text that defines it) and of the files that file imports, the constants it folds, the element types and struct
-classes of its arguments, the target, the settings in force and `PYTHONBREAKPOINT`, which capture reads.
-The operations a capture consulted are not in the key:
-each cached capture records their versions, and is reused only while they hold. The `krn`
-package's own sources are not in the source part: they change with the installed package, not during a run. A capture
-reads no buffer contents and no array shape, so they are not in the key. Python object identity is not in it either:
-launchers built separately from the same file, constants and settings share one capture, while a different declared
-constant or an edited file does not. A Python
-literal in a chain is source, so another literal is another capture; a value that changes between calls belongs in a
-runtime scalar parameter, which one capture serves. The file path is in the key because the IR keeps source spans, so a
-diagnostic names the file it was written in. A capture that fails is not stored, so its error comes back on every call
-until the source is fixed."""
-
 import hashlib
 from collections.abc import Mapping
 from functools import cached_property
@@ -63,11 +49,11 @@ class Composition:
     structs: Mapping[str, str]
     values: Mapping[str, Number]
     classes: Mapping[str, type[BaseException]]
-    callees: Mapping[str, Callee]  # the kernel arguments by parameter name, each keyed by the source of its function
-    operations: Mapping[str, FunctionType]  # the krn.math functions passed as arguments, by parameter name
-    breakpoints: str | None  # PYTHONBREAKPOINT as capture reads it: `0` drops every breakpoint() of the kernel
-    type_arguments: Mapping[str, Dtype]  # the type parameters the call names by keyword, such as `A=T.f16`
-    site: Location | None = None  # the specialization body this capture reads, by its definition's file and line
+    callees: Mapping[str, Callee]
+    operations: Mapping[str, FunctionType]
+    breakpoints: str | None
+    type_arguments: Mapping[str, Dtype]
+    site: Location | None = None
 
     @cached_property
     def key(self) -> str:

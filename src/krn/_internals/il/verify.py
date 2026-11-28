@@ -1,20 +1,3 @@
-"""The verifiers: one a stage, each naming the first nodes that do not belong.
-
-    verify.portable(kernel)
-    verify.planned(kernel)
-    verify.legal(kernel, direct=dialect_spells)    # `direct`: planned operation classes this target spells itself
-
-A lowering into a stage runs its verifier. A failure is a bug in the lowering, never a fallback: it raises
-`VerifyError` listing every problem with the operation, its message and the source span.
-
-What is checked, in every stage: single assignment (each value is defined once, before every read, in a region that
-encloses the read), the types each operation requires, region arguments and yields against the operation that owns the
-region, calls against the functions of the kernel, the launch, and that barriers stay where all their threads arrive.
-By stage: an operation or a type outside its stage is refused (vendor nodes only in legal; tiles, views and locals only
-in portable; fragments and group operations only before legal unless the target spells them); planned and legal values
-have concrete dtypes; block-scope collectives are expanded before planned.
-"""
-
 from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -48,13 +31,13 @@ if TYPE_CHECKING:
     from ...facts.targets import Target
 
 _FRAG_OPS = (ops.FragZero, ops.FragLoad, ops.FragStore, ops.Mma)
-_SHARED_ALIGN = 16  # bytes: each block-shared array starts on this boundary
+_SHARED_ALIGN = 16
 _MATH_ARITY = {Fn.FMA: 3, Fn.MAXIMUM: 2, Fn.MINIMUM: 2, Fn.COMPLEX: 2}
 
 
 @dataclass(frozen=True)
 class Problem:
-    where: str  # the operation's head, or the function or kernel for a structural problem
+    where: str
     message: str
     span: Span | None = None
 
@@ -135,7 +118,7 @@ def _is_bool(type_: Type) -> bool:
     return dtype is not None and dtype.one_per_byte
 
 
-_PURE_PREFIXES = ("libm.", "fast.", "table.", "header.")  # intrinsics that compute from their operands alone
+_PURE_PREFIXES = ("libm.", "fast.", "table.", "header.")
 _PER_THREAD = (ops.IndexKind.THREAD_ID, ops.IndexKind.LANE_ID, ops.IndexKind.THREAD_RANK)
 
 
@@ -185,15 +168,14 @@ class _Divergence:
         self.locals: set[str] = set()
         self.block = block
         self.workspaces: frozenset[Value] = frozenset(workspaces)
-        # a pointer or view into an `alloc_local` or `alloc_shared` array or a workspace, to the array
         self.tables: dict[Value, Value] = {w: w for w in self.workspaces}
-        self.roots: dict[Value, Value] = {}  # a pointer or view, to the value `ptr_add` and `view` derive it from
-        self.defined: set[Value] = set()  # what an operation or a region defines; the rest are parameters, workspaces
-        self.shared: set[Value] = set()  # the arrays that are block-shared
-        self.settled: set[int] = set()  # the loads (by `id`) of shared or global memory no unsynchronized store reaches
-        self.untrusted: set[Value] = set()  # the tables whose stores differ between threads, or that escape
+        self.roots: dict[Value, Value] = {}
+        self.defined: set[Value] = set()
+        self.shared: set[Value] = set()
+        self.settled: set[int] = set()
+        self.untrusted: set[Value] = set()
         self.device: frozenset[Value | Space] = frozenset({Space.GLOBAL, *self.workspaces})
-        self.written: frozenset[Value | Space] = frozenset()  # what the grid barrier segment being swept writes
+        self.written: frozenset[Value | Space] = frozenset()
 
     def solve(self, region: Region) -> frozenset[Value]:
         self.index(region)
@@ -313,11 +295,10 @@ class _Divergence:
                 if op.kind in _PER_THREAD or (self.block and op.kind is ops.IndexKind.GROUP_ID):
                     found.update(results)
             case ops.Reduce() | ops.Vote() | ops.Ballot():
-                # every thread of the scope gets the one result, whatever its own operand was
                 if op.scope is not ops.CollectiveScope.BLOCK and self.block:
                     found.update(results)
             case ops.TileReduce() | ops.TileOnline() | ops.TileFold():
-                pass  # a block-wide value
+                pass
             case ops.Load():
                 if not self.loads_alike(op):
                     found.update(results)
@@ -325,7 +306,7 @@ class _Divergence:
                 table = self.tables.get(op.ptr)
                 if table is not None and (under or self.differs(op.value, op.index)):
                     self.untrusted.add(table)
-                self.untrusted.update(self.touched(op) - {table})  # a pointer stored as data escapes
+                self.untrusted.update(self.touched(op) - {table})
             case ops.Scan() | ops.Shuffle() | ops.Match() | ops.Atomic() | ops.Call():
                 found.update(results)
                 self.untrusted.update(self.touched(op))
@@ -408,14 +389,13 @@ class _Checker:
         self.defined: set[Value] = set()
         self.ids: dict[int, Value] = {}
         self.levels: list[Level] = []
-        self.guards: list[tuple[Value, ...]] = []  # the conditions and loop bounds around the operation being checked
-        self.loops: list[bool] = []  # per enclosing loop: whether a barrier stands in it
+        self.guards: list[tuple[Value, ...]] = []
+        self.loops: list[bool] = []
         self.divergent_block: frozenset[Value] = frozenset()
         self.divergent_group: frozenset[Value] = frozenset()
         self.functions = {f.name: f for f in kernel.functions}
         self.top = False
         self.frags_ok = any(cls in direct for cls in _FRAG_OPS)
-        # program order, as `kernel_ops` walks it, which is the order operations are checked in
         self.barriers = [at for at, op in enumerate(kernel_ops(kernel)) if isinstance(op, ops.Barrier)]
         self.counter = 0
         self.position = 0
@@ -477,8 +457,6 @@ class _Checker:
     def problem(self, where: str, message: str, span: Span | None = None) -> None:
         self.found.append(Problem(where, message, span))
 
-    # definitions
-
     def define(self, where: str, value: Value, span: Span | None = None) -> None:
         if value in self.defined:
             self.problem(where, f"{value} is defined twice; every value has one definition", span)
@@ -520,17 +498,14 @@ class _Checker:
                 span,
             )
 
-    # structure
-
     def check_body(
         self, name: str, params: tuple[Value, ...], body: Region, results: tuple[Type, ...], *, is_kernel: bool
     ) -> None:
-        self.top = is_kernel  # shared memory and a grid barrier belong to the kernel, not to an IL function
+        self.top = is_kernel
         self.scopes = [set()]
         self.levels = []
         self.guards = []
         self.loops = []
-        # a function cannot know what its caller passes: its parameters may differ between threads
         seeds = () if is_kernel else params
         workspaces = [w.ptr for w in self.kernel.workspaces] if is_kernel else []
         self.divergent_block = divergent_values(body, seeds, block=True, workspaces=workspaces)
@@ -591,7 +566,7 @@ class _Checker:
         end = region.ops[-1] if region.ops else None
         wanted = {"return": ops.Return, "yield": ops.Yield, "condition": ops.Condition}[role]
         if isinstance(end, ops.Raise) and not end.deferred:
-            return  # the lane fails here and passes nothing on
+            return
         if not isinstance(end, wanted):
             if expect or role == "condition":
                 self.problem(
@@ -611,8 +586,6 @@ class _Checker:
             self.problem(
                 end.head, f"passes {[str(t) for t in types]} where {[str(t) for t in expect]} is expected", end.span
             )
-
-    # one operation
 
     def check_op(self, op: Op) -> None:
         head = op.head
@@ -672,8 +645,6 @@ class _Checker:
             return False
         return (b.part is not None and a == b.part) or (a.part is not None and b == a.part)
 
-    # operations
-
     def op_Const(self, op: ops.Const) -> None:
         if not self.one_result(op):
             return
@@ -685,7 +656,6 @@ class _Checker:
             if isinstance(op.value, str):
                 self.problem(op.head, f"{op.value!r} is a name, and {type_} takes a number", op.span)
             elif error := (type_.part or type_).literal_error(op.value):
-                # a real number is the complex (or rational) value with that real part: the rule of its `part`
                 self.problem(op.head, error, op.span)
         else:
             self.problem(op.head, f"a constant has a scalar or fact type, not {type_}", op.span)
@@ -890,10 +860,6 @@ class _Checker:
             self.problem(op.head, "compare-and-swap takes the expected value, and no other atomic does", op.span)
         self.one_result(op)
 
-    # A collective keeps its scope in every stage: one the target spells in a single instruction stays one planned op
-    # at its block scope and legal maps it to a row; one no row takes is refused by the legal verifier, which admits
-    # no planned collective its dialect does not spell.
-
     def op_Reduce(self, op: ops.Reduce) -> None:
         wanted = sum(kind.inputs for kind in op.kinds)
         if not op.kinds or wanted != len(op.xs):
@@ -994,7 +960,7 @@ class _Checker:
             self.problem(op.head, f"operands are {a}, {b}, {c}; a product takes three fragments", op.span)
             return
         if not (isinstance(a, FragType) and isinstance(b, FragType) and isinstance(c, FragType)):
-            return  # a target's own fragment types: the legal rows own their shapes
+            return
         if (a.role, b.role, c.role) != (FragRole.A, FragRole.B, FragRole.C):
             self.problem(op.head, f"operand roles are {a.role}, {b.role}, {c.role}; expected a, b, c", op.span)
         if not (a.rows == c.rows and b.cols == c.cols and a.cols == b.rows):

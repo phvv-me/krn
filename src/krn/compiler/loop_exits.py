@@ -1,14 +1,3 @@
-"""Loop exits as flags: `break` and `continue` rewritten into assignments and guards before capture.
-
-A `continue` sets `skip`, and a `break` sets `stop` and `skip`. The statements after an exit in its block run under one
-`if not skip:`, which an exit among them guards in turn, so an iteration stops where Python stops it and a name bound
-after the exit is read in the same guard. The loop tests `not stop` and advances its counter under
-`if not stop:`, so the loop variable keeps the value the `break` left. The rewrite adds no IR node: every backend and
-see assignments, conditionals and loops. It descends into `if` and `match` statements and into the `else`
-of a nested loop, which runs in this loop. A nested loop's body belongs to that loop, and a `try` statement is left
-alone, so a `break` inside it is refused where it is captured.
-"""
-
 import ast
 import copy
 from collections.abc import Iterator, Sequence

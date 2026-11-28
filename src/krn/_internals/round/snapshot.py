@@ -1,5 +1,3 @@
-"""Digest-named copies of the working tree: each worker edits its own copy, and the manager applies the result back."""
-
 import hashlib
 import json
 import logging

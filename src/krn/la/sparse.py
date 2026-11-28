@@ -1,8 +1,3 @@
-"""Matrices whose layout parameter is the stored value dtype. Kernels accumulate in `T.acc` of the output dtype.
-
-Row layouts share `row(i)`, yielding (column, value); COO uses atomic updates instead.
-"""
-
 from abc import ABC, abstractmethod
 from collections.abc import Iterator
 from typing import ClassVar
@@ -46,7 +41,7 @@ class Csr[F: fp](Rows[F]):
         trusts."""
         device = self.values.device
         check_csr[device](self)
-        device.sync()  # the check's error is raised here, at the call, and is consumed, so no later launch reports it
+        device.sync()
 
 
 @struct
@@ -106,7 +101,7 @@ class Coo[F: fp]:
         from raw device arrays is trusted by a launch, so call this on it first."""
         device = self.values.device
         check_coo[device](self)
-        device.sync()  # raised here at the call and consumed, as Csr.validate does
+        device.sync()
 
 
 @kernel
@@ -139,7 +134,7 @@ def spmv_vector[A: fp, X: fp, Y: fp](a: Rows[A], x: Vector[X], y: Vector[Y]) -> 
     """y = A x, a warp to a row: the lanes stride over its entries, then add up. Long rows cost no serial chain."""
     for t in items(a.rows * warp.size()):
         i = t // i64(warp.size())
-        y[i] = 0.0  # every lane writes the same zero before the lanes' collective, which seeds each partial
+        y[i] = 0.0
         partial = y[i].to(T.acc(y.dtype))
         for c, v in a.row(i, warp.lane(), warp.size()):
             partial = math.fma(v.to(T.acc(y.dtype)), x[c].to(T.acc(y.dtype)), partial)

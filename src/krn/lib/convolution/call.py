@@ -1,5 +1,3 @@
-"""One call of a `Conv`: its arguments at three spatial axes, the kernel it takes and the views that kernel reads."""
-
 from functools import cached_property
 from typing import TYPE_CHECKING
 

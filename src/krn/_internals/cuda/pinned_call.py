@@ -1,5 +1,3 @@
-"""One plain CUDA launch held ready, which `CoreKernel.pinned` makes."""
-
 import ctypes
 
 from cuda.bindings import driver as cu

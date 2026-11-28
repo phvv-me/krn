@@ -1,7 +1,3 @@
-"""Cumulative distribution functions of scipy.special: the binomial, chi-square, F, gamma, negative binomial, Poisson
-and Student t distributions, and their complements. Each composes the regularized incomplete gamma and beta functions
-of `krn.math` (gammainc, gammaincc, betainc, betaincc) in plain krn code, and keeps scipy's special cases."""
-
 from ... import math
 from ..._internals.operation import operation
 from ...types.numbers.floating import fp

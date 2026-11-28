@@ -1,10 +1,3 @@
-"""The module libNVVM compiles: its target DataLayout and triple, its kernels, and the IR version libNVVM reads.
-
-The DataLayout is the NVPTX target string. libNVVM with `-nvvm-latest` rejects a shorter one (trial 135), so it is
-printed whole. Every function of a module is a `ptx_kernel`, which needs no `!nvvm.annotations` mark; the block size of
-a launch is the one mark a kernel carries, `maxntidx`, so that ptxas allocates registers for that many threads.
-"""
-
 from typing import TYPE_CHECKING
 
 from ...errors import TargetError
@@ -50,8 +43,8 @@ def _air_argument(index: int, parameter: Parameter) -> str:
     return f"!{{{', '.join(fields)}}}"
 
 
-THREAD = ".thread"  # the suffix of the per-thread function a grid loop calls, which the kernel's own name entered by
-GRID = ".grid"  # the suffix of the grid loop a host launch enters: a kernel named `exp` is no symbol of libm
+THREAD = ".thread"
+GRID = ".grid"
 EXTENTS = ("krn.nctaid.x", "krn.nctaid.y", "krn.nctaid.z", "krn.ntid.x", "krn.ntid.y", "krn.ntid.z")
 
 
@@ -328,7 +321,7 @@ class Module:
         if self.dialect.typed:
             return self._air_text(lines)
         named = [] if self._lines is None else list(self._lines.named)
-        if self.dialect.grid_loops:  # host IR names no NVVM version and bounds no block: its kernels are plain
+        if self.dialect.grid_loops:
             return "\n".join([*lines, *named, *self._metadata.text()]) + "\n"
         version = ", ".join(f"i32 {field}" for field in IR_VERSION)
         annotation, bounds = self._bounds()

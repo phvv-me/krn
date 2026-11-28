@@ -1,11 +1,3 @@
-"""The CuTe DSL entry points the CuTe backend reaches: whether the package is installed, the visible devices, the jit
-launch of a printed module compiled for its arguments, and that launch on a caller's stream.
-
-Only the backend imports this module. `cutlass` and `cuda.core` ship for Linux only, so each is imported inside the
-method that needs it, and the backend's module imports anywhere. CuTe DSL reads the source of each decorated function,
-so the printed text is registered with `linecache` under a name of its own, as cuTile's is.
-"""
-
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING
 

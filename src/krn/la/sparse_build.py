@@ -1,10 +1,3 @@
-"""Sparse matrices from dense ones: the host arrays of each format, and the structs of device tensors built from them.
-
-`csr_arrays(dense)` is the host form, which is also what a struct becomes when it crosses to a card (`._asdict()`).
-`csr(device, dense)` uploads it into a `Csr`. A zero is a missing entry; a matrix with no zeros makes a (full) sparse
-matrix, which is legal and slow.
-"""
-
 from typing import NamedTuple, overload
 
 import numpy as np

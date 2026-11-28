@@ -1,5 +1,3 @@
-"""DRM discovery remains useful without a vendor runtime."""
-
 import time
 from dataclasses import replace
 from functools import partial

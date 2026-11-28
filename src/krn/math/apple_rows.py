@@ -1,9 +1,3 @@
-"""Rows of libm functions for the Apple GPU, where Metal has no function or a less exact one.
-
-`krn.math` registers each row on its function for `f32` on the Apple target. A row that reads the bits of its operand
-is for a scalar or a tensor element: the bits of a tile are not read yet, so a tile keeps the row beside it.
-"""
-
 from .. import math
 from ..frontend.kernel import kernel
 from ..types.numbers.floating import fp

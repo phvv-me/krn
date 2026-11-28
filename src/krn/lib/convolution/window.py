@@ -1,5 +1,3 @@
-"""Where the taps of an output position read, passed to the convolution kernels by value."""
-
 from ... import Const, struct
 
 

@@ -1,5 +1,3 @@
-"""The driver's instantiated graph behind `NativeGraph`, destroyed with the Python object that holds it."""
-
 import weakref
 
 from cuda.bindings import driver as cu

@@ -1,5 +1,3 @@
-"""Process-local device sessions: aliases, placement and access, kept apart from the probes that find the hardware."""
-
 from ..errors import (
     AccessError,
     DeviceError,

@@ -1,10 +1,3 @@
-"""NVIDIA's half precision functions, the definitions of `cuda_fp16.h` itself.
-
-Each is the header's own function, linked into the kernel that calls it: `cuda_fp16.hexp(x)` is `hexp` of that header,
-on an NVIDIA device, and every other target refuses the call by name. `krn.math` takes these for a `f16` on an NVIDIA
-device, so a kernel calls one here only to name the vendor's function itself.
-"""
-
 from ..._internals.operation import native, operation
 from ...compiler.dtypes import F16
 from ...facts.targets import NV

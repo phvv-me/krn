@@ -1,5 +1,3 @@
-"""The instantiated graph a device library replays, which `CUDAGraph` holds."""
-
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING
 

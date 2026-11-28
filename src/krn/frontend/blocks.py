@@ -1,8 +1,3 @@
-"""The block templates: the named operations that a block subscript applies to every block of a tile, so `x.max[2, 2]()`
-takes the maximum of each 2 by 2 block. Each template is declared once here, and capture reads its kind and its admitted
-dtypes from this table.
-"""
-
 from collections.abc import Callable
 from enum import StrEnum, auto
 from types import FunctionType
@@ -11,10 +6,10 @@ from .._internals.dataclass import value
 
 
 class BlockKind(StrEnum):
-    REDUCE = auto()  # one element per block, so the result shrinks by the block shape
-    KEEP = auto()  # the tile's own shape, one contiguous block at a time: a normalization or a blockwise transform
-    WEIGHTED = auto()  # a weighted sum over each window with a second tile: a convolution, valid windows only
-    MAP = auto()  # a user function over each block, as a block-shaped tile
+    REDUCE = auto()
+    KEEP = auto()
+    WEIGHTED = auto()
+    MAP = auto()
 
 
 @value

@@ -85,7 +85,6 @@ class DeviceTimeline:
             if started - ended >= min_gap_ns
         ]
 
-        # Latest end, not the last span's: a long kernel can outlast a later, shorter one.
         return cls(
             span_ns=runs[-1][1] - runs[0][0],
             busy_ns=sum(end - start for start, end, _, _ in runs),

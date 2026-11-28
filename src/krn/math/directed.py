@@ -1,16 +1,3 @@
-"""Directed rounding of float32 sums, products, quotients and roots (CONTRIBUTING rule 7, M1-ADD-14): the result rounded
-to nearest, moved one spacing toward the mode when its exact residual has the wrong sign. Plain krn code over the float
-operations every target has, so the composed route runs wherever no native row does (NVIDIA prints its rounded rows).
-
-The spacing of the float32 grid at a positive m comes from the power-of-two factor found by scaling m into [1, 2): the
-spacing above m is 2**(e - 23) for m = 2**e * r, and the spacing below is half of it when m is a power of two above the
-smallest normal. A target that flushes subnormals (Apple) reads a spacing or a residual below 2**-126 as zero, so the
-operands are scaled by powers of two first: the residual and the spacing of the scaled result stay normal, and the
-stepped result is scaled back by the same power of two, exactly. The open range is a nonzero result below 2**-126
-(below 2**-100 for the fused product, whose residuals go subnormal sooner); it is not handled yet on any target, so no
-lane there is claimed exact.
-"""
-
 from .. import math
 from ..frontend.kernel import kernel
 from ..types.numbers.floating import fp
@@ -20,7 +7,7 @@ from .core.sqrt_composed import _sign_carrier
 @kernel
 def _significand[F: fp](m: F) -> F:
     """r in [1, 2) with m = r * 2**e, for a positive finite m. A subnormal m is scaled up first, which is exact."""
-    t = m * 1.8446744073709552e19 if m < 5.421010862427522e-20 else m  # 2**64 below 2**-64
+    t = m * 1.8446744073709552e19 if m < 5.421010862427522e-20 else m
     t = t * 1.8446744073709552e19 if t < 5.421010862427522e-20 else t
     t = t * 1.8446744073709552e19 if t < 1.0 else t
     t = t * 5.421010862427522e-20 if t >= 1.8446744073709552e19 else t
@@ -97,8 +84,8 @@ def _sum_down[F: fp](a: F, b: F) -> F:
     finite = a - a == 0.0 and b - b == 0.0
     plus_zero = a == 0.0 and b == 0.0 and 1.0 / a > 0.0 and 1.0 / b > 0.0
     lower = _next_down(x + y) * unscale if error < 0.0 else total
-    overflow = total > 3.4028234663852886e38  # total is +inf: the exact sum lies above the largest float32
-    positive = total * 0.0 + 0.0  # a +0 of the sum's own type
+    overflow = total > 3.4028234663852886e38
+    positive = total * 0.0 + 0.0
     zero = positive if plus_zero else -positive
     return math.where(
         not finite,
@@ -116,8 +103,8 @@ def _sum_up[F: fp](a: F, b: F) -> F:
     finite = a - a == 0.0 and b - b == 0.0
     minus_zero = a == 0.0 and b == 0.0 and 1.0 / a < 0.0 and 1.0 / b < 0.0
     upper = _next_up(x + y) * unscale if error > 0.0 else total
-    overflow = total < -3.4028234663852886e38  # total is -inf: the exact sum lies below the smallest float32
-    positive = total * 0.0 + 0.0  # a +0 of the sum's own type
+    overflow = total < -3.4028234663852886e38
+    positive = total * 0.0 + 0.0
     zero = -positive if minus_zero else positive
     return math.where(
         not finite,
@@ -140,7 +127,7 @@ def _sum_toward_zero[F: fp](a: F, b: F) -> F:
     limit = 3.4028234663852886e38
     overflow_up = total > limit
     overflow_down = total < -limit
-    positive = total * 0.0 + 0.0  # a +0 of the sum's own type
+    positive = total * 0.0 + 0.0
     zero = -positive if minus_zero else positive
     toward = lower if total > 0.0 else upper
     return math.where(

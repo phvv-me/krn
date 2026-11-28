@@ -1,16 +1,3 @@
-"""The backends a kernel can run on: one instance each, shared by every device it serves, and the registry ranking them.
-
-`cuda_python` is the default NVIDIA backend. `cutile` and `cute` are tile backends, which run where their packages are
-installed and are never a default. Each builtin instance lives in a private module that imports its stack, and the
-stacks import the runtime, which imports this package, so an instance is imported on first use. A vendor package adds
-its backend by calling `register` with its instance when it is imported: `choose` and `serving` then find it after the
-builtins, and a name a builtin already holds stays the builtin's.
-
-A route is one backend in the registry, with its rank. `choose` consults the routes in rank order and takes the first
-that admits the target, keeping the reason each earlier route was not chosen; a route after the chosen one is never
-imported.
-"""
-
 import threading
 from collections.abc import Iterator
 from importlib import import_module
@@ -29,8 +16,6 @@ if TYPE_CHECKING:
     from ._cutile import cutile
     from ._metal import metal
 
-# The builtins in rank order: the first that admits a target serves it, so a tile backend is never the default, and the
-# host CPU ranks after the GPUs.
 BUILTINS = ("cuda_python", "metal", "cpu", "cutile", "cute")
 __all__ = [
     "BUILTINS",
@@ -49,7 +34,7 @@ __all__ = [
     "routes",
     "serving",
 ]
-_LOCK = threading.Lock()  # guards _REGISTERED, which free-threaded Python may write from several threads
+_LOCK = threading.Lock()
 _REGISTERED: dict[str, Backend] = {}
 
 

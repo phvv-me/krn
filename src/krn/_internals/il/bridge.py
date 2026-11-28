@@ -1,22 +1,3 @@
-"""The bridge: today's captured IR into the IL's portable stage.
-
-The bridge reads the kernel's body and each function a `Call` names (an operation body or `@kernel` helper that capture
-kept as a function, its route chosen and part of its name): scalar and tile expressions, mutable named locals,
-structured loops and branches. Anything else capture still splices arrives flat in the body. It emits the same program
-as portable IL operations, one for one, and each `Function` as an IL function called by `call`:
-
-- a launch tensor becomes its flattened parameters (pointer, extents, strides, offset) and a `view`; a scalar access is
-  `load ptr[offset + sum(cell * stride)]` and a tile access is `tile.load` of the view;
-- a local is `local.get` and `local.set` by name, which `passes.constants` turns into single-assignment values, region
-  arguments and results; a loop variable and a `Local` binding are plain values;
-- a coordinate, a shuffle, a vote, a barrier and an atomic become their IL operations, and any other named primitive
-  (`libm.exp`, `fast.exp`, `table.*`) stays an `intrinsic` the dialect spells;
-- an operand evaluated only where a condition holds (a load under `select`, `&&` or `||`) becomes an `if` that yields
-  it, so the single-assignment form never loads where Python would not.
-
-A node the portable stage has no operation for is refused by name, so the build falls back to today's path.
-"""
-
 from collections.abc import Iterable
 from dataclasses import replace
 from typing import NoReturn
@@ -56,7 +37,7 @@ RANK_INDICES = {
     "warp.lane": IndexKind.LANE_ID,
     "warp.index": IndexKind.GROUP_ID,
 }
-CLOSED = (ir.Const, ir.Param, ir.Dim, ir.Cast, ir.Unary, ir.Binary, ir.Select)  # what `space.evaluate` reads: an extent
+CLOSED = (ir.Const, ir.Param, ir.Dim, ir.Cast, ir.Unary, ir.Binary, ir.Select)
 SHUFFLES = {
     "warp.shfl": ShuffleMode.IDX,
     "warp.shfl_up": ShuffleMode.UP,
@@ -80,7 +61,7 @@ GROUP_REDUCTIONS = {
     "warp.reduce_xor": CombineOp.XOR,
 }
 MATCHES = {"warp.match_any": MatchKind.ANY, "warp.match_all": MatchKind.ALL}
-EFFECTFUL_PREFIXES = (  # the intrinsics with operands that read or write memory or wait on other lanes
+EFFECTFUL_PREFIXES = (
     "warp.",
     "block.",
     "grid.",
@@ -139,8 +120,8 @@ class Bridge:
         self.views: dict[str, Value] = {}
         self.shared: dict[str, Value] = {}
         self.bound: dict[str, Value] = {}
-        self.items: list[ir.Var] = []  # the index variables of the `items` loops around the statement being read
-        self.hoisted: dict[ir.Expr, Value] = {}  # the closed parts of the `while` condition being read, built before it
+        self.items: list[ir.Var] = []
+        self.hoisted: dict[ir.Expr, Value] = {}
         self.deferred = (exits.deferred_checks(kernel) | self._stranded(kernel)) if kernel.can_fail else frozenset()
         self.functions = {function.name: function for function in kernel.functions}
         self.impure = _impure_functions(kernel.functions)
@@ -176,8 +157,6 @@ class Bridge:
             self._statements(function.body)
             if not (self.b.current and self.b.current[-1].ends_region):
                 self.b.return_(*(() if function.result is None else (self._value(function.result),)))
-
-    # entry
 
     def _parameters(self) -> None:
         for name, kind in self.kernel.abi:
@@ -263,8 +242,6 @@ class Bridge:
         for ref in self.kernel.shared:
             self.shared[ir.qualified(ref.path)] = self.b.alloc_shared(ref.type.dtype, ref.extent, name=ref.path[-1])
 
-    # types
-
     @staticmethod
     def _scalar(dtype: Dtype) -> Dtype:
         """The dtype a value has in the IL: a Python int is the i64 every launch integer is, a Python bool a u1."""
@@ -293,8 +270,6 @@ class Bridge:
 
     def _as(self, value: Value, type_: Type) -> Value:
         return value if value.type == type_ else self.b.cast(value, type_)
-
-    # statements
 
     def _statements(self, body: Iterable[ir.Stmt]) -> None:
         """The statements in order; an immediate `raise` ends its region, so what follows it is never emitted. A
@@ -341,7 +316,6 @@ class Bridge:
             case ir.Raise(site=site, values=values, cond=None, cause=None):
                 self.b.raise_(site.id, *self._raised(values), deferred=site.id in self.deferred)
             case ir.Raise(site=site, values=values, cond=ir.Expr() as cond, cause=None):
-                # a check over a tile: each true element fails on its own, and no lane ends early, so it is deferred
                 self.b.emit(ops.TileRaise(site.id, self._value(cond), self._raised(values), deferred=True))
             case ir.Effect(value=value):
                 self._expression(value)
@@ -412,8 +386,6 @@ class Bridge:
             type(node).__name__, REFUSED_KINDS.get(type(node), "the bridge has no rule for this kind"), node.span
         )
 
-    # memory
-
     def _view(self, ref: ir.TensorRef, span: Span | None) -> Value:
         if ref.extent:
             raise Refusal("a tile of a block-shared array", "a tile access reads launch tensors only", span)
@@ -457,8 +429,6 @@ class Bridge:
         starts = tuple(self._value(s.start) for s in slices)
         bounds = tuple(None if s.stop is None else self._value(s.stop) for s in slices)
         return starts, tuple(s.extent for s in slices), tuple(s.squeeze for s in slices), bounds
-
-    # expressions
 
     def _value(self, e: ir.Expr) -> Value:
         """The value of `e`; a barrier or another operation with no value is refused where a value is wanted."""
@@ -504,7 +474,6 @@ class Bridge:
             case ir.Binary(op=ir.Op.SHL | ir.Op.SHR as op, lhs=lhs, rhs=ir.Const(value=count)) if (
                 lhs.dtype.is_int and isinstance(count, int) and lhs.dtype.fits(count)
             ):
-                # a literal count takes the shifted value's type, which is exact whenever it fits it
                 (left,) = self._stretched((lhs,), e)
                 return self._define(ops.Binary(op, left, self.b.const(count, self._scalar(lhs.dtype))), e.type, e.span)
             case ir.Binary(op=op, lhs=lhs, rhs=rhs):
@@ -536,8 +505,7 @@ class Bridge:
             case ir.Reduce():
                 return self._reduce(e)
             case ir.Scan(operand=operand, axis=axis, op=op, exclusive=exclusive):
-                # the scan's `fallback` and `refusal` are scaffolding for today's path; the IL path ignores them
-                combine = CombineOp(op.value)  # ScanOp and CombineOp share their member names
+                combine = CombineOp(op.value)
                 return self._define(ops.TileScan(combine, self._value(operand), axis, exclusive), e.type, e.span)
             case ir.Reverse(operand=operand, axis=axis):
                 return self._define(ops.Flip(self._value(operand), axis), e.type, e.span)
@@ -634,8 +602,6 @@ class Bridge:
             attrs += (("serves", str(e.serves)),)
         op = ops.TileReduce(REDUCTIONS[e.op], self._value(e.operand), e.axis, e.keepdims, attrs=attrs)
         return self._define(op, e.type, e.span)
-
-    # control and calls
 
     def _lazy_select(self, e: ir.Select) -> Value:
         """`then if cond else orelse` where an arm loads or synchronizes: only the chosen arm runs."""
@@ -770,7 +736,7 @@ def _stranding(body: tuple[ir.Stmt, ...], after: bool) -> frozenset[int]:
     """The raise sites of `body` that a barrier or collective can follow: later in the body, in a loop that holds one,
     or after the statement that holds them (`after`). Their lanes must keep reaching it, so the bridge defers them."""
     behind = [after] * len(body)
-    for index in range(len(body) - 2, -1, -1):  # whether a barrier follows statement `index` in this list
+    for index in range(len(body) - 2, -1, -1):
         behind[index] = behind[index + 1] or joins((body[index + 1],))
     found: set[int] = set()
     for statement, later in zip(body, behind, strict=True):

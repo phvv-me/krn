@@ -1,5 +1,3 @@
-# Native activity records, span attribution, and bottleneck ranking.
-
 import math
 from collections import Counter
 from collections.abc import Iterable, Sequence
@@ -22,13 +20,12 @@ _NANOSECONDS_PER_MICROSECOND = 1000.0
 _MEMCPY_KIND = dict(
     enumerate(("unknown", "HtoD", "DtoH", "HtoA", "AtoH", "AtoA", "AtoD", "DtoA", "DtoD", "HtoH", "PtoP"))
 )
-_MAX_THREADS_PER_BLOCK = 1024  # the hardware block cap, the block-fill denominator
-_OUTSIDE = "(outside regions)"  # a kernel that no region of its session held
-_UNKNOWN_REGION = "(region unknown)"  # an event-timed kernel with no launch span, which has no timestamp to bin
-# Clock of a kernel timed only by a device event pair: its duration is real, its position is not.
+_MAX_THREADS_PER_BLOCK = 1024
+_OUTSIDE = "(outside regions)"
+_UNKNOWN_REGION = "(region unknown)"
 UNPOSITIONED = "cuda-events"
 HOST_CLOCK = "host"
-SESSION_CLOCK = "cupti-session"  # the CUPTI clock of a session whose ClockFit maps it onto the host clock
+SESSION_CLOCK = "cupti-session"
 
 
 class CalibrationScope(StrEnum):
@@ -151,10 +148,10 @@ class KernelTrace(DeviceTrace):
     block: str = ""
     static_shared_mem: int = 0
     dynamic_shared_mem: int = 0
-    registers: int = 0  # registers per thread, from the CUPTI record
-    local_bytes: int | None = None  # spill bytes per thread of the launched function, from its launch span
-    occupancy_pct: float | None = None  # theoretical occupancy at this launch's geometry, from its launch span
-    submitted_ns: int = 0  # host clock when the launch was handed to the driver; 0 where the tracer reads none
+    registers: int = 0
+    local_bytes: int | None = None
+    occupancy_pct: float | None = None
+    submitted_ns: int = 0
 
     @classmethod
     def from_activity(cls, act: KernelActivity) -> KernelTrace:
@@ -579,7 +576,7 @@ class HotKernel:
     total_ns: int
     avg_ns: float
     share_pct: float
-    folded: int = 0  # how many of the calls are krn's own internal records folded into this launch
+    folded: int = 0
 
 
 @value

@@ -1,12 +1,3 @@
-"""The replay contract of a tunable kernel: which effects a private copy cannot undo, and which memory a replay writes.
-
-A candidate is timed by running the kernel again on the arguments of a real call, so a replay may write only to copies
-it owns. `Replay.of` refuses a kernel whose effect a copy cannot undo, names the producer calls the replay waits for,
-and groups the tensors that overlap into copies: a copy holds the bytes of every tensor that overlaps a written one, so
-each alias still reaches the same memory, at the same offset. The planning reads only the extents it is given, so the
-rules hold on every backend.
-"""
-
 from collections.abc import Iterable, Iterator, Sequence
 from typing import Self
 

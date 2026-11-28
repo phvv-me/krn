@@ -1,9 +1,3 @@
-"""The device record of one raised error, a krn._internals.records envelope, and the buffer holding a launch's records.
-
-A buffer is the transport header (observed, flags, capacity) then `capacity` records, laid out as transport.py states.
-Only the retained records are decoded; the header's counts say how many failures were counted beyond them.
-"""
-
 from collections.abc import Sequence
 from functools import cached_property
 from typing import Self

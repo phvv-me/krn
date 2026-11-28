@@ -1,21 +1,3 @@
-"""T: every element type and every type selector under one short name.
-
-    from krn import T
-
-    T.f16, T.bf16, T.f8e4m3fn, T.u8, T.i32, T.c64      concrete types (T.fp[...], T.uint[...] build any width)
-    T.info(T.f16).max, T.info(T.u8).min                 the limits: bits, min, max; a float adds eps, tiny, resolution
-    T.fp.emax(8), T.fp.mmax(8)                          the 8-bit float with the most exponent or mantissa bits
-    T.acc(T.f16)                                        the accumulator type of a type or of a selector
-    T.vf32, T.mi8                                       a vector or matrix of a short type name: Vector[f32]
-    T.vfp, T.mint                                       a vector of any float, a matrix of any integer
-
-Selectors resolve against the target when a kernel is first launched, so a template written once runs in FP4 on
-Blackwell, FNUZ FP8 on Sirius, FP16 on an A100 and FP32 on an AVX2 CPU. `T.name(t)` is the short name of any type.
-
-`from krn.types import f32, u32` gives the same types by their short names, and `Idx` is any integer, for the parameter
-that is an index: it takes the width of the argument, so a loop variable or a `1` needs no conversion.
-"""
-
 from krn.frontend import memory as _memory
 
 from .classes import Class, finite, inf, nan, negative, normal, positive, quiet, signaling, subnormal, zero
@@ -106,14 +88,6 @@ from .rounding import Rounding, ra, rd, rn, ru, rz
 name = name_of
 Float = FloatingPoint
 
-# The number sets, spelt with double-struck letters and folded to N, Z, R, C and B, nest as in mathematics (N in Z in R
-# in C), with the booleans B beside them. They hold krn's number types only, so a set bounds a type parameter, and that
-# parameter may be the element of a Tile or a Tensor. A Python literal is no member: a function that takes one beside a
-# typed operand says so in its signature (`y: X | float`), and the literal takes the operand's type. The set says which
-# numbers a function is about; its table says which types lower on a target, and refuses the rest by name.
-#
-# The integers and the reals are classes of the hierarchy (`Integer`, and `Ordered` above it and the floats), not
-# unions: a parameter bounded by a union does not compute in a body, since a checker tries every pair of its members.
 ℕ = uint
 ℤ = Integer
 ℝ = Ordered
@@ -127,8 +101,6 @@ def is_instance(value: Scalar | int | float, dtype: type[Scalar]) -> bool:
     return isinstance(value, Scalar) and value.dtype == dtype
 
 
-# The vector and matrix aliases name the frontend's Vector and Matrix, which import this package: a PEP 695 value is
-# evaluated on first use, so the reference below waits until both modules have finished loading.
 type vf16 = _memory.Vector[f16]
 type vbf16 = _memory.Vector[bf16]
 type vf32 = _memory.Vector[f32]

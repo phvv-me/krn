@@ -1,21 +1,3 @@
-"""The float64 rows of the directed functions of `krn.math`, and of the normal tail functions, whose argument needs the
-float64 splitter of `normal._erfc_corrected`.
-
-A sum, a product, a quotient, a root and a fused product are rounded toward minus infinity, toward plus infinity or
-toward zero. Each row rounds to nearest, finds the sign of the exact value minus that result, and steps one float
-toward the mode where the sign asks for it. The sign is exact: a sum's error is TwoSum's, and a product's, a quotient's
-and a root's come from one fused multiply-add of operands scaled by powers of two (`frexp`, `ldexp`), so no part of
-the residual underflows and a result that overflowed gives an infinite residual of the right sign. The step is
-`nextafter`, which knows the grid at a subnormal, at a power of two and at the largest float. These rows need a fused
-multiply-add, a `nextafter` and subnormals that are kept, which every target with a 64-bit float has; the float32 rows
-of `directed.py` are written for targets that lack them. `krn.math` registers each row on its function.
-
-Measured on the Mac's CPU against exact rational arithmetic on 18,456 operand sets a function, with every pairing of
-the special values, results that overflow and underflow, and fused products that cancel: every result equal, sign of
-zero included. One range of the fused product is not claimed exact: a rounded product plus `c` that reaches infinity
-where the fused result is still the largest float.
-"""
-
 from .. import math
 from ..frontend.kernel import kernel
 from ..types.numbers.floating import fp
@@ -94,12 +76,12 @@ def _fused_residual[F: fp](a: F, b: F, c: F, fused: F) -> F:
     times itself. A product that cannot move the rounding of a larger c gives the sign of c minus `fused`, or its own
     sign where they are equal."""
     size, beside = math.abs(a * b), math.abs(c)
-    tiny = size < 1.0261342003245941e-289 and a != 0.0 and b != 0.0  # 2**-960
-    grow = tiny and beside < 6.223015277861142e-61  # 2**-200
-    high = beside > 8.452712498170644e270  # 2**900
-    shrink = size > 8.452712498170644e270 or (high and size > 5.260135901548374e210)  # 2**900, 2**700
-    under = shrink and beside < 1.499696813895631e-241  # 2**-800
-    down, up = a.dtype(7.888609052210118e-31), a.dtype(4.149515568880993e180)  # 2**-100, 2**600
+    tiny = size < 1.0261342003245941e-289 and a != 0.0 and b != 0.0
+    grow = tiny and beside < 6.223015277861142e-61
+    high = beside > 8.452712498170644e270
+    shrink = size > 8.452712498170644e270 or (high and size > 5.260135901548374e210)
+    under = shrink and beside < 1.499696813895631e-241
+    down, up = a.dtype(7.888609052210118e-31), a.dtype(4.149515568880993e180)
     factor = down if shrink else up if grow else a.dtype(1.0)
     x, y, addend = a * factor, b * factor, c * up if under else c * factor * factor
     product = x * y
@@ -107,7 +89,7 @@ def _fused_residual[F: fp](a: F, b: F, c: F, fused: F) -> F:
         product + addend - fused * factor * factor, _sum_error(product, addend), math.fma(x, y, -product)
     )
     lone = math.copysign(1.0, a) * math.copysign(1.0, b) if a != 0.0 and b != 0.0 else a.dtype(0.0)
-    held = c - fused if c != fused else lone  # c decides, unless the product is all that separates them
+    held = c - fused if c != fused else lone
     return lone if tiny and not grow else held if high and not shrink else exact
 
 

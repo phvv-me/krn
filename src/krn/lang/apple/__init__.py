@@ -1,18 +1,3 @@
-"""Apple's GPU instructions that have no portable form, one function per Metal Shading Language instruction, spelled as
-Metal spells it.
-
-Each is the instruction itself: an Apple device runs it, and every other target refuses the call by name. A name here is
-the name of the legal node that carries it through the compiler (`apple.simd_sum` is `simd_sum`), so a kernel that
-writes one pins that instruction, and a kernel that writes the portable form (`warp.sum`, `@`) lets the compiler
-pick the same instruction where the target has it. The simdgroup is 32 lanes wide on every Apple GPU.
-
-The lane exchanges are `simd_shuffle` and its three delta forms, `simd_ballot`, `simd_sum` and
-`simd_prefix_exclusive_sum`, with `simdgroup_barrier`. The matrix unit is `SimdgroupMatrix[E]`, an opaque 8x8 block that
-a simdgroup holds, with `make_filled_simdgroup_matrix`, `simdgroup_load`, `simdgroup_multiply_accumulate` and
-`simdgroup_store`. The approximate functions Metal has are `fast_exp`, `fast_exp2`, `fast_log2`, `fast_sin`, `fast_cos`
-and `fast_rsqrt`. The precise math is `krn.math`.
-"""
-
 from typing import Literal as L
 
 from ...frontend.declarations import native_only

@@ -1,11 +1,3 @@
-"""Renders the checked expressions of a tile-only kernel as CuTe DSL expressions, one element per thread.
-
-A block computes one tile of its output, and each thread owns one element of that tile. So a tile expression is the
-expression of its element: `render(expr, coords)` names the element at `coords`, a tuple of Python names with one name
-per tile axis. A transposed read swaps the coordinates, and a matrix product sums over a reduction loop. A register tile
-variable lives in one thread, so it is read only at the coordinates it was assigned at.
-"""
-
 import math
 
 from ...compiler.dtypes import BF16, F16, F32, F64, I32, I64, U8, U16, U32, U64, Dtype, Kind, sint
@@ -71,8 +63,6 @@ BINARY: dict[Op, str] = {
 }
 BLOCK_INDEX = ("_bx", "_by", "_bz")
 THREAD_LEVEL_EXPRESSIONS = (Atomic, FragmentRead, FromFragment, Load, Relayout)
-# The libm functions CuTe DSL prints per element, by their printed name: `cute.math` takes one element of the tile at a
-# time, so each element of the tile calls it. The DSL names are CuTe DSL's (cute.math.exp); the card round checks each.
 CUTE_MATH: dict[str, str] = {
     "libm.cos": "cos",
     "libm.exp": "exp",
@@ -85,7 +75,7 @@ CUTE_MATH: dict[str, str] = {
     "libm.tan": "tan",
     "libm.tanh": "tanh",
 }
-MATH_FN: dict[Fn, str] = {Fn.EXP: "exp", Fn.LOG: "log", Fn.SQRT: "sqrt", Fn.RSQRT: "rsqrt"}  # the IR's Math nodes
+MATH_FN: dict[Fn, str] = {Fn.EXP: "exp", Fn.LOG: "log", Fn.SQRT: "sqrt", Fn.RSQRT: "rsqrt"}
 type Coords = tuple[str, ...]
 
 
@@ -129,7 +119,7 @@ class CuTeExpressions:
             case Binary(op=op, lhs=lhs, rhs=rhs) if op in BINARY:
                 return f"({self.render(lhs, coords)} {BINARY[op]} {self.render(rhs, coords)})"
             case Cast(operand=operand) if not isinstance(expr, Truncate) and not expr.shape and _integer(expr, operand):
-                return self.render(operand, coords)  # a checked integer conversion: the value already fits its new type
+                return self.render(operand, coords)
             case Cast(operand=operand) if not isinstance(expr, Truncate):
                 return as_dtype(self.render(operand, coords), operand.dtype, expr.dtype, expr)
             case Intrinsic(name=name, args=(operand,)) if name in CUTE_MATH and expr.shape:
@@ -200,9 +190,9 @@ def _integer(expr: Expr, operand: Expr) -> bool:
 
 def _refusal(expr: Expr) -> TargetError:
     if isinstance(expr, Math):
-        return Refusal.unsupported(f"the {expr.fn} function", expr.span)  # named by function, not by node type
+        return Refusal.unsupported(f"the {expr.fn} function", expr.span)
     if isinstance(expr, Intrinsic) and expr.shape and expr.name.startswith("libm."):
-        return Refusal.open(expr)  # a tile function the translator has no call for yet, not a thread-level one
+        return Refusal.open(expr)
     if isinstance(expr, (*THREAD_LEVEL_EXPRESSIONS, Intrinsic)):
         return Refusal.thread_level(expr)
     return Refusal.open(expr)

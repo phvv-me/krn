@@ -1,5 +1,3 @@
-"""Drains turn a launch's ring into `logging` records and dispatch them to the client's own loggers."""
-
 import logging
 from collections import Counter, deque
 from collections.abc import Callable, Iterator
@@ -20,9 +18,7 @@ from .sites import LogSite, SiteTable
 type Snapshot = Callable[[], tuple[bytes, int]]
 
 FAILURE_LIMIT = 64
-# Snapshots queued while the worker is busy; a launch past this many is dropped and counted, never queued without bound.
 PENDING_LIMIT = 1024
-# A launch's records span several loggers, so its overflow warning goes to this fixed logger, the root of krn's tree.
 OVERFLOW_LOGGER = "krn"
 _HANDLER_ERRORS = logging.Handler()
 
@@ -100,7 +96,7 @@ class Drain:
             if logger.isEnabledFor(log.levelno):
                 try:
                     logger.handle(log)
-                except Exception:  # the handler boundary: logging reports it and the drain goes on
+                except Exception:
                     _HANDLER_ERRORS.handleError(log)
 
     def _overflow(self, dropped: int) -> LogRecord:
@@ -126,7 +122,6 @@ class Drain:
             )
         except MessageFormatError as error:
             text = self._unrendered(record, error, hidden)
-            # The traceback's frames hold the record's values, hidden contents included, so the kept exception drops it.
             return _Rendered(record=record, level=logging.ERROR, text=text, error=error.with_traceback(None))
 
     def _unrendered(self, record: Record, error: MessageFormatError, hidden: frozenset[int]) -> str:
@@ -267,7 +262,7 @@ class Drainer:
     def _process(self, sequence: int, snapshot: Snapshot) -> None:
         try:
             self._drain.run(*snapshot())
-        except Exception as error:  # the worker boundary: the failure is retained for stop
+        except Exception as error:
             error.add_note(f"in drain snapshot {sequence}")
             with self._lock:
                 if len(self._failures) == FAILURE_LIMIT:

@@ -1,5 +1,3 @@
-"""The chunk form of `math.ptp`."""
-
 from ... import kernel, struct
 from .partials import highest, lowest
 

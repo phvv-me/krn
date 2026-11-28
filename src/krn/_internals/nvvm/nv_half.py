@@ -1,15 +1,3 @@
-"""NVIDIA's half precision functions, printed as the CUDA headers define them.
-
-The half functions of the CUDA Math API (`hexp`, `hlog`, `hsqrt` and the rest:
-https://docs.nvidia.com/cuda/cuda-math-api/cuda_math_api/group__CUDA__MATH____HALF2__FUNCTIONS.html) are inline
-functions of `cuda_fp16.hpp`, and of `cuda_bf16.hpp` for `bfloat16`. libdevice has none of them. Each converts its
-operand to `f32`, runs one approximate `f32` instruction, converts back with one rounding to nearest, and for `f16`
-adds one unit to the result at a few operands the header lists, where that route would round the other way.
-
-A recipe here is one such function read from the headers of CUDA 13, and `printed` writes its instructions, so a half
-function of `krn.math` on an NVIDIA device is NVIDIA's own definition. The `f32` inside is the vendor's.
-"""
-
 import struct
 
 from ...compiler.dtypes import BF16, F16, F32, Dtype
@@ -24,17 +12,16 @@ FLOAT = "float"
 class Recipe:
     """One half function of the CUDA headers: what happens to the operand, as an `f32`, around one instruction."""
 
-    core: str  # the approximate f32 instruction, as the NVVM intrinsic `llvm.nvvm.<core>.f` names it
-    scale: int | None = None  # the bits of the f32 the operand is multiplied by before the instruction
-    fused: bool = False  # the scaling is `fma.rn.f32 f, f, C, -0.0` and not a product
-    after: int | None = None  # the bits of the f32 the instruction's result is multiplied by
-    lift: int | None = None  # the bits of the f32 ULP of `f + f * ULP`, one fused operation
-    cases: tuple[tuple[int, int], ...] = ()  # the bits of a half, and of the half added to the result where it is met
-    on_result: bool = False  # a case is met by the rounded result and not by the operand
-    replaced: tuple[tuple[int, int], ...] = ()  # the bits of an operand, and of the result the header gives it
+    core: str
+    scale: int | None = None
+    fused: bool = False
+    after: int | None = None
+    lift: int | None = None
+    cases: tuple[tuple[int, int], ...] = ()
+    on_result: bool = False
+    replaced: tuple[tuple[int, int], ...] = ()
 
 
-# cuda_fp16.hpp: hexp, hexp2, hexp10, hlog, hlog2, hlog10, and the casts hsqrt, hrsqrt and hrcp
 HALF = {
     "exp": Recipe(
         core="ex2.approx.ftz",
@@ -64,7 +51,6 @@ HALF = {
     "rsqrt": Recipe(core="rsqrt.approx.ftz"),
     "recip": Recipe(core="rcp.approx.ftz"),
 }
-# cuda_bf16.hpp: hexp, hexp2, hexp10, hlog, hlog2, hlog10, hsqrt, hrsqrt and hrcp
 BRAIN = {
     "exp": Recipe(core="ex2.approx", scale=0x3FB8AA3C),
     "exp2": Recipe(core="ex2.approx"),

@@ -1,9 +1,3 @@
-"""Frozen settings snapshots, seeded at import and changed through krn.configure.
-
-Only KRN_TARGET, KRN_CACHE_DIR and the KRN_DEBUG_ group seed settings.
-Code arguments take precedence over scoped settings, process settings, seeds and defaults.
-"""
-
 import math
 import os
 import sys
@@ -35,9 +29,9 @@ from .compile_options import Opt
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance
 
-VENDORS = ("nv", "amd", "apple", "cpu", "intel")  # the vendors a setting applies to, by their target key
+VENDORS = ("nv", "amd", "apple", "cpu", "intel")
 SUPPORTED = {"vendors": VENDORS}
-_DEVICE_NAMES = {"apple": "Metal", "intel": "Intel"}  # a vendor without device printf names itself in the refusal
+_DEVICE_NAMES = {"apple": "Metal", "intel": "Intel"}
 
 
 class Policy(StrEnum):
@@ -56,10 +50,10 @@ def _positive(name: str, value: int | None) -> None:
 class Run:
     target: str | None = field(default=None, metadata=SUPPORTED)
     graphs: bool = field(default=True, metadata=SUPPORTED)
-    drain_seconds: float = field(default=60.0, metadata=SUPPORTED)  # the longest `krn.asyncio.drain` waits by default
+    drain_seconds: float = field(default=60.0, metadata=SUPPORTED)
     variants: Mapping[str, str] = field(default_factory=dict, metadata=SUPPORTED)
     config: Mapping[str, str] = field(default_factory=dict, metadata=SUPPORTED)
-    device: int | str | None = field(default=None, metadata=SUPPORTED)  # a device alias or a device token
+    device: int | str | None = field(default=None, metadata=SUPPORTED)
 
     def __post_init__(self) -> None:
         if isinstance(self.device, str) and self.device:
@@ -100,8 +94,8 @@ class Cache:
         },
     )
     disk: bool = field(default=True, metadata=SUPPORTED)
-    disk_bytes: int | None = field(default=None, metadata=SUPPORTED)  # the bytes each store on disk keeps
-    device_bytes: int | None = field(default=None, metadata=SUPPORTED)  # the bytes of tables kept on each device
+    disk_bytes: int | None = field(default=None, metadata=SUPPORTED)
+    device_bytes: int | None = field(default=None, metadata=SUPPORTED)
 
     def __post_init__(self) -> None:
         if self.dir is not None:
@@ -263,8 +257,8 @@ class Warn:
                 raise SettingError(f"warn.{name}", str(getattr(self, name)), "a boolean")
 
 
-MAX_CAPACITY = 1 << 16  # failure records one launch may retain
-MAX_SLOTS = 64  # scalar words one failure record may carry
+MAX_CAPACITY = 1 << 16
+MAX_SLOTS = 64
 
 
 def _bounded(name: str, value: int, limit: int) -> None:
@@ -375,9 +369,7 @@ class Settings:
     log: Log = field(default_factory=Log, metadata=SUPPORTED)
     numerics: Numerics = field(default_factory=Numerics, metadata=SUPPORTED)
     schedule: Schedule = field(default_factory=Schedule, metadata=SUPPORTED)
-    backend: Backend | None = field(
-        default=None, metadata=SUPPORTED
-    )  # the instance a launch runs on; None keeps each device's default. `configure` resolves a name, the one way in
+    backend: Backend | None = field(default=None, metadata=SUPPORTED)
 
     def __post_init__(self) -> None:
         if self.backend is not None and not isinstance(self.backend, Backend):
@@ -427,7 +419,6 @@ class Settings:
     def configuration[S: DataclassInstance](self, kernel: str, struct: type[S]) -> S:
         """Construct the defaults, then coerce this kernel's overrides by each field's Const argument."""
         defaults = struct()
-        # A field whose type names something undefined is skipped: its override is refused as not a Const field.
         resolved = {
             name: evaluated(hint, sys.modules[base.__module__])
             for base in reversed(struct.__mro__)
@@ -475,10 +466,8 @@ class Settings:
 
 _lock = RLock()
 _scoped: ContextVar[Settings | None] = ContextVar("krn_settings", default=None)
-_published: list[Settings] = []  # plain calls not yet entered by a `with`; the last one is the process settings
-DERIVATIONS = 64  # the snapshots `configure` keeps, so a scope entered again keys every cache as it did
-# each snapshot `configure` made, by the identity of the one it changed and the changes; the entry holds that one, so
-# no later snapshot takes its identity while the entry stands
+_published: list[Settings] = []
+DERIVATIONS = 64
 _derivations: dict[tuple[int, tuple[tuple[str, Value], ...]], tuple[Settings, Settings]] = {}
 
 
@@ -487,7 +476,7 @@ def current_settings() -> Settings:
     scoped = _scoped.get()
     if scoped is not None:
         return scoped
-    try:  # one read of the list's last item, which needs no lock, as an emptied list raises
+    try:
         return _published[-1]
     except IndexError:
         return _seeded
@@ -631,7 +620,7 @@ def _derived(base: Settings, changes: Mapping[str, Value]) -> Settings:
     try:
         return _derivations[key][1]
     except KeyError:
-        if len(_derivations) >= DERIVATIONS:  # the oldest goes, so a loop of ever new changes holds no more than this
+        if len(_derivations) >= DERIVATIONS:
             del _derivations[next(iter(_derivations))]
         _derivations[key] = (base, chosen := _changed(base, changes))
     except TypeError:

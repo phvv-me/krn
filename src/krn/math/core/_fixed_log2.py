@@ -17,8 +17,8 @@ def _fixed_log2(centered: u64) -> tuple[u64, i32, u1]:
     below = centered < one
     numerator = math.where(below, one - centered, centered - one)
     lift = math.clz(math.max(numerator, one * 0 + 1)).to(i32)
-    quotient = (numerator << lift.to(u64)) // ((centered + one) >> 32)  # w as a count of 2**-(32 + lift)
-    plain = _shifted(quotient, -lift)  # w as a count of 2**-32
+    quotient = (numerator << lift.to(u64)) // ((centered + one) >> 32)
+    plain = _shifted(quotient, -lift)
     factor = _log_series((plain * plain) >> 32)
-    size = umul64hi((quotient >> 2) * factor, one * 0 + 6653256548922161246)  # times log2(e), a count of 2**-62
+    size = umul64hi((quotient >> 2) * factor, one * 0 + 6653256548922161246)
     return size, -(58 + lift), u1(below)

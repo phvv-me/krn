@@ -1,7 +1,3 @@
-"""The integer intrinsics of CUDA's families, as plain krn code over shifts, masks and widening conversions: halving
-adds, the low and high halves of products, and the sums of byte absolute differences. Each lowers wherever those do.
-The unsigned forms carry a `u` prefix, as CUDA names them: `umulhi` is the unsigned high product Philox needs."""
-
 from ... import math
 from ..._internals.operation import operation
 from ...types.numbers.integer import Integer, u32

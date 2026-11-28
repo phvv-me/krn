@@ -1,5 +1,3 @@
-"""The reductions `normalize` takes by default, and the chunk form that a long line runs for each listed reduction."""
-
 from collections.abc import Callable, Mapping
 from functools import partial
 
@@ -24,7 +22,7 @@ SCALES: Mapping[Statistic, type[Scale]] = {
     math.ptp: Range,
 }
 
-type Statistic = Callable[..., Tile | T.Scalar]  # a reduction of a tile line, f(x, axis, keepdims), or its partial
+type Statistic = Callable[..., Tile | T.Scalar]
 
 
 def chunk_forms(center: Statistic, scale: Statistic) -> tuple[int, Scale]:

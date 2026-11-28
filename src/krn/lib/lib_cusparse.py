@@ -1,18 +1,3 @@
-"""cuSPARSE generic SpMV/SpMM (NVIDIA reference 13.2, section 8.6, and release note CUSPARSE-1897).
-
-Each thread owns a handle and 32 plans, keyed by the shape, the algorithm and the identity of the index tensors. A plan
-keeps those tensors alive, so an address in a key cannot be recycled, and owns the buffer that `preprocess` made
-active: the library lets only values, x and y change after it, so values and dense operands are re-pointed per call
-and a new matrix is a new plan. A second stream runs the plan on a buffer of its own, which is inactive (always
-allowed, possibly slower), so two streams never share scratch. The first use of a key plans on the default stream and
-waits for it, and a plan must exist before a graph capture (`capturable`): measured on an RTX 5080 with cuSPARSE 12.8,
-a plan made while another stream captures leaves the library unable to enqueue into that capture.
-CSR, COO and square row-major BSR blocks use signed 32-bit indices, so dimensions and stored counts above INT_MAX
-are refused. Ell lacks sliced-ELL offsets and uses zero rather than -1 padding; Dense is not a sparse format.
-Only documented storage/compute pairs and bitwise deterministic algorithms under REPEATABLE are accepted.
-Source: https://docs.nvidia.com/cuda/cusparse/index.html (cusparseSpMV, cusparseSpMM).
-"""
-
 import ctypes
 import weakref
 from collections import OrderedDict
@@ -72,7 +57,6 @@ def version() -> int:
     """The version as cusparseGetVersion scales it, read without a handle so that a graph capture may ask."""
     api = bindings()
     try:
-        # libraryPropertyType 0, 1 and 2 are MAJOR_VERSION, MINOR_VERSION and PATCH_LEVEL.
         return sum(scale * api.get_property(kind) for kind, scale in enumerate((1000, 100, 1)))
     except api.cuSPARSEError as error:
         raise RuntimeError(str(error)) from error
@@ -167,8 +151,7 @@ class Plan:
         scalar = ctypes.c_double if compute == f64 else ctypes.c_float
         self.alpha, self.beta = scalar(1), scalar(0)
         self.pattern = pattern_of(operands.matrix)
-        # the owner is held, not weak: once it died, a new stream would take the active buffer under its queued work
-        self.owner: Stream | None = None  # the stream that runs on the active buffer
+        self.owner: Stream | None = None
         self.spare: weakref.WeakKeyDictionary[Stream, Vector[u8]] = weakref.WeakKeyDictionary()
         with ExitStack() as resources, nv.relaxed_capture():
             session.on(device.default_stream)
@@ -403,8 +386,8 @@ def wheel_unavailable() -> str | None:
 
 class _Cusparse:
     origin = Origin.VENDOR
-    guarantees = frozenset({Reproducibility.NATIVE, Reproducibility.REPEATABLE})  # refuses non-deterministic algorithms
-    algorithm_name: ClassVar[str] = "default"  # not `algorithm`: Candidate.algorithm is the method the tuner calls
+    guarantees = frozenset({Reproducibility.NATIVE, Reproducibility.REPEATABLE})
+    algorithm_name: ClassVar[str] = "default"
     op: ClassVar[Op]
 
     def unavailable(self, target: Target) -> str | None:

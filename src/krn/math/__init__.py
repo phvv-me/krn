@@ -1,8 +1,3 @@
-"""Typed kernel math: a float function returns the IEEE result for an invalid or pole argument (NaN or infinity), and
-integer division by zero raises ZeroDivisionError. Integer overflow raises only in the `checked_*` forms, since plain
-integer operators wrap. The selecting and sign operations, float-to-float conversion, the comparisons and
-the NaN predicates pass a NaN through instead."""
-
 from ..frontend.iteration import sum
 from ..frontend.scopes import brev, clz, ffs, popc
 from . import cte as cte

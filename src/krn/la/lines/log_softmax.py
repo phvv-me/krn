@@ -1,5 +1,3 @@
-"""The chunk form of `math.log_softmax`."""
-
 from ... import kernel, struct
 from .partials import exponentials_about
 

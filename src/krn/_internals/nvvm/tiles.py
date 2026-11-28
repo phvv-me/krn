@@ -1,9 +1,3 @@
-"""Prints the register tiles of a kernel as element loops over local arrays. A tile expression is evaluated one element
-at a time: an element is a value and an i1 that says whether its lane is valid. A tile loaded past its tensor's edge is
-an invalid lane that reads as zero, and a store skips the invalid lanes and the cells outside its destination. A tile
-variable keeps the values and the validity of its elements in two local arrays of its shape.
-"""
-
 import math
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
@@ -113,11 +107,11 @@ if TYPE_CHECKING:
     from ...facts.targets import Target
     from .scalars import Scalars
 
-type Guard = Callable[[Callable[[], None]], None]  # runs a tensor write unless the lane has failed
+type Guard = Callable[[Callable[[], None]], None]
 TRUE = "true"
 VALID = "i1"
-INT32_MAX = (1 << 31) - 1  # the largest count an int32 lane tree holds
-CHUNK_BYTES = (16, 8, 4)  # the cp.async sizes a copy chunk may take, widest first
+INT32_MAX = (1 << 31) - 1
+CHUNK_BYTES = (16, 8, 4)
 NEGATIVE_START = (
     "a ring copy takes the valid elements of each chunk as a prefix, which holds only while the last-axis start is "
     "never negative: a loop index, a block origin or a non-negative constant. A start below zero would copy each chunk "
@@ -130,7 +124,6 @@ SELF_READ = "an accumulate whose operand reads its own accumulator writes elemen
 SELF_READ_INSTEAD = "compute the product in its own tile variable, then add it to the accumulator"
 HELD_OPEN = "a relayout or a fragment is held in its layout's lanes' registers, and this read is at other coordinates"
 HELD_INSTEAD = "read it through `fragment()`, or read the tile through an elementwise step in the same layout"
-# the nodes that compute each element from its own lane's values, so a relayout under them is read in its own frame
 ELEMENTWISE = (Binary, Bitcast, Cast, Local, Math, Select, Truncate, Unary)
 
 
@@ -219,20 +212,18 @@ class Tiles:
         self.target = target
         self.products = products
         self.boxes = Boxes(function, scalars, masked)
-        self._register: str | None = None  # the register of the distributed frame being printed
-        self._spent = 0  # the staged bytes so far, which every stage of the kernel shares
-        self._stages: dict[int | str, Stage] = {}  # the stage of each broadcast variable, by `_stage_key`
-        self._tables: dict[
-            int, str
-        ] = {}  # the local arrays that hold the outputs of each tabled reduction, by identity
-        self._bound: dict[str, Element] = {}  # the element of each `Local` the expression being printed reads by name
-        self._wide: dict[TileLoad, str] = {}  # the element of each tile load of a wide store's run
-        self._blocks: dict[str, Callable[[tuple[str, ...]], Element]] = {}  # the block of each map body being printed
-        self._rings: dict[str, Ring] = {}  # the copy rings of the staged loops printed so far, by buffer name
-        self._moved: dict[int, str] = {}  # the local arrays of this lane's registers of each relayout and fragment
-        self._flags: dict[int, str] = {}  # the i1 that says every operand lane of each reshape is valid, by identity
-        self._frame_layout: Layout | Fragment | None = None  # the frame being printed, with `_register`
-        self._scratch_tile: SharedAddress | None = None  # the scratch blocks of the simdgroup accumulators
+        self._register: str | None = None
+        self._spent = 0
+        self._stages: dict[int | str, Stage] = {}
+        self._tables: dict[int, str] = {}
+        self._bound: dict[str, Element] = {}
+        self._wide: dict[TileLoad, str] = {}
+        self._blocks: dict[str, Callable[[tuple[str, ...]], Element]] = {}
+        self._rings: dict[str, Ring] = {}
+        self._moved: dict[int, str] = {}
+        self._flags: dict[int, str] = {}
+        self._frame_layout: Layout | Fragment | None = None
+        self._scratch_tile: SharedAddress | None = None
 
     def assign(self, stmt: TileAssign) -> None:
         """`var = value`: every element of the value is kept in the variable's local arrays, one for its values and one
@@ -1094,7 +1085,7 @@ class Tiles:
         the choice is a select rather than a branch around them."""
         span, dtype = expr.span, expr.dtype
         fill = Literal.of(expr.fill, dtype, span)
-        if 0 in expr.operand.shape:  # an empty operand has no element to read, so every lane takes the fill
+        if 0 in expr.operand.shape:
             return Element(fill, TRUE)
         cells, inside = [], []
         for index, extent in zip(idx, expr.operand.shape, strict=True):
@@ -1272,7 +1263,7 @@ class Tiles:
         body(self.function.load(counter))
         advanced = self.function.compute(f"add i64 {self.function.load(counter)}, 1")
         self.function.store(counter, advanced)
-        with self.function.located_artificial():  # the back-edge of a loop the printer made, which no statement owns
+        with self.function.located_artificial():
             self.function.emit(f"br label %{head}")
         self.function.open(end)
 
@@ -1590,7 +1581,7 @@ class Tiles:
         lane = self._lane()
 
         def register(index: int, position: str, inside: str) -> tuple[str, str]:
-            if inside != TRUE:  # an element past the end reads the first one, and the tree folds it as invalid
+            if inside != TRUE:
                 position = self.function.compute(f"select i1 {inside}, i64 {position}, i64 0")
             element = mapped(cell(index, self._unravel(position, shape)))
             return element.value, self._all((element.valid, inside))
@@ -1651,7 +1642,7 @@ class Tiles:
             case "norm":
                 squares, seen, _ = fold(Reduction.SUM, lambda v: self.scalars.binary(Op.MUL, dtype, v, v, span))
                 total = self.scalars.math(Fn.SQRT, dtype, (squares,), span)
-            case _:  # logsumexp: the largest valid lane, then the sum of the exponentials below it
+            case _:
                 top, seen, _ = fold(Reduction.MAX)
 
                 def below(v: str) -> str:

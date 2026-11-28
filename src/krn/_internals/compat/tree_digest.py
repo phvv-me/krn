@@ -1,9 +1,3 @@
-"""The digest of the source tree a run was built from, for the software of its scope.
-
-`git` answers only `uncommitted` for a dirty tree, so the digest adds what HEAD leaves out: the diff of the shipped and
-tested folders against HEAD, and every untracked file in them. One byte changed in any of those changes the digest.
-"""
-
 import hashlib
 import os
 import subprocess

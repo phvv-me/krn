@@ -1,9 +1,3 @@
-"""The real branches of the Lambert W function and the Wright omega function of scipy.special, as plain krn code. The
-Lambert W function solves w exp(w) = x: its principal branch (scipy's k = 0) is real for x >= -1/e, and its branch
-k = -1 is real for -1/e <= x <= 0. Each root is found by Halley's iteration from a closed-form start, eight fixed
-steps. The Wright omega function solves w + log(w) = x for every real x by Newton's iteration. The complex branches of
-lambertw are outside krn's real surface and are not offered."""
-
 from ... import math
 from ..._internals.operation import operation
 from ...types.numbers.floating import fp

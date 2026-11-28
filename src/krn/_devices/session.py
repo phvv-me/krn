@@ -1,6 +1,3 @@
-"""The GPUs of one discovery generation: each at its alias, the ones a backend launches on, and the lookups by index or
-token. A session is handed the devices it holds, so this module imports no runtime."""
-
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
@@ -20,9 +17,9 @@ class DeviceSession:
     aliases they have always had, counting from 1 in probe order; the host CPU is alias 0 and is listed after them."""
 
     generation: int
-    devices: tuple[Device, ...]  # every visible GPU and the host CPU, whether or not a backend launches on it
-    usable: tuple[Device, ...]  # the devices a backend launches on here: what `krn.devices()` lists
-    default: Device | None  # the usable device a run starts on; None when no device launches here
+    devices: tuple[Device, ...]
+    usable: tuple[Device, ...]
+    default: Device | None
 
     @classmethod
     def discover(

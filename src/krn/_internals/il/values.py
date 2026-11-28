@@ -1,9 +1,3 @@
-"""Values of the IL: each is defined once, has a type, and may remember the Python name it came from.
-
-Equality is by fields (`id`, `type`, `name`), so a function rebuilt with the same numbering compares equal, which is
-what the text round trip checks. `Ids` hands out the numbers of one kernel.
-"""
-
 from enum import StrEnum, auto
 
 from ..dataclass import node
@@ -11,13 +5,10 @@ from .types import Type
 
 
 class ProvenanceKind(StrEnum):
-    LITERAL = auto()  # written in the source
-    # An int argument or struct field that reaches a constant place (a range step, a tile extent, a capacity, an
-    # allocation shape) and is never stored: keyed by value in the specialization, and gone from the entry signature.
-    # An unstored argument that reaches no constant place stays a runtime parameter, or every value would recompile.
+    LITERAL = auto()
     ARGUMENT = auto()
-    DERIVED = auto()  # computed from other constants
-    TARGET = auto()  # a fact of the target: group_width, shared_bytes, matrix_unit
+    DERIVED = auto()
+    TARGET = auto()
 
 
 @node
@@ -61,7 +52,7 @@ class Value:
         return f"%{self.name or self.id}"
 
 
-type ConstValue = bool | int | float | str  # a str is a StrEnum member of a `FactType` constant
+type ConstValue = bool | int | float | str
 
 
 class Ids:

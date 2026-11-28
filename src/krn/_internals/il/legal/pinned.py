@@ -1,14 +1,3 @@
-"""Pinned vendor calls: a kernel that calls a function of `krn.lang.apple` or `krn.lang.nv` names an instruction, and
-capture hands the call down as `Intrinsic("apple.simd_sum", args)`: the vendor, a dot and the function's public
-name. The public name is the legal node's (`apple.simd_sum` is `AppleSimdSum`), except where the function names a
-modifier that the node holds as an attribute (`simd_shuffle_xor` is `apple.simd_shuffle` with the mode xor,
-`shfl_sync_bfly` is `nv.shfl_sync`). A row of the vendor's targets builds the node; a row of every other target refuses
-the call by name, saying which vendor runs it.
-
-Arguments that are attributes of the node (`trans`, `nbytes`, the pending count of a wait) must be constants, so the row
-reads their values from the site. A function that returns several registers returns one vector.
-"""
-
 from collections.abc import Callable, Mapping
 
 from ....compiler.dtypes import I32, I64, U1, U16, U32, U64, fp
@@ -63,7 +52,7 @@ CVT = {
     "e2m3": (NarrowFormat.E2M3, fp(2, 3)),
     "e3m2": (NarrowFormat.E3M2, fp(3, 2)),
     "e2m1": (NarrowFormat.E2M1, fp(2, 1)),
-}  # the narrow floats PTX converts, by the name in the opcode, with the dtype krn calls them
+}
 VENDORS = {"apple": "an Apple GPU", "nv": "an NVIDIA GPU"}
 
 

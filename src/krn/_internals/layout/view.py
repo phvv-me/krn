@@ -1,12 +1,3 @@
-"""Storage mapping for byte-addressable views: logical coordinates to byte offsets, independent of thread ownership.
-
-A view is a shape, one byte stride per axis, a byte offset and an element size. What must fit in storage is the
-reachable span, never the element count, since a broadcast view reaches fewer bytes than it has elements. A negative
-stride walks back from the offset, so the span runs from the lowest element to one past the highest, and only a
-lowering that lists itself in NEGATIVE_STRIDE_LOWERINGS may address such a view (#layout-negative). A writable view maps
-each element to bytes of its own; only a read-only view may broadcast a stride of zero.
-"""
-
 from collections.abc import Sequence
 from dataclasses import replace
 from enum import StrEnum, auto
@@ -21,7 +12,7 @@ if TYPE_CHECKING:
     from .packed import PackedDescriptor
 
 INT64_MAX = 2**63 - 1
-VIEWS = 512  # the views kept built, by their fields: the same shapes recur launch after launch
+VIEWS = 512
 
 
 class Lowering(StrEnum):
@@ -32,7 +23,7 @@ class Lowering(StrEnum):
     METAL = auto()
 
 
-NEGATIVE_STRIDE_LOWERINGS: frozenset[Lowering] = frozenset()  # no lowering addresses negative strides yet
+NEGATIVE_STRIDE_LOWERINGS: frozenset[Lowering] = frozenset()
 
 
 def _contiguous_strides(shape: tuple[int, ...], itemsize: int) -> tuple[int, ...]:
@@ -93,7 +84,7 @@ class ViewDescriptor:
     device: str
     byte_offset: int = 0
     writable: bool = True
-    packed: PackedDescriptor | None = None  # sub-byte elements: the shape is one contiguous packed buffer, itemsize 1
+    packed: PackedDescriptor | None = None
 
     @classmethod
     @lru_cache(maxsize=VIEWS)
@@ -202,7 +193,7 @@ class ViewDescriptor:
         if 0 in self.shape:
             return True
         if self.packed is not None:
-            return False  # sub-byte elements share their bytes, so no element owns its own
+            return False
         reach = self.itemsize
         for stride, extent in sorted((abs(s), n) for n, s in zip(self.shape, self.byte_strides, strict=True) if n > 1):
             if stride < reach:

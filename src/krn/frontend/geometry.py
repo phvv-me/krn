@@ -1,11 +1,9 @@
-"""Explicit launch overrides: how many threads and blocks a kernel runs with `launch=`."""
-
 from dataclasses import dataclass
 from math import prod
 
 from .._internals.arithmetic import ceildiv
 
-MAX_CLUSTER = 8  # the largest portable cluster: blocks per axis, and blocks in all
+MAX_CLUSTER = 8
 
 
 @dataclass(frozen=True)

@@ -16,7 +16,7 @@ def _unpack(lower: Services, operands: tuple[Expr, ...], shape: Shape, span: Spa
     _scalars_only("unpack", shape, span)
     (word,) = operands
     lane = word.dtype.lane
-    assert lane is not None  # the rows take only the packed integer words
+    assert lane is not None
     bits = lower.convert(U32, word)
     lanes: list[Expr] = []
     for index in range(word.dtype.lanes):

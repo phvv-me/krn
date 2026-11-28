@@ -87,8 +87,6 @@ class Diagnosis:
             )
             if missing
         )
-        # Severity order: an imminent OOM kill outranks a throttle, which outranks contention
-        # or offload thrash, which outranks an idle GPU.
         if used_pct is not None and near_oom:
             reason = f"near OOM: {used_pct:.0f}% of device memory in use"
         elif throttled:

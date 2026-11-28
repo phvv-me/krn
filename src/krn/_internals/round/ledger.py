@@ -1,5 +1,3 @@
-"""The append-only ledger of attempts: each assignment, submission, settlement and end, replayed on restart."""
-
 import fcntl
 import json
 import os

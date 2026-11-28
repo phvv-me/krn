@@ -1,5 +1,3 @@
-"""Sites: one per call or raise in a kernel, numbered by a table that interns identical sites and reloads from JSON."""
-
 import json
 from collections.abc import Callable
 from dataclasses import replace
@@ -9,7 +7,6 @@ from ..dataclass import value
 from .jsonio import JSON, json_object
 
 UNASSIGNED = -1
-# A site's id is a u16 in every record envelope, so a table refuses the 65,537th site when it is interned.
 MAX_SITE_ID = 0xFFFF
 
 

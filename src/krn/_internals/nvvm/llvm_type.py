@@ -1,5 +1,3 @@
-"""The LLVM spelling of a krn scalar, as libNVVM 13.5 reads it (trial 135, 2026-11-06)."""
-
 from ...compiler.dtypes import U1, Dtype, Kind
 from ...errors import Span, TargetError
 
@@ -19,20 +17,17 @@ class ScalarType:
             return f"i{dtype.bits}"
         if dtype.kind is Kind.FLOAT and (dtype.bits, dtype.man) in FLOAT_TYPES:
             return FLOAT_TYPES[dtype.bits, dtype.man]
-        if dtype.kind is Kind.FLOAT and dtype.bits <= 8:  # a narrow float is its code in one byte
+        if dtype.kind is Kind.FLOAT and dtype.bits <= 8:
             return "i8"
-        if dtype.shares_a_byte:  # two 4-bit codes in one byte: the first in the low 4 bits
+        if dtype.shares_a_byte:
             return "i8"
-        if dtype.part is not None:  # a complex value: its real part, then the other; a fraction alike
+        if dtype.part is not None:
             return f"<2 x {cls.of(dtype.part, span)}>"
-        if (
-            dtype.kind is Kind.PACKED and dtype.lane is not None
-        ):  # lane k is bits k * width, its element k on little-endian
+        if dtype.kind is Kind.PACKED and dtype.lane is not None:
             return f"<{dtype.lanes} x {cls.of(dtype.lane, span)}>"
-        # a Python int is the i64 that a launch's integers are, and its operations already compute in it
         if dtype.kind is Kind.PY_INT:
             return "i64"
-        if dtype.kind is Kind.TOKEN:  # the state word an mbarrier arrive returns
+        if dtype.kind is Kind.TOKEN:
             return "i64"
         if dtype.kind is Kind.PY_FLOAT:
             raise TargetError(

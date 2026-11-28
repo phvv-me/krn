@@ -1,9 +1,3 @@
-"""Logging from inside kernels: the public `get`, and the host side of the device ring behind it.
-
-Only `get` is public. The modules beside this one (drain, ring, record, sites, levels) are the runtime and are not part
-of the surface: a client never holds a ring, a drain or a site table.
-"""
-
 import logging
 
 from .levels import logger_name

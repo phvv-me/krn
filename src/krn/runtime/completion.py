@@ -1,21 +1,3 @@
-"""Events that one thread resolves, the waiter that settles a device's events, and the arguments a stream keeps alive.
-
-A host thread never polls a device. An event is resolved once by the thread that reached it, and its subscribers run on
-that thread, so `Event.subscribe` costs one callback and no thread per await. A GPU event is settled by its device's one
-`Waiter`, which blocks on the events in the order they were watched: an event that completes behind an older one on
-another stream resolves when that older one does. A launch's tensors are held by its stream until a marker after the
-launch is done, so a tensor freed by the host cannot be reused while the device still reads it.
-
-Safe completion for kernel failures, in order:
-(1) a failing lane ends after it writes its record; nothing is interrupted or trapped.
-(2) The host reads a launch's error buffer only after that launch's completion event.
-(3) Arguments, scratch and the error buffer stay retained until that completion.
-(4) A fault reported at completion (a CUDA status error from the event, a Metal command error) is delivered as that
-fault and never as a kernel failure, and that launch's error buffer is not read.
-(5) A lane ends early only where the barrier rules admit it.
-A stream that has seen such a fault quarantines its keeper, which then releases nothing and refuses new launches.
-"""
-
 import logging
 import threading
 from abc import abstractmethod
@@ -27,11 +9,11 @@ from ..errors import QuarantinedError
 from .api import Event, HostArgument
 from .retained import Retained
 
-type Held = HostArgument | Retained  # what a stream keeps alive: host arguments and the device holds
-type Kept = tuple[str, tuple[Held, ...]]  # one launch a keeper holds: its name and the arguments it keeps alive
+type Held = HostArgument | Retained
+type Kept = tuple[str, tuple[Held, ...]]
 
 log = logging.getLogger(__name__)
-KEEP_LIMIT = 256  # launches a stream holds before it records a marker of its own, so arguments never pile up
+KEEP_LIMIT = 256
 
 
 def outcome(outcomes: Sequence[BaseException | None]) -> BaseException | None:
@@ -95,11 +77,11 @@ class Completion(Event):
 
     def settle(self) -> None:
         """Block until the work before this event is finished, then resolve the event with what the device reported."""
-        if self._done:  # a second subscriber of a watched event finds it settled already
+        if self._done:
             return
         try:
             self._finish()
-        except BaseException as failure:  # no caller to raise to: the failure, host control included, is the result
+        except BaseException as failure:
             log.debug("device completion failed", exc_info=True)
             self.resolve(failure)
         else:
@@ -171,7 +153,7 @@ class Waiter:
             completion = self._queue.get()
             try:
                 completion.settle()
-            except Exception:  # the top of the thread: a subscriber's failure must not stop the waiter for other events
+            except Exception:
                 log.exception("a completion subscriber failed on the device waiter")
 
 
@@ -218,7 +200,7 @@ class Keeper:
         """Release the holds of every marker the device has passed, oldest first. A sync or a drain calls it after its
         marker is done, so the launches it finished stop holding their arguments."""
         while (oldest := self._oldest()) is not None and oldest[0].done():
-            with self._lock:  # popped only while it is still the oldest, since another thread may have popped it
+            with self._lock:
                 if self._fault is None and self._marks and self._marks[0] is oldest:
                     self._marks.popleft()
 

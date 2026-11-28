@@ -25,6 +25,5 @@ def _hermite_he[F: fp](n: i32 | int, x: F) -> F:
         scaled = scaled + math.where(large, 60.0, 0.0)
         index = index + 1.0
     zero = _zero_like(x)
-    # x - x is NaN for an infinite x, where the recurrence computes inf - inf, and for a NaN x, which stays one
     reached = math.where(x - x != 0.0, math.where(x == x, _leading_power(n, x), current), _restored(current, scaled))
     return math.where(n < 0, zero, math.where(n == 0, zero + 1.0, reached))

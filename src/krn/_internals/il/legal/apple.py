@@ -1,7 +1,3 @@
-"""Apple's rows: the lane exchanges, votes, simdgroup sums and scans, barriers and math a planned node becomes on an
-Apple target. They are the decisions `dialect.AIR` and `frontend/groups/warp.py` make today while they print. The
-matrix rows are in `matrix.py`."""
-
 from ....compiler.contract import Reproducibility
 from ....compiler.dtypes import F16, F32, I32, U8, U16, U32, U64
 from ....compiler.ir import Fn
@@ -24,9 +20,9 @@ from .nodes import (
 from .shared import FAST_NAMES, I8, I16, convert, emit, emit_void, flag, join, lane_tree, precise, words
 from .table import Site, row
 
-INTEGERS = (U32, I32, U16, I16, U8, I8)  # the integers `simd_sum` and `simd_prefix_exclusive_sum` take
+INTEGERS = (U32, I32, U16, I16, U8, I8)
 FLOATS = (F32, F16)
-FAST = frozenset({"exp", "exp2", "log2", "sin", "cos", "rsqrt"})  # the fast rows Metal spells as `air.fast_*`
+FAST = frozenset({"exp", "exp2", "log2", "sin", "cos", "rsqrt"})
 WHOLE = 0xFFFFFFFF
 
 

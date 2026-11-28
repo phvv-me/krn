@@ -1,5 +1,3 @@
-"""The function bodies a set of modules owns, which automatic annotation watches."""
-
 import importlib
 import inspect
 from collections.abc import Sequence

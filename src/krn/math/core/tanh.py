@@ -1,23 +1,3 @@
-"""The hyperbolic tangent of every number type, in one file.
-
-    tanh(x, *, method=None)
-
-`method` picks one of 2 versions when the kernel is compiled, and the result has the type of x. A call that
-names none takes the fastest, which is all a type with one version needs:
-
-- `"approx"` is the fastest the device has for the type: for an f32, NVIDIA's approximate
-  instruction on an NVIDIA GPU, within 2**-11 of the value, and one quotient of 2 polynomials everywhere else,
-  within 5 units. A type with no approximate body takes the precise version.
-- `"precise"` is the device's own function, within 1 to 3 units of an f32.
-
-    math.tanh(x)                       # the fastest version
-    math.tanh(x, method="precise")     # the most exact version
-
-A body is of a version by `@tanh.on(method="approx")`, and of the precise one with no method. It names a
-device only for what that device alone has or does. A fraction, a half with no function of its own and a float of 8
-bits or fewer take the routes the compiler gives every function.
-"""
-
 from ... import math
 from ... import types as T
 from ..._internals.forms import Versioned
@@ -31,8 +11,6 @@ from ...types.numbers.floating import bf16, c64, c128, cfp, f16, f32, fp
 from ...types.numbers.integer import Integer
 from .abs import abs
 
-# the approximate f32 version, from Eigen: tanh x = x TOP(x²) / BOTTOM(x²) up to EDGE, where it reaches 1,
-# and x itself below TINY
 EDGE = 7.99881172180175781
 TINY = 0.0004
 TOP = (
@@ -67,7 +45,6 @@ def tanh[F: fp](x: F) -> F:
     intercepted_by_capture("math.tanh")
 
 
-# over every normal f32: the quotient on 9 devices, NVIDIA's functions on 4 cards (its instruction as NVIDIA states it)
 tanh.within(f32, approx={NV: 8192, Apple: 5, CPU: 5}, precise={NV: 1.81, Apple: 3, CPU: 2.2})
 
 

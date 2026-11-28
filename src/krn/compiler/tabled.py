@@ -1,26 +1,3 @@
-"""Functions of a float of 8 bits or fewer, as tables built when a kernel is captured.
-
-A float of 4 bits has 16 codes and one of 8 bits has 256, so a function of such a value is a table of its result for
-every code, and a function of 2 values a table of every pair. Each result is computed on the host in float64, where
-the operands are exact, and rounded once to the type by the rule a conversion to it follows (`encode`): to nearest
-with ties to even, the largest finite value past the range, and the type's NaN for a NaN, or its largest value where
-it has none. So `x + y` in `f8e4m3fn` is the sum rounded to `f8e4m3fn`, in the type, with no float32 between: the
-kernel reads one byte of a constant of the module (`krn._internals.nvvm.tables`). Float64 holds a sum, a product and
-a square of 2 such values exactly, and a quotient, a root and the functions of libm within 2**-52, which cannot move
-a value across the middle of 2 neighbors of a grid this coarse; tests/integration/test_tabled_types.py holds every
-entry to exact fractions and to mpmath.
-
-`c8`, the complex value of 2 `f4e2m1` parts in one byte with the real one in the low 4 bits, has 256 codes too: its
-operators and functions are tables of every byte, each part rounded as an `f4e2m1` is. A quotient is formed in exact
-fractions, since a float64 complex division rounds more than once.
-
-The FNUZ floats have tables too, and a function with no table computes through float32. They have no
-negative zero and one NaN, the code of the sign bit alone, so their sign functions are functions of the value. The
-block scale e8m0, an unsigned power of two, has tables as well, so 2 scales multiply and divide in their own type:
-a result rounds to the power of two that a conversion gives it, up from 1.5 of the one below, a positive result
-past either end is held there, and a zero, a negative result and a NaN are the all-ones code.
-"""
-
 import cmath
 import math
 from bisect import bisect_right
@@ -73,7 +50,6 @@ def _sign(x: float) -> float:
     return x if x == 0 else float(np.sign(x))
 
 
-# the function of one value, by its name in `krn.math`, over float64
 UNARY: dict[str, Callable[[float], float]] = {
     "sqrt": np.sqrt, "cbrt": np.cbrt,
     "square": np.square, "recip": np.reciprocal, "rsqrt": lambda x: 1.0 / np.sqrt(x), "sign": _sign,
@@ -87,7 +63,6 @@ UNARY: dict[str, Callable[[float], float]] = {
     "deg2rad": np.deg2rad, "rad2deg": np.rad2deg, "radians": np.deg2rad, "degrees": np.rad2deg,
     **SPECIAL,
 }  # fmt: skip
-# the function of 2 values
 BINARY: dict[str, Callable[[float, float], float]] = {
     "add": np.add, "sub": np.subtract, "mul": np.multiply, "div": np.divide, "pow": np.power,
     "float_power": np.power, "atan2": np.arctan2, "hypot": np.hypot,
@@ -95,19 +70,13 @@ BINARY: dict[str, Callable[[float, float], float]] = {
     "fdim": lambda x, y: np.maximum(x - y, 0.0) if x == x and y == y else math.nan,
     "logaddexp": np.logaddexp, "logaddexp2": np.logaddexp2,
 }  # fmt: skip
-# the function of 3 values, tabled for a type of 6 bits or fewer: 262,144 triples at most, where a type of 8 bits
-# has 16,777,216. Float64 holds the product and the sum of 3 such values exactly, so the result rounds once
 TERNARY: dict[str, Callable[[float, float, float], float]] = {"fma": lambda x, y, z: x * y + z}
 TERNARY_BITS = 6
-# the functions whose bodies only compare and select: they run as they are written, on the tables of the comparisons
 SELECTING = frozenset(
     {"clip", "where", "replace_eq", "replace_ne", "replace_lt", "replace_le", "replace_gt", "replace_ge"}
 )
-KEPT = frozenset({"real", "conj", "conjugate"})  # the functions of a complex value that keep a real one
-# the test of one value, and of 2
+KEPT = frozenset({"real", "conj", "conjugate"})
 TESTS: dict[str, Callable[[float], bool]] = {"isnan": np.isnan, "isinf": np.isinf, "isfinite": np.isfinite}
-# the functions of the sign bit of a code alone, which IEEE 754 keeps off the value: an infinity and a NaN keep
-# their other bits, where a function of the value would round them as a result. Each takes the mask of the sign.
 SIGNS: dict[str, Callable[..., int]] = {
     "negative": lambda sign, a: a ^ sign,
     "abs": lambda sign, a: a & ~sign,
@@ -126,10 +95,7 @@ ORDERS: dict[str, Callable[[float, float], bool]] = {
 }
 
 
-# the complex types whose 2 parts share one byte, each with the format of a part
 COMPLEX: dict[Dtype, FloatFormat] = {complex_of(fp(2, 1)): E2M1}
-# the complex types of 2 parts of a byte each: too many codes for a table of pairs, so only a function of one value
-# is tabled, by the 2 codes of its operand, and the operators are rows on the parts (`krn.math.stored_rows`)
 PAIRS: dict[Dtype, FloatFormat] = {complex_of(fp(4, 3)): E4M3FN}
 
 
@@ -138,7 +104,6 @@ def _quotient(x: complex, y: complex) -> complex:
     a, b, c, d = (Fraction(part) for part in (x.real, x.imag, y.real, y.imag))
     size = c * c + d * d
     real, imag = float((a * c + b * d) / size), float((b * c - a * d) / size)
-    # a zero part takes the sign that IEEE 754 arithmetic of the parts gives it
     return complex(real or math.copysign(0.0, x.real * y.real), imag or math.copysign(0.0, x.imag * y.real))
 
 
@@ -160,7 +125,6 @@ def _signed(exact: Callable[[complex], complex], host: Callable[[complex], compl
         return above.conjugate() if math.copysign(1.0, z.imag) < 0 else above
 
 
-# the function of one complex value, of 2, and the tests of 2
 COMPLEX_UNARY: dict[str, Callable[[complex], complex]] = {
     "sqrt": partial(_signed, cmath.sqrt, np.sqrt),
     "exp": partial(_signed, cmath.exp, np.exp),
@@ -181,9 +145,7 @@ COMPLEX_BINARY: dict[str, Callable[[complex, complex], complex]] = {
     "div": _divided,
 }
 COMPLEX_ORDERS: dict[str, Callable[[complex, complex], bool]] = {"eq": np.equal, "ne": np.not_equal}
-# the functions of a complex value whose result is a real number, a float of the type of its parts
 COMPLEX_REAL: dict[str, Callable[[complex], float]] = {"abs": np.abs, "absolute": np.abs}
-# the functions of the sign bits of the 2 parts alone: bit 3 is the sign of the real part and bit 7 of the other
 COMPLEX_SIGNS = {"negative": 0x88, "conj": 0x80, "conjugate": 0x80}
 
 
@@ -282,7 +244,7 @@ def table(fmt: FloatFormat, name: str) -> bytes | None:
     A function of 2 values is tabled over every pair of codes and one of 3 over every triple, the first operand in
     the high bits. A value is the code of the result, and a test is 0 or 1."""
     codes = range(1 << fmt.bits)
-    if name in KEPT:  # a real value is its own real part and its own conjugate, bit for bit
+    if name in KEPT:
         return bytes(codes)
     if name == "imag":
         return bytes([encode(fmt, 0.0)] * len(codes))

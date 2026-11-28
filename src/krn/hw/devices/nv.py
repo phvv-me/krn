@@ -1,5 +1,3 @@
-"""CUDA properties and NVML readings joined by PCI identity."""
-
 import threading
 from collections.abc import Callable
 from dataclasses import replace
@@ -117,7 +115,7 @@ def _fan_rpm(index: int) -> int:
 
 
 _SLOWDOWN: dict[int, int] = {}
-_SLOWDOWN_LOCK = threading.Lock()  # guards _SLOWDOWN, which free-threaded Python may write from several threads
+_SLOWDOWN_LOCK = threading.Lock()
 
 
 def _slowdown(device: ManagementDevice) -> int:
@@ -193,7 +191,6 @@ def _device(index: int, management: ManagementDevice, cuda: tuple[int, CoreDevic
     if compute is not None:
         props = compute.properties
         integrated = props.integrated
-        # CUDA attributes behind the access probes; a runtime that lacks one leaves it unprobed.
         managed = getattr(props, "managed_memory", None)
         concurrent_managed = getattr(props, "concurrent_managed_access", None)
         system_access = getattr(props, "pageable_memory_access", None)
@@ -214,9 +211,6 @@ def _device(index: int, management: ManagementDevice, cuda: tuple[int, CoreDevic
             positive(lambda props=props: getattr(props, "memory_clock_rate", None)),
             positive(lambda props=props: getattr(props, "global_memory_bus_width", None)),
         )
-        # ATS plus direct host access is the probed mark of a coherent CUDA system, Grace Hopper among them; the product
-        # name is never read, and a runtime that reports neither attribute leaves coherence unknown, not discrete.
-        # https://docs.nvidia.com/cuda/cuda-c-programming-guide/index.html#um-system-allocator
         host_tables = getattr(props, "pageable_memory_access_uses_host_page_tables", None)
         direct_access = getattr(props, "direct_managed_mem_access_from_host", None)
         if host_tables is not None and direct_access is not None:
@@ -239,7 +233,6 @@ def _device(index: int, management: ManagementDevice, cuda: tuple[int, CoreDevic
         coherence_facts=coherent,
         integrated=None if integrated is None else bool(integrated),
         memory_facts=DeviceMemory(
-            # a card with no memory of its own, as the GB10, reports none: its budget is the host's
             total=_optional(lambda device=management: device.memory_info.total),
             managed=managed,
             concurrent_managed=concurrent_managed,
@@ -282,7 +275,6 @@ class NVProbe(Probe[NVAdapter]):
             count = system.get_num_devices()
         except NvmlError as error:
             raise ProbeError("NVIDIA management driver unavailable", "Check the NVIDIA driver installation") from error
-        # CUDA ordinals follow CUDA_VISIBLE_DEVICES, so NVML indices never address CUDA devices directly.
         visible = _visible(core.Device, _cuda_count())
         managed = [system.Device(index=index) for index in range(count)]
         return tuple(

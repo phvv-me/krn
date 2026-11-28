@@ -1,5 +1,3 @@
-"""Entry point of `python -m krn._internals.release`, the clean-install verifier of a release candidate."""
-
 import logging
 import sys
 

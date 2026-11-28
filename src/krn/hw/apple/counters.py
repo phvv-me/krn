@@ -1,11 +1,3 @@
-"""The Apple GPU's counters, read through IOReport without root: the energy it used and the time it spent at each clock.
-
-IOReport is the private interface `powermetrics` reads; a process may subscribe to it without privilege. Two channels
-are read here: `GPU Energy` of the energy model, and the residency of the GPU's performance states, whose clocks are
-the `voltage-states9` table of the power manager node in the IO registry. A reading is the difference of two samples,
-so it describes exactly the work that ran between them.
-"""
-
 import ctypes
 import struct
 import threading
@@ -29,16 +21,16 @@ type CType = type[
     | ctypes.c_int64
     | ctypes.c_bool
 ]
-type Signature = tuple[CType | None, tuple[CType, ...]]  # the result type, then the argument types
+type Signature = tuple[CType | None, tuple[CType, ...]]
 
 _POINTER = ctypes.c_void_p
-_UTF8 = 0x08000100  # kCFStringEncodingUTF8
+_UTF8 = 0x08000100
 _JOULES = {"nJ": 1e-9, "uJ": 1e-6, "mJ": 1e-3, "J": 1.0}
 _HZ_PER_MHZ = 1e6
 _NAME_BYTES = 256
 _ENERGY_GROUP, _ENERGY_CHANNEL = b"Energy Model", "GPU Energy"
 _STATES_GROUP, _STATES_SUBGROUP = b"GPU Stats", b"GPU Performance States"
-_CLOCKS_NODE, _CLOCKS_PROPERTY = b"pmgr", b"voltage-states9"  # (hertz, millivolts) pairs of uint32, one per state
+_CLOCKS_NODE, _CLOCKS_PROPERTY = b"pmgr", b"voltage-states9"
 _CF: Mapping[str, Signature] = {
     "CFArrayGetCount": (ctypes.c_long, (_POINTER,)),
     "CFArrayGetValueAtIndex": (_POINTER, (_POINTER, ctypes.c_long)),
@@ -169,7 +161,7 @@ class GPUCounters:
         states = self._handle(group(self._string(_STATES_GROUP), self._string(_STATES_SUBGROUP), 0, 0, 0))
         self._report["IOReportMergeChannels"](energy, states, None)
         create = self._report["IOReportCreateSubscription"]
-        return self._handle(create(None, energy, ctypes.addressof(self._subscribed), 0, None))  # out: the channels
+        return self._handle(create(None, energy, ctypes.addressof(self._subscribed), 0, None))
 
     def during(self, work: Callable[[], None], every: float | None = None) -> tuple[GPUActivity, ...]:
         """Run `work` and return what the GPU did meanwhile, in slices of `every` seconds when given.

@@ -1,14 +1,3 @@
-"""The layout of an array argument: the class of its storage that a launch is specialized on, and the assertions a
-kernel parameter may declare on it in `Annotated`.
-
-A layout is read from an argument's shape, byte strides and base address. It keeps no extent and no address: the axis
-order, the unit-stride axis, contiguity, the broadcast axes, the base alignment up to 16 bytes and the divisibility of
-each extent and stride by 16 or 4. The specialization key reads only the first four (`Layout.specialization`), so
-arrays of different extents, alignment or divisibility in one class share a compiled kernel, and a new class compiles
-once. A declared assertion is checked at each launch, and a violation names the argument, its layout, the assertion and
-the explicit way out. Nothing is copied to satisfy an assertion.
-"""
-
 import math
 import sys
 from abc import ABC, abstractmethod
@@ -27,9 +16,9 @@ from .frontend.memory import Tensor
 if TYPE_CHECKING:
     from .runtime.api import HostArgument
 
-ALIGNMENT = 16  # bytes: the base alignment a layout class records, the width of one vector load
+ALIGNMENT = 16
 ALIGNMENTS = (1, 2, 4, 8, 16)
-DIVISIBILITY = (16, 4)  # the classes of an extent or an element stride, largest first; any other count is 1
+DIVISIBILITY = (16, 4)
 
 
 def _divisibility(count: int) -> int:

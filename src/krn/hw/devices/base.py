@@ -1,5 +1,3 @@
-"""Common static facts and fresh device readings."""
-
 import re
 import socket
 from abc import ABC, abstractmethod
@@ -48,7 +46,6 @@ class DeviceMemory:
     total: int | None = None
     recommended_working_set: int | None = None
     max_buffer_length: int | None = None
-    # Each memory capability is a driver-reported fact of its own; no single flag stands for unified memory.
     managed: bool | None = None
     concurrent_managed: bool | None = None
     system_access: bool | None = None
@@ -184,7 +181,7 @@ class DeviceLimits:
     subgroup_size: int | None = None
     subgroup_sizes: tuple[int, ...] | None = None
     max_threads_per_block: int | None = None
-    max_grid: tuple[int, int, int] | None = None  # the most blocks along x, y and z of one launch
+    max_grid: tuple[int, int, int] | None = None
     shared_memory_per_block: int | None = None
     registers_per_block: int | None = None
     max_clock_mhz: float | None = None
@@ -225,10 +222,10 @@ class Sensors:
     throttle_reasons: tuple[str, ...] | None = None
     performance_state: int | None = None
     fan_rpm: float | None = None
-    energy_j: float | None = None  # the energy used over a window, from a counter read at its two ends
-    clock_residency: tuple[tuple[float, float], ...] | None = None  # (MHz, share of a window) per clock; 0 MHz is off
-    window_s: float | None = None  # the length of the window a counter reading covers
-    slices: tuple[Sensors, ...] | None = None  # the window cut into consecutive counter readings, when asked for
+    energy_j: float | None = None
+    clock_residency: tuple[tuple[float, float], ...] | None = None
+    window_s: float | None = None
+    slices: tuple[Sensors, ...] | None = None
     sources: Mapping[str, str] = field(default_factory=dict, hash=False)
     unavailable: Mapping[str, str] = field(default_factory=dict, hash=False)
 
@@ -282,7 +279,6 @@ class Adapter(Record, ABC):
     """The probe's own enumeration number, not a session alias."""
     name: str
     uuid: str | None = None
-    # Metal registry id, unique only until the next boot, so it is never a UUID.
     registry_id: int | None = None
     pci_bus_id: str | None = None
     architecture: str | None = None
@@ -296,15 +292,10 @@ class Adapter(Record, ABC):
     pci: PCILink = PCILink()
     peak_facts: PeakRates = field(default_factory=PeakRates)
     coherence_facts: bool | None = None
-    # Shares the CPU package: the probe's own flag, else True on PCI bus 00, else unknown.
     integrated: bool | None = None
-    # PCI product id (the device half of vendor:product), kernel or adapter reported.
     product_id: int | None = None
-    # Kernel driver bound to the device, such as i915 or nvidia.
     driver: str | None = None
-    # False when the owning runtime hides the physical device from this process.
     visible: bool = True
-    # Ordinal the owning runtime uses among the devices it exposes; CUDA ordinal 0 is the default device.
     ordinal: int | None = None
 
     def __post_init__(self) -> None:
@@ -313,7 +304,6 @@ class Adapter(Record, ABC):
         if self.pci_bus_id is not None:
             self.__dict__["pci_bus_id"] = canonical_pci(self.pci_bus_id)
             bus = self.pci_bus_id.rsplit(":", 2)
-            # Only root-complex endpoints sit on bus 00; another bus proves nothing, as an AMD APU sits behind a bridge.
             if self.integrated is None and len(bus) == 3 and bus[1] == "00":
                 self.__dict__["integrated"] = True
 

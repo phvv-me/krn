@@ -1,6 +1,3 @@
-# The CUPTI Activity collector: one process-wide subscription whose buffer callback copies
-# bounded raw records into the active collector, retrieved by window after a synchronized flush.
-
 import sys
 import threading
 from collections import deque
@@ -39,7 +36,6 @@ def _disable(kinds: Sequence[int]) -> None:
     cleanup = ExitStack()
     for kind in kinds:
         cleanup.callback(api.activity_disable, kind)
-    # An inner ``with`` would hide the active work/start error from this stack.
     cleanup.__exit__(*sys.exc_info())
 
 
@@ -48,7 +44,7 @@ def _synchronize() -> None:
     if not bindings.has_cuda:
         raise RuntimeError("CUDA runtime binding is required to synchronize activity capture")
     (status,) = bindings.runtime.cudaDeviceSynchronize()
-    if status != bindings.runtime.cudaError_t.cudaSuccess:  # asynchronous errors surface here too
+    if status != bindings.runtime.cudaError_t.cudaSuccess:
         raise RuntimeError(f"cudaDeviceSynchronize failed with CUDA status {status}")
 
 
@@ -59,7 +55,6 @@ class CUPTICollector(TraceCollector):
     records; the rest become generic :class:`ActivityRecord`s.
     """
 
-    # Declared here since `__enter__`, read before `__init__`, assigns them too.
     enabled_kinds: tuple[int, ...]
     scope: tuple[int, int, int] | None
 
@@ -83,7 +78,7 @@ class CUPTICollector(TraceCollector):
         """
         api = bindings.cupti
         enabled: list[int] = []
-        Delivery.labels.clear()  # this session's kinds alone: an earlier session's kind is not kept unless asked for
+        Delivery.labels.clear()
         with ExitStack() as rollback:
             rollback.callback(_disable, enabled)
             for flag, enum_name in CUPTI_KIND.items():
@@ -172,8 +167,8 @@ class CUPTICollector(TraceCollector):
             _synchronize()
             self.scope = self._scope()
             self.clock_samples = [CUPTICollector._clock_sample()]
-            bindings.cupti.activity_flush_all(1)  # drain prior records before capture starts
-            CUPTICollector._native_drops()  # reset the global count from before this capture
+            bindings.cupti.activity_flush_all(1)
+            CUPTICollector._native_drops()
             Delivery.active.append(self)
             self.running = True
             undo.pop_all()
@@ -276,7 +271,7 @@ class CUPTICollector(TraceCollector):
         """
         if not self.running:
             raise RuntimeError("activity checkpoints require a running collector")
-        if activities & ~self.kinds:  # the driver kind enabled for external ids is not a kind this session captures
+        if activities & ~self.kinds:
             raise RuntimeError("activity window requested kinds not actually enabled")
         self.flush()
         with self.lock:
@@ -325,7 +320,7 @@ class CUPTICollector(TraceCollector):
         return [replace(record, clock=SESSION_CLOCK) for record in records]
 
     def reset(self) -> None:
-        self.flush()  # drain in-flight records, then drop everything so far
+        self.flush()
         with self.lock:
             self.records.clear()
             self.dropped_records = 0

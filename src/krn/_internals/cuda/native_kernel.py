@@ -1,5 +1,3 @@
-"""The kernel a device library loads from a cubin, which `CUDAKernel` launches."""
-
 import ctypes
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Sequence
@@ -9,7 +7,6 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from .native_stream import NativeStream
 
-# One kernel argument by value: a scalar of its C type, or a pointer already read from a device buffer.
 type Argument = (
     ctypes.c_bool
     | ctypes.c_int8
@@ -24,7 +21,6 @@ type Argument = (
     | ctypes.c_double
 )
 
-# A plain launch's shape: its grid of blocks, the threads of a block and the bytes of dynamic shared memory.
 type Shape = tuple[tuple[int, int, int], int, int]
 
 

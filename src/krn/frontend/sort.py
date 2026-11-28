@@ -1,20 +1,3 @@
-"""Ordering keys by a bitonic network that sorts each key together with its index.
-
-`bitonic_order` sorts up to `BLOCK` keys of u32 in one block of `BLOCK` threads, and writes the sorted keys and the
-index each came from. `sort_row` takes any row: a row of at most `BLOCK` keys is one block, and a longer row runs the
-same comparisons as a network over the whole padded row, one launch per step, so the pairs of different blocks meet in
-global memory. Every element is ordered by its key and then by its index, so the order is total: equal keys keep the
-order of their indices, lowest first, in both directions. That is the stable sort. `descending` sorts the keys from
-largest to smallest, and the ties still keep the lowest index first.
-
-The top-k of a row is the first k of its descending order, and a NaN takes its place in that order instead of failing
-the row: +NaN is the largest key and -NaN the smallest, as their bit patterns order them.
-
-An i32 maps to its key on the device by `signed_keys`: the sign bit flipped, so the unsigned order is the signed order.
-A float32 maps to its total order on the host, through its bit pattern, since krn has no bit reinterpretation of a float
-on the device.
-"""
-
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -31,7 +14,7 @@ from .scopes import shared_array
 if TYPE_CHECKING:
     from ..runtime.api import Device
 
-BLOCK = 1024  # the keys of one block, and the threads that sort them: the kernel's literal 1024, 10 and 0xFFFFFFFF
+BLOCK = 1024
 
 
 @kernel
@@ -44,9 +27,9 @@ def bitonic_order(keys: Vector[u32], sorted_keys: Vector[u32], order: Vector[u32
     """
     t = thread.index().x
     n = keys.shape[0]
-    key_s = shared_array(u32, 1024)  # BLOCK: kernels read literals, not module names
+    key_s = shared_array(u32, 1024)
     index_s = shared_array(u32, 1024)
-    key = 0xFFFFFFFF  # the padding sorts last: it is the largest key, and its index is past every real one
+    key = 0xFFFFFFFF
     if t < n:
         key = keys[t]
         if descending != 0:
@@ -54,7 +37,7 @@ def bitonic_order(keys: Vector[u32], sorted_keys: Vector[u32], order: Vector[u32
     key_s[t] = key
     index_s[t] = t
     block.sync()
-    for s in range(10):  # log2 of 1024, the stages of the network
+    for s in range(10):
         for r in range(10):
             active = r <= s
             distance = 1 << (s - r)
@@ -94,7 +77,7 @@ def load_row(source: Vector[u32], keys: Vector[u32], indices: Vector[u32], lengt
     """The network's input: the row's keys (complemented for a descending sort) and their indices, then padding."""
     for i in items(keys.shape[0]):
         t = u32(i)
-        key = 0xFFFFFFFF  # the padding is the largest key, and its index is past every real one
+        key = 0xFFFFFFFF
         if t < length:
             key = source[t]
             if descending != 0:

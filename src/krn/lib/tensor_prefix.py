@@ -1,22 +1,8 @@
-"""Prefix scans of a device vector of any length: sums, products and the affine recurrence, in three launches per level.
-
-Each block of `BLOCK` elements scans its own chunk and writes the chunk's total. The totals are scanned the same way,
-and again when there are more than `BLOCK` of them. Then every chunk combines with the scanned total of the chunks
-before it. No launch waits on another block inside itself: a block reads only the totals an earlier launch wrote, so
-the order is the launch order, which every device keeps. A single-pass decoupled look-back would need acquire and
-release ordering between blocks, which krn's atomics express only as relaxed operations with fences, so it is not used.
-
-The options compose as one scan each: `exclusive` keeps the scan before each position, `where` replaces the masked-out
-elements by the identity so they add nothing but still take their running value, and `reverse` scans from the end
-(reversed, scanned, reversed back). Integers wrap in their own type, as NumPy's cumsum does, and floats add and multiply
-in their own type, so a float result differs from the serial one by the rounding of the block order.
-"""
-
 from .. import Blocks, Tensor, Vector, cg, grid, kernel
 from .. import types as T
 from ..frontend.records import Const
 
-BLOCK = 1024  # the threads of one chunk's block, and the largest block the group scans take
+BLOCK = 1024
 
 
 @kernel

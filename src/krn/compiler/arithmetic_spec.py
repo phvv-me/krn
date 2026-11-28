@@ -1,27 +1,3 @@
-"""The arithmetic an operation requests or realizes, one record shape for every family.
-
-A request sets the fields its caller cares about and leaves the rest `None`; an effective record sets the fields its
-route states and leaves the rest `None` (unknown). `violated_by` names every field a request sets that the record does
-not confirm, so an explicit requirement is refused when the route differs or does not say.
-
-Fields each family carries (x = carried):
-
-    field              POINTWISE  REDUCTION  DOT  MATRIX
-    storage                x        x                 x
-    product_input                             x      x
-    accumulate                      x         x      x
-    contraction            x        x         x      x
-    reduction_order                 x         x      x
-    partial_storage                                  x
-    fast_accumulation                                x
-    scaling                                          x
-    output                 x        x         x      x
-
-Today the compiler realizes POINTWISE with the strict flags (no fusion), REDUCTION with f32 accumulation for floats of
-at most 32 bits (the element type for integers) and the routine's own order (the lane tree the Metal reduction
-computes), DOT with the product operands' types, and MATRIX through the library's routine.
-"""
-
 from collections.abc import Mapping
 from dataclasses import fields
 from enum import StrEnum, auto

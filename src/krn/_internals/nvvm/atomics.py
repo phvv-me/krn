@@ -1,13 +1,3 @@
-"""Prints the atomic operations on global and block-shared elements as `atomicrmw` and `cmpxchg`. The ordering and the
-scope are the frozen contract of `frontend.atomic`: a device scope is `syncscope("device")`, a block scope
-`syncscope("block")`, and the system scope takes no syncscope, since it is the default. LLVM 22 prints an integer or
-floating-point-add `atomicrmw` without its scope, so a block or system update of those calls the NVVM scoped intrinsic
-instead. A float32 add or subtract runs a compare-and-swap loop at every scope, since LLVM prints it as
-`atom.add.f32`, which flushes subnormals to zero under every denormal mode, and the contract keeps them. An unsigned
-minimum or maximum outside device scope runs one too, since LLVM has no scoped form of it. A floating-point minimum or
-maximum follows NVIDIA's PTX `atom.max.f32` on every target, which treats a NaN operand as missing data, so a NaN
-contribution is dropped. A NaN-keeping atomic needs a compare-and-swap loop, which costs throughput under contention."""
-
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
@@ -24,7 +14,7 @@ if TYPE_CHECKING:
     from .failure import Failure
     from .scalars import Scalars
 
-EXTREMA = {AtomicOp.MAX: "maxnum", AtomicOp.MIN: "minnum"}  # the LLVM intrinsic a float extremum's CAS loop folds with
+EXTREMA = {AtomicOp.MAX: "maxnum", AtomicOp.MIN: "minnum"}
 RMW: dict[AtomicOp, dict[Kind, str]] = {
     AtomicOp.ADD: {Kind.SINT: "add", Kind.UINT: "add", Kind.FLOAT: "fadd"},
     AtomicOp.SUB: {Kind.SINT: "sub", Kind.UINT: "sub", Kind.FLOAT: "fsub"},
@@ -37,11 +27,11 @@ RMW: dict[AtomicOp, dict[Kind, str]] = {
     AtomicOp.MAX: {Kind.SINT: "max", Kind.UINT: "umax", Kind.FLOAT: "fmax"},
     AtomicOp.MIN: {Kind.SINT: "min", Kind.UINT: "umin", Kind.FLOAT: "fmin"},
 }
-RELAXED = "monotonic"  # every atomic is relaxed; a handoff between threads takes a fence
+RELAXED = "monotonic"
 SCOPES = {MemoryScope.DEVICE: 'syncscope("device") ', MemoryScope.BLOCK: 'syncscope("block") ', MemoryScope.SYSTEM: ""}
-SCOPED = {"atomic_block": MemoryScope.BLOCK, "atomic_system": MemoryScope.SYSTEM}  # the scoped intrinsic spellings
+SCOPED = {"atomic_block": MemoryScope.BLOCK, "atomic_system": MemoryScope.SYSTEM}
 SCOPED_PREFIXES = tuple(f"{spelling}." for spelling in SCOPED)
-INTRINSIC_SCOPE = {MemoryScope.BLOCK: "cta", MemoryScope.SYSTEM: "sys"}  # the last part of the NVVM intrinsic name
+INTRINSIC_SCOPE = {MemoryScope.BLOCK: "cta", MemoryScope.SYSTEM: "sys"}
 NO_LOWERING = "the NVVM printer has no lowering for this atomic operation on this element type yet"
 
 

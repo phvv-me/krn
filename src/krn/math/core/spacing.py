@@ -12,4 +12,4 @@ def spacing[F: fp](x: F) -> F:
     NaN. A subnormal result is flushed to zero where the target flushes float32 subnormals (Apple)."""
     magnitude = math.abs(x)
     gap = math.nextafter(magnitude, math.inf) - magnitude
-    return math.where(x - x == 0.0, math.where(x < 0.0, -gap, gap), x - x)  # x - x is 0 for each finite x, else NaN
+    return math.where(x - x == 0.0, math.where(x < 0.0, -gap, gap), x - x)

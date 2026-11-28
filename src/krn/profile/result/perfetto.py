@@ -1,6 +1,3 @@
-"""Chrome trace-event JSON: one process per clock domain, except that a session's fit puts its device records on the
-host clock, where they share one timeline with the host windows."""
-
 import json
 from collections.abc import Iterable
 from dataclasses import replace
@@ -174,7 +171,7 @@ def write_trace(profile: Profile, path: str | PathLike[str]) -> None:
         for record in records
         if record.external_id
     }
-    for span in spans:  # an arrow joins a span to its record only where both read on one clock
+    for span in spans:
         if span.external_id in landings and landings[span.external_id][0].clock == span.clock:
             record, tid = landings[span.external_id]
             events.append(

@@ -1,11 +1,3 @@
-"""Renders the checked expressions of a tile-only kernel as cuTile Python expressions.
-
-cuTile loads and stores whole tiles at tile-space indices, so a tile that starts at element `s` with extent `n` is index
-`s // n`. The translator emits that index only where it can prove `s` is a multiple of `n`: a block index scaled by a
-multiple of `n`, a loop variable whose start and step are multiples of `n`, or a sum of such values. Anything else is
-refused, since cuTile would read another tile.
-"""
-
 import math
 
 from ...compiler.dtypes import BF16, F16, F32, F64, I32, I64, U8, U16, U32, U64, Dtype, Kind, sint
@@ -72,8 +64,6 @@ BINARY: dict[Op, str] = {
 }
 AXES = {"x": 0, "y": 1, "z": 2}
 THREAD_LEVEL_EXPRESSIONS = (Atomic, FragmentRead, FromFragment, Load, Relayout)
-# The libm functions cuTile has as elementwise calls on a whole tile, by their printed name. The DSL names are
-# cuda.tile's (ct.exp takes a tile); the card round checks each of them on a card.
 TILE_MATH: dict[str, str] = {
     "libm.cos": "cos",
     "libm.exp": "exp",
@@ -86,7 +76,7 @@ TILE_MATH: dict[str, str] = {
     "libm.tan": "tan",
     "libm.tanh": "tanh",
 }
-MATH_FN: dict[Fn, str] = {Fn.EXP: "exp", Fn.LOG: "log", Fn.SQRT: "sqrt", Fn.RSQRT: "rsqrt"}  # the IR's Math nodes
+MATH_FN: dict[Fn, str] = {Fn.EXP: "exp", Fn.LOG: "log", Fn.SQRT: "sqrt", Fn.RSQRT: "rsqrt"}
 
 
 class CuTileExpressions:
@@ -99,7 +89,7 @@ class CuTileExpressions:
 
     def __init__(self) -> None:
         self.loops: dict[str, For] = {}
-        self.bound: dict[str, str] = {}  # a Local's rendered value, read at each use of its name
+        self.bound: dict[str, str] = {}
 
     def render(self, expr: Expr) -> str:
         match expr:
@@ -116,7 +106,6 @@ class CuTileExpressions:
                 finally:
                     del self.bound[name]
             case Reduce(op=Reduction.SUM, operand=operand, axis=axis, keepdims=keepdims):
-                # ct.sum is cuda.tile.sum in the published docs; the card round checks it against the installed package
                 return f"ct.sum({self.render(operand)}, axis={axis}, keepdims={keepdims})"
             case Dim(tensor=tensor, axis=axis):
                 return f"{_array(tensor, expr)}.shape[{axis}]"
@@ -129,7 +118,7 @@ class CuTileExpressions:
             case Binary(op=op, lhs=lhs, rhs=rhs) if op in BINARY:
                 return f"({self.render(lhs)} {BINARY[op]} {self.render(rhs)})"
             case Cast(operand=operand) if not isinstance(expr, Truncate) and not expr.shape and _integer(expr, operand):
-                return self.render(operand)  # a checked integer conversion: the value already fits its new type
+                return self.render(operand)
             case Cast(operand=operand) if not isinstance(expr, Truncate) and expr.shape and operand.shape:
                 return f"ct.astype({self.render(operand)}, ct.{_ct_dtype(expr)})"
             case Intrinsic(name=name, args=(operand,)) if name in TILE_MATH and expr.shape:
@@ -191,9 +180,9 @@ class CuTileExpressions:
 
 def _refusal(expr: Expr) -> TargetError:
     if isinstance(expr, Math):
-        return Refusal.unsupported(f"the {expr.fn} function", expr.span)  # named by function, not by node type
+        return Refusal.unsupported(f"the {expr.fn} function", expr.span)
     if isinstance(expr, Intrinsic) and expr.shape and expr.name.startswith("libm."):
-        return Refusal.open(expr)  # a tile function the translator has no call for yet, not a thread-level one
+        return Refusal.open(expr)
     if isinstance(expr, (*THREAD_LEVEL_EXPRESSIONS, Intrinsic)):
         return Refusal.thread_level(expr)
     return Refusal.open(expr)

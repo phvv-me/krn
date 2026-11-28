@@ -1,13 +1,3 @@
-"""The test of a value's IEEE 754 classes, built from its bits: `math.is_(x, T.nan | T.inf)`.
-
-The bits of a float without its sign, read as an unsigned integer, put the classes in order: zero, the subnormals, the
-normals, infinity, the signaling NaNs and the quiet NaNs. With the sign folded in (the complement of a negative value,
-the sign bit set on any other) both signs lie on one axis, from the negative quiet NaNs up to the positive ones. A
-union of classes is a set of intervals of that axis, so a test is one unsigned comparison or 2 for each run of
-neighbors, and a test that asks the same of both signs never reads the sign. No float arithmetic is involved, so a
-device that reads a subnormal as zero (the Apple GPU) still reports it as a subnormal.
-"""
-
 import math
 import sys
 from collections.abc import Iterator, Sequence
@@ -39,9 +29,9 @@ from ..types.classes import Class
 from ..types.numbers.integer import u1
 from ..types.numbers.scalar import Scalar
 
-SIDED = ("ZERO", "SUBNORMAL", "NORMAL", "INFINITY")  # the classes with a sign, by growing magnitude
-FLOATS = ((16, 10), (16, 7), (32, 23), (64, 52))  # the bits and the fraction bits of f16, bf16, f32 and f64
-WHOLE = {  # which of negative, zero and positive an integer test accepts, then the comparison with zero that says so
+SIDED = ("ZERO", "SUBNORMAL", "NORMAL", "INFINITY")
+FLOATS = ((16, 10), (16, 7), (32, 23), (64, 52))
+WHOLE = {
     (True, True, False): Op.LE,
     (True, False, True): Op.NE,
     (False, True, True): Op.GE,
@@ -115,7 +105,7 @@ class _Test:
                 f"{x.type}: convert it with .to(T.f32)",
             )
         negative, positive = _held(self.classes, "NEGATIVE"), _held(self.classes, "POSITIVE")
-        if negative == positive:  # the sign does not matter: the axis is the magnitude
+        if negative == positive:
             axis = self._larger(x, part) if dtype.is_complex else self._magnitude(x, part)
             return self._any(axis, list(_runs(positive, _starts(part))), 1 << (part.bits - 1))
         if dtype.is_complex:
@@ -126,7 +116,7 @@ class _Test:
     def _any(self, axis: Expr, runs: Sequence[tuple[int, int]], top: int) -> Expr:
         """Whether the axis value lies in one of the runs; `top` is the end of the axis."""
         if not runs:
-            return self._compare(Op.NE, axis, axis)  # no class: never
+            return self._compare(Op.NE, axis, axis)
         held = self.lower.temporary(axis) if len(runs) > 1 else axis
         result = self._within(held, *runs[0], top)
         for low, high in runs[1:]:
@@ -142,7 +132,7 @@ class _Test:
     def _either_side(self, x: Expr, part: Dtype, negative: Sequence[bool], positive: Sequence[bool]) -> Expr:
         """The test of a float whose classes differ by sign, on the axis that holds both signs."""
         sign, starts = 1 << (part.bits - 1), _starts(part)
-        mirrored = [sign - start for start in reversed(starts)]  # the negative classes, from the quiet NaNs to -0
+        mirrored = [sign - start for start in reversed(starts)]
         lifted = [sign + start for start in starts]
         runs = _runs([*reversed(negative), *positive], [*mirrored, *lifted[1:]])
         return self._any(self._signed(x, part), list(runs), 2 * sign)
@@ -225,9 +215,9 @@ def _built(lower: Services, operands: tuple[Expr, ...], shape: tuple[int, ...] |
     if not isinstance(word, Const) or word.dtype != PY_INT:
         raise CaptureError(span, "`is_` takes its classes as a constant of krn.types, such as `T.nan | T.inf`")
     classes = Class(word.value)
-    if isinstance(x, Const) and x.dtype.is_py:  # a literal has its class when the kernel is captured
+    if isinstance(x, Const) and x.dtype.is_py:
         return Const(U1, _literal(x.value) in classes, span=span)
-    return _Test(lower, classes, shape, span).of(lower.temporary(x))  # held: an operand is read once
+    return _Test(lower, classes, shape, span).of(lower.temporary(x))
 
 
 @compose(

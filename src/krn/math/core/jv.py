@@ -1,15 +1,3 @@
-"""The Bessel functions of the first and second kind of real order, J(v, x) and Y(v, x), of `krn.math` (scipy jv and
-yv), for |v| at most 255.5 and any positive x, and above that order for x at most |v| / 2 (Debye's expansion, the
-exponential region). The order is reduced to mu = v - nl with |mu| at most 1/2 (nl
-the nearest integer). At mu, Y comes from Temme's series below x = 2 (Temme 1975, with gam1 and gam2 of
-`_temme_gammas`) and from Steed's continued fraction above, evaluated in complex arithmetic at z = -i x. The ratios
-J(k + 1) / J(k) come from the downward recurrence started 400 orders above mu, where J is positive, so the sign of J at
-mu is known. Y rises from mu to nu by the forward recurrence, which is stable for Y, and J at nu follows from the
-Wronskian J(nu) = (2 / (pi x)) / (r_nu Y(nu) - Y(nu + 1)) with r_nu = J(nu + 1) / J(nu), so no product of ratios is
-formed and no quantity divides by a J that vanishes (a zero of J(k) for k below nu makes its ratio infinite, which is
-never multiplied). The reflections J(-a) = cos(a pi) J(a) - sin(a pi) Y(a) and Y(-a) = sin(a pi) J(a) + cos(a pi) Y(a)
-give negative orders (DLMF 10.4.6)."""
-
 from ... import math
 from ..._internals.forms import Binary
 from ..._internals.operation import operation
@@ -34,8 +22,6 @@ def jv[F: fp](v: F, x: F) -> F:
     """
     one = math.abs(math.copysign(1.0, x))
     j, _ = _jy_guarded(one * v, one * x)
-    # at the orders 0, 1 and -1 and a finite x, the functions of that order: they factor their first zeros out
-    # exactly, where the recurrence loses the digits of a value next to a zero
     lowest = math.where(v == 0.0, math.j0(x), v * math.j1(x))
     taken = (x - x == 0.0) and (math.abs(v) <= 1.0) and (v == math.rint(v))
     return math.where(taken, lowest, j)

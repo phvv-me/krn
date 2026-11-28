@@ -1,12 +1,3 @@
-"""The Metal backend: the AIR text that `krn._internals.nvvm` prints for an Apple target, linked into a metallib by
-the Metal toolchain and run as a compute pipeline on an Apple GPU.
-
-Each kernel parameter slot is one buffer index, in the order the printer declares the parameters: a pointer slot binds
-the storage buffer of its tensor, and every other slot binds the packed bytes of its number. A kernel that can fail
-takes its error buffer after its slots. The metallib is built once per lowered key, and each device loads its pipeline
-on first use. The module imports on any machine: PyObjC's Metal is read only where it is installed.
-"""
-
 import itertools
 import struct
 import tempfile
@@ -56,7 +47,7 @@ from .staged import Staged
 
 try:
     import Metal
-except ImportError:  # the apple extra is not installed: the backend reports it as unavailable
+except ImportError:
     Metal = None
 
 if TYPE_CHECKING:
@@ -68,8 +59,8 @@ if TYPE_CHECKING:
     from ..frontend.geometry import Geometry
     from ..runtime.api import Device, Event, Graph, HostArgument, Stream
 
-INLINE_BYTES = 4096  # the bytes `setBytes` copies into a command, which Metal documents as its bound
-_BUILDS = tempfile.TemporaryDirectory(prefix="krn-metal-")  # this process's metallibs, removed when the process exits
+INLINE_BYTES = 4096
+_BUILDS = tempfile.TemporaryDirectory(prefix="krn-metal-")
 
 
 @value
@@ -124,7 +115,7 @@ class Dispatch:
     @cached_property
     def sizes(self) -> tuple[MTLSize, MTLSize]:
         """The grid of threadgroups and the threads of each, as the encoder's dispatch takes them."""
-        assert Metal is not None  # a dispatch is made only where Metal is installed
+        assert Metal is not None
         return Metal.MTLSizeMake(*self.grid), Metal.MTLSizeMake(self.threads, 1, 1)
 
 
@@ -175,7 +166,7 @@ class MetalStream(ABC):
         """Queue the flush of a launch's printed lines, which runs when a marker after the launch settles."""
 
 
-_TOKENS = itertools.count(1)  # the pointer token of each tensor, which a launch record names its storage by
+_TOKENS = itertools.count(1)
 
 
 class MetalStorage(TensorStorage):
@@ -250,8 +241,8 @@ class Encoded(Staged):
     arch: str
     dispatch: Dispatch | None
     written: tuple[int, ...]
-    device: MetalDevice | None = None  # the GPU whose buffers the dispatch binds, which a rebound launch binds again
-    abi: tuple[tuple[str, ParamType], ...] = ()  # the parameters, which a rebound launch encodes again
+    device: MetalDevice | None = None
+    abi: tuple[tuple[str, ParamType], ...] = ()
     errors: ProgramErrors | None = None
 
     def _queue(self, stream: Stream, arguments: Sequence[HostArgument]) -> MTLCommandBuffer | None:
@@ -287,11 +278,11 @@ class Encoded(Staged):
     def rebound(self, arguments: Sequence[HostArgument]) -> Encoded:
         """The launch encoded for `arguments`, tensors of the views it was encoded for: their records are the same
         words, so a dispatch whose every buffer is bound directly takes the new tensors' buffers in their place."""
-        if self.dispatch is None or self.device is None:  # an empty grid binds nothing
+        if self.dispatch is None or self.device is None:
             return self
         dispatch = self.dispatch
         held = [argument.buffer for argument in arguments if isinstance(argument, MetalTensor)]
-        kept = dispatch.buffers[len(held) :]  # the error buffer and the print counter, which each start replaces
+        kept = dispatch.buffers[len(held) :]
         if not dispatch.reached and len(kept) == (self.errors is not None) + (dispatch.sink is not None):
             return replace(self, dispatch=replace(dispatch, buffers=(*held, *kept)))
         read = _placeholder(self.device, self.errors)
@@ -309,7 +300,7 @@ class Encoded(Staged):
             return replace(
                 dispatch, block=dispatch.block[: -len(address)] + address, reached=(*dispatch.reached[:-1], buffer)
             )
-        assert self.device is not None  # a dispatch is encoded on a device
+        assert self.device is not None
         read = [buffer] if dispatch.sink is None else [buffer, dispatch.sink.counter]
         bound, block, reached = Bindings(self.abi, arguments).addressed(self.device, read)
         return replace(dispatch, buffers=bound, block=block, reached=reached)
@@ -375,7 +366,7 @@ class MetalBackend(Backend):
 
     name = "metal"
     makes = frozenset({debug.Artifact.IR, debug.Artifact.SOURCE, debug.Artifact.METALLIB})
-    source_suffix = "ll"  # the AIR text is LLVM IR
+    source_suffix = "ll"
 
     def __init__(self) -> None:
         self._programs: dict[str, Program] = {}
@@ -450,7 +441,7 @@ class MetalBackend(Backend):
         return {debug.Artifact.METALLIB: self._program(lowered).library.read_bytes()}
 
     def launch(self, lowered: Lowered, arguments: Sequence[HostArgument], geometry: Geometry, stream: Stream) -> Event:
-        stream.admit(lowered.kernel.name, tuple(arguments))  # refused before enqueue once the stream is quarantined
+        stream.admit(lowered.kernel.name, tuple(arguments))
         return self._encoded(lowered, arguments, geometry, stream).submit(stream, tuple(arguments))
 
     def stage(

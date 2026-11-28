@@ -1,13 +1,3 @@
-"""Prints scalar expressions of the checked IR as LLVM instructions: constants, arithmetic, comparisons and selects.
-
-A checked operation is printed as its plain instruction. Its failure is a guard the builder emitted before it, a raise
-that `Failure` prints, so the instruction runs only where the guard passed, or in a failed lane, which computes a value
-that no record or store keeps. Integer division and shifts are the two instructions LLVM makes undefined or poison in
-those lanes, so their operands are made safe first. Conversions that need a range check, and the other nodes, are
-refused here with the item that builds them named. Each operator printer takes its operands as text, so the tile printer
-applies the same instructions to each element of a tile.
-"""
-
 from typing import TYPE_CHECKING
 
 from ...compiler.dtypes import BF16, F16, F32, F64, I64, PY_FLOAT, PY_INT, U1, U32, Dtype, Kind
@@ -79,7 +69,7 @@ WRAPPING = {
     Op.XOR: "xor",
 }
 LOGICAL = {Op.LAND: "and", Op.LOR: "or"}
-SIGN_ALONE = frozenset({"32768", "-32768"})  # the printed mask of the sign bit of a 16-bit word, unsigned and signed
+SIGN_ALONE = frozenset({"32768", "-32768"})
 DIVISION = frozenset({Op.DIV, Op.MOD})
 SHIFTS = frozenset({Op.SHL, Op.SHR})
 LEFT_SHIFTS = frozenset({Op.SHL})
@@ -108,7 +98,7 @@ SLICE_REASON = (
 SLICE_INSTEAD = "write the start as a plain integer outside the slice, such as a `range` loop index"
 
 
-COLLECTIVE_PREFIXES = ("warp.", "block.", "grid.", "cluster.")  # the intrinsics with arguments that synchronise lanes
+COLLECTIVE_PREFIXES = ("warp.", "block.", "grid.", "cluster.")
 EFFECTFUL_PREFIXES = (
     *COLLECTIVE_PREFIXES,
     *SCOPED_PREFIXES,
@@ -116,7 +106,7 @@ EFFECTFUL_PREFIXES = (
     "async_copy.",
     *TRANSACTION_PREFIXES,
     "dsmem.",
-)  # and the ones that write memory or wait on another block's arrivals
+)
 
 
 def _effectful(expr: Expr) -> bool:
@@ -146,7 +136,7 @@ class Scalars:
         self.function = function
         self.target = target
         self.narrow = NarrowFloats(function)
-        self.fragment_reads: Callable[[FragmentRead], str] | None = None  # the tile printer's read, set once it exists
+        self.fragment_reads: Callable[[FragmentRead], str] | None = None
         self.coordinates = Coordinates(function)
         self.collectives = Collectives(function, self, lanes)
         self.atomics = Atomics(function, self, failure, target)
@@ -241,7 +231,7 @@ class Scalars:
                 return self.complex.joined(expr.dtype, real, imaginary, expr.span)
             case Param(path=path) if isinstance(expr.type, Dtype):
                 word = f"%{llvm_name(qualified(path))}"
-                if expr.dtype.kind is Kind.PACKED:  # the launch passes the word, and the lanes are its vector
+                if expr.dtype.kind is Kind.PACKED:
                     return self.function.compute(f"bitcast i32 {word} to {ScalarType.of(expr.dtype, expr.span)}")
                 return word
             case SliceExpr():
@@ -258,7 +248,7 @@ class Scalars:
         """A binary operation. A Python literal operand adopts the other operand's type, as krn's literals do. A literal
         shift count is an i64, so a count past the operand's width keeps its value until the shift tests it."""
         dtype = rhs.dtype if lhs.dtype.is_py else lhs.dtype
-        if dtype == PY_INT:  # literals with no typed operand compute in the i64 that a launch's integers have
+        if dtype == PY_INT:
             dtype = I64
         count = I64 if rhs.dtype.is_py else rhs.dtype
         left = self.operand(lhs, dtype)
@@ -435,7 +425,7 @@ class Scalars:
         return result if op in FLOAT_COMPARE else self.convert(F32, BF16, result, span)
 
     def unary(self, op: Op, dtype: Dtype, inner: str, span: Span | None) -> str:
-        dtype = I64 if dtype == PY_INT else dtype  # a Python int is an i64; the IR puts no check on it, so it wraps
+        dtype = I64 if dtype == PY_INT else dtype
         operand = ScalarType.of(dtype, span)
         match op, dtype.kind:
             case Op.NEG, Kind.FLOAT if dtype == BF16:
@@ -458,7 +448,7 @@ class Scalars:
         from every integer narrower than 64 bits. A 64-bit unsigned value past the i64 range has no exact Python int in
         the text, so it is refused rather than wrapped."""
         source = I64 if expr.operand.dtype == PY_INT else expr.operand.dtype
-        if isinstance(expr.operand, Param) and expr.operand.dtype == PY_FLOAT:  # a float argument is the double passed
+        if isinstance(expr.operand, Param) and expr.operand.dtype == PY_FLOAT:
             source = F64
         if expr.dtype == PY_INT and source.kind is Kind.UINT and source.bits == 64:
             raise self._outside_py_int(source, expr.dtype, expr.span)
@@ -475,9 +465,7 @@ class Scalars:
             return self._packed_cast(source, target, inner, span)
         if is_narrow(source) or is_narrow(target):
             return self._narrow_cast(source, target, inner, span)
-        if (
-            BF16 in (source, target) and F32 not in (source, target) and source != F64
-        ):  # through float32, exact widening
+        if BF16 in (source, target) and F32 not in (source, target) and source != F64:
             return self.convert(F32, target, self.convert(source, F32, inner, span), span)
         if (source, target) == (F32, BF16) and self.function.dialect.bfloat_by_bits:
             return self._bfloat_of_bits(inner)
@@ -497,7 +485,7 @@ class Scalars:
             case (
                 Kind.FLOAT,
                 _,
-            ):  # capture guards the value first: a NaN and an out-of-range value raise before this runs
+            ):
                 opcode = "fptosi" if target.kind is Kind.SINT else "fptoui"
                 return self._emit(f"{opcode} {from_type} {inner} to {to_type}")
             case _, Kind.FLOAT:
@@ -641,7 +629,7 @@ class Scalars:
                 count = self.function.invoke(f"llvm.ctpop.{integer}", integer, ((integer, value),))
             case "leading_zeros":
                 count = self.function.invoke(f"llvm.ctlz.{integer}", integer, ((integer, value), ("i1", "false")))
-            case _:  # first_set: the position of the lowest set bit, counted from one
+            case _:
                 index = self.function.invoke(f"llvm.cttz.{integer}", integer, ((integer, value), ("i1", "false")))
                 position = self._emit(f"add {integer} {index}, 1")
                 none = self._emit(f"icmp eq {integer} {value}, 0")

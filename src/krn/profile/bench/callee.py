@@ -1,7 +1,3 @@
-"""What krn's protocol run times on its own device. `InProcess` times a Python callable on its device's clock, under
-the guard its host gives every language. The protocol and the callees that need no device live in kbench, so every
-language shares them."""
-
 import time
 from collections import deque
 from collections.abc import Callable
@@ -47,7 +43,7 @@ class InProcess[Out](Callee[Out]):
         began = time.perf_counter_ns()
         for _ in range(calls - 1):
             fn()
-        self._run()  # the last call's outputs are the ones a check reads
+        self._run()
         timer.synchronize()
         return time.perf_counter_ns() - began
 

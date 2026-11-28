@@ -1,18 +1,3 @@
-"""The complex rows of `krn.math`: each function that is closed over the complex numbers, written over the two parts.
-
-A complex value has no instruction on any target, so every row here is krn source: it reads `x.real` and `x.imag`,
-calls the real functions of `krn.math` on them, and builds its result with `x.dtype(real, imag)`. `krn.math` registers
-each row on the real function's own name, so `math.exp(z)` is one call for a float and for a complex `z`, and the
-table says which row a type takes. `c64` lowers wherever `f32` does, and `c128` wherever `f64` does.
-
-Branch cuts and special values follow C99 Annex G and Kahan's "Branch Cuts for Complex Elementary Functions" (1987): a
-signed zero selects the side of a cut, and the inverse functions are formed from two square roots, so no intermediate
-overflows where the result is finite. The hyperbolic functions and their inverses are written out; each circular one is
-its hyperbolic twin of the operand turned a quarter (sin x is -i sinh(ix)), so both take their special values from
-one place. `+ - * /` are instructions (`_internals/nvvm/complex_parts.py`): the quotient is Smith's, in NumPy's order
-of operations.
-"""
-
 from .. import math
 from ..frontend.kernel import kernel
 from ..types.numbers.floating import cfp, fp
@@ -94,8 +79,6 @@ def _grown[F: fp](spread: F, lost: F, along: F, across: F) -> tuple[F, F]:
     product."""
     size = math.abs(spread)
     side = math.copysign(1.0, spread)
-    # toward the side the spread grows on. What a large spread lost is not small, and past 32 either way the size
-    # has left every float, so the factor is held there and stays a positive float
     nudge = math.exp(math.fmax(math.fmin(side * lost, 32.0), -32.0))
     quarter = math.exp(size * 0.25)
     far_along = _applied(nudge * along, quarter, quarter * 0.5)
@@ -118,7 +101,7 @@ def _grown_sum[F: fp](spread: F, lost: F, along: F, across: F) -> F:
     side = math.copysign(1.0, spread)
     joined = along + side * across
     quarter = math.exp(size * 0.25)
-    nudge = math.exp(math.fmax(math.fmin(side * lost, 32.0), -32.0))  # held as in `_grown`
+    nudge = math.exp(math.fmax(math.fmin(side * lost, 32.0), -32.0))
     far = _applied(nudge * joined, quarter, quarter * 0.5)
     near_along = (math.cosh(spread) + lost * math.sinh(spread)) * along
     near_across = (math.sinh(spread) + lost * math.cosh(spread)) * across
@@ -354,7 +337,7 @@ def hyperbolic_arccosine[C: cfp](x: C) -> C:
     upward = diagonal if math.isinf(real) else 1.5707963267948966 + (real - real)
     angle = upward if math.isinf(imag) else sideways
     endless = x.dtype(math.inf, math.copysign(angle, imag))
-    upright = x.dtype(imag, real.dtype(1.5707963267948966))  # a zero with a NaN: a NaN size at half of pi
+    upright = x.dtype(imag, real.dtype(1.5707963267948966))
     lone = upright if real == 0.0 and imag != imag else finite
     return endless if math.isinf(real) or math.isinf(imag) else lone
 
@@ -371,14 +354,11 @@ def hyperbolic_arctangent[C: cfp](x: C) -> C:
     gap = (1.0 - size) * (1.0 - size) + imag * imag
     by_real = math.abs(imag) <= size
     ratio = imag / real if by_real else real / imag
-    # Re(1 / x) by Smith, with the divisor halved: twice the largest float is no float
     far = 0.5 / (real * 0.5 + imag * ratio * 0.5) if by_real else ratio * 0.5 / (real * ratio * 0.5 + imag * 0.5)
-    # beside the branch point the squares of the gap underflow, and the logarithm of the quotient is that of its parts
     beside = 0.25 * (math.log(4.0 * size) - 2.0 * math.log(math.hypot(1.0 - size, imag)))
     near = math.copysign(beside if gap < 7.888609052210118e-31 else 0.25 * math.log1p(4.0 * size / gap), real)
     angle = 0.5 * math.atan2(imag + imag, (1.0 - size) * (1.0 + size) - imag * imag)
     upright = 1.5707963267948966 if imag == imag else imag
-    # where the squares overflow the angle has reached its limit, a quarter turn on the side of imag
     finite = x.dtype(
         real if real == 0.0 else far if math.isinf(gap) else near,
         math.copysign(upright, imag) if math.isinf(gap) else angle,
@@ -466,7 +446,6 @@ def tangent_of_pi_times[C: cfp](x: C) -> C:
     grown = math.cosh(spread)
     across = math.tanh(spread) + lost / (grown * grown)
     scale = 1.0 + along * along * across * across
-    # divided by cosh twice: its square overflows where the quotient is still a float
     turned = x.dtype(along / grown / grown / scale, across * (1.0 + along * along) / scale)
     upright = x.dtype(math.copysign(0.0, x.real), 1.0 / across)
     return x.dtype(along, x.imag) if x.imag == 0.0 else upright if math.isinf(along) else turned

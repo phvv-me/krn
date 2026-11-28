@@ -1,5 +1,3 @@
-"""krn's CUDA timer: kbench's, on the device's ordinal, with the busy time of a call read from a CUPTI window."""
-
 import warnings
 from collections.abc import Callable
 from functools import cached_property
@@ -15,7 +13,7 @@ from .timers import Timer, ordinal, window_busy_ns
 
 try:
     from cuda.core import Device as CoreDevice
-except ImportError:  # no CUDA on this host: the CUDA timer is never selected, and this module still imports
+except ImportError:
     CoreDevice = None
 
 if TYPE_CHECKING:

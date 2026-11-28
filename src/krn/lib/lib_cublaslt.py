@@ -1,23 +1,3 @@
-"""Row-major a @ b is column-major b^T @ a^T, so the operands and their layouts are swapped. An operand that is the
-transposed view of a dense matrix is passed as that matrix with cuBLASLt's transpose flag, so no copy is made.
-
-Each thread caches descriptors and the top heuristic by dtypes, shape, epilogue, pointer alignments and numerical
-options, with workspace per stream. Capture requires an eagerly warmed plan. SILU has no cuBLASLt epilogue. FP8
-(e4m3 and e5m2, on sm_89 and later) requires TN, which a b held as the transposed view of an (n, k) matrix spells;
-a plan for any other layout is declined with that fix. An FP8 product reads its bias as bf16 under an f32 result, so
-a biased epilogue takes an f16 or bf16 result there. e5m2 with e5m2 has no product. Other undocumented triples are
-refused.
-cublasLtMatmulDescCreate requires an explicit compute type, so `ROUTINE_MAP` names one for every documented triple and
-precision: the omitted-control EXACT takes COMPUTE_32F for f32, and STRICT keeps the pedantic f32 compute type.
-FP64 under EMULATED is the fixed-point scheme: its descriptor (cublasLtEmulationDesc_t) is set per plan with the EAGER
-strategy and the mantissa control of `LibOptions.mantissa_bits`. Dynamic control, the default, takes the bits the
-operands need and runs native FP64 where the library's maximum is exceeded. The heuristic's algorithm must report
-FLOATING_POINT_EMULATION_SUPPORT, or the plan is declined, so the emulation never runs silently as native FP64.
-Sources: NVIDIA cuBLAS 13.2 reference, section 3.4.17 (R), read November 1, 2026; cuBLAS 13.10 headers
-(cublasLtEmulationDescAttributes_t, cublasEmulationStrategy_t, cudaEmulationMantissaControl) and cuBLAS documentation
-section 1.5 (Floating Point Emulation), read November 12, 2026.
-"""
-
 import ctypes
 import threading
 import weakref
@@ -64,7 +44,7 @@ from .candidates import (
 )
 
 type Pointers = tuple[int, int, int, int | None]
-type Stored = tuple[bool, bool]  # whether a and b are held transposed, each the transposed view of a dense matrix
+type Stored = tuple[bool, bool]
 _SCALARS: dict[tuple[type[FloatingPoint], ...], type[ctypes.c_float | ctypes.c_double]] = {
     (f16, f16, f16): ctypes.c_float,
     (bf16, bf16, bf16): ctypes.c_float,
@@ -75,12 +55,9 @@ _SCALARS: dict[tuple[type[FloatingPoint], ...], type[ctypes.c_float | ctypes.c_d
 }
 _HALF_INPUTS = ((f16, f16, f16), (bf16, bf16, bf16), (f16, f16, f32), (bf16, bf16, f32))
 _FP8 = {f8e4m3fn, f8e4m3fnuz, f8e5m2, f8e5m2fnuz}
-_FNUZ = {f8e4m3fnuz, f8e5m2fnuz}  # AMD's formats, which cuBLASLt does not take
-FP8_SM = 89  # the first NVIDIA architecture whose tensor cores multiply FP8 (Ada)
-TN = (False, True)  # (a, b) held as cuBLASLt's FP8 needs them: a dense, b the transposed view of an (n, k) matrix
-# cublasLtMatmulDescCreate takes the compute type explicitly, so every documented triple names one for each precision.
-# EXACT is the omitted-control default and takes the ordinary COMPUTE_32F for f32; STRICT keeps the pedantic f32 path.
-# FP8 operands take COMPUTE_32F under EXACT; the TN layout they need is checked by the plan, which sees the operands.
+_FNUZ = {f8e4m3fnuz, f8e5m2fnuz}
+FP8_SM = 89
+TN = (False, True)
 ROUTINE_MAP: dict[tuple[Compute, tuple[type[FloatingPoint], ...]], str] = {
     **{(precision, triple): "COMPUTE_32F" for precision in (Compute.EXACT, Compute.STRICT) for triple in _HALF_INPUTS},
     **{
@@ -106,9 +83,6 @@ _EPILOGUES = {
     Epilogue.BIAS_RELU: "RELU_BIAS",
     Epilogue.BIAS_GELU: "GELU_BIAS",
 }
-# The environment variables of the cuBLAS 13 documentation that change a multiply's arithmetic or algorithm: the TF32
-# override (section cublasComputeType_t), the split strategy (section 1.5 of the cuBLAS documentation) and the
-# workspace configuration for reproducible results across streams (section Results Reproducibility).
 _TF32_OVERRIDE, _STRATEGY, _WORKSPACE = "NVIDIA_TF32_OVERRIDE", "CUBLAS_EMULATION_STRATEGY", "CUBLAS_WORKSPACE_CONFIG"
 _ENVIRONMENT = (_TF32_OVERRIDE, _STRATEGY, _WORKSPACE)
 _ACCUMULATE: Mapping[str, Format] = {
@@ -136,9 +110,9 @@ class Scheme(IntFlag):
 
 
 _OUTPUT_TYPED = Scheme.INPLACE | Scheme.OUTPUT_TYPE
-_NARROW = (f16, bf16)  # the documented outputs narrower than f32
+_NARROW = (f16, bf16)
 _BIASED = frozenset({Epilogue.BIAS, Epilogue.BIAS_RELU, Epilogue.BIAS_GELU})
-_FAST_ACCUM_SM = frozenset({89, 90})  # the cuBLAS 13 docs: FAST_ACCUM has an effect currently only on Ada and Hopper
+_FAST_ACCUM_SM = frozenset({89, 90})
 
 
 def compute_type(precision: Compute, dtypes: tuple[type[FloatingPoint], ...]) -> str:
@@ -419,8 +393,6 @@ class Plan:
                 self.set_bias(pointers[3])
                 m, n, k = problem.shape
                 a_transposed, b_transposed = stored
-                # cuBLASLt's A is our b and its B our a. The bytes of a transposed view are the column-major matrix
-                # with the other extents, read through the transpose flag.
                 for attribute, transposed in (
                     (bindings().MatmulDescAttribute.TRANSA, b_transposed),
                     (bindings().MatmulDescAttribute.TRANSB, a_transposed),
@@ -531,7 +503,6 @@ class Plan:
             raise Declined("cuBLASLt workspace must have a nonzero, 256-byte aligned address")
         self.set_bias(pointers[3])
         left, right, out = self.layouts
-        # cublasLtMatmulHeuristicResult_t begins with its cublasLtMatmulAlgo_t.
         self.api.matmul(
             handle,
             self.desc,
@@ -555,7 +526,6 @@ class Plan:
 class Session:
     def __init__(self) -> None:
         self.plans: BoundedMap[PlanKey, Plan] = BoundedMap()
-        # keyed by the stream object: a workspace lives as long as its stream, and kept work holds it after that
         self.scratch: weakref.WeakKeyDictionary[Stream, lib_nv.Scratch] = weakref.WeakKeyDictionary()
         self._handle: int | None = None
         self._handle_lock = threading.Lock()
@@ -612,7 +582,7 @@ def _wheel_unavailable() -> str | None:
 class CublasLt(MatmulCandidate):
     precisions = frozenset(Compute)
     name, op, origin = "cublaslt", Op.MATMUL, Origin.VENDOR
-    guarantees = frozenset({Reproducibility.NATIVE, Reproducibility.REPEATABLE})  # the reduction scheme is NONE there
+    guarantees = frozenset({Reproducibility.NATIVE, Reproducibility.REPEATABLE})
 
     def algorithm(self, problem: Problem, operands: Operands) -> str:
         """The heuristic's algorithm for these operands, named by cuBLASLt's own id: `cublaslt:<id>`."""
@@ -640,7 +610,7 @@ class CublasLt(MatmulCandidate):
         if operands is not None:
             try:
                 placed = _placed(operands)
-            except Declined:  # a strided operand has no plan
+            except Declined:
                 return False
             return plan_key(problem, *placed) in _sessions().plans
         return any(key.matches(problem) for key in _sessions().plans)

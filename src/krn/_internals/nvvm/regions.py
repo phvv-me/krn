@@ -1,15 +1,3 @@
-"""Prints the try regions of a kernel that can fail, as CPython runs them. A raise in a try body branches to the
-region's dispatch, which tests the pending record's class against the handlers in source order and branches to the
-first that matches. An error that no handler matches, or that a handler or `else` raises, leaves for the enclosing
-target, which is the enclosing region's dispatch or the kernel's return block. A `finally` body runs once on every path
-with the pending error saved, and the saved error is restored afterwards unless the body raised.
-
-A raise links the innermost live error around it as its context: the record of a handler, or the error a finally block
-has pending. `raise ... from e` links the handler's record as its explicit cause. A checked operation that Rule 5
-of #error-barriers defers keeps running after it fails, so inside a try region a later raise could not be told from
-it, and that form is refused by name.
-"""
-
 from typing import TYPE_CHECKING
 
 from ...compiler.ir import Chain, Handler, Raise, Reraise, Stmt, Try, Var
@@ -23,7 +11,7 @@ from .record import TYPE
 if TYPE_CHECKING:
     from .statements import Statements
 
-HANDLED = "krn.handled"  # the record a handler of nesting depth d took when it matched, named HANDLED + d
+HANDLED = "krn.handled"
 DEFERRED_OPEN = (
     "a checked operation inside a try region keeps running after it fails, so the region cannot tell its error from a "
     "later raise (#error-barriers, Rule 5)"
@@ -57,7 +45,7 @@ class Regions:
         `finally` is entered on every path that leaves the statement, with the pending error saved. A lane that failed
         before the statement keeps its record and skips the handlers: only a raise in the body reaches the dispatch, and
         a body that completes runs `else` as Python does."""
-        if self.statements.failure is None:  # nothing in the statement can fail, so no handler runs
+        if self.statements.failure is None:
             for body in (stmt.body, stmt.orelse, stmt.final):
                 self.statements.run(body)
             return
@@ -91,7 +79,7 @@ class Regions:
         self._leave_body(stmt.orelse, join)
         function.open(join)
         if entry is not None:
-            with function.located_artificial():  # the join of three bodies, which no statement owns
+            with function.located_artificial():
                 function.emit(f"br label %{entry}")
             self._finally(stmt, entry, outer, entered, flagged)
         self.tries -= 1
@@ -111,7 +99,7 @@ class Regions:
         function.open(pending)
         self._forward(saved.record, target)
         function.open(handled)
-        if stmt.depth is None:  # no pending error and no handler: the RuntimeError, with nothing to link
+        if stmt.depth is None:
             failure = self.statements.failure
             assert failure is not None, "a re-raise is captured only in a kernel with a failure transport"
             failure.raise_(stmt.empty, self.statements.scalars, self._item(), target, ())

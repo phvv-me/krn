@@ -1,5 +1,3 @@
-"""The `cuda.core` event behind `NativeEvent`."""
-
 from cuda.bindings import driver as cu
 from cuda.core import Event
 
@@ -22,5 +20,4 @@ class CoreEvent(NativeEvent):
         return self.core - earlier.core
 
     def sync(self) -> None:
-        # the driver call, not `cuda.core`'s sync: its failure is the driver's CUDAError, which quarantines the stream
         check(cu.cuEventSynchronize(self.core.handle)[0], "cuEventSynchronize")

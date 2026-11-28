@@ -1,19 +1,3 @@
-"""Targets as data: what each machine reachable from Tsukuba can do, queried while a kernel is captured.
-
-A `Target` is a frozen value that exists before capture, so every attribute is a constant in the kernel body and a
-branch on it folds away. `Target.of("sm_100a")` builds one from the tables below. The tables are a first draft from
-the study notes (the capability matrix in notes/round4 is the source to fix them against); they are real code, unlike
-the kernel bodies of the sketch.
-
-    sm_90a, sm_100a, sm_120a   NVIDIA Hopper, datacenter Blackwell, consumer Blackwell (GB10 is sm_121a)
-    sm_107a                    NVIDIA Rubin developer preview: compile only, no owned card runs it
-    gfx942, gfx950             AMD MI300A (Sirius) and MI355
-    apple_m1 ... apple_m5      Apple GPUs
-    avx2, avx512, spr          x86 CPUs, spr is Sapphire Rapids (Miyabi-C, Pegasus hosts) with AMX
-    neon                       arm64 CPUs (Mac mini M4 Pro, aarch64 Linux), four float32 lanes of Advanced SIMD
-    xe_lp                      Intel integrated GPUs (the UHD 770 on silo), no matrix unit, selected by PCI product id
-"""
-
 from collections.abc import Mapping
 from dataclasses import field, fields
 from enum import Flag, StrEnum, auto
@@ -35,24 +19,22 @@ class Flush(Flag):
 class Feature(StrEnum):
     """What a kernel may need from a target. `requires(...)` and `target.has(...)` are checked at capture time."""
 
-    SHARED_MEMORY = auto()  # block-shared memory (a stack tile on CPUs)
+    SHARED_MEMORY = auto()
     WARP_SHUFFLE = auto()
     WARP_VOTE = auto()
     ATOMICS_64 = auto()
     FLOAT64 = auto()
-    FLOAT128 = auto()  # binary128 with CUDA's FP128 functions: NVIDIA compute capability 10.0 and later
-    TENSOR_CORE = auto()  # some native matrix unit exists: mma.sync, wgmma, tcgen05, MFMA, simdgroup_matrix, AMX
-    ASYNC_COPY = auto()  # global to shared copy that does not stall the issuing thread (cp.async, direct-to-LDS)
-    BULK_COPY = auto()  # descriptor driven bulk copies (TMA)
-    ASYNC_MMA = auto()  # matrix multiply issued by one thread, reading shared memory (wgmma, tcgen05)
-    GRID_SYNC = auto()  # a barrier across the grid, through a cooperative launch (CUDA 9, HIP): `grid.sync()`
-    TENSOR_MEMORY = auto()  # accumulators live in per-SM tensor memory, not registers (tcgen05 on sm_100a, sm_103a)
-    CLUSTERS = auto()  # thread block clusters with distributed shared memory
-    BLOCK_SCALED_MMA = auto()  # MX and NVFP4 products without a software decode
-    PACKED_LANES = auto()  # one native operation per packed 8- or 16-bit lane function (NVIDIA SIMD, Metal vector)
-    SYSTEM_ATOMICS = (
-        auto()
-    )  # atomics at system scope reach host memory coherently; no row claims it until one is measured
+    FLOAT128 = auto()
+    TENSOR_CORE = auto()
+    ASYNC_COPY = auto()
+    BULK_COPY = auto()
+    ASYNC_MMA = auto()
+    GRID_SYNC = auto()
+    TENSOR_MEMORY = auto()
+    CLUSTERS = auto()
+    BLOCK_SCALED_MMA = auto()
+    PACKED_LANES = auto()
+    SYSTEM_ATOMICS = auto()
 
 
 class Dtype(StrEnum):
@@ -67,13 +49,13 @@ class Dtype(StrEnum):
     F8E4M3FNUZ = auto()
     F8E5M2 = auto()
     F8E5M2FNUZ = auto()
-    F6E3M2 = auto()  # the 6-bit float with 3 exponent and 2 mantissa bits (PTX e3m2)
-    F6E2M3 = auto()  # the 6-bit float with 2 exponent and 3 mantissa bits (PTX e2m3)
+    F6E3M2 = auto()
+    F6E2M3 = auto()
     F4E2M1 = auto()
-    I8 = auto()  # signed or unsigned: the sign is a suffix of the instruction (s8, u8), not a second element type
-    I4 = auto()  # signed or unsigned (s4, u4), as I8
-    B1 = auto()  # one-bit operands of the Turing and Ampere b1 instructions (xor and and population)
-    I32 = auto()  # the integer accumulator of the int8, int4 and b1 instructions
+    I8 = auto()
+    I4 = auto()
+    B1 = auto()
+    I32 = auto()
 
     @classmethod
     def of(cls, element: FloatFormat | IntFormat) -> Dtype:
@@ -109,9 +91,6 @@ class Dtype(StrEnum):
                 raise ValueError(f"no capability token for {element}")
 
 
-# The width of the canonical reduction tree: a fixed 32-lane tree over the elements, the same on every target, which a
-# portable reduction uses everywhere, the CPU included, as a software tree. Device-semantics operations such as
-# `warp.sum` fold in the target's own warp size instead, and a PORTABLE reduction never uses their tree.
 REDUCTION_WARP = 32
 
 
@@ -119,12 +98,12 @@ class Opaque(StrEnum):
     """A compute whose rounding or fusion a vendor documents only in part, so `facts.opacity` quotes it for the targets
     that run it. A target lists the ones it runs in its `opaque` field."""
 
-    MMA_SYNC = auto()  # mma.sync on f16 and bf16 inputs
-    WGMMA_FP8 = auto()  # wgmma accumulation of FP8 operands, which fuses partial sums to about 13 bits
-    SIMDGROUP_MATRIX = auto()  # Apple's simdgroup matrix multiply-accumulate
-    CUBLAS_TF32 = auto()  # cuBLASLt COMPUTE_32F_FAST_TF32
-    CUBLAS_BF16X9 = auto()  # cuBLASLt COMPUTE_32F_EMULATED_16BFX9
-    CUBLAS_FP8_FAST = auto()  # cuBLASLt FP8 FAST_ACCUM
+    MMA_SYNC = auto()
+    WGMMA_FP8 = auto()
+    SIMDGROUP_MATRIX = auto()
+    CUBLAS_TF32 = auto()
+    CUBLAS_BF16X9 = auto()
+    CUBLAS_FP8_FAST = auto()
 
 
 class MatrixUnit(StrEnum):
@@ -132,8 +111,8 @@ class MatrixUnit(StrEnum):
     depth), which the dot gate reads; NONE has none. Hopper's wgmma has no printer, so sm_90a names mma.sync's block."""
 
     NONE = auto()
-    MMA_16X8X16 = auto()  # mma.sync, NVIDIA from sm_80
-    SIMDGROUP_8X8 = auto()  # simdgroup_matrix, Apple GPUs
+    MMA_16X8X16 = auto()
+    SIMDGROUP_8X8 = auto()
 
     @property
     def shape(self) -> tuple[int, int, int] | None:
@@ -150,9 +129,9 @@ class MatrixUnit(StrEnum):
 class Lanes(StrEnum):
     """How a target's threads run together: the schedule admits block sizes and vector widths by this."""
 
-    GROUPS = auto()  # whole groups of `warp_size` lanes: warps, wavefronts, SIMD-groups
-    SUBGROUPS = auto()  # sub-groups of 8, 16 or 32 lanes, chosen per kernel
-    SINGLE = auto()  # one thread per tile, as on a CPU
+    GROUPS = auto()
+    SUBGROUPS = auto()
+    SINGLE = auto()
 
 
 class Vendor(type):
@@ -241,7 +220,7 @@ class Condition:
             return Condition(((value,),))
         if isinstance(value, Vendor):
             return Condition(((Level(value),),))
-        if isinstance(value, UnionType):  # `Apple | NV`, which Python reads as a union of two classes
+        if isinstance(value, UnionType):
             return Condition(tuple(term for member in get_args(value) for term in Condition.of(member).terms))
         raise TypeError(f"{value!r} is no condition: write a vendor (`NV`), a level (`NV[89]`), or `|` and `&` of them")
 
@@ -275,46 +254,25 @@ class Target(metaclass=Vendor):
     vendor: ClassVar[str] = "any"
     dialect: ClassVar[str] = ""
     """The printer dialect that prints this target, by the name its printer registers (`nvvm`, `air`)."""
-    # How its threads run together: the schedule's thread and vector rules follow it.
     lanes: ClassVar[Lanes]
-    group_name: ClassVar[str] = ""  # its name for a group of lanes, with `Lanes.GROUPS`: warps, wavefronts, SIMD-groups
-    # Whether its printer spells a fast row's approximate form, or every fast function is precise math.
+    group_name: ClassVar[str] = ""
     prints_fast_form: ClassVar[bool] = False
-    atomic_native: ClassVar[Mapping[str, frozenset[str]]] = MappingProxyType({})  # operation -> element types it has
-    atomic_flushing: ClassVar[Mapping[str, frozenset[str]]] = MappingProxyType({})  # native, but it flushes the element
-    # Whether a float atomic max or min leaves the sign of its zero unspecified.
+    atomic_native: ClassVar[Mapping[str, frozenset[str]]] = MappingProxyType({})
+    atomic_flushing: ClassVar[Mapping[str, frozenset[str]]] = MappingProxyType({})
     atomic_zero_sign_open: ClassVar[bool] = False
-    no_float64: ClassVar[str] = ""  # why a 64-bit float is refused here, when the target has none
-    # Whether a general function run as a software sequence here is worth a warning: a CPU runs every one that way.
+    no_float64: ClassVar[str] = ""
     software_fallback_warns: ClassVar[bool] = True
-    # Whether a block is a loop nest of one thread per tile, as on a CPU: no grid barrier, no thread bound.
     loop_blocks: ClassVar[bool] = False
-    # Whether a thread of an `items` loop walks consecutive indices, one run of the count a thread, in place of
-    # the grid-stride walk: a CPU runs such a loop in SIMD lanes (0.30 ms against 0.85 ms for 4.2 million f32
-    # on an M4 Pro, one thread against every core).
     contiguous_items: ClassVar[bool] = False
-    # The most items one thread of an `items` loop takes where the setting `schedule.unroll` names none: the plan
-    # shortens the run so that each worker has blocks to take. None for the default of every target.
     unroll: ClassVar[int | None] = None
-    # Whether the host and the target share one memory, so an array is shared by default (Apple silicon and CPUs).
     unified_memory: ClassVar[bool] = False
-    # Whether an inferred launch lays a two-count `items` loop on the grid, so a thread reads its pair from its
-    # coordinates with no `//` and `%`: a GPU divides integers in software.
     grid_items: ClassVar[bool] = False
-    # How many consecutive second indices one thread of such a gridded loop walks. A thread that walks one starts for
-    # one element, and starting it is then most of its cost.
     item_run: ClassVar[int] = 1
-    # Whether a kernel's printf reaches the host here: NVIDIA, AMD and the CPU carry the device printf transport.
     printf: ClassVar[bool] = False
-    # The vendor libraries this target runs, by their names in `krn.lib`, and the libraries it prefers per operation
-    # (the operation's value, then the candidates in order: a vendor library or `ours`).
     libraries: ClassVar[frozenset[str]] = frozenset()
     library_preference: ClassVar[Mapping[str, tuple[str, ...]]] = MappingProxyType({})
-    _printed_matrix_unit: ClassVar[MatrixUnit] = MatrixUnit.NONE  # the unit this vendor's printer forms a product on
-    _wide_store_bytes: ClassVar[int] = 1  # the bytes a lane of an elementwise tile store moves in one access
-    # The blocks one launch may hold at once across its rows and chunks, which a long reduction or scan is cut to fill.
-    # A planning bound, not a count of the device's multiprocessors: several a multiprocessor on any GPU. 0 where
-    # chunking buys nothing (a CPU runs a block as a loop nest, and no other row is measured).
+    _printed_matrix_unit: ClassVar[MatrixUnit] = MatrixUnit.NONE
+    _wide_store_bytes: ClassVar[int] = 1
     _resident_blocks: ClassVar[int] = 0
 
     @property
@@ -368,15 +326,10 @@ class Target(metaclass=Vendor):
     features: frozenset[Feature]
     storage: frozenset[Dtype]
     mma: frozenset[Dtype]
-    scaled: frozenset[str] = frozenset()  # block-scaled formats the matrix unit takes with their scales, by format name
-    # The operations that flush float32 subnormals here, by the names `compiler.numerics` gives them, with the kind of
-    # flush. Empty where IEEE denormals hold, None where the target is unmeasured (then nothing is claimed either way).
-    # Excluded from the hash, so a target with a mapping stays hashable.
+    scaled: frozenset[str] = frozenset()
     denormal_flushes: Mapping[str, Flush] | None = field(default=None, hash=False)
-    convert: frozenset[Dtype] = frozenset()  # the narrow floats whose conversion is one instruction here
-    opaque: frozenset[Opaque] = frozenset()  # the computes whose rounding a vendor documents only in part, run here
-    # The (A, B, accumulator) element pairs a matrix instruction multiplies here, as krn's printers form them.
-    # Distinct from `mma`, which precision routing reads as natively multiplied, FMA included.
+    convert: frozenset[Dtype] = frozenset()
+    opaque: frozenset[Opaque] = frozenset()
     tensor_core: frozenset[tuple[Dtype, Dtype, Dtype]] = frozenset()
 
     def __post_init__(self) -> None:
@@ -446,24 +399,20 @@ _CORE = frozenset(
     }
 )
 _F = Dtype
-_AMPERE = _fmt(_F.F64, _F.F32, _F.TF32, _F.F16, _F.BF16, _F.I8, _F.I4)  # F32 means the FMA unit multiplies it
-_TURING = _fmt(_F.F64, _F.F32, _F.F16, _F.I8, _F.I4)  # no TF32 or BF16 units, and no FP8 conversion
-# F64 and F32 are in this set by the convention of the rows above (the FMA unit), not a tensor core: a matmul route
-# must never pick a tensor-core instruction for f32 or f64 on sm_75. The matmul lane confirms that before card proof.
-# PACKED_LANES: 16-bit packed operations are native on Turing; the 8-bit SIMD instructions are emulated (judgement).
+_AMPERE = _fmt(_F.F64, _F.F32, _F.TF32, _F.F16, _F.BF16, _F.I8, _F.I4)
+_TURING = _fmt(_F.F64, _F.F32, _F.F16, _F.I8, _F.I4)
 _ADA = _AMPERE | _fmt(_F.F8E4M3FN, _F.F8E5M2)
 _BLACKWELL = _ADA | _fmt(_F.F6E3M2, _F.F6E2M3, _F.F4E2M1)
 _INTEGER = _fmt(_F.I8, _F.I4)
-_RUBIN = _BLACKWELL - _INTEGER  # the PG table's tensor-core inputs for sm_107 are FP64 to FP4, with no integer
-_NARROW_FP8 = _fmt(_F.F8E4M3FN, _F.F8E5M2)  # one conversion instruction from sm_89 (PTX 8.1)
-_NARROW_FP4 = _fmt(_F.F6E3M2, _F.F6E2M3, _F.F4E2M1)  # `.rn.satfinite` conversions of PTX 9.4, on the rows naming them
-# Atomic operations by the names of `frontend.atomic.AtomicOp`: the element types with an instruction on each vendor.
+_RUBIN = _BLACKWELL - _INTEGER
+_NARROW_FP8 = _fmt(_F.F8E4M3FN, _F.F8E5M2)
+_NARROW_FP4 = _fmt(_F.F6E3M2, _F.F6E2M3, _F.F4E2M1)
 _ATOMIC_INTS = frozenset({"i32", "u32", "i64", "u64"})
 _ATOMIC_FLOATS = frozenset({"f32", "f64"})
 _GPU_ATOMICS: Mapping[str, frozenset[str]] = MappingProxyType(
     {
         "add": _ATOMIC_INTS | _ATOMIC_FLOATS,
-        "sub": _ATOMIC_INTS | _ATOMIC_FLOATS,  # subtraction is an addition of the negation
+        "sub": _ATOMIC_INTS | _ATOMIC_FLOATS,
         "and": _ATOMIC_INTS,
         "or": _ATOMIC_INTS,
         "xor": _ATOMIC_INTS,
@@ -477,31 +426,14 @@ _GPU_ATOMICS: Mapping[str, frozenset[str]] = MappingProxyType(
 )
 
 
-# The NVIDIA matrix instructions krn's printers form, as (A, B, accumulator, minimum sm). The planner reads a row as a
-# claim, so a row is declared only where a printer forms its blocks. The PTX ISA 9.5 warp-level `mma` shape tables name
-# more, and each is left out until a printer forms it: f16 into f16 and the sm_75 m16n8k8 rows (no sm_75 target is owned
-# to check them), the m8n8k16, m8n8k32 and m8n8k128 integer rows and the tf32 rows (no printer, and no host type holds
-# their operands), the sm_89 fp8 m16n8k32 rows and the sm_120a fp6 and fp4 rows. The f64 row is held:
-# `_internals/nvvm/dmma.py` prints m8n8k4, but no planner route reaches it until the DMMA probe. The s8 row is printed
-# by `_internals/nvvm/imma.py` and waits for the card probe; the planner keeps the fold for integer products. The sparse
-# `mma.sp` and the wgmma and tcgen05 families are not listed.
 _MMA_PAIRS: tuple[tuple[Dtype, Dtype, Dtype, int], ...] = (
-    (_F.F16, _F.F16, _F.F32, 80),  # m16n8k16, printed by `_internals/nvvm/mma.py`
-    (_F.BF16, _F.BF16, _F.F32, 80),  # m16n8k16, printed by `_internals/nvvm/mma.py`
-    (_F.I8, _F.I8, _F.I32, 80),  # m16n8k32, printed by `_internals/nvvm/imma.py`; the card probe is pending
-    (_F.F64, _F.F64, _F.F64, 80),  # m8n8k4, printed by `_internals/nvvm/dmma.py`; held for the DMMA probe
+    (_F.F16, _F.F16, _F.F32, 80),
+    (_F.BF16, _F.BF16, _F.F32, 80),
+    (_F.I8, _F.I8, _F.I32, 80),
+    (_F.F64, _F.F64, _F.F64, 80),
 )
 
 
-# Apple's simdgroup matrix: the pairs both printed by `_internals/nvvm/simdgroup.py` (AIR
-# `simdgroup_matrix_8x8_multiply_accumulate` on v64f16 operands into v64f32) and documented by the Metal Shading
-# Language specification for `simdgroup_multiply_accumulate`. That overload takes half and float for A, B and C/D from
-# Metal 2.3, and bfloat only from Metal 3.1; no bf16 printer exists, so bfloat is not listed. Source: the specification
-# PDF, https://developer.apple.com/metal/Metal-Shading-Language-Specification.pdf (383 pages; read 2026-11-13 through a
-# query, which reports section 6.8.2, page 213). The documented combinations with a half accumulator or float operands
-# are not listed, because krn prints none of them.
-# (F32, F32, F32): Apple's air.simdgroup_matrix_8x8_multiply_accumulate.v64f32.v64f32.v64f32.v64f32, read 2026-11-13.
-# The printer takes that pair only under reproducibility=native, where the unit sums in its own order.
 _APPLE_TENSOR_CORE = frozenset({(_F.F16, _F.F16, _F.F32), (_F.F32, _F.F32, _F.F32)})
 
 
@@ -518,15 +450,11 @@ class NV(Target):
     lanes: ClassVar[Lanes] = Lanes.GROUPS
     group_name: ClassVar[str] = "warps"
     _printed_matrix_unit: ClassVar[MatrixUnit] = MatrixUnit.MMA_16X8X16
-    _wide_store_bytes: ClassVar[int] = 16  # ld.global.v4.b32
+    _wide_store_bytes: ClassVar[int] = 16
     _resident_blocks: ClassVar[int] = 2048
     prints_fast_form: ClassVar[bool] = True
     libraries: ClassVar[frozenset[str]] = frozenset({"cublaslt", "cusparse", "cusolver"})
     printf: ClassVar[bool] = True
-    # The measured rules are kept beside the rows: the tuner's tie band is 10 percent, and a difference inside it is a
-    # tie that the vendor wins. SpMV: cuSPARSE over ours is 1.09 on the RTX 5080, a tie. SpMM with 16 columns: 2.05
-    # (ours is faster on 9 of 10 matrices, not on long rows), so ours goes first. The tuner times every cuSPARSE
-    # algorithm and both of our kernels on the caller's own matrix either way.
     library_preference: ClassVar[Mapping[str, tuple[str, ...]]] = MappingProxyType(
         {
             "matmul": ("cublaslt", "ours"),
@@ -537,9 +465,9 @@ class NV(Target):
     )
     atomic_native: ClassVar[Mapping[str, frozenset[str]]] = _GPU_ATOMICS
     atomic_flushing: ClassVar[Mapping[str, frozenset[str]]] = MappingProxyType(
-        {"add": frozenset({"f32"}), "sub": frozenset({"f32"})}  # PTX `atom.add.f32` flushes subnormals to zero
+        {"add": frozenset({"f32"}), "sub": frozenset({"f32"})}
     )
-    atomic_zero_sign_open: ClassVar[bool] = True  # NVIDIA leaves the sign of a zero a float atomic max returns open
+    atomic_zero_sign_open: ClassVar[bool] = True
 
     @property
     def sm(self) -> int:
@@ -566,13 +494,12 @@ class NV(Target):
 
     @classmethod
     def table(cls) -> dict[str, Target]:
-        turing = _CORE | {Feature.TENSOR_CORE, Feature.GRID_SYNC, Feature.PACKED_LANES}  # no cp.async before sm_80
+        turing = _CORE | {Feature.TENSOR_CORE, Feature.GRID_SYNC, Feature.PACKED_LANES}
         ampere = _CORE | {Feature.TENSOR_CORE, Feature.ASYNC_COPY, Feature.GRID_SYNC, Feature.PACKED_LANES}
         hopper = ampere | {Feature.BULK_COPY, Feature.ASYNC_MMA, Feature.CLUSTERS}
         datacenter = hopper | {Feature.TENSOR_MEMORY, Feature.BLOCK_SCALED_MMA, Feature.FLOAT128}
         consumer = ampere | {Feature.BULK_COPY, Feature.BLOCK_SCALED_MMA, Feature.FLOAT128}
         mx = frozenset({"nvfp4", "mxfp4", "mxfp8"})
-        # Each row: its size, features, element types, block-scaled formats and narrow floats it converts in one step.
         rows = {
             "sm_75": (64, turing, _TURING, frozenset(), frozenset()),
             "sm_80": (163, ampere, _AMPERE, frozenset(), frozenset()),
@@ -580,28 +507,14 @@ class NV(Target):
             "sm_89": (99, ampere, _ADA, frozenset(), _NARROW_FP8),
             "sm_90a": (227, hopper, _ADA, frozenset(), _NARROW_FP8),
             "sm_100a": (227, datacenter, _BLACKWELL, mx, _NARROW_FP8 | _NARROW_FP4),
-            # sm_103a keeps fp4 and fp6: tcgen05 `kind::mxf4` and the cvt `.rs` form name it in PTX 9.4. sm_121a (GB10,
-            # NVIDIA advertises FP4 for it) stays with consumer Blackwell: the sm_120f family target covers it.
-            # Unverified on a card here: check with a PTX compile of the fp4 cvt on a GB10 host when reachable.
-            # Its cvt has only the `.rs` form for fp4 and fp6, not the `.rn.satfinite` one, so it converts fp8 alone.
             "sm_103a": (227, datacenter, _BLACKWELL, mx, _NARROW_FP8),
-            # The silo card reports CLUSTER_LAUNCH=1, and DSMEM is gated with CLUSTERS.
             "sm_120a": (99, consumer | {Feature.CLUSTERS}, _BLACKWELL, mx, _NARROW_FP8 | _NARROW_FP4),
             "sm_121a": (99, consumer, _BLACKWELL, mx, _NARROW_FP8),
-            # Rubin developer preview: PTX ISA 9.4 and CUDA 13.4 name it, and libNVVM 13.5 compiles -arch=compute_107a
-            # and compute_107f (trial, 2026-11-12). The 327 KB per block is the PG table's figure, a secondary source.
             "sm_107a": (327, datacenter, _RUBIN, mx, _NARROW_FP8),
         }
-        # The computes NVIDIA's documents leave partly open, on every row; wgmma FP8 accumulation is Hopper's alone.
         opaque = frozenset({Opaque.MMA_SYNC, Opaque.CUBLAS_TF32, Opaque.CUBLAS_BF16X9, Opaque.CUBLAS_FP8_FAST})
-        # Measured on a card by the NV denormal probe (nv_denormal_probe.py, 2026-11-13): on sm_120a (silo) and sm_89
-        # (pedro-cvlab) float32 add, sub, mul, div, fma, sqrt and the float32 conversions hold their subnormals, so the
-        # mapping is empty; float16 add, sub, mul, div and fma hold them too, and half sqrt is refused by name. The
-        # other
-        # rows are not measured, so they claim nothing (None), as the AMD rows do.
         measured_denormals = {"sm_89", "sm_120a"}
         return {
-            # Integers load and convert on every NVIDIA row; the matrix unit multiplies only the formats the row lists.
             arch: cls(
                 arch,
                 32,
@@ -655,14 +568,6 @@ class AMD(Target):
         }
 
 
-# Measured on M4 (apple_m4) by a device probe of each libm name on a float32 subnormal input and on a subnormal
-# result: exp, exp2, exp10, pow, recip and ldexp return zero for a subnormal result; log, log2, log10, floor, ceil and
-# recip read a subnormal input as zero (log(1e-40) is -inf); ldexp does too for a nonzero exponent (a zero exponent
-# keeps it); pow reads a subnormal base or exponent as zero and flushes its result (pow(1e-40, 0.5) is zero), so the
-# table names both flags; fma(1e-40, 1e20, 0) is zero and sub(1e-40, 0) is zero, so both flush their inputs;
-# sin, cos, tan, tanh and copysign keep the subnormal. Copy
-# and convert keep them too (a float32 subnormal converted to f16 is zero on both sides, so only the copy keeps the
-# bits). Every apple_m* row shares this set until another chip is measured.
 _APPLE_FLUSHES: Mapping[str, Flush] = {
     "add": Flush.INPUT | Flush.OUTPUT,
     "mul": Flush.INPUT | Flush.OUTPUT,
@@ -710,12 +615,8 @@ class Apple(Target):
     group_name: ClassVar[str] = "SIMD-groups"
     _printed_matrix_unit: ClassVar[MatrixUnit] = MatrixUnit.SIMDGROUP_8X8
     _wide_store_bytes: ClassVar[int] = 16
-    # measured on an M4 Pro (20 GPU cores), 2026-11-26: a softmax row of 2**20 entries took 1.0 ms at 64, 1.4 at 256,
-    # 1.8 at 512 and 4.6 at 2048, since every block of the joining phase folds all the partials
     _resident_blocks: ClassVar[int] = 64
     libraries: ClassVar[frozenset[str]] = frozenset({"mps"})
-    # MLX also keeps its own steel kernels over MPS on the GPU, and MPSMatrixDecompositionCholesky is the GPU option
-    # for Cholesky, not the default.
     library_preference: ClassVar[Mapping[str, tuple[str, ...]]] = MappingProxyType(
         {"matmul": ("ours", "mps"), "cholesky": ("ours",)}
     )
@@ -725,13 +626,7 @@ class Apple(Target):
     )
     no_float64: ClassVar[str] = "Apple GPUs have no 64-bit floating point"
     unified_memory: ClassVar[bool] = True
-    # Measured on the M4 Pro, a float32 copy of 8192 x 8192 over items(n, m): 24 ms with the flat index split by
-    # `//` and `%`, in 64 bits or in 32, 3.3 ms with shifts in their place, and 4.4 ms with the pair read from the grid.
     grid_items: ClassVar[bool] = True
-    # Measured on the M4 Pro, 2026-11-14, a float32 ReLU written with a run per thread, time and energy of a warm call
-    # at 1.5 GB of traffic: 11.5 ms and 226 mJ with a run of 1, 7.7 ms and 135 mJ with 4, 8.9 ms with 8, 9.4 ms with
-    # 16 and 10.7 ms with 64 (torch MPS: 6.9 ms and 88 mJ). At 24 MB: 1.10, 0.73, 0.62, 0.60 and 0.88 ms. The run is
-    # the best at the large size; a small launch would take 16.
     item_run: ClassVar[int] = 4
     family: int
 
@@ -774,10 +669,6 @@ class CPU(Target):
     software_fallback_warns: ClassVar[bool] = False
     loop_blocks: ClassVar[bool] = True
     contiguous_items: ClassVar[bool] = True
-    # Measured on the M4 Pro, `x[i] = fma(x[i], 1.5, 2.0)` over 4.2 million f32: 0.54 ms with 16 items a thread,
-    # 0.41 with 64, 0.39 with 256, 0.27 with 1024, 0.16 with 4096 and 0.31 with 16384, which leaves one block.
-    # A block of 256 such threads is a million items and a block is what a worker takes, so `exp` of 4.2 million
-    # halves took 9.8 ms on a host of 32 cores where it had taken 2.9: the plan shortens the run for the workers.
     unroll: ClassVar[int | None] = 4096
     unified_memory: ClassVar[bool] = True
     atomic_native: ClassVar[Mapping[str, frozenset[str]]] = MappingProxyType(
@@ -786,15 +677,11 @@ class CPU(Target):
 
     @classmethod
     def table(cls) -> dict[str, Target]:
-        # A CPU warp is one lane: a shuffle reads the own value, a vote the own predicate, so the warp features hold
-        # trivially (`warp_size` 1).
         base = frozenset(
             {Feature.SHARED_MEMORY, Feature.FLOAT64, Feature.ATOMICS_64, Feature.WARP_SHUFFLE, Feature.WARP_VOTE}
         )
         scalar = _fmt(_F.F64, _F.F32, _F.I8)
         spr = _fmt(_F.F64, _F.F32, _F.F16, _F.BF16, _F.I8)
-        # The CPU target keeps denormals: IEEE binary32 and binary64 with no flush-to-zero.
-        # Measured on an arm64 host; the x86 rows share its flags.
         return {
             "avx2": cls("avx2", 1, 32 * 1024, base, scalar, _fmt(_F.F32, _F.F64), denormal_flushes={}),
             "avx512": cls("avx512", 1, 32 * 1024, base, scalar, _fmt(_F.F32, _F.F64), denormal_flushes={}),
@@ -823,7 +710,6 @@ class Intel(Target):
     vendor: ClassVar[str] = "intel"
     dialect: ClassVar[str] = "spirv"
     lanes: ClassVar[Lanes] = Lanes.SUBGROUPS
-    # The Intel built-ins on 32-bit integers; floats and INC/DEC run a compare-and-swap loop on the bits.
     no_float64: ClassVar[str] = (
         "the UHD 770 has no hardware 64-bit floating point; the driver supplies it in software only under switches krn "
         "does not set"
@@ -837,7 +723,6 @@ class Intel(Target):
 
     @classmethod
     def table(cls) -> dict[str, Target]:
-        # The subgroup size is chosen per kernel (8, 16 or 32), so 16 is nominal until subgroups are pinned.
         xe_lp = cls("xe_lp", 16, 64 * 1024, frozenset({Feature.SHARED_MEMORY}), _fmt(_F.F32, _F.I8), frozenset())
         return {"xe_lp": xe_lp}
 

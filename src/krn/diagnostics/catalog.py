@@ -1,10 +1,3 @@
-"""The compile-time performance diagnostics, one row each.
-
-The caller measures each fact for the target: the device compiler for the registers and spills of NVIDIA and AMD, the
-access pattern for reuse, false sharing and banks, and the driver for the subgroup width it runs. A row whose fact is
-missing is unknown, so a kernel nobody measured is never reported clean. Each judge reads only the facts its row names.
-"""
-
 from collections.abc import Mapping
 
 from .models import Fact

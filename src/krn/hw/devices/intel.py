@@ -1,5 +1,3 @@
-"""SYCL properties with DRM as the telemetry fallback."""
-
 from collections.abc import Callable
 
 try:
@@ -75,10 +73,9 @@ class IntelProbe(Probe[IntelAdapter]):
             )
             capabilities = _property(lambda key=name: core.get_property(key, "OPTIMIZATION_CAPABILITIES")) or []
             full_name = _property(lambda key=name: core.get_property(key, "FULL_DEVICE_NAME")) or name
-            # OpenVINO publishes no PCI vendor id, so the brand of its device name is the only vendor signal.
             vendor = Vendor.INTEL if kind == DeviceKind.NPU else brand_vendor(full_name)
             if kind == DeviceKind.GPU and vendor != Vendor.INTEL:
-                continue  # another vendor's GPU belongs to its own probe
+                continue
             devices.append(
                 IntelAdapter(
                     vendor=vendor,

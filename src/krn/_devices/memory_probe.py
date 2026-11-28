@@ -1,6 +1,3 @@
-"""Admission of each allocation class on one device: a class its access does not confirm is refused before any driver
-call, and every class that reaches the driver is recorded with what its round trip returned."""
-
 from collections.abc import Callable, Mapping
 from enum import StrEnum, auto
 

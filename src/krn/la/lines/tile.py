@@ -1,5 +1,3 @@
-"""The schedule of short lines: several lines a block in a register tile, each value read once and written once."""
-
 import math as host_math
 from collections.abc import Callable
 from functools import lru_cache
@@ -9,7 +7,7 @@ from ... import types as T
 from ...runtime.factories import empty
 from .constants import SHAPES_KEPT, TILE_DEFAULT, TILE_SHAPES
 
-TILE_LIMIT = 8192  # the longest line a register tile holds
+TILE_LIMIT = 8192
 
 
 @struct
@@ -51,7 +49,7 @@ def per_line[E: T.Scalar](
     long: Callable[[Tensor, Tensor], None],
 ) -> Tensor[E]:
     """The lines of `source` in a new tensor, written by `short` when a tile holds a line, else by `long`."""
-    flat = len(source.shape) == 2 and axes == 1  # a matrix of lines already, which needs no view of its own
+    flat = len(source.shape) == 2 and axes == 1
     lines = source if flat else source.reshape(-1, host_math.prod(source.shape[len(source.shape) - axes :]))
     out = empty(lines.shape, dtype=lines.dtype, device=lines.device)
     if lines.shape[1] <= TILE_LIMIT:
@@ -71,7 +69,6 @@ def _tile(count: int, length: int, vendor: str, tall: int | None) -> tuple[Lines
     shape = TILE_SHAPES.get(vendor, TILE_DEFAULT)
     cols = 1 << (length - 1).bit_length()
     rows = max(1, shape.values // cols, -(-count // (count if tall is None else tall)))
-    # no more threads than divide a line of a tile of several, since more replicate its values
     most = min(shape.most_shared, cols) if rows > 1 else 512
     threads = min(most, max(shape.fewest, rows * cols // shape.per_thread))
     return Lines(rows=rows, cols=cols), Blocks(1, -(-count // rows), threads=threads)

@@ -32,8 +32,8 @@ def sinpi[F: fp](x: F) -> F:
 def _sinpi_cpu[F: fp](x: F) -> F:
     """sin(pi x) from x reduced by halves, which is exact: x = n / 2 + r with n whole and |r| at most 1/4. The rounded
     pi then multiplies r alone, so a whole x gives a zero with the sign of x, and a large x loses nothing."""
-    even = abs(x) >= 9007199254740992.0  # from 2**53 on every float is an even whole number, and x + x may overflow
-    held = where(even, x * 0.0, x)  # zero for a finite x, a NaN for an infinite one
+    even = abs(x) >= 9007199254740992.0
+    held = where(even, x * 0.0, x)
     n = rint(held + held)
     rest = held - n * 0.5
     q = n - 4.0 * floor(n * 0.25)

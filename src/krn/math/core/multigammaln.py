@@ -8,8 +8,8 @@ from .gammaln import gammaln
 def multigammaln[F: fp](a: F, d: int) -> F:
     """The multivariate log-gamma function of dimension d: the sum of gammaln(a - j / 2) for j < d, plus d(d - 1) / 4
     times log(pi), for a > (d - 1) / 2 and an integer d of at most 16; any other argument gives NaN."""
-    zero = math.copysign(0.0, a)  # a zero of the operand's type that stays zero at an infinite a
-    dimension = zero + d  # the dimension as the operand's type
+    zero = math.copysign(0.0, a)
+    dimension = zero + d
     total = zero
     shift = zero
     index = zero

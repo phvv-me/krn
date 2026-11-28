@@ -1,5 +1,3 @@
-"""Frozen hwloc topology snapshots; no native handles escape detection."""
-
 from .._internals.dataclass import value
 
 try:

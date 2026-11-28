@@ -1,5 +1,3 @@
-"""What every piece of the pipeline shares: the refusal that triggers the fallback, the context and the pass."""
-
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING
 

@@ -1,11 +1,3 @@
-"""Write the release spec of krn: its API, callouts, examples and milestones, as one JSON file.
-
-Run `mb run --env krn krn-spec` from the workspace root, or `mb run --env krn python -m krn._internals.spec.build`. The
-file `krn-spec-<version>.json` goes to `--out`, which defaults to `KRN_SPEC_OUT` and then to the site's `data/spec`. The
-API is read statically with griffe, so no module is imported for its docstrings, and the milestones are the folders of
-the roadmap. `--check` fails when the file in `--out` is not what the builder writes.
-"""
-
 import ast
 import json
 import logging
@@ -42,7 +34,7 @@ MILESTONE = re.compile(r"^# \[[ ~!x]\] (?P<title>.+?) \{#[^\s}]+\}$")
 UNCOMMITTED = "uncommitted"
 DEFAULT_OUT = Path(os.environ.get("KRN_SPEC_OUT", ROOT / "../krn.dev/data/spec")).resolve()
 DOCUMENTED_MODULES = ("krn.math", "krn.fast.math", "krn.lang.nv", "krn.errors")
-FORMS = ("Unary", "Binary")  # the operation forms of krn._internals.forms, whose `__call__` overloads state the calls
+FORMS = ("Unary", "Binary")
 NO_NEEDS = "none"
 DEPRECATED_CALLS = {"warnings.deprecated", "deprecated"}
 MARKER = "Supported on (generated):"
@@ -51,7 +43,9 @@ VERSION = re.compile(r"\d+(\.\d+)+")
 VENDOR_LINE = re.compile(r"^(?P<vendor>NVIDIA|Apple|AMD|CPU): (?P<runs>.*)$")
 REQUIREMENT = re.compile(r"^(?P<vendor>\w+) from (?P<target>\S+): (?P<text>.+)$")
 LOG = logging.getLogger(__name__)
-APP = cyclopts.App(name="build", help=__doc__.splitlines()[0])
+APP = cyclopts.App(
+    name="build", help="Write the release spec of krn: its API, callouts, examples and milestones, as one JSON file."
+)
 
 
 class SpecError(ValueError):

@@ -7,9 +7,8 @@ from ...types.numbers.floating import f32, fp
 from ._hankel_pq import _hankel_pq
 from ._miller_j01 import _miller_j01
 
-# the approximate f32 version, fitted against scipy's float64 J0, Y0 and their modulus and phase, lowest power first
 SPLIT = 2.0
-ZERO_SQUARED = 5.783185962946784  # the first zero of J0, squared
+ZERO_SQUARED = 5.783185962946784
 QUARTER_PI = 0.7853981633974483
 NEAR_TERMS = (
     -0.17291507124900818,

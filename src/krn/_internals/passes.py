@@ -1,7 +1,3 @@
-"""The adapter passes a kernel crosses before a backend emits it, in the order `lower` runs them. Registration is
-private: a pass joins `PASSES` here, and callers compile ordinary kernels.
-"""
-
 from ..compiler.boundary import AdapterPass
 from ..compiler.exits import check_collectives
 from ..compiler.ir import Kernel

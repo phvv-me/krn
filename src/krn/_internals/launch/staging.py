@@ -1,10 +1,3 @@
-"""The arguments of one device launch, staged for the device's memory.
-
-A device backend reads device memory. Each NumPy array is copied in on the launch stream with its strides, and each
-array the kernel writes is copied back into the caller's memory once the launch has run, so a call with a NumPy argument
-returns with its results in the caller's arrays. A device tensor is passed as it is.
-"""
-
 from collections.abc import Mapping
 from dataclasses import fields, is_dataclass, replace
 
@@ -22,7 +15,7 @@ from ...runtime.cuda_launch import LaunchTensor
 from ...runtime.permission import check_write
 from ...runtime.validate import check_aliases, check_writable
 
-DEVICE_SPACE = 1 << 62  # above every host address; each device storage of a launch takes one range of STORAGE_RANGE
+DEVICE_SPACE = 1 << 62
 STORAGE_RANGE = 1 << 40
 
 
@@ -59,7 +52,7 @@ class Uploads:
         self.device, self.written = device, kernel.written
         self.packed = {(name,) for name, declared in kernel.params if _packs(declared)}
         self.returns: list[tuple[np.ndarray, Tensor]] = []
-        if kernel.written:  # two arguments can conflict only when one of them is written
+        if kernel.written:
             check_aliases(tensor_extents(kernel, tuple(arguments.values()), StagedSpaces().extent))
         self.arguments = {name: self._in((name,), argument) for name, argument in arguments.items()}
 

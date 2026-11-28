@@ -1,7 +1,3 @@
-"""What a repeatable launch declares: every value that can change the bits of the same inputs on the same target. Two
-launches whose envelopes are equal must agree bit for bit, so the envelope is part of every cache key that stores their
-results. A value a launch does not use reads zero or "none"; a value krn does not probe reads "not probed"."""
-
 import json
 from dataclasses import asdict, fields
 from typing import TYPE_CHECKING, Self

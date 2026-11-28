@@ -1,6 +1,3 @@
-"""The printer of the legal IL: a legal kernel in, the LLVM module of its target's dialect out (AIR, NVVM or HOST), the
-same `Module` the backends take from today's printer, so the build steps after it do not change."""
-
 from ....facts.targets import Target
 from ...nvvm.module import Module
 from ...nvvm.names import llvm_name
@@ -28,7 +25,6 @@ def print_module(kernel: Kernel, target: Target, lanes: int, *, lineinfo: bool =
     module.block(lanes)
     if lineinfo or debug:
         module.line_tables(origin.span.file, debug=debug)
-    # a workspace pointer is the slot of the one-dimensional tensor the origin declares under its name
     names = {value: _name(kernel, value) for value in (*kernel.params, *(w.ptr for w in kernel.workspaces))}
     signature = Abi.signature(origin, module.dialect)
     slots = {parameter.name for parameter in signature.flat}
@@ -40,7 +36,7 @@ def print_module(kernel: Kernel, target: Target, lanes: int, *, lineinfo: bool =
     if failure is not None:
         module.report(failure.record)
     printer = Printer(module, function, kernel, lanes, Types(module.dialect), function, failure=failure)
-    for value, name in names.items():  # a constant keyed by value has its launch slot, unread
+    for value, name in names.items():
         printer.bind(value, f"%{llvm_name(name)}")
     match printer.region(kernel.body):
         case None | Return():

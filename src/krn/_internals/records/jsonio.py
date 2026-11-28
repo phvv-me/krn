@@ -1,5 +1,3 @@
-"""Reading the JSON that sites and messages dump: each value is checked, so a bad table names its key."""
-
 type JSON = str | int | bool | list[JSON] | dict[str, JSON] | None
 
 

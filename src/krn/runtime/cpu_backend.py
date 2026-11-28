@@ -1,11 +1,3 @@
-"""The host CPU as a launch device: its memory, one in-order stream and events that are complete when they are made.
-
-A launch on this device runs in `krn.backends.cpu` on the calling thread, so the work queued before a call has run when
-the call returns. The failures of a launch that can fail are settled at the first marker that reaches them, as on the
-other devices. A tensor holds the bytes of the span of the array it was copied from, with the view of that array's
-strides, so a launch reads it as it reads any device tensor.
-"""
-
 import ctypes
 import time
 import weakref
@@ -146,7 +138,7 @@ class _Storage(TensorStorage):
         super().__init__(allocation, permission)
         self.data = data
         self.producer: CPUStream | None = None
-        self.held: tuple[SupportsDLPack, np.ndarray] | None = None  # an import's producer and array, kept alive
+        self.held: tuple[SupportsDLPack, np.ndarray] | None = None
 
 
 class CPUTensor[T: Scalar, R: Rank = Rank](HostMemory, HostTensor[T, R, _Storage]):
@@ -230,7 +222,7 @@ class CPUDevice(Device):
         super().__init__(adapter, alias, generation)
         self.name = adapter.name
         self._default_stream = CPUStream(self)
-        self._streams: weakref.WeakSet[CPUStream] = weakref.WeakSet()  # every other stream, for the device's record
+        self._streams: weakref.WeakSet[CPUStream] = weakref.WeakSet()
 
     @property
     def refusal(self) -> str | None:

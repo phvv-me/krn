@@ -1,11 +1,3 @@
-"""The text types of a kernel: `Strings` holds UTF-8 rows as flat buffers, `Documents` adds a document column over
-them, and `OtherStrings` is the second column of a binary operation.
-
-Three layers, stated once: storage is UTF-8 code units (bytes) in `chars`, `offsets` are byte positions, and the
-default unit of every position and length is the code point. A grapheme cluster is a sequence of code points, so it is
-not one of these units: `graphemes` is refused at capture until the boundary tables of #text-graphemes exist.
-"""
-
 from collections.abc import Iterator
 
 from .. import Vector, static_assert, struct
@@ -66,7 +58,7 @@ class Strings:
         """Yield the scalar and its absolute byte position."""
         at = self.begin(row)
         end = self.end(row)
-        for _ in range(end - at):  # a code point spans at least one byte, so the row ends within this many passes
+        for _ in range(end - at):
             if at < end:
                 yield self.codepoint(at), at
                 at += self.width(at)

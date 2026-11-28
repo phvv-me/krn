@@ -1,12 +1,3 @@
-"""The launch record of a CUDA kernel: the parameter values each argument lowers to, in kernel parameter order, and what
-a tensor puts in them.
-
-A tensor is its storage pointer, its shape, its element strides and its element offset, one value each. A struct passes
-its fields in declaration order, and a struct with only Const fields passes nothing. `krn.backends._cuda_python` turns
-each value into the ctypes argument the kernel takes. Nothing here calls the driver, so the record is checked on any
-machine.
-"""
-
 import struct
 from abc import ABCMeta, abstractmethod
 from collections.abc import Iterator, Mapping
@@ -102,7 +93,7 @@ def flatten(name: str, kind: ParamType, value: Value) -> Iterator[Number]:
             yield from (complex(value).real, complex(value).imag)
         case Dtype(is_rational=True), int() | Fraction():
             num, den = Fraction(value).as_integer_ratio()
-            yield from (num, den - (den >> (kind.bits // 2 - 1) << kind.bits // 2))  # the unsigned bits, as stored
+            yield from (num, den - (den >> (kind.bits // 2 - 1) << kind.bits // 2))
         case Dtype(), int() | float():
             yield value
         case TensorType(), LaunchTensor():

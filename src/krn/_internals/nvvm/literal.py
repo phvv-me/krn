@@ -1,5 +1,3 @@
-"""The LLVM text of a scalar constant that LLVM's parser reads back exactly."""
-
 import struct
 
 from ...compiler.dtypes import I64, PY_INT, U1, Dtype, Kind
@@ -18,7 +16,7 @@ class Literal:
         ScalarType.of(dtype, span)
         if dtype == U1:
             return "true" if value else "false"
-        if dtype.kind is Kind.FLOAT and dtype.bits <= 8:  # a narrow float is its code in a byte; only zero is a literal
+        if dtype.kind is Kind.FLOAT and dtype.bits <= 8:
             if value != 0:
                 raise TargetError(
                     f"the literal {value} of {dtype}",
@@ -31,11 +29,11 @@ class Literal:
         if dtype.kind is Kind.FLOAT:
             return cls._float(float(value), dtype)
         if dtype.kind is Kind.COMPLEX and dtype.part is not None and dtype.shares_a_byte:
-            return cls.of(float(value), dtype.part, span)  # two 4-bit codes in a byte: the value below a zero
-        if dtype.kind is Kind.COMPLEX and dtype.part is not None:  # a real value, with a zero imaginary part
+            return cls.of(float(value), dtype.part, span)
+        if dtype.kind is Kind.COMPLEX and dtype.part is not None:
             part = ScalarType.of(dtype.part, span)
             return f"<{part} {cls.of(float(value), dtype.part, span)}, {part} {cls.of(0.0, dtype.part, span)}>"
-        if dtype.kind is Kind.RATIONAL and dtype.part is not None:  # a whole number, over one
+        if dtype.kind is Kind.RATIONAL and dtype.part is not None:
             part = ScalarType.of(dtype.part, span)
             return f"<{part} {cls.of(int(value), dtype.part, span)}, {part} 1>"
         if dtype.kind is Kind.PACKED and dtype.lane is not None:
@@ -75,11 +73,11 @@ class Literal:
         double has 52 bits after its leading one and the high word of a binary128 has 48, with 4 more in the next."""
         bits = struct.unpack(">Q", struct.pack(">d", value))[0]
         sign, exponent, fraction = bits >> 63, (bits >> 52) & 0x7FF, bits & ((1 << 52) - 1)
-        if exponent == 0x7FF:  # an infinity or a NaN, its payload kept at the top
+        if exponent == 0x7FF:
             return sign << 63 | 0x7FFF << 48 | fraction >> 4
         if exponent == 0 and fraction == 0:
             return sign << 63
-        if exponent == 0:  # a subnormal double is a normal binary128: its leading one becomes the hidden bit
+        if exponent == 0:
             shift = 53 - fraction.bit_length()
             exponent, fraction = 1 - shift, (fraction << shift) & ((1 << 52) - 1)
         return sign << 63 | (exponent - 1023 + 16383) << 48 | fraction >> 4
@@ -88,6 +86,6 @@ class Literal:
     def _bfloat_bits(value: float) -> int:
         """The 16 bits of the bfloat nearest to `value`, ties to even, as the float32 that holds it rounds to them."""
         bits = struct.unpack(">I", struct.pack(">f", value))[0]
-        if (bits & 0x7FFFFFFF) > 0x7F800000:  # a NaN keeps its sign and sets the quiet bit
+        if (bits & 0x7FFFFFFF) > 0x7F800000:
             return (bits >> 16) | 0x0040
         return (bits + 0x7FFF + ((bits >> 16) & 1)) >> 16

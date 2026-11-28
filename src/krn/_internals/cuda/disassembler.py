@@ -1,11 +1,3 @@
-"""SASS, the disassembly of a cubin by nvdisasm. The vendor tool runs as a subprocess on a temporary file; it is not a
-compile step.
-
-nvdisasm is the one in the krn env's own bin, which the env pins, else the nvidia-cuda-nvdisasm wheel, else the newest
-CUDA toolkit under /usr/local, else the one on PATH. A tool that cannot list a cubin of `arch` is refused by name, with
-its version and its stderr.
-"""
-
 import shutil
 import subprocess
 import sys
@@ -20,7 +12,7 @@ from .native_compiler import Sass
 
 WHEEL = "nvidia-cuda-nvdisasm"
 NVDISASM = "nvdisasm"
-TIMEOUT = 120  # seconds: a cubin disassembles in well under a second
+TIMEOUT = 120
 
 
 def nvdisasm(arch: str) -> Path:

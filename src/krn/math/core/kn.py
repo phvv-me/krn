@@ -36,7 +36,6 @@ def kn[F: fp](n: F, x: F) -> F:
     to about 1e-15 wherever scipy's kn overflows to inf at a finite value (eight points on the test grid).
     """
     order = math.abs(n)
-    # 1.0 in x's type; unlike x * 0.0 it is never NaN, so the exponent stays an integer for every x
     one = math.abs(math.copysign(1.0, x))
     scaled = _k0_scaled(x)
     ratio = _k1_scaled(x) / scaled
@@ -56,9 +55,7 @@ def kn[F: fp](n: F, x: F) -> F:
         value_expo = math.where(order == k + 1, expo, value_expo)
         ratio = 1.0 / ratio + (2 * (k + 1)) / x
     safe = math.where(math.abs(x) < 1000.0, x, one)
-    shift = math.floor(
-        safe * 1.4426950408889634 + 0.5
-    )  # e**-x = e**r * 2**-shift, with r = -x + shift ln 2 in [-0.35, 0.35]
+    shift = math.floor(safe * 1.4426950408889634 + 0.5)
     r = -safe + shift * 0.693359375 + shift * -2.1219444005469058e-4
     value = math.ldexp(scaled * value_mant * math.exp(r), (value_expo - shift).to(i32))
     value = math.where(x == 0.0, math.inf, value)

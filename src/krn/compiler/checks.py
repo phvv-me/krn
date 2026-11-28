@@ -1,15 +1,3 @@
-"""The failures of an operation, as IR conditions over the operands of one operation.
-
-A condition holds exactly when its operation fails. It is built from `Binary`, `Unary`, `Cast`, `Reduce` and `Const`, so
-every backend evaluates it alike. The builder runs each guard before the operation it checks, so a failing lane raises
-before it stores anything. A tile operation has one condition per element, a bool tile of its shape, which a masked
-raise reports element by element (see `ir.Raise`).
-
-Plain integer operators wrap, so their conditions are only the failures that stay: a zero divisor, the signed minimum
-over -1, a float that is NaN or out of range as an integer, and the row checks. The explicit `checked_*` forms also
-check overflow in `+`, `-`, `*`, negation, `<<` and integer conversion, which is what `explicit` asks for.
-"""
-
 import math
 from dataclasses import dataclass
 from functools import reduce
@@ -41,7 +29,7 @@ POSITIVE_MULTIPLE = "the alignment multiple is not positive"
 EMPTY_MEAN = "mean over a row with no valid element"
 
 
-type Indexed = tuple[Message, tuple[Expr, ...]]  # a message over the scalars of a failing operation, and their values
+type Indexed = tuple[Message, tuple[Expr, ...]]
 
 
 @dataclass(frozen=True)
@@ -146,7 +134,7 @@ class Checks:
         match op:
             case Op.DIV:
                 return self.divide(a, b)
-            case Op.MOD if not isinstance(b, Const) or b.value == 0:  # a nonzero constant divisor never fails
+            case Op.MOD if not isinstance(b, Const) or b.value == 0:
                 return (Check(self.equal(b, 0), ZeroDivisionError, DIVISION_BY_ZERO),)
             case Op.MOD:
                 return ()
@@ -187,7 +175,7 @@ class Checks:
         message = f"{self.dtype} multiplication overflows"
         if not self.machine_width:
             return (Check(self.outside(self.widened(Op.MUL, a, b)), OverflowError, message),)
-        return (Check(self.compare(Op.MUL_OVERFLOWS, a, b), OverflowError, message),)  # the multiply's overflow flag
+        return (Check(self.compare(Op.MUL_OVERFLOWS, a, b), OverflowError, message),)
 
     def divide(self, a: Expr, b: Expr) -> tuple[Check, ...]:
         """A division fails on a zero divisor, and a signed one on the lowest value over -1. A constant divisor

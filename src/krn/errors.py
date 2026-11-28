@@ -1,32 +1,3 @@
-"""What krn raises and warns with: capture and target errors, kernel errors rebuilt on the host, and the two warnings.
-
-    from krn.errors import CaptureError, TargetError
-
-A `TargetError` is a `CaptureError` that names the feature, the target, why the hardware lacks it and what to do
-instead. `PrecisionWarning` and `PerformanceWarning` are `UserWarning`s, so `warnings.filterwarnings` silences or
-escalates them.
-
-Arithmetic domain contract (accepted; enforcement is pending in `#checked-arithmetic`). A checked operation that
-executes an invalid operation fails its lane at that operation, the first one in the lane, and the launch reports it at
-completion. The error class names the cause:
-
-- `OverflowError`: a finite result beyond the range of its dtype. Ordinary rounding (2**24 + 1 in f32) is not overflow.
-- `ZeroDivisionError`: division or modulo by zero, including 0 / 0.
-- `ValueError`: a real argument outside the function's domain, such as sqrt of a negative or log of zero, and any other
-  NaN-producing operation on admitted operands, such as inf - inf, 0 * inf or inf / inf, or a NaN operand to an
-  arithmetic or transcendental function. Selecting and sign operations (min, max, copysign, abs, relu, clip),
-  float-to-float conversion, the comparisons and the NaN predicates pass a NaN through instead.
-
-Infinity is a valid value until an executed operation is invalid. Inactive masked lanes are not evaluated. Explicit
-complex-domain, wider-arithmetic and IEEE-result policies are the only way to change these; each fixes operand and
-output types before launch, including any positive-input requirement, and must match the output annotation. Fusion,
-reassociation and dead-code elimination keep every observable checked operation and its exception-handler behavior,
-and a backend that cannot honor the checks refuses to compile.
-
-Every public exception and warning of krn is defined here, and this module imports nothing from krn but its own
-dataclass helpers, so the runtime, the devices and the compiler can all import it without a cycle.
-"""
-
 import ast
 import linecache
 from collections.abc import Sequence
@@ -153,7 +124,7 @@ class TargetError(CaptureError):
         super().__init__(span, message)
 
 
-_LOG_KEPT = 8 * 1024  # the bytes of a toolchain log kept at each end; the middle is cut and its size reported
+_LOG_KEPT = 8 * 1024
 
 
 def _bounded_log(text: str) -> tuple[str, int]:

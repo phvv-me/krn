@@ -1,12 +1,3 @@
-"""The record a kernel writes for each log call or raised error: a versioned header, then 64-bit slots.
-
-The header is little-endian and naturally aligned: `version`, `kind`, `flags`, then `class` at byte 4, `site`,
-`cause_class`, `cause_site`, `seq`, `block`, `thread` and `item`, then `slots` words. `item` is a signed 64-bit logical
-index of an error record, -1 when it has none; a log record leaves it zero and reads back no item. The flags byte holds
-HAS_CLASS, HAS_CAUSE and the chain bits.
-A cause's words follow its exception's. A record of another version or kind is refused rather than read.
-"""
-
 from enum import IntEnum, auto
 from functools import cache
 from typing import Self
@@ -18,9 +9,9 @@ from ..dataclass import value
 VERSION = 2
 HAS_CLASS = 1
 HAS_CAUSE = 2
-EXPLICIT_CAUSE = 4  # `raise ... from cause`
-SUPPRESS_CONTEXT = 8  # `raise ... from None`
-CAUSE_TRUNCATED = 16  # the cause had a cause of its own, which the record does not hold
+EXPLICIT_CAUSE = 4
+SUPPRESS_CONTEXT = 8
+CAUSE_TRUNCATED = 16
 CHAIN_FLAGS = EXPLICIT_CAUSE | SUPPRESS_CONTEXT | CAUSE_TRUNCATED
 _NO_ITEM = -1
 

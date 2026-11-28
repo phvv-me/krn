@@ -1,8 +1,3 @@
-"""The tensor: a strided view of global memory whose shape, strides and offset are runtime values of the launch.
-
-Scalar indices are the SIMT path, slices are the tile path. See `krn.frontend.memory` for the tensor model.
-"""
-
 from collections.abc import Callable
 from math import prod
 from types import CapsuleType
@@ -250,7 +245,7 @@ class Tensor[E: Scalar, R: Rank = Rank]:
         raise TypeError(f"{type(self).__name__} names no device, so it has no storage to view")
 
     if TYPE_CHECKING:
-        # Capture lowers `len(x)` to the first extent; a host tensor keeps no `__len__`, so its truthiness is unchanged.
+
         def __len__(self) -> int: ...
 
     @overload
@@ -280,14 +275,14 @@ class Tensor[E: Scalar, R: Rank = Rank]:
     def __getitem__(self, index: tuple[slice, slice, slice]) -> Tile[E, R]: ...
 
     @overload
-    def __getitem__(self, index: slice | tuple[Idx | slice, ...]) -> Tile[E, Rank]: ...  # any rank
+    def __getitem__(self, index: slice | tuple[Idx | slice, ...]) -> Tile[E, Rank]: ...
 
     def __getitem__(self, index: Idx | slice | tuple[Idx | slice, ...]) -> E | Tile[E, L[1]] | Tile[E, Rank]:
         """Slices keep the axes of the tensor, so a tile of `Tensor[f16, L[2]]` is a `Tile[f16, L[2]]`."""
         intercepted_by_capture("Tensor.__getitem__")
 
     @overload
-    def __setitem__(  # an element store rounds a float once to a float element type (CONTRIBUTING rule 52)
+    def __setitem__(
         self, index: Idx | tuple[Idx, ...], value: E | Tensor[E, L[0]] | FloatingPoint | Integer | complex
     ) -> None: ...
 
@@ -309,7 +304,7 @@ class Tensor[E: Scalar, R: Rank = Rank]:
     def __setitem__[Q: Rank](self, index: tuple[slice, slice, slice], value: Tile[E, Q]) -> None: ...
 
     @overload
-    def __setitem__[F: FloatingPoint, Q: Rank](  # any rank; a float tile rounds once to a float element type
+    def __setitem__[F: FloatingPoint, Q: Rank](
         self, index: slice | tuple[Idx | slice, ...], value: Tile[E, Rank] | Tile[F, Q]
     ) -> None: ...
 

@@ -1,8 +1,3 @@
-"""Non-cryptographic hashes for kernels; callers canonicalize floats before hashing their bits.
-
-Integer keys use little-endian byte order. Byte ranges require 0 <= start <= stop <= data.shape[0].
-"""
-
 from krn import Vector, kernel
 from krn.types import u8, u32, u64
 

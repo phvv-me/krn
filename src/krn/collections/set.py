@@ -1,8 +1,3 @@
-"""Fixed integer sets: batched operations, unspecified order, no growth or popitem.
-
-len and keys sync. All key bit patterns are valid, including all ones.
-"""
-
 from .. import Items, Vector
 from ..types import u32
 from . import engine

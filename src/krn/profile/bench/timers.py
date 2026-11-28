@@ -1,7 +1,3 @@
-"""The device clock behind each measurement. The flush and the synchronization are kbench's timers, the one code every
-language on a machine is flushed by; krn's timers subclass them (`cpu_timer`, `cuda_timer`, `metal_timer`), adding only
-krn's device window. This module holds the root they share and the window's reading."""
-
 from abc import abstractmethod
 from collections.abc import Callable
 from typing import TYPE_CHECKING, ClassVar

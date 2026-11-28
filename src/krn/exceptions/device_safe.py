@@ -1,5 +1,3 @@
-"""Which exception classes a kernel can construct on a device, and the reason when they cannot."""
-
 import ast
 import inspect
 import textwrap
@@ -37,7 +35,6 @@ PAYLOAD_RULE = (
     "constant str, or an f-string of scalars (a float states its format, {x:.3f}), with at most errors.slots scalar "
     "words per raise; keywords, *args, a runtime str, tensors, tiles, structs and any other object are refused"
 )
-# CaptureError prefixes the span, so the text formats only the barrier; with the prefix it reads as the roadmap states.
 EXIT_REFUSAL = (
     "this raise can end some lanes of a block while the others wait at the barrier at {barrier}; "
     "move the check after the barrier, make its condition block-uniform, or handle the error before the barrier"

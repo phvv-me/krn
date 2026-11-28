@@ -21,5 +21,5 @@ def round_away[F: fp](x: F) -> F:
     the sign."""
     whole = trunc(x)
     gap = x - whole
-    sign = copysign(1.0, x)  # +-1 with x's sign, signed zero included
+    sign = copysign(1.0, x)
     return where(where(gap < 0.0, -gap, gap) >= 0.5, whole + sign, whole)

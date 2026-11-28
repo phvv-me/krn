@@ -1,11 +1,3 @@
-"""Cross-entropy of float32 logits against integer class targets, from log-softmax, on a device.
-
-Each row's loss is log(sum(exp(x))) minus the logit of its target, computed with the row maximum subtracted first. A row
-whose target is `ignore_index` contributes nothing and is not counted. A target outside the classes of a row that is
-not ignored is refused by name before the mean is formed, since its logit does not exist. `mean` divides the sum by the
-counted rows, and a mean over no counted row raises ZeroDivisionError, as the roadmap's loss rule requires.
-"""
-
 from typing import Literal, overload
 
 from .. import Items, Matrix, Tensor, Vector, grid, kernel, math

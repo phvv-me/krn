@@ -1,11 +1,3 @@
-"""The scope a launch runs under and the request its operation makes, combined into what the launch realizes.
-
-A scope comes from `krn.configure` and holds for every launch in it. An operation's request is explicit: it may
-strengthen the scope but never weaken it, so a request weaker than its scope is refused instead of being honored
-silently. The realized record names the guarantee and invariance a launch meets, and it leaves the envelope and the
-effective arithmetic empty until the routes that fill them report them.
-"""
-
 import json
 from dataclasses import asdict, field, replace
 

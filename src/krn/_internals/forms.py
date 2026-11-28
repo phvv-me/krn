@@ -1,8 +1,3 @@
-"""The operation forms. `@Unary` and `@Binary` wrap an operation's function in a concrete class whose `__call__` is
-overloaded for each operand shape, so the operation states its signature once and both checkers read every call form.
-The registry and capture see the function a form wraps (`compiler.source.plain`), so an operation's identity is that
-function, and no table, row or host call changes."""
-
 from collections.abc import Callable, Mapping
 from types import FunctionType, UnionType
 from typing import TYPE_CHECKING, overload
@@ -25,9 +20,6 @@ if TYPE_CHECKING:
 NEAREST = Rounding.NEAREST
 
 type Operand = ℝ | Tile[ℝ] | Tensor[ℝ]
-# the operands a function of the reals converts, by the float it computes them in and gives back: an integer in
-# the float of its width, a fraction in the float of the width of its parts and f32 at least
-# the type a call computes in by its `via` keyword: a float, or a complex type for a complex operand
 type Via = type[FloatingPoint] | type[cfp]
 type Field = ℂ | Tile[ℂ] | Tensor[ℂ]
 
@@ -504,7 +496,7 @@ class Fused(Form):
         a: Scalar | Tile | Tensor,
         b: Scalar | Tile | Tensor | float,
         c: Scalar | Tile | Tensor | float,
-        *more: Scalar | float | Rounding,  # a mode after 3 operands, or pairs of a multiplier and a term
+        *more: Scalar | float | Rounding,
         rounding: Rounding = NEAREST,
     ) -> Scalar | Tile | Tensor:
         return self.function(a, b, c)

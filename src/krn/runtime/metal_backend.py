@@ -1,20 +1,3 @@
-"""The Apple GPU of the runtime: its Metal device, the command queue its streams share, the pipelines loaded into it and
-the shared-storage buffers its tensors live in.
-
-Every stream of the device encodes on the one command queue, which runs command buffers in the order they were created
-and committed. A stream's order is therefore the queue's order, and a wait on another stream's event needs no encoding:
-the event's marker was committed before the wait was called. A marker is an empty command buffer, and it completes once
-the queue has run everything committed before it.
-
-Memory is shared storage, which the CPU and the GPU address alike. A new buffer is written from its host array at once,
-since no device work reads it yet. A host copy out of a tensor runs when the event of its launch settles, after the
-marker of the work before it has completed, so an awaited launch's outputs are in their arrays when it resolves.
-
-A launch that prints gets its own log state, which the device fills while the command buffer runs. Its lines reach file
-descriptor 1 when its event settles, in the order the device delivered them, and a count of the lines its lanes emitted
-shows how many the log buffer dropped, which is reported as a warning rather than left out.
-"""
-
 import ctypes
 import logging
 import mmap
@@ -93,15 +76,13 @@ if TYPE_CHECKING:
         NSError,
     )
 
-COMPLETED = 4  # MTLCommandBufferStatusCompleted
-FAULTED = 5  # MTLCommandBufferStatusError
-LOG_BYTES = 1 << 20  # the log buffer of a launch that prints, the size of NVIDIA's printf FIFO
-COUNTER_BYTES = 4  # the launch's line counter: one uint32
+COMPLETED = 4
+FAULTED = 5
+LOG_BYTES = 1 << 20
+COUNTER_BYTES = 4
 log = logging.getLogger(__name__)
 
 
-# The dispatches a command buffer holds before it is committed, so the GPU runs while the host encodes more: 64 had
-# the lowest drained time of 8 to 256 (M4 Pro, 1024 floats, 2026-11-25).
 BATCH = 64
 
 
@@ -120,7 +101,7 @@ class CommandBatch:
         self._encoder: MTLComputeCommandEncoder | None = None
         self._count = 0
         self._pipeline: MTLComputePipelineState | None = None
-        self._bound: dict[int, MTLBuffer | bytes] = {}  # what the encoder holds at each index
+        self._bound: dict[int, MTLBuffer | bytes] = {}
 
     def _bind(self, encoder: MTLComputeCommandEncoder, dispatch: Dispatch) -> None:
         """Bind what `dispatch` binds and the encoder does not hold yet.
@@ -130,7 +111,7 @@ class CommandBatch:
         if dispatch.pipeline is not self._pipeline:
             encoder.setComputePipelineState_(dispatch.pipeline)
             self._pipeline = dispatch.pipeline
-        if dispatch.reached:  # the buffers the argument block names are not bound, so Metal needs them made resident
+        if dispatch.reached:
             encoder.useResources_count_usage_(list(dispatch.reached), len(dispatch.reached), USAGE)
         self._bind_buffers(encoder, dispatch)
 
@@ -179,7 +160,7 @@ class CommandBatch:
         with self._lock:
             if (open_command := self._command) is None or (command is not None and command is not open_command):
                 return None
-            assert self._encoder is not None  # opened with the command buffer
+            assert self._encoder is not None
             self._commit(open_command, self._encoder)
             return open_command
 
@@ -308,13 +289,11 @@ class AppleEvent(Completion):
         return done
 
     def _finish(self) -> None:
-        self.stream.device.commands.commit(self.command)  # a launch's event may be the buffer still open
+        self.stream.device.commands.commit(self.command)
         self.command.waitUntilCompleted()
         if self.command.status() == FAULTED:
             fault = CommandFault(str(error) if (error := self.command.error()) is not None else "the GPU faulted")
-            self.stream.flush_prints(
-                self.printed
-            )  # the lines a faulted launch printed before it stopped are still shown
+            self.stream.flush_prints(self.printed)
             self.stream.quarantine(fault)
             raise fault
         self.stream.settle(self.covered, self.copied, self.printed)
@@ -333,10 +312,10 @@ class AppleStream(Stream, MetalStream):
     def __init__(self, device: AppleGPUDevice) -> None:
         self._device = device
         self._keeper = Keeper()
-        self._expected = ExpectedLaunches()  # the launches with an error buffer that no marker has settled yet
-        self._copies = HostCopies()  # the host copies the launches queued so far still owe
-        self._prints = HostCopies()  # the flushes of the printed lines the launches queued so far still owe
-        self._captured: list[Dispatch] | None = None  # the dispatches of the graph being captured, while one is
+        self._expected = ExpectedLaunches()
+        self._copies = HostCopies()
+        self._prints = HostCopies()
+        self._captured: list[Dispatch] | None = None
         debug.watch(self)
 
     @property
@@ -380,13 +359,13 @@ class AppleStream(Stream, MetalStream):
         encoder.dispatchThreadgroups_threadsPerThreadgroup_(*dispatch.sizes)
         encoder.endEncoding()
         command.commit()
-        observe(command, dispatch.name, dispatch.grid, dispatch.threads, dispatch.shared_bytes)  # stamps the commit
+        observe(command, dispatch.name, dispatch.grid, dispatch.threads, dispatch.shared_bytes)
         return command
 
     @staticmethod
     def _bind(encoder: MTLComputeCommandEncoder, dispatch: Dispatch) -> None:
         """Bind each buffer of a dispatch at its index and the argument block after them."""
-        if dispatch.reached:  # the buffers the argument block names are not bound, so Metal needs them made resident
+        if dispatch.reached:
             encoder.useResources_count_usage_(list(dispatch.reached), len(dispatch.reached), USAGE)
         for index, buffer in enumerate(dispatch.buffers):
             encoder.setBuffer_offset_atIndex_(buffer, 0, index)
@@ -403,8 +382,7 @@ class AppleStream(Stream, MetalStream):
 
     def record(self) -> AppleEvent:
         self._refuse_capture("a marker")
-        covers = self._expected.cover(), self._copies.cover(), self._prints.cover()  # before the marker is committed
-        # the open command buffer is the marker when one is: the queue runs every earlier command before it
+        covers = self._expected.cover(), self._copies.cover(), self._prints.cover()
         if (command := self._device.commands.commit()) is None:
             command = self._device.queue.commandBuffer()
             command.commit()
@@ -431,7 +409,7 @@ class AppleStream(Stream, MetalStream):
         """Nothing is encoded: the event's command buffer is committed before any this stream queues from here on,
         as every stream appends to the device's one open buffer and commits in queue order."""
         self._refuse_capture("a wait on an event")
-        if isinstance(event, Joined):  # a join is the markers of several streams: each one is checked and waited for
+        if isinstance(event, Joined):
             for member in event.members:
                 self.wait(member)
             return
@@ -506,7 +484,7 @@ class AppleStream(Stream, MetalStream):
             raise failure
 
     def produced[A](self, arguments: Iterable[A]) -> None:
-        for argument in arguments:  # a tensor is marked directly: a launch passes mostly tensors
+        for argument in arguments:
             if isinstance(argument, MetalTensor):
                 argument.producer = self
             else:
@@ -533,7 +511,6 @@ class AppleTensor[T: Scalar, R: Rank = Rank](MetalTensor, HostMemory, HostTensor
         storage: MetalStorage | None = None,
     ) -> None:
         self._device, self._buffer, self.shape, self._view = device, buffer, view.shape, view
-        # the element type is the type argument the caller promised, as in the CUDA device
         self.dtype = cast(type[T], dtype)
         self._element, self._host_dtype = from_sketch(dtype), numpy_dtype(dtype, CARD_NUMPY)
         self._storage = (
@@ -549,7 +526,7 @@ class AppleTensor[T: Scalar, R: Rank = Rank](MetalTensor, HostMemory, HostTensor
         refuse_sub_byte(self._element, self.device.target.arch, "export")
         stream = self.device.launch_stream()
         if self.producer is not None and self.producer is not stream:
-            self.producer.record().wait()  # the producer's failures reach this export, as a blocking sync delivers them
+            self.producer.record().wait()
         stream.sync()
         base = contents(self._buffer, self._view.end).ctypes.data
         return host_export(self, self._view, base, self.dtype, read_only=not self.permission.write)
@@ -564,7 +541,7 @@ class AppleTensor[T: Scalar, R: Rank = Rank](MetalTensor, HostMemory, HostTensor
         stream = stream or self.device.launch_stream()
         require_stream_owner(stream.device, self.device)
         if self.producer is not None and self.producer is not stream:
-            self.producer.record().wait()  # the producer's failures reach this read, as a blocking sync delivers them
+            self.producer.record().wait()
         stream.sync()
         view, span = self._view, contents(self._buffer, self.nbytes).copy()
         return np.ndarray(
@@ -595,14 +572,13 @@ class AppleGPUDevice(Device, MetalDevice):
         self.name = adapter.name
         self._mtl = _device_of(adapter.registry_id)
         self.queue: MTLCommandQueue = self._mtl.newCommandQueue()
-        self.commands = CommandBatch(self.queue)  # the command buffer the launches of every stream append to
+        self.commands = CommandBatch(self.queue)
         self.settings.validate(target)
         self.waiter = Waiter(f"krn-metal-waiter-{alias}")
         self._default_stream = AppleStream(self)
-        self._streams: weakref.WeakSet[AppleStream] = weakref.WeakSet()  # every other stream, for its sync
+        self._streams: weakref.WeakSet[AppleStream] = weakref.WeakSet()
         self._streams_lock = threading.Lock()
-        self._pipelines: dict[str, MTLComputePipelineState] = {}  # by program key
-        # the storage of the tensors that have gone, kept for the next tensor of their size, as a caching allocator
+        self._pipelines: dict[str, MTLComputePipelineState] = {}
         self.tensor_buffers = SharedBufferPool(self.buffer, idle=TENSORS_IDLE, budget=TENSORS_BUDGET)
         self._pipelines_lock = threading.Lock()
 
@@ -821,7 +797,6 @@ class AppleGPUDevice(Device, MetalDevice):
         storage = MetalStorage(Allocation(provider=Provider.POOL, pool=self.token))
         nbytes = max(view.span_bytes, 1)
         buffer = self.tensor_buffers.lease(nbytes)
-        # the storage outlives every view and every launch that reads it, so its buffer is idle once it has gone
         weakref.finalize(storage, self.tensor_buffers.give, nbytes, buffer)
         return AppleTensor(self, buffer, resolved, view, storage)
 
@@ -870,4 +845,4 @@ def _refused(program: Program, what: str, error: NSError | None) -> CompileFailu
     )
 
 
-DEVICE = AppleGPUDevice  # the class `krn.runtime.api` builds the Apple GPUs with
+DEVICE = AppleGPUDevice

@@ -1,12 +1,3 @@
-"""The per-target table of the LLVM IR printer: the spellings that differ between NVIDIA's NVVM IR and Apple's AIR.
-
-The printer writes one LLVM text whatever the target, so an instruction, a block and a name are spelled alike on both.
-What a target changes is held here: the module's triple and DataLayout, the address spaces, how a pointer is spelled
-(opaque for NVVM, typed for AIR), the kernel header, the barrier, the thread coordinates, the intrinsics, and the
-refusal of what a target lacks. An intrinsic a target has no spelling for is refused by name with that target, and is
-never printed as another one's.
-"""
-
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from types import MappingProxyType
@@ -35,11 +26,8 @@ AIR_DATALAYOUT = (
     "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32"
     "-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32"
 )
-# Metal.jl's AIR 2.9 on Metal 4.1 (macOS 27): the `air.version` and `air.language_version` metadata must match the
-# triple.
 AIR_VERSION = (2, 9, 0)
 METAL_VERSION = (4, 1, 0)
-# The argument and texture counts an AIR module declares, under the behavior flag 7 (Metal.jl's values).
 AIR_LIMITS = (
     ("air.max_device_buffers", 31),
     ("air.max_constant_buffers", 31),
@@ -48,35 +36,18 @@ AIR_LIMITS = (
     ("air.max_read_write_textures", 8),
     ("air.max_samplers", 16),
 )
-# Address spaces. NVVM calls a thread's own memory 5; AIR calls it 0, as Metal.jl does (its AS 4 is accepted too).
 NVVM_LOCAL_SPACE = 5
 AIR_LOCAL_SPACE = 0
 DEVICE_SPACE = 1
 CONSTANT_SPACE = 2
 THREADGROUP_SPACE = 3
-# The memory flags of `air.wg.barrier`, `air.simdgroup.barrier` and `air.atomic.fence`: 1 is device memory, 2
-# threadgroup memory, and 3 both, as Metal's `mem_device_and_threadgroup` is. The number 3 is measured: no local Metal
-# header defines the flag values, and the simdgroup barrier's use of 3 is checked by example 450's exact exchange.
 AIR_BARRIER_FLAGS = 3
-# The memory order and thread scope of the three-argument `air.wg.barrier(flags, order, scope)`, the form of Metal's
-# `threadgroup_barrier`. Measured on the M4 Pro over a neighbor exchange: orders 2 and 5 pass, orders 0 and 1 fail in
-# every repeat, and scope 0 (thread) fails. Scope 2 (device) passes but runs 1.24 times slower than scope 1.
-# `block.sync()` is CUDA's `__syncthreads`, a block barrier over shared and global memory, so threadgroup scope is the
-# strength it needs.
-AIR_BARRIER_ORDER = 5  # seq_cst
-AIR_BARRIER_SCOPE = 1  # threadgroup
-# The scope of `air.simdgroup.barrier`. Measured, not read from a header: no local Metal header defines the numeric
-# scope values (the enum names are there, the numbers are not). Scope 3 is the first value after threadgroup (1) and
-# device (2), and example 450 passes with it on the M4 Pro (50 exact rounds over 32-lane tiles).
+AIR_BARRIER_ORDER = 5
+AIR_BARRIER_SCOPE = 1
 AIR_SIMDGROUP_SCOPE = 3
-# The `air.*` functions whose meaning includes which threads reach the call: the barriers and the SIMD-group collectives
 AIR_COOPERATIVE = ("air.wg.", "air.simdgroup", "air.simd_")
-# The memory order and thread scope of `air.atomic.fence`, by the values of Metal's enums: acq_rel is 4 and seq_cst 5,
-# threadgroup is 1 and device 2. Metal has no system scope, so the device fence stands for it.
 AIR_FENCE_ORDERS = {"acq_rel": 4, "seq_cst": 5}
 AIR_FENCE_SCOPES = {"block": 1, "device": 2, "system": 2}
-# The system values AIR binds as kernel arguments, by the register NVVM names them with: the attribute and its Metal
-# type.
 AIR_SYSTEM_VALUES = {
     "tid": ("thread_position_in_threadgroup", "uint3"),
     "ctaid": ("threadgroup_position_in_grid", "uint3"),
@@ -84,18 +55,16 @@ AIR_SYSTEM_VALUES = {
     "nctaid": ("threadgroups_per_grid", "uint3"),
 }
 AXES = {"x": 0, "y": 1, "z": 2}
-# The simd shuffle of each CUDA shuffle mode, which Metal names by the same operation.
 SIMD_SHUFFLES = {
     "idx": "air.simd_shuffle.i32",
     "up": "air.simd_shuffle_up.i32",
     "down": "air.simd_shuffle_down.i32",
     "bfly": "air.simd_shuffle_xor.i32",
 }
-# The ballot of every lane of a 32-lane simdgroup, which Metal's simd_ballot returns as a 64-bit mask.
 SIMDGROUP_MASK = 0xFFFFFFFF
 
 
-_REGISTRY: dict[str, type[Dialect]] = {}  # each concrete dialect by its name, filled as its class is defined
+_REGISTRY: dict[str, type[Dialect]] = {}
 
 
 class Dialect(ABC):
@@ -114,41 +83,32 @@ class Dialect(ABC):
 
     local_space: ClassVar[int]
     typed: ClassVar[bool]
-    # The form the fast rows' approximate operations print as: a symbol the dialect declares, or the operation text
     approximate_sqrt: ClassVar[str]
     approximate_reciprocal: ClassVar[str]
     approximate_division: ClassVar[str]
     approximate_tanh: ClassVar[str]
     approximate_exp2: ClassVar[str]
     approximate_rsqrt: ClassVar[str]
-    # The fast rows the dialect spells by a symbol of its own, by the row's printed name; a row not listed prints its
-    # libdevice or precise form as before
     fast_forms: ClassVar[Mapping[str, str]] = MappingProxyType({})
-    atomic_scoped: ClassVar[bool]  # whether an atomic names its scope by a syncscope, which only NVVM spells
-    float_extrema: ClassVar[bool]  # whether a floating-point atomic minimum or maximum has a spelling
-    wrap_atomics: ClassVar[bool]  # whether an atomic wrapping counter (uinc_wrap, udec_wrap) has a spelling
-    zero_sign_kept: ClassVar[frozenset[str]]  # libm names whose printed form returns +0 for a -0 operand
-    zero_sign_kept_half: ClassVar[frozenset[str]] = frozenset()  # the same for the half-precision form of a libm name
-    native_half: ClassVar[bool] = False  # whether a half-precision libm name prints the target's own half form
-    # whether a half-precision libm name prints the instructions of the vendor's header (`nv_half`)
+    atomic_scoped: ClassVar[bool]
+    float_extrema: ClassVar[bool]
+    wrap_atomics: ClassVar[bool]
+    zero_sign_kept: ClassVar[frozenset[str]]
+    zero_sign_kept_half: ClassVar[frozenset[str]] = frozenset()
+    native_half: ClassVar[bool] = False
     header_half: ClassVar[bool] = False
-    prefetch_is_noop: ClassVar[bool]  # whether a cache prefetch is a no-op on the target, since a prefetch is a hint
-    matrix_fragments: ClassVar[bool]  # whether a matrix product keeps its accumulator in the lanes' fragment registers
-    wide_tile_load: ClassVar[int] = 1  # the most elements of a tile row that one load and one store move to a stage
-    simdgroup_matrix: ClassVar[bool]  # whether the matrix product is simdgroup 8x8 blocks through memory, not mma.sync
-    counting_barrier: ClassVar[bool]  # whether a barrier returns the count of its block's predicates (barrier0.popc)
-    full_warp_barrier: ClassVar[bool]  # whether a warp barrier waits for every lane of the warp: no partial mask
-    # the integer types whose checked product reads its overflow from the quotient, since the target's compiler
-    # stops on LLVM's overflow intrinsic for them or gives a wrong flag
+    prefetch_is_noop: ClassVar[bool]
+    matrix_fragments: ClassVar[bool]
+    wide_tile_load: ClassVar[int] = 1
+    simdgroup_matrix: ClassVar[bool]
+    counting_barrier: ClassVar[bool]
+    full_warp_barrier: ClassVar[bool]
     product_by_quotient: ClassVar[frozenset[Dtype]]
-    constant_space: ClassVar[int] = 0  # the address space of a constant array of the module, which a table is
-    # whether the sign bit of a 16-bit word is printed as the word less its size bits, since the target's LLVM stops
-    # on the plain mask of the bits of a bfloat (`Scalars._wrapping`)
+    constant_space: ClassVar[int] = 0
     sign_bit_by_difference: ClassVar[bool] = False
-    block_shared: ClassVar[bool] = True  # whether a block's threads share one array in memory the printer can declare
-    # whether the arrays reach a thread as pointer arguments, not module globals
+    block_shared: ClassVar[bool] = True
     shared_arguments: ClassVar[bool] = False
-    grid_loops: ClassVar[bool] = False  # whether the kernel is a per-thread function a loop nest over the grid calls
+    grid_loops: ClassVar[bool] = False
 
     def __init__(self, target: Target) -> None:
         self.target = target
@@ -339,7 +299,7 @@ class NVVM(Dialect):
         target = self.target
         if not isinstance(target, NV) or target.sm < 80:
             return frozenset()
-        pairs = target.tensor_core  # capability tokens, named as the compiler's dtypes are: f16, bf16, f32
+        pairs = target.tensor_core
         return frozenset(a for a in MATRIX_DTYPES if (Token(str(a)), Token(str(a)), Token(str(F32))) in pairs)
 
     @property
@@ -358,9 +318,9 @@ class NVVM(Dialect):
     approximate_sqrt = "llvm.nvvm.sqrt.approx.f"
     approximate_reciprocal = "llvm.nvvm.rcp.approx.ftz.f"
     approximate_division = "__nv_fast_fdividef"
-    header_half = True  # cuda_fp16.hpp and cuda_bf16.hpp define the half functions; libdevice has none
+    header_half = True
     approximate_tanh = "llvm.nvvm.tanh.approx.f"
-    approximate_exp2 = "llvm.nvvm.ex2.approx.f"  # the non-ftz form: a subnormal result keeps its bits
+    approximate_exp2 = "llvm.nvvm.ex2.approx.f"
     approximate_rsqrt = "llvm.nvvm.rsqrt.approx.f"
 
     def fast_exp2(self, function: Function, value: str) -> str:
@@ -472,28 +432,19 @@ class AIR(Dialect):
     datalayout = AIR_DATALAYOUT
     local_space = AIR_LOCAL_SPACE
     typed = True
-    atomic_scoped = False  # an atomic in device or threadgroup memory is ordered at the scope Metal gives it
-    float_extrema = False  # Metal's atomicrmw has no fmax or fmin, which the assembler refuses
-    zero_sign_kept = frozenset({"atan", "sinpi", "tanpi"})  # these return +0.0 for -0.0, measured on apple_m4
-    native_half = True  # a libm name whose row names f16 prints Metal's half form of it (air.exp.f16)
-    zero_sign_kept_half = frozenset({"sin", "tan", "asin"})  # these air.*.f16 return +0.0 for -0.0 on apple_m4
-    wrap_atomics = False  # nor the uinc_wrap and udec_wrap counters, so a wrapping counter is a compare-and-swap loop
-    prefetch_is_noop = True  # Metal has no prefetch instruction, and a prefetch is a hint: the call prints nothing
-    matrix_fragments = True  # a simdgroup keeps 8x8 accumulators across the dots of a variable only they read
-    # A stage filled one float per instruction costs more than the product it feeds. Measured on the M4 Pro, f32 GEMM
-    # at 4096^3 with 64x64 tiles: 145 ms at 1 element per load, 54 ms at 4, 42 ms at 8 and 43 ms at 16.
+    atomic_scoped = False
+    float_extrema = False
+    zero_sign_kept = frozenset({"atan", "sinpi", "tanpi"})
+    native_half = True
+    zero_sign_kept_half = frozenset({"sin", "tan", "asin"})
+    wrap_atomics = False
+    prefetch_is_noop = True
+    matrix_fragments = True
     wide_tile_load = 8
-    simdgroup_matrix = True  # no lane can read an element of a block, so the blocks pass through block-shared memory
-    # The simdgroup load and store of bfloat16 blocks are not in Apple's libraries, so bfloat16 keeps the fma fold here.
-    # bfloat16 scalars and arguments have their Metal type name (kernel_printer METAL_TYPE, proven on the M4 by D5).
+    simdgroup_matrix = True
 
-    counting_barrier = False  # a count sums the simdgroups' ballots through a shared array, then a barrier
-    full_warp_barrier = True  # the SIMD-group barrier waits for every lane of the simdgroup
-    # Metal's compiler stops on llvm.smul.with.overflow.i64 of two runtime values (XPC_ERROR_CONNECTION_INTERRUPTED,
-    # example 710), and a branch on the flag of llvm.umul.with.overflow.i16 is taken where the wrapped product is
-    # nonzero (1 * 1 takes it and 256 * 256 does not, while the same flag stored as a value is right, as is every
-    # other 16-bit overflow intrinsic; seen on the M4 in 2026-11, and the same for a product widened and compared
-    # with 65535), so these products read the overflow from their quotient.
+    counting_barrier = False
+    full_warp_barrier = True
     product_by_quotient = frozenset({I64, U64, U16})
     constant_space = CONSTANT_SPACE
 
@@ -501,7 +452,7 @@ class AIR(Dialect):
         """The operand dtypes the simdgroup printer forms blocks of: float16 and float32 (bfloat16 has no verified block
         load). Each must be a pair the target's matrix unit multiplies into float32 (`Target.tensor_core`). The planner
         takes the float32 blocks only under reproducibility=native, where the unit sums in its own order."""
-        pairs = self.target.tensor_core  # capability tokens, named as the compiler's dtypes are
+        pairs = self.target.tensor_core
         return frozenset(a for a in {F16, F32} if (Token(str(a)), Token(str(a)), Token(str(F32))) in pairs)
 
     def pointer(self, space: int) -> str:
@@ -517,12 +468,9 @@ class AIR(Dialect):
     approximate_sqrt = "llvm.sqrt.f32"
     approximate_reciprocal = "fdiv float 1.0"
     approximate_division = "fdiv float"
-    approximate_tanh = (
-        "air.tanh.f32"  # the precise tanh: Metal's air.fast_tanh is not used (NaN for large |x| on apple_m4)
-    )
-    approximate_exp2 = "air.fast_exp2.f32"  # the fast exp2 of the Metal library, the native approximate instruction
-    approximate_rsqrt = "air.fast_rsqrt.f32"  # the fast rsqrt of the Metal library
-    # the fast sin, cos, log2 and exp of the Metal library, which the fast rows print instead of the precise functions
+    approximate_tanh = "air.tanh.f32"
+    approximate_exp2 = "air.fast_exp2.f32"
+    approximate_rsqrt = "air.fast_rsqrt.f32"
     fast_forms = MappingProxyType(
         {
             "fast.sin": "air.fast_sin.f32",
@@ -675,7 +623,7 @@ class AIR(Dialect):
         `uniform`
         says the lane operand is the same in every lane. Metal's delta forms (up, down, xor) take a delta that it reads
         as uniform, so a per-lane operand goes through the index form with each lane's own source lane instead."""
-        last = self.target.warp_size - 1  # the lane mask of the simdgroup: its width less one
+        last = self.target.warp_size - 1
         if uniform and clamp == ("0" if mode == "up" else str(last)):
             index = function.compute(f"and i32 {lane}, {last}") if mode == "idx" else lane
             return function.invoke(
@@ -685,9 +633,9 @@ class AIR(Dialect):
         spare = function.compute(f"and i32 {function.compute(f'lshr i32 {clamp}, 8')}, {last}")
         segment = function.compute(f"xor i32 {spare}, {last}")
         source, inside = self._segment_source(function, mode, own, lane, spare, segment)
-        if uniform:  # Metal's up, down and xor delta forms take the operand as the same value in every lane
+        if uniform:
             intrinsic, operand = SIMD_SHUFFLES[mode], (source if mode == "idx" else lane)
-        else:  # each lane names its own source lane, which the index form takes lane by lane
+        else:
             intrinsic, operand = SIMD_SHUFFLES["idx"], function.compute(f"and i32 {source}, {last}")
         index = function.compute(f"trunc i32 {operand} to i16")
         moved = function.invoke(intrinsic, "i32", (("i32", value), ("i16", index)))
@@ -773,12 +721,12 @@ class HOST(Dialect):
     float_extrema = True
     wrap_atomics = True
     zero_sign_kept = frozenset()
-    prefetch_is_noop = True  # the host has no prefetch the JIT emits here, and a prefetch is a hint
+    prefetch_is_noop = True
     matrix_fragments = False
     simdgroup_matrix = False
     counting_barrier = False
     product_by_quotient = frozenset()
-    sign_bit_by_difference = True  # llvmlite 0.50.0 carries LLVM 22.1.0, whose x86 back end has the fault
+    sign_bit_by_difference = True
     approximate_sqrt = "llvm.sqrt.f32"
     approximate_reciprocal = "fdiv float 1.0"
     approximate_division = "fdiv float"
@@ -835,7 +783,7 @@ class HOST(Dialect):
                 "compose the result from the functions the C library provides, such as exp, log, pow and sqrt",
             )
         spelled = name if bits == 64 else f"{name}f"
-        if not exports(spelled) and exports(f"__{spelled}"):  # Darwin's C library exports exp10 as __exp10
+        if not exports(spelled) and exports(f"__{spelled}"):
             spelled = f"__{spelled}"
         if not exports(spelled):
             raise self.refuse(

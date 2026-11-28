@@ -1,18 +1,3 @@
-"""Precision ladders: use the narrowest format the machine handles well, and fall back wider on machines that do not.
-
-A ladder lists formats narrowest first. Resolving it against a target walks the rungs and returns the first that fits
-the policy, with the reason for every rung it skipped. Two questions are separate:
-
-    storage   the format the weights are kept in, which sets the bytes moved
-    compute   the format the matrix unit multiplies, which sets the instruction
-
-When they differ the route is DECODE: the kernel loads narrow codes and widens them in registers before a native
-product. That keeps the memory saving on a target without native FP4 (weight-only quantization, as in Marlin) and costs
-decode work, so a compute-bound GEMM prefers the narrowest NATIVE rung and a memory-bound matvec the narrowest rung.
-Settings pin a rung per ladder or set a floor. A pinned rung must also meet the floor;
-a precision choice can never silently bypass it.
-"""
-
 from enum import StrEnum, auto
 
 from .._internals.dataclass import node
@@ -23,8 +8,8 @@ from ..runtime.settings import Policy, Settings, current_settings
 
 
 class Route(StrEnum):
-    NATIVE = auto()  # the matrix unit multiplies the stored format itself
-    DECODE = auto()  # codes are stored narrow and widened to `compute` in registers
+    NATIVE = auto()
+    DECODE = auto()
 
 
 @node

@@ -1,8 +1,3 @@
-"""Prints the warp collectives and the block's counting barriers as NVVM intrinsics: shuffles, votes, reductions and the
-warp sync. A shuffle moves the bit pattern of its value one 32-bit word at a time, so a float or a 64-bit value moves
-exactly. Every collective names its lanes by the 32-bit mask, which the catalog spells as 64 bits.
-"""
-
 from typing import TYPE_CHECKING
 
 from ...compiler.dtypes import U1, Dtype, Kind
@@ -19,10 +14,8 @@ from .reduce_tree import WORD_BYTES
 if TYPE_CHECKING:
     from .scalars import Scalars
 
-BLOCK_COUNT = (
-    "@krn.block.count"  # the shared array of one int32 per warp, which a target without a counting barrier sums
-)
-PATTERNED = (Kind.FLOAT, Kind.COMPLEX)  # the kinds a shuffle moves as the integer of their bits
+BLOCK_COUNT = "@krn.block.count"
+PATTERNED = (Kind.FLOAT, Kind.COMPLEX)
 SHUFFLE_MODES = {"warp.shfl": "idx", "warp.shfl_up": "up", "warp.shfl_down": "down", "warp.shfl_xor": "bfly"}
 VOTE_MODES = {"warp.all": "all", "warp.any": "any", "warp.eq": "uni"}
 REDUCE_OPS = {
@@ -34,7 +27,7 @@ REDUCE_OPS = {
     "warp.reduce_xor": "xor",
 }
 BLOCK_REDUCE_OPS = {"block.all": "and", "block.any": "or"}
-BLOCK_VOTES = frozenset({"block.count", "block.all", "block.any"})  # the barriers that vote over a block's predicates
+BLOCK_VOTES = frozenset({"block.count", "block.all", "block.any"})
 MATCH_ROWS = frozenset({"warp.match_any", "warp.match_all"})
 MASK_BITS = 0xFFFFFFFF
 NO_LOWERING = "the printer has no spelling for this collective"
@@ -125,7 +118,7 @@ class Collectives:
         if op in ("min", "max") and expr.dtype.kind is Kind.UINT:
             op = f"u{op}"
         value = self.scalars.value(operand)
-        if self.function.dialect.target.warp_size == 1:  # a one-lane warp reduces to the own value, on the host
+        if self.function.dialect.target.warp_size == 1:
             return value
         return self.function.invoke(f"llvm.nvvm.redux.sync.{op}", "i32", (("i32", value), ("i32", self._word(mask))))
 
@@ -159,7 +152,7 @@ class Collectives:
         rank = self.scalars.coordinates.value("block.thread_rank", None)
         warp = f.compute(f"lshr i32 {rank}, {warp_shift(f)}")
         leads = f.compute(f"icmp eq i32 {f.compute(f'and i32 {rank}, {warp_lanes(f) - 1}')}, 0")
-        mask = "1" if f.dialect.shared_arguments else "-1"  # the host's one-lane warp has only the default mask, 1
+        mask = "1" if f.dialect.shared_arguments else "-1"
         count = f.invoke("llvm.ctpop.i32", "i32", (("i32", f.dialect.vote(f, "ballot", mask, flag)),))
         taken, merged = f.label("count.lead"), f.label("count.merged")
         f.emit(f"br i1 {leads}, label %{taken}, label %{merged}")

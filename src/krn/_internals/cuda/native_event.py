@@ -1,5 +1,3 @@
-"""The event a device library records in a stream, which `CUDAEvent` resolves through."""
-
 from abc import ABC, abstractmethod
 
 

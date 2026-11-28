@@ -1,5 +1,3 @@
-"""The printed form of a value: its LLVM text and type, and the vector helpers that build and split such values."""
-
 from ....compiler.dtypes import Dtype
 from ...dataclass import node
 from .function import SsaFunction

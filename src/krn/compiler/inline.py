@@ -1,9 +1,3 @@
-"""The fallback path: today's lowering takes no `Scan`, no `Reverse` and no reduction to a scalar, and it stages a tile
-collective through barriers that need block-uniform paths. So before it runs, each scan is replaced by its `fallback`,
-whose statements are spliced before the statement that holds the scan, each node that carries a `refusal` raises it,
-and a tile collective under a path some lanes skip is refused. The IL path never runs this, so it reads the nodes as
-capture built them and plans each collective itself."""
-
 from collections.abc import Sequence
 from dataclasses import fields, replace
 from typing import cast
@@ -12,7 +6,7 @@ from ..errors import CaptureError, TargetError
 from .exits import check_tile_collectives
 from .ir import Expr, Kernel, Node, Reduce, Reverse, Scan, Stmt, TileType, Var
 
-type Child = Node | str | tuple[Child, ...]  # what a field of a node holds that a rewrite can change
+type Child = Node | str | tuple[Child, ...]
 
 
 def for_lowering(kernel: Kernel) -> Kernel:
@@ -80,7 +74,6 @@ def _child(value: Child, before: list[Stmt], locals_: list[Var], tiles: list[Var
             return _node(value, before, locals_, tiles)
         case tuple():
             if any(isinstance(item, Node) and not isinstance(item, Expr) for item in value):
-                # ir holds a tuple with a non-expression node as a statement list, which a walk over fields cannot see
                 return _block(cast(Sequence[Stmt], value), locals_, tiles)
             items = tuple(_child(item, before, locals_, tiles) for item in value)
             return value if all(new is old for new, old in zip(items, value, strict=True)) else items

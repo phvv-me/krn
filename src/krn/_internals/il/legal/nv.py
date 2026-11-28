@@ -1,10 +1,3 @@
-"""NVIDIA's rows: the lane exchanges, votes, `redux.sync`, barriers and math a planned node becomes on an NV target.
-
-Each row is the decision `nvvm/collectives.py`, `nvvm/dialect.py` and `nvvm/math_functions.py` make today while they
-print: which instruction, with what clamp, mask and words. The row builds the operands as planned arithmetic and emits
-one vendor node, so the printer only spells it. The matrix rows are in `matrix.py`.
-"""
-
 from ....compiler.dtypes import I32, U1, U32
 from ....compiler.ir import Op as Arith
 from ....facts.targets import NV
@@ -122,7 +115,7 @@ def _redux(b: Builder, op: ops.Reduce, site: Site) -> tuple[Value, ...]:
     named = getattr(op, "mask", None)
     mask = emit(b, NVActiveMask, I32) if named is None else convert(b, named, I32)
     (x,) = op.xs
-    combine = op.kinds[0].combine  # the variant is a plain one-value reduction, so it has one
+    combine = op.kinds[0].combine
     assert combine is not None
     return (emit(b, NVReduxSync, x.type, NVRedux.of(combine, unsigned=x.type == U32), x, mask),)
 

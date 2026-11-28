@@ -1,15 +1,3 @@
-"""Narrow floats converted with NVIDIA's conversion instructions where the target has them, and with integer
-instructions elsewhere.
-
-A narrow float is its code in one byte. On NVIDIA the PTX `cvt` of the format's x2 type does the conversion
-(`encode_native` and `decode_native`, chosen where `narrow.native` says the target has the instruction). Everywhere
-else a conversion reads the code's fields into the bits of a float32 (`decode`) or rounds a float32's bits into the
-code's fields (`encode`). The constants come from the format's own table: the largest finite code, and the largest NaN
-code of a format that has one. `encode` rounds to nearest even and saturates, a NaN becomes the largest positive NaN
-code (the largest value of a format with no NaN), and an e8m0 scale rounds half up at 1.5 of its linear mantissa, as
-ml_dtypes does (half to even would differ at each tie).
-"""
-
 import math
 import struct
 from collections.abc import Sequence
@@ -22,17 +10,11 @@ from .function import Function
 ABSOLUTE = 0x7FFFFFFF
 INFINITY = 0x7F800000
 FLOAT_NAN = 0x7FC00000
-FLOAT_SUBNORMAL_FLOOR = 0x00400000  # the float32 bits of 2^-127, the e8m0 code 0
-FEW_MAGNITUDES = 8  # a format with at most this many magnitudes encodes by compares against its midpoints
-E8M0_HALF = 0x400000  # the float32 mantissa bit that rounds an e8m0 scale up
+FLOAT_SUBNORMAL_FLOOR = 0x00400000
+FEW_MAGNITUDES = 8
+E8M0_HALF = 0x400000
 E8M0_CODE_NAN = 0xFF
 E8M0_CODE_LARGEST = 254
-# The PTX `cvt` forms of each format, as the inline asm of the LLVM IR that NVVM compiles. The PTX ISA's cvt section
-# gives them, and CUTLASS (include/cutlass/float8.h, numeric_conversion.h) writes them this way. Encoding takes a pair:
-# `$1` lands in the high half and `$2` in the low half, so a zero high half and the value in the low half give the code
-# in the low byte. Decoding converts the low byte of `$1` into the low half of the f16x2 result, and every value of
-# these formats is exact in f16. The e2m1 pair is one byte, so its cvt goes through a `.b8` register. NVVM IR 13.5 lists
-# no narrow-float intrinsic, which is why the conversions are inline asm rather than `llvm.nvvm.*` calls.
 PTX_ENCODE: Final[dict[FloatFormat, str]] = {
     E4M3FN: "cvt.rn.satfinite.e4m3x2.f32 $0, $1, $2;",
     E5M2: "cvt.rn.satfinite.e5m2x2.f32 $0, $1, $2;",
@@ -90,18 +72,18 @@ class NarrowFloats:
         expf_zero = f.compute(f"icmp ult i32 {magnitude}, {1 << fmt.man_bits}")
         placed = f.compute(f"shl i32 {magnitude}, {23 - fmt.man_bits}")
         normal = f.compute(f"add i32 {placed}, {(127 - fmt.exp_bias) << 23}")
-        if fmt.subnormals:  # where the exponent field is 0 the magnitude is the fraction
+        if fmt.subnormals:
             finite = self._decode_subnormal(fmt, magnitude, expf_zero, normal)
-        else:  # e8m0: exponent field 0 is 2^-127, which float32 holds only as a subnormal
+        else:
             finite = f.compute(f"select i1 {expf_zero}, i32 {FLOAT_SUBNORMAL_FLOOR}, i32 {normal}")
         expf = f.compute(f"lshr i32 {magnitude}, {fmt.man_bits}")
         man = f.compute(f"and i32 {word}, {man_top}")
         bits = self._decode_specials(fmt, expf, man, top, man_top, finite)
         if fmt.signed:
             moved = f.compute(f"shl i32 {word}, {31 - width}")
-            sign = f.compute(f"and i32 {moved}, {-(1 << 31)}")  # the sign bit alone, as LLVM's signed i32 spells it
+            sign = f.compute(f"and i32 {moved}, {-(1 << 31)}")
             bits = f.compute(f"or i32 {bits}, {sign}")
-        if fmt.special is Special.FNUZ:  # the code of the sign bit alone is the one NaN, where another format has -0
+        if fmt.special is Special.FNUZ:
             lone = f.compute(f"icmp eq i32 {word}, {1 << (fmt.exp_bits + fmt.man_bits)}")
             bits = f.compute(f"select i1 {lone}, i32 {FLOAT_NAN}, i32 {bits}")
         return f.compute(f"bitcast i32 {bits} to float")
@@ -115,7 +97,7 @@ class NarrowFloats:
         magnitudes = range(1 << (fmt.bits - int(fmt.signed)))
         largest = max(code for code in magnitudes if math.isfinite(table[code]))
         nans = [code for code in magnitudes if math.isnan(table[code])]
-        nan_code = max(nans) if nans else largest  # an FNUZ format: its NaN is the sign bit, put in below
+        nan_code = max(nans) if nans else largest
         if fmt.special is Special.NONE and len(magnitudes) <= FEW_MAGNITUDES:
             return self._encode_by_midpoints(fmt, value, largest, nan_code)
         emin = 1 - fmt.exp_bias
@@ -126,7 +108,7 @@ class NarrowFloats:
         fraction = f.compute(f"and i32 {absolute}, 8388607")
         implicit = f.compute(f"or i32 {fraction}, 8388608")
         exponent_zero = f.compute(f"icmp eq i32 {exponent}, 0")
-        significand = f.compute(f"select i1 {exponent_zero}, i32 0, i32 {implicit}")  # a float32 subnormal has no 1
+        significand = f.compute(f"select i1 {exponent_zero}, i32 0, i32 {implicit}")
         unbiased = f.compute(f"sub i32 {exponent}, 127")
         above = f.compute(f"icmp sgt i32 {unbiased}, {emin}")
         kept_exponent = f.compute(f"select i1 {above}, i32 {unbiased}, i32 {emin}")
@@ -169,7 +151,7 @@ class NarrowFloats:
         middles = [(table[code] + table[code + 1]) / 2 for code in range(largest)]
         assert all(struct.unpack("<f", struct.pack("<f", m))[0] == m for m in middles), (fmt, middles)
         middles += [math.nan] * ((1 << depth) - 1 - largest)
-        decided: list[str] = []  # the bits of the count found so far, the top one first
+        decided: list[str] = []
         count = "0"
         for level in range(depth):
             step = 1 << (depth - 1 - level)
@@ -230,14 +212,14 @@ class NarrowFloats:
     def _decode_specials(self, fmt: FloatFormat, expf: str, man: str, top: int, man_top: int, finite: str) -> str:
         """The NaN and infinity codes of a format replace the finite value; a format with no special codes keeps it."""
         f = self.function
-        if fmt.special in (Special.NONE, Special.FNUZ):  # the one NaN of an FNUZ format is set by `decode`
+        if fmt.special in (Special.NONE, Special.FNUZ):
             return finite
         is_top = f.compute(f"icmp eq i32 {expf}, {top}")
         if fmt.special is Special.IEEE:
             man_zero = f.compute(f"icmp eq i32 {man}, 0")
             special = f.compute(f"select i1 {man_zero}, i32 {INFINITY}, i32 {FLOAT_NAN}")
             return f.compute(f"select i1 {is_top}, i32 {special}, i32 {finite}")
-        if fmt.special is Special.FN:  # e4m3fn: only the all-ones exponent with the all-ones fraction is NaN
+        if fmt.special is Special.FN:
             man_top_code = f.compute(f"icmp eq i32 {man}, {man_top}")
             is_top = f.compute(f"and i1 {is_top}, {man_top_code}")
         return f.compute(f"select i1 {is_top}, i32 {FLOAT_NAN}, i32 {finite}")

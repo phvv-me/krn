@@ -1,10 +1,3 @@
-"""The thread block cluster of sm_90a and later: blocks that run together and can reach each other's shared memory.
-
-The names are those of `cooperative_groups::this_cluster()`. Only the barrier, the ranks and the dimensions are lowered;
-distributed shared memory (`map_shared_rank`) needs a pointer value the language does not have. A target without
-`Feature.CLUSTERS` refuses these calls at capture, and a cluster needs a cluster launch. Capture lowers every call here
-at its call site, so each body refuses the host call by name."""
-
 from ...types.numbers.integer import u32
 from ..declarations import intercepted_by_capture
 from ..scopes import Dim3

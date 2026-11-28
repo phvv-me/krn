@@ -1,30 +1,3 @@
-"""The constants pass: single assignment, and each constant with the reason it is one (W3).
-
-The bridge hands over today's mutable locals as `local.get` and `local.set`, and leaves every loop, branch and `while`
-as a region that carries nothing. This pass turns the names into single-assignment values, as MLIR's `scf` does:
-
-- a name stored in a loop and defined before it is a region argument of that loop (a `for` carried value, or a `while`
-  one); a name first defined inside the body is a value of the pass it is defined in, never a carry;
-- a name assigned in an `if` and defined before it, or assigned in both arms, is a result of the `if`; a name assigned
-  in one arm only and not defined before is local to that arm, and a read of it after the `if` is refused by name.
-
-Constness is per definition (owner, 2026-11-26: "we try to make everything a constant"). A value whose operands are all
-constants is a constant, whatever the number of times its name is assigned, and its provenance says why:
-
-- `literal`: written in the source (a cast of a literal stays one);
-- `argument`: an entry argument keyed by its launch value, because it is declared `Const` (a pin) or reaches a place
-  where a constant pays (a loop step, the block's threads, an exponent). Such an argument leaves `Kernel.params`;
-- `derived`: computed from constants, with the expression as text (`tile / threads`);
-- `target`: a fact of the target (`group_width`, `shared_bytes`, `wide_store_bytes`, `resident_blocks`, `matrix_unit`,
-  `lanes`) or of its launch (`threads`).
-
-A value carried by a loop, or read from data, is a variable. An `if` on a constant condition keeps its taken arm alone.
-Every constant stands at the top of its body, once for each value, type, provenance and name.
-
-The pass is idempotent and reads no local, so a pass that mints constants (tiles: `per_thread = tile / threads`) folds
-them by running it again, and `TargetFacts` is where each reads the target.
-"""
-
 import operator
 from collections.abc import Collection, Mapping
 from dataclasses import replace
@@ -61,8 +34,8 @@ _WRAPPING = {
     Arith.MUL: operator.mul,
     Arith.WMUL: operator.mul,
 }
-POWERS = frozenset({"pow", "powi", "pown"})  # the names of the intrinsics `x ** p` reaches, whose exponent is a place
-_PURE = (ops.Binary, ops.Unary, ops.Select, ops.Cast, ops.Const)  # what the cone of a constant place may pass through
+POWERS = frozenset({"pow", "powi", "pown"})
+_PURE = (ops.Binary, ops.Unary, ops.Select, ops.Cast, ops.Const)
 
 
 def _integral(type_: Type) -> bool:
@@ -311,8 +284,6 @@ class Folder(Rewriter):
         self.interned: dict[tuple[type, str, Type, Provenance, str | None], Value] = {}
         self.constants: list[ops.Const] = []
 
-    # the kernel
-
     def run(self, kernel: Kernel) -> Kernel:
         self.kernel = kernel
         self.env = {}
@@ -404,8 +375,6 @@ class Folder(Rewriter):
             ),
         )
 
-    # constants
-
     def _const(self, value: ConstValue, type_: Type, provenance: Provenance, name: str | None = None) -> Value:
         """The one constant of this value, type, provenance and name, built at the top of the body."""
         key = (type(value), repr(value), type_, provenance, name)
@@ -479,8 +448,6 @@ class Folder(Rewriter):
             return
         self.copy(op)
 
-    # names to values
-
     def visit_LocalGet(self, op: ops.LocalGet) -> None:
         if (found := self.names.get(op.name)) is None:
             raise Refusal(
@@ -508,8 +475,6 @@ class Folder(Rewriter):
         elif value.name is None:
             self.hints.setdefault(value.id, _identifier(op.name))
         self.names[op.name] = value
-
-    # regions
 
     def visit(self, op: Op) -> None:
         """Visit `op`, unless a raise before it already ended its region: what follows it never runs."""

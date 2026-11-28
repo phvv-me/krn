@@ -1,41 +1,3 @@
-"""The operation core: one table per operation function, resolved from a full signature key.
-
-An operation is a function with a generic body (`@operation`) or with none (`@declaration`). Rows refine it:
-`add_row` gives a typed body for targets, a minimum, requirements, operand types, a result or a reproducibility
-mode; `refuse` gives an explicit refusal with its way out; `native` gives a printed name per dialect and operand types;
-`only` makes a table vendor-only. The directives `missing`, `numerics`, `work` and `Family` state facts of the table.
-
-`resolve` picks the row of highest rank, compared as a tuple: the MRO depth of the most derived target class, then the
-required features, then the arch minimum by value, then the bound type parameters, then the reproducibility modes a row
-is restricted to. Two rows of equal rank that could match one signature raise `AmbiguousLowering` at registration, never
-at a call. Every write to a table bumps its
-version and the generation, and clears the resolution cache, so a key never returns a stale lowering. A capture records
-the versions of the tables it consulted (`recording`), and a cached capture or plan is reused only while they hold.
-
-A body is identified by its function object: the capture resolves each callee in the caller's namespace (see
-`operation_source.function_named`), so an alias, a renamed import, a factory closure and an attribute reach the row of
-the function they name. A body records the digest of every source it reaches at registration, and `verify` refuses a
-body whose source changed since, once per capture.
-
-A row lowers in one of five ways: a body is expanded, a printed name becomes the `Intrinsic` node of that name, which
-the printer spells per dialect, a `compose` row builds the IR itself from the operands, a `compose_aligned` row builds
-it from one operand per argument (None where the call leaves one out), or a refusal names its way out. An operation
-may declare a default for a parameter per target (`defaults`), so every row receives concrete operands. The flags a
-printed name carries (`collective`, `impure`) and the names rows print are indexed here, so the passes and admission
-read them from the operation that prints a name. The `FloatFamily` of the float functions refuses a half-precision
-operand by name in every table. `collective` declares that a call of an operation joins a collective group: the call
-is judged by that group under its runtime conditions, by its public name, and the names its rows print join the group.
-
-A method of a receiver's class lowers as its operation's call does when its body is `math.<name>(self, ...)`, or when
-it is a reduction property (`delegation.delegate_target`), with the receiver as the first operand, with keywords bound
-by the operation's own parameters (B5a). The reductions of a tile are operations of `krn.frontend.reductions` (B5b-1);
-the Tensor methods and the other name-path methods still take krn's own path, and the operator primitive `binary(...)`
-as a capture target is not built yet (B8).
-
-Imports: the core may import the compiler's value types (dtypes, IR, errors, source), since an operation builds IR. It
-must not import a backend printer: a printer registers its spelling with `register_spelling`, and `explain` reads it.
-"""
-
 import ast
 import inspect
 import re
@@ -77,12 +39,12 @@ type Chosen = tuple[FunctionType | None, Mapping[str, int]]
 
 DIALECT_REFUSED: Mapping[tuple[str, Dtype], tuple[str, str]] = {
     ("air", F64): ("Metal has no 64-bit float", "use float32, or launch on an NVIDIA device"),
-}  # the dialect and the dtype it refuses for every operation: (reason, instead); atomic.py refuses 64-bit atomics
+}
 FLOAT32_64 = frozenset({F32, F64})
 CONVERT_HALF = "convert the operand to f32 with .to(T.f32), then call the function"
-PRECISE = "precise"  # the version of the rows with no version name, which every operation has
-NATIVE = "native"  # the version of the device's own function alone: the rows that print a name or build an instruction
-APPROX_BITS = 11  # an approximate version is within 2**-11 of the value on every device, as NVIDIA states its own
+PRECISE = "precise"
+NATIVE = "native"
+APPROX_BITS = 11
 NO_SHUFFLE = "it is a tree of warp shuffles, and this target has no WARP_SHUFFLE: no lane reads another lane's value"
 NO_SHUFFLE_INSTEAD = "run it on an NVIDIA, AMD or Apple GPU, or reduce the values in one thread with a loop"
 
@@ -93,8 +55,8 @@ def no_backend_instead() -> str:
 
 
 NO_HIP = "no HIP lowering of this approximate function has been verified against the compiler yet"
-_SPELLINGS: dict[str, Spelling] = {}  # a printed name's spelling by dialect, registered by each backend
-_LOWERS: dict[str, list[Callable[[str], bool]]] = {}  # the names each dialect's printer spells, by its name tables
+_SPELLINGS: dict[str, Spelling] = {}
+_LOWERS: dict[str, list[Callable[[str], bool]]] = {}
 
 
 class Numerics(StrEnum):
@@ -145,12 +107,12 @@ class Rule:
     row with none is of the precise version, which every type on every target has."""
 
     targets: tuple[type[Target], ...] = ()
-    archs: frozenset[str] = frozenset()  # the architectures of those targets it applies to, such as `neon`
+    archs: frozenset[str] = frozenset()
     minimum: Level | None = None
     requires: frozenset[Feature] = frozenset()
     operands: frozenset[Dtype] | None = None
     binds: tuple[tuple[str, frozenset[Dtype]], ...] = ()
-    ranks: tuple[tuple[str, int], ...] = ()  # the literal rank a node's annotation names for a parameter
+    ranks: tuple[tuple[str, int], ...] = ()
     result: frozenset[Dtype] | None = None
     reproducibility: frozenset[Reproducibility] | None = None
     kinds: frozenset[Container] | None = None
@@ -214,7 +176,7 @@ class Printed:
 @value
 class Native:
     name: str
-    result: Dtype | None = None  # the declared result dtype, None for the first operand's
+    result: Dtype | None = None
 
 
 @value
@@ -275,7 +237,7 @@ class Key:
     reproducibility: Reproducibility
     generation: int
     selectors: tuple[int, ...] = ()
-    ranks: tuple[tuple[str, int], ...] = ()  # the rank of each array argument of a kernel call, by parameter name
+    ranks: tuple[tuple[str, int], ...] = ()
     kind: Container = Container.SCALAR
     route: str | None = None
 
@@ -289,7 +251,7 @@ class Shape:
     """What the checkers under-check of a signature, as values: type parameters, parameters and the return."""
 
     type_parameters: tuple[tuple[str, str, str], ...]
-    parameters: tuple[tuple[str, str, bool, str], ...]  # name, kind, has a default, annotation
+    parameters: tuple[tuple[str, str, bool, str], ...]
     returns: str
 
 
@@ -299,8 +261,8 @@ class Table:
 
     def __init__(self, function: FunctionType, *, kernel: bool = False) -> None:
         self.function = function
-        self.kernel = kernel  # a `@kernel` with `.on` nodes: a kernel's call is not an operation's
-        self.name = function.__qualname__  # the name a message gives; a family names its members by their printed name
+        self.kernel = kernel
+        self.name = function.__qualname__
         self.version = 0
         self.specs: list[Specialization] = []
         self.only: tuple[Entry, ...] = ()
@@ -312,8 +274,8 @@ class Table:
         self.fills: dict[str, Callable[[Target], Concrete]] = {}
         self.selection: Selection | None = None
         self.explicit: set[str] = set()
-        self.method: str | None = None  # the version a call that names none takes, where there are versions
-        self.bounds: dict[tuple[str, type[Target], Dtype], float] = {}  # the units each version states
+        self.method: str | None = None
+        self.bounds: dict[tuple[str, type[Target], Dtype], float] = {}
 
     def _changed(self) -> None:
         self.version += 1
@@ -331,9 +293,9 @@ class Table:
         unknown = sorted(set(fills) - set(named))
         if unknown:
             raise ShapeError(f"{self.name} has no parameter {', '.join(unknown)} to default")
-        for parameter, fill in fills.items():  # a default obeys the literal rule of its parameter, on every target
+        for parameter, fill in fills.items():
             annotation = named[parameter].annotation
-            if get_origin(annotation) is UnionType:  # `T.u32 | None`: the dtype is the arm that is not None
+            if get_origin(annotation) is UnionType:
                 annotation = next(arg for arg in get_args(annotation) if arg is not type(None))
             if not is_sketch_type(annotation):
                 continue
@@ -480,7 +442,7 @@ class Services(ABC):
     def temporary(self, value: Expr) -> Expr: ...
 
 
-_ALIASES: dict[Hashable, FunctionType] = {}  # a builtin that is the same operation as a krn function, by its object
+_ALIASES: dict[Hashable, FunctionType] = {}
 
 
 def same_as[B: Hashable, R](builtin: B, operation_function: Callable[..., R]) -> None:
@@ -493,11 +455,11 @@ def aliased[C: Hashable](callee: C) -> FunctionType | None:
 
 
 _TABLES: dict[FunctionType, Table] = {}
-_EFFECTS: dict[str, Effects] = {}  # the flags of each printed name, from the row that prints it
-_PRINTERS: dict[str, list[Table]] = {}  # the tables that print each name, which admission asks for a refusal
-_COLLECTIVES: dict[str, Collective] = {}  # the collective operations by their public name, such as `warp.sum`
-_LOCK = threading.Lock()  # free-threaded 3.14t is a target: registration is serialized
-_GENERATION = 0  # bumped by every write, so a key built before a write is never resolved again
+_EFFECTS: dict[str, Effects] = {}
+_PRINTERS: dict[str, list[Table]] = {}
+_COLLECTIVES: dict[str, Collective] = {}
+_LOCK = threading.Lock()
+_GENERATION = 0
 _RECORDER: ContextVar[dict[Table, int] | None] = ContextVar("operation_recorder", default=None)
 
 
@@ -609,7 +571,6 @@ def replay(stamp: Stamp) -> None:
 
 def current(stamp: Stamp) -> bool:
     """Whether every table of a stamp is at the version it had when the stamp was taken."""
-    # every launch asks, mostly of an empty stamp, for which a generator would cost more than the test
     return not stamp or all(table.version == version for table, version in stamp)
 
 
@@ -817,12 +778,12 @@ def overlaps(a: Rule, b: Rule, *, operands: bool = True) -> bool:
         or any(issubclass(x, y) or issubclass(y, x) for x in a.targets for y in b.targets)
     )
     bound = all(allowed & other for name, allowed in a.binds for other_name, other in b.binds if name == other_name)
-    results = a.result is None or b.result is None or bool(a.result & b.result)  # MJ1, R3
+    results = a.result is None or b.result is None or bool(a.result & b.result)
     modes = _modes_overlap(a.reproducibility, b.reproducibility)
     kinds = a.kinds is None or b.kinds is None or bool(a.kinds & b.kinds)
     archs = not a.archs or not b.archs or bool(a.archs & b.archs)
-    routes = a.route == b.route  # no call takes rows of 2 versions
-    ranked = all(x == y for name, x in a.ranks for other, y in b.ranks if name == other)  # two ranks are disjoint
+    routes = a.route == b.route
+    ranked = all(x == y for name, x in a.ranks for other, y in b.ranks if name == other)
     shared = not operands or a.operands is None or b.operands is None or bool(a.operands & b.operands)
     return classes and archs and routes and bound and ranked and results and modes and kinds and shared
 
@@ -889,7 +850,7 @@ def _declare(function: FunctionType, body: Body | None) -> None:
         table = Table(function)
         if body is not None:
             _add(table, Specialization(rule=Rule(), lowering=body))
-        _TABLES[function] = table  # last, so a row that fails leaves no half-declared operation (m-8)
+        _TABLES[function] = table
         _bump()
 
 
@@ -1034,7 +995,7 @@ class Approximation:
     sample: str = ""
 
 
-_APPROXIMATIONS: dict[tuple[str, str], Approximation] = {}  # by printed name and printer dialect, from each fast row
+_APPROXIMATIONS: dict[tuple[str, str], Approximation] = {}
 
 
 def approximation(name: str, target: Target) -> Approximation | None:
@@ -1073,7 +1034,6 @@ class Fast(Family):
                 _add(table, Specialization(rule=Rule(targets=(cls,)), lowering=Printed(names=names)))
             half = Refused(reason=f"{table.name} takes f32 operands, not a half-precision float", instead=CONVERT_HALF)
             _add(table, Specialization(rule=Rule(targets=(cls,), operands=HALF), lowering=half))
-            # the AIR dialect refuses float64 before any row (DIALECT_REFUSED), so a target with no float64 needs none
             if not cls.no_float64:
                 strict = f"call the strict `krn.math.{name}`, which takes f64"
                 double = Refused(
@@ -1282,10 +1242,9 @@ def alternatives(
     never: list[str] = []
     for term in Condition.of(conditions[0]).terms:
         vendors = {level.vendor for level in term}
-        if len(vendors) != 1:  # an alternative that joins two vendors never holds: it is dropped, not refused
+        if len(vendors) != 1:
             never.append(" & ".join(map(str, term)))
             continue
-        # a Vendor is the metaclass of the Target classes, which the checkers do not follow to `type[Target]`
         (vendor,) = cast("set[type[Target]]", vendors)
         strongest = max(
             (level for level in term if level.number is not None), key=lambda each: each.number or 0, default=None
@@ -1329,7 +1288,7 @@ def add_row[R, S](
     return register
 
 
-_IMPLS: dict[Location, FunctionType] = {}  # the function of each registered body, by the site its definition starts at
+_IMPLS: dict[Location, FunctionType] = {}
 
 
 def kernel_parameter_type(base: FunctionType, annotation: Hashable) -> str | None:
@@ -1352,14 +1311,14 @@ def annotated_binds(
         annotations.signature(base).parameters.values(), annotations.signature(impl).parameters.values(), strict=True
     ):
         if (name := kernel_parameter_type(base, base_p.annotation)) is None or impl_p.annotation is impl_p.empty:
-            continue  # a parameter the body leaves unannotated keeps what its parent node says of it
+            continue
         spelled = impl_p.annotation
         if base_p.annotation not in base.__type_params__:
-            spelled = get_args(spelled)[0]  # the body spells the container, as the kernel does: `Tile[T.f16]`
+            spelled = get_args(spelled)[0]
         members = _named_types(spelled)
         if not (bounded := _bounded(spelled)) and not all(is_sketch_type(member) for member in members):
             raise ShapeError(f"a body of {base.__qualname__}.on names number types for {name}: {spelled!r}")
-        dtypes = bounded or frozenset(from_sketch(member) for member in members)  # a bound names every type of it
+        dtypes = bounded or frozenset(from_sketch(member) for member in members)
         binds[name] = binds[name] & dtypes if name in binds else dtypes
     for name, dtypes in inherited.items():
         binds[name] = binds[name] & dtypes if name in binds else dtypes
@@ -1478,7 +1437,7 @@ def kernel_route(
         consulted.setdefault(table, table.version)
     if matches := [spec for spec in table.specs if _matches(spec, key)]:
         best = max(matches, key=_rank).lowering
-        if isinstance(best, Body):  # a kernel's rows are bodies only, registered by `add_node`
+        if isinstance(best, Body):
             return best
         raise ShapeError(f"{base.__qualname__} has a row that is not a body, which only `.on` registers")
     if misfit := [(n, r) for n, r in annotated_ranks(base, base, {}).items() if n in ranks and ranks[n] != r]:
@@ -1493,7 +1452,7 @@ def kernel_route(
             f"own annotation does not either (rank {expected})",
             f"add a node, `@{base.__name__}.on` over a body that annotates `{name}` with the rank",
         )
-    if _is_stub(base):  # no body of its own: a pair no row takes has no route, so it is refused by name
+    if _is_stub(base):
         pairs = ", ".join(f"{name}={dtype}" for name, dtype in key.binds) or "no dtype"
         raise TargetError(
             base.__qualname__,
@@ -1501,7 +1460,7 @@ def kernel_route(
             f"no specialization of {base.__name__} takes {pairs} on {target.arch}, and its own body is `...`",
             f"add a `@{base.__name__}.on(<target>)` for this pair, or give the kernel a body",
         )
-    return None  # the kernel's own body runs: it is the generic implementation, so specializing quietly is correct
+    return None
 
 
 @cache
@@ -1548,7 +1507,7 @@ def overload[R, S](
         kinds = frozenset({Container.SCALAR}) if scalar or _branches(implementation) else None
         general = _rule(targets or (Target,), minimum, frozenset(), operands, None, None, None, kinds)
         rule = replace(general, archs=frozenset(archs), route=method)
-        with _LOCK:  # a refusal of the same types on the same target gives way to the body, as in `add_row`
+        with _LOCK:
             table = _table(operation_function)
             table.specs[:] = [s for s in table.specs if not (isinstance(s.lowering, Refused) and s.rule == rule)]
             _add(table, Specialization(rule=rule, lowering=_body(implementation)))
@@ -1672,7 +1631,6 @@ def _check_shape(op: FunctionType, impl: FunctionType, operands: frozenset[Dtype
         if [parameter[:3] for parameter in expected.parameters] != [parameter[:3] for parameter in actual.parameters]:
             raise mismatch
         return
-    # a specialization is scalar; the compiler lifts it elementwise
     if not _same_shape(expected, _narrowed(expected, actual)):
         raise mismatch
 
@@ -1786,7 +1744,7 @@ def signature[R](
     function = _function(op)
     named = {**(binds or {}), **keywords}
     bound: dict[str, Dtype] = dict(inferred or {})
-    if named:  # only a call that binds a type parameter reads the signature
+    if named:
         parameters = annotations.signature(function).parameters
         for keyword, dtype in named.items():
             if keyword not in parameters:
@@ -1920,7 +1878,7 @@ def _matches(spec: Specialization, key: Key, *, with_result: bool = True) -> boo
     bound = dict(key.binds)
     if any(bound.get(name) not in allowed for name, allowed in rule.binds):
         return False
-    known = dict(key.ranks)  # a rank the call does not state is no reason to refuse the row
+    known = dict(key.ranks)
     if any(name in known and known[name] != rank for name, rank in rule.ranks):
         return False
     if with_result and rule.result is not None and key.result not in rule.result:
@@ -1949,7 +1907,7 @@ def resolve(key: Key) -> Lowering:
     ):
         raise ShapeError(f"{table.name} has a row for a named result that applies here, so a call must name its result")
     matches = [spec for spec in table.specs if _matches(spec, key)]
-    if not matches:  # no_backend_instead names the backends; a target that one builds takes the table's types
+    if not matches:
         if choose(key.target).chosen is None:
             return Refused(reason=f"{table.name} has no backend on {key.target.arch} yet", instead=no_backend_instead())
         restricted = any(spec.rule.reproducibility is not None for spec in table.specs)
@@ -2059,9 +2017,9 @@ def seal[**P, R](op: Callable[P, R]) -> None:
     """The import check that a table can always say why it refuses: no generic body needs an instead text."""
     table = _table(_function(op))
     if table.kernel:
-        return  # a kernel's own body is its generic route; a `...` body refuses in `kernel_route`, with its own instead
+        return
     if table.selection is not None and table.selection.default is None:
-        return  # every call selects another operation, whose table says why it refuses
+        return
     if not any(_is_generic(spec) for spec in table.specs) and not table.instead:
         raise ShapeError(f"{table.name} has no generic body, so it needs an instead text for the missing lowering")
 

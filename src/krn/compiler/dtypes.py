@@ -1,6 +1,3 @@
-"""Device number types and the arithmetic of the design: the same type stays, a literal adopts the other side's
-type, and a mix is implicit only when it is lossless between standard widths."""
-
 import math
 import sys
 from enum import Enum, StrEnum, auto
@@ -27,8 +24,8 @@ class Kind(StrEnum):
     PY_FLOAT = auto()
     PACKED = auto()
     COMPLEX = auto()
-    RATIONAL = auto()  # a fraction: its signed numerator, then its unsigned denominator of the same width
-    TOKEN = auto()  # an mbarrier arrival: opaque, with no arithmetic and no comparison
+    RATIONAL = auto()
+    TOKEN = auto()
 
 
 FLOAT_NAMES = {
@@ -69,11 +66,11 @@ class Dtype:
     kind: Kind
     bits: int = 0
     man: int = 0
-    lane: Dtype | None = None  # a packed word's lane type: i8x4 is four sint(8) lanes in one 32-bit word
+    lane: Dtype | None = None
     fnuz: bool = False
-    part: Dtype | None = None  # a complex value's float part type: c64 is two f32 parts
-    signed: bool = True  # False for e8m0: an exponent-only float with no sign bit, no zero and no subnormal
-    packed: bool = False  # two float codes a byte, low nibble first: f4e2m1x2, read-only, packed by a host copy
+    part: Dtype | None = None
+    signed: bool = True
+    packed: bool = False
 
     @property
     def is_complex(self) -> bool:
@@ -164,9 +161,9 @@ class Dtype:
         if self.fnuz:
             special = Special.FNUZ
         elif (self.bits, self.man) == (8, 3):
-            special = Special.FN  # e4m3fn: no infinity, only the all-ones mantissa is NaN
+            special = Special.FN
         elif self.bits in (4, 6):
-            special = Special.NONE  # e2m1, e2m3, e3m2: every code is a number
+            special = Special.NONE
         else:
             special = Special.IEEE
         return _largest(self.bits - self.man - int(self.signed), self.man, special)
@@ -183,7 +180,7 @@ class Dtype:
     def fits(self, value: float) -> bool:
         """Whether a literal can be this type: ints must be in range, a float is in range up to its largest finite
         value, and inf and nan are always in range."""
-        if self.kind is Kind.PY_FLOAT:  # a Python float has no width: it holds every finite double, an int among them
+        if self.kind is Kind.PY_FLOAT:
             return not math.isfinite(value) or abs(value) <= sys.float_info.max
         if self.is_float:
             return not math.isfinite(value) or abs(value) <= self.max_finite
@@ -201,7 +198,7 @@ class Dtype:
             raise TypeError(f"{what} takes {self}, and a Python {type(value).__name__} does not convert to it")
         if self.is_py:
             return value
-        if self.part is not None:  # a real number is the complex value with that real part
+        if self.part is not None:
             return self.part.literal(value, what)
         endless = isinstance(value, float) and not math.isfinite(value) and not self.is_float
         if endless or not self.fits(value):
@@ -247,7 +244,7 @@ def sint(bits: int) -> Dtype:
     return canonical(Dtype(Kind.SINT, bits))
 
 
-SUB_BYTE_INTEGERS = (*(uint(bits) for bits in range(1, 8)), *(sint(bits) for bits in range(1, 8)))  # u1..u7, i1..i7
+SUB_BYTE_INTEGERS = (*(uint(bits) for bits in range(1, 8)), *(sint(bits) for bits in range(1, 8)))
 
 
 def fp(exponent: int, mantissa: int, *, fnuz: bool = False, signed: bool = True) -> Dtype:
@@ -286,31 +283,28 @@ def part_of(complex_type: Dtype) -> Dtype:
 
 
 F16, BF16, F32, F64 = fp(5, 10), fp(8, 7), fp(8, 23), fp(11, 52)
-F128 = fp(15, 112)  # binary128, on the devices with `Feature.FLOAT128`
-F4E2M1 = fp(2, 1)  # one code a byte: the element of a float4 host array, read and written as a narrow float
-F4E2M1X2 = canonical(Dtype(Kind.FLOAT, 4, 1, packed=True))  # two codes a byte, read-only, packed by the host copy
+F128 = fp(15, 112)
+F4E2M1 = fp(2, 1)
+F4E2M1X2 = canonical(Dtype(Kind.FLOAT, 4, 1, packed=True))
 PY_BOOL, PY_INT, PY_FLOAT = (
     canonical(Dtype(Kind.PY_BOOL)),
     canonical(Dtype(Kind.PY_INT)),
     canonical(Dtype(Kind.PY_FLOAT)),
 )
-PY_COMPLEX = canonical(Dtype(Kind.COMPLEX, part=PY_FLOAT))  # a complex literal, of no width until it takes one
+PY_COMPLEX = canonical(Dtype(Kind.COMPLEX, part=PY_FLOAT))
 TOKEN = canonical(Dtype(Kind.TOKEN))
 U1, U8, U16, U32, U64, I32, I64 = uint(1), uint(8), uint(16), uint(32), uint(64), sint(32), sint(64)
 I8X4, U8X4, I16X2, U16X2 = packed(sint(8)), packed(U8), packed(sint(16)), packed(U16)
 F16X2, BF16X2 = packed(F16), packed(BF16)
 C32, C64, C128 = complex_of(F16), complex_of(F32), complex_of(F64)
-C16 = complex_of(fp(4, 3))  # two f8e4m3fn codes, a byte each: stored and converted, as its parts are
-C8 = complex_of(F4E2M1)  # two f4e2m1 codes in one byte, the real one in the low 4 bits: stored and converted
+C16 = complex_of(fp(4, 3))
+C8 = complex_of(F4E2M1)
 STORED_COMPLEX = frozenset({C8, C16})
-COMPLEX = frozenset({C32, C64, C128})  # the complex types a device computes in
+COMPLEX = frozenset({C32, C64, C128})
 Q16, Q32, Q64, Q128 = (rational_of(sint(bits)) for bits in (8, 16, 32, 64))
 RATIONAL = frozenset({Q16, Q32, Q64, Q128})
-INTEGERS = frozenset({U1, U8, U16, U32, U64, sint(8), sint(16), I32, I64})  # the integers the general functions take
-HALF = frozenset({F16, BF16})  # the half precision floats
-# the float an integer operand of a float function converts to: the float of its own width, and f16 for the
-# integers of 8 bits and fewer, which have no float of their width that computes; a value the float does not hold
-# exactly raises in the kernel (owner, 2026-11-17)
+INTEGERS = frozenset({U1, U8, U16, U32, U64, sint(8), sint(16), I32, I64})
+HALF = frozenset({F16, BF16})
 FLOAT_OF = {
     **dict.fromkeys(SUB_BYTE_INTEGERS, F16),
     U8: F16,
@@ -336,7 +330,6 @@ PACKED_DTYPES: dict[type, Dtype] = {
 def is_sketch_type[V](found: Sketch | V | None) -> TypeGuard[type[scalar.Scalar]]:
     """Whether a `krn` value is a number type krn has: `T.f16`, `T.u8`, `T.uint[T.L[3]]`, `T.u8x4`."""
     origins = (integer.uint, integer.sint, floating.fp, floating.cfp, rational.frac)
-    # by identity: each packed type is one object, and `in` would compare an array argument element by element
     return get_origin(found) in origins or any(found is packed for packed in floating.PACKED)
 
 
@@ -357,9 +350,9 @@ def from_sketch[S: scalar.Scalar](sketch: type[S]) -> Dtype:
             return sint(*widths)
         case floating.fp:
             return fp(*widths[:2], fnuz=floating.fnuz in get_args(sketch), signed=floating.fnu not in get_args(sketch))
-        case floating.cfp:  # a complex type names the float type of its two parts
+        case floating.cfp:
             return complex_of(from_sketch(get_args(sketch)[0]))
-        case rational.frac:  # a rational type names the signed type of its numerator, then its denominator's
+        case rational.frac:
             num, den = (from_sketch(part) for part in get_args(sketch))
             if den != uint(num.bits):
                 raise TypeError(f"a fraction takes a denominator as wide as its numerator, unsigned: {num} and {den}")
@@ -372,7 +365,7 @@ SKETCH: dict[Dtype, type[scalar.Scalar]] = {
     for module in (integer, floating, rational)
     for name in dir(module)
     if is_sketch_type(alias := getattr(module, name))
-}  # the named types of krn.T by dtype
+}
 SKETCH[C16], SKETCH[C32], SKETCH[C64], SKETCH[C128] = floating.c16, floating.c32, floating.c64, floating.c128
 SKETCH[C8] = floating.c8
 

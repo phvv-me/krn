@@ -1,9 +1,3 @@
-"""Scalar tags and their 64-bit slot words: the one codec every krn record uses, on the host and on the device.
-
-A signed int is its two's complement word, a uint its value, a float its IEEE bits (a float32 in the low 32 bits of
-the word, zero above them), and a bool 0 or 1. Every word round trips, including UINT 2**64 - 1 and negative INT.
-"""
-
 import struct
 from enum import StrEnum, auto
 

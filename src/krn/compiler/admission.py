@@ -1,10 +1,3 @@
-"""Admission: the features, instructions and shared memory a kernel needs, checked against its target, so no backend
-compiles a construct its target lacks.
-
-A refusal names the feature, the target, the reason and what to do instead, and `Refusal.error()` raises it as a
-`TargetError`.
-"""
-
 from collections.abc import Iterable, Iterator
 
 from .._internals import operation
@@ -41,17 +34,17 @@ def target_refusal(kernel: Kernel, target: Target) -> Refusal | None:
             name = feature.value.replace("_", " ")
             instead = f"use a target with {name}, or remove the construct that needs it"
             return Refusal(feature=name, target=target.arch, reason=why, instead=instead, span=kernel.span)
-    mode = kernel.contract.reproducibility  # the mode the kernel was captured under selects its rows
+    mode = kernel.contract.reproducibility
     for call in _instructions(kernel):
-        if operation.declares(call.name):  # the operation that prints the name resolves it, and names its own refusal
+        if operation.declares(call.name):
             operands = tuple(arg.dtype for arg in call.args)
             if (refused := operation.printed_refusal(call.name, target, operands, mode)) is not None:
                 reason, instead = refused.reason, refused.instead
                 feature = f"the operation {call.name}"
                 return Refusal(feature=feature, target=target.arch, reason=reason, instead=instead, span=call.span)
-            if operation.states_target(call.name, target, operands, mode):  # the printed row names this target
+            if operation.states_target(call.name, target, operands, mode):
                 continue
-        if (entry := catalog.BY_NAME.get(call.name)) is None:  # a packed lane of a general function: its table gates it
+        if (entry := catalog.BY_NAME.get(call.name)) is None:
             continue
         if not entry.available_on(target):
             return Refusal(

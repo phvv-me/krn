@@ -1,12 +1,3 @@
-"""Which lanes of a tile exist.
-
-A tile is read at a position that may run past the edge of its tensor. Those lanes read as zero, which is the visible
-value, but they are *invalid*: an elementwise operation is invalid where any operand is, a reduction skips them (an
-invalid lane is neutral for `max`, `min`, `sum` and `prod` alike, which zero is for the last two only), a matrix product
-counts them as zero, and a store leaves them alone. This module finds the tile variables that can hold such lanes, so
-the printed kernel keeps a validity byte for those and for nothing else.
-"""
-
 import dataclasses
 from collections.abc import Iterator, Mapping
 from functools import cache
@@ -100,9 +91,9 @@ def can_be_invalid(e: Expr, masked: frozenset[str] | set[str]) -> bool:
         case Reduce(op=Reduction.COUNT, operand=operand):
             return can_be_invalid(operand, masked)
         case Blocked(template="mean") | Pad():
-            return False  # a pad's lanes are all valid: the frame and the operand's invalid lanes hold the fill
+            return False
         case FromFragment():
-            return False  # its values are a thread's registers, and a fragment read of an invalid lane is refused
+            return False
         case Local():
             return can_be_invalid(inlined(e), masked)
     return any(can_be_invalid(child, masked) for child in children(e))

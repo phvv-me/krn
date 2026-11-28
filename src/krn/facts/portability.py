@@ -1,8 +1,3 @@
-"""The operations a portable request may rely on: each gives the same bits on every target that has measured its float32
-subnormal behavior and does not flush it. Operations absent here (transcendental functions, rsqrt, `fast.*`, tensor-core
-accumulation, float atomics, float reductions) are not portable. A NaN's payload and sign are unspecified;
-a signed zero is exact."""
-
 from collections.abc import Mapping
 from types import MappingProxyType
 
@@ -12,8 +7,6 @@ from ..errors import SettingError
 from ..types.numbers.floating import FloatingPoint
 from .targets import Target
 
-# bfloat16 is portable for the elementwise entries. Portable sums admit f16, f32 and f64 only: a bfloat16 sum would
-# share its reference dtype with float32 and needs its own rounding path before it can be admitted.
 _FLOAT32 = frozenset({F32})
 _FLOATS = frozenset({F16, BF16, F32, F64})
 _INTEGERS = frozenset(uint(bits) for bits in (8, 16, 32, 64)) | frozenset(sint(bits) for bits in (8, 16, 32, 64))

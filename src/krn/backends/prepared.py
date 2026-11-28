@@ -1,5 +1,3 @@
-"""An encoded launch that later calls of other tensors of the same views queue again, encoding nothing anew."""
-
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING
@@ -8,7 +6,6 @@ if TYPE_CHECKING:
     from ..exceptions.program import ProgramErrors
     from ..runtime.api import HostArgument, Stream
 
-# a launch held to one call's arguments on one stream: each call queues it again for those very objects
 type Pinned = Callable[[tuple[HostArgument, ...]], None]
 
 
