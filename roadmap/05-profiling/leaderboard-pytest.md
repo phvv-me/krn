@@ -1,4 +1,4 @@
-# [ ] The leaderboard as plain pytest {#leaderboard-pytest}
+# [~] The leaderboard as plain pytest {#leaderboard-pytest}
 
 **From the owner, 2026-11-28.** "The goal of the leaderboard is to keep a bunch of examples, grouped by topic or by
 problem, in a way that we compare several competitors, including ours, so that we're clear exactly where we are. It
@@ -38,7 +38,10 @@ file a competitor named by its language (`krn.py`, `torch.py`, `triton.py`, `mlx
   fresh process, as the campaign did.
 
 ## The rows {#leaderboard-rows}
-One Parquet file a session under `evidence/bench/`, ingested by `mb data lake ingest`. One row is one measurement:
+One file a session under `evidence/bench/` (`--bench-json`, the plugin's rows as they are), ingested by `mb data lake
+ingest`; the lake's SQL reads every session at once and writes the Parquet the site loads (`mb data query "SELECT ...
+FROM read_json('krn/krn.py/evidence/bench/*.json')" --out bench.parquet`), so the harness carries no Parquet writer and
+no dependency for one. One row is one measurement:
 
 | Column | Meaning |
 |---|---|
@@ -54,7 +57,9 @@ The site reads an export of `SELECT ... FROM read_parquet(...)` per problem: tim
 and competitor, as a plot or a table.
 
 ## Order {#leaderboard-order}
-1. Parquet rows from the plugin (`--bench-out`), beside today's JSON, checked on one problem on the Mac and silo.
-2. The CLI and report layers deleted; `mb.toml` tasks become pytest lines.
+1. Done 2026-11-28 (`1612a86`): the CLI, campaign and report layers deleted, 121k tokens to 54k; vector add and
+   softmax run by plain pytest on the M4 Pro with the slimmed harness first on the path.
+2. The environments install the harness from `tests/bench/harness` (the workspace's `mb.toml`, a re-lock, each host's
+   setup), and `packages/kbench` goes.
 3. The folders moved under topics, by script, with every reference to a folder name updated.
 4. One round on every owned device into the lake, and the site's first dynamic page from it.

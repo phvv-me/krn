@@ -25,18 +25,39 @@ The dated sections this page held until 2026-11-18, the log of `krn.math` it hel
   - The conv mirror is the tree now (it is a strict successor of the tree and of the 0.0.2 copy: a three-way
     comparison found no file newer in either). Local `main` points at `math-surface`'s commit (63 ahead of
     `origin/main`, unpushed; a push to `main` with version 0.0.2 publishes, so it waits for the owner).
-  - On this tree: ruff, format, pyrefly and ty clean; the device-free tests pass; the M4 Pro hardware suite is the
-    gate in progress. The Metal Toolchain was reinstalled (it lived in `~/Library/Developer`, which was trashed).
+  - Committed on `main` with the owner's word (2026-11-28: "You can commit now and organize everything so that you
+    can point to main"), unpushed: `b43a0ab` the base, `e667474` the math test, `1612a86` the leaderboard by pytest
+    alone, `acd84d4` 6 test fixes.
+  - Gate on the M4 Pro (2026-11-28): ruff, format, pyrefly and ty clean; the device-free tests pass; the hardware
+    suite without the math table, 2,686 tests, failed 11, of which 6 are fixed. The 5 left: the fast exp of a half or
+    double is no longer refused (`test_fast_math`), e8m0's smallest scale on a GPU that flushes subnormals
+    (`test_narrow_formats`), the default exp against a tight tolerance (`test_operation_forms[exp]`), a 64-bit
+    elementwise refusal that no longer raises (`test_tensor_elementwise`), all 4 failing alike on the tree of before
+    the conv copy, and a function over `float8_e8m0fnu` through float32 (`test_tabled_types`), new with the conv
+    line. The gate's recipe: `--deselect tests/integration/math/test_cells.py` was the old spelling; the suite now
+    has no table to leave out.
+  - silo (RTX 5080): its board parts 3 and 4 were cancelled with the owner's word, and it runs the same suite and
+    every example on the committed base.
 - **The program from here** (owner, 2026-11-28: "reorganize the code and ensure that everything is kept simple
   and neat", "I don't want any lost features", "the goal here is to reduce the number of tokens"), in order:
-  1. Dead code out: modules nothing imports (41.7k tokens removed on 2026-11-28, 1,549k to 1,507k by bytes / 4),
-     then the old printer path (`backend.lower` of the CUDA, Metal and CPU backends and what only it reaches): a form
-     the IL does not take yet raises `NotImplementedError` that says it comes later.
-  2. Every step gated on the M4 Pro and on an NVIDIA card (silo once its board part ends).
-  3. Fewer tokens: shorter names, fewer imports and casts, comprehensions, third-party libraries where they
-     replace our code; `compiler/capture.py` (7.5k lines) and `nvvm/` first.
-  4. The leaderboard as plain pytest (no CLI of its own), grouped by topic, dispatched by mainboard, its rows in
-     Parquet in the lake for the site's plots (example by size, type, device and competitor).
+  1. Dead code out. Done: 41.7k tokens of modules nothing imports; the math table (44k tokens of code, a 3.4 MB
+     ledger and 9,936 generated cells) replaced by `tests/integration/test_math_functions.py`, 166 lines that read
+     the functions from `krn.math` and check them at f4, f6, f8, f16, bf16 and f32 (owner: "loops through everything
+     that is implemented in current math, using Python inspection"; the special functions run with `--math`); the
+     leaderboard harness from 121k tokens to 54k.
+  2. The old printer path out (`backend.lower` of the CUDA, Metal and CPU backends and what only it reaches: about
+     75k tokens of `_internals/nvvm` that the IL never imports, more inside the shared modules). On the M4 Pro, 92 of
+     2,897 builds of the suite still take it, for these forms, which then raise a `NotImplementedError` that says the
+     form comes later, until each is built on the IL: exception regions (`Try`, 30 builds), block templates
+     (`Blocked`, 16, the pooling kernels), `tile.reshape` (12, matvec and vecmat), an element packed below a byte
+     (6), a collective under a run-time lane mask (5), cache hints (8), a block-scope atomic (4), a constant in a
+     tile (4), `print` in a kernel (3), `async_copy` (2), a complex lane exchange (2).
+  3. Fewer tokens. Measured on 2026-11-28 (bytes / 4): docstrings and comments are 420k of 1,507k (28%), imports 80k
+     (31k of them in `krn.math`, one function a file), `compiler/capture.py` is one file of about 9,700 lines.
+     Shorter names, fewer imports, comprehensions, third-party libraries where they replace our code.
+  4. The leaderboard ([#leaderboard-pytest](05-profiling/leaderboard-pytest.md)): the environments installed from
+     `tests/bench/harness` and `packages/kbench` removed, the folders under topics, the 6 narrow types, one round
+     on every device into the lake, the site's first page from it.
   5. A second NVIDIA backend that writes CUDA-Python source beside the NVVM one, and types read from a checker
      (pyrefly or ty) where the compiler now needs casts.
 - **Working in the 0.0.2 copy** (2026-11-28): ruff, format, pyrefly and ty clean; the device-free tests pass.
