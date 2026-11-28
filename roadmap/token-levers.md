@@ -55,3 +55,46 @@ Measured and not a lever: functions of the same shape under another name (26 sha
 The old printers (6) and the comments (3) follow the gates that are running. Then the leaderboard (1), with its move
 under topics and the block-scaled types, since it is the largest and the code is ours to shape. The roadmap (2) with
 task 12. The special functions (4) and `capture.py` (5) each need the owner's word on the design first.
+
+## One suite out of the leaderboard, the integration tests and the examples {#one-suite}
+Owner, 2026-11-28: "merge bench and integration and examples together to be a single thing, keeping coverage more or
+less the same. The benchmark is also testing the code." Today the three hold 1,808k tokens (1,188k, 403k, 217k) and say
+the same thing three times: a softmax is an example file, an integration test against NumPy and a leaderboard folder
+against the competitors.
+- **The unit is a problem**: one folder under a topic with krn's kernel written as a user would write it (the example),
+  a float64 reference (the check) and the competitors' versions (the timing). One pytest item a problem, type, size and
+  device: it always checks krn against the reference, and times krn and the competitors when timing is asked
+  (`--bench`). So `pytest suite/` is the integration gate and `pytest suite/ --bench` the leaderboard.
+- **`common/`** holds what every problem shares: the `device` argument filled from `krn.devices()` (in place of 1,055
+  written loops), the reference check in places of the type, the block-scaled codec, one scaffold a competitor
+  language, the row writer. Hypothesis draws the operands where a table is written today.
+- **Coverage**: an integration test of a refusal, an error or a debug feature has no competitor; it stays a plain test
+  in the same tree. The census of what each integration file checks comes first, so nothing is dropped unseen.
+
+## The special functions as families {#special-families}
+Owner, 2026-11-28: "Keep the special functions, but maybe we can merge some of them into more general versions that
+can get parameters to specialize into the specific versions." Measured in `krn.math.core`, public functions only:
+Bessel and kin 37 functions and 17k tokens, orthogonal polynomials 43 and 9k, gamma and beta 25 and 10k, the error
+function and integrals 54 and 28k, distributions 18 and 4k, everything else 198 and 62k; private helpers 56k.
+- One general function a family, with the parameter that names the member: `bessel(x, kind, order, scaled)` behind
+  `j0`, `j1`, `y0`, `i0e`, `k1` and the rest; `orthopoly(n, x, family)` behind the 43 polynomial names; a distribution
+  by family with `cdf`, `sf` and `inverse`. The named functions stay as one line each (`j0 = bessel.on(kind="j",
+  order=0)`), which is the variant graph krn already has (`@parent.on`), so nothing leaves the public surface.
+- The inspection test (`--math all`) is the gate: every name must still match SciPy after each merge.
+
+## Backends that plug in with little code {#backend-kit}
+Owner, 2026-11-28: "integrate with CUDA-Python and other compiler backends more efficiently." Measured: the checked IR
+and its capture are 272k tokens, the IL 155k (ops, passes 70k, legal 23k), the LLVM text printers 20k on top of 160k
+of shared and old `_internals/nvvm`, and a backend's own glue 34k (`backends/`) plus 41k (`runtime/`) plus 19k
+(`_internals/cuda`) or 13k (Metal). The `Backend` class has 15 methods, 5 abstract.
+- **Today's obstacle**: the two backends that print a source of their own (CuTe, cuTile) read the checked IR through
+  the old `lower`, not the IL, so the old lowering (`compiler/boundary.lower`, `_internals/passes.py`) stays alive for
+  them and for admission. A CUDA-Python source backend written that way would be a third reader of the old IR.
+- **The kit**: every backend takes one input, the legal IL (72 operation classes), and is four small parts: a legal
+  table (which operations the target spells, about 2k tokens for Apple or NVIDIA today), a printer (one method an
+  operation class to the backend's text: LLVM IR today, Python source for a CUDA-Python backend), a toolchain (text to
+  a loaded module) and a launcher. CuTe and cuTile move onto it, the old lowering goes, and admission reads the IL's
+  own verifier.
+- **Order**: (1) the old printers' code out; (2) a printer protocol cut from `il/print/printer.py` (9k) so that the
+  LLVM printer is its first implementation; (3) the CUDA-Python source printer as the second, on the examples the
+  NVVM one already runs; (4) CuTe and cuTile as the third and fourth, then `boundary.lower` deleted.
