@@ -1,9 +1,7 @@
 from typing import overload
 
-from ...frontend.declarations import intercepted_by_capture
-from ...frontend.tensor import Tensor
-from ...frontend.tile import Rank, Tile
 from ...types.numbers.scalar import Scalar
+from ._base import Rank, Tensor, Tile, intercepted_by_capture
 
 
 @overload

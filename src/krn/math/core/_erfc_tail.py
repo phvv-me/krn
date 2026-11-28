@@ -1,5 +1,4 @@
-from ...frontend.kernel import kernel
-from ...types.numbers.floating import fp
+from ._base import fp, kernel
 from .exp import exp
 from .poly import poly
 from .recip import recip

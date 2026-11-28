@@ -135,11 +135,7 @@ def _findings(roadmap: Roadmap, files: dict[str, str]) -> Iterator[Finding]:
 
 
 def audit_roadmap(*, roadmap: RoadmapOption = FOLDER) -> None:
-    """Print each path, test and item id the roadmap cites that the tree or the item's state does not support.
-
-    Exit 1 when a finding is an error: an accepted item citing missing proof, a test outside the test homes, or a
-    retired item or unknown dependency. Planned paths of open items are notes.
-    """
+    """Print each path, test and item id the roadmap cites that the tree or the item's state does not support."""
     loaded = Roadmap.load(roadmap)
     found = list(_findings(loaded, _files(roadmap)))
     current = None

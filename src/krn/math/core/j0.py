@@ -1,9 +1,5 @@
-from ... import math
 from ..._internals.forms import RealVersioned
-from ..._internals.operation import operation
-from ...facts.targets import Apple
-from ...frontend.kernel import kernel
-from ...types.numbers.floating import f32, fp
+from ._base import Apple, f32, fp, kernel, math, operation
 from ._hankel_pq import _hankel_pq
 from ._miller_j01 import _miller_j01
 
@@ -78,11 +74,7 @@ def _j0_series[F: fp](x: F) -> F:
 @kernel
 def _j0_zeros[F: fp](x: F) -> F:
     """J0(x) for x up to ZEROS_END, exact next to its zeros 2.4048 and 5.5201: J0 = (z - Z1)(z - Z2) G(z) / (z + 4)
-    with z = x**2.
-
-    Z1 and Z2 are the squares of the 2 zeros, each written as a head of 24 bits, whose difference from z is exact, and
-    a tail; the rounding of x * x is carried as `lost`. ZEROS_SERIES is the Chebyshev series of degree 14 of
-    G(z) = (z + 4) J0(sqrt z) / ((z - Z1)(z - Z2)) on [0, 64], computed at 40 digits, within 1e-15 of G."""
+    with z = x**2."""
     z = x * x
     lost = math.fma(x, x, -z)
     factors = ((z - Z1_HEAD) - Z1_TAIL + lost) * ((z - Z2_HEAD) - Z2_TAIL + lost)
@@ -98,10 +90,7 @@ def _j0_miller[F: fp](x: F) -> F:
 
 @kernel
 def _j0_hankel[F: fp](x: F) -> F:
-    """J0(x) past MILLER_END by Hankel's expansion: sqrt(2 / (pi x)) (P cos(x - pi/4) - Q sin(x - pi/4)).
-
-    The cosine and the sine of x - pi/4 are (cos x + sin x) / sqrt 2 and (sin x - cos x) / sqrt 2, so the phase is
-    never subtracted from a large x, which would round it away; INV_ROOT_PI is sqrt(2 / pi) / sqrt 2."""
+    """J0(x) past MILLER_END by Hankel's expansion: sqrt(2 / (pi x)) (P cos(x - pi/4) - Q sin(x - pi/4))."""
     p, q = _hankel_pq(x, x * 0.0)
     return INV_ROOT_PI / math.sqrt(x) * ((p + q) * math.cos(x) + (p - q) * math.sin(x))
 
@@ -131,14 +120,7 @@ def j0[F: fp](x: F) -> F:
 
 @j0.on(Apple, method="approx")
 def _(x: f32):
-    """The approximate J0 of an f32 on an Apple GPU: one polynomial or one wave, no series.
-
-    The form is that of Cephes's single precision j0f, with coefficients fitted again in float32: up to SERIES_END,
-    (z - Z1) NEAR_TERMS(z) with z = x**2; past it MODULUS(q) sqrt(q) cos(x - pi/4 + lag) with q = 1/x and
-    lag = q PHASE(q**2), which is below 0.06. The cosine is expanded into cos(x) and sin(x) times the short series of
-    the lag, so the phase is never added to a large x, and the amplitude takes rsqrt(x), since 1/x is subnormal at
-    2**127 and an Apple GPU reads that as 0. Measured on apple_m4 against SciPy: within 4.6e-7 of the value on
-    [0, 50], 3e-8 on (50, 1e4] and 4e-11 from 2**24 to 2**60."""
+    """The approximate J0 of an f32 on an Apple GPU: one polynomial or one wave, no series."""
     size = math.abs(x)
     z = size * size
     near = (z - Z1) * math.poly(z, NEAR_TERMS)

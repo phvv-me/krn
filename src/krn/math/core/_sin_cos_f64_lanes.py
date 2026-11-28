@@ -1,21 +1,10 @@
-from ... import math
-from ...frontend.kernel import kernel
-from ...types.numbers.floating import f64
 from ...types.numbers.integer import i64
+from ._base import f64, kernel, math
 
 
 @kernel
 def _sin_cos_f64_lanes[D: f64](x: D) -> tuple[f64, f64]:
-    """The sine and the cosine in f64 with no call and no branch, from one reduction, up to a size of 1e6.
-
-    x is n pi/2 + r with n whole and r within pi/4: pi/2 is taken off in 3 parts, the first 2 of 33 bits, so their
-    products with n are exact. What the last 2 differences round away is kept (`lost`) and joins each result before
-    its one last rounding, with the cubic term of the sine and inside the bracket of the cosine, which is fdlibm's
-    form, 1 or 3/4 less a small difference. The polynomials are fdlibm's, through r**13 and r**14. The sine of a zero
-    is that zero, and an infinity or a NaN gives NaNs.
-    The sine, measured over 16,384 values of each range on an M4 Pro: 0.61 places up to 0.7, 0.86 up to 8, 0.84 up
-    to 1000, 0.89 up to 1e6, and 0.50 at the 3,180 values beside the first 636 multiples of pi/2; libm is within
-    0.80. Without `lost` and with the cosine as 1 + z (...) it was 1.18, 1.35 and 1.86."""
+    """The sine and the cosine in f64 with no call and no branch, from one reduction, up to a size of 1e6."""
     n = math.rint(x * 0.6366197723675814)
     first = math.fma(n, -1.5707963267341256, x)
     coarse = math.fma(n, -6.077100506303966e-11, first)
@@ -27,10 +16,7 @@ def _sin_cos_f64_lanes[D: f64](x: D) -> tuple[f64, f64]:
 
 @kernel
 def _sin_cos_f64_quick(x: f64) -> tuple[f64, f64]:
-    """The pair without what the reduction loses, for a size up to 1000: the sine within 1.2 places.
-
-    For a caller whose own product or quotient costs more places than `lost` saves, as a complex function does: the
-    sine of a `c128` is within 2.3 places with either pair, and takes 0.3 ns a value less with this one."""
+    """The pair without what the reduction loses, for a size up to 1000: the sine within 1.2 places."""
     n = math.rint(x * 0.6366197723675814)
     coarse = math.fma(n, -6.077100506303966e-11, math.fma(n, -1.5707963267341256, x))
     sine, cosine = _of_remainder(math.fma(n, -2.0222662487959506e-21, coarse), f64(0.0))

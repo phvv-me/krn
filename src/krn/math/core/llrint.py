@@ -1,7 +1,5 @@
-from ... import math
-from ..._internals.operation import operation
-from ...types.numbers.floating import fp
 from ...types.numbers.integer import i64
+from ._base import fp, math, operation
 
 
 @operation

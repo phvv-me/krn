@@ -28,11 +28,7 @@ class ArgumentBlock:
     entries: tuple[Entry, ...]
 
     def loads(self, dialect: Dialect) -> list[str]:
-        """The entry block's definition of each entry under its parameter's name.
-
-        A number is loaded as its own type from the start of its word, where the host wrote its low bytes. A buffer's
-        word is loaded as an i64 and made a pointer. A folded number is defined by its instruction after the loads, the
-        later entries first, since the stride of an axis is computed from the stride of the next one."""
+        """The entry block's definition of each entry under its parameter's name."""
         lines: list[str] = []
         block = f"%{llvm_name(BLOCK)}"
         for index, entry in enumerate(self.entries):
@@ -64,11 +60,7 @@ class ArgumentBlock:
 
 
 def split(parameters: tuple[Parameter, ...], dialect: Dialect) -> tuple[tuple[Parameter, ...], ArgumentBlock | None]:
-    """The parameters Metal binds as arguments, and the block that carries the rest.
-
-    On AIR every number is an entry, then each buffer past the `BOUND` that stay arguments, and the block is the last
-    argument. A kernel with no number and at most `BIND_LIMIT` buffers has no block, and NVVM never has one: its
-    parameters come back whole."""
+    """The parameters Metal binds as arguments, and the block that carries the rest."""
     if not dialect.typed:
         return parameters, None
     numbers = tuple(parameter for parameter in parameters if _is_number(parameter))

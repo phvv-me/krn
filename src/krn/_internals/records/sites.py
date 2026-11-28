@@ -12,11 +12,7 @@ MAX_SITE_ID = 0xFFFF
 
 @value
 class Site:
-    """Where a call or raise is: its kernel, file, line and column (0 when unknown), and its id once interned.
-
-    Two sites that differ in any field are different sites, so the kernel, the column and every subclass field decide
-    identity, and a call captured twice on one line is one site only when everything else matches.
-    """
+    """Where a call or raise is: its kernel, file, line and column (0 when unknown), and its id once interned."""
 
     id: int = UNASSIGNED
     kernel: str
@@ -29,11 +25,7 @@ class Site:
 
 
 class SiteTable[S: Site]:
-    """The sites of a program, numbered 0, 1, 2 in the order they were interned.
-
-    `intern` returns the stored site equal to the one given in every field but the id, so interning a site twice keeps
-    its id. The id is what a record carries, so the table refuses a site past MAX_SITE_ID.
-    """
+    """The sites of a program, numbered 0, 1, 2 in the order they were interned."""
 
     def __init__(self) -> None:
         self._sites: list[S] = []

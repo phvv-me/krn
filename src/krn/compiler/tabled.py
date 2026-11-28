@@ -32,11 +32,7 @@ def _erfc(x: float) -> float:
 
 
 def _gelu(x: float) -> float:
-    """x times the standard normal distribution at x, the exact Gaussian form.
-
-    The distribution is half the complementary error function of -x / sqrt(2), which keeps its digits far below
-    zero, where 1 + erf cancels to nothing: a `bf16` holds the result there. Minus infinity times the zero of the
-    distribution is a NaN, as the float bodies of `gelu` and the libraries give."""
+    """x times the standard normal distribution at x, the exact Gaussian form."""
     return 0.5 * x * math.erfc(-x / math.sqrt(2.0))
 
 
@@ -112,12 +108,7 @@ def _divided(x: complex, y: complex) -> complex:
 
 
 def _signed(exact: Callable[[complex], complex], host: Callable[[complex], complex], z: complex) -> complex:
-    """A function of a complex value with the sign C99 gives each zero part, as `exp(x - 0j)` is `e**x - 0j`.
-
-    exact: the standard library's function, which keeps those signs and raises past the range of a float64.
-    host: NumPy's, which returns the infinity or the NaN there, and which loses the sign of a zero part of an
-        exponential or a sine: it is asked above the real axis, and a value below is the conjugate of its mirror,
-        which holds for each function tabled."""
+    """A function of a complex value with the sign C99 gives each zero part, as `exp(x - 0j)` is `e**x - 0j`."""
     try:
         return exact(z)
     except OverflowError, ValueError:
@@ -211,11 +202,7 @@ def encode(fmt: FloatFormat, value: float) -> int:
 
 
 def _scale_code(fmt: FloatFormat, value: float) -> int:
-    """The code of the unsigned power of two of `fmt` that `value` rounds to.
-
-    The exponent rounds up from 1.5 of its power of two, as the conversion of the format does. A positive value past
-    either end is held at that end, an infinity at the largest, and a zero, a negative value and a NaN have no
-    code, so they are the all-ones one."""
+    """The code of the unsigned power of two of `fmt` that `value` rounds to."""
     top = (1 << fmt.bits) - 1
     if not value > 0:
         return top
@@ -226,9 +213,7 @@ def _scale_code(fmt: FloatFormat, value: float) -> int:
 
 
 def _signs_of_values(fmt: FloatFormat, name: str) -> bytes:
-    """The table of a sign function of a format with no sign bit to act on: a function of the value.
-
-    An FNUZ format has its sign bit alone as its NaN, and an unsigned scale has no sign bit at all."""
+    """The table of a sign function of a format with no sign bit to act on: a function of the value."""
     values, codes = fmt.table, range(1 << fmt.bits)
     if name == "copysign":
         return bytes(encode(fmt, math.copysign(values[a], values[b])) for a in codes for b in codes)

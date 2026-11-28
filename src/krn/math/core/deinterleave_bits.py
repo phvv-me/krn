@@ -1,14 +1,23 @@
 from typing import overload
 
-from ..._internals.operation import Services, compose, operation
 from ...compiler.dtypes import U16, U32, U64
-from ...compiler.ir import Const, Expr, Op
-from ...errors import Span
-from ...facts.targets import Target
-from ...frontend.declarations import intercepted_by_capture
-from ...frontend.tile import Rank, Tile
-from ...types import u32
-from ...types.numbers.integer import u8, u16, u64
+from ...types.numbers.integer import u8
+from ._base import (
+    Const,
+    Expr,
+    Op,
+    Rank,
+    Services,
+    Span,
+    Target,
+    Tile,
+    compose,
+    intercepted_by_capture,
+    operation,
+    u16,
+    u32,
+    u64,
+)
 from ._bit_steps import _bit_steps
 from ._operand_sets import BIT_COMPACTION, NARROWER, Shape
 

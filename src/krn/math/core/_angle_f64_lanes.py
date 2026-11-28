@@ -1,17 +1,9 @@
-from ... import math
-from ...frontend.kernel import kernel
-from ...types.numbers.floating import f64
+from ._base import f64, kernel, math
 
 
 @kernel
 def _angle_f64_lanes[D: f64](y: D, x: D) -> f64:
-    """The angle of the point (x, y) in (-pi, pi], in f64, with no call and no branch; within 1.24 places.
-
-    One quotient brings the slope into Cephes' `atan` range: -|x| / |y| past a slope of tan(3 pi / 8), with pi/2
-    added back; (|y| - |x|) / (|y| + |x|) past 0.66, with pi/4; |y| / |x| below. The arctangent of the quotient w is
-    w + w**3 P(w**2) / Q(w**2). A negative x turns the angle to pi less it, and the sign is that of y. Both parts
-    zero give a NaN, since their quotient is one: the caller keeps its other route for that point. Over 2.1 million
-    points it takes 0.34 ns a value on an M4 Pro, where libm's `atan2` takes 2.42 and is within 0.71 places."""
+    """The angle of the point (x, y) in (-pi, pi], in f64, with no call and no branch; within 1.24 places."""
     up, along = math.abs(y), math.abs(x)
     big, mid = up > 2.414213562373095 * along, up > 0.66 * along
     below = up if big else up + along if mid else along

@@ -430,11 +430,7 @@ class ExampleHeader:
 
 def read_example_header(name: str, docstring: str, milestones: int) -> ExampleHeader:
     """The header of an example docstring: title, teaching text, then `Milestone:`, `Topics:` and `Needs:` lines, and a
-    `Planned:` line when the example is planned.
-
-    name: the example, for errors.
-    milestones: how many milestones the roadmap has; `Milestone:` numbers one of them.
-    """
+    `Planned:` line when the example is planned."""
     title, _, rest = docstring.partition("\n")
     if not title.strip():
         raise SpecError(f"{name} needs a module docstring whose first line is its title")
@@ -581,13 +577,7 @@ def _entry(root: Path, example: Example) -> dict[str, Json]:
 
 
 def examples(root: Path, milestones: int) -> list[dict[str, Json]]:
-    """Read the numbered examples of `working/` and `planned/` in `root`, in number order.
-
-    An ID is the file stem, so a `Needs:` names an example in either folder, and each entry records its `status` from
-    its folder. A script and a notebook are read alike: a notebook's header is its first markdown cell. A `.md` sketch
-    in `planned/` is an entry with its title only.
-    milestones: how many milestones the roadmap has, which bounds every `Milestone:`.
-    """
+    """Read the numbered examples of `working/` and `planned/` in `root`, in number order."""
     read = [_read_example(path, milestones) for path in _example_files(root)]
     _refuse_repeated_numbers(read)
     ids = {example.id for example in read}

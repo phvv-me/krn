@@ -1,6 +1,4 @@
-from ..._internals.operation import operation
-from ...types import i32
-from ...types.numbers.floating import fp
+from ._base import fp, i32, operation
 from ._hermite_next import _hermite_next
 from ._hermite_start import _hermite_start
 

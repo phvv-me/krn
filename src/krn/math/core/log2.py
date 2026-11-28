@@ -1,11 +1,22 @@
-from ..._internals.forms import Versioned
-from ..._internals.operation import native, operation
-from ...compiler.dtypes import BF16, F16
-from ...facts.targets import CPU, NV, Apple
-from ...frontend.declarations import intercepted_by_capture
-from ...frontend.scopes import libm as _libm
-from ...types.numbers.floating import bf16, f16, f32, f64, fp
-from ...types.numbers.integer import u16, u64
+from ...compiler.dtypes import BF16
+from ._base import (
+    CPU,
+    F16,
+    NV,
+    Apple,
+    Versioned,
+    _libm,
+    bf16,
+    f16,
+    f32,
+    f64,
+    fp,
+    intercepted_by_capture,
+    native,
+    operation,
+    u16,
+    u64,
+)
 from ._half_log2_scaled import _half_log2_scaled
 from ._half_settled import _half_settled
 from .bitcast import bitcast
@@ -34,26 +45,20 @@ def log2[F: fp](x: F) -> F:
 
 @log2.on
 def _(x: f16 | bf16):
-    """The base-two logarithm of a half on a device with no function for the type.
-
-    It is computed on the integers of the bits of x."""
+    """The base-two logarithm of a half on a device with no function for the type."""
     return _half_log2_scaled(x, u64(4611686018427387904))
 
 
 @log2.on(CPU)
 def _(x: f16 | bf16):
-    """The base-two logarithm of a half on a CPU, exact on every code.
-
-    It is the f32 function, and the f64 one where f32 cannot settle the rounding (`_half_settled`)."""
+    """The base-two logarithm of a half on a CPU, exact on every code."""
     fast = log2(x.to(f32))
     return fast.to(x.dtype) if _half_settled(fast, x) else log2(x.to(f64)).to(x.dtype)
 
 
 @log2.on(Apple)
 def _(x: bf16):
-    """The base-two logarithm of a bf16 on an Apple GPU, which has no f64 and reads a subnormal as zero.
-
-    It is the f32 function, and the integer form where f32 cannot settle the rounding or x is no normal number."""
+    """The base-two logarithm of a bf16 on an Apple GPU, which has no f64 and reads a subnormal as zero."""
     fast = log2(x.to(f32))
     settled = (bitcast(x, u16) & 0x7F80) != 0 and _half_settled(fast, x)
     return fast.to(x.dtype) if settled else _half_log2_scaled(x, u64(4611686018427387904))

@@ -170,9 +170,7 @@ def scan_rows[E: T.Scalar, D: T.Scalar, A: Ordered](
 
 @kernel
 def _lane_total[A: Ordered](x, position, acc: type[A]) -> A:
-    """The sum of a lane's values from `position`, in the accumulator.
-
-    A chunk is whole steps, so only a row's end cuts a lane's values."""
+    """The sum of a lane's values from `position`, in the accumulator."""
     row, i = position
     total = acc(0)
     for k in range(SCAN_STEP):
@@ -285,9 +283,7 @@ def _working(element: Dtype) -> Dtype:
 
 
 def _scanned(source: Tensor, axis: int) -> tuple[Tensor, tuple[int, ...], Tiles]:
-    """`source` as a rank-3 (outer, n, inner) view with `axis` in the middle.
-
-    It comes with the axis order that put it there and the launch of one block per outer row and 64 inner columns."""
+    """`source` as a rank-3 (outer, n, inner) view with `axis` in the middle."""
     rank = len(source.shape)
     if not 1 <= rank <= 3:
         raise TypeError(f"scan takes a tensor of rank 1 to 3, and this tensor has rank {rank}")

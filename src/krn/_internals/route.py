@@ -47,36 +47,3 @@ class Verdict(StrEnum):
     PASS = auto()
     FAIL = auto()
     NOT_RUN = auto()
-
-
-@value
-class SupportClaim:
-    """What one route did for one subject, stage by stage. Compiling is not running and running is not accurate, so
-    each stage carries its own verdict, and a stage that did not run is NOT_RUN. Accuracy needs a passing execution."""
-
-    route: RouteIdentity
-    subject: str
-    compile: Verdict
-    execute: Verdict = Verdict.NOT_RUN
-    accuracy: Verdict = Verdict.NOT_RUN
-
-    def __post_init__(self) -> None:
-        if not self.subject:
-            raise ValueError(f"a support claim names the subject it is about, got {self!r}")
-        if self.accuracy is not Verdict.NOT_RUN and self.execute is not Verdict.PASS:
-            raise ValueError(f"accuracy of {self.subject!r} was checked without a passing execution")
-
-    @property
-    def supported(self) -> bool:
-        """True only when the route compiled, ran and matched the reference. A compile-only claim is never supported."""
-        return all(stage is Verdict.PASS for stage in (self.compile, self.execute, self.accuracy))
-
-    @property
-    def record(self) -> dict[str, str | dict[str, str | list[str] | None]]:
-        return {
-            "route": self.route.record,
-            "subject": self.subject,
-            "compile": self.compile,
-            "execute": self.execute,
-            "accuracy": self.accuracy,
-        }

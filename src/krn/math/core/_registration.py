@@ -4,14 +4,10 @@ from types import FunctionType
 
 from ..._internals.forms import underlying
 from ..._internals.operation import Container, add_row, has_row_for, refuse, selects
-from ...compiler.dtypes import C64, C128, COMPLEX, F32, F64, HALF, I32, INTEGERS, RATIONAL, U1, Dtype
+from ...compiler.dtypes import C64, C128, COMPLEX, F32, F64, HALF, I32, RATIONAL, U1, Dtype
 from ...compiler.ir import Binary as BinaryNode
-from ...compiler.ir import Expr, Op, Select
+from ...compiler.ir import Select
 from ...compiler.source import plain
-from ...errors import Span
-from ...facts.targets import CPU, NV, Apple, Target
-from ...frontend.tensor import Tensor
-from ...frontend.tile import Tile
 from ...types.numbers.scalar import Scalar
 from ...types.rounding import ra, rd, rn, ru, rz
 from .. import (
@@ -29,6 +25,7 @@ from .. import (
     wide_rows,
 )
 from ._average import _average
+from ._base import CPU, INTEGERS, NV, Apple, Expr, Op, Span, Target, Tensor, Tile
 from ._operand_sets import FLOATS, PACKED, PACKED_FLOAT, UNSIGNED_PACKED, Lanes
 from ._saturating_add import _saturating_add
 from ._saturating_sub import _saturating_sub
@@ -182,12 +179,7 @@ refuse(
 
 
 def _register_complex() -> None:
-    """Register the complex rows of the functions above.
-
-    Each body of `complex_rows` is the row its function takes for a `c64` or a `c128` operand, on every target that
-    has the float type of the parts. The bodies that only move, compare or do the arithmetic of parts are the rows
-    of a `c32` too, in half parts, as its operators are; every other function computes in `c64` and rounds once, as
-    the bodies scale by powers of two that a half does not hold."""
+    """Register the complex rows of the functions above."""
     wider = frozenset({C64, C128})
     halves = (add, sub, mul, div, recip, conj, real, imag, replace_nan, isnan, isinf, isfinite, round, square, fma)
     rows: tuple[tuple[Callable[..., Scalar | Tile | Tensor], FunctionType], ...] = (
@@ -245,10 +237,7 @@ def _register_complex() -> None:
 
 
 def _register_rationals() -> None:
-    """Register the rows of the functions above that are closed over the fractions.
-
-    Each body of `rational_rows` is the row its function takes on every target, for every rational type; the
-    operators of a fraction are the first 4 of them."""
+    """Register the rows of the functions above that are closed over the fractions."""
     rows = (
         (add, rational_rows.total),
         (sub, rational_rows.difference),
@@ -270,10 +259,7 @@ def _register_rationals() -> None:
 
 
 def _register_integers() -> None:
-    """Register the integer rows of the functions above that are closed over the integers.
-
-    Each body of `integer_rows` is the row its function takes on every target, for every integer type, or for the
-    unsigned ones where the signed ones keep the general body."""
+    """Register the integer rows of the functions above that are closed over the integers."""
     rows = (
         (floor, integer_rows.whole),
         (ceil, integer_rows.whole),
@@ -297,24 +283,14 @@ def _register_integers() -> None:
 
 
 def _register_half() -> None:
-    """Register the rows of the functions above that walk the grid of a half precision operand's own type.
-
-    `nextafter` steps on the bits of the value (`half_rows`) and `ldexp` scales on them (`bit_rows`), on every target.
-    The libm family refuses a half precision operand on each of its targets, so the row of `nextafter` names each of
-    them. A directed rounding and a fused product of halves have the form their target has and no other: krn computes
-    none of them in float32 for its caller."""
+    """Register the rows of the functions above that walk the grid of a half precision operand's own type."""
     add_row(ldexp, Target, operands=HALF | {I32})(plain(bit_rows.scaled))
     for family in (NV, Apple, CPU):
         add_row(nextafter, family, operands=HALF)(half_rows.following)
 
 
 def _register_exact_halves() -> None:
-    """Give the functions whose own bodies are exact in a half type those bodies as their half form.
-
-    A half precision operand lowers only where a row names its type (`krn._internals.half`). These bodies are the
-    arithmetic of the type itself, one correctly rounded operation, or comparisons, selections and the bits of the
-    value, so they lose nothing in `f16` or `bf16`: each was exact over the table's sample on the 4 devices. A function
-    that is not listed here and has no device half function refuses a half operand by name."""
+    """Give the functions whose own bodies are exact in a half type those bodies as their half form."""
     exact = (
         add, sub, mul, div, recip, square, fdim, clip, fmax, fmin, heaviside, relu, sign, isnan, isinf, isfinite,
         replace_eq, replace_ne, replace_lt, replace_le, replace_gt, replace_ge, replace_nan, remainder, remquo,

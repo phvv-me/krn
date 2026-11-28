@@ -9,10 +9,7 @@ from .status import check
 
 
 class PinnedCall:
-    """A plain launch of a kernel with fixed values on a fixed stream, so that a call is one `cuLaunchKernel`.
-
-    The array of pointers to the values and the driver's eleven arguments are built once. It holds the kernel, the
-    stream and the values, so none of them is freed while a call may still name them."""
+    """A plain launch of a kernel with fixed values on a fixed stream, so that a call is one `cuLaunchKernel`."""
 
     __slots__ = ("_call", "_held")
 

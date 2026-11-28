@@ -1,10 +1,4 @@
-from ..._internals.forms import Versioned
-from ..._internals.operation import operation
-from ...facts.targets import CPU, NV, Apple
-from ...frontend.declarations import intercepted_by_capture
-from ...frontend.scopes import libm as _libm
-from ...types.numbers.floating import bf16, f16, f32, f64, fp
-from ...types.numbers.integer import u16
+from ._base import CPU, NV, Apple, Versioned, _libm, bf16, f16, f32, f64, fp, intercepted_by_capture, operation, u16
 from ._half_settled import _half_settled
 from .bitcast import bitcast
 
@@ -26,19 +20,14 @@ def atan[F: fp](x: F) -> F:
 
 @atan.on(CPU)
 def _(x: f16 | bf16):
-    """The arctangent of a half on a CPU, exact on every code.
-
-    It is the f32 function, and the f64 one where f32 cannot settle the rounding (`_half_settled`)."""
+    """The arctangent of a half on a CPU, exact on every code."""
     fast = atan(x.to(f32))
     return fast.to(x.dtype) if _half_settled(fast, x) else atan(x.to(f64)).to(x.dtype)
 
 
 @atan.on(Apple)
 def _(x: bf16):
-    """The arctangent of a bf16 on an Apple GPU: the f32 function, rounded once.
-
-    That GPU reads a subnormal as zero. This function of a subnormal x rounds to x itself, so x is returned as it
-    is, by a branch: a select of 2 bf16 values there reads a subnormal one as zero."""
+    """The arctangent of a bf16 on an Apple GPU: the f32 function, rounded once."""
     result = x
     if (bitcast(x, u16) & 0x7F80) != 0:
         result = atan(x.to(f32)).to(x.dtype)
@@ -47,18 +36,13 @@ def _(x: bf16):
 
 @atan.on(Apple)
 def _(x: f16):
-    """The arctangent of an f16 on an Apple GPU: the f32 function, rounded once.
-
-    Metal's own half function is one place off at 3,728 of the 65,536 codes; this one is at 8."""
+    """The arctangent of an f16 on an Apple GPU: the f32 function, rounded once."""
     return atan(x.to(f32)).to(x.dtype)
 
 
 @atan.on(NV)
 def _(x: f16):
-    """The arctangent of an f16 on an NVIDIA GPU, exact on every code.
-
-    The CUDA headers define no half function for it. It is the f32 function, and the f64 one where f32 cannot
-    settle the rounding (`_half_settled`)."""
+    """The arctangent of an f16 on an NVIDIA GPU, exact on every code."""
     fast = atan(x.to(f32))
     result = fast.to(x.dtype)
     if not _half_settled(fast, x):

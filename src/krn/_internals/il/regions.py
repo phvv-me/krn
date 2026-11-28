@@ -75,14 +75,7 @@ class Workspace:
 
 @node
 class Kernel:
-    """One kernel at one stage.
-
-    `params` are in launch-ABI order and list runtime values only: a constant keyed by value is an `argument` constant
-    in the body, not a parameter (ruling 2). A tensor arrives flattened (a pointer, then its extents, strides and offset
-    as integer parameters); the parameter names are the ABI names. `origin` is the captured kernel the bridge read, kept
-    for the ABI, spaces and errors. A `Barrier(DEVICE)` stands at the top level of `body` only, and the legal stage
-    splits the kernel into launches there.
-    """
+    """One kernel at one stage."""
 
     name: str
     stage: Stage

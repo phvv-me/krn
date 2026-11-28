@@ -113,11 +113,7 @@ def _admitted(
 
 
 class _WriteGuard(TorchDispatchMode):
-    """Refuse a write to an input that `mutates` does not name, before the operator performs it.
-
-    The schema of each operator decides a write, not the version counter, which torch does not advance inside a fake
-    call. An argument the schema marks as written counts when it shares storage with an input.
-    """
+    """Refuse a write to an input that `mutates` does not name, before the operator performs it."""
 
     def __init__(self, name: str, inputs: dict[str, torch.Tensor], mutates: tuple[str, ...]) -> None:
         super().__init__()

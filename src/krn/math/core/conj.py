@@ -1,8 +1,6 @@
 from ..._internals.forms import Folded
-from ..._internals.operation import operation
-from ...frontend.tensor import Tensor
-from ...frontend.tile import Tile
 from ...types import R
+from ._base import Tensor, Tile, operation
 
 
 @Folded

@@ -1,5 +1,4 @@
-from ..._internals.operation import operation
-from ...types.numbers.floating import fp
+from ._base import fp, operation
 from ._gamma_prefactor import _gamma_prefactor
 
 

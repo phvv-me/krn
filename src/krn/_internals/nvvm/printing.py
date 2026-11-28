@@ -5,11 +5,10 @@ from ...compiler.ir import Expr, Kernel, Print
 from ...compiler.validity import walk
 from ...errors import Span
 from ..dataclass import value
-from .dialect import CONSTANT_SPACE, DEVICE_SPACE, Dialect
+from .dialect import CONSTANT_SPACE, DEVICE_SPACE
 from .function import Function
 from .llvm_type import ScalarType
 from .names import llvm_name
-from .parameter import AirArgument, Parameter
 from .scalars import Scalars
 
 VPRINTF = "vprintf"
@@ -40,13 +39,6 @@ class Printed:
 def prints(kernel: Kernel) -> bool:
     """Whether the kernel has a `print` statement anywhere in its body."""
     return any(isinstance(statement, Print) for statement in walk(kernel.body))
-
-
-def lines_parameter(dialect: Dialect) -> Parameter:
-    """The launch's line counter as a device buffer of uints, which an AIR kernel that prints takes after its slots and
-    error buffer. Its first word counts every line the lanes emit."""
-    air = AirArgument(type_name="uint", space=DEVICE_SPACE, access="air.read_write")
-    return Parameter(type=dialect.pointer(DEVICE_SPACE), name=LINES, air=air)
 
 
 def printing_for(function: Function, scalars: Scalars) -> Printing:

@@ -1,11 +1,6 @@
-from ..._internals.forms import Unary
-from ..._internals.operation import add_row, operation
+from ..._internals.operation import add_row
 from ...compiler.dtypes import F32
-from ...facts.targets import CPU, NV, Apple
-from ...frontend.declarations import intercepted_by_capture
-from ...frontend.scopes import libm as _libm
-from ...types.numbers.floating import bf16, f16, f32, f64, fp
-from ...types.numbers.integer import u16
+from ._base import CPU, NV, Apple, Unary, _libm, bf16, f16, f32, f64, fp, intercepted_by_capture, operation, u16
 from ._half_settled import _half_settled
 from .bitcast import bitcast
 from .copysign import copysign
@@ -37,19 +32,14 @@ def _cbrt_apple[F: fp](x: F) -> F:
 
 @cbrt.on(CPU)
 def _(x: f16 | bf16):
-    """The cube root of a half on a CPU, exact on every code.
-
-    It is the f32 function, and the f64 one where f32 cannot settle the rounding (`_half_settled`)."""
+    """The cube root of a half on a CPU, exact on every code."""
     fast = cbrt(x.to(f32))
     return fast.to(x.dtype) if _half_settled(fast, x) else cbrt(x.to(f64)).to(x.dtype)
 
 
 @cbrt.on(NV)
 def _(x: f16):
-    """The cube root of an f16 on an NVIDIA GPU, exact on every code.
-
-    The CUDA headers define no half function for it. It is the f32 function, and the f64 one where f32 cannot
-    settle the rounding (`_half_settled`)."""
+    """The cube root of an f16 on an NVIDIA GPU, exact on every code."""
     fast = cbrt(x.to(f32))
     result = fast.to(x.dtype)
     if not _half_settled(fast, x):
@@ -59,10 +49,7 @@ def _(x: f16):
 
 @cbrt.on(Apple)
 def _(x: bf16):
-    """The cube root of a bf16 on an Apple GPU: the f32 function, rounded once.
-
-    That GPU reads a subnormal as zero, so a subnormal x is read from its bits as a count of 2**-133: its
-    cube root is that of half the count, times 2**-44, with the sign of x."""
+    """The cube root of a bf16 on an Apple GPU: the f32 function, rounded once."""
     word = bitcast(x, u16)
     result = cbrt(x.to(f32)).to(x.dtype)
     if (word & 0x7F80) == 0 and (word & 0x007F) != 0:

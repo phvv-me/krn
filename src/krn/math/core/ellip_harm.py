@@ -1,10 +1,6 @@
 import numpy as np
 
-from ...frontend.iteration import items
-from ...frontend.kernel import kernel
-from ...frontend.memory import Vector, empty_like
-from ...frontend.tensor import Tensor
-from ...types.numbers.floating import fp
+from ._base import Tensor, Vector, empty_like, fp, items, kernel
 from ._broadcast import _broadcast
 from ._lame_eigenvalue import _lame_eigenvalue
 from ._lame_scalars import _lame_scalars

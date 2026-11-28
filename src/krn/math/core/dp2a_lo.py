@@ -1,7 +1,7 @@
-from ..._internals.operation import compose, declaration, missing
-from ...facts.targets import AMD, CPU, NV, Apple
+from ..._internals.operation import declaration, missing
+from ...facts.targets import AMD
 from ...frontend.declarations import native_only
-from ...types.numbers.integer import Integer
+from ._base import CPU, NV, Apple, Integer, compose
 from ._dot_native import _dot_native
 from ._dot_software import _dot_software
 from ._operand_sets import DOT_OPERANDS

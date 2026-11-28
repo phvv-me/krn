@@ -1,5 +1,4 @@
-from ... import math
-from ...types.numbers.floating import fp
+from ._base import fp, math
 from .partial_remainder import partial_remainder
 
 

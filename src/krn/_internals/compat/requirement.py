@@ -11,11 +11,7 @@ ISAS = ("avx2", "avx512", "amx", "neon")
 
 @value
 class Requirement:
-    """The facts one test needs. An empty field asks for nothing.
-
-    `backend` is a device family, `arch` a target of `registry()`, `isa` a CPU instruction set, `feature` a `Feature`,
-    `dtype` a `Dtype` the target stores, and `memory` a `Space` of the kernel frontend.
-    """
+    """The facts one test needs. An empty field asks for nothing."""
 
     backend: str = ""
     feature: str = ""

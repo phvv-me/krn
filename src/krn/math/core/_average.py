@@ -1,8 +1,7 @@
 from collections.abc import Sequence
 
 from ...compiler.ir import Binary as BinaryNode
-from ...compiler.ir import Const, Expr, Op
-from ...errors import Span
+from ._base import Const, Expr, Op, Span
 
 
 def _average(args: Sequence[Expr], span: Span) -> Expr:

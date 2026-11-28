@@ -41,11 +41,7 @@ class ComplexParts:
         return self.joined(dtype, real, imaginary, span)
 
     def _quotient(self, dtype: Dtype, lhs: str, rhs: str, span: Span | None) -> str:
-        """Smith's division, as NumPy divides.
-
-        The divisor's larger part scales the other, so neither square is formed. A zero divisor divides each part of
-        the dividend by positive zero, which gives an infinity or a NaN. Both orders are computed and one is selected,
-        since no float instruction traps."""
+        """Smith's division, as NumPy divides."""
         part_type = part_of(dtype)
         part, zero = ScalarType.of(part_type, span), Literal.of(0.0, part_type, span)
         dividend, (c, d) = self.parts(dtype, lhs, span), self.parts(dtype, rhs, span)
@@ -62,10 +58,7 @@ class ComplexParts:
     def _scaled(
         self, part_type: Dtype, dividend: tuple[str, str], larger: str, smaller: str, *, real_larger: bool
     ) -> tuple[str, str]:
-        """The parts of Smith's quotient where `larger` is the divisor's larger part.
-
-        `real_larger` says that part is the real one. The smaller part over the larger is the ratio that scales the
-        dividend, and the divisor's size is the larger part plus the smaller times that ratio."""
+        """The parts of Smith's quotient where `larger` is the divisor's larger part."""
         a, b = dividend
         part = ScalarType.of(part_type)
         ratio = self._float("fdiv", part, smaller, larger)
@@ -107,10 +100,7 @@ class ComplexParts:
         return self.function.compute(f"insertelement {vector} {half}, {part} {imaginary}, i32 {IMAGINARY}")
 
     def math(self, fn: Fn, dtype: Dtype, operands: tuple[str, ...], span: Span | None) -> str:
-        """A complex value from two parts, a part of one, or its conjugate.
-
-        `dtype` is the type of the result: the complex type for a value built or conjugated, and the part type for a
-        part."""
+        """A complex value from two parts, a part of one, or its conjugate."""
         match fn:
             case Fn.COMPLEX:
                 real, imaginary = operands

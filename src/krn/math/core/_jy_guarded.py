@@ -1,6 +1,4 @@
-from ... import math
-from ...frontend.kernel import kernel
-from ...types.numbers.floating import fp
+from ._base import fp, kernel, math
 from ._jy_large_nonneg import _jy_large_nonneg
 from ._temme_gammas import _temme_gammas
 

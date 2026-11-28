@@ -1,6 +1,6 @@
 import numpy as np
 
-from ...frontend.tensor import Tensor
+from ._base import Tensor
 from .jn_zeros import jn_zeros
 from .jnp_zeros import jnp_zeros
 from .yn_zeros import yn_zeros

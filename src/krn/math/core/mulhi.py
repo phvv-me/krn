@@ -1,5 +1,4 @@
-from ..._internals.operation import operation
-from ...types.numbers.integer import i32, u32
+from ._base import i32, operation, u32
 from .umulhi import umulhi
 
 

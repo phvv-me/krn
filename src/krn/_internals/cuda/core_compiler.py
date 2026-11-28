@@ -3,7 +3,7 @@ from functools import cache
 from pathlib import Path
 
 from cuda.bindings import nvvm
-from cuda.core import Device, Program, ProgramOptions
+from cuda.core import Program, ProgramOptions
 from cuda.pathfinder import find_bitcode_lib
 
 from ...errors import CompileFailure, first_message
@@ -16,12 +16,6 @@ class CoreCompiler(NativeCompiler):
 
     def __init__(self, arch: str) -> None:
         self.arch = arch
-
-    @classmethod
-    def for_device(cls, device: Device) -> CoreCompiler:
-        """The compiler for the architecture of `device`."""
-        major, minor = device.compute_capability
-        return cls(f"sm_{major}{minor}")
 
     def build(self, text: str, flags: Sequence[str], *, lineinfo: bool, debug: bool) -> Build:
         """The PTX and cubin of the printed NVVM `text`, compiled by libNVVM under `flags`: the libNVVM options the

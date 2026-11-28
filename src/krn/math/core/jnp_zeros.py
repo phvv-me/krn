@@ -1,6 +1,6 @@
 import numpy as np
 
-from ...frontend.tensor import Tensor
+from ._base import Tensor
 from ._checked_order import _checked_order
 from ._family_zeros import _family_zeros
 from .jn_zeros import jn_zeros

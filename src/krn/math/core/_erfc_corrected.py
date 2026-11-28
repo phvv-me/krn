@@ -1,15 +1,9 @@
-from ... import math
-from ..._internals.operation import operation
-from ...types.numbers.floating import fp
+from ._base import fp, math, operation
 
 
 @operation
 def _erfc_corrected[F: fp](t: F, splitter: float, error: float) -> F:
-    """erfc(t / sqrt 2), with the rounding of its argument z = t * 0.7071067811865476 corrected where z exceeds one.
-
-    The exact argument is z + d, where d is the rounding of that product, computed exactly by Dekker's product of
-    Veltkamp's splits of t and of the constant (`splitter` is 2**s + 1 for the significand of F), plus t * error, the
-    rounding of the constant. Where erfc(z) is nonzero, erfc(z + d) is erfc(z) (1 - (2 z + 1 / z) d) to first order."""
+    """erfc(t / sqrt 2), with the rounding of its argument z = t * 0.7071067811865476 corrected where z exceeds one."""
     z = t * 0.7071067811865476
     erfc_z = math.erfc(z)
     scaled = splitter * t

@@ -1,6 +1,5 @@
 from collections.abc import Iterator
 
-from ...compiler.admission import target_refusal
 from ...compiler.contract import ReductionOrder
 from ...compiler.dtypes import Kind
 from ...compiler.ir import (
@@ -8,7 +7,6 @@ from ...compiler.ir import (
     Blocked,
     Conv,
     Expr,
-    Intrinsic,
     Kernel,
     ParamType,
     Reduce,
@@ -20,17 +18,13 @@ from ...compiler.ir import (
 from ...compiler.numerics import ORDER_SENSITIVE_REDUCTIONS, expressions
 from ...compiler.validity import children
 from ...errors import Span, TargetError
-from ...facts.targets import Target
-from .collectives import BLOCK_VOTES
 from .dialect import CONSTANT_SPACE, DEVICE_SPACE, Dialect
 from .distribute import TREE_DTYPES
-from .function import Function
 from .llvm_type import TARGET, ScalarType
 from .memory import GLOBAL_SPACE
 from .names import llvm_name
 from .parameter import AirArgument, Parameter
 from .pointer import Pointer
-from .printing import prints
 from .reduce_tree import on_tree
 
 CAPTURES_OPEN = (
@@ -69,17 +63,6 @@ STORED_BYTES = {
 }
 
 
-def _uses_lane_tree(kernel: Kernel) -> bool:
-    """Whether a reduction of the kernel is printed over the lane tree, which needs the block's partials arrays."""
-    return any(on_tree(found) for found in expressions(kernel))
-
-
-def _counts_blocks(kernel: Kernel) -> bool:
-    """Whether the kernel votes over a block's predicates, which a target without a counting barrier takes from
-    slots."""
-    return any(isinstance(found, Intrinsic) and found.name in BLOCK_VOTES for found in expressions(kernel))
-
-
 def _nested(found: Expr) -> Iterator[Expr]:
     """`found` and every expression nested in it, none of them a block map's body, which `children` does not visit."""
     yield found
@@ -114,33 +97,6 @@ def _printed(order: ReductionOrder, found: Expr) -> bool:
 
 class KernelPrinter:
     """Prints checked kernels as NVVM modules."""
-
-    @staticmethod
-    def _refuse_host(kernel: Kernel, dialect: Dialect) -> None:
-        """The parts of a kernel the host dialect does not print yet: a grid barrier has no cooperative launch, and a
-        device print has no sink. Each is refused by name, before any text."""
-        if kernel.cooperative:
-            raise dialect.refuse(
-                f"the cooperative kernel {kernel.name}",
-                "a grid barrier needs a cooperative launch, which the CPU backend does not make",
-                "launch the kernel without a grid barrier, or on a GPU",
-                span=kernel.span,
-            )
-        if prints(kernel):
-            raise dialect.refuse(
-                f"the device print in {kernel.name}",
-                "the CPU backend has no print sink yet, so printed lines would not reach the host",
-                "remove the print, or launch the kernel on a GPU",
-                span=kernel.span,
-            )
-
-    @classmethod
-    def _name_scalars(cls, function: Function, kernel: Kernel) -> None:
-        """Gives each scalar parameter a stack slot that its variable record names, numbered as the parameters are."""
-        flat = [slot for name, kind in kernel.abi for slot in slots(name, kind)]
-        for index, slot in enumerate(flat, start=1):
-            if slot.role == "scalar":
-                function.argument(slot.name, cls._llvm(slot, kernel), slot.dtype, index, kernel.span)
 
     @classmethod
     def _parameters(cls, name: str, kind: ParamType, kernel: Kernel, dialect: Dialect) -> tuple[Parameter, ...]:
@@ -205,10 +161,7 @@ class KernelPrinter:
 
     @staticmethod
     def _dense_stride(slot: Slot, kernel: Kernel) -> str:
-        """The instruction that gives the stride of an axis of a dense row-major tensor, empty for any other slot.
-
-        Such a tensor's last stride is one and each other stride is the next stride times the next extent, so an
-        element's address needs no stride read at run time, which the device's compiler then folds into the index."""
+        """The instruction that gives the stride of an axis of a dense row-major tensor, empty for any other slot."""
         tensor, marker, axis = slot.name.rpartition("_s")
         ranks = {name: kind.rank for name, kind in kernel.abi if isinstance(kind, TensorType)}
         if slot.role != "stride" or not marker or tensor not in kernel.dense or tensor not in ranks:
@@ -239,14 +192,6 @@ class KernelPrinter:
         if slot.dtype.kind in PY_PARAMETER:
             return PY_PARAMETER[slot.dtype.kind]
         return ScalarType.of(slot.dtype, kernel.span)
-
-    @staticmethod
-    def _refuse_unavailable(kernel: Kernel) -> None:
-        """The instructions and features the kernel's architecture lacks, refused as admission refuses them. Capture and
-        every backend check them first; a kernel built for an older architecture reaches the printer unchecked, and
-        libNVVM aborts the process on an instruction its target cannot select."""
-        if (refusal := target_refusal(kernel, Target.of(kernel.arch))) is not None:
-            raise refusal.error()
 
     @staticmethod
     def _refuse_open_parts(kernel: Kernel) -> None:

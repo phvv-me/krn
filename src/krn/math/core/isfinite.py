@@ -1,12 +1,9 @@
 from ..._internals.forms import Predicate
-from ..._internals.operation import FLOAT32_64, Services, compose, operation
+from ..._internals.operation import FLOAT32_64
 from ...compiler.dtypes import U1
 from ...compiler.ir import Binary as BinaryNode
-from ...compiler.ir import Const, Expr, Op
-from ...errors import Span
-from ...facts.targets import NV, Apple
-from ...types.numbers.floating import fp
 from ...types.numbers.integer import u1
+from ._base import NV, Apple, Const, Expr, Op, Services, Span, compose, fp, operation
 from ._lanes import _lanes
 from ._operand_sets import Shape, _elementwise
 

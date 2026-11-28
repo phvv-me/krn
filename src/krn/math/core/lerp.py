@@ -1,5 +1,4 @@
-from ...frontend.kernel import kernel
-from ...types import f32
+from ._base import f32, kernel
 
 
 @kernel

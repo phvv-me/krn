@@ -1,6 +1,6 @@
-from ..._internals.operation import Builder, Services
-from ...compiler.ir import Expr, Intrinsic
-from ...errors import Span
+from ..._internals.operation import Builder
+from ...compiler.ir import Intrinsic
+from ._base import Expr, Services, Span
 from ._operand_sets import Shape
 from ._scalars_only import _scalars_only
 from ._typed_first import _typed_first

@@ -42,9 +42,7 @@ WHOLE = {
 
 
 def _held(classes: Class, side: str) -> list[bool]:
-    """Whether `classes` holds each class of one sign, by growing magnitude.
-
-    A NaN has no side, so the 2 kinds of NaN count for both."""
+    """Whether `classes` holds each class of one sign, by growing magnitude."""
     return [
         *(Class[f"{side}_{name}"] in classes for name in SIDED),
         Class.SIGNALING_NAN in classes,
@@ -65,9 +63,7 @@ def _literal(value: float) -> Class:
 
 
 def _runs(held: Sequence[bool], starts: Sequence[int]) -> Iterator[tuple[int, int]]:
-    """The intervals of the axis that the held classes cover, neighbors joined.
-
-    Each is a first value and an end; `starts` holds where each class starts and where the last one ends."""
+    """The intervals of the axis that the held classes cover, neighbors joined."""
     low = None
     for index, inside in enumerate([*held, False]):
         if inside and low is None:
@@ -138,11 +134,7 @@ class _Test:
         return self._any(self._signed(x, part), list(runs), 2 * sign)
 
     def _larger(self, x: Expr, part: Dtype) -> Expr:
-        """The magnitude that gives a complex value its class.
-
-        It is infinity when a part is infinite, as C reads a complex infinity whatever the other part is, and
-        otherwise the larger of the 2 parts' magnitudes: a NaN part makes a NaN, 2 zeros make a zero, and any other
-        value has the class of its larger part."""
+        """The magnitude that gives a complex value its class."""
         unsigned = uint(part.bits)
         end = Const(unsigned, _starts(part)[3], span=self.span)
         real, imag = (
@@ -167,9 +159,7 @@ class _Test:
         return Binary(self._lanes(unsigned), Op.AND, bits, clear, span=self.span)
 
     def _signed(self, x: Expr, part: Dtype) -> Expr:
-        """The bits of a float on the axis of both signs.
-
-        A negative value is complemented, and any other has its sign bit set."""
+        """The bits of a float on the axis of both signs."""
         unsigned, sign = uint(part.bits), 1 << (part.bits - 1)
         lanes = self._lanes(unsigned)
         bits = self.lower.temporary(Bitcast(lanes, x, span=self.span))
@@ -179,9 +169,7 @@ class _Test:
         return Select(lanes, below, flipped, raised, span=self.span)
 
     def _whole(self, x: Expr) -> Expr:
-        """The test of an integer, which is negative, zero or positive.
-
-        So it is zero or a normal number, and never any other class."""
+        """The test of an integer, which is negative, zero or positive."""
         signed = x.dtype.kind is Kind.SINT
         accepted = (
             signed and Class.NEGATIVE_NORMAL in self.classes,

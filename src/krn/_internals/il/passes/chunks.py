@@ -93,9 +93,7 @@ def cloneable(op: Op) -> bool:
 
 
 def _anchor(op: TileStore | Store | If | TileRaise) -> Value:
-    """The value that decides the phase of a store or a check.
-
-    It is what the store writes, or what the check tests."""
+    """The value that decides the phase of a store or a check."""
     return op.cond if isinstance(op, If | TileRaise) else op.value
 
 
@@ -103,9 +101,7 @@ ORDERED = frozenset({CombineOp.ADD, CombineOp.MUL})
 
 
 def combining(op: Declared) -> CombineOp:
-    """The operator a declared operation folds with.
-
-    It is the operation's own, the one statistic of a fold, or the sum that an online pair's total is."""
+    """The operator a declared operation folds with."""
     match op:
         case TileOnline():
             return CombineOp.ADD
@@ -127,10 +123,7 @@ def _tile_shape(value_: Value) -> tuple[int, ...]:
 
 
 def _is_row_local(op: Op) -> bool:
-    """Whether `op` reduces or scans each row of a tile apart.
-
-    It runs along an axis past the first, which the cut leaves whole, so each chunk computes it for its own rows with no
-    partials (cross entropy's log-sum-exp of each row)."""
+    """Whether `op` reduces or scans each row of a tile apart."""
     if not isinstance(op, TileReduce | TileScan | TileOnline):
         return False
     tile = op.x.type
@@ -191,11 +184,7 @@ class _RowsLoop:
 
     @staticmethod
     def _once(ops: list[Op], b: Builder) -> list[Op]:
-        """The row's atomics, each run by the first thread of its block.
-
-        The row's body runs in every thread of the block where the loop ran it once, and a store of the row's one value
-        is the same in every thread, but an atomic adds again in each. A row that reads what an atomic returns, or
-        holds one inside a branch or a loop, stays in its loop."""
+        """The row's atomics, each run by the first thread of its block."""
         inside = {id(op): [inner for region in op.regions() for inner in walk(region)] for op in ops}
         read = {operand for op in ops for inner in (op, *inside[id(op)]) for operand in inner.operands()}
         guarded: list[Op] = []
@@ -293,13 +282,7 @@ class _RowsLoop:
 
 
 class ChunkPass(Pass):
-    """Cuts the long declared reductions and scans of a portable kernel into phases over chunks.
-
-    The rows of a kernel are the grid's blocks. When their count is a runtime value (`x.shape[0]`), the plan assumes the
-    lower bound of its power-of-two bucket (`size.row_bucket`), read from the call's `scalars`, so a plan is keyed by
-    the bucket of the row extent and never by its size, and the chunk count is at most 2x off; a count the host cannot
-    read is a `Refusal`. Left without `scalars`, the rows are assumed few (one): the case that wants chunks. The
-    grid's x extent and the workspace count are expressions of the runtime value either way."""
+    """Cuts the long declared reductions and scans of a portable kernel into phases over chunks."""
 
     def __init__(self, scalars: Mapping[str, int | float] | None = None) -> None:
         self.scalars = scalars
@@ -357,10 +340,7 @@ class ChunkPass(Pass):
     def _shape(
         self, kernel: Kernel, context: Context, reds: Sequence[Declared]
     ) -> tuple[tuple[int, ...], int, Machine]:
-        """The row the crossing reductions run over, the elements of the largest tile, and the machine.
-
-        The row is a shape, cut along its first axis; a row-local reduction rides along with the chunk of its rows, and
-        the largest tile it reads sizes the cut."""
+        """The row the crossing reductions run over, the elements of the largest tile, and the machine."""
         row = self._crossing_row(reds)
         order = kernel.contract.reduction_order if kernel.contract is not None else ReductionOrder.ROUTINE
         grid = kernel.launch.grid
@@ -396,11 +376,7 @@ class ChunkPass(Pass):
                 )
 
     def _cut(self, kernel: Kernel, row: tuple[int, ...], work: int, machine: Machine) -> Plan:
-        """The plan that cuts a GRID class row into chunks along its first axis.
-
-        A row of one axis is cut into whole multiples of the block's threads; a row of several axes (a fold over all of
-        them) into runs of its first axis, as many as the `work` elements ask for and its first axis holds. A row that
-        cannot be cut raises the reason."""
+        """The plan that cuts a GRID class row into chunks along its first axis."""
         wanted = machine.chunks(work)
         if wanted == 1:
             raise Unchunked(
@@ -622,10 +598,7 @@ class _Phase:
                 b.store(ptr, slot, partial)
 
     def _partials(self, red: _Reduction, chunk: Value) -> tuple[Value, ...]:
-        """The chunk's partials, one a workspace.
-
-        They are an online pair (and a moments pair's lanes), a fold's statistic over every axis, or a reduction's
-        total."""
+        """The chunk's partials, one a workspace."""
         b = self.b
         match red.op:
             case TileOnline():
@@ -720,10 +693,7 @@ class _Phase:
         return type_
 
     def _arange(self, op: Arange) -> None:
-        """The counting tile of the chunk.
-
-        Along the cut axis it starts `part * chunk` further on; along another axis (cross entropy's class index) it is
-        the same in every chunk."""
+        """The counting tile of the chunk."""
         if op.axis != 0 or self._cut(op.results[0].type) == op.results[0].type:
             self._commit(op, op.map_operands(self.value))
             return

@@ -74,11 +74,7 @@ ANALYSIS = frozenset({Evidence.DECLARED, Evidence.COMPILE_TESTED})
 @value
 class Scope:
     """The envelope one run is read inside: its feature, dtypes, shape and layout limits, memory scope and arithmetic
-    policy, the architecture, the software it ran with and the machine. A result holds only inside its scope.
-
-    `software` holds (name, version) pairs: krn and its tree digest, the toolkit, driver, OS and Python. `key` is the
-    sha256 of the canonical JSON, so two runs share a key exactly when every field is equal.
-    """
+    policy, the architecture, the software it ran with and the machine. A result holds only inside its scope."""
 
     feature: str
     dtypes: tuple[str, ...]
@@ -107,11 +103,7 @@ class Run:
 
 @value
 class Support:
-    """What one feature does on one target. `length` is the estimated instruction count of a COMPOSED sequence.
-
-    `evidence` is the analysis level of the cell, DECLARED or COMPILE_TESTED, and never a device result. Device runs sit
-    in `measured` and are read through `at(scope)`, so one run is DEVICE_TESTED for its own scope and nowhere else.
-    """
+    """What one feature does on one target. `length` is the estimated instruction count of a COMPOSED sequence."""
 
     status: Status
     evidence: Evidence
@@ -150,11 +142,7 @@ class Support:
 
 @value
 class Feature:
-    """A row: a catalog intrinsic, a general function on one operand type, or a number type's operation.
-
-    `id` is unique: the name, with the operand type in brackets when one row per type exists. `doc` is the first line of
-    the docstring, or the note that says what the row stands for.
-    """
+    """A row: a catalog intrinsic, a general function on one operand type, or a number type's operation."""
 
     id: str
     module: str

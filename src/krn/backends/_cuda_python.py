@@ -128,11 +128,7 @@ class ContextDevice(ABC):
 class Encoded(Staged):
     """One launch as the driver takes it: the loaded function, its grid (None for an empty one, which queues no work),
     the threads of a block, the cluster shape, the dynamic shared bytes, the C value of each parameter, the breakpoint
-    sites a fault names and the positions of the arguments the kernel writes.
-
-    A kernel that can fail has `errors`: each start takes a fresh error buffer after the parameters and reads it back,
-    and a failure names the launch being run, or the `origin` the launch was encoded under when it is started again
-    outside a launcher."""
+    sites a fault names and the positions of the arguments the kernel writes."""
 
     name: str
     arch: str
@@ -226,10 +222,7 @@ class PreparedLaunch(Prepared):
         self._encoded, self._slots, self._lock = encoded, slots, threading.Lock()
 
     def pin(self, stream: Stream, arguments: Sequence[HostArgument]) -> PinnedLaunch | None:
-        """The launch held to `arguments` on `stream`, in C values of its own that hold their pointers.
-
-        A start of this launch writes its own slots, never these. None for a launch that takes a fresh error buffer
-        each start, runs in clusters or queues no work."""
+        """The launch held to `arguments` on `stream`, in C values of its own that hold their pointers."""
         encoded = self._encoded
         if encoded.errors is not None or encoded.cluster is not None or (grid := encoded.grid) is None:
             return None
@@ -254,10 +247,7 @@ class PreparedLaunch(Prepared):
 
 
 class PinnedLaunch:
-    """A prepared launch held to one call's tensors on one stream (`PreparedLaunch.pin`), queued by one driver call.
-
-    Like a start, it makes the stream the producer of what the kernel writes and holds the tensors until the launch
-    completes. While a profiling session collects launches it starts the prepared launch instead, in its span."""
+    """A prepared launch held to one call's tensors on one stream (`PreparedLaunch.pin`), queued by one driver call."""
 
     __slots__ = ("_launch", "_name", "_prepared", "_stream", "_written")
 
@@ -473,10 +463,7 @@ class CudaPythonBackend(Backend):
         geometry: Geometry,
         stream: Stream,
     ) -> Encoded | None:
-        """The launch as the driver takes it, for a kernel that reads nothing back.
-
-        A kernel with an error buffer takes a fresh one at each start. A cooperative one takes a zeroed workspace and
-        the grid the device holds then, so it is not encoded once."""
+        """The launch as the driver takes it, for a kernel that reads nothing back."""
         kernel, shared = program.kernel, program.dynamic_shared
         if kernel.cooperative:
             return None
@@ -735,13 +722,7 @@ CLUSTER_NAMES = ("cluster.", "dsmem.")
 def _cooperative_grid(
     name: str, device: str, geometry: tuple[int, int, int, int], capacity: int, capped: bool
 ) -> tuple[tuple[int, int, int, int], str | None]:
-    """The grid a cooperative launch may use and the note of any cap, or a refusal that says what the device lacks.
-
-    A cooperative launch needs every block resident at once, and `capacity` counts the blocks the device holds at once.
-    An inferred grid (`capped`) shrinks to that capacity, since a grid-stride loop covers the items the blocks leave. An
-    explicit grid is refused instead, because shrinking it would change which blocks run. A zero capacity is refused
-    too: a grid of nothing would enqueue no work and report no error.
-    """
+    """The grid a cooperative launch may use and the note of any cap, or a refusal that says what the device lacks."""
     x, y, z, threads = geometry
     blocks = x * y * z
     if blocks <= capacity:
@@ -827,10 +808,7 @@ def _handle(stream: Stream) -> int:
 
 
 def _speaks_cuda(stream: Stream) -> TypeGuard[CudaStream]:
-    """Whether a stream speaks the CUDA stream protocol.
-
-    It is asked once a stream type, since a launch asks on every call and the protocol's isinstance walks its
-    members."""
+    """Whether a stream speaks the CUDA stream protocol."""
     kind = type(stream)
     if (speaks := _CUDA_TYPES.get(kind)) is None:
         speaks = _CUDA_TYPES[kind] = issubclass(kind, CudaStream)

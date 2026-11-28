@@ -694,13 +694,7 @@ class BottleneckReport:
 
     @classmethod
     def _region_named(cls, kernel: KernelTrace, windows: Sequence[RegionWindow], fit: ClockFit | None) -> str:
-        """The region a kernel is attributed to.
-
-        A joined kernel (one whose launch span names its krn Stream) keeps the region its launch was enqueued in, so an
-        asynchronous run after the span closed still counts there. An unjoined one is binned by its timestamp against
-        the windows on its clock, and refused when regions were recorded only on other clocks. An event-timed kernel
-        has no timestamp to bin.
-        """
+        """The region a kernel is attributed to."""
         if kernel.stream:
             return kernel.region or _OUTSIDE
         if not kernel.positioned:
@@ -718,11 +712,7 @@ class BottleneckReport:
 
     @staticmethod
     def _region_of(start_ns: int, windows: Sequence[RegionWindow]) -> str:
-        """The narrowest window holding `start_ns`, since nested regions share the outer's.
-
-        A kernel in no window (e.g. work awaited by a `synchronize` outside any region) is
-        labeled `(outside regions)`, so unattributed GPU time stays visible.
-        """
+        """The narrowest window holding `start_ns`, since nested regions share the outer's."""
         best, best_span = _OUTSIDE, None
         for window in windows:
             if not window.start_ns <= start_ns < window.end_ns:

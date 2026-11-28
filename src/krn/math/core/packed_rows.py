@@ -1,12 +1,10 @@
 from collections.abc import Callable, Sequence
 from functools import reduce
 
-from ..._internals.operation import compose
 from ...compiler.dtypes import U32, Dtype, uint
 from ...compiler.ir import Binary as BinaryNode
-from ...compiler.ir import Cast, Const, Expr, Intrinsic, Op, Truncate
-from ...errors import Span
-from ...facts.targets import Target
+from ...compiler.ir import Cast, Intrinsic, Truncate
+from ._base import Const, Expr, Op, Span, Target, compose
 from ._general import _general
 from ._operand_sets import PACKED, PACKED_LANES, Lanes
 

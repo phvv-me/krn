@@ -1,10 +1,7 @@
 from ..._internals.forms import Rounded
-from ..._internals.operation import FLOAT32_64, Services, compose, operation
-from ...compiler.ir import Expr, Fn, Math
-from ...errors import Span
-from ...facts.targets import NV, Apple
-from ...types.numbers.floating import bf16, f32, fp
-from ...types.numbers.integer import u16
+from ..._internals.operation import FLOAT32_64
+from ...compiler.ir import Fn, Math
+from ._base import NV, Apple, Expr, Services, Span, bf16, compose, f32, fp, operation, u16
 from ._lanes import _lanes
 from ._operand_sets import Shape, _elementwise
 from .bitcast import bitcast
@@ -35,10 +32,7 @@ def recip[F: fp](x: F) -> F:
 
 @recip.on(Apple)
 def _(x: bf16):
-    """The reciprocal of a bf16 on an Apple GPU: the f32 function, rounded once.
-
-    That GPU reads a subnormal as zero, so a subnormal x is read from its bits as a count of 2**-133: its
-    reciprocal is that of the count, times 2**133 in 2 steps, which is an infinity for a count of 32 or less."""
+    """The reciprocal of a bf16 on an Apple GPU: the f32 function, rounded once."""
     word = bitcast(x, u16)
     result = recip(x.to(f32)).to(x.dtype)
     if (word & 0x7F80) == 0 and (word & 0x007F) != 0:

@@ -1,8 +1,4 @@
-from ... import math
-from ..._internals.forms import Binary
-from ..._internals.operation import operation
-from ...types import i32
-from ...types.numbers.floating import fp
+from ._base import Binary, fp, i32, math, operation
 from ._debye_pair import _debye_pair
 from ._scaled_k_pair import _scaled_k_pair
 

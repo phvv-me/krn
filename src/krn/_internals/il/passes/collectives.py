@@ -593,20 +593,7 @@ class _Row:
 class RowScan:
     """Scans each row of a row-major shared buffer in place, along the row: the lowering of a declared `Tile` scan of
     any length on any target, which `tiles` calls once it has staged the operand in `buffer` (with the barrier before
-    and after).
-
-    A row is shared by `lanes` lanes: one group each when the rows fill the groups of the block (a group scan, no
-    barrier), else the whole block (the block scan). Each lane scans its `per_lane` consecutive elements serially, in
-    registers, with the tail masked by the row's length, the lanes' totals join by an exclusive scan, and each lane adds
-    its carry back, so a row of 1000 is as good as one of 1024. The order is fixed by the layout (a lane's elements,
-    then the lanes in order), and a reverse scan reads the row from its last element by a mirrored index and nothing
-    else. An exclusive scan starts each row from `neutral`.
-
-    A row held by one thread (a one-lane group, the CPU) is split into `REDUCTION_WARP` virtual lanes, the number the
-    group scan has everywhere else: each scans its run serially, the lane totals are scanned in the group scan's own
-    association (Hillis-Steele, offsets 1, 2, 4 ... over a per-thread array), and each lane takes the carry of those
-    before it. The rounding then follows the same order and the same error profile on every target, and a serial
-    scan of a whole long row, whose error grows with its length, is never taken."""
+    and after)."""
 
     def __init__(self, builder: Builder, machine: Machine, op: CombineOp, buffer: Value, rows: int, cols: int) -> None:
         self.b = builder

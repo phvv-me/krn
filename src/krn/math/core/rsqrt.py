@@ -1,11 +1,7 @@
-from ..._internals.forms import Versioned
-from ..._internals.operation import FLOAT32_64, Services, compose, native, operation
-from ...compiler.dtypes import BF16, F16
-from ...compiler.ir import Expr, Fn, Math
-from ...errors import Span
-from ...facts.targets import NV, Apple
-from ...types.numbers.floating import bf16, f32, fp
-from ...types.numbers.integer import u16
+from ..._internals.operation import FLOAT32_64
+from ...compiler.dtypes import BF16
+from ...compiler.ir import Fn, Math
+from ._base import F16, NV, Apple, Expr, Services, Span, Versioned, bf16, compose, f32, fp, native, operation, u16
 from ._lanes import _lanes
 from ._operand_sets import Shape, _elementwise
 from .bitcast import bitcast
@@ -50,10 +46,7 @@ def rsqrt[F: fp](x: F) -> F:
 
 @rsqrt.on(Apple)
 def _(x: bf16):
-    """The reciprocal root of a bf16 on an Apple GPU: the f32 function, rounded once.
-
-    That GPU reads a subnormal as zero, so a subnormal x is read from its bits as a count of 2**-133: its
-    reciprocal root is that of half the count, times 2**66, and a NaN below zero."""
+    """The reciprocal root of a bf16 on an Apple GPU: the f32 function, rounded once."""
     word = bitcast(x, u16)
     result = rsqrt(x.to(f32)).to(x.dtype)
     if (word & 0x7F80) == 0 and (word & 0x007F) != 0:

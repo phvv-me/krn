@@ -327,15 +327,7 @@ def verify_install(
     target: str | None = None,
     hide: str | None = None,
 ) -> None:
-    """Install krn with pip and uv into clean environments, run SCRIPT in each and write `receipt.json` under --out.
-
-    script: the program each row runs twice from an empty directory, then probes.
-    out: where the receipt, the rows' environments and the built artifacts go.
-    install: `local` builds one wheel and one sdist of this checkout; `krn==VERSION` installs from the index.
-    extra: an extra every requirement asks for, such as `nvidia`; repeat the option for several.
-    target: the KRN_TARGET of every run.
-    hide: a tool whose PATH directories are dropped from every run, which must then fail naming it.
-    """
+    """Install krn with pip and uv into clean environments, run SCRIPT in each and write `receipt.json` under --out."""
     receipt = verify(script, out, install=install, extra=extra, target=target, hide=hide)
     if not receipt.passed:
         raise SystemExit(1)

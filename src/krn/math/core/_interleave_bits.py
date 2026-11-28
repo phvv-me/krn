@@ -1,6 +1,5 @@
-from ..._internals.operation import Services
-from ...compiler.ir import Const, Expr, Op
-from ...errors import CaptureError, Span
+from ...errors import CaptureError
+from ._base import Const, Expr, Op, Services, Span
 from ._bit_steps import _bit_steps
 from ._operand_sets import BIT_SPREAD, WIDER, Shape
 

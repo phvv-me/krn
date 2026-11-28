@@ -29,11 +29,7 @@ class AssemblyError(RuntimeError):
 
 
 def route(target: str) -> RouteIdentity:
-    """The route of a metallib the printer prints as AIR text and the Metal tools build for `target`.
-
-    The macOS release names the runtime that loads the library, so a library is built again after an update. The tools
-    carry no version here: the text names its AIR version, and reading a tool's own version would cost a cache hit
-    the subprocess it saves."""
+    """The route of a metallib the printer prints as AIR text and the Metal tools build for `target`."""
     return RouteIdentity(
         frontend=FRONTEND,
         adapter="krn",

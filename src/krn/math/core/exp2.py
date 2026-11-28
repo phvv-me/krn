@@ -1,11 +1,22 @@
-from ..._internals.forms import Versioned
-from ..._internals.operation import native, operation
-from ...compiler.dtypes import BF16, F16
-from ...facts.targets import CPU, NV, Apple
-from ...frontend.declarations import intercepted_by_capture
-from ...frontend.scopes import libm as _libm
-from ...types.numbers.floating import bf16, f16, f32, f64, fp
-from ...types.numbers.integer import i32, u64
+from ...compiler.dtypes import BF16
+from ._base import (
+    CPU,
+    F16,
+    NV,
+    Apple,
+    Versioned,
+    _libm,
+    bf16,
+    f16,
+    f32,
+    f64,
+    fp,
+    i32,
+    intercepted_by_capture,
+    native,
+    operation,
+    u64,
+)
 from ._half_exp2_scaled import _half_exp2_scaled
 from ._half_settled import _half_settled
 
@@ -39,17 +50,13 @@ def _(x: f16 | bf16):
 
 @exp2.on(CPU)
 def _(x: f16 | bf16):
-    """2**x of a half on a CPU, exact on every code.
-
-    It is the f32 function, and the f64 one where f32 cannot settle the rounding (`_half_settled`)."""
+    """2**x of a half on a CPU, exact on every code."""
     fast = exp2(x.to(f32))
     return fast.to(x.dtype) if _half_settled(fast, x) else exp2(x.to(f64)).to(x.dtype)
 
 
 @exp2.on(Apple)
 def _(x: bf16):
-    """2**x of a bf16 on an Apple GPU, which has no f64.
-
-    It is the f32 function, and the integer form where f32 cannot settle the rounding (`_half_settled`)."""
+    """2**x of a bf16 on an Apple GPU, which has no f64."""
     fast = exp2(x.to(f32))
     return fast.to(x.dtype) if _half_settled(fast, x) else _half_exp2_scaled(x, u64(1), i32(0))

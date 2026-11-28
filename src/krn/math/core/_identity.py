@@ -1,6 +1,4 @@
-from ..._internals.operation import Services
-from ...compiler.ir import Expr
-from ...errors import Span
+from ._base import Expr, Services, Span
 from ._operand_sets import Shape
 
 

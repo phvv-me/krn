@@ -1,8 +1,9 @@
 import builtins
 
-from ..._internals.operation import Builder, Services
-from ...compiler.ir import Const, Expr, Fn, Math, Op, Select
-from ...errors import CaptureError, Span
+from ..._internals.operation import Builder
+from ...compiler.ir import Fn, Math, Select
+from ...errors import CaptureError
+from ._base import Const, Expr, Op, Services, Span
 from ._lanes import _lanes
 from ._operand_sets import Shape
 

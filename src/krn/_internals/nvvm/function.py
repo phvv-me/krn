@@ -121,10 +121,7 @@ def _argument_name(parameter: Parameter) -> str:
 
 
 def _folded(arguments: Sequence[Parameter]) -> list[str]:
-    """The entry block's definitions of the folded scalars that are arguments.
-
-    Each is named as its parameter is read. The later parameters come first, since the stride of an axis is computed
-    from the stride of the next one. On AIR every scalar is an entry of the argument block, which defines its own."""
+    """The entry block's definitions of the folded scalars that are arguments."""
     return [f"  %{llvm_name(each.name)} = {each.folded}" for each in reversed(arguments) if each.folded]
 
 

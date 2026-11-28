@@ -7,7 +7,6 @@ from .._internals.dataclass import value
 from ..errors import Span
 from .dtypes import PY_INT
 from .ir import (
-    Accumulate,
     Binary,
     Blocked,
     Cast,
@@ -97,25 +96,6 @@ def can_be_invalid(e: Expr, masked: frozenset[str] | set[str]) -> bool:
         case Local():
             return can_be_invalid(inlined(e), masked)
     return any(can_be_invalid(child, masked) for child in children(e))
-
-
-def masked_tiles(kernel: Kernel) -> frozenset[str]:
-    """The tile variables that can hold invalid lanes: those assigned a value that can, to a fixed point."""
-    masked: set[str] = set()
-    grown = True
-    while grown:
-        grown = False
-        for statement in walk(kernel.body):
-            match statement:
-                case TileAssign(var=var, value=value) if can_be_invalid(value, masked):
-                    grown |= var.name not in masked
-                    masked.add(var.name)
-                case Accumulate(acc=acc, lhs=lhs, rhs=rhs) if can_be_invalid(lhs, masked) or can_be_invalid(
-                    rhs, masked
-                ):
-                    grown |= acc.name not in masked
-                    masked.add(acc.name)
-    return frozenset(masked)
 
 
 @value

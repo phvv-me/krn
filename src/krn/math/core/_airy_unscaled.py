@@ -1,7 +1,5 @@
-from ... import math
-from ...frontend.kernel import kernel
-from ...types.numbers.floating import fp
 from ._airy_scaled import _airy_scaled
+from ._base import fp, kernel, math
 
 
 @kernel

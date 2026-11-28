@@ -6,10 +6,7 @@ from ..types.numbers.integer import u16
 
 @kernel
 def _above[H: fp](x: H) -> H:
-    """The half precision value next above a finite x or minus infinity.
-
-    Zero of either sign steps to the smallest subnormal. The sign and the size are read from the bits, so a target
-    that compares a subnormal as zero still steps from it."""
+    """The half precision value next above a finite x or minus infinity."""
     bits = math.bitcast(x, u16)
     size = bits & 0x7FFF
     positive = math.where(size == 0, 0x0001, bits + 1)
@@ -18,9 +15,7 @@ def _above[H: fp](x: H) -> H:
 
 @kernel
 def _below[H: fp](x: H) -> H:
-    """The half precision value next below a finite x or plus infinity.
-
-    Zero of either sign steps to the negative smallest subnormal, read from the bits as `_above` reads it."""
+    """The half precision value next below a finite x or plus infinity."""
     bits = math.bitcast(x, u16)
     size = bits & 0x7FFF
     negative = math.where(size == 0, 0x8001, bits + 1)

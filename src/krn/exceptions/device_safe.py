@@ -225,11 +225,7 @@ def _generated_fields(klass: type) -> Reason | None:
 
 
 def _generated(klass: type, name: str) -> bool:
-    """Whether klass defines its own `name` as the code dataclasses generates for its fields.
-
-    Compares bytecode with a reference dataclass built from the same fields and flags, so a hand-written function
-    with the same signature does not pass. A class without its own dataclass markers is never generated.
-    """
+    """Whether klass defines its own `name` as the code dataclasses generates for its fields."""
     if "__dataclass_params__" not in vars(klass) or name not in vars(klass):
         return False
     reference = vars(_reference(klass))

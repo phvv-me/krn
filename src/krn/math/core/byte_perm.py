@@ -1,7 +1,6 @@
-from ..._internals.operation import compose, declaration, missing
-from ...facts.targets import AMD, CPU, NV, Apple
-from ...frontend.declarations import intercepted_by_capture
-from ...types import u32
+from ..._internals.operation import declaration, missing
+from ...facts.targets import AMD
+from ._base import CPU, NV, Apple, compose, intercepted_by_capture, u32
 from ._bit_row import _bit_row
 from ._operand_sets import BIT_WORD_OPERANDS
 

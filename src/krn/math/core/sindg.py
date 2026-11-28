@@ -1,6 +1,4 @@
-from ..._internals.forms import Unary
-from ..._internals.operation import operation
-from ...types.numbers.floating import fp
+from ._base import Unary, fp, operation
 from ._half_turn_remainder import _half_turn_remainder
 from ._half_turn_sign import _half_turn_sign
 from ._pi_trig import _pi_trig

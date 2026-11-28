@@ -263,10 +263,7 @@ class Kernel[**P, R = None, S = HostArgument, **Q = ...]:
     def _refuse_before_launch(
         self, device: Device, launch: Launch | None, args: tuple[HostArgument, ...], kwargs: Mapping[str, HostArgument]
     ) -> None:
-        """Refuse, once and in the caller's thread, what every device would refuse.
-
-        A device tensor is refused, and so is a launch whose arrays alias or that returns an array. The bind plans the
-        launch on the caller's own arrays, so the alias check sees them before any copy hides them."""
+        """Refuse, once and in the caller's thread, what every device would refuse."""
         for argument in (*args, *kwargs.values()):
             _refuse_device_tensors(argument)
         Placed(self, None, device=device).bind(*args, launch=launch, **kwargs).refuse_aliases()
@@ -343,11 +340,7 @@ class TileShape:
 
 
 def _comparable(value: Keyword) -> Comparable:
-    """What a call's value is held by, which a later call's value is compared with.
-
-    It is the value itself for a kernel, a number type, an integer or a struct of integers, which `==` tells apart, and
-    its text otherwise, so a float -0.0 is not 0.0 as `==` has it. A partial of a kernel over numbers is its kernel and
-    the text of each number it binds, which a partial built afresh for each call matches without the kernel's text."""
+    """What a call's value is held by, which a later call's value is compared with."""
     if isinstance(value, Kernel | bool | int) or is_sketch_type(value) or _integers_struct(value):
         return value
     if isinstance(value, partial) and isinstance(value.func, Kernel):
@@ -405,9 +398,7 @@ class Recent:
 
     @staticmethod
     def _matched(held: Held, value: Keyword) -> Match | None:
-        """How one value matches what holds it, or None.
-
-        It matches as the same tensor or an equal value, or as another tensor of the view on the same device."""
+        """How one value matches what holds it, or None."""
         if not isinstance(tensor := held[0], weakref.ref):
             return Match.EXACT if held[1] is value or held == (type(value), _comparable(value)) else None
         if tensor() is value:
@@ -485,9 +476,7 @@ class Placed[**P, R]:
     def _launcher(
         self, args: tuple[HostArgument, ...], launch: Launch | None, kwargs: Mapping[str, Keyword]
     ) -> Launcher:
-        """The launcher of one call, on the device its arguments place it on.
-
-        Tiles runs as its blocks, and the configuration the call leaves out is the struct's defaults."""
+        """The launcher of one call, on the device its arguments place it on."""
         rest, recent = self._rest(launch, kwargs), self.kernel.recent
         if recent is not None and recent.match((*args, *kwargs.values()), rest) is not None:
             return recent.launcher
@@ -501,11 +490,7 @@ class Placed[**P, R]:
         return launcher
 
     def _warm(self, recent: Recent, call: Call) -> None:
-        """Make the hot launch of a call the kept prepared launch just served, once it is worth making.
-
-        A call of the kept tensors makes it at once. A call of other tensors of the same views makes it when the same
-        objects come twice in a row, so a library call that makes its output afresh each time pins nothing. A prepared
-        launch the backend cannot pin is not tried again."""
+        """Make the hot launch of a call the kept prepared launch just served, once it is worth making."""
         if (replay := recent.replay) is None or self._cold is replay:
             return
         args, launch, kwargs = call
@@ -518,9 +503,7 @@ class Placed[**P, R]:
         self._cold = None if self.hot is not None else replay
 
     def _rest(self, launch: Launch | None, kwargs: Mapping[str, Keyword]) -> Rest:
-        """What chooses a call's launcher besides its values (`Recent`).
-
-        The geometry is the bracket's or `launch=`, never both."""
+        """What chooses a call's launcher besides its values (`Recent`)."""
         if launch is not None and self.launch is not None:
             raise TypeError(
                 f"{self.kernel.name}: the launch geometry is named twice, in the bracket and as launch=; name it once"
@@ -555,10 +538,7 @@ class Placed[**P, R]:
         return found
 
     def _values(self, kwargs: Mapping[str, Keyword]) -> dict[str, HostArgument]:
-        """The keywords that bind a parameter of the call.
-
-        A type parameter's keyword is not one of them, and a number type under any other name is refused, since it
-        binds nothing."""
+        """The keywords that bind a parameter of the call."""
         names = self._type_names()
         values: dict[str, HostArgument] = {}
         for name, value in kwargs.items():
@@ -637,9 +617,7 @@ class Placed[**P, R]:
         self._seen: tuple[int, ...] = ()
 
     def _default(self, count: int) -> DataclassInstance | None:
-        """The struct's defaults, when a call of `count` arguments leaves the configuration out.
-
-        A call leaves it out exactly when it passes one argument fewer than the kernel takes."""
+        """The struct's defaults, when a call of `count` arguments leaves the configuration out."""
         arity, declared = self.kernel.shape()
         if declared is None or count != arity - 1:
             return None
@@ -716,9 +694,7 @@ def _copied(argument: HostArgument) -> HostArgument:
 
 
 def _refuse_device_tensors(argument: HostArgument) -> None:
-    """Refuse a device tensor anywhere in a host argument, struct fields included.
-
-    A tensor lives on one device, so it cannot be launched on each of them."""
+    """Refuse a device tensor anywhere in a host argument, struct fields included."""
     match argument:
         case Tensor():
             raise PlacementError(

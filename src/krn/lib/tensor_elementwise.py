@@ -241,9 +241,7 @@ def _unary(source: Tensor, name: str) -> Tensor:
 
 
 def _versioned(source: Tensor, name: str, method: str | None) -> Tensor:
-    """`name` of every element of `source` in the version `method` names, in the element's own type.
-
-    A call that names none takes the first version of the function, its fastest."""
+    """`name` of every element of `source` in the version `method` names, in the element's own type."""
     method = method or next(iter(_VERSIONS[name]))
     if method not in _VERSIONS[name]:
         known = " and ".join(f"`{version}`" for version in _VERSIONS[name])

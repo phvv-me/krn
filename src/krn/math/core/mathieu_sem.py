@@ -1,6 +1,6 @@
 import numpy as np
 
-from ...frontend.tensor import Tensor
+from ._base import Tensor
 from ._periodic import _periodic
 
 

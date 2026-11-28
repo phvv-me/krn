@@ -1,10 +1,7 @@
 from ..._internals.forms import RoundedQuotient
-from ..._internals.operation import FLOAT32_64, Services, compose, operation
+from ..._internals.operation import FLOAT32_64
 from ...compiler.ir import Binary as BinaryNode
-from ...compiler.ir import Expr, Op
-from ...errors import Span
-from ...facts.targets import NV, Apple
-from ...types.numbers.floating import fp
+from ._base import NV, Apple, Expr, Op, Services, Span, compose, fp, operation
 from ._lanes import _lanes
 from ._operand_sets import Shape, _elementwise
 

@@ -1,7 +1,4 @@
-from ...frontend.iteration import items
-from ...frontend.kernel import kernel
-from ...frontend.memory import Vector, empty_like
-from ...types.numbers.floating import fp
+from ._base import Vector, empty_like, fp, items, kernel
 from ._bessel_value import _bessel_value
 from ._bessel_zero import _bessel_zero
 

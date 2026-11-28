@@ -1,14 +1,11 @@
 import builtins
 
 from ..._internals.forms import Modulus
-from ..._internals.operation import Services, compose, native, operation, same_as
-from ...compiler.dtypes import F16, PY_FLOAT, Dtype, Kind
-from ...compiler.ir import Const, Expr, Fn, Math
-from ...errors import Span
-from ...facts.targets import Apple, Target
-from ...frontend.tensor import Tensor
-from ...frontend.tile import Tile
+from ..._internals.operation import same_as
+from ...compiler.dtypes import PY_FLOAT, Dtype, Kind
+from ...compiler.ir import Fn, Math
 from ...types import R
+from ._base import F16, Apple, Const, Expr, Services, Span, Target, Tensor, Tile, compose, native, operation
 from ._identity import _identity
 from ._lanes import _lanes
 from ._operand_sets import FLOATS, SIGNED, UNSIGNED, Shape

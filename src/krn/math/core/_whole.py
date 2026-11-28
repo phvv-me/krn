@@ -1,16 +1,25 @@
 from decimal import ROUND_CEILING, ROUND_HALF_EVEN, Decimal, localcontext
 from functools import cache
 
-from ..._internals.operation import Services, compose, operation
 from ...compiler.checks import limits
-from ...compiler.dtypes import INTEGERS, SUB_BYTE_INTEGERS, U1
+from ...compiler.dtypes import SUB_BYTE_INTEGERS, U1
 from ...compiler.ir import Binary as BinaryNode
-from ...compiler.ir import Const, Expr, Op, Select
-from ...errors import Span
-from ...facts.targets import Target
-from ...frontend.declarations import intercepted_by_capture
-from ...frontend.kernel import kernel
-from ...types.numbers.integer import Integer, u64
+from ...compiler.ir import Select
+from ._base import (
+    INTEGERS,
+    Const,
+    Expr,
+    Integer,
+    Op,
+    Services,
+    Span,
+    Target,
+    compose,
+    intercepted_by_capture,
+    kernel,
+    operation,
+    u64,
+)
 from ._operand_sets import Shape
 from ._scalars_only import _scalars_only
 
@@ -101,10 +110,7 @@ def _part_of_a_turn(m: u64, a: u64, b: u64, c: u64, d: u64, e: u64) -> u64:
 
 @kernel
 def _turn(m: u64) -> u64:
-    """The fraction of a turn that an angle of m radians is past whole turns, as 64 bits after the point.
-
-    m / (2 pi) by the bits of 1 / (2 pi), 192 of them: the low half of m takes the first 160 and the high half,
-    which stands for m >> 32 times 2**32, takes the 160 from the 33rd on. It is right to 6 units of the 64th bit."""
+    """The fraction of a turn that an angle of m radians is past whole turns, as 64 bits after the point."""
     a, b, c = u64(683565275), u64(2475754826), u64(2131351028)
     d, e, f = u64(2102212464), u64(920167782), u64(1326507024)
     return _part_of_a_turn(m & 4294967295, a, b, c, d, e) + _part_of_a_turn(m >> 32, b, c, d, e, f)

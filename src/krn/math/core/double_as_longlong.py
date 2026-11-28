@@ -1,5 +1,5 @@
-from ..._internals.operation import operation
-from ...types import f64, i64
+from ...types import i64
+from ._base import f64, operation
 from .bitcast import bitcast
 
 

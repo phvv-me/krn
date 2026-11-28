@@ -1,5 +1,4 @@
-from ..._internals.operation import operation
-from ...types.numbers.integer import u32, u64
+from ._base import operation, u32, u64
 from .bswap32 import bswap32
 
 

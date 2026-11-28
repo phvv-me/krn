@@ -228,10 +228,7 @@ class Tensor[E: Scalar, R: Rank = Rank]:
         raise TypeError(f"{type(self).__name__} names no device, so it has no storage to reduce or view")
 
     def _reduce(self, op: Reduction, axis: int | None, keepdims: bool) -> Tensor:
-        """The reduction `op` in a new device tensor, which a backend computes.
-
-        Over every axis the result has rank 0, which an element store takes as the element; `keepdims` keeps the rank,
-        and one axis drops it by one."""
+        """The reduction `op` in a new device tensor, which a backend computes."""
         raise TypeError(f"{type(self).__name__} names no device, so it has no storage to reduce")
 
     def reshape(self, *shape: int) -> Tensor[E]:

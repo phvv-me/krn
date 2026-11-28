@@ -1,13 +1,9 @@
-from ...frontend.kernel import kernel
-from ...types.numbers.floating import fp
+from ._base import fp, kernel
 
 
 @kernel
 def _sign_carrier[F: fp](a: F, b: F, c: F) -> F:
-    """A float with the sign of the exact sum a + b + c, and zero exactly when the sum is zero.
-
-    The three values are summed into a nonoverlapping expansion (Shewchuk's grow-expansion), whose largest component
-    carries the sign of the exact sum."""
+    """A float with the sign of the exact sum a + b + c, and zero exactly when the sum is zero."""
     total = a + b
     bb = total - a
     low = (a - (total - bb)) + (b - bb)
@@ -22,13 +18,7 @@ def _sign_carrier[F: fp](a: F, b: F, c: F) -> F:
 
 @kernel
 def _sqrt_candidate[F: fp](m: F) -> F:
-    """The correctly rounded square root of m in [1, 4), whose root lies in [1, 2).
-
-    Newton's iteration brings a start within a few spacings of the root. Each round then moves the candidate by one
-    spacing u when the midpoint between it and its neighbour lies on the other side of the root, which is decided
-    exactly. With s the candidate and R = m - s * s, the root is above the upper midpoint exactly when R - s * u > 0,
-    and below the lower midpoint exactly when R + s * u <= 0, since both quantities are multiples of 2**-46 and the
-    midpoints' own term u * u / 4 = 2**-48 is then decided by the sign of R alone."""
+    """The correctly rounded square root of m in [1, 4), whose root lies in [1, 2)."""
     s = 0.5 * m + 0.5
     s = 0.5 * (s + m / s)
     s = 0.5 * (s + m / s)

@@ -41,10 +41,7 @@ _SPEC = re.compile(
 
 @value
 class Spec:
-    """A format spec: alignment `<` or `>`, a sign `+` or space, `0` padding, width, precision and a printf type.
-
-    The spec is checked against its tag by Field, since the same letter means different things per tag.
-    """
+    """A format spec: alignment `<` or `>`, a sign `+` or space, `0` padding, width, precision and a printf type."""
 
     align: str = ""
     sign: str = ""
@@ -176,12 +173,7 @@ class Message:
 
     @classmethod
     def of(cls, source: ast.JoinedStr | Template | str, args: Sequence[Argument] = ()) -> Message:
-        """Parse an f-string, a t-string, or a `{}` text whose placeholders take `args` in order.
-
-        For an f-string or t-string, `args` describes its replacement fields in order; for a text, `args` are its
-        positional arguments, numbered by `{}` or `{0}`, `{1}`, ... A str argument is a constant whose text is kept.
-        An argument that no placeholder uses is an error.
-        """
+        """Parse an f-string, a t-string, or a `{}` text whose placeholders take `args` in order."""
         match source:
             case ast.JoinedStr():
                 pieces = _from_fstring(source)

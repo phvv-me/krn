@@ -10,10 +10,7 @@ from .directed import _sum_error
 
 @kernel
 def _lowered[F: fp](nearest: F, residual: F) -> F:
-    """The largest float not above the exact value.
-
-    It is `nearest`, or the float below it when the exact value lies below (`residual` is negative) or `nearest`
-    overflowed to plus infinity."""
+    """The largest float not above the exact value."""
     return math.nextafter(nearest, -math.inf) if residual < 0.0 or nearest == math.inf else nearest
 
 
@@ -25,18 +22,13 @@ def _raised[F: fp](nearest: F, residual: F) -> F:
 
 @kernel
 def _inward[F: fp](nearest: F, residual: F) -> F:
-    """The float on the side of zero of the exact value.
-
-    A zero `nearest` already has the sign of the exact value."""
+    """The float on the side of zero of the exact value."""
     return _lowered(nearest, residual) if nearest > 0.0 else _raised(nearest, residual) if nearest < 0.0 else nearest
 
 
 @kernel
 def _product_residual[F: fp](a: F, b: F, product: F) -> F:
-    """A float with the sign of the exact a * b minus `product`, for nonzero finite operands.
-
-    Each operand is a fraction times a power of two, and the rounded product is scaled by the same powers, which is
-    exact."""
+    """A float with the sign of the exact a * b minus `product`, for nonzero finite operands."""
     fraction_a, exponent_a = math.frexp(a)
     fraction_b, exponent_b = math.frexp(b)
     return math.fma(fraction_a, fraction_b, -math.ldexp(product, -(exponent_a + exponent_b)))
@@ -44,9 +36,7 @@ def _product_residual[F: fp](a: F, b: F, product: F) -> F:
 
 @kernel
 def _quotient_residual[F: fp](a: F, b: F, quotient: F) -> F:
-    """A float with the sign of the exact a / b minus `quotient`, for nonzero finite operands.
-
-    It is the sign of a - quotient * b, turned when b is negative."""
+    """A float with the sign of the exact a / b minus `quotient`, for nonzero finite operands."""
     fraction_a, exponent_a = math.frexp(a)
     fraction_b, exponent_b = math.frexp(b)
     remainder = math.fma(-math.ldexp(quotient, exponent_b - exponent_a), fraction_b, fraction_a)
@@ -55,9 +45,7 @@ def _quotient_residual[F: fp](a: F, b: F, quotient: F) -> F:
 
 @kernel
 def _root_residual[F: fp](x: F, root: F) -> F:
-    """A float with the sign of x minus the square of `root`, for a positive finite x.
-
-    x is scaled by an even power of two and its rounded root by half of that power."""
+    """A float with the sign of x minus the square of `root`, for a positive finite x."""
     _, exponent = math.frexp(x)
     half = exponent >> 1
     scaled = math.ldexp(root, -half)
@@ -66,15 +54,7 @@ def _root_residual[F: fp](x: F, root: F) -> F:
 
 @kernel
 def _fused_residual[F: fp](a: F, b: F, c: F, fused: F) -> F:
-    """A float with the sign of the exact a * b + c minus `fused`, for finite operands.
-
-    The product and its exact error (one fused multiply-add) plus c is an exact sum of three floats, whose sign
-    `_sign_carrier` gives. The operands are scaled first where a part would leave the float range: down by 2**-100
-    each where the product is above 2**900 or c is above it beside a product above 2**700, and up by 2**600 each
-    where the product is below 2**-960 beside a c below 2**-200. A c below 2**-800 beside a product above 2**900 lies
-    under every bit of that product, so it only says which side an exact product lies on, and takes part as 2**600
-    times itself. A product that cannot move the rounding of a larger c gives the sign of c minus `fused`, or its own
-    sign where they are equal."""
+    """A float with the sign of the exact a * b + c minus `fused`, for finite operands."""
     size, beside = math.abs(a * b), math.abs(c)
     tiny = size < 1.0261342003245941e-289 and a != 0.0 and b != 0.0
     grow = tiny and beside < 6.223015277861142e-61

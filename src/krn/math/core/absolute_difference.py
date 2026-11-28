@@ -2,8 +2,8 @@ from collections.abc import Sequence
 
 from ...compiler.dtypes import U1, Kind, uint
 from ...compiler.ir import Binary as BinaryNode
-from ...compiler.ir import Expr, Fn, Math, Op, Select, Truncate
-from ...errors import Span
+from ...compiler.ir import Fn, Math, Select, Truncate
+from ._base import Expr, Op, Span
 
 
 def absolute_difference(args: Sequence[Expr], span: Span) -> Expr:

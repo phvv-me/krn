@@ -38,12 +38,7 @@ def _contiguous_strides(shape: tuple[int, ...], itemsize: int) -> tuple[int, ...
 def _reshaped_strides(
     shape: tuple[int, ...], strides: tuple[int, ...], new_shape: tuple[int, ...], itemsize: int
 ) -> tuple[int, ...] | None:
-    """The strides of `new_shape` over the same bytes, or None when no metadata-only reshape exists.
-
-    Axes of extent one carry no address and are skipped. Consecutive axes of one group merge into a single axis only
-    when each stride equals the next stride times the next extent; the new axes of the group are cut from the merged
-    stride.
-    """
+    """The strides of `new_shape` over the same bytes, or None when no metadata-only reshape exists."""
     if 0 in shape:
         return _contiguous_strides(new_shape, itemsize)
     old = [(extent, stride) for extent, stride in zip(shape, strides, strict=True) if extent != 1]
@@ -70,11 +65,7 @@ def _reshaped_strides(
 
 @value
 class ViewDescriptor:
-    """A byte-addressable view: element (i, j, ...) starts at byte_offset + sum(index * byte_stride) over the axes.
-
-    `dtype` names the element for messages, `owner` names the storage that keeps the bytes alive and `device` the
-    device they live on. Writable views reject aliasing; read-only views admit broadcasting.
-    """
+    """A byte-addressable view: element (i, j, ...) starts at byte_offset + sum(index * byte_stride) over the axes."""
 
     shape: tuple[int, ...]
     byte_strides: tuple[int, ...]
@@ -220,32 +211,6 @@ class ViewDescriptor:
         """The byte offset counted in elements, exact for the same reason as element_strides."""
         return self.byte_offset // self.itemsize
 
-    @classmethod
-    def from_elements(
-        cls,
-        *,
-        shape: tuple[int, ...],
-        element_strides: tuple[int, ...],
-        element_offset: int,
-        itemsize: int,
-        dtype: str,
-        owner: str,
-        device: str,
-        writable: bool = True,
-    ) -> ViewDescriptor:
-        """The view that a launch ABI's element strides and offset describe: the inverse of element_strides and
-        element_offset, so a view survives the trip through the ABI unchanged."""
-        return cls(
-            shape=shape,
-            byte_strides=tuple(stride * itemsize for stride in element_strides),
-            itemsize=itemsize,
-            dtype=dtype,
-            owner=owner,
-            device=device,
-            byte_offset=element_offset * itemsize,
-            writable=writable,
-        )
-
     def transpose(self, axes: Sequence[int] | None = None) -> ViewDescriptor:
         """Permute the axes, reversed by default. Only metadata changes, so a transpose never copies."""
         order = tuple(range(len(self.shape)))[::-1] if axes is None else tuple(axes)
@@ -258,11 +223,7 @@ class ViewDescriptor:
         )
 
     def reshape(self, shape: tuple[int, ...], *, copy_owner: str | None = None) -> ViewDescriptor:
-        """The same elements in `shape`. Metadata-only when the strides can express it.
-
-        Otherwise the bytes must move, which needs `copy_owner`, the owner of the new contiguous copy. Without it the
-        reshape raises, so a copy is never made silently.
-        """
+        """The same elements in `shape`. Metadata-only when the strides can express it."""
         if prod(shape) != prod(self.shape):
             raise LayoutError(f"reshape {self.shape} to {shape} changes the element count {prod(self.shape)}")
         if (reshaped := _reshaped(self, shape)) is not None:

@@ -1,8 +1,5 @@
-from ..._internals.forms import Unary
-from ..._internals.operation import compose, native, operation
-from ...compiler.dtypes import F32, F64, INTEGERS
-from ...facts.targets import NV, Target
-from ...types.numbers.floating import fp
+from ...compiler.dtypes import F32, F64
+from ._base import INTEGERS, NV, Target, Unary, compose, fp, native, operation
 from ._identity import _identity
 from .copysign import copysign
 from .trunc import trunc

@@ -1,8 +1,4 @@
-from ... import math
-from ..._internals.forms import Unary
-from ..._internals.operation import operation
-from ...frontend.kernel import kernel
-from ...types.numbers.floating import fp
+from ._base import Unary, fp, kernel, math, operation
 from ._k1_large_ratio import _k1_large_ratio
 
 

@@ -612,10 +612,7 @@ def configure(**changes: Value) -> Configuration:
 
 
 def _derived(base: Settings, changes: Mapping[str, Value]) -> Settings:
-    """The snapshot `changes` make of `base`, the same object each time they are made of it.
-
-    Launch caches compare snapshots by identity, so a scope entered again with the same changes keys them as it did
-    and builds no snapshot. A change to a value no dict can key, such as a mapping, makes a new snapshot each time."""
+    """The snapshot `changes` make of `base`, the same object each time they are made of it."""
     key = (id(base), tuple(changes.items()))
     try:
         return _derivations[key][1]

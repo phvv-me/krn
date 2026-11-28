@@ -162,11 +162,7 @@ class ProfileReport:
 
     @staticmethod
     def _memory(profile: Profile) -> tuple[int | None, int | None]:
-        """Device-memory (peak single sample, mean across regions) in bytes.
-
-        Zero when nothing was sampled, e.g. a kernel that finished between two sampler ticks,
-        where the deep kernel trace remains the reliable signal.
-        """
+        """Device-memory (peak single sample, mean across regions) in bytes."""
         summaries = profile.summaries
         if not summaries:
             return None, None

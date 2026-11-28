@@ -1,7 +1,7 @@
-from ..._internals.operation import Builder, Services
+from ..._internals.operation import Builder
 from ...compiler.dtypes import U32
-from ...compiler.ir import Expr, Intrinsic
-from ...errors import Span
+from ...compiler.ir import Intrinsic
+from ._base import Expr, Services, Span
 from ._operand_sets import Shape
 from ._scalars_only import _scalars_only
 from ._typed_first import _typed_first

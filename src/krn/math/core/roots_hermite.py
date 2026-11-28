@@ -1,9 +1,6 @@
 import numpy as np
 
-from ...frontend.iteration import items
-from ...frontend.kernel import kernel
-from ...frontend.memory import empty_like
-from ...frontend.tensor import Tensor
+from ._base import Tensor, empty_like, items, kernel
 from ._hermite_christoffel import _hermite_christoffel
 from ._hermite_root import _hermite_root
 from .launch_rule import launch_rule

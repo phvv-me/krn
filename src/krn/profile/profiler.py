@@ -215,10 +215,7 @@ class Profiler:
         self._notices: list[FeatureUnavailable] = []
 
     def _armed(self, rollback: ExitStack, wanted: Feature) -> None:
-        """Start the collector, auto-instrumentation and sampler `wanted` asks.
-
-        Each is undone by `rollback` should a later one fail.
-        """
+        """Start the collector, auto-instrumentation and sampler `wanted` asks."""
         gpu = self.sampler.gpu
         if wanted & self.Feature.COUNTERS:
             self._admit_counters(gpu)
@@ -277,11 +274,7 @@ class Profiler:
         perf.require_pmu(perf.core_pmus())
 
     def _auto(self, modules: Sequence[str]) -> None:
-        """Enable local events for owned function bodies, leaving explicit spans active.
-
-        Explicit annotations and automatic spans can nest, even with the same label. Named
-        generators and coroutines emit active resume segments, not invocation counts.
-        """
+        """Enable local events for owned function bodies, leaving explicit spans active."""
         annotate.enable_auto(module_codes(modules))
         self.auto_on = True
 
@@ -295,11 +288,7 @@ class Profiler:
             raise RuntimeError("selected device differs from the actual current CUDA device")
 
     def _evidence(self, *, records: bool, sampled: bool, unmatched: int) -> DeviceEvidence:
-        """Say whether device evidence came back, came back incomplete, or was never asked for.
-
-        Under ACTIVITY a sampler reading is no measurement: kernels or copies must have come back, and a launch
-        span still waiting on its record makes the evidence incomplete.
-        """
+        """Say whether device evidence came back, came back incomplete, or was never asked for."""
         activity = bool(self.collection.features & self.Feature.ACTIVITY)
         if activity and unmatched:
             return DeviceEvidence.INCOMPLETE

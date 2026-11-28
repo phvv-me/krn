@@ -1,6 +1,4 @@
-from ... import math
-from ..._internals.operation import operation
-from ...types.numbers.floating import fp
+from ._base import fp, math, operation
 from ._beta_edge import _beta_edge
 from ._beta_lower import _beta_lower
 

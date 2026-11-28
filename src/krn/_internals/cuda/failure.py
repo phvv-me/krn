@@ -12,17 +12,13 @@ from .native_stream import NativeStream
 
 @cache
 def _view(host: int, nbytes: int) -> np.ndarray:
-    """The bytes of a mapped buffer as an array, built once a buffer.
-
-    The pool keeps each buffer for the process, so its view is kept too."""
+    """The bytes of a mapped buffer as an array, built once a buffer."""
     return np.ctypeslib.as_array((ctypes.c_uint8 * nbytes).from_address(host))
 
 
 @cache
 def _header(host: int) -> ctypes.c_uint64:
-    """The counter and flags of a mapped buffer as one word.
-
-    A launch that claimed no record leaves it zero."""
+    """The counter and flags of a mapped buffer as one word."""
     return ctypes.c_uint64.from_address(host)
 
 

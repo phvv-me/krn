@@ -1,16 +1,12 @@
-from ... import math
-from ...frontend.kernel import kernel
-from ...types.numbers.integer import i32, u1, u64
+from ...types.numbers.integer import u1
+from ._base import i32, kernel, math, u64
 from ._shifted import _shifted
 
 
 @kernel
 def _log_total(power: i32, size: u64, exponent: i32, below: u1) -> tuple[u64, i32, u1]:
     """`power` plus a logarithm of size `size` * 2**exponent, below zero where `below`: the size of the sum, the
-    exponent of its unit, and whether the sum is below zero.
-
-    With no power the logarithm keeps its own unit, so a value beside one loses nothing. Otherwise both are counts
-    of 2**-40; the logarithm is below one half, so the power gives the sign."""
+    exponent of its unit, and whether the sum is below zero."""
     whole = math.abs(power).to(u64) << 40
     part = _shifted(size, exponent + 40)
     apart = (power < 0) != below

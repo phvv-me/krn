@@ -100,10 +100,7 @@ def _verified(fetched: Path) -> list[str]:
 
 @value
 class Acceptance(Receipts):
-    """Accepts an attempt whose inputs still match its brief and whose named cases and fetched artifacts pass.
-
-    Changed inputs refuse without recording, so the attempt stays live; failed evidence is recorded as rejected.
-    """
+    """Accepts an attempt whose inputs still match its brief and whose named cases and fetched artifacts pass."""
 
     root: Path = ROOT
 

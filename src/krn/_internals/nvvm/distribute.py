@@ -1,31 +1,22 @@
-from collections.abc import Iterator
 from math import prod
 
 from ...compiler.dtypes import BF16, F16, F32
 from ...compiler.ir import (
-    Accumulate,
     Binary,
     Bitcast,
     Blocked,
     Cast,
-    Conv,
     Expr,
-    FragmentRead,
     FromFragment,
     Intrinsic,
     Local,
     Math,
-    Pad,
     Reduce,
     Reduction,
     Relayout,
     Select,
-    Stmt,
-    TileAssign,
     TileLoad,
-    TileStore,
     TileType,
-    Transpose,
     Truncate,
     Unary,
     Var,
@@ -34,7 +25,7 @@ from ...compiler.ir import (
 from ...compiler.lanes import Layout, LayoutKind, keepdims_broadcast
 from ...compiler.layout import WARP_LANES
 from ...compiler.matrix import MMA_COLS, MMA_ROWS
-from ...compiler.validity import children, walk
+from ...compiler.validity import children
 from ...frontend.blocks import BLOCK_TEMPLATES, BlockKind
 from ..dataclass import value
 from .function import Function
@@ -184,89 +175,6 @@ def reads_in_place(reduce: Reduce, lanes: int, sequential: bool) -> bool:
     return reduce.axis == len(tile.shape) - 1 and (prod(leading) == 1 or cols % lanes == 0)
 
 
-def distributed_vars(body: tuple[Stmt, ...], lanes: int, sequential: bool) -> frozenset[str]:
-    """The tile variables that each lane keeps in its own registers, as a fixed point. Every assigned tile starts out
-    distributed and drops out when a statement reads it other than in place, from a distributed frame: an elementwise
-    read at the reader's coordinates, of the same shape and layout, or a reduction read that `reads_in_place` keeps in
-    the lane's registers. A transpose, pad, conv or product reads its operands through a stage, so it keeps them
-    distributed. A block, relayout or broadcast reads other coordinates, and so does any statement that is neither an
-    assignment, a store nor an accumulate. A value with an untabled collective starts out replicated, since its lanes
-    would reach that collective at other elements. The planner and the printer share `sequential`: a block that folds
-    its reductions on the thread reads every reduced element at other coordinates, so its operands are replicated."""
-    distributed = frozenset(
-        stmt.var.name
-        for stmt in walk(body)
-        if isinstance(stmt, TileAssign)
-        and (tile := _tile_of(stmt.var)) is not None
-        and 0 not in tile.shape
-        and not untabled(stmt.value)
-    )
-    while True:
-        read_elsewhere = {
-            var.name
-            for stmt in walk(body)
-            for var, own in _statement_reads(stmt, distributed, lanes, sequential)
-            if not own
-        }
-        kept = distributed - read_elsewhere
-        if kept == distributed:
-            return distributed
-        distributed = kept
-
-
-def _statement_reads(
-    stmt: Stmt, distributed: frozenset[str], lanes: int, sequential: bool
-) -> Iterator[tuple[Var, bool]]:
-    """Each tile variable that `stmt` reads, with whether it reads it in place. An assignment reads its value in the
-    frame of its variable, and a store reads its value in the frame of the value, which is distributed when the value
-    is computed in place."""
-    match stmt:
-        case TileAssign(var=var, value=value):
-            yield from _tile_reads(value, _tile_of(var), var.name in distributed, lanes, sequential)
-        case TileStore(value=value, slices=slices):
-            yield from _tile_reads(value, _tile_of(value), in_place(value, distributed), lanes, sequential)
-            for part in slices:
-                yield from _tile_reads(part, None, False, lanes, sequential)
-        case Accumulate(acc=acc, lhs=lhs, rhs=rhs):
-            yield from _tile_reads(acc, _tile_of(acc), acc.name in distributed, lanes, sequential)
-            for operand in (lhs, rhs):
-                yield from _tile_reads(operand, _tile_of(operand), True, lanes, sequential)
-        case _:
-            for part in children(stmt):
-                yield from _tile_reads(part, None, False, lanes, sequential)
-
-
-def _tile_reads(
-    expr: Expr, frame: TileType | None, own: bool, lanes: int, sequential: bool
-) -> Iterator[tuple[Var, bool]]:
-    """Each tile variable that `expr` reads in a frame of tile `frame`, with whether the read is in place. `own` says
-    the frame is distributed; a read stays in place only through elementwise nodes of the frame's shape, and reads a
-    variable of the frame's shape and layout. A reduction's tree runs per output row whatever the frame, so its operand
-    is read in place whenever `reads_in_place` holds, and a lane reaches the registers of any row it folds. A transpose,
-    pad or conv reads each operand through a stage of that operand's own frame, so the operand is read in place
-    there."""
-    match expr:
-        case Var(type=TileType() as tile):
-            yield expr, own and _fits(tile, frame)
-        case Reduce() if reads_in_place(expr, lanes, sequential):
-            yield from _tile_reads(expr.operand, _tile_of(expr.operand), True, lanes, sequential)
-        case Binary() | Cast() | Local() | Math() | Select() | Unary() | Intrinsic() if is_elementwise(expr):
-            here = own and not untabled(expr)
-            for part in children(expr):
-                same = _tile_of(part) is None or part.shape == expr.shape
-                broadcast = isinstance(part, Var) and keepdims_broadcast(part.shape, expr.shape)
-                yield from _tile_reads(part, frame, here and (same or broadcast), lanes, sequential)
-        case Conv() | Pad() | Transpose():
-            for part in children(expr):
-                yield from _tile_reads(part, _tile_of(part), True, lanes, sequential)
-        case FragmentRead(tile=tile, layout=layout):
-            held = _tile_of(tile)
-            yield from _tile_reads(tile, held, held is not None and held.layout == layout.kind, lanes, sequential)
-        case _:
-            for part in children(expr):
-                yield from _tile_reads(part, frame, False, lanes, sequential)
-
-
 def _fits(tile: TileType, frame: TileType | None) -> bool:
     """Whether a variable of `tile` is read in place from a frame of `frame`: the same layout, and the same shape or a
     keepdims broadcast of it, whose lane holds the row it reads."""
@@ -287,8 +195,3 @@ def untabled(expr: Expr, local: bool = False) -> bool:
         case Reduce() if local:
             return True
     return any(untabled(child, local or isinstance(expr, Local)) for child in children(expr))
-
-
-def _tile_of(expr: Expr) -> TileType | None:
-    tile = expr.type
-    return tile if isinstance(tile, TileType) else None

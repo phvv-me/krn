@@ -228,9 +228,7 @@ class Dialect(ABC):
         """The keyword that stands between `define` and the return type of a kernel."""
 
     def attributes(self, symbol: str) -> str:
-        """The function attributes of the declaration of `symbol`, with their leading space.
-
-        Empty for a function the target's compiler knows by name, or that needs none."""
+        """The function attributes of the declaration of `symbol`, with their leading space."""
         return ""
 
     @abstractmethod
@@ -571,11 +569,7 @@ class AIR(Dialect):
         return ""
 
     def attributes(self, symbol: str) -> str:
-        """A barrier and a SIMD-group collective are `convergent`, as Metal's own compiler declares them.
-
-        To LLVM an `air.*` function is a plain external call, so without the attribute the optimizer may move a barrier
-        into the arms of a branch or merge two of them, and then the threads that took the other arm no longer wait at
-        it (#apple-partial-round-stale)."""
+        """A barrier and a SIMD-group collective are `convergent`, as Metal's own compiler declares them."""
         return " convergent nounwind willreturn" if symbol.startswith(AIR_COOPERATIVE) else ""
 
     def intrinsic(self, symbol: str) -> str:

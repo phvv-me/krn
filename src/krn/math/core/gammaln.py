@@ -1,8 +1,5 @@
-from ... import math
 from ..._internals.forms import RealVersioned
-from ..._internals.operation import operation
-from ...facts.targets import Apple
-from ...types.numbers.floating import f32, fp
+from ._base import Apple, f32, fp, math, operation
 from ._loggamma_one_to_two import _loggamma_one_to_two
 from ._stirling_series import _stirling_series
 
@@ -50,10 +47,7 @@ def gammaln[F: fp](x: F) -> F:
 
 @gammaln.on(Apple, method="approx")
 def _(x: f32):
-    """The approximate log|gamma(x)| of an f32 on an Apple GPU: SHIFTS steps up to LIMIT, then Stirling's series.
-
-    From 1/2 up the steps multiply in the factors they pass and three Stirling terms at the shifted argument carry the
-    value; below 1/2 the reflection log(pi / |sin(pi x)|) - log|gamma(1 - x)|; an infinite x gives itself."""
+    """The approximate log|gamma(x)| of an f32 on an Apple GPU: SHIFTS steps up to LIMIT, then Stirling's series."""
     z = x if x >= 0.5 else 1.0 - x
     y = z
     product = z * 0.0 + 1.0

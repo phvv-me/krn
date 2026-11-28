@@ -1,6 +1,4 @@
-from ... import math
-from ...frontend.kernel import kernel
-from ...types.numbers.integer import i32, u64
+from ._base import i32, kernel, math, u64
 
 
 @kernel

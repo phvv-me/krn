@@ -1,4 +1,4 @@
-from ...frontend.kernel import kernel
+from ._base import kernel
 from .exp import exp
 
 

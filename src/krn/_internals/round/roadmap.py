@@ -171,10 +171,7 @@ class Roadmap:
         return "\n\n".join(f"{each.title} {{#{each.id}}}\n{each.text}" for each in reversed(ancestors))
 
     def ready(self) -> list[Item]:
-        """Open leaves whose own and ancestors' dependencies are accepted or retired, in roadmap order.
-
-        A `review` item also waits for every other leaf of its milestone, since reviewing the milestone is its task.
-        """
+        """Open leaves whose own and ancestors' dependencies are accepted or retired, in roadmap order."""
         return [item for item in self.items.values() if self._ready(item)]
 
     def lineage(self, item: Item) -> Iterator[Item]:

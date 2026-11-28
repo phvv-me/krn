@@ -22,12 +22,7 @@ type Held = weakref.ref[Tensor] | tuple[type, str] | Sketch | Kernel | Form | Da
 
 class Repeat:
     """An encoded launch and the arguments it was encoded from: each tensor by identity, each number by type and text,
-    and each number type, kernel and struct of numbers by equality, which for a kernel is its identity.
-
-    A call that passes the same tensors and numbers has the shapes, views, storage and layouts the first launch was
-    checked and encoded with, since a tensor never changes them. Each tensor is held weakly and `forget` is called
-    with this launch when one dies, so the memo keeps no memory alive. `positions` are the arguments the compiled
-    function takes, in its parameter order, and `stamp` the operation tables the plan was captured under."""
+    and each number type, kernel and struct of numbers by equality, which for a kernel is its identity."""
 
     def __init__(
         self,
@@ -48,10 +43,7 @@ class Repeat:
         )
 
     def operands(self, arguments: tuple[HostArgument, ...]) -> tuple[HostArgument, ...] | None:
-        """The values the encoded launch takes from a call's arguments, or None for another call.
-
-        A call of other arguments is another call, and so is any call after an operation the plan consulted has
-        changed."""
+        """The values the encoded launch takes from a call's arguments, or None for another call."""
         if len(arguments) != len(self._held) or not all(map(_is_same, self._held, arguments, strict=True)):
             return None
         if not operation.current(self.stamp):

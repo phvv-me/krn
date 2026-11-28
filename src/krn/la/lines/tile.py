@@ -62,10 +62,7 @@ def per_line[E: T.Scalar](
 
 @lru_cache(maxsize=SHAPES_KEPT)
 def _tile(count: int, length: int, vendor: str, tall: int | None) -> tuple[Lines, Blocks]:
-    """The tile of `count` lines of `length` values on a vendor's GPU, and its launch.
-
-    Each shape's are kept, so a loop passes the same objects, which a launch matches by identity. `tall` is the most
-    tiles of rows one launch takes along y, whose blocks the device may bound."""
+    """The tile of `count` lines of `length` values on a vendor's GPU, and its launch."""
     shape = TILE_SHAPES.get(vendor, TILE_DEFAULT)
     cols = 1 << (length - 1).bit_length()
     rows = max(1, shape.values // cols, -(-count // (count if tall is None else tall)))

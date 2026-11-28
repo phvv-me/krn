@@ -1,9 +1,4 @@
-from ..._internals.forms import Versioned
-from ..._internals.operation import operation
-from ...facts.targets import CPU, NV
-from ...frontend.declarations import intercepted_by_capture
-from ...frontend.scopes import libm as _libm
-from ...types.numbers.floating import bf16, f16, f32, f64, fp
+from ._base import CPU, NV, Versioned, _libm, bf16, f16, f32, f64, fp, intercepted_by_capture, operation
 from ._half_settled import _half_settled
 
 
@@ -24,19 +19,14 @@ def acos[F: fp](x: F) -> F:
 
 @acos.on(CPU)
 def _(x: f16 | bf16):
-    """The arccosine of a half on a CPU, exact on every code.
-
-    It is the f32 function, and the f64 one where f32 cannot settle the rounding (`_half_settled`)."""
+    """The arccosine of a half on a CPU, exact on every code."""
     fast = acos(x.to(f32))
     return fast.to(x.dtype) if _half_settled(fast, x) else acos(x.to(f64)).to(x.dtype)
 
 
 @acos.on(NV)
 def _(x: f16):
-    """The arccosine of an f16 on an NVIDIA GPU, exact on every code.
-
-    The CUDA headers define no half function for it. It is the f32 function, and the f64 one where f32 cannot
-    settle the rounding (`_half_settled`)."""
+    """The arccosine of an f16 on an NVIDIA GPU, exact on every code."""
     fast = acos(x.to(f32))
     result = fast.to(x.dtype)
     if not _half_settled(fast, x):

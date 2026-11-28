@@ -59,10 +59,7 @@ class NarrowFloats:
         return f.compute(f"fpext half {half} to float")
 
     def decode(self, fmt: FloatFormat, code: str, span: Span | None) -> str:
-        """The float32 of a narrow code, an i8 name, read as integers into float32 bits.
-
-        The exponent and fraction fields shifted together into float32's places, plus the difference of the biases,
-        are the bits of a normal value; a subnormal code, whose magnitude is its fraction, is picked in their place."""
+        """The float32 of a narrow code, an i8 name, read as integers into float32 bits."""
         f = self.function
         word = f.compute(f"zext i8 {code} to i32")
         width = fmt.exp_bits + fmt.man_bits
@@ -125,11 +122,7 @@ class NarrowFloats:
         return f.compute(f"trunc i32 {magnitude} to i8")
 
     def _encode_by_midpoints(self, fmt: FloatFormat, value: str, largest: int, nan_code: int) -> str:
-        """The code of a float32 in a format of few magnitudes, counted against the midpoints of its magnitudes.
-
-        The count of midpoints between neighboring magnitudes that its magnitude passes, a tie going to the even code,
-        is the code rounded to nearest even. A magnitude past the largest midpoint, an infinity included, counts every
-        one and saturates."""
+        """The code of a float32 in a format of few magnitudes, counted against the midpoints of its magnitudes."""
         f = self.function
         bits = f.compute(f"bitcast float {value} to i32")
         absolute = f.compute(f"and i32 {bits}, {ABSOLUTE}")
@@ -141,12 +134,7 @@ class NarrowFloats:
         return f.compute(f"trunc i32 {magnitude} to i8")
 
     def _midpoints_passed(self, fmt: FloatFormat, magnitude: str, largest: int) -> str:
-        """The count of the format's midpoints that a float32 magnitude passes, found by a binary search.
-
-        Each level compares once and finds one bit of the count from the top, with the midpoint picked by selects on
-        the bits above it, so 7 midpoints take 3 compares and 4 selects. Midpoint k sits below code k + 1: every level
-        but the last compares only midpoints below even codes, so a tie passes them, and the last only midpoints below
-        odd codes, which a tie does not pass. Past the largest code the midpoints are NaN, which no magnitude passes."""
+        """The count of the format's midpoints that a float32 magnitude passes, found by a binary search."""
         f, table, depth = self.function, fmt.table, largest.bit_length()
         middles = [(table[code] + table[code + 1]) / 2 for code in range(largest)]
         assert all(struct.unpack("<f", struct.pack("<f", m))[0] == m for m in middles), (fmt, middles)
@@ -163,9 +151,7 @@ class NarrowFloats:
         return count
 
     def _pick(self, decided: Sequence[str], candidates: Sequence[float]) -> str:
-        """The float32 of the candidate that the bits `decided` index, by a tree of selects.
-
-        The top bit comes first."""
+        """The float32 of the candidate that the bits `decided` index, by a tree of selects."""
         if not decided:
             return self.constant(candidates[0])
         half = len(candidates) // 2
@@ -173,10 +159,7 @@ class NarrowFloats:
         return self.function.compute(f"select i1 {decided[0]}, float {upper}, float {lower}")
 
     def _signed_code(self, fmt: FloatFormat, bits: str, is_nan: str, magnitude: str) -> str:
-        """The code of a magnitude with the sign of the float32 `bits`, a NaN with none.
-
-        An FNUZ format has no negative zero and one NaN, the code of the sign bit alone: a zero magnitude takes
-        no sign, and a NaN, whose magnitude was set to the largest, is replaced by that code."""
+        """The code of a magnitude with the sign of the float32 `bits`, a NaN with none."""
         f, top = self.function, 1 << (fmt.exp_bits + fmt.man_bits)
         sign_bit = f.compute(f"lshr i32 {bits}, 31")
         sign = f.compute(f"shl i32 {sign_bit}, {fmt.exp_bits + fmt.man_bits}")

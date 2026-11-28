@@ -1,10 +1,7 @@
 from typing import overload
 
-from ..._internals.operation import operation
-from ...frontend.tensor import Tensor
-from ...frontend.tile import Rank, Tile
 from ...types import cfp
-from ...types.numbers.floating import fp
+from ._base import Rank, Tensor, Tile, fp, operation
 from .where import where
 
 

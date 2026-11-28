@@ -1,15 +1,10 @@
-from ...frontend.kernel import kernel
-from ...types.numbers.floating import f32
-from ...types.numbers.integer import u32
+from ._base import f32, kernel, u32
 from .fma import fma
 
 
 @kernel
 def _nv_sin_cos(x: f32, quadrant: u32) -> f32:
-    """The sine of a reduced `x`, or its cosine where bit 0 of `quadrant` is set, negated where bit 1 is.
-
-    This is `__internal_sin_cos_kernel` of NVIDIA's `cuda_fp16.hpp`, with its coefficients: one polynomial of 4
-    fused steps serves both functions."""
+    """The sine of a reduced `x`, or its cosine where bit 0 of `quadrant` is set, negated where bit 1 is."""
     square = x * x
     cosine = quadrant & 1 != 0
     eighth = f32(2.44331571e-5) if cosine else f32(-1.95152959e-4)

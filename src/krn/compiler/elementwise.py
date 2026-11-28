@@ -105,11 +105,7 @@ def _fold_end(
 
 
 def _foldable(binding: TileAssign, readers: Sequence[Stmt], sink: Stmt, between: Sequence[Stmt]) -> bool:
-    """Return whether `binding` can move into its readers.
-
-    Its value must be elementwise and each reader must read it in place. The names its value reads must keep their
-    values until the sink, so none may be bound in between. A value that reads memory must not cross a write, nor may
-    its sink store to what it reads."""
+    """Return whether `binding` can move into its readers."""
     tile = binding.var.type
     if not isinstance(tile, TileType) or 0 in tile.shape or not _lanewise_tree(binding.value, tile.shape):
         return False
@@ -189,10 +185,7 @@ def _expression_names(expr: Expr) -> set[str]:
 
 
 def _lanewise_tree(expr: Expr, shape: tuple[int, ...]) -> bool:
-    """Return whether `expr` computes each element of `shape` from its own lane, with no collective in it.
-
-    Every tile node must be a leaf or an elementwise step of `shape`, and every scalar node must be a leaf or an
-    elementwise step too, so no collective hides in a scalar."""
+    """Return whether `expr` computes each element of `shape` from its own lane, with no collective in it."""
     if isinstance(expr.type, TileType) and expr.shape != shape:
         return False
     if _is_leaf(expr):
@@ -201,9 +194,7 @@ def _lanewise_tree(expr: Expr, shape: tuple[int, ...]) -> bool:
 
 
 def _in_place_statement(stmt: Stmt, name: str, shape: tuple[int, ...]) -> bool:
-    """Return whether a store, a binding or a masked raise reads `name` only at the elements it is computed at.
-
-    The slices of a store are not part of its value, so a read there never counts as in place."""
+    """Return whether a store, a binding or a masked raise reads `name` only at the elements it is computed at."""
     match stmt:
         case TileStore(slices=slices, value=expr):
             return not any(mentions(part, name) for part in slices) and _reads_in_place(expr, name, shape)
@@ -215,9 +206,7 @@ def _in_place_statement(stmt: Stmt, name: str, shape: tuple[int, ...]) -> bool:
 
 
 def _reads_in_place(expr: Expr, name: str, shape: tuple[int, ...]) -> bool:
-    """Return whether every read of `name` in `expr` happens at the element `expr` is evaluated at.
-
-    Each node that reads it must be the variable itself or an elementwise step of `shape`."""
+    """Return whether every read of `name` in `expr` happens at the element `expr` is evaluated at."""
     if not mentions(expr, name) or isinstance(expr, Var):
         return True
     return (
@@ -233,9 +222,7 @@ def _is_lanewise(expr: Expr) -> bool:
 
 
 def _is_leaf(expr: Expr) -> bool:
-    """Return whether `expr` reads its value without a step.
-
-    A leaf is a variable, a constant or a parameter, a fill outside shared memory, or a load of a launch tensor."""
+    """Return whether `expr` reads its value without a step."""
     match expr:
         case Var() | Const() | Param() | Dim():
             return True

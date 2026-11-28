@@ -1,6 +1,4 @@
-from ... import math
-from ..._internals.operation import operation
-from ...types.numbers.floating import fp
+from ._base import fp, math, operation
 from ._carlson_rc import _carlson_rc
 
 

@@ -1,13 +1,20 @@
 from typing import overload
 
-from ..._internals.operation import Services, compose, operation
-from ...compiler.dtypes import INTEGERS
-from ...compiler.ir import Cast, Expr
-from ...errors import CaptureError, Span
-from ...facts.targets import Target
-from ...frontend.declarations import intercepted_by_capture
-from ...frontend.tile import Rank, Tile
-from ...types.numbers.integer import Integer
+from ...compiler.ir import Cast
+from ...errors import CaptureError
+from ._base import (
+    INTEGERS,
+    Expr,
+    Integer,
+    Rank,
+    Services,
+    Span,
+    Target,
+    Tile,
+    compose,
+    intercepted_by_capture,
+    operation,
+)
 from ._lanes import _lanes
 from ._operand_sets import Shape
 

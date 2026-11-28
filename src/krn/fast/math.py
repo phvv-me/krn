@@ -22,11 +22,7 @@ CPU_SAMPLE = (
 
 
 def _cpu(function: str, ulp: float, detail: str) -> Approximation:
-    """The CPU row of `function`: the precise strict function, since a CPU has no approximate form of it.
-
-    ulp: its bound on the sweep, in ULP.
-    detail: its measured special values.
-    """
+    """The CPU row of `function`: the precise strict function, since a CPU has no approximate form of it."""
     return Approximation(
         accuracy=f"CPU: no approximate native form, so the precise strict krn.math.{function} is used, at most {ulp} "
         f"ULP on the hosts measured, neon and avx2 with glibc, whose own libm sets it; {detail}",

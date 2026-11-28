@@ -94,9 +94,7 @@ class _Rewrite:
         return Region(region.args, tuple(ops))
 
     def _counted(self, region: Region) -> Region:
-        """The region with every count of lanes it already counted read from the first count of them.
-
-        A `mean`'s check, its divisor and a variance's count are then one fold of the row."""
+        """The region with every count of lanes it already counted read from the first count of them."""
         defs = {result: operation for operation in region.ops for result in operation.results}
         counts = [
             operation
@@ -122,11 +120,7 @@ class _Rewrite:
         return Region(region.args, tuple(operation.remap(lambda found: same.get(found, found)) for operation in kept))
 
     def _chained(self, region: Region) -> Region:
-        """The region with each reduction of a reduction of the same kind written as one fold over both axes.
-
-        A declared reduction folds in any order (decision 2), so the union of the axes is one pass over the operand
-        that holds no tile of partial results between the two (`mean_of`'s `.sum(axis=1).sum()`); a contract that pins
-        the order keeps the two."""
+        """The region with each reduction of a reduction of the same kind written as one fold over both axes."""
         defs = {result: operation for operation in region.ops for result in operation.results}
         joined = {
             outer: inner
@@ -145,10 +139,7 @@ class _Rewrite:
         return Region(region.args, tuple(folds.get(operation, operation) for operation in kept))
 
     def _inner(self, outer: TileReduce, defs: Mapping[Value, Op]) -> TileReduce | None:
-        """The reduction `outer` reduces, when the two make one fold.
-
-        They do when they are the same kind (a sum, a product, a maximum or a minimum), neither keeps its axis nor
-        carries an accumulator or a note, and `outer` is the only reader."""
+        """The reduction `outer` reduces, when the two make one fold."""
         if outer.op not in CHAINED:
             return None
         inner = defs.get(outer.x)
@@ -161,9 +152,7 @@ class _Rewrite:
 
     @staticmethod
     def _folded(outer: TileReduce, inner: TileReduce) -> TileFold:
-        """The one fold of `inner` then `outer`.
-
-        `outer`'s axis is counted in `inner`'s operand, where the axis `inner` removed shifts the later ones by one."""
+        """The one fold of `inner` then `outer`."""
         moved = outer.axis + (outer.axis >= inner.axis)
         kind = FoldKind(outer.op.value)
         return TileFold((kind,), (inner.x,), tuple(sorted((inner.axis, moved))), results=outer.results, span=outer.span)
@@ -269,10 +258,7 @@ class _Matcher:
 
 
 def _lanes_of(value: Value, defs: Mapping[Value, Op]) -> Value:
-    """The tile whose valid lanes `value` has.
-
-    A map is valid where its tile operands are, so a map of one tile has that tile's lanes; its other operands are
-    scalars, or fills and broadcasts of scalars, which are valid everywhere."""
+    """The tile whose valid lanes `value` has."""
     made = defs.get(value)
     if not isinstance(made, Unary | Binary | Math | Cast | Select):
         return value

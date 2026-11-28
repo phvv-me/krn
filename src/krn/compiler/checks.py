@@ -49,11 +49,6 @@ def limits(dtype: Dtype) -> tuple[int, int]:
     return 0, (1 << dtype.bits) - 1
 
 
-def result_outside(low: int, high: int) -> str:
-    """The reason a result or a converted value lies outside the range `[low, high]` of its type."""
-    return f"the result is outside [{low}, {high}]"
-
-
 def precision(number: int) -> int:
     """The bits a float needs to hold `number` exactly: its magnitude without trailing zeros."""
     magnitude = abs(number)

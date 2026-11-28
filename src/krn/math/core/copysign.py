@@ -1,10 +1,4 @@
-from ..._internals.forms import Binary
-from ..._internals.operation import native, operation
-from ...compiler.dtypes import F16
-from ...facts.targets import Apple
-from ...frontend.declarations import intercepted_by_capture
-from ...frontend.scopes import libm as _libm
-from ...types.numbers.floating import fp
+from ._base import F16, Apple, Binary, _libm, fp, intercepted_by_capture, native, operation
 
 
 @Binary

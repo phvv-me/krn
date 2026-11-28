@@ -1,12 +1,6 @@
 from typing import overload
 
-from ..._internals.operation import compose, operation
-from ...compiler.dtypes import INTEGERS
-from ...compiler.ir import Op
-from ...facts.targets import Target
-from ...frontend.declarations import intercepted_by_capture
-from ...frontend.tile import Rank, Tile
-from ...types.numbers.integer import Integer
+from ._base import INTEGERS, Integer, Op, Rank, Target, Tile, compose, intercepted_by_capture, operation
 from ._exact import _exact
 
 

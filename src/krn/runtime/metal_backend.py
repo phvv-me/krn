@@ -104,10 +104,7 @@ class CommandBatch:
         self._bound: dict[int, MTLBuffer | bytes] = {}
 
     def _bind(self, encoder: MTLComputeCommandEncoder, dispatch: Dispatch) -> None:
-        """Bind what `dispatch` binds and the encoder does not hold yet.
-
-        An encoder keeps its bindings across its dispatches, so a repeated launch, whose dispatch holds the very
-        pipeline, buffers and block of the last one, binds nothing."""
+        """Bind what `dispatch` binds and the encoder does not hold yet."""
         if dispatch.pipeline is not self._pipeline:
             encoder.setComputePipelineState_(dispatch.pipeline)
             self._pipeline = dispatch.pipeline

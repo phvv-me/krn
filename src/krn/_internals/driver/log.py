@@ -26,10 +26,7 @@ class DriverLog:
 
 
 def read_log(driver: ModuleType, capacity: int = CAPACITY) -> DriverLog:
-    """The retained entries of the driver's log, dumped into a buffer of `capacity` bytes, or why they are not.
-
-    The bindings are probed for the entry point before it is called, so a driver without it is reported, not guessed.
-    """
+    """The retained entries of the driver's log, dumped into a buffer of `capacity` bytes, or why they are not."""
     if not hasattr(driver, ENTRY_POINT):
         return DriverLog(state=LogState.UNAVAILABLE, detail=f"cuda-bindings has no {ENTRY_POINT}")
     try:
@@ -49,11 +46,7 @@ def read_log(driver: ModuleType, capacity: int = CAPACITY) -> DriverLog:
 
 
 def _dump(driver: ModuleType, capacity: int) -> tuple[int, str]:
-    """`cuLogsDumpToMemory` with a NULL iterator, which dumps every retained entry: the status and the text written.
-
-    The argument shape follows the C prototype (iterator, buffer, size in and out, flags) as cuda-bindings maps it. That
-    mapping is not checked on a machine without a CUDA driver, so the first run on one confirms it.
-    """
+    """`cuLogsDumpToMemory` with a NULL iterator, which dumps every retained entry: the status and the text written."""
     buffer = bytearray(capacity)
     status, _, size = driver.cuLogsDumpToMemory(None, buffer, capacity, 0)
     return int(status), bytes(buffer[:size]).decode(errors="replace")

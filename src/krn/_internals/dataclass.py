@@ -16,12 +16,7 @@ def node[C: type](cls: C) -> C:
 
 @dataclass_transform(kw_only_default=True, frozen_default=True, field_specifiers=(field,))
 class Record:
-    """A frozen keyword-only value type by inheritance, for the subclasses of an ABC that repeat value boilerplate.
-
-    Abstract methods are enforced by the ABC the subclass also names (`class Adapter(Record, ABC)`), so the base
-    itself stays a plain dataclass. It cannot take `slots` (IR nodes stay `@node`), and it must not combine with
-    `patos.Registry`, which writes a `name` class attribute into every subclass.
-    """
+    """A frozen keyword-only value type by inheritance, for the subclasses of an ABC that repeat value boilerplate."""
 
     __dataclass_fields__: ClassVar[dict[str, Field[Never]]]
 

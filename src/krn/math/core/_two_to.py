@@ -1,5 +1,4 @@
-from ...frontend.kernel import kernel
-from ...types import f32, u32
+from ._base import f32, kernel, u32
 from ._pow2 import _pow2
 
 

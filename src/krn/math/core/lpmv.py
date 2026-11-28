@@ -1,13 +1,6 @@
 import numpy as np
 
-from ... import math
-from ..._internals.operation import operation
-from ...frontend.iteration import items
-from ...frontend.kernel import kernel
-from ...frontend.memory import Vector, empty_like
-from ...frontend.tensor import Tensor
-from ...types import i32
-from ...types.numbers.floating import fp
+from ._base import Tensor, Vector, empty_like, fp, i32, items, kernel, math, operation
 
 
 @operation

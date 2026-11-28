@@ -1,6 +1,5 @@
-from ..._internals.operation import operation
-from ...types.numbers.floating import fp
 from ._airy_scaled import _airy_scaled
+from ._base import fp, operation
 
 
 @operation

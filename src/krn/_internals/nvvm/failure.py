@@ -3,16 +3,14 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 from ...compiler.dtypes import Dtype
-from ...compiler.ir import Chain, Kernel, Raise, TileType, Var
-from ...compiler.lanes import Layout, lane_map
-from ...compiler.validity import walk
+from ...compiler.ir import Chain, Raise, Var
+from ...compiler.lanes import Layout
 from ...errors import Span
 from ..dataclass import value
 from ..records import Tag
 from ..records.envelope import CAUSE_TRUNCATED, EXPLICIT_CAUSE, HAS_CAUSE, HAS_CLASS, SUPPRESS_CONTEXT
 from .coordinates import Coordinates
 from .dialect import Dialect
-from .distribute import distributed_vars, in_place
 from .function import Function
 from .llvm_type import ScalarType
 from .parameter import AirArgument, Parameter
@@ -48,21 +46,6 @@ class Link:
     source: str
     flag: str | None = None
     explicit: bool = False
-
-
-def masked_raise_frames(kernel: Kernel, lanes: int, sequential: bool) -> tuple[Layout | None, ...]:
-    """The frame each masked raise of `kernel` runs the elements of its condition in, in the order of the raises: the
-    layout that deals them to `lanes` lanes, or None for a condition that every lane computes whole. It is the frame the
-    tile printer looks for (`Tiles._frame`), so the failed bits of every frame are declared before any statement reads
-    them. `sequential` is the dialect's, as `distributed_vars` takes it."""
-    distributed = distributed_vars(kernel.body, lanes, sequential)
-    frames: list[Layout | None] = []
-    for stmt in walk(kernel.body):
-        if isinstance(stmt, Raise) and stmt.cond is not None:
-            tile = stmt.cond.type
-            assert isinstance(tile, TileType), "a masked raise has a tile condition"
-            frames.append(lane_map(tile.layout, tile.shape, lanes) if in_place(stmt.cond, distributed) else None)
-    return tuple(frames)
 
 
 class Failure:

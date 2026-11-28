@@ -7,9 +7,7 @@ from .half_rows import _above, _below
 
 @kernel
 def _parts[H: fp](x: H) -> tuple[u32, i32]:
-    """The significand of a finite x as an integer, and its exponent field: x is their product with a power of two.
-
-    A subnormal has no hidden bit and counts from the field of 1, so every finite value is split exactly."""
+    """The significand of a finite x as an integer, and its exponent field: x is their product with a power of two."""
     size = math.bitcast(x, u16) & 0x7FFF
     unit = int(1.0 / x.dtype.eps)
     field = size // unit
@@ -20,10 +18,7 @@ def _parts[H: fp](x: H) -> tuple[u32, i32]:
 
 @kernel
 def _order[H: fp](x: H, y: H, z: H) -> i32:
-    """The sign of |x| * |y| - |z| for 3 finite values, exactly: 1, 0 or -1.
-
-    The product of the 2 significands and the third significand are brought to one power of two by a shift of at
-    most 21 places, which a `u32` holds; past that distance the larger power of two decides."""
+    """The sign of |x| * |y| - |z| for 3 finite values, exactly: 1, 0 or -1."""
     unit = int(1.0 / x.dtype.eps)
     first, high = _parts(x)
     second, low = _parts(y)
@@ -71,10 +66,7 @@ def _product_excess[H: fp](a: H, b: H) -> tuple[H, i32]:
 
 @kernel
 def _quotient_excess[H: fp](a: H, b: H) -> tuple[H, i32]:
-    """The quotient rounded to nearest, and the sign of the exact quotient minus it; 0 where it is exact by rule.
-
-    A divisor of zero and an operand that is not finite give an exact infinity, zero or NaN. The quotient is too
-    large in size where its product with the divisor exceeds the dividend."""
+    """The quotient rounded to nearest, and the sign of the exact quotient minus it; 0 where it is exact by rule."""
     nearest = a / b
     size = -_order(nearest, b, a)
     exact = not (_is_finite(a) and _is_finite(b)) or b == 0.0
@@ -84,11 +76,7 @@ def _quotient_excess[H: fp](a: H, b: H) -> tuple[H, i32]:
 
 @kernel
 def _sum_error[H: fp](a: H, b: H) -> u16:
-    """The bits of the exact error of a + b for 2 finite values with a finite sum, up to a power of two.
-
-    The error is the smaller operand less what the sum took of it, exact in the type (Dekker's Fast2Sum). 2 operands
-    below one are first scaled by 2**digits, which is exact: the error of a sum that small can be subnormal, which a
-    device that flushes subnormals reads as zero, and the scaled error has the same sign and is normal."""
+    """The bits of the exact error of a + b for 2 finite values with a finite sum, up to a power of two."""
     scale = 1.0 / a.dtype.eps
     one = math.bitcast(a * 0.0 + 1.0, u16) & 0x7FFF
     small = (math.bitcast(a, u16) & 0x7FFF) < one and (math.bitcast(b, u16) & 0x7FFF) < one

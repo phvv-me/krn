@@ -25,10 +25,7 @@ LINE = 96
 
 
 class CharacterType(IntFlag):
-    """Bits of `class_pages`: the types of libcudf's `string_character_types` plus what `str.lower` needs.
-
-    CASED is cased and not case-ignorable, which is what CPython's final sigma rule counts as cased.
-    """
+    """Bits of `class_pages`: the types of libcudf's `string_character_types` plus what `str.lower` needs."""
 
     ALPHA = auto()
     DECIMAL = auto()
@@ -41,12 +38,7 @@ class CharacterType(IntFlag):
 
 
 def classes(c: str) -> int:
-    """The `CharacterType` bits of one character as CPython defines them.
-
-    CPython lowers a capital sigma to the final form when the nearest code point before it that is not case-ignorable is
-    cased. After "A" that holds for a cased or a case-ignorable `c`, and after "1" only for a cased one that is not
-    case-ignorable, which tells the two apart.
-    """
+    """The `CharacterType` bits of one character as CPython defines them."""
     skipped_or_cased = (("A" + c + CAPITAL_SIGMA).lower()[-1]) == FINAL_SIGMA
     cased = (("1" + c + CAPITAL_SIGMA).lower()[-1]) == FINAL_SIGMA
     return (

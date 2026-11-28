@@ -1,6 +1,4 @@
-from ..._internals.forms import Unary
-from ..._internals.operation import operation
-from ...types.numbers.floating import fp
+from ._base import Unary, fp, operation
 from .where import where
 
 

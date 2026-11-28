@@ -4,7 +4,6 @@ from ..._internals.operation import FLOAT32_64, FloatFamily
 from ...compiler.dtypes import (
     BF16,
     BF16X2,
-    F16,
     F16X2,
     F32,
     F64,
@@ -12,7 +11,6 @@ from ...compiler.dtypes import (
     I16X2,
     I32,
     I64,
-    INTEGERS,
     PY_FLOAT,
     PY_INT,
     U1,
@@ -26,9 +24,8 @@ from ...compiler.dtypes import (
     sint,
     uint,
 )
-from ...compiler.ir import Expr
-from ...errors import Span
-from ...facts.targets import NV, Apple, Feature
+from ...facts.targets import Feature
+from ._base import F16, INTEGERS, NV, Apple, Expr, Span
 
 type Shape = tuple[int, ...] | None
 

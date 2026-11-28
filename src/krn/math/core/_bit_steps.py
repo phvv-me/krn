@@ -1,6 +1,4 @@
-from ..._internals.operation import Services
-from ...compiler.ir import Const, Expr, Op
-from ...errors import Span
+from ._base import Const, Expr, Op, Services, Span
 
 
 def _bit_steps(lower: Services, x: Expr, steps: tuple[tuple[int, int], ...], spread: bool, span: Span) -> Expr:

@@ -135,16 +135,7 @@ def divergent_values(
     region: Region, seeds: Iterable[Value], *, block: bool, workspaces: Iterable[Value]
 ) -> frozenset[Value]:
     """The values that may differ between the threads of a block (`block`) or of a group, so a barrier or a leaving
-    failure under one of them can strand the threads that did not take it.
-
-    A value is alike for the threads when it is a constant, a parameter, a coordinate they share (`block.id`,
-    `block.dim`, `grid.dim`; `group.id` too for a group) or computed from such values by pure operations. An atomic, a
-    shuffle, a call and a prefix scan are treated as differing, and so is a load, unless the threads share its pointer
-    and index and it reads a block-shared array that a barrier separates from its stores, or global memory that no
-    operation of its grid barrier segment writes, before or after it, in any block: a phase reading back what the phases
-    before it left in a workspace. The `workspaces` (a kernel's own, which alias nothing) are tracked one by one, the
-    rest of global memory as one. The result is the greatest fixed point: a carried value is alike while its initial
-    value and what the loop hands on stay alike."""
+    failure under one of them can strand the threads that did not take it."""
     return _Divergence(seeds, block, workspaces).solve(region)
 
 

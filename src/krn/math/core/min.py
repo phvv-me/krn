@@ -1,13 +1,11 @@
 import builtins
 from typing import overload
 
-from ..._internals.operation import compose, operation, same_as
+from ..._internals.operation import same_as
 from ...compiler.dtypes import HALF
-from ...facts.targets import Target
-from ...frontend.declarations import intercepted_by_capture
-from ...frontend.tile import Rank, Tile
 from ...types.numbers.integer import Packed
 from ...types.numbers.scalar import Ordered
+from ._base import Rank, Target, Tile, compose, intercepted_by_capture, operation
 from ._extremum import _extremum
 from ._operand_sets import NUMBERS
 

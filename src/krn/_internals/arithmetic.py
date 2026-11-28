@@ -1,8 +1,5 @@
 def ceildiv(numerator: int, denominator: int) -> int:
-    """The smallest integer not below `numerator / denominator`, for any nonzero denominator.
-
-    Floor division rounds toward negative infinity, so negating before and after turns it into a ceiling.
-    """
+    """The smallest integer not below `numerator / denominator`, for any nonzero denominator."""
     return -(-numerator // denominator)
 
 

@@ -17,25 +17,6 @@ WORD_STRUCT = {"x2": "{i32, i32}", "x4": "{i32, i32, i32, i32}"}
 class MMAProduct:
     """One m16n8k16 product of `dtype` operands into f32 accumulators, printed into `function`."""
 
-    @staticmethod
-    def a_elements(lane: int, register: int) -> tuple[tuple[int, int], tuple[int, int]]:
-        """The two (row, col) elements of the 16x16 A operand that `lane` holds in `register`, a pair along col."""
-        row, col = A_REGISTER_ORIGIN[register]
-        group, quad = lane >> 2, lane & 3
-        return (group + row, 2 * quad + col), (group + row, 2 * quad + col + 1)
-
-    @staticmethod
-    def b_elements(lane: int, register: int) -> tuple[tuple[int, int], tuple[int, int]]:
-        """The two (k, n) elements of the 16x8 B operand that `lane` holds in `register`, a pair along k."""
-        k, n = 2 * (lane & 3) + 8 * register, lane >> 2
-        return (k, n), (k + 1, n)
-
-    @staticmethod
-    def c_elements(lane: int, register: int) -> tuple[tuple[int, int]]:
-        """The one (row, col) element of the 16x8 f32 accumulator that `lane` holds in `register`."""
-        group, quad = lane >> 2, lane & 3
-        return ((group + 8 * (register >> 1), 2 * quad + (register & 1)),)
-
     def __init__(self, function: Function, dtype: Dtype, span: Span | None = None) -> None:
         if dtype not in MMA_SUFFIX:
             raise TargetError(f"a matrix product of {dtype}", TARGET, NOT_COVERED, OPEN_INSTEAD, span=span)

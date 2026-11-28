@@ -101,12 +101,6 @@ class Dtype:
         return self.kind in (Kind.UINT, Kind.SINT)
 
     @property
-    def container_bits(self) -> int:
-        """The width of the narrowest standard integer that holds this integer type: a sub-byte integer is stored in a
-        byte, and its range is checked by the arithmetic that uses it, not by its container."""
-        return next(width for width in STANDARD_BITS if self.bits <= width)
-
-    @property
     def storage_bytes(self) -> int:
         """The bytes of one element in memory: a sub-byte or narrow float takes a byte, and a bool takes one byte as
         numpy stores it."""

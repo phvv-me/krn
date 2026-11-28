@@ -1,6 +1,4 @@
-from ... import math
-from ..._internals.operation import operation
-from ...types.numbers.integer import i32, u32
+from ._base import i32, math, operation, u32
 
 
 @operation

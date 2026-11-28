@@ -1,7 +1,7 @@
-from ..._internals.operation import Builder, Services
+from ..._internals.operation import Builder
 from ...compiler.ir import Binary as BinaryNode
-from ...compiler.ir import Expr, Op
-from ...errors import CaptureError, Span
+from ...errors import CaptureError
+from ._base import Expr, Op, Services, Span
 from ._lanes import _lanes
 from ._operand_sets import Shape
 

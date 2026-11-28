@@ -1,7 +1,5 @@
-from ... import math
-from ..._internals.operation import operation
-from ...types.numbers.floating import fp
 from ._airy_zero import _airy_zero
+from ._base import fp, math, operation
 from ._bessel_value import _bessel_value
 
 

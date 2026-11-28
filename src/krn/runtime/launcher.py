@@ -226,9 +226,7 @@ class Hot:
         self._generation, self._stamp = launcher.device.generation, replay.stamp
 
     def _current(self) -> bool:
-        """Whether the context is the kept call's and its launch is still current.
-
-        It is stale once a graph records, the devices are discovered again or an operation table changes."""
+        """Whether the context is the kept call's and its launch is still current."""
         stream, scope, settings = self._context
         if (
             current_stream.get() is not stream
@@ -239,19 +237,14 @@ class Hot:
         return _recorder.get() is None and current_generation() == self._generation and operation.current(self._stamp)
 
     def _holds(self, values: Sequence[Keyword]) -> bool:
-        """Whether `values` are the kept call's: each tensor the same object, each other value equal.
-
-        The tensors are tested in a loop, and the other values only where there are some, since a generator costs
-        more than the tests of a call this short."""
+        """Whether `values` are the kept call's: each tensor the same object, each other value equal."""
         for at, tensor in self._tensors:
             if tensor() is not values[at]:
                 return False
         return not self._others or all((value := values[at]) is held or value == held for at, held in self._others)
 
     def _repeats(self, args: tuple[HostArgument, ...], launch: Launch | None, kwargs: Mapping[str, Keyword]) -> bool:
-        """Whether a call passes the very values of the kept one.
-
-        That is the same keywords and launch geometry, each tensor the same object and each other value equal."""
+        """Whether a call passes the very values of the kept one."""
         values = (*args, *kwargs.values()) if kwargs else args
         if (
             len(values) != self._count
@@ -438,10 +431,7 @@ class Launcher[**P]:
         self._recent = tuple(kept for kept in self._recent if kept is not repeat)
 
     def _remember(self, arguments: Mapping[str, HostArgument], bound: Bound[P]) -> None:
-        """Keep the launch `bound` just encoded, so the same call submits it again (`_repeated`).
-
-        The `RECENT` last launches are kept, which covers a loop that alternates a few sets of tensors, such as two
-        buffers that swap."""
+        """Keep the launch `bound` just encoded, so the same call submits it again (`_repeated`)."""
         if (staged := bound.staged) is None:
             return
         names = tuple(arguments)
@@ -455,9 +445,7 @@ class Launcher[**P]:
                 del self._shaped[next(iter(self._shaped))]
 
     def _repeated(self, arguments: Mapping[str, HostArgument]) -> tuple[Repeat, tuple[HostArgument, ...]] | None:
-        """A recent encoded launch and the values it takes, for a call of the arguments it was encoded from.
-
-        A graph that records its launches takes each as a bound launch, so nothing is repeated while one records."""
+        """A recent encoded launch and the values it takes, for a call of the arguments it was encoded from."""
         if not (recent := self._recent) or _recorder.get() is not None:
             return None
         given = tuple(arguments.values())
@@ -467,10 +455,8 @@ class Launcher[**P]:
         return None
 
     def _similar(self, arguments: Mapping[str, HostArgument]) -> tuple[Repeat, tuple[HostArgument, ...]] | None:
-        """An encoded launch of earlier tensors of the same layouts, encoded again for these, and the values it takes.
-
-        Tensors of one dtype, shape, strides and device pass every check the first launch ran but two: the device each
-        lives on, checked here, and the storage two may share, which `layout_key` leaves to the full launch."""
+        """An encoded launch of earlier tensors of the same layouts, encoded again for these, and the values it
+        takes."""
         if _recorder.get() is not None or (key := layout_key(tuple(arguments.values()))) is None:
             return None
         if key not in self._shaped or not operation.current((kept := self._shaped[key]).stamp):
@@ -532,10 +518,7 @@ class Launcher[**P]:
         return Hot(pinned, stream, self, replay, call)
 
     def _stream(self, values: tuple[HostArgument, ...]) -> Stream:
-        """The launch stream, ready for an encoded launch of `values`.
-
-        Every check that reads the arguments passed when the launch was encoded, and a tensor never changes what they
-        read, so only the device and the stream are checked here."""
+        """The launch stream, ready for an encoded launch of `values`."""
         self.device.require_current()
         self.device.require_open()
         _launched.device = self.device
@@ -725,10 +708,7 @@ class Launcher[**P]:
         values: Mapping[str, HostArgument],
         outputs: Mapping[str, Tensor],
     ) -> tuple[Event, Staged | None]:
-        """Upload the host arrays, launch the kernel and settle the copies back.
-
-        The launch runs on the operands `values` and the returned arrays `outputs`. It is kept encoded when nothing
-        is returned and every argument is a device tensor or a number."""
+        """Upload the host arrays, launch the kernel and settle the copies back."""
         geometry = self._geometry(ir, values)
         self._admit(ir, geometry, values)
         uploads = Uploads(self.device, {**values, **outputs}, ir)
@@ -741,18 +721,14 @@ class Launcher[**P]:
         return event, staged
 
     def _admit(self, ir: IrKernel, geometry: Geometry, values: Mapping[str, HostArgument]) -> None:
-        """Refuse, before the upload, a grid the device cannot launch and a whole-tensor reduction it cannot run.
-
-        The grid and the threads are the plan the backends launch, read from the same geometry."""
+        """Refuse, before the upload, a grid the device cannot launch and a whole-tensor reduction it cannot run."""
         with snapshot_scope(self.snapshot):
             planned = plan(ir, geometry, self.device.target)
         self.device.require_grid(ir.name, planned.grid)
         self._refuse_single_block(ir, planned, values)
 
     def _refuse_single_block(self, ir: IrKernel, planned: Plan, values: Mapping[str, HostArgument]) -> None:
-        """Refuse a whole-tensor reduction this launch runs in more than one block, and one with no value.
-
-        A max or min over no elements has no value."""
+        """Refuse a whole-tensor reduction this launch runs in more than one block, and one with no value."""
         if (record := ir.single_block) is None:
             return
         grid = planned.grid
@@ -872,10 +848,7 @@ class Launcher[**P]:
         *,
         fixed: bool,
     ) -> tuple[Event, Staged | None]:
-        """Launch on the backend.
-
-        A launch of `fixed` values (device tensors and numbers, nothing returned) is encoded once where the backend
-        can keep it, submitted, and handed back for the next submit."""
+        """Launch on the backend."""
         name = lowered.kernel.name
         origin = _caller_origin(name, self.device.target.arch, self.geometry)
         with snapshot_scope(self.snapshot), launched_from(origin):

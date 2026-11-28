@@ -1,8 +1,5 @@
-from ... import math
-from ..._internals.operation import operation
-from ...types import i32
-from ...types.numbers.floating import fp
 from ._assoc_legendre_nonnegative import _assoc_legendre_nonnegative
+from ._base import fp, i32, math, operation
 
 
 @operation

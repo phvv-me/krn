@@ -6,13 +6,7 @@ from ..types.numbers.floating import FloatingPoint
 
 
 class MathConstant(float):
-    """A real constant by its decimal digits, which reads as a float wherever a number is written.
-
-    In a kernel it takes the type of the operand beside it, as a literal does, and is the value rounded once to
-    that type: `x * cte.log2e` in f32 multiplies by 1 / ln 2 rounded to f32, not by its float64 rounded again. It
-    is a float, so a type checker takes it where it takes a literal, and on the host it is the value rounded to
-    float64. Indexed by a float type it is the value in that type, `cte.ln2[T.f32]`, and `scaled(places)` is the
-    value times 2**places as an integer, for a kernel that computes on integers."""
+    """A real constant by its decimal digits, which reads as a float wherever a number is written."""
 
     digits: str
 

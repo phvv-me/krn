@@ -1148,11 +1148,7 @@ def capture(
 
 
 def _captured(module: Module, name: str, make: Callable[[], Builder], site: Location | None) -> tuple[Builder, Kernel]:
-    """The builder of `name` after its capture and the kernel it made: the type inference of the kernel's locals.
-
-    A returned array written without `dtype=` takes the type of its first typed store, and a literal local read before
-    its first typed value takes that value's type from its first assignment, so a capture that finds either starts
-    again with every type found so far, until none is new."""
+    """The builder of `name` after its capture and the kernel it made: the type inference of the kernel's locals."""
     found: dict[str, Dtype] = {}
     locals_found: dict[Span, Dtype] = {}
     definition = module.kernel(name) if site is None or "." in name else _body_at(module, name, site)

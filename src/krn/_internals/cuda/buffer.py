@@ -43,11 +43,7 @@ type Owner = Buffer | Interfaced | Lease | NativeBuffer
 
 
 class DeviceBuffer(Retained):
-    """Device memory laid out by `view` from `address`, and the `owner` that keeps those bytes alive.
-
-    An array of another module comes in through `imported` or `from_dlpack` without a copy, and the buffer exports
-    through `__cuda_array_interface__` and `__dlpack__` the same way.
-    """
+    """Device memory laid out by `view` from `address`, and the `owner` that keeps those bytes alive."""
 
     def __init__(self, *, address: int, view: ViewDescriptor, owner: Owner, device: int) -> None:
         self.address, self.view, self.owner, self.device = address, view, owner, device

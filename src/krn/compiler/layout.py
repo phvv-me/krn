@@ -130,17 +130,6 @@ class SharedLayout:
         return range(start // WORD_BYTES, (start + segment.nbytes - 1) // WORD_BYTES + 1)
 
 
-def row_fragment() -> tuple[tuple[Segment, ...], ...]:
-    """The four phases of a 16-row fragment that a warp loads with ldmatrix x4 (fp8 A, and the B tile stored [N][K]).
-    Rows 0-7 then 8-15 each read 16 bytes at byte column 0, then at byte column 16. An f32 A fragment reads the same
-    16-byte segments, one lane per word, so it has the same phases."""
-    return tuple(
-        tuple(Segment(row=r + 8 * half, byte_col=16 * column, nbytes=16) for r in range(8))
-        for column in (0, 1)
-        for half in (0, 1)
-    )
-
-
 def ring_layout(shapes: Sequence[tuple[int, ...]], elem_bytes: int) -> tuple[tuple[int, ...], int]:
     """The element offset of each copy's region within one stage of a copy ring, and the elements one stage takes. A
     region starts on a SHARED_ALIGNMENT boundary, so every cp.async chunk of up to that size lands aligned."""
@@ -151,11 +140,3 @@ def ring_layout(shapes: Sequence[tuple[int, ...]], elem_bytes: int) -> tuple[tup
         offsets.append(stage)
         stage += -(-math.prod(shape) // per_boundary) * per_boundary
     return tuple(offsets), stage
-
-
-def column_fragment(elem_bytes: int) -> tuple[tuple[Segment, ...], ...]:
-    """The two phases in which a warp loads an f32 B fragment stored [K][N]: four k rows, each read as eight
-    consecutive n elements. The phase is the same for every n block, so the first block stands for all of them."""
-    return tuple(
-        tuple(Segment(row=t + 4 * half, byte_col=0, nbytes=8 * elem_bytes) for t in range(4)) for half in (0, 1)
-    )

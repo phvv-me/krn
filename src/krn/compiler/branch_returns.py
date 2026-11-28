@@ -39,10 +39,7 @@ def _closed(block: Sequence[ast.stmt]) -> list[ast.stmt]:
 
 
 def _assigned(block: Sequence[ast.stmt], returns: ast.expr | None) -> list[ast.stmt]:
-    """A block that always returns, with the `return` that ends each path an assignment to `RESULT`.
-
-    The assignment carries the return annotation `returns` where that names one type, so `return 1` beside
-    `return x` is a 1 of the type the function returns."""
+    """A block that always returns, with the `return` that ends each path an assignment to `RESULT`."""
     *head, last = block
     target = ast.Name(id=RESULT, ctx=ast.Store())
     match last:

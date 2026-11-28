@@ -1,8 +1,5 @@
-from ... import math
 from ..._internals.forms import RealVersioned
-from ..._internals.operation import operation
-from ...facts.targets import Apple
-from ...types.numbers.floating import f32, fp
+from ._base import Apple, f32, fp, math, operation
 from ._i1_series import _i1_series
 from ._i1e_above_8 import _i1e_above_8
 from .constants import BESSEL_I_EDGE, I1_FAR_TERMS, I1_NEAR_TERMS
@@ -24,9 +21,7 @@ def i1e[F: fp](x: F) -> F:
 
 @i1e.on(Apple, method="approx")
 def _(x: f32):
-    """The approximate e**-|x| I1(x) of an f32 on an Apple GPU: two series fitted here, split at 8.
-
-    Within 4e-7 of the value in a float32 simulation; odd in x."""
+    """The approximate e**-|x| I1(x) of an f32 on an Apple GPU: two series fitted here, split at 8."""
     size = math.abs(x)
     near = math.exp(-size) * (size * math.poly(size * size, I1_NEAR_TERMS))
     held = math.fmax(size, BESSEL_I_EDGE)

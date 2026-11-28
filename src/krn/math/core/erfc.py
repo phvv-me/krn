@@ -1,13 +1,7 @@
-from ... import math
 from ..._internals.forms import RealVersioned
-from ..._internals.operation import Container, add_row, operation
+from ..._internals.operation import Container, add_row
 from ...compiler.dtypes import F32
-from ...facts.targets import Apple
-from ...frontend.declarations import intercepted_by_capture
-from ...frontend.kernel import kernel
-from ...frontend.scopes import libm as _libm
-from ...types import f32, i32
-from ...types.numbers.floating import fp
+from ._base import Apple, _libm, f32, fp, i32, intercepted_by_capture, kernel, math, operation
 from ._erf_middle import _erf_middle
 from ._erf_near import _erf_near
 from ._erfc_far import _erfc_far
@@ -194,10 +188,7 @@ def _erfc_apple_dd[F: fp](x: F) -> F:
 
 @erfc.on(Apple, method="approx")
 def _(x: f32):
-    """The approximate erfc of an f32 on an Apple GPU: erf's polynomial near 0, a scaled series past it.
-
-    1 - x ERF_NEAR_TERMS(x**2) below ERF_NEAR; past it `_erfc_far` of the exact square of |x|, and 2 minus that for a
-    negative x. Within 6.4e-7 relative on [-3, 10] in a float32 simulation."""
+    """The approximate erfc of an f32 on an Apple GPU: erf's polynomial near 0, a scaled series past it."""
     size = math.abs(x)
     near = 1.0 - x * math.poly(x * x, ERF_NEAR_TERMS)
     held = math.fmax(size, ERF_NEAR)

@@ -1,4 +1,5 @@
-from ...errors import CaptureError, Span
+from ...errors import CaptureError
+from ._base import Span
 from ._operand_sets import Shape
 
 

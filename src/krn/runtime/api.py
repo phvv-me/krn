@@ -547,10 +547,7 @@ class Device(ABC):
         self, dtype: type[T] | Selector, shape: int | tuple[int, ...], value: bool | int | float
     ) -> Tensor[T]: ...
     def _full(self, dtype: type[Scalar] | Selector, shape: int | tuple[int, ...], value: bool | int | float) -> Tensor:
-        """A tensor of `shape` filled with `value`, built on the host and copied once.
-
-        It adopts the element type by the kernel-literal rule: the value must fit, else OverflowError, and a bool fills
-        a bool tensor only."""
+        """A tensor of `shape` filled with `value`, built on the host and copied once."""
         resolved = dtype.resolve(self.target) if isinstance(dtype, Selector) else dtype
         element = from_sketch(resolved).literal(value, "krn.full: the value")
         return self._upload(np.full(shape, element, dtype=self._numpy_dtype(resolved)), route=Route.FACTORY)

@@ -1,10 +1,6 @@
-from ..._internals.forms import Binary
-from ..._internals.operation import add_row, operation
+from ..._internals.operation import add_row
 from ...compiler.dtypes import F32
-from ...facts.targets import Apple
-from ...frontend.declarations import intercepted_by_capture
-from ...frontend.scopes import libm as _libm
-from ...types.numbers.floating import fp
+from ._base import Apple, Binary, _libm, fp, intercepted_by_capture, operation
 from .copysign import copysign
 from .fma import fma
 from .isfinite import isfinite

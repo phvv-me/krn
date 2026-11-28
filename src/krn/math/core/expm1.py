@@ -1,13 +1,22 @@
-from ... import math
-from ..._internals.forms import Versioned
-from ..._internals.operation import Container, add_row, operation
+from ..._internals.operation import Container, add_row
 from ...compiler.dtypes import F32
-from ...facts.targets import CPU, NV, Apple
-from ...frontend.declarations import intercepted_by_capture
-from ...frontend.scopes import libm as _libm
-from ...types import f32, i32
-from ...types.numbers.floating import bf16, f16, f64, fp
-from ...types.numbers.integer import u16
+from ._base import (
+    CPU,
+    NV,
+    Apple,
+    Versioned,
+    _libm,
+    bf16,
+    f16,
+    f32,
+    f64,
+    fp,
+    i32,
+    intercepted_by_capture,
+    math,
+    operation,
+    u16,
+)
 from ._half_settled import _half_settled
 from ._two_to import _two_to
 from .abs import abs
@@ -108,19 +117,14 @@ def _expm1_apple[F: fp](x: F) -> F:
 
 @expm1.on(CPU)
 def _(x: f16 | bf16):
-    """e**x - 1 of a half on a CPU, exact on every code.
-
-    It is the f32 function, and the f64 one where f32 cannot settle the rounding (`_half_settled`)."""
+    """e**x - 1 of a half on a CPU, exact on every code."""
     fast = expm1(x.to(f32))
     return fast.to(x.dtype) if _half_settled(fast, x) else expm1(x.to(f64)).to(x.dtype)
 
 
 @expm1.on(Apple)
 def _(x: bf16):
-    """e**x - 1 of a bf16 on an Apple GPU: the f32 function, rounded once.
-
-    That GPU reads a subnormal as zero. This function of a subnormal x rounds to x itself, so x is returned as it
-    is, by a branch: a select of 2 bf16 values there reads a subnormal one as zero."""
+    """e**x - 1 of a bf16 on an Apple GPU: the f32 function, rounded once."""
     result = x
     if (bitcast(x, u16) & 0x7F80) != 0:
         result = expm1(x.to(f32)).to(x.dtype)
@@ -129,10 +133,7 @@ def _(x: bf16):
 
 @expm1.on(NV)
 def _(x: f16):
-    """e**x - 1 of an f16 on an NVIDIA GPU, exact on every code.
-
-    The CUDA headers define no half function for it. It is the f32 function, and the f64 one where f32 cannot
-    settle the rounding (`_half_settled`)."""
+    """e**x - 1 of an f16 on an NVIDIA GPU, exact on every code."""
     fast = expm1(x.to(f32))
     result = fast.to(x.dtype)
     if not _half_settled(fast, x):
@@ -142,10 +143,7 @@ def _(x: f16):
 
 @expm1.on(Apple, method="approx")
 def _(x: f32):
-    """The approximate e**x - 1 of an f32 on an Apple GPU: a polynomial near zero, exp past it.
-
-    x NEAR_TERMS(x) below CUT, and exp(x) - 1 with the precise exponential beyond, which keeps the far side within
-    4 units of the result. Within 1.2e-7 relative on [-20, 20] in a float32 simulation."""
+    """The approximate e**x - 1 of an f32 on an Apple GPU: a polynomial near zero, exp past it."""
     near = x * math.poly(x, NEAR_TERMS)
     far = math.exp(x, method="precise") - 1.0
     return near if math.abs(x) < CUT else far

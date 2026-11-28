@@ -1,15 +1,10 @@
-from ... import math
-from ...frontend.kernel import kernel
-from ...types.numbers.floating import f64
+from ._base import f64, kernel, math
 from ._exp_f64_lanes import _exp_f64_lanes
 
 
 @kernel
 def _sinh_cosh_f64_lanes[D: f64](x: D) -> tuple[f64, f64]:
-    """The hyperbolic sine and cosine in f64 with no call and no branch, from one exponential, up to a size of 700.
-
-    Both are halves of e**|x| and its inverse. Below 1 the difference of the 2 would cancel digits the exponential
-    does not have, so the sine is its odd series through x**17 there."""
+    """The hyperbolic sine and cosine in f64 with no call and no branch, from one exponential, up to a size of 700."""
     up = _exp_f64_lanes(math.abs(x))
     down = 1.0 / up
     s = x * x

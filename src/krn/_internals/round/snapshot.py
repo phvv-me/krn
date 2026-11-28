@@ -64,10 +64,7 @@ def _patch(root: Path, text: str, *flags: str) -> None:
 
 @value
 class Snapshot:
-    """The tree of `root` at one moment: its HEAD, the sha256 of each listed file, and the paths differing from HEAD.
-
-    Copies and conflict checks read the same hashes, so neither trusts a file that changed since the snapshot.
-    """
+    """The tree of `root` at one moment: its HEAD, the sha256 of each listed file, and the paths differing from HEAD."""
 
     root: Path
     head: str
@@ -122,10 +119,7 @@ class Snapshot:
         return "".join(chunks)
 
     def apply(self, directory: Path, paths: Sequence[str]) -> None:
-        """Apply `directory`'s work changes for `paths` to `root`; apply nothing and name each changed file instead.
-
-        `patch` would leave a file the work copy deleted behind as an empty file, so those are unlinked after the patch.
-        """
+        """Apply `directory`'s work changes for `paths` to `root`; apply nothing and name each changed file instead."""
         changed = self.conflicts(paths)
         if changed:
             raise SnapshotError("\n".join(f"conflict: {path} changed since snapshot {self.digest}" for path in changed))

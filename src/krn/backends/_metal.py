@@ -194,9 +194,7 @@ class MetalTensor(LaunchTensor):
 
     @property
     def pointer(self) -> int:
-        """A token that names this tensor's storage in a launch record.
-
-        The kernel reads the buffer itself, bound to the pointer slot, so no address is needed."""
+        """A token that names this tensor's storage in a launch record."""
         return self._storage.token
 
     @property
@@ -246,9 +244,7 @@ class Encoded(Staged):
     errors: ProgramErrors | None = None
 
     def _queue(self, stream: Stream, arguments: Sequence[HostArgument]) -> MTLCommandBuffer | None:
-        """Commit the dispatch and hold the arguments.
-
-        Returns the command buffer, None when nothing was committed."""
+        """Commit the dispatch and hold the arguments."""
         command = None
         if (dispatch := self.dispatch) is not None:
             queue = _metal_stream(stream)
@@ -315,9 +311,7 @@ class PreparedDispatch(Prepared):
         self._encoded = encoded
 
     def pin(self, stream: Stream, arguments: Sequence[HostArgument]) -> PinnedDispatch | None:
-        """The launch held to `arguments` on `stream`: its dispatch bound to their buffers once.
-
-        None for a launch that takes a fresh error buffer each start, prints or queues no work."""
+        """The launch held to `arguments` on `stream`: its dispatch bound to their buffers once."""
         encoded = self._encoded.rebound(arguments)
         if encoded.errors is not None or (dispatch := encoded.dispatch) is None or dispatch.sink is not None:
             return None
@@ -328,11 +322,7 @@ class PreparedDispatch(Prepared):
 
 
 class PinnedDispatch:
-    """A prepared Metal launch held to one call's tensors on one stream (`PreparedDispatch.pin`).
-
-    Each call appends its one dispatch to the stream's work, makes the stream the producer of what the kernel writes
-    and holds the tensors until the launch completes, as a start does. While a profiling session collects launches it
-    starts the prepared launch instead, in its span."""
+    """A prepared Metal launch held to one call's tensors on one stream (`PreparedDispatch.pin`)."""
 
     __slots__ = ("_dispatch", "_name", "_prepared", "_stream", "_written")
 
@@ -462,9 +452,7 @@ class MetalBackend(Backend):
         device: MetalDevice,
         read: Sequence[MTLBuffer],
     ) -> Dispatch | None:
-        """The dispatch of one launch: the pipeline, the buffers and the argument block, and the grid.
-
-        None for an empty grid: Metal rejects one, and an empty launch has no work to queue."""
+        """The dispatch of one launch: the pipeline, the buffers and the argument block, and the grid."""
         program = self._program(lowered)
         kernel, pipeline = program.kernel, device.load(program)
         planned = plan(kernel, geometry, lowered.target)
@@ -532,13 +520,7 @@ class MetalBackend(Backend):
 
     @staticmethod
     def _library(lowered: Lowered) -> Path:
-        """The Metal library of a lowered kernel, from the cache directory when it holds one.
-
-        The text names its AIR version and carries every semantic of the kernel, so with its route it is the library's
-        whole identity, and a hit runs neither the assembler nor the linker (20 to 30 ms a kernel on the M4 Pro,
-        2026-11-14). The store bounds the directory and replaces each file under its lock, so two processes that link
-        one kernel never read half a file. A hit is copied into this process's build directory, so an eviction never
-        removes a library this process may load again. With `cache.disk=False` the library lives with the process."""
+        """The Metal library of a lowered kernel, from the cache directory when it holds one."""
         builds = Path(_BUILDS.name)
         directory = current_settings().cache.kept
         if directory is None:
@@ -631,10 +613,7 @@ class Bindings:
 
     @staticmethod
     def _packed(slot: Slot, number: Number) -> bytes:
-        """One number as the kernel reads it, in a word of the argument block.
-
-        It is the element type in little-endian form at the start of the word, or an int64 for a shape, stride or
-        offset. A scalar type with no launch format is refused by name."""
+        """One number as the kernel reads it, in a word of the argument block."""
         if slot.role != "scalar":
             return struct.pack("<q", int(number))
         if (fmt := FORMATS.get(slot.dtype)) is None:
@@ -672,12 +651,7 @@ class Bindings:
     def addressed(
         self, device: MetalDevice, read: Sequence[MTLBuffer]
     ) -> tuple[tuple[MTLBuffer, ...], bytes, tuple[MTLBuffer, ...]]:
-        """The buffers a dispatch binds, its argument block, and the buffers it reaches through the block.
-
-        `read` are the buffers read back after the launch, bound after the arguments'. The first `BOUND` buffers are
-        bound as they are. After them comes the block, as the kernel reads it (`nvvm.argument_block`): the words of the
-        numbers, then the GPU address of each later buffer. A block past the bytes Metal copies inline is the last
-        buffer instead. A dispatch with no number and at most `BIND_LIMIT` buffers has no block."""
+        """The buffers a dispatch binds, its argument block, and the buffers it reaches through the block."""
         buffers = (*self.buffers, *read)
         if not self.numbers and len(buffers) <= BIND_LIMIT:
             return buffers, b"", ()

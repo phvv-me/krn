@@ -1,7 +1,4 @@
-from ... import math
-from ..._internals.operation import operation
-from ...types import i32
-from ...types.numbers.floating import fp
+from ._base import fp, i32, math, operation
 from ._leading_power import _leading_power
 from ._restored import _restored
 from ._zero_like import _zero_like
@@ -9,10 +6,7 @@ from ._zero_like import _zero_like
 
 @operation
 def _hermite_h[F: fp](n: i32 | int, x: F) -> F:
-    """H_n(x), the physicists' Hermite polynomial: H_0 = 1, H_1 = 2 x, H_(k+1) = 2 x H_k - 2 k H_(k-1).
-
-    The 2 terms are divided by 2**60 whenever the new one passes it, and the result is multiplied back
-    (`_restored`), so a value past the type is the infinity of its own sign, where 2 infinite terms would give a NaN."""
+    """H_n(x), the physicists' Hermite polynomial: H_0 = 1, H_1 = 2 x, H_(k+1) = 2 x H_k - 2 k H_(k-1)."""
     one = _zero_like(x) + 1.0
     previous = one
     current = 2.0 * x

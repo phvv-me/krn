@@ -13,7 +13,6 @@ from .._internals.dataclass import value
 from .._internals.forms import underlying
 from ..errors import CaptureError, Span
 from ..facts.targets import Target
-from ..frontend.atomic import MemoryScope
 from .contract import NumericContract
 from .ir import (
     Accumulate,
@@ -24,7 +23,6 @@ from .ir import (
     CopyIssue,
     Effect,
     Expr,
-    Intrinsic,
     Kernel,
     Node,
     Print,
@@ -324,18 +322,6 @@ def effects_of(kernel: Kernel) -> tuple[EffectRecord, ...]:
     """The effects of a kernel's body in source order: each statement's own effect, then the atomics its expressions
     perform, with nested bodies after the statement that holds them."""
     return tuple(_effects(kernel.body))
-
-
-def system_scope_atomics(kernel: Kernel) -> bool:
-    """Whether the kernel holds an atomic that must be seen system-wide: a system-scope `Atomic`, or an `atomic_system.`
-    intrinsic, which carries its scope in its name."""
-    return any(
-        (isinstance(found, Atomic) and found.scope is MemoryScope.SYSTEM)
-        or (isinstance(found, Intrinsic) and found.name.startswith("atomic_system."))
-        for statement in walk(kernel.body)
-        for root in expressions(statement)
-        for found in nested(root)
-    )
 
 
 def _effects(body: tuple[Stmt, ...]) -> Iterator[EffectRecord]:

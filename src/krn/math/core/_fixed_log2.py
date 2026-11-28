@@ -1,6 +1,5 @@
-from ... import math
-from ...frontend.kernel import kernel
-from ...types.numbers.integer import i32, u1, u64
+from ...types.numbers.integer import u1
+from ._base import i32, kernel, math, u64
 from ._log_series import _log_series
 from ._shifted import _shifted
 from .umul64hi import umul64hi
@@ -9,10 +8,7 @@ from .umul64hi import umul64hi
 @kernel
 def _fixed_log2(centered: u64) -> tuple[u64, i32, u1]:
     """The base-two logarithm of v = `centered` / 2**62, for v in [sqrt(1/2), sqrt(2)): its size as an integer, the
-    exponent of that integer's unit, and whether the logarithm is below zero.
-
-    ln v = 2 w (1 + w**2/3 + w**4/5 + ...) with w = (v - 1) / (v + 1). The size of v - 1 is shifted up as far as
-    64 bits allow before the one division, so w keeps 32 significant bits however close v is to one."""
+    exponent of that integer's unit, and whether the logarithm is below zero."""
     one = centered * 0 + 4611686018427387904
     below = centered < one
     numerator = one - centered if below else centered - one

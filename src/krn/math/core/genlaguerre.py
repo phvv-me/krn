@@ -1,6 +1,4 @@
-from ..._internals.operation import operation
-from ...types import i32
-from ...types.numbers.floating import fp
+from ._base import fp, i32, operation
 from ._leading_power import _leading_power
 from ._zero_like import _zero_like
 

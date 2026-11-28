@@ -27,7 +27,6 @@ from .ir import (
 )
 from .memory_model import Scope
 from .space import expressions, nested
-from .validity import walk
 
 type Key = tuple[tuple[str, ...], int]
 type Copies = dict[Key, _Copy]
@@ -50,11 +49,6 @@ def check(body: tuple[Stmt, ...]) -> None:
     leftover = next(iter(_Order().block(body, {}).values()), None)
     if leftover is not None:
         raise CaptureError(leftover.issued_at, "this copy is never released: release each stage after its consumers")
-
-
-def has_copies(body: tuple[Stmt, ...]) -> bool:
-    """Whether a body holds any copy effect, at any depth."""
-    return any(isinstance(s, CopyIssue | CopyComplete | Consume | Release) for s in walk(body))
 
 
 def _name(path: tuple[str, ...]) -> str:

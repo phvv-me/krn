@@ -1,6 +1,4 @@
-from ... import math
-from ..._internals.operation import operation
-from ...types.numbers.floating import fp
+from ._base import fp, math, operation
 from ._stirling_series import _stirling_series
 from .gammaln import gammaln
 

@@ -14,10 +14,7 @@ def _halved(root: u64, size: u64) -> u64:
 
 @kernel
 def _root(size: u64) -> u64:
-    """The integer part of the square root of a size in [2**60, 2**62).
-
-    The iteration starts at 2**31, which is not below the root, and comes down to it in 6 steps; it can end one
-    above where the next square is one past the size, which the last comparison takes back."""
+    """The integer part of the square root of a size in [2**60, 2**62)."""
     first = _halved(size * 0 + 2147483648, size)
     second = _halved(first, size)
     third = _halved(second, size)
@@ -29,10 +26,7 @@ def _root(size: u64) -> u64:
 
 @kernel
 def _squares[H: fp](a: H, b: H) -> tuple[u64, i32]:
-    """The sum of the squares of 2 finite values as an integer, and the exponent field of the unit its root has.
-
-    The sum is exact where the 2 exponent fields are 20 or fewer apart; farther, the smaller square is one sticky
-    unit under a square whose root is the larger value itself."""
+    """The sum of the squares of 2 finite values as an integer, and the exponent field of the unit its root has."""
     first, high = _parts(a)
     second, low = _parts(b)
     ahead = high >= low
@@ -47,9 +41,7 @@ def _squares[H: fp](a: H, b: H) -> tuple[u64, i32]:
 @kernel
 def _rooted(total: u64) -> tuple[u64, i32]:
     """The square root of a nonzero sum as an integer of 31 bits with a sticky bit under it, and the places the
-    root was shifted up to get there.
-
-    The sum is shifted by an even count to [2**60, 2**62), and a remainder of its integer root sets the sticky bit."""
+    root was shifted up to get there."""
     places = (math.clz(total).to(i32) - 2) // 2
     lifted = total << (places * 2).to(u64)
     root = _root(lifted)

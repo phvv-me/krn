@@ -1,14 +1,9 @@
 import builtins
 from typing import overload
 
-from ..._internals.operation import Services, compose, operation
 from ...compiler.dtypes import Kind
-from ...compiler.ir import Const, Expr
-from ...errors import ConstantOverflowError, Span
-from ...facts.targets import Target
-from ...frontend.declarations import intercepted_by_capture
-from ...frontend.tile import Rank, Tile
-from ...types.numbers.integer import Integer
+from ...errors import ConstantOverflowError
+from ._base import Const, Expr, Integer, Rank, Services, Span, Target, Tile, compose, intercepted_by_capture, operation
 from ._identity import _identity
 from ._operand_sets import SIGNED, UNSIGNED, Shape
 from ._select_negative import _select_negative

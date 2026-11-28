@@ -1,10 +1,6 @@
 import numpy as np
 
-from ...frontend.iteration import items
-from ...frontend.kernel import kernel
-from ...frontend.memory import Vector, empty_like
-from ...frontend.tensor import Tensor
-from ...types.numbers.floating import fp
+from ._base import Tensor, Vector, empty_like, fp, items, kernel
 from ._q_degree_pair import _q_degree_pair
 from .launch_rule import launch_rule
 

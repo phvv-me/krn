@@ -1,9 +1,7 @@
 from typing import overload
 
-from ..._internals.operation import operation
-from ...frontend.tensor import Tensor
-from ...frontend.tile import Rank, Tile
 from ...types.numbers.scalar import Ordered
+from ._base import Rank, Tensor, Tile, operation
 from .where import where
 
 

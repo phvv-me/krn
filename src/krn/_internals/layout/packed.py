@@ -1,4 +1,4 @@
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Sequence
 from enum import StrEnum, auto
 from functools import cached_property
 from math import prod
@@ -127,25 +127,3 @@ class PackedDescriptor:
             arithmetic=Support.PENDING,
             matrix=Support.PENDING,
         )
-
-    def assign_writers(self, writes: Mapping[int, Iterable[int]]) -> dict[int, int]:
-        """Give each storage unit to the one writer that stores into it, and refuse any element stored twice.
-
-        writes: writer id to the logical element indices it stores. Returns storage unit to writer id.
-        """
-        owner: dict[int, int] = {}
-        stored: set[int] = set()
-        for writer, indices in writes.items():
-            for index in indices:
-                if index in stored:
-                    raise LayoutError(
-                        f"element {index} is stored twice: overlapping stores race, so give each element one store"
-                    )
-                stored.add(index)
-                unit, _ = self.locate(index)
-                if owner.setdefault(unit, writer) != writer:
-                    raise LayoutError(
-                        f"writers {owner[unit]} and {writer} both store into storage unit {unit}: their "
-                        "read-modify-write races even though their elements differ; give the unit to one writer"
-                    )
-        return owner

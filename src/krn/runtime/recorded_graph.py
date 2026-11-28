@@ -16,9 +16,7 @@ class RecordedGraph[**P](Graph[P]):
 
     @abstractmethod
     def _queue(self, *args: P.args, **kwargs: P.kwargs) -> Stream:
-        """Queue one replay on the device's launch stream and return that stream.
-
-        The stream holds the graph until the device passes the replay, and is the producer of the tensors it writes."""
+        """Queue one replay on the device's launch stream and return that stream."""
 
     def __call__(self, *args: P.args, **kwargs: P.kwargs) -> None:
         self._replay(*args, **kwargs)

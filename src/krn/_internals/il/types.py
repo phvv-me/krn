@@ -22,12 +22,7 @@ class Space(StrEnum):
 
 
 class Level(StrEnum):
-    """Who executes the iterations of a `for`.
-
-    GRID, BLOCK and GROUP distribute the iterations over the blocks of the grid, the threads of a block or the lanes of
-    a group, and carry no values (a reduction over them is a collective). ELEMENTS is one thread's own elements and
-    SERIAL is a loop every thread runs alike; both are sequential and may carry values.
-    """
+    """Who executes the iterations of a `for`."""
 
     GRID = auto()
     BLOCK = auto()

@@ -1,13 +1,24 @@
-from ... import math
-from ..._internals.forms import Versioned
-from ..._internals.operation import operation
-from ...facts.targets import CPU, NV, Apple
-from ...frontend.declarations import intercepted_by_capture
-from ...frontend.kernel import kernel
-from ...frontend.scopes import libm as _libm
-from ...types.numbers.floating import bf16, c64, c128, cfp, f16, f32, f64, fp
-from ...types.numbers.integer import Integer, i64, u64
+from ...types.numbers.floating import c64, c128, cfp
+from ...types.numbers.integer import i64
 from ...types.numbers.rational import frac
+from ._base import (
+    CPU,
+    NV,
+    Apple,
+    Integer,
+    Versioned,
+    _libm,
+    bf16,
+    f16,
+    f32,
+    f64,
+    fp,
+    intercepted_by_capture,
+    kernel,
+    math,
+    operation,
+    u64,
+)
 from ._cos_dd import _cos_dd
 from ._dyadic import _dyadic
 from ._native_row import _native_row
@@ -67,11 +78,7 @@ def sin[F: fp](x: F) -> F:
 
 @sin.on(CPU)
 def _(x: f32):
-    """The sine of an f32 on an Arm CPU: the kernel that reduces in f64 up to 1e15, and libm past it.
-
-    Within 0.53 places, where libm is within 0.85. Over 4.2 million values in [-8, 8] it takes 0.28 ns a value on
-    an M4 Pro, where libm takes 0.70. On a host of 32 cores with AVX2 the branch keeps the loop out of lanes and
-    the same body takes 0.70 ns against 0.54, so those CPUs keep libm."""
+    """The sine of an f32 on an Arm CPU: the kernel that reduces in f64 up to 1e15, and libm past it."""
     if abs(x) <= 1.0e15:
         return _sin_wide(x)
     return _native_row(x)
@@ -79,11 +86,7 @@ def _(x: f32):
 
 @sin.on(CPU)
 def _(x: f64):
-    """The sine of an f64 on an Arm CPU: the branch-free kernel up to a size of 1e6, and libm past it.
-
-    Within 0.89 places there, where libm is within 0.80. Over 2.1 million values in [-8, 8] it takes 0.50 ns a
-    value on an M4 Pro, where libm takes 0.82. The kernel without what its reduction loses took 0.38 and was
-    within 1.35 places."""
+    """The sine of an f64 on an Arm CPU: the branch-free kernel up to a size of 1e6, and libm past it."""
     if abs(x) <= 1.0e6:
         return _sin_f64_lanes(x)
     return _native_row(x)
@@ -91,11 +94,7 @@ def _(x: f64):
 
 @sin.on(CPU)
 def _(x: bf16):
-    """The sine of a `bf16` on an Arm CPU: the lane kernel up to 65504, where its reduction holds, and libm past it.
-
-    The same code as libm's f32 function rounded once at every code. Over 4.2 million values in [-8, 8] it takes
-    0.29 ns a value on an M4 Pro, where libm takes 0.73. On a host of 32 cores with AVX2 the same body takes 1.20 ns
-    against 0.89, since the branch keeps the loop out of lanes there, so those CPUs keep libm."""
+    """The sine of a `bf16` on an Arm CPU: the lane kernel up to 65504, where its reduction holds, and libm past it."""
     wide = x.to(f32)
     if abs(wide) <= 65504.0:
         return _sin_lanes(wide).to(bf16)
@@ -104,20 +103,13 @@ def _(x: bf16):
 
 @sin.on(CPU)
 def _(x: f16):
-    """The sine of an `f16` on a CPU: a branch-free f32 kernel that runs in SIMD lanes, rounded once.
-
-    The correctly rounded value at all but 4 of the 61,442 codes that are no subnormal, as the f32 function of libm
-    rounded once. Over 4.2 million values it takes 0.60 ms on an M4 Pro and 1.61 ms on a host of 32 cores with AVX2,
-    where libm takes 3.14 and 3.43 ms. A `bf16` holds sizes the kernel's reduction does not, and keeps libm."""
+    """The sine of an `f16` on a CPU: a branch-free f32 kernel that runs in SIMD lanes, rounded once."""
     return _sin_lanes(x.to(f32)).to(f16)
 
 
 @sin.on
 def _(x: f16 | bf16):
-    """The sine of a half through f32, rounded once, where its device has no half function of its own.
-
-    Within one place of the exact value on the devices measured. It is the route the CUDA headers take for their
-    half functions, and the fastest one measured: a form on the integers of the bits takes 4 to 20 times as long."""
+    """The sine of a half through f32, rounded once, where its device has no half function of its own."""
     return sin(x.to(f32)).to(x.dtype)
 
 
@@ -136,11 +128,7 @@ def _[C: (c64, c128)](x: C):
 
 @kernel
 def _ordinary[C: cfp](x: C) -> C:
-    """The sine of one complex value: sin a cosh b + i cos a sinh b where neither hyperbolic function overflows.
-
-    The 2 products are the answer for a finite a and a b within 88 of zero, in either width. Past that, and for an
-    infinite or NaN a, the hyperbolic sine of the operand turned a quarter applies its growth in steps and holds the
-    special values."""
+    """The sine of one complex value: sin a cosh b + i cos a sinh b where neither hyperbolic function overflows."""
     real, imag = x.real, x.imag
     if abs(imag) <= 88.0 and real - real == 0.0:
         return x.dtype(sin(real) * math.cosh(imag), math.cos(real) * math.sinh(imag))
@@ -155,13 +143,7 @@ def _[C: (c64, c128)](x: C):
 
 @sin.on(CPU)
 def _(x: c64):
-    """The sine of a `c64` on a CPU, computed in f64 from its parts and rounded once: within 0.54 places of a part.
-
-    sin(a + bi) is sin a cosh b + i cos a sinh b: the sine and the cosine of a come from one reduction in f64 and
-    the 2 hyperbolic functions of b from one f64 exponential, with no call. Over 4.2 million values it takes 0.66 ns
-    a value on an M4 Pro and 1.01 on a host of 32 cores with AVX2, where the row on the f32 functions takes 2.27
-    and 2.40 and is within 1.94 and 2.76 places. A real part past 1e15, an imaginary part past 100 either way, and
-    an infinity or a NaN in either part keep that row, which holds the special values."""
+    """The sine of a `c64` on a CPU, computed in f64 from its parts and rounded once: within 0.54 places of a part."""
     real, imag = x.real, x.imag
     if abs(real) <= 1.0e15 and abs(imag) <= 100.0:
         along, across = _sin_cos_wide(real)
@@ -173,12 +155,7 @@ def _(x: c64):
 @sin.on(NV)
 @sin.on(Apple)
 def _(x: c64):
-    """The sine of one `c64` on the 2 GPUs measured: the sine and the cosine of the real part from one f32 reduction.
-
-    Over 16,384 values, in places and ns a value with 8 evaluations a value: on an Apple M4 GPU 3.16 and 0.400
-    against 3.70 and 0.587 for the row on the device's sine and cosine; on an RTX 4090 3.16 and 0.0187 against 3.24
-    and 0.0253. A real part past 2**18, an imaginary part past 88 either way, and an infinity or a NaN keep the
-    general row."""
+    """The sine of one `c64` on the 2 GPUs measured: the sine and the cosine of the real part from one f32 reduction."""
     real, imag = x.real, x.imag
     if abs(real) <= 262144.0 and abs(imag) <= 88.0:
         along, across = _sin_cos_lanes(real)
@@ -188,11 +165,7 @@ def _(x: c64):
 
 @sin.on(CPU)
 def _(x: c128):
-    """The sine of one `c128` on a CPU from f64 kernels with no call: one reduction and one exponential.
-
-    Over 16,384 values, in places and ns a value: on an M4 Pro 2.50 and 1.00 against 2.08 and 1.73 for the row on
-    libm; on a host of 32 cores with AVX2 2.50 and 1.50 against 2.57 and 2.59. A real part past 1000, an imaginary
-    part past 700 either way, and an infinity or a NaN keep the general row."""
+    """The sine of one `c128` on a CPU from f64 kernels with no call: one reduction and one exponential."""
     real, imag = x.real, x.imag
     if abs(real) <= 1000.0 and abs(imag) <= 700.0:
         along, across = _sin_cos_f64_quick(real)
@@ -203,13 +176,7 @@ def _(x: c128):
 
 @sin.on
 def _[I: Integer](x: I):
-    """The sine of an integer, rounded to the nearest integer of its type: -1, 0 or 1, with no float.
-
-    The sine is at least 1/2 from a twelfth of a turn to 5 twelfths and at most -1/2 from 7 twelfths to 11, so the
-    answer is read from the fraction of a turn that |x| radians is (`_turn`: integer products with 192 bits of
-    1 / (2 pi)), and the sign of x turns it. A -1 in an unsigned type raises OverflowError. The fraction is right to
-    6 units of its 64th bit: no integer of 32 bits or fewer is that close to a boundary, and about 50 of the 2**64
-    of a 64-bit type may be, which are not listed."""
+    """The sine of an integer, rounded to the nearest integer of its type: -1, 0 or 1, with no float."""
     wide = x.to(u64)
     part = _turn(0 - wide if x < 0 else wide)
     up = (part - 1537228672809129301) < 6148914691236517205
@@ -223,8 +190,5 @@ def _[I: Integer](x: I):
 
 @sin.on
 def _[Q: frac](x: Q):
-    """The sine of a fraction, as a fraction of its type: the float value on a power-of-two denominator.
-
-    The function is computed in the float that holds the parts of the fraction, f32 for parts of 16 bits or fewer
-    and f64 for wider ones (f32 for a `q64` on a device with no f64), and its value is placed by `_dyadic`."""
+    """The sine of a fraction, as a fraction of its type: the float value on a power-of-two denominator."""
     return _dyadic(sin(x.to(x.dtype.fp)), x)

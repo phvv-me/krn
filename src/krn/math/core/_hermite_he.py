@@ -1,7 +1,4 @@
-from ... import math
-from ..._internals.operation import operation
-from ...types import i32
-from ...types.numbers.floating import fp
+from ._base import fp, i32, math, operation
 from ._leading_power import _leading_power
 from ._restored import _restored
 from ._zero_like import _zero_like
@@ -9,9 +6,7 @@ from ._zero_like import _zero_like
 
 @operation
 def _hermite_he[F: fp](n: i32 | int, x: F) -> F:
-    """He_n(x), the probabilists' Hermite polynomial: He_0 = 1, He_1 = x, He_(k+1) = x He_k - k He_(k-1).
-
-    The 2 terms are kept inside the type as those of `_hermite_h` are."""
+    """He_n(x), the probabilists' Hermite polynomial: He_0 = 1, He_1 = x, He_(k+1) = x He_k - k He_(k-1)."""
     one = _zero_like(x) + 1.0
     previous = one
     current = x

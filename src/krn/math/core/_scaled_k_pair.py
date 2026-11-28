@@ -1,7 +1,4 @@
-from ... import math
-from ...frontend.kernel import kernel
-from ...types import i32
-from ...types.numbers.floating import fp
+from ._base import fp, i32, kernel, math
 from ._temme_gammas import _temme_gammas
 
 

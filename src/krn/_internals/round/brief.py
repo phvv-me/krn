@@ -71,11 +71,7 @@ def _check_numbers(regression: str, seeds: str) -> None:
 
 @value
 class Key:
-    """What a receipt depends on; a request reuses a receipt only when every field matches.
-
-    `device` is `none` or the one card as `HOST:GPU-UUID`. Clock, isolation and sampling are named for a performance
-    key and `n/a` for the others; `packet` is the digest of a research key's packet and `n/a` for the others.
-    """
+    """What a receipt depends on; a request reuses a receipt only when every field matches."""
 
     question: str
     closure: str
@@ -149,10 +145,7 @@ class Setup:
         )
 
     def packet(self) -> dict[str, str]:
-        """The research packet a run names before any result exists; it names every field, or it is refused.
-
-        Empty for a correctness or performance key, so only a research key carries one.
-        """
+        """The research packet a run names before any result exists; it names every field, or it is refused."""
         if self.kind is not Study.RESEARCH:
             return {}
         names = ("reference", "split", "metric", "regression", "seeds", "stop", "compute")
@@ -165,11 +158,8 @@ class Setup:
 
 @value
 class Pin:
-    """The source the attempt was given: the HEAD, the snapshot digest, its dirty files and the closure files beyond it.
-
-    `outside` holds the hashes of the writable files outside krn.py, read from disk when the brief was written, since
-    the snapshot does not cover them.
-    """
+    """The source the attempt was given: the HEAD, the snapshot digest, its dirty files and the closure files beyond
+    it."""
 
     head: str
     digest: str

@@ -1,12 +1,8 @@
 from typing import overload
 
-from ..._internals.operation import Services, compose, operation
 from ...compiler.dtypes import U32
-from ...compiler.ir import Const, Expr, Op
-from ...errors import Span
-from ...facts.targets import Target
-from ...frontend.declarations import intercepted_by_capture
-from ...types.numbers.integer import Integer, Packed, i8, i8x4, i16, i16x2, u8, u8x4, u16, u16x2
+from ...types.numbers.integer import Packed, i8, i8x4, i16, i16x2, u8, u8x4, u16x2
+from ._base import Const, Expr, Integer, Op, Services, Span, Target, compose, intercepted_by_capture, operation, u16
 from ._operand_sets import PACKED, Shape
 from ._scalars_only import _scalars_only
 

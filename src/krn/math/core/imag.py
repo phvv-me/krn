@@ -1,6 +1,5 @@
 from ..._internals.forms import Modulus
-from ..._internals.operation import operation
-from ...types.numbers.floating import fp
+from ._base import fp, operation
 
 
 @Modulus

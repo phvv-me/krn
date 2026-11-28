@@ -1,6 +1,6 @@
 from ...compiler.dtypes import PY_INT, Dtype
-from ...compiler.ir import Expr
-from ...errors import CaptureError, Span
+from ...errors import CaptureError
+from ._base import Expr, Span
 
 
 def _typed_first(name: str, operands: tuple[Expr, ...], span: Span) -> Dtype:

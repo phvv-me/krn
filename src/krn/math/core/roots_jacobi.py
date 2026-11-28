@@ -1,6 +1,6 @@
 import numpy as np
 
-from ...frontend.tensor import Tensor
+from ._base import Tensor
 from ._jacobi_nodes import _jacobi_nodes
 from .launch_rule import launch_rule
 

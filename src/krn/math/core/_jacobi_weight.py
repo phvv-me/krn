@@ -1,7 +1,4 @@
-from ... import math
-from ..._internals.operation import operation
-from ...types import i32
-from ...types.numbers.floating import fp
+from ._base import fp, i32, math, operation
 from ._jacobi_first import _jacobi_first
 from ._jacobi_next import _jacobi_next
 

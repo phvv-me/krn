@@ -66,16 +66,7 @@ class CUPTICollector(TraceCollector):
 
     @staticmethod
     def _enable(kinds: Activity) -> tuple[int, ...]:
-        """Enable requested CUPTI kinds and return the exact native members enabled.
-
-        Beside them, the external correlation records and the driver API kind that carries them are enabled. cuda.core
-        launches through the driver API, and CUPTI attaches a launch's external id to that call only while the driver
-        kind is on: pedro-cvlab job 1506 tagged 0 of 2000 launches under KERNEL or KERNEL | RUNTIME, and all 2000 under
-        KERNEL | DRIVER. The driver records are taken apart with the external ids, so only requested kinds are kept.
-
-        ``kinds`` is already reconciled against :func:`_supported`, so every kind here is
-        known to enable; an error would be a real bug, not an unsupported device.
-        """
+        """Enable requested CUPTI kinds and return the exact native members enabled."""
         api = bindings.cupti
         enabled: list[int] = []
         Delivery.labels.clear()
@@ -97,11 +88,7 @@ class CUPTICollector(TraceCollector):
 
     @staticmethod
     def _native_drops() -> int:
-        """Drain CUPTI's reset-on-read global queue loss count, including empty flushes.
-
-        CUDA 6 onward delivers global buffers, so context and stream are both zero.
-        cupti-python takes the address of a size_t output, not an integer result.
-        """
+        """Drain CUPTI's reset-on-read global queue loss count, including empty flushes."""
         dropped = c_size_t()
         bindings.cupti.activity_get_num_dropped_records(0, 0, addressof(dropped))
         return dropped.value
@@ -188,11 +175,7 @@ class CUPTICollector(TraceCollector):
         self.owner_thread = threading.get_ident()
 
     def _checked(self, records: tuple[Record, ...]) -> tuple[Record, ...]:
-        """`records`, refused when their GPU work is foreign to the context or incomplete.
-
-        Global CUPTI delivery is wider than one context, so foreign or unidentifiable work is
-        never filtered out silently and the remainder called complete.
-        """
+        """`records`, refused when their GPU work is foreign to the context or incomplete."""
         for record in records:
             if not isinstance(record, (KernelTrace, MemcpyTrace, MemsetTrace)):
                 continue

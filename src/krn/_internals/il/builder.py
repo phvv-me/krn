@@ -316,19 +316,6 @@ class Builder:
         self.emit(ops.Reduce.of(op, x, scope, width, results=(result,)))
         return result
 
-    def reduce_many(
-        self,
-        kinds: Sequence[ops.FoldKind],
-        xs: Sequence[Value],
-        scope: CollectiveScope = CollectiveScope.GROUP,
-        width: int | None = None,
-    ) -> tuple[Value, ...]:
-        """Merge the states `xs` (`sum(kind.inputs)` of them, in the order of `kinds`) in one tree: the merged states
-        come back, one per value, of the same types."""
-        results = tuple(self.value(x.type, x.name) for x in xs)
-        self.emit(ops.Reduce(tuple(kinds), tuple(xs), scope, width, results=results))
-        return results
-
     def scan(
         self,
         op: CombineOp,
@@ -451,9 +438,6 @@ class Builder:
             name=name,
         )
 
-    def view_dim(self, view: Value, axis: int, type_: Type = I64, *, name: str | None = None) -> Value:
-        return self._one(ops.ViewDim, type_, view, axis, name=name)
-
     def tile_load(
         self,
         view: Value,
@@ -491,21 +475,6 @@ class Builder:
         squeezed = tuple(squeezed or (False,) * len(extents))
         bounds = tuple(bounds or (None,) * len(extents))
         self.emit(ops.TileStore(view, tuple(starts), tuple(extents), squeezed, bounds, value))
-
-    def tile_raise(self, site: int, cond: Value, *values: Value, deferred: bool = False) -> None:
-        """Each element of the boolean tile `cond` that is true fails at `site`; the others go on."""
-        self.emit(ops.TileRaise(site, cond, values, deferred))
-
-    def tile_online(self, kind: ops.OnlineKind, x: Value, axis: int, *, keepdims: bool = False) -> tuple[Value, Value]:
-        """The pair of `kind` over `axis` of the tile `x`, folded in one pass: a scalar of its dtype per result, or a
-        tile with the axis dropped (extent 1 on it with `keepdims`)."""
-        tile = x.type
-        assert isinstance(tile, TileType)
-        shape = tuple(1 if a == axis else e for a, e in enumerate(tile.shape) if keepdims or a != axis)
-        type_ = TileType(tile.dtype, shape) if shape else tile.dtype
-        first, second = self.value(type_), self.value(type_)
-        self.emit(ops.TileOnline(kind, x, axis, results=(first, second)))
-        return first, second
 
     def tile_fold(
         self,
@@ -559,18 +528,6 @@ class Builder:
 
     def reshape(self, x: Value, shape: Sequence[int], *, name: str | None = None) -> Value:
         return self._one(ops.Reshape, TileType(element(x.type), tuple(shape)), x, name=name)
-
-    def tile_scan(
-        self,
-        op: CombineOp,
-        x: Value,
-        axis: int,
-        *,
-        exclusive: bool = False,
-        reverse: bool = False,
-        name: str | None = None,
-    ) -> Value:
-        return self._one(ops.TileScan, x.type, op, x, axis, exclusive, reverse, name=name)
 
     def flip(self, x: Value, axis: int, *, name: str | None = None) -> Value:
         return self._one(ops.Flip, x.type, x, axis, name=name)
@@ -678,18 +635,7 @@ class KernelBuilder(Builder):
 
 
 class Rewriter:
-    """Rebuilds a kernel operation by operation. A pass subclasses it:
-
-        class Fold(Rewriter):
-            def visit_Binary(self, op: Binary) -> None:
-                ...                       # emit with self.builder, then self.bind(op.results[0], new_value)
-
-    `visit` dispatches on the class name and falls back to `copy`, which renames the operands through `bind`s and
-    rewrites the nested regions. A visit may emit any number of operations before, instead of, and after the one it
-    rewrites, in order, through `self.builder`; an operation it replaces must `bind` each old result to its new
-    value, or later readers are left undefined (the verifier says so). To change a loop's carried types, override
-    `visit_For`, make new arguments, `bind` the old ones, and call `rewrite_region(body, args)`.
-    """
+    """Rebuilds a kernel operation by operation. A pass subclasses it:"""
 
     builder: Builder
     kernel: Kernel

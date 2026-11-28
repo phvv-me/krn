@@ -64,10 +64,7 @@ def _scaled_pair[F: fp](a: F, b: F) -> tuple[F, F, F]:
 
 @kernel
 def _sum_error[F: fp](a: F, b: F) -> F:
-    """The exact error of a + b with a finite sum: a + b equals RN(a + b) plus this value, exactly.
-
-    It is Dekker's Fast2Sum on the operands ordered by size. Its one difference stays in range wherever the sum does,
-    where a difference of TwoSum overflows beside the largest float (a sum of -1.5 spacings and the largest float)."""
+    """The exact error of a + b with a finite sum: a + b equals RN(a + b) plus this value, exactly."""
     total = a + b
     first = (-a if a < 0.0 else a) >= (-b if b < 0.0 else b)
     larger = a if first else b

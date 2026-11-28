@@ -68,10 +68,7 @@ def _part(held: np.dtype) -> np.dtype:
 
 
 def _paired(values: np.ndarray, held: np.dtype) -> np.ndarray:
-    """`values` as an array of the host type `held`, of the same shape.
-
-    A record of 2 parts holds each value in its first part: a fraction is the value over one, and a complex
-    value has a zero imaginary part. Any other host type is the array as it is."""
+    """`values` as an array of the host type `held`, of the same shape."""
     if held.names is None:
         return values
     records = np.zeros(values.shape, held)

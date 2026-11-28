@@ -1,7 +1,4 @@
-from ... import math
-from ..._internals.operation import operation
-from ...frontend.kernel import kernel
-from ...types.numbers.floating import fp
+from ._base import fp, kernel, math, operation
 from ._ei_tail_sum import _ei_tail_sum
 from .exp1 import exp1
 

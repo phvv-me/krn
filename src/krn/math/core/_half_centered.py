@@ -1,16 +1,10 @@
-from ... import math
-from ...frontend.kernel import kernel
-from ...types.numbers.floating import fp
-from ...types.numbers.integer import i32, u64
 from ..half_directed import _parts
+from ._base import fp, i32, kernel, math, u64
 
 
 @kernel
 def _half_centered[H: fp](x: H) -> tuple[i32, u64]:
-    """A finite x above zero as a whole power of two and a significand in [sqrt(1/2), sqrt(2)).
-
-    The significand is a count of 2**-62. Centring it on one keeps the logarithm of a value beside one small on
-    both sides, so nothing cancels when the power of two is added to it."""
+    """A finite x above zero as a whole power of two and a significand in [sqrt(1/2), sqrt(2))."""
     unit = int(1.0 / x.dtype.eps)
     span = 16384 // unit - 1 + (10 if unit == 1024 else 7)
     size, field = _parts(x)

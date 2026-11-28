@@ -1,15 +1,32 @@
-from ... import math
 from ..._internals.forms import Rounded
-from ..._internals.operation import FLOAT32_64, Services, add_row, compose, native, operation
-from ...compiler.dtypes import BF16, F16, F32, F128
-from ...compiler.ir import Expr, Fn, Math
-from ...errors import Span
-from ...facts.targets import AMD, CPU, NV, Apple, Feature, Intel
-from ...frontend.declarations import intercepted_by_capture
-from ...frontend.kernel import kernel
-from ...types.numbers.floating import bf16, c64, c128, cfp, f16, f32, fp
-from ...types.numbers.integer import Integer, i64, u64
+from ..._internals.operation import FLOAT32_64, add_row
+from ...compiler.dtypes import BF16, F32, F128
+from ...compiler.ir import Fn, Math
+from ...facts.targets import AMD, Feature, Intel
+from ...types.numbers.floating import c64, c128, cfp
+from ...types.numbers.integer import i64
 from ...types.numbers.rational import frac
+from ._base import (
+    CPU,
+    F16,
+    NV,
+    Apple,
+    Expr,
+    Integer,
+    Services,
+    Span,
+    bf16,
+    compose,
+    f16,
+    f32,
+    fp,
+    intercepted_by_capture,
+    kernel,
+    math,
+    native,
+    operation,
+    u64,
+)
 from ._dyadic import _dyadic
 from ._lanes import _lanes
 from ._operand_sets import Shape, _elementwise
@@ -50,21 +67,13 @@ def _sqrt_composed_row[F: fp](x: F) -> F:
 
 @sqrt.on
 def _(x: f16 | bf16):
-    """The square root of a half through f32, rounded once, where its device has no half function of its own.
-
-    Within one place of the exact value on the devices measured. It is the route the CUDA headers take for their
-    half functions, and the fastest one measured: a form on the integers of the bits takes 4 to 20 times as long."""
+    """The square root of a half through f32, rounded once, where its device has no half function of its own."""
     return sqrt(x.to(f32)).to(x.dtype)
 
 
 @kernel
 def _from_parts[C: cfp](x: C) -> C:
-    """The principal square root, cut along the negative real axis.
-
-    The sign of a zero imaginary part selects the side of the cut. Half the sum of |x| and |real| is formed from
-    halves, and the parts are scaled by 2**48 below 2**-100 and by 2**-48 above 2**100, so no intermediate overflows
-    or underflows where the root is finite and nonzero. The smaller part of the root is the imaginary part of x over
-    twice the larger one, divided as given, so it keeps a value below the smallest normal float."""
+    """The principal square root, cut along the negative real axis."""
     largest = math.max(math.abs(x.real), math.abs(x.imag))
     tiny, huge = largest < 7.888609052210118e-31, largest > 1.2676506002282294e30
     up, down = x.real.dtype(281474976710656.0), x.real.dtype(3.552713678800501e-15)
@@ -92,11 +101,7 @@ def _[C: (c64, c128)](x: C):
 
 @kernel
 def _ordinary[C: cfp](x: C) -> C:
-    """The principal square root of one complex value, with no scaling and no length function from 1e-13 to 1e18.
-
-    Between those bounds the sum of the squares of the parts neither overflows nor loses a part below the normal
-    floats in either width, so the length is one root of it. Past them the general row scales the parts first, and
-    it holds the zeros and the infinities."""
+    """The principal square root of one complex value, with no scaling and no length function from 1e-13 to 1e18."""
     real, imag = x.real, x.imag
     largest = math.max(math.abs(real), math.abs(imag))
     if largest >= 1.0e-13 and largest <= 1.0e18:
@@ -114,11 +119,7 @@ def _[C: (c64, c128)](x: C):
 
 @sqrt.on
 def _[I: Integer](x: I):
-    """The square root of an integer, rounded to the nearest integer of its type; a negative x raises ValueError.
-
-    The f32 root of x is within 1 of the answer for an x below 2**32, and one integer step settles it: r is the
-    answer where r**2 - r < x <= r**2 + r. An x of 64 bits takes one Newton step in integers first, since an f32
-    holds 24 of its bits."""
+    """The square root of an integer, rounded to the nearest integer of its type; a negative x raises ValueError."""
     if x < 0:
         raise ValueError("the square root of an integer below zero is no number")
     wide = x.to(u64)
@@ -133,8 +134,5 @@ def _[I: Integer](x: I):
 
 @sqrt.on
 def _[Q: frac](x: Q):
-    """The square root of a fraction, as a fraction of its type: the float value on a power-of-two denominator.
-
-    The function is computed in the float that holds the parts of the fraction, f32 for parts of 16 bits or fewer
-    and f64 for wider ones (f32 for a `q64` on a device with no f64), and its value is placed by `_dyadic`."""
+    """The square root of a fraction, as a fraction of its type: the float value on a power-of-two denominator."""
     return _dyadic(sqrt(x.to(x.dtype.fp)), x)

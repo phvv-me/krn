@@ -1,5 +1,4 @@
-from ..._internals.operation import operation
-from ...types.numbers.integer import u64
+from ._base import operation, u64
 
 
 @operation

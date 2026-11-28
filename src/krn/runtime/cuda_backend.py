@@ -400,9 +400,7 @@ def native(argument: Argument | Value) -> Value:
 
 
 def _tensors_of[A](argument: A) -> Iterator[CUDATensor]:
-    """The tensors a value passes: itself, or those among a struct's fields or a mapping's values.
-
-    Any other value passes none."""
+    """The tensors a value passes: itself, or those among a struct's fields or a mapping's values."""
     match argument:
         case CUDATensor():
             yield argument
@@ -715,9 +713,7 @@ class CUDADevice(Device, ContextDevice):
         return TargetError("from_dlpack", self.target.arch, reason, "copy it with krn.tensor(x)")
 
     def _layout(self, resolved: type[Scalar], shape: tuple[int, ...]) -> tuple[ViewDescriptor, int]:
-        """The contiguous view of `shape` in `resolved` and its bytes, built and checked once for each pair.
-
-        The key is the type's identity, since types are module-level singletons whose typing hash is slow."""
+        """The contiguous view of `shape` in `resolved` and its bytes, built and checked once for each pair."""
         key = (id(resolved), shape)
         try:
             return self._layouts[key]
@@ -733,10 +729,7 @@ class CUDADevice(Device, ContextDevice):
             return found
 
     def _pooled(self, nbytes: int, stream: CUDAStream) -> NativeBuffer:
-        """Device memory from the driver's pool, ordered on `stream`.
-
-        The caller has bound the context. An allocation the pool cannot serve waits for the queued launches, whose
-        tensors then free their memory, and tries once more."""
+        """Device memory from the driver's pool, ordered on `stream`."""
         try:
             return self._native.allocate(nbytes, stream.core)
         except MemoryError:

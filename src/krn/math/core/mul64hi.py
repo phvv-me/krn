@@ -1,5 +1,5 @@
-from ..._internals.operation import operation
-from ...types.numbers.integer import i64, u64
+from ...types.numbers.integer import i64
+from ._base import operation, u64
 from .umul64hi import umul64hi
 
 

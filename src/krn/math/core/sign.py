@@ -1,9 +1,7 @@
 from ..._internals.forms import Folded
-from ..._internals.operation import operation
-from ...frontend.tensor import Tensor
-from ...frontend.tile import Tile
 from ...types import R
-from ...types.numbers.integer import Integer, u1
+from ...types.numbers.integer import u1
+from ._base import Integer, Tensor, Tile, operation
 
 
 @Folded
@@ -18,8 +16,5 @@ def sign[X: ℝ](
 
 @sign.on
 def _[I: Integer](x: I):
-    """-1, 0 or 1 of an integer in its own type: the difference of 2 flags.
-
-    It writes no literal, so it holds for a type with no 1, as `i1` is, and for one with no -1, as an unsigned
-    one is. Every other function that needs the sign of an integer calls this one."""
+    """-1, 0 or 1 of an integer in its own type: the difference of 2 flags."""
     return u1(x > 0).to(x.dtype) - u1(x < 0).to(x.dtype)

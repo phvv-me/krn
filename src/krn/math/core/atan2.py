@@ -1,11 +1,6 @@
 from typing import overload
 
-from ..._internals.operation import operation
-from ...frontend.declarations import intercepted_by_capture
-from ...frontend.scopes import libm as _libm
-from ...frontend.tensor import Tensor
-from ...frontend.tile import Rank, Tile
-from ...types.numbers.floating import fp
+from ._base import Rank, Tensor, Tile, _libm, fp, intercepted_by_capture, operation
 
 
 @overload

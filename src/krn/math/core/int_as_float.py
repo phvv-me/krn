@@ -1,5 +1,4 @@
-from ..._internals.operation import operation
-from ...types import f32, i32
+from ._base import f32, i32, operation
 from .bitcast import bitcast
 
 

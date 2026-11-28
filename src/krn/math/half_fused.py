@@ -7,9 +7,7 @@ from .half_directed import _is_finite, _parts
 
 @kernel
 def _lifted(significand: u64, exponent: i32) -> tuple[u64, i32]:
-    """A significand shifted until its first bit is bit 61, and the exponent of its unit after the shift.
-
-    A zero stays zero and takes an exponent below every other, so it is never the term the other is moved to."""
+    """A significand shifted until its first bit is bit 61, and the exponent of its unit after the shift."""
     shift = math.clz(significand * 0 + 1 if significand == 0 else significand).to(i32) - 2
     return significand << shift.to(u64), exponent * 0 - 100000 if significand == 0 else exponent - shift
 
@@ -25,9 +23,7 @@ def _lowered(value: u64, places: i32) -> u64:
 @kernel
 def _terms[H: fp](a: H, b: H, c: H) -> tuple[u64, u64, i32, u1]:
     """The sizes of a * b and of c as integers of one unit, the term of the larger power of two first, the exponent
-    of that unit, and whether the product is the first.
-
-    The first is exact; the second holds a sticky bit where it was moved down past its last bit."""
+    of that unit, and whether the product is the first."""
     unit = int(1.0 / a.dtype.eps)
     span = 16384 // unit - 1 + (10 if unit == 1024 else 7)
     first, high = _parts(a)
@@ -42,9 +38,7 @@ def _terms[H: fp](a: H, b: H, c: H) -> tuple[u64, u64, i32, u1]:
 
 @kernel
 def _total[H: fp](a: H, b: H, c: H) -> tuple[u64, i32, u1]:
-    """The size of the exact a * b + c as an integer, the exponent of its unit, and whether the value is negative.
-
-    2 terms of one sign add; of 2 signs the smaller is taken from the larger, whose sign the result has."""
+    """The size of the exact a * b + c as an integer, the exponent of its unit, and whether the value is negative."""
     top, moved, exponent, ahead = _terms(a, b, c)
     crossed = (math.bitcast(a, u16) ^ math.bitcast(b, u16)) >= 0x8000
     under = math.bitcast(c, u16) >= 0x8000
@@ -69,11 +63,7 @@ def _cut(size: u64, drop: i32) -> tuple[u64, i32]:
 
 @kernel
 def _placed[H: fp](like: H, size: u64, exponent: i32, outward: u1, nearest: u1) -> u16:
-    """The bits of the nonzero size `size * 2**exponent` rounded once to the type of `like`, without a sign.
-
-    `nearest` rounds to nearest with ties to even; otherwise `outward` rounds away from zero and its absence toward
-    it. The exponent field counts down to 1 and a smaller result drops the bits a subnormal has no place for; a
-    carry out of the significand moves into the field by the addition itself."""
+    """The bits of the nonzero size `size * 2**exponent` rounded once to the type of `like`, without a sign."""
     unit = int(1.0 / like.dtype.eps)
     first = 63 - math.clz(size).to(i32)
     field = exponent + first + (16384 // unit - 1)
@@ -87,10 +77,8 @@ def _placed[H: fp](like: H, size: u64, exponent: i32, outward: u1, nearest: u1) 
 
 @kernel
 def _fused[H: fp](a: H, b: H, c: H, mode: i32) -> H:
-    """a * b + c rounded once by `mode`: 0 to nearest, 1 toward minus infinity, 2 toward plus infinity, 3 toward zero.
-
-    An exact zero is -0 where both terms are negative, and where they differ under mode 1; otherwise +0. An operand
-    that is not finite gives what IEEE 754 does: c where the product is finite, else the product plus c."""
+    """a * b + c rounded once by `mode`: 0 to nearest, 1 toward minus infinity, 2 toward plus infinity, 3 toward
+    zero."""
     size, exponent, negative = _total(a, b, c)
     crossed = (math.bitcast(a, u16) ^ math.bitcast(b, u16)) >= 0x8000
     under = math.bitcast(c, u16) >= 0x8000

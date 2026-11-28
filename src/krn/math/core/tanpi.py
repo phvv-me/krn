@@ -1,10 +1,7 @@
 from ..._internals.forms import Analytic
-from ..._internals.operation import add_row, operation
+from ..._internals.operation import add_row
 from ...compiler.dtypes import F32, F64
-from ...facts.targets import CPU, NV
-from ...frontend.declarations import intercepted_by_capture
-from ...frontend.scopes import libm as _libm
-from ...types.numbers.floating import fp
+from ._base import CPU, NV, _libm, fp, intercepted_by_capture, operation
 from .cospi import cospi
 from .sinpi import sinpi
 

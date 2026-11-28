@@ -1,7 +1,4 @@
-from ... import math
-from ..._internals.forms import Binary
-from ..._internals.operation import operation
-from ...types.numbers.floating import fp
+from ._base import Binary, fp, math, operation
 
 
 @Binary

@@ -64,12 +64,7 @@ class ClassChangedError(RuntimeError):
 
 @value
 class _Snapshot:
-    """The identities of a class's name, bases, MRO, namespaces and function code.
-
-    The parts are held so that their ids cannot be reused by a replacement while the snapshot lives. Annotations are
-    tracked through __annotate__, because reading __annotations__ can raise for a forward reference; an in-place edit
-    of an annotations dict is therefore not seen.
-    """
+    """The identities of a class's name, bases, MRO, namespaces and function code."""
 
     parts: tuple[Member, ...]
     ids: tuple[int, ...]

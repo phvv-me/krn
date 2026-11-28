@@ -55,9 +55,7 @@ class NativeKernel(ABC):
         """Theoretical occupancy in percent: resident threads over the device's threads per multiprocessor."""
 
     def pinned(self, stream: NativeStream, shape: Shape, arguments: Sequence[Argument]) -> Callable[[], None]:
-        """A plain launch of these values on `stream`, which each call of the result queues again.
-
-        A library may build the driver's arguments once here; this default launches through `launch`."""
+        """A plain launch of these values on `stream`, which each call of the result queues again."""
         grid, block, shared_bytes = shape
         return partial(self.launch, stream, grid, block, shared_bytes, tuple(arguments))
 

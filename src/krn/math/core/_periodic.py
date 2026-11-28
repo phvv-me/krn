@@ -1,11 +1,6 @@
 import numpy as np
 
-from ... import math
-from ..._internals.operation import operation
-from ...frontend.iteration import items
-from ...frontend.kernel import kernel
-from ...frontend.memory import Vector, empty_like
-from ...types.numbers.floating import fp
+from ._base import Vector, empty_like, fp, items, kernel, math, operation
 from ._characteristic_value import _characteristic_value
 
 

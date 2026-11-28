@@ -1,13 +1,9 @@
 from ..._internals.forms import Fused
-from ..._internals.operation import FLOAT32_64, Services, compose, missing, operation
-from ...compiler.dtypes import BF16, F16
-from ...compiler.ir import Expr, Fn, Intrinsic, Math
-from ...errors import Span
-from ...facts.targets import CPU, NV, Apple
-from ...frontend.declarations import intercepted_by_capture
-from ...frontend.tensor import Tensor
-from ...frontend.tile import Tile
+from ..._internals.operation import FLOAT32_64, missing
+from ...compiler.dtypes import BF16
+from ...compiler.ir import Fn, Intrinsic, Math
 from ...types.numbers.scalar import Scalar
+from ._base import CPU, F16, NV, Apple, Expr, Services, Span, Tensor, Tile, compose, intercepted_by_capture, operation
 from ._lanes import _lanes
 from ._operand_sets import Shape
 

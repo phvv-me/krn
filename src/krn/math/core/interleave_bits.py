@@ -1,11 +1,7 @@
 from typing import overload
 
-from ..._internals.operation import compose, operation
-from ...facts.targets import Target
-from ...frontend.declarations import intercepted_by_capture
-from ...frontend.tile import Rank, Tile
-from ...types import u32
-from ...types.numbers.integer import u8, u16, u64
+from ...types.numbers.integer import u8
+from ._base import Rank, Target, Tile, compose, intercepted_by_capture, operation, u16, u32, u64
 from ._interleave_bits import _interleave_bits
 from ._operand_sets import BIT_SPREAD_OPERANDS
 

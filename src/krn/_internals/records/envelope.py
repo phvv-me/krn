@@ -56,11 +56,7 @@ def envelope_size(slots: int) -> int:
 
 @value
 class Envelope:
-    """One record's header fields and the slot words it holds: the exception's words, then its cause's.
-
-    flags holds the chain bits only; HAS_CLASS and HAS_CAUSE follow from class_id and cause_class. Slots after `words`
-    are zero.
-    """
+    """One record's header fields and the slot words it holds: the exception's words, then its cause's."""
 
     kind: RecordKind
     site: int

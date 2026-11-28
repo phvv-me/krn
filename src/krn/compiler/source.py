@@ -210,16 +210,6 @@ def _resolved(file: str) -> str:
     return str(Path(file).resolve())
 
 
-def callee_name(func: ast.expr) -> str | None:
-    """The name a call is known by: `f` for `f(...)` and `m` for `owner.m(...)`."""
-    match func:
-        case ast.Name(id=name):
-            return name
-        case ast.Attribute(attr=attr):
-            return attr
-    return None
-
-
 def decorators(node: FuncOrClass) -> list[str]:
     """Decorator names, looking through calls: `@requires(...)` is `requires`."""
     names = (d.func if isinstance(d, ast.Call) else d for d in node.decorator_list)
@@ -434,11 +424,7 @@ class Module:
         return False
 
     def _constants(self) -> dict[str, ast.expr]:
-        """The module constants a kernel may read, each with the expression that writes it.
-
-        One is a name bound once at module level to a number literal or to a tuple of number literals. A kernel
-        reads the literal from the text, never the value the name holds when the kernel runs, so the constant is in
-        the digest a capture is keyed by, as the kernel's own literals are."""
+        """The module constants a kernel may read, each with the expression that writes it."""
         bound = Counter(name for statement in self.tree.body for name in _assigned(statement))
         found: dict[str, ast.expr] = {}
         for statement in self.tree.body:

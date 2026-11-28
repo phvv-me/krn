@@ -5,13 +5,12 @@ import logging
 import os
 import threading
 import time
-from collections.abc import Callable, Generator, Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from functools import cached_property
 from pathlib import Path
 
 from . import budget
-from .budget import BoundedMap, Stripes
 from .dataclass import value
 from .route import RouteIdentity
 
@@ -60,14 +59,7 @@ class Stored:
 
 class ArtifactStore:
     """Payloads of one kind in one directory: `<digest><suffix>` beside `<digest>.json`, which holds the identity record
-    and the facts. Each file is replaced atomically, and the record lands before its payload.
-
-    The directory keeps at most `budget.ARTIFACTS` payloads. A load touches its payload, and a save evicts the least
-    recently used past the bound, with their records. Every process and thread takes the directory's lock for a load
-    or a save, so an eviction never runs between a load's check and its touch. A payload used within
-    `budget.ARTIFACT_GRACE` seconds is never evicted, so the caller that loaded it can still open it, and a flood of
-    fresh payloads may hold the directory above the bound until they age.
-    """
+    and the facts. Each file is replaced atomically, and the record lands before its payload."""
 
     def __init__(self, root: Path, *, suffix: str, max_bytes: int | None = None) -> None:
         self.root, self.suffix, self.max_bytes = root, suffix, max_bytes
@@ -118,10 +110,7 @@ class ArtifactStore:
                 fcntl.flock(lock, fcntl.LOCK_UN)
 
     def _evict(self) -> None:
-        """Remove the least recently used payloads past the bounds, with their records.
-
-        The bounds are `budget.ARTIFACTS` payloads and, when set, `max_bytes` of payloads. It stops at the first
-        payload within the grace period. The caller holds the lock."""
+        """Remove the least recently used payloads past the bounds, with their records."""
         found = [(path, path.stat()) for path in self.root.glob(f"*{self.suffix}")]
         payloads = sorted(found, key=lambda entry: entry[1].st_mtime)
         count, held = len(payloads), sum(status.st_size for _, status in payloads)
@@ -134,28 +123,6 @@ class ArtifactStore:
             payload.unlink()
             (self.root / f"{payload.stem}.json").unlink(missing_ok=True)
             count, held = count - 1, held - status.st_size
-
-
-class SharedArtifacts[V]:
-    """The compiled payloads of this process by identity digest: one build per identity, shared by every device whose
-    identity matches. A payload holds code and facts only, so each device still loads its own module from it."""
-
-    def __init__(self) -> None:
-        self._items: BoundedMap[str, V] = BoundedMap()
-        self._builds = Stripes()
-
-    def get(self, identity: ArtifactIdentity, build: Callable[[], V]) -> V:
-        """The payload of `identity`, built by `build` at most once at a time, then found in the map."""
-        digest = identity.digest
-        try:
-            return self._items[digest]
-        except KeyError:
-            pass
-        with self._builds(digest):
-            try:
-                return self._items[digest]
-            except KeyError:
-                return self._items.setdefault(digest, build())
 
 
 def _write_atomically(path: Path, data: bytes) -> None:

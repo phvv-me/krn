@@ -1,14 +1,22 @@
-from ... import math
 from ... import types as T
-from ..._internals.forms import Versioned
-from ..._internals.operation import operation
-from ...facts.targets import CPU, NV, Apple
 from ...fast import math as fast
-from ...frontend.declarations import intercepted_by_capture
-from ...frontend.kernel import kernel
-from ...frontend.scopes import libm as _libm
-from ...types.numbers.floating import bf16, c64, c128, cfp, f16, f32, fp
-from ...types.numbers.integer import Integer
+from ...types.numbers.floating import c64, c128, cfp
+from ._base import (
+    CPU,
+    NV,
+    Apple,
+    Integer,
+    Versioned,
+    _libm,
+    bf16,
+    f16,
+    f32,
+    fp,
+    intercepted_by_capture,
+    kernel,
+    math,
+    operation,
+)
 from .abs import abs
 
 EDGE = 7.99881172180175781
@@ -50,11 +58,7 @@ tanh.within(f32, approx={NV: 8192, Apple: 5, CPU: 5}, precise={NV: 1.81, Apple: 
 
 @tanh.on(method="approx")
 def _(x: f32):
-    """The approximate tanh of an f32: one quotient of 2 polynomials, with no exponential.
-
-    It is x TOP(x²) / BOTTOM(x²), Eigen's form, each polynomial a chain of fused multiply-adds. The quotient is 1
-    at the edge the operand is held to, and a value below the tiny bound is its own hyperbolic tangent, as a NaN
-    is, which no comparison holds."""
+    """The approximate tanh of an f32: one quotient of 2 polynomials, with no exponential."""
     size = abs(x)
     held = math.fmin(size, EDGE)
     square = held * held
@@ -71,14 +75,7 @@ def _(x: f32):
 
 @kernel
 def _of_parts[C: cfp](x: C) -> C:
-    """tanh(a + bi) from the functions of its 2 parts, each in the version of the call.
-
-    A zero b keeps the real function and its own zero. Otherwise the value is one quotient,
-    (sinh a cosh a + i sin b cos b) / (sinh(a)**2 + cos(b)**2), whose denominator has no cancellation, wherever
-    that denominator is a finite number. It is not for a large a, where the square overflows, and for an infinity
-    or a NaN in either part. Those take (tanh a + i tan b) / (1 + i tanh a tan b), with 1 - tanh(a)**2 formed as
-    1 / cosh(a)**2: an infinite a gives 1 or -1 and a zero with the sign of sin(2b), whatever b is (C99
-    G.6.2.6)."""
+    """tanh(a + bi) from the functions of its 2 parts, each in the version of the call."""
     real, imag = x.real, x.imag
     if imag.is_(T.zero):
         return x.dtype(tanh(real), imag)
@@ -102,9 +99,7 @@ def _[C: (c64, c128)](x: C):
 
 @tanh.on
 def _[I: Integer](x: I):
-    """tanh of an integer, rounded to the nearest integer of its type: its sign.
-
-    tanh(1) is 0.76, which rounds to 1, so every integer but 0 gives 1 or -1."""
+    """tanh of an integer, rounded to the nearest integer of its type: its sign."""
     return math.sign(x)
 
 

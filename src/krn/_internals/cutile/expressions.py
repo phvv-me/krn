@@ -81,11 +81,7 @@ MATH_FN: dict[Fn, str] = {Fn.EXP: "exp", Fn.LOG: "log", Fn.SQRT: "sqrt", Fn.RSQR
 
 class CuTileExpressions:
     """Renders expressions. `loops` holds the loop statements in scope, which decide whether a loop variable is a
-    multiple of a tile extent. `bound` holds a Local's value at each use of its name.
-
-    Names: `ct.sum` is cuda.tile.sum (published docs, keepdims and axis). The other `ct.` names (ct.exp, ct.tanh and the
-    rest of TILE_MATH and MATH_FN) are not checked against an installed cuda.tile, which is Linux-only: the card round
-    verifies every one of them."""
+    multiple of a tile extent. `bound` holds a Local's value at each use of its name."""
 
     def __init__(self) -> None:
         self.loops: dict[str, For] = {}

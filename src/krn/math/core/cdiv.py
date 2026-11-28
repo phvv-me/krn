@@ -1,12 +1,9 @@
 from collections.abc import Sequence
 
-from ..._internals.operation import Services, compose, operation
-from ...compiler.dtypes import INTEGERS, U1
+from ...compiler.dtypes import U1
 from ...compiler.ir import Binary as BinaryNode
-from ...compiler.ir import Const, Expr, Op, Select
-from ...errors import Span
-from ...facts.targets import Target
-from ...types.numbers.integer import Integer
+from ...compiler.ir import Select
+from ._base import INTEGERS, Const, Expr, Integer, Op, Services, Span, Target, compose, operation
 from ._general import _general
 
 

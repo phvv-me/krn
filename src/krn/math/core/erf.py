@@ -1,11 +1,7 @@
-from ... import math
 from ..._internals.forms import RealVersioned
-from ..._internals.operation import add_row, operation
+from ..._internals.operation import add_row
 from ...compiler.dtypes import F32
-from ...facts.targets import CPU, NV, Apple
-from ...frontend.declarations import intercepted_by_capture
-from ...frontend.scopes import libm as _libm
-from ...types.numbers.floating import bf16, f16, f32, f64, fp
+from ._base import CPU, NV, Apple, _libm, bf16, f16, f32, f64, fp, intercepted_by_capture, math, operation
 from ._erf_middle import _erf_middle
 from ._erf_near import _erf_near
 from ._erfc_tail import _erfc_tail
@@ -46,10 +42,7 @@ erf.within(f32, approx={Apple: 2.5}, precise={Apple: 1.68})
 
 @erf.on(Apple, method="approx")
 def _(x: f32):
-    """The approximate erf of an f32 on an Apple GPU, with no division and no branch.
-
-    It is x ERF_NEAR_TERMS(x²) below ERF_NEAR, and 1 - exp(t FAR_TERMS(t)) from there with t held at EDGE (past it
-    erf rounds to 1), the sign of x copied on. A NaN fails the comparison and is its own x ERF_NEAR_TERMS(x²)."""
+    """The approximate erf of an f32 on an Apple GPU, with no division and no branch."""
     size = abs(x)
     near = x * math.poly(x * x, ERF_NEAR_TERMS)
     held = math.fmin(size, EDGE)
@@ -69,19 +62,14 @@ def _erf_apple[F: fp](x: F) -> F:
 
 @erf.on(CPU)
 def _(x: f16 | bf16):
-    """The error function of a half on a CPU, exact on every code.
-
-    It is the f32 function, and the f64 one where f32 cannot settle the rounding (`_half_settled`)."""
+    """The error function of a half on a CPU, exact on every code."""
     fast = erf(x.to(f32))
     return fast.to(x.dtype) if _half_settled(fast, x) else erf(x.to(f64)).to(x.dtype)
 
 
 @erf.on(NV)
 def _(x: f16):
-    """The error function of an f16 on an NVIDIA GPU, exact on every code.
-
-    The CUDA headers define no half function for it. It is the f32 function, and the f64 one where f32 cannot
-    settle the rounding (`_half_settled`)."""
+    """The error function of an f16 on an NVIDIA GPU, exact on every code."""
     fast = erf(x.to(f32))
     result = fast.to(x.dtype)
     if not _half_settled(fast, x):

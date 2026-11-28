@@ -133,14 +133,7 @@ class OnlineKind(StrEnum):
 
 class FoldKind(StrEnum):
     """What one statistic of a fold is. A collective `Reduce` merges states (`inputs` values in, as many out); a
-    `TileFold` yields `outputs` results from one operand tile.
-
-    ADD, MUL, MAX, MIN, AND, OR and XOR are one value. COUNT counts the valid elements of a tile (an i32; a collective
-    merges counts, so it is ADD over integers). SOFTMAX is the pair (peak, total): the maximum and the sum of
-    exp(x - peak), which doubles as log-sum-exp, peak + log(total). MOMENTS is (mean, m2) from a tile and the state
-    (count, mean, m2) in a collective, joined by Chan's update. ARGMAX and ARGMIN are (value, index), the index an
-    integer into the row-major flattening of the reduced axes; the join keeps the index of the winning value, the
-    smaller index on a tie, and a NaN wins as in torch."""
+    `TileFold` yields `outputs` results from one operand tile."""
 
     ADD = auto()
     MUL = auto()
@@ -293,10 +286,7 @@ def _schema(cls: type[Op]) -> tuple[FieldSpec, ...]:
 
 
 def all_ops() -> list[type[Op]]:
-    """Every concrete operation class defined so far, vendor nodes included once their module is imported.
-
-    `@node` slots a class by building a second one, so the first (which has no `__slots__`) is skipped; `VendorOp` is
-    the abstract base of the vendor nodes and not listed."""
+    """Every concrete operation class defined so far, vendor nodes included once their module is imported."""
     found: list[type[Op]] = []
     pending = list(Op.__subclasses__())
     while pending:
@@ -683,17 +673,7 @@ class Return(Op):
 @node
 class Raise(Op):
     """The lane fails at failure site `site` carrying `values` (the operands of the error's message). Its failure
-    stores nothing after this point and every other lane keeps its result (ruling 7). Two forms, by `deferred`:
-
-    - immediate (the default): the lane runs no further. It ends its region in place of the `Yield`, usually the `then`
-      of an `If` that tests the check. A lane that leaves would strand a barrier its block still waits at, so the
-      verifier refuses it when a barrier can follow and a thread-dependent condition guards it.
-    - deferred (exits Rule 5, `exits.deferred_checks`): the lane records the failure and goes on, reaching every later
-      barrier with its stores, atomics and raises suppressed, and leaves at the kernel's end. It ends nothing: the
-      region continues after it.
-
-    The site table (`Kernel.origin.sites`) holds the text and the span; the legal stage spells it with the report
-    helper of the dialect."""
+    stores nothing after this point and every other lane keeps its result (ruling 7). Two forms, by `deferred`:"""
 
     mnemonic: ClassVar[str] = "raise"
     terminator: ClassVar[bool] = True
@@ -959,12 +939,7 @@ class TileFold(Op):
     """Several statistics of tiles folded over `axes` in one pass: `kinds[k]` of the operand `xs[k]`. Each operand is
     an elementwise map of the one tile that was loaded (ordinary operations written before the fold; the same value
     may serve several kinds), so the lowering reads that tile once for every statistic. The operands share one shape
-    of rank 1 to 3, `axes` are 1 to rank distinct axes of it, and no kind repeats for one operand.
-
-    Results, in the order of `kinds`: `outputs` per kind (one for a scalar kind; two for SOFTMAX (peak, total), MOMENTS
-    (mean, m2), ARGMAX and ARGMIN (value, index)). Every result has the reduced axes dropped, or every one has them kept
-    at extent 1, a scalar when none remains; a scalar kind keeps its operand's dtype, COUNT is an integer, an index is
-    an integer."""
+    of rank 1 to 3, `axes` are 1 to rank distinct axes of it, and no kind repeats for one operand."""
 
     mnemonic: ClassVar[str] = "tile.fold"
     stages: ClassVar[frozenset[Stage]] = PORTABLE_ONLY

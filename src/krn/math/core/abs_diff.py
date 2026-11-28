@@ -1,13 +1,8 @@
 from typing import overload
 
-from ..._internals.operation import compose, operation
-from ...compiler.dtypes import INTEGERS
-from ...facts.targets import Target
-from ...frontend.declarations import intercepted_by_capture
-from ...types import i32, u32
-from ...types.numbers.floating import fp
-from ...types.numbers.integer import Integer, i8, i8x4, i16, i16x2, i64, u8, u8x4, u16, u16x2, u64
+from ...types.numbers.integer import i8, i8x4, i16, i16x2, i64, u8, u8x4, u16x2
 from ...types.numbers.scalar import Scalar
+from ._base import INTEGERS, Integer, Target, compose, fp, i32, intercepted_by_capture, operation, u16, u32, u64
 from ._general import _general
 from ._operand_sets import FLOATS
 from .absolute_difference import absolute_difference

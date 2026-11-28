@@ -1,6 +1,4 @@
-from ... import math
-from ...frontend.kernel import kernel
-from ...types.numbers.floating import fp
+from ._base import fp, kernel, math
 from ._i_scaled_asymptotic import _i_scaled_asymptotic
 
 

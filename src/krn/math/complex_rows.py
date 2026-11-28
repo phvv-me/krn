@@ -6,20 +6,14 @@ from ..types.numbers.integer import u1
 
 @kernel
 def _applied[F: fp](part: F, quarter: F, last: F) -> F:
-    """`part` times the cube of `quarter` times `last`, for a quarter of 1 or more.
-
-    The factors multiply one at a time outward from the part, so a product overflows only where its own value does.
-    A size is given by its fourth root because a part may be as small as the smallest float, which holds a size past
-    the square of the largest one."""
+    """`part` times the cube of `quarter` times `last`, for a quarter of 1 or more."""
     half = quarter * quarter
     return quarter * part * quarter * quarter * last if math.isinf(half) else half * part * (quarter * last)
 
 
 @kernel
 def _scaled[F: fp](size: F, quarter: F, cosine: F, sine: F) -> tuple[F, F]:
-    """The parts of `size` times (cosine + i sine), for a size given with its fourth root.
-
-    Where the size overflows and a part does not, the root multiplies that part in steps (`_applied`)."""
+    """The parts of `size` times (cosine + i sine), for a size given with its fourth root."""
     stepped = math.isinf(size) and quarter - quarter == 0.0
     far_cosine, far_sine = _applied(cosine, quarter, quarter), _applied(sine, quarter, quarter)
     return (far_cosine if stepped else size * cosine, far_sine if stepped else size * sine)
@@ -27,11 +21,7 @@ def _scaled[F: fp](size: F, quarter: F, cosine: F, sine: F) -> tuple[F, F]:
 
 @kernel
 def _product_with[F: fp](value: F, head: float, tail: float) -> tuple[F, F]:
-    """`value` times a constant, as the rounded product and what that rounding lost.
-
-    The constant is a short head plus a tail. The head's product is exact but for one rounding, which a fused
-    multiply-add recovers. A zero keeps its sign, and
-    a product past the largest float is the infinity itself, with nothing lost."""
+    """`value` times a constant, as the rounded product and what that rounding lost."""
     high = value * head
     low = value * tail + math.fma(value, head, -high)
     total = high + low
@@ -41,11 +31,7 @@ def _product_with[F: fp](value: F, head: float, tail: float) -> tuple[F, F]:
 
 @kernel
 def _direction[F: fp](imag: F, head: float, tail: float) -> tuple[F, F]:
-    """The cosine and the sine of `imag` times a constant given as a head plus a tail.
-
-    The angle is the rounded product, and the pair is turned by what the product lost, so the direction is as good as
-    the constant: its error is about 2**-42 of the angle in `c64` and 2**-71 in `c128`. An angle past the largest
-    float has no direction, and gives a NaN as NumPy's does."""
+    """The cosine and the sine of `imag` times a constant given as a head plus a tail."""
     angle, lost = _product_with(imag, head, tail)
     cosine, sine = math.cos(angle), math.sin(angle)
     turn, slip = math.cos(lost), math.sin(lost)
@@ -54,11 +40,7 @@ def _direction[F: fp](imag: F, head: float, tail: float) -> tuple[F, F]:
 
 @kernel
 def _of_pi_times[F: fp](real: F) -> tuple[F, F]:
-    """The sine and the cosine of pi times `real`, exact at its integers and half integers.
-
-    The nearest integer leaves a remainder of at most a half, exactly, and its parity turns the pair, so no target's
-    own `sinpi` is read and a large operand costs no digits. The sine of an integer is a zero with the sign of the
-    integer, and the cosine of a half integer is +0 (IEEE 754 sinPi and cosPi)."""
+    """The sine and the cosine of pi times `real`, exact at its integers and half integers."""
     whole = math.rint(real)
     rest = real - whole
     turned, lost = _product_with(rest, 3.140625, 0.0009676535897932385)
@@ -72,11 +54,7 @@ def _of_pi_times[F: fp](real: F) -> tuple[F, F]:
 
 @kernel
 def _grown[F: fp](spread: F, lost: F, along: F, across: F) -> tuple[F, F]:
-    """cosh(spread + lost) times `along`, and sinh(spread + lost) times `across`.
-
-    Where cosh overflows, both are half of e**|spread|, applied in steps (`_applied`), so a product overflows only
-    where its own value does. A zero `along` or `across` gives a zero whatever the growth, with the sign of the
-    product."""
+    """cosh(spread + lost) times `along`, and sinh(spread + lost) times `across`."""
     size = math.abs(spread)
     side = math.copysign(1.0, spread)
     nudge = math.exp(math.fmax(math.fmin(side * lost, 32.0), -32.0))
@@ -93,10 +71,7 @@ def _grown[F: fp](spread: F, lost: F, along: F, across: F) -> tuple[F, F]:
 
 @kernel
 def _grown_sum[F: fp](spread: F, lost: F, along: F, across: F) -> F:
-    """cosh(spread + lost) times `along` plus sinh(spread + lost) times `across`.
-
-    Where cosh overflows, both terms grow by half of e**|spread|, so they are summed first and grown once: 2 terms
-    that would overflow one by one give their own sum, or one infinity with its sign."""
+    """cosh(spread + lost) times `along` plus sinh(spread + lost) times `across`."""
     size = math.abs(spread)
     side = math.copysign(1.0, spread)
     joined = along + side * across

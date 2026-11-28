@@ -13,12 +13,7 @@ NV_SOURCE = f"{PTX_NOTES} {TOOLKIT_DRIVERS}"
 
 @value
 class Requires:
-    """The machine a native cell needs. Each field is empty where the documentation does not say.
-
-    `ptx` is the PTX ISA version that introduced the target, `toolkit` the CUDA release that shipped that ISA, and
-    `driver` the minimum driver of that release (the driver branch where the table gives no version). `gpu` is an Apple
-    GPU family or an AMD architecture, and `cpu` the instruction-set extensions of a CPU target.
-    """
+    """The machine a native cell needs. Each field is empty where the documentation does not say."""
 
     gpu: str = ""
     cpu: str = ""

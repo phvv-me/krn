@@ -1,10 +1,6 @@
-from ..._internals.operation import compose, operation
-from ...compiler.dtypes import INTEGERS
-from ...facts.targets import Target
-from ...frontend.declarations import intercepted_by_capture
-from ...types.numbers.floating import fp
-from ...types.numbers.integer import Integer, Packed
+from ...types.numbers.integer import Packed
 from ._average import _average
+from ._base import INTEGERS, Integer, Target, compose, fp, intercepted_by_capture, operation
 from ._general import _general
 
 

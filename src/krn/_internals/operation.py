@@ -434,9 +434,8 @@ class Services(ABC):
 
     @abstractmethod
     def row_maximum(self, operand: Expr, axis: int, name: str) -> Expr:
-        """The kept maximum of each row along `axis`, held in a variable whose failures the normalizing `name` checks.
-
-        The failures are masked raises over the logical rows, emitted before the exponentials read the maximum."""
+        """The kept maximum of each row along `axis`, held in a variable whose failures the normalizing `name`
+        checks."""
 
     @abstractmethod
     def temporary(self, value: Expr) -> Expr: ...
@@ -491,10 +490,7 @@ def registered(function: FunctionType) -> bool:
 
 
 def has_row_for(function: FunctionType, dtype: Dtype, family: type[Target]) -> bool:
-    """Whether a row of `function` lowers a `dtype` operand on targets of `family`.
-
-    A row that names the type and does not refuse it does, and so does a row that builds IR for any type when no row
-    names this one."""
+    """Whether a row of `function` lowers a `dtype` operand on targets of `family`."""
     named = _rows_naming(function, dtype, family)
     if named:
         return any(not isinstance(spec.lowering, Refused) for spec in named)
@@ -709,18 +705,7 @@ def _check_binds(function: FunctionType, bound: Mapping[str, frozenset[Dtype]] |
 
 def rank(rule: Rule, *, written: bool = True) -> tuple[int, ...]:
     """The order of rows that answer one call, the last one first. `written` is False for a printed row, which counts
-    one level of depth when it names no target.
-
-    First the MRO depth of the most derived class, then a row written for named architectures of it, then
-    the required features, then the arch minimum by value, then the bound type parameters, then a mode
-    restriction, then a restriction to kinds of operand. A printed name counts as one level and the generic
-    body as zero (M5, MJ1). Requirements rank above a minimum, so a row that needs a feature beats one that only needs
-    an arch (M-3). The mode and the kinds rank last, so a restricted row beats an unrestricted row only where every
-    element before it ties, and no row without a restriction changes its order: a body with a branch, which takes
-    one value, is chosen over the body for any operand, which a tile keeps. Last of all, a body is chosen over a
-    printed name: a function's file that writes a body for a family of devices replaces the vendor's function
-    there, with no architecture named. The two final terms prefer a concrete dtype to a union of dtypes, and a row
-    that names fewer operands to one that names more; they change no order that the terms before them settle."""
+    one level of depth when it names no target."""
     depth = max((len(cls.__mro__) - 1 for cls in rule.targets), default=int(not written))
     minimum = (rule.minimum.number or 0) if rule.minimum is not None else 0
     named, moded = int(bool(rule.archs)), int(rule.reproducibility is not None)
@@ -931,11 +916,7 @@ class Family(Directive):
 
 
 class FloatFamily(Family):
-    """A family of float functions, whose rows take f32 or f64.
-
-    A half-precision operand takes the row a function declares for its type on the target: the device's own half
-    function, the vendor header's definition, or a form on the bits. With no such row the call computes in f32 and
-    rounds once, with a warning when the kernel is compiled (`Builder.narrow_call`), so the family refuses nothing."""
+    """A family of float functions, whose rows take f32 or f64."""
 
     def instead_for(self, table: Table) -> str:
         return f"{table.name} takes f32 or f64 operands: {CONVERT_HALF}, and integers take the integer form"
@@ -983,11 +964,7 @@ class Libm(FloatFamily):
 @value
 class Approximation:
     """What a fast form states of its own result on one vendor: its accuracy, with the vendor and its source, and what
-    the call relaxes around it. `explain` and the precision warning read both from the fast operation's definition.
-
-    `ulp` is the bound as a number: the largest error in units in the last place over the finite normal results of the
-    measured domain, measured as math-semantics rule 4 says, or None where no bound is measured. `sample` names the
-    domain and how it was covered, so a sampled figure is never read as exhaustive."""
+    the call relaxes around it. `explain` and the precision warning read both from the fast operation's definition."""
 
     accuracy: str
     relaxation: str
@@ -1075,11 +1052,7 @@ def defaults(**fills: Callable[[Target], Concrete]) -> Directive:
 
 
 def selects[E: Enum, **P, R](parameter: str, rows: Mapping[E, Callable[P, R]], *, default: E) -> Directive:
-    """A mode of the operation, read as a constant when a kernel is captured.
-
-    Each value of `rows` selects the operation that computes it, and `default`, the value of a call that names
-    none, keeps the operation itself. So `add(a, b, T.rd)` lowers as the operation `rows[T.rd]` does for
-    `(a, b)`, at no cost in the kernel."""
+    """A mode of the operation, read as a constant when a kernel is captured."""
     chosen: dict[Enum, FunctionType] = {mode: _function(row) for mode, row in rows.items()}
 
     def choose(mode: Enum) -> Chosen:
@@ -1092,9 +1065,7 @@ def selects[E: Enum, **P, R](parameter: str, rows: Mapping[E, Callable[P, R]], *
 def selects_by[**P, R](
     parameter: str, kind: type[Enum], row: Callable[P, R], constants: Callable[[Enum], Mapping[str, int]]
 ) -> Directive:
-    """A mode with no default and too many values for a row each, as a flag has.
-
-    Every value selects `row`, and `constants` turns it into the integer constants `row` takes by keyword."""
+    """A mode with no default and too many values for a row each, as a flag has."""
     chosen = _function(row)
     selection = Selection(parameter=parameter, kind=kind, choose=lambda mode: (chosen, constants(mode)))
     return Directive(lambda table: table.set_selection(selection))
@@ -1302,10 +1273,7 @@ def kernel_parameter_type(base: FunctionType, annotation: Hashable) -> str | Non
 def annotated_binds(
     base: FunctionType, impl: FunctionType, inherited: Mapping[str, frozenset[Dtype]] = MappingProxyType({})
 ) -> dict[str, frozenset[Dtype]]:
-    """The dtypes a body of `@kernel.on` admits for each type parameter of the kernel.
-
-    A parameter the kernel annotates with a type parameter (`x: E`, `x: Tile[E]`) takes the number types the body names
-    for it. A body that names a type outside the bound of that type parameter is refused at registration."""
+    """The dtypes a body of `@kernel.on` admits for each type parameter of the kernel."""
     binds: dict[str, frozenset[Dtype]] = {}
     for base_p, impl_p in zip(
         annotations.signature(base).parameters.values(), annotations.signature(impl).parameters.values(), strict=True
@@ -1416,10 +1384,7 @@ def kernel_route(
     ranks: Mapping[str, int] = MappingProxyType({}),
 ) -> Body | None:
     """The body a call of the kernel `base` runs on `target` with these bound dtypes: the best row that applies, or None
-    for the kernel's own body.
-
-    When no row applies, the kernel's own body is the route, so the call must be one its annotations admit: a dtype
-    outside its bound is refused by name with the pair, which is the coverage check of each caller."""
+    for the kernel's own body."""
     table = _TABLES.get(base)
     if table is None:
         return None
@@ -1490,15 +1455,7 @@ def overload[R, S](
     scalar: bool = False,
     method: str | None = None,
 ) -> Callable[[Callable[..., S]], Callable[..., S]]:
-    """Register a body for the types its parameters are annotated with: what `@exp.on` does.
-
-    `def _(x: T.f16 | T.bf16)` is the form of the operation for those 2 types, on `targets` or on every target, and
-    on the architectures `archs` names of them where the route is the fastest on some only. A row
-    that a target has of its own for a type outranks it, as it outranks any body written for every target. The body
-    has the parameter names of its operation; its annotations are its own, and they are the row. A body whose
-    `if` does more than pick a value (`_branches`), or one registered as `scalar`, is a row for scalar operands
-    alone. A body registered for a `method` is of that version of the operation, `tanh(x, method="approx")`,
-    and one registered for none is of the precise version."""
+    """Register a body for the types its parameters are annotated with: what `@exp.on` does."""
     operation_function = _function(op)
 
     def register(impl: Callable[..., S]) -> Callable[..., S]:
@@ -1517,11 +1474,7 @@ def overload[R, S](
 
 
 def _branches(implementation: FunctionType) -> bool:
-    """Whether a body holds an `if` that does more than pick a value: an arm with a raise, a store or a loop.
-
-    Such an `if` takes one path for one value, so the body serves a scalar operand, and a tile, whose elements may
-    take different paths, keeps the other rows of its operation. An `if` whose arms only assign names or return
-    serves a tile too: capture computes both arms and selects, element by element (`Builder.select_arms`)."""
+    """Whether a body holds an `if` that does more than pick a value: an arm with a raise, a store or a loop."""
     tree = ast.parse(textwrap.dedent(inspect.getsource(implementation)))
     picking = (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.Return, ast.If, ast.Pass)
     arms = (item for node in ast.walk(tree) if isinstance(node, ast.If) for item in (*node.body, *node.orelse))
@@ -1545,12 +1498,7 @@ def _bounded[A](annotation: A) -> frozenset[Dtype]:
 
 
 def annotated_operands(op: FunctionType, impl: FunctionType) -> frozenset[Dtype]:
-    """The number types the parameters of a body of `@op.on` are annotated with.
-
-    Each annotation is a number type of `krn.types`, a union of them, a type parameter constrained to them
-    (`def _[C: (c64, c128)](x: C)`, which keeps the operand's type for a checker where a union mixes its members),
-    or one bounded by a class of them (`def _[I: Integer](x: I)`, every integer type).
-    The parameters are named and ordered as the operation's are."""
+    """The number types the parameters of a body of `@op.on` are annotated with."""
     declared = [parameter[:2] for parameter in _shape(op).parameters]
     if declared != [parameter[:2] for parameter in _shape(impl).parameters]:
         raise ShapeError(f"a body of {op.__qualname__}.on takes the parameters of {op.__qualname__}: {declared}")
@@ -1614,15 +1562,7 @@ def _bound_admits(param: Hashable, operands: frozenset[Dtype] | None) -> bool:
 
 
 def _check_shape(op: FunctionType, impl: FunctionType, operands: frozenset[Dtype] | None) -> None:
-    """Refuse a body that has not the shape of its operation.
-
-    A body may give a type parameter its own bound, and then only when that bound or its constraints admit every
-    operand dtype of its row. An Apple body typed for FloatingPoint under an operation typed for any Scalar is admitted
-    by a row of f32 operands and refused by a row that admits an integer.
-
-    A body whose bound is another kind of number than the operation's (a complex body of a float function) is a row for
-    that kind: its parameters keep the operation's names, kinds and defaults, and its annotations are its own, since
-    the result of such a row may be another type (the modulus of a complex value is a float)."""
+    """Refuse a body that has not the shape of its operation."""
     expected, actual = _shape(op), _shape(impl)
     mismatch = ShapeError(f"{impl.__qualname__} has shape {actual}, {op.__qualname__} has {expected}")
     if len(expected.type_parameters) != len(actual.type_parameters):
@@ -1636,9 +1576,7 @@ def _check_shape(op: FunctionType, impl: FunctionType, operands: frozenset[Dtype
 
 
 def _rebinds(impl: FunctionType, expected: Shape, actual: Shape, operands: frozenset[Dtype] | None) -> bool:
-    """Whether a body gives a type parameter a bound in place of the operation's own.
-
-    Each bound a body gives is checked against the operands of its row, and one that does not admit them is refused."""
+    """Whether a body gives a type parameter a bound in place of the operation's own."""
     rebound = False
     for param, own, (_, expected_bound, _) in zip(
         impl.__type_params__, actual.type_parameters, expected.type_parameters, strict=True
@@ -1794,10 +1732,7 @@ def versions[R](op: Callable[..., R], default: str) -> None:
 
 
 def state(function: FunctionType, dtype: Dtype, method: str, bounds: Mapping[type[Target], float]) -> None:
-    """Record the largest error one version of `function` states for `dtype` on each family of devices.
-
-    The bounds are in units of the type at the value. An approximate version means the same on every device, at
-    most 2**-11 of the value, so a bound past that is refused when it is stated."""
+    """Record the largest error one version of `function` states for `dtype` on each family of devices."""
     ceiling = 2.0 ** (dtype.man + 1 - APPROX_BITS)
     if method != PRECISE and any(units > ceiling for units in bounds.values()):
         reason = f"an approximate version is within 2**-{APPROX_BITS} of the value, {ceiling:g} units of {dtype}"
@@ -1828,18 +1763,12 @@ def methods(function: FunctionType) -> list[str]:
 
 
 def version(function: FunctionType, named: str | None) -> str:
-    """The version a call of `function` takes: the one in force where it is written, else its own.
-
-    `named` is the version the call names or the body around it runs in. With neither, a function with versions
-    takes its default, and a function with one version is precise, as are the calls its body makes."""
+    """The version a call of `function` takes: the one in force where it is written, else its own."""
     return named or _table(function).method or PRECISE
 
 
 def on_route(key: Key, name: str) -> Key | None:
-    """`key` in the version `name`, or None where no row of that version answers it.
-
-    The precise version is the rows with no version name: a body of krn's where one is kept, else the device's
-    own function. The native version is the device's own function alone (`_of_version`)."""
+    """`key` in the version `name`, or None where no row of that version answers it."""
     if name == PRECISE:
         return key
     asked = replace(key, route=name)

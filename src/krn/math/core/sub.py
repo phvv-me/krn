@@ -1,6 +1,6 @@
 from ..._internals.forms import RoundedQuotient
-from ..._internals.operation import operation
 from ...types import R
+from ._base import operation
 
 
 @RoundedQuotient

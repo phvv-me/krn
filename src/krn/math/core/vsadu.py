@@ -1,6 +1,5 @@
-from ..._internals.operation import operation
-from ...types.numbers.integer import u32
 from ._absolute_difference import _absolute_difference
+from ._base import operation, u32
 
 
 @operation

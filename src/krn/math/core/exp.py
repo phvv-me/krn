@@ -1,14 +1,8 @@
-from ... import math
-from ..._internals.forms import Versioned
-from ..._internals.operation import operation
-from ...facts.targets import CPU, NV, Apple
 from ...fast import math as fast
-from ...frontend.kernel import kernel
-from ...frontend.scopes import libm as _libm
-from ...types.numbers.floating import bf16, c64, c128, cfp, f16, f32, f64, fp
-from ...types.numbers.integer import Integer
+from ...types.numbers.floating import c64, c128, cfp
 from ...types.numbers.rational import frac
 from ..complex_rows import _scaled
+from ._base import CPU, NV, Apple, Integer, Versioned, _libm, bf16, f16, f32, f64, fp, kernel, math, operation
 from ._dyadic import _dyadic
 from ._exp_double import _exp_double
 from ._exp_f64_lanes import _exp_f64_lanes
@@ -44,46 +38,31 @@ def exp[F: fp](x: F) -> F:
 @exp.on(NV, method="approx")
 @exp.on(Apple, method="approx")
 def _(x: f32):
-    """The approximate e**x of an f32 on a GPU: the vendor's own fast function.
-
-    NVIDIA's is its instruction `ex2.approx.f32` of x log2 e, and Apple's is Metal's fast exp."""
+    """The approximate e**x of an f32 on a GPU: the vendor's own fast function."""
     return fast.exp(x)
 
 
 @exp.on(CPU)
 def _(x: f32):
-    """e**x of an f32 on a CPU: a branch-free kernel in f64 lanes, rounded once, where libm is a call a value.
-
-    Within 0.503 places, inside the 0.514 krn states for it. Over 4.2 million values it takes 0.17 ns a value on
-    an M4 Pro and 0.41 on a host of 32 cores with AVX2, where libm takes 0.20 and 0.51."""
+    """e**x of an f32 on a CPU: a branch-free kernel in f64 lanes, rounded once, where libm is a call a value."""
     return _exp_wide(x)
 
 
 @exp.on(CPU)
 def _(x: f64):
-    """e**x of an f64 on an Arm CPU: the branch-free kernel, which runs in SIMD lanes.
-
-    Within 0.89 places, where libm is within 0.50, and twice as fast: 0.33 ns a value against 0.66 over 2.1 million
-    values on an M4 Pro. On a host of 32 cores with AVX2 the same kernel is slower than glibc (0.97 ns against
-    0.83), so those CPUs keep libm."""
+    """e**x of an f64 on an Arm CPU: the branch-free kernel, which runs in SIMD lanes."""
     return _exp_f64_lanes(x)
 
 
 @exp.on(CPU)
 def _(x: f16 | bf16):
-    """e**x of a half on a CPU: a branch-free f32 kernel that runs in SIMD lanes, rounded once.
-
-    Within one place of the exact value. Over 4.2 million halves it takes 0.63 ms on an M4 Pro and 1.65 ms on a
-    host of 32 cores with AVX2, where the f32 function of libm takes 0.78 and 2.79 ms."""
+    """e**x of a half on a CPU: a branch-free f32 kernel that runs in SIMD lanes, rounded once."""
     return _exp_lanes(x.to(f32)).to(x.dtype)
 
 
 @kernel
 def _turned[C: cfp](x: C) -> C:
-    """e**real turned by imag radians.
-
-    A real x keeps its zero imaginary part and its sign. e**-inf is zero in any direction, and e**+inf in no direction
-    is an infinity with a NaN imaginary part."""
+    """e**real turned by imag radians."""
     real, imag = x.real, x.imag
     size = exp(real)
     turned_real, turned_imag = _scaled(size, exp(real * 0.25), math.cos(imag), math.sin(imag))
@@ -101,10 +80,7 @@ def _[C: (c64, c128)](x: C):
 
 @kernel
 def _ordinary[C: cfp](x: C) -> C:
-    """e**x of one complex value: the 2 products alone where e**real is a normal float, and the scaled form past it.
-
-    A real part within 87 of zero gives a normal e**real in either width, so with a finite angle nothing overflows
-    and the form that scales in steps is not computed."""
+    """e**x of one complex value: the 2 products alone where e**real is a normal float, and the scaled form past it."""
     real, imag = x.real, x.imag
     if math.abs(real) <= 87.0 and imag - imag == 0.0:
         grown = exp(real)
@@ -120,12 +96,7 @@ def _[C: (c64, c128)](x: C):
 
 @exp.on(CPU)
 def _(x: c64):
-    """e**x of a `c64` on a CPU, computed in f64 from its parts and rounded once: within 0.54 places of a part.
-
-    e**real is the f64 kernel, and the sine and the cosine of imag come from one reduction in f64, with no call.
-    Over 4.2 million values it takes 0.53 ns a value on an M4 Pro and 0.88 on a host of 32 cores with AVX2, where
-    the row on the f32 functions takes 1.59 and 1.42 and is within 1.89 places. A real part past 100 either way, an
-    angle past 1e15, and an infinity or a NaN in either part keep that row, which holds the special values."""
+    """e**x of a `c64` on a CPU, computed in f64 from its parts and rounded once: within 0.54 places of a part."""
     real, imag = x.real, x.imag
     if math.abs(real) <= 100.0 and math.abs(imag) <= 1.0e15:
         sine, cosine = _sin_cos_wide(imag)
@@ -136,22 +107,14 @@ def _(x: c64):
 
 @exp.on
 def _(x: f16 | bf16):
-    """e**x of a half through f32, rounded once, where its device has no half function of its own.
-
-    Within one place of the exact value on the devices measured. It is the route the CUDA headers take for their
-    half functions, and the fastest one measured: a form on the integers of the bits takes 4 to 20 times as long."""
+    """e**x of a half through f32, rounded once, where its device has no half function of its own."""
     return exp(x.to(f32)).to(x.dtype)
 
 
 @exp.on(NV)
 @exp.on(Apple)
 def _(x: c64):
-    """e**x of one `c64` on the 2 GPUs measured: the sine and the cosine of the angle from one f32 reduction.
-
-    Over 16,384 values, in places and ns a value with 8 evaluations a value: on an Apple M4 GPU 2.13 and 0.266
-    against 2.89 and 0.370 for the row on the device's sine and cosine; on an RTX 4090 the same 3.03 places and
-    0.0187 against 0.0215. A real part past 87 either way, an angle past 2**18, and an infinity or a NaN keep the
-    general row."""
+    """e**x of one `c64` on the 2 GPUs measured: the sine and the cosine of the angle from one f32 reduction."""
     real, imag = x.real, x.imag
     if math.abs(real) <= 87.0 and math.abs(imag) <= 262144.0:
         sine, cosine = _sin_cos_lanes(imag)
@@ -162,11 +125,7 @@ def _(x: c64):
 
 @exp.on(CPU)
 def _(x: c128):
-    """e**x of one `c128` on a CPU from f64 kernels with no call: one exponential and one reduction.
-
-    Over 16,384 values, in places and ns a value: on an M4 Pro 2.10 and 0.85 against 2.10 and 1.29 for the row on
-    libm; on a host of 32 cores with AVX2 2.06 and 1.42 against 1.80 and 1.88. A real part past 700 either way, an
-    angle past 1000, and an infinity or a NaN keep the general row."""
+    """e**x of one `c128` on a CPU from f64 kernels with no call: one exponential and one reduction."""
     real, imag = x.real, x.imag
     if math.abs(real) <= 700.0 and math.abs(imag) <= 1000.0:
         sine, cosine = _sin_cos_f64_quick(imag)
@@ -177,10 +136,7 @@ def _(x: c128):
 
 @exp.on
 def _[I: Integer](x: I):
-    """e**x of an integer, rounded to the nearest integer of its type: a constant chosen by x, with no float.
-
-    An x below zero gives 0 (e**-1 is 0.37) and 0 gives 1. Past the last x whose power its type holds (4 for an
-    `i8`, 21 for an `i32`, 43 for an `i64`) the call raises OverflowError, as an integer has no infinity."""
+    """e**x of an integer, rounded to the nearest integer of its type: a constant chosen by x, with no float."""
     if x > _exp_most(x):
         raise OverflowError("e**x is past the largest value of the integer type of x")
     return _exp_whole(x)
@@ -188,10 +144,7 @@ def _[I: Integer](x: I):
 
 @exp.on
 def _[Q: frac](x: Q):
-    """e**x of a fraction, as a fraction of its type: the float value on a power-of-two denominator.
-
-    The function is computed in the float that holds the parts of the fraction, f32 for parts of 16 bits or fewer
-    and f64 for wider ones (f32 for a `q64` on a device with no f64), and its value is placed by `_dyadic`."""
+    """e**x of a fraction, as a fraction of its type: the float value on a power-of-two denominator."""
     return _dyadic(exp(x.to(x.dtype.fp)), x)
 
 

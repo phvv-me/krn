@@ -54,10 +54,7 @@ class SpanRecorder:
         self.windows = deque(maxlen=collection.max_spans)
 
     def _measured(self, frame: SpanFrame, *, wall_ns: int) -> None:
-        """Keep the closed span's wall time and device samples.
-
-        A boundary sample stands in when the sampler took none. Samples the span's bounded buffer evicted are counted.
-        """
+        """Keep the closed span's wall time and device samples."""
         samples = list(frame.samples)
         self.dropped_samples += frame.samples.dropped
         if not samples and self.collection.features & Feature.DEVICE:

@@ -1,8 +1,8 @@
 from collections.abc import Callable, Sequence
 
-from ..._internals.operation import Builder, Services
-from ...compiler.ir import Expr
-from ...errors import CaptureError, Span
+from ..._internals.operation import Builder
+from ...errors import CaptureError
+from ._base import Expr, Services, Span
 from ._operand_sets import Lanes, Shape
 from ._scalars_only import _scalars_only
 

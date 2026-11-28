@@ -1,6 +1,4 @@
-from ... import math
-from ...frontend.kernel import kernel
-from ...types.numbers.floating import f32
+from ._base import f32, kernel, math
 
 LOW = 0.1
 MID = 0.5923728813559322
@@ -22,8 +20,6 @@ SCALED_TERMS = (
 
 @kernel
 def _erfc_far(z: f32, e: f32, u: f32) -> f32:
-    """erfc of an f32 at least 0.921875 from its exact square z + e and its inverse u.
-
-    It is exp(-z) (1 - e) S(u) u; zero for u below LOW, past 10, where erfc underflows in f32; a NaN stays NaN."""
+    """erfc of an f32 at least 0.921875 from its exact square z + e and its inverse u."""
     tail = math.exp(-z, method="precise") * (1.0 - e) * math.cheb((u - MID) * SPREAD, SCALED_TERMS) * u
     return math.where(u < LOW, 0.0, tail)

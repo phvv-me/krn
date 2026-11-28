@@ -113,9 +113,7 @@ class _Fold:
         return f"axis {self.axes[0]}" if len(self.axes) == 1 else f"axes {list(self.axes)}"
 
     def slots(self, out: Sequence[Value], rank: int) -> list[Value | None]:
-        """The coordinates of an element of `x` at the output element `out`.
-
-        Each reduced axis is None, for the fold to fill. `out` holds the kept axes, or every axis with `keepdims`."""
+        """The coordinates of an element of `x` at the output element `out`."""
         kept = iter(out)
         return [None if axis in self.axes else (out[axis] if self.keepdims else next(kept)) for axis in range(rank)]
 
@@ -459,10 +457,7 @@ class Plan:
         return Distribution(tile.shape, lanes, tile.layout)
 
     def fold_lanes(self, op: ops.TileReduce | ops.TileOnline | ops.TileFold) -> int:
-        """The lanes a fold along the axes of `op` takes.
-
-        The class of the reduced extent decides it, not that of the whole tile, so a tall tile of short rows folds each
-        row in a thread or a group, not over the block."""
+        """The lanes a fold along the axes of `op` takes."""
         if id(op) in self.local_ops:
             return 1
         if isinstance(op, ops.TileFold):
@@ -531,10 +526,7 @@ class Plan:
         )
 
     def tree(self, op: ops.TileReduce | ops.TileOnline | ops.TileFold) -> bool:
-        """Whether the fold of `op` splits each row over the lanes and combines their partials.
-
-        It does for a float of 32 bits or less in the pinned order of the lane tree, and for an integer of 32 bits or
-        less, which any order sums exactly."""
+        """Whether the fold of `op` splits each row over the lanes and combines their partials."""
         dtype = _tile(op.xs[0] if isinstance(op, ops.TileFold) else op.x).dtype
         counts = (isinstance(op, ops.TileReduce) and op.op is CombineOp.COUNT) or (
             isinstance(op, ops.TileFold) and op.kinds[0] is ops.FoldKind.COUNT
@@ -769,9 +761,7 @@ class Lowering(Rewriter):
         self.bind(op.results[0], total)
 
     def visit_TileFold(self, op: ops.TileFold) -> None:
-        """Statistics of one value each over a set of axes, to scalars.
-
-        Each folds its operand over the row-major flattening of the axes, as one reduction does along one axis."""
+        """Statistics of one value each over a set of axes, to scalars."""
         if any(_is_tile(result) for result in op.results) or not set(op.kinds) <= SCALAR_KINDS:
             reason = "a fold over several axes that keeps a tile, or of a pair of statistics, is not lowered yet"
             raise Refusal("tile.fold", reason, op.span)
@@ -1129,11 +1119,7 @@ class Lowering(Rewriter):
             return pair if valid is None else tuple(b.select(valid, p, e) for p, e in zip(pair, empty, strict=True))
 
         def block(first: Value | None) -> tuple[Value, ...]:
-            """The pair of `width` rounds from round `first` (the first when None), in two passes over the block.
-
-            A softmax block takes its peak in a tree, then sums exp(x - peak) in a tree: one exp an element, where
-            joining leaf by leaf takes two. A moments block takes its count and sum in trees, divides once for its
-            mean, then sums the squared deviations about it in a tree, where joining leaf by leaf divides at each."""
+            """The pair of `width` rounds from round `first` (the first when None), in two passes over the block."""
             values, counts = self.local(dtype, width), self.local(dtype, width)
             with b.for_(Level.ELEMENTS, self.const(0, INDEX), self.const(width, INDEX), name="j") as loop, self.scope():
                 index = loop.index if first is None else self.arith(Arith.ADD, first, loop.index)
@@ -1146,10 +1132,7 @@ class Lowering(Rewriter):
                 peak = halving(held, lambda left, right: combine(b, CombineOp.MAX, left, right))
 
                 def weight(value: Value, count: Value) -> Value:
-                    """exp(value - peak) for a leaf, and zero for an empty one.
-
-                    The shift is taken as zero where the two are equal, which an empty block (minus infinity on both
-                    sides) would turn into NaN."""
+                    """exp(value - peak) for a leaf, and zero for an empty one."""
                     shift = b.select(b.binary(Arith.EQ, value, peak), zero, b.sub(value, peak))
                     return b.mul(count, b.math(Fn.EXP, shift))
 
@@ -1541,12 +1524,7 @@ class Lowering(Rewriter):
             return self.fold(_Fold.of(op), (), self.const(0, INDEX))
 
     def fold(self, fold: _Fold, out: tuple[Value, ...], row: Value) -> Value:
-        """The total of the output element at `out`.
-
-        A float fold in float32 splits the reduced elements over the lanes (lane t folds t, t + lanes, ... in index
-        order from the identity), then the lanes combine the partials, over the block or over their group. Any other
-        fold runs every reduced element in every thread, in index order. The reduced elements of several axes are
-        their row-major flattening. An invalid lane keeps the accumulator."""
+        """The total of the output element at `out`."""
         b, op, tile = self.builder, fold.op, _tile(fold.x)
         reduced = tuple(tile.shape[axis] for axis in fold.axes)
         extent = prod(reduced)

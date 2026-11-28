@@ -314,12 +314,7 @@ class Scalars:
         raise self._unlowered(op, dtype.kind, span)
 
     def _wrapping(self, op: Op, dtype: Dtype, operand: str, lhs: str, rhs: str) -> str:
-        """`lhs op rhs` of a wrapping or a logical operator on integers.
-
-        Where the dialect asks, the sign bit of a 16-bit word is what its size bits leave of it, which reads every bit
-        of the word: LLVM 22.1.0 stops the x86 back end on a mask that reads the sign bit alone from the bits of a
-        `bfloat` loaded from memory (SimplifyDemandedBits makes an i32 FGETSIGN and shifts it as an i16). LLVM 23.1.0
-        has the fix, so this form goes when llvmlite carries it."""
+        """`lhs op rhs` of a wrapping or a logical operator on integers."""
         word = rhs if lhs in SIGN_ALONE else lhs
         sign_alone = op is Op.AND and dtype.bits == 16 and not {lhs, rhs}.isdisjoint(SIGN_ALONE)
         if sign_alone and self.function.dialect.sign_bit_by_difference:

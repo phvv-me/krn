@@ -1,10 +1,9 @@
 from collections.abc import Callable
 
-from ..._internals.operation import Services
 from ...compiler.dtypes import PY_INT
-from ...compiler.ir import Const, Expr, Op, Select
+from ...compiler.ir import Select
 from ...compiler.ir import Unary as UnaryNode
-from ...errors import Span
+from ._base import Const, Expr, Op, Services, Span
 
 
 def _select_negative(lower: Services, x: Expr, span: Span, check: Callable[[UnaryNode], Expr]) -> Expr:

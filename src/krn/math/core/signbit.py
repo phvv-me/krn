@@ -1,8 +1,6 @@
-from ... import math
 from ..._internals.forms import Predicate
-from ..._internals.operation import operation
-from ...types.numbers.floating import fp
 from ...types.numbers.integer import u1
+from ._base import fp, math, operation
 
 
 @Predicate

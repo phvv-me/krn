@@ -27,16 +27,7 @@ class NVTXTracer(Tracer):
 
     @staticmethod
     def _supported() -> Activity:
-        """The Activity kinds CUPTI can enable on this device, probed once and cached.
-
-        ``activity_enable`` is the capability gate — it raises ``NotImplementedError`` for a
-        kind the device/driver does not implement (e.g. ``MEMORY`` on GB10, or PC sampling
-        anywhere in cupti-python). We toggle each candidate on then straight off and keep the
-        set that took. Probing runs before any collector registers buffer callbacks, so the
-        transient enable/disable cannot drop real records. A kind CUPTI refuses for a cause krn
-        names (privileges, another subscriber) is kept in `_refused` with that cause. A tool injected into the process
-        holds the activity API before krn, so every kind is refused by its name and nothing is probed or registered.
-        """
+        """The Activity kinds CUPTI can enable on this device, probed once and cached."""
         global _supported_kinds, _refused
         with _PROBE_LOCK:
             if _supported_kinds is not None:

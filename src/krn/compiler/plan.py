@@ -60,10 +60,7 @@ def plan(kernel: Kernel, launch: Geometry, target: Target, *, tile_threads: int 
 
 
 def _run(count: int, threads: int, longest: int) -> int:
-    """The items one thread of an `items` loop walks on a target whose threads walk runs, for a launch of `count`.
-
-    A block is what a worker takes, so the run is as long as leaves 4 blocks for each worker of this host, between
-    16 items, below which a run is too short for SIMD lanes, and `longest`, the target's measured best."""
+    """The items one thread of an `items` loop walks on a target whose threads walk runs, for a launch of `count`."""
     blocks = 4 * (os.cpu_count() or 1)
     return max(16, min(longest, count // (threads * blocks)))
 

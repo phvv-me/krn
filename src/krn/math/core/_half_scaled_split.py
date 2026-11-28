@@ -1,17 +1,11 @@
-from ... import math
-from ...frontend.kernel import kernel
-from ...types.numbers.floating import fp
-from ...types.numbers.integer import i32, u16, u64
 from ..half_directed import _parts
+from ._base import fp, i32, kernel, math, u16, u64
 from ._shifted import _shifted
 
 
 @kernel
 def _half_scaled_split[H: fp](x: H, factor: u64, places: i32) -> tuple[i32, u64]:
-    """The whole part of the finite x * factor / 2**places, rounded down, and the rest as a count of 2**-64.
-
-    The product of the significand of x and `factor` is exact in 64 bits. A size of 2**12 or more is held at 2**12,
-    past the range of every half, with no rest: the caller only needs to know that it is far."""
+    """The whole part of the finite x * factor / 2**places, rounded down, and the rest as a count of 2**-64."""
     unit = int(1.0 / x.dtype.eps)
     span = 16384 // unit - 1 + (10 if unit == 1024 else 7)
     size, field = _parts(x)

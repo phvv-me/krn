@@ -43,15 +43,7 @@ MAPPED_POOL = MappedPool()
 
 
 class CoreStream(NativeStream):
-    """A `cuda.core` stream. Events it records time the device, and block the host when it waits on them.
-
-    Page-locked buffers released with `free_host` are kept for the stream's life and given to the next `download` of
-    their size: allocating and freeing them for each launch cost about 0.3 ms on an RTX 4090, since `cuMemFreeHost`
-    waits for the whole device.
-
-    A stream krn created (`owned`) begins and ends every capture on it, so it tracks its own capture state instead of
-    asking the driver; a stream of another library may be captured by that library. The owned streams are kept by
-    handle, so a launch given one by its handle finds the stream that tracks its capture."""
+    """A `cuda.core` stream. Events it records time the device, and block the host when it waits on them."""
 
     _owned_streams: ClassVar[weakref.WeakValueDictionary[int, CoreStream]] = weakref.WeakValueDictionary()
 
@@ -126,9 +118,6 @@ class CoreStream(NativeStream):
     def zero(self, address: int, nbytes: int) -> None:
         check(cu.cuMemsetD8Async(address, 0, nbytes, self.core.handle)[0], "cuMemsetD8Async")
 
-    def write_word(self, address: int, word: int) -> None:
-        check(cu.cuMemsetD32Async(address, word, 1, self.core.handle)[0], "cuMemsetD32Async")
-
     def download(self, address: int, nbytes: int) -> int:
         with self._lock:
             spare = self._spare.get(nbytes)
@@ -147,10 +136,6 @@ class CoreStream(NativeStream):
 
     def give_mapped(self, nbytes: int, buffer: tuple[int, int]) -> None:
         MAPPED_POOL.give(nbytes, buffer)
-
-    def free_host(self, address: int) -> None:
-        with self._lock:
-            self._spare.setdefault(self._sizes[address], []).append(address)
 
     def upload(self, destination: int, source: int, nbytes: int) -> None:
         check(cu.cuMemcpyHtoDAsync(destination, source, nbytes, self.core.handle)[0], "cuMemcpyHtoDAsync")

@@ -1,7 +1,7 @@
 import numpy as np
 
-from ...frontend.tensor import Tensor
 from ._airy_zeros_nodes import _airy_zeros_nodes
+from ._base import Tensor
 from .launch_rule import launch_rule
 
 

@@ -88,12 +88,7 @@ def capture_kernel[R](
     """The checked IR of `function` on `target`, shared by every launcher that captures the same inputs, folded as the
     capture folds it, so a launch, `explain` and `krn.debug.capture` all take their IR from here and what an
     explanation or an emission shows is what runs. The type arguments are the type parameters the call names by
-    keyword, such as `A=T.f16`.
-
-    keyed: entry ints whose values an earlier capture of this signature needed, which this capture takes up front. A
-    constant place that asks for another plain int entry (`NeedsConstant`) gets its value and the kernel is captured
-    again, once for each entry that is new; any other refusal, and an entry that is not a plain int, is raised as it is.
-    """
+    keyword, such as `A=T.f16`."""
     supplied = dict(keyed or {})
     while True:
         try:

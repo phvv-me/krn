@@ -1,7 +1,4 @@
-from ... import math
-from ..._internals.forms import Binary
-from ..._internals.operation import operation
-from ...types.numbers.floating import fp
+from ._base import Binary, fp, math, operation
 from ._gamma_fraction import _gamma_fraction
 from ._gamma_series import _gamma_series
 from ._loggamma_one_to_two import _loggamma_one_to_two

@@ -298,10 +298,7 @@ def _optimization(lowered: Lowered) -> int | None:
 
 
 def _argument_types(kernel: IrKernel) -> tuple[CType, ...]:
-    """The C type of each slot of the kernel's arguments, in the order the printer declares them.
-
-    A slot is a pointer, a scalar's format, or an int64 for a shape, stride or offset. A scalar with no C type is
-    refused by name. A kernel that can fail takes its error buffer's address last."""
+    """The C type of each slot of the kernel's arguments, in the order the printer declares them."""
     types = tuple(_ctype(slot) for name, kind in kernel.abi for slot in slots(name, kind))
     return types if kernel.errors is None else (*types, ctypes.c_void_p)
 

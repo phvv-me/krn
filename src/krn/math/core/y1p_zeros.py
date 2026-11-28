@@ -1,6 +1,6 @@
 import numpy as np
 
-from ...frontend.tensor import Tensor
+from ._base import Tensor
 from ._bessel_zeros_pair_nodes import _bessel_zeros_pair_nodes
 from ._settle_tolerance import _settle_tolerance
 from .launch_rule import launch_rule

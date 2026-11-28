@@ -1,18 +1,10 @@
-from ... import math
-from ...frontend.kernel import kernel
-from ...types.numbers.floating import f32
-from ...types.numbers.integer import i32
+from ._base import f32, i32, kernel, math
 
 
 @kernel
 def _log_lanes[F: f32](x: F) -> f32:
     """The natural logarithm in f32 with no call and no branch, so a loop over it runs in SIMD lanes; within 0.77
-    places of f32.
-
-    x is 2**e (1 + m) with 1 + m in [sqrt(1/2), sqrt(2)), read from its bits, a subnormal x after a scaling by 2**23.
-    log(1 + m) is m - m**2 / 2 + m**3 times a minimax polynomial of degree 8 (the coefficients of Cephes' `logf`), and
-    e ln 2 is added in 2 parts. Zero gives minus infinity, plus infinity itself, and a value below zero or a NaN a
-    NaN."""
+    places of f32."""
     tiny = x < 1.1754943508222875e-38
     bits = math.bitcast(x * 8388608.0 if tiny else x, i32)
     part = math.bitcast((bits & 0x007FFFFF) | 0x3F800000, f32)

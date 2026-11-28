@@ -1,15 +1,12 @@
 from typing import overload
 
-from ..._internals.operation import Services, compose_aligned, declaration, missing
+from ..._internals.operation import compose_aligned, declaration, missing
 from ...compiler.dtypes import U1
-from ...compiler.ir import Expr, Select
-from ...errors import CaptureError, Span
-from ...facts.targets import Target
-from ...frontend.declarations import intercepted_by_capture
-from ...frontend.tensor import Tensor
-from ...frontend.tile import Rank, Tile
+from ...compiler.ir import Select
+from ...errors import CaptureError
 from ...types.numbers.integer import u1
 from ...types.numbers.scalar import Scalar
+from ._base import Expr, Rank, Services, Span, Target, Tensor, Tile, intercepted_by_capture
 from ._lanes import _lanes
 from ._operand_sets import Shape
 

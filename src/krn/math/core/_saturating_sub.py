@@ -2,8 +2,8 @@ from collections.abc import Sequence
 
 from ...compiler.dtypes import U1, Kind
 from ...compiler.ir import Binary as BinaryNode
-from ...compiler.ir import Const, Expr, Op, Select
-from ...errors import Span
+from ...compiler.ir import Select
+from ._base import Const, Expr, Op, Span
 
 
 def _saturating_sub(args: Sequence[Expr], span: Span) -> Expr:

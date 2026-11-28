@@ -62,11 +62,7 @@ def _power(index: int, limit: bool) -> float | None:
 
 
 def _cuda_count() -> int:
-    """Devices the CUDA runtime exposes after CUDA_VISIBLE_DEVICES; NVML lists every physical device.
-
-    CUDA_ERROR_NO_DEVICE is the driver's own answer for zero devices. Any other failure is a probe error, because a
-    count of zero would report every NVML device as hidden from this process.
-    """
+    """Devices the CUDA runtime exposes after CUDA_VISIBLE_DEVICES; NVML lists every physical device."""
     if driver is None:
         raise ProbeError("cuda.bindings driver is unavailable", "Install the NVIDIA extra of krn")
     initialized = driver.cuInit(0)[0]

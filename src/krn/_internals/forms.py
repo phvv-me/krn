@@ -56,14 +56,7 @@ class Form:
         scalar: bool = False,
         method: Method | None = None,
     ) -> Callable[..., S] | Callable[[Callable[..., S]], Callable[..., S]]:
-        """Register a body as the form of this operation for the types its parameters are annotated with.
-
-        `@exp.on` over `def _(x: T.f16 | T.bf16): ...` gives `exp` that body for the 2 half types, on every target that
-        has no form of its own for them. `@exp.on(CPU)` gives it to the CPUs alone, ahead of a body written for every
-        target, `@exp.on(NV[80])` to sm_80 and newer, and `@exp.on(Apple[9] | NV[89])` to either. `scalar=True` gives
-        it to scalar operands alone, where its kernel does what a tile cannot yet, and a tile keeps the other rows.
-        `method="approx"` gives it to the approximate version of an operation that has versions (`Versioned`); a body
-        with no method is of the precise one."""
+        """Register a body as the form of this operation for the types its parameters are annotated with."""
         if not (condition is None or isinstance(condition, Level | Condition | UnionType | Vendor)):
             return self.on()(condition)
         rows = operation.alternatives(() if condition is None else (condition,))
@@ -102,12 +95,7 @@ class Unary(Form):
 
 class Analytic(Form):
     """An operation of one operand that is closed over the complex numbers too: a real or a complex scalar, or a Tile
-    or a Tensor of one, gives a value of the same type. Its table holds a row over the parts for a complex operand.
-
-    A call may name its route, as constants read when the kernel is captured: `via=T.f64` computes in that float
-    type, or `via=T.c128` in that complex type for a complex operand, and converts the result back, and
-    `approx=True` takes the approximate form of the target where the function
-    has one (what `krn.fast.math` names)."""
+    or a Tensor of one, gives a value of the same type. Its table holds a row over the parts for a complex operand."""
 
     @overload
     def __call__[X: ℂ](self, x: X, *, approx: bool = False, via: Via | None = None) -> X: ...
@@ -125,15 +113,7 @@ class Analytic(Form):
 
 
 class _Versions(Form):
-    """An operation with up to 3 versions that `method=` picks.
-
-    `"approx"` is the fastest the device has for the type of the operand, and `"precise"` the most exact. A call
-    that names none, `method=None`, takes the fastest, and that is all a type with one version needs, as a
-    float of 8 bits or fewer that reads a table. A call names one version and nothing else, so no pair of
-    keywords needs a meaning. The method is a constant, read when the kernel is captured. A type or a device
-    with no path for a version it is asked for by name is not implemented (`MethodNotImplemented`), as a
-    native tanh of an integer; the precise version exists for every type the function takes. `"native"` is
-    the device's own function alone, a printed name or an instruction."""
+    """An operation with up to 3 versions that `method=` picks."""
 
     def __init__(self, function: FunctionType) -> None:
         super().__init__(function)
@@ -146,10 +126,7 @@ class _Versions(Form):
     def within(
         self, dtype: type[Scalar], *, approx: Mapping[type[Target], float], precise: Mapping[type[Target], float]
     ) -> None:
-        """State the largest error of each version for `dtype`, by family of devices, in units of the type.
-
-        It is said once, beside the function, and the tests and the documentation read it from there. An
-        approximate version is within 2**-11 of the value on every device, so a bound past that is refused."""
+        """State the largest error of each version for `dtype`, by family of devices, in units of the type."""
         operation.state(self.function, as_dtype(dtype), "approx", approx)
         operation.state(self.function, as_dtype(dtype), "precise", precise)
 
@@ -258,9 +235,7 @@ class Predicate(Form):
 
 
 class Pair(Form):
-    """An operation of one operand with two results of its type, as `modf` and `sincos` have.
-
-    The operand is real or complex; a function with no row for a complex one refuses it by name."""
+    """An operation of one operand with two results of its type, as `modf` and `sincos` have."""
 
     @overload
     def __call__[X: ℂ](self, x: X) -> tuple[X, X]: ...
@@ -332,11 +307,7 @@ class Power(Form):
 
 
 class Quotient(Form):
-    """An operation of two operands that is closed over the complex numbers too.
-
-    Two values of one real or complex type, or a value and a literal, give a value of that type, and a Tile or a
-    Tensor first takes its own kind, a scalar or a literal second. Its table holds a row over the parts for complex
-    operands."""
+    """An operation of two operands that is closed over the complex numbers too."""
 
     @overload
     def __call__[X: ℂ](self, x: X, y: X | complex) -> X: ...
@@ -378,9 +349,7 @@ class Binary(Form):
 
 
 class Classified(Form):
-    """The test of the classes of one operand: a u1 for a scalar, and a u1 Tile or Tensor of the operand's shape.
-
-    `classes` is a constant of `krn.types`, read when the kernel is captured: `is_(x, T.nan | T.inf)`."""
+    """The test of the classes of one operand: a u1 for a scalar, and a u1 Tile or Tensor of the operand's shape."""
 
     @overload
     def __call__[X: Scalar](self, x: X, classes: Class) -> u1: ...
@@ -399,10 +368,7 @@ class Classified(Form):
 
 
 class Rounded(Form):
-    """An operation of one operand, closed over the complex numbers, whose result goes to the side `rounding` names.
-
-    `rounding` is a constant of `krn.types`, read when the kernel is captured: `sqrt(x, T.rd)`. The default, `T.rn`,
-    is the operation as IEEE 754 defines it."""
+    """An operation of one operand, closed over the complex numbers, whose result goes to the side `rounding` names."""
 
     @overload
     def __call__[X: ℂ](
@@ -436,10 +402,7 @@ class Rounded(Form):
 
 
 class RoundedQuotient(Form):
-    """An operation of two operands, closed over the complex numbers, whose result goes to the side `rounding` names.
-
-    Two values of one type, or a value and a literal, give a value of that type, and a Tile or a Tensor first takes
-    its own kind, a scalar or a literal second. `rounding` is a constant of `krn.types`: `add(a, b, T.rd)`."""
+    """An operation of two operands, closed over the complex numbers, whose result goes to the side `rounding` names."""
 
     @overload
     def __call__[X: ℂ](self, x: X, y: X | complex, rounding: Rounding = NEAREST) -> X: ...
@@ -460,10 +423,7 @@ class RoundedQuotient(Form):
 
 class Fused(Form):
     """`a * b + c` with one rounding: the first operand gives the type, a scalar, a Tile or a Tensor, and each of the
-    others is of its kind, a scalar of its type or a literal. `rounding` is a constant of `krn.types`.
-
-    More operands come in pairs, a multiplier and a term, and each pair is one more fused step on the result so
-    far, in the order written: `fma(a, b, c, d, e)` is `fma(fma(a, b, c), d, e)`."""
+    others is of its kind, a scalar of its type or a literal. `rounding` is a constant of `krn.types`."""
 
     @overload
     def __call__[T: Scalar](self, a: T, b: T | float, c: T | float, rounding: Rounding = NEAREST) -> T: ...
@@ -503,9 +463,7 @@ class Fused(Form):
 
 
 class Wholed(Form):
-    """An operation of one scalar, Tile or Tensor that makes its value whole, on the side `rounding` names.
-
-    `rounding` is a constant of `krn.types`: `round(x, T.rd)`. The default `T.rn` rounds half to even, as Python."""
+    """An operation of one scalar, Tile or Tensor that makes its value whole, on the side `rounding` names."""
 
     @overload
     def __call__[T: Scalar](self, x: T, rounding: Rounding = NEAREST) -> T: ...

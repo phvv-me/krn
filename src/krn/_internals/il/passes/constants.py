@@ -1,11 +1,8 @@
 import operator
 from collections.abc import Collection, Mapping
 from dataclasses import replace
-from types import MappingProxyType
-from typing import ClassVar
 
-from krn._internals.dataclass import node
-from krn.compiler.dtypes import I32, U1, Dtype, Kind
+from krn.compiler.dtypes import U1, Dtype, Kind
 from krn.compiler.ir import Op as Arith
 from krn.errors import CaptureError
 
@@ -14,7 +11,7 @@ from ..builder import Builder, Rewriter
 from ..context import Context, Pass, Refusal
 from ..ops import ARITH_NAMES, CastKind, Op, argument_constants
 from ..regions import Decision, Function, Kernel, Launch, Region, defs, kernel_ops, max_id, remap_region, walk
-from ..types import FactType, Type
+from ..types import Type
 from ..values import ConstValue, Ids, Provenance, ProvenanceKind, Value
 
 _COMPARE = {
@@ -131,47 +128,6 @@ class Arithmetic:
                 return None
 
 
-@node
-class Fact:
-    """A target fact as a constant: its number or enum member name, and its type."""
-
-    value: ConstValue
-    type: Type
-
-
-class TargetFacts:
-    """The numbers a pass reads from the target, each a constant of provenance `target` in the planned text.
-
-    The integers are the target's own (`krn.facts.targets.Target`): `group_width`, the lanes of a group; `shared_bytes`,
-    the block-shared memory; `wide_store_bytes`, the widest access one lane makes; `resident_blocks`, the blocks a
-    launch may hold at once, which a chunked reduction aims at. `threads` is the threads of a block the launch chose.
-    An enum fact holds the member's value as a string, so `eq(matrix_unit, const "simdgroup_8x8")` folds:
-    `matrix_unit` is the unit a product forms on and `lanes` is how the target's threads run together.
-    """
-
-    INTEGERS = ("group_width", "shared_bytes", "wide_store_bytes", "resident_blocks")
-    ENUMS: ClassVar[Mapping[str, str]] = MappingProxyType({"matrix_unit": "MatrixUnit", "lanes": "Lanes"})
-    NAMES = (*INTEGERS, "threads", *ENUMS)
-
-    def __init__(self, context: Context) -> None:
-        self.context = context
-
-    def get(self, name: str) -> Fact:
-        target = self.context.target
-        if name == "threads":
-            return Fact(value=self.context.threads, type=I32)
-        if name in self.INTEGERS:
-            return Fact(value=getattr(target, name), type=I32)
-        if name in self.ENUMS:
-            return Fact(value=str(getattr(target, name)), type=FactType(self.ENUMS[name]))
-        raise KeyError(f"no target fact named {name!r}; the facts are {', '.join(self.NAMES)}")
-
-    def emit(self, builder: Builder, name: str) -> Value:
-        """The fact as a named constant built into `builder`."""
-        fact = self.get(name)
-        return builder.fact(name, fact.value, fact.type)
-
-
 def assigned(*regions: Region) -> list[str]:
     """The names the regions set, in order of first appearance, nested regions included."""
     return list(dict.fromkeys(op.name for region in regions for op in walk(region) if isinstance(op, ops.LocalSet)))
@@ -200,11 +156,7 @@ def definite(region: Region) -> set[str]:
 
 
 def demanded_arguments(kernel: Kernel) -> dict[str, str]:
-    """The integer entry arguments that reach a place where a constant pays, by the name of that place.
-
-    The places are a loop's step, the block's threads and the exponent of an integer power, which unrolls (tile
-    extents, capacities and allocation shapes are integers of the operation already). An argument reaches one through
-    arithmetic that reads constants and arguments alone."""
+    """The integer entry arguments that reach a place where a constant pays, by the name of that place."""
     table = defs(kernel)
     places = [(op.step, "a loop step") for op in kernel_ops(kernel) if isinstance(op, ops.For)]
     places += [(extent, "the block's threads") for extent in kernel.launch.block]
@@ -231,12 +183,7 @@ def demanded_arguments(kernel: Kernel) -> dict[str, str]:
 
 
 class ConstantsPass(Pass):
-    """Single assignment, folded constants and their provenance.
-
-    values: the launch's value of every scalar entry argument, by name. The pass keys by value the ones that pay:
-        every pin, and every integer that `demanded_arguments` finds.
-    pins: the entry arguments declared `Const`. A pin the launch gives no value, or that the body stores, is refused.
-    """
+    """Single assignment, folded constants and their provenance."""
 
     def __init__(self, values: Mapping[str, ConstValue] | None = None, pins: Collection[str] = ()) -> None:
         self.values = dict(values or {})
@@ -307,10 +254,7 @@ class Folder(Rewriter):
         return self._named(done)
 
     def _key(self, kernel: Kernel) -> tuple[Value, ...]:
-        """Bind each keyed argument to a constant, and return the parameters that stay runtime values.
-
-        A keyed argument is a pin or a demanded integer, or an entry int that the capture already folded: the bridge
-        brought its constant, and the parameter of the same name leaves the signature with it."""
+        """Bind each keyed argument to a constant, and return the parameters that stay runtime values."""
         folded = {_identifier(name): value for name, value in argument_constants(kernel).items()}
         runtime = []
         for param in kernel.params:

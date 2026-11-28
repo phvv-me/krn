@@ -1,4 +1,3 @@
-from abc import ABC, abstractmethod
 from enum import StrEnum, auto
 from typing import TYPE_CHECKING, ClassVar
 
@@ -37,17 +36,3 @@ class CompilerIdentity(Identity):
 @value
 class RuntimeIdentity(Identity):
     layer: ClassVar[Layer] = Layer.RUNTIME
-
-
-@value
-class LibraryIdentity(Identity):
-    layer: ClassVar[Layer] = Layer.LIBRARY
-
-
-class Implementation(ABC):
-    """What every layer's implementation shares: a read-only identity that the registry files it under. A subclass
-    sets it as a class attribute, so the identity is a constant of the implementation, not state of an instance."""
-
-    @property
-    @abstractmethod
-    def identity(self) -> Identity: ...

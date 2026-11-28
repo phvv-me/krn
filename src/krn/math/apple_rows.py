@@ -34,11 +34,8 @@ def log1p_fdlibm[F: fp](x: F) -> F:
 
 @kernel
 def _log1p_reduced[F: fp](x: F) -> tuple[F, F, F]:
-    """The exponent k of 1 + x = 2**k m as a float, rest = m - 1, and the correction that carries the rounding of 1 + x.
-
-    For x in (-0.2929, 0.4142) k is 0 and rest is x itself, so nothing rounds before the series. Elsewhere k and m
-    are read from the bits of 1 + x, shifted so that the exponent rolls over at sqrt(2), and the correction is the
-    part of x that 1 + x dropped, over 1 + x; from k = 25 on it is below the last place."""
+    """The exponent k of 1 + x = 2**k m as a float, rest = m - 1, and the correction that carries the rounding of 1
+    + x."""
     total = 1.0 + x
     shifted = math.bitcast(total, i32) + 0x004AFB0D
     near = (x > -0.29289323091506958) and (x < 0.41421353816986084)

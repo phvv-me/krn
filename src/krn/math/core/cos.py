@@ -1,13 +1,22 @@
-from ..._internals.forms import Versioned
-from ..._internals.operation import Container, add_row, native, operation
+from ..._internals.operation import Container, add_row
 from ...compiler.contract import Reproducibility
 from ...compiler.dtypes import BF16, F32
-from ...facts.targets import NV, Apple
-from ...frontend.declarations import intercepted_by_capture
-from ...frontend.kernel import kernel
-from ...frontend.scopes import libm as _libm
-from ...types.numbers.floating import bf16, f16, f32, fp
-from ...types.numbers.integer import Integer, u16
+from ._base import (
+    NV,
+    Apple,
+    Integer,
+    Versioned,
+    _libm,
+    bf16,
+    f16,
+    f32,
+    fp,
+    intercepted_by_capture,
+    kernel,
+    native,
+    operation,
+    u16,
+)
 from ._cos_dd import _cos_dd
 from ._native_row import _native_row
 from ._nv_sin_cos import _nv_sin_cos
@@ -79,10 +88,8 @@ def _cos_apple[F: fp](x: F) -> F:
 
 @cos.on(NV)
 def _(x: f16):
-    """NVIDIA's `hcos` (`cuda_fp16.hpp`): the cosine computed in f32 and rounded once, wherever no device function is.
-
-    The header adds one unit to the result at the one operand, of either sign, where that route rounds the other
-    way, so the result is the rounding of the exact cosine."""
+    """NVIDIA's `hcos` (`cuda_fp16.hpp`): the cosine computed in f32 and rounded once, wherever no device function
+    is."""
     quadrant, rest = _nv_trig_reduced(x.to(f32))
     rounded = _nv_sin_cos(rest, (quadrant & 3) + 1).to(x.dtype)
     return rounded + 0.00048828125 if bitcast(abs(x), u16) == 0x2B7C else rounded
@@ -90,16 +97,11 @@ def _(x: f16):
 
 @cos.on
 def _(x: f16 | bf16):
-    """The cosine of a half through f32, rounded once, where its device has no half function of its own.
-
-    Within one place of the exact value on the devices measured. It is the route the CUDA headers take for their
-    half functions, and the fastest one measured: a form on the integers of the bits takes 4 to 20 times as long."""
+    """The cosine of a half through f32, rounded once, where its device has no half function of its own."""
     return cos(x.to(f32)).to(x.dtype)
 
 
 @cos.on
 def _[I: Integer](x: I):
-    """The cosine of an integer, in the float of its width, f16 for 16 bits and fewer.
-
-    A value that float does not hold exactly raises OverflowError in the kernel; `x.to(T.f64)` asks for a wider one."""
+    """The cosine of an integer, in the float of its width, f16 for 16 bits and fewer."""
     return cos(x.to(x.dtype.fp, exact=True))

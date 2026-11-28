@@ -1,9 +1,4 @@
-from ... import math
-from ..._internals.forms import Binary
-from ..._internals.operation import operation
-from ...frontend.kernel import kernel
-from ...types import i32
-from ...types.numbers.floating import fp
+from ._base import Binary, fp, i32, kernel, math, operation
 from ._k0_large_ratio import _k0_large_ratio
 from ._k1_large_ratio import _k1_large_ratio
 from .k0 import k0

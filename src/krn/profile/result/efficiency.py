@@ -18,11 +18,7 @@ _NS_PER_MS = 1_000_000
 
 
 def _grid_blocks(shape: str) -> int:
-    """The total extent of a launch shape, 0 when it has no digits.
-
-    CUPTI writes `110x1x1`; parenthesised and comma-separated spellings are accepted too, so a
-    backend that formats differently does not silently report zero.
-    """
+    """The total extent of a launch shape, 0 when it has no digits."""
     cleaned = shape.replace("(", " ").replace(")", " ").replace(",", " ").replace("x", " ")
     digits = [int(part) for part in cleaned.split() if part.isdigit()]
     return math.prod(digits) if digits else 0
@@ -154,11 +150,7 @@ class EfficiencyReport:
 
     @staticmethod
     def _readable(name: str) -> str:
-        """A kernel name with the Itanium mangling and JIT suffix trimmed to its first three parts.
-
-        numba appends a long content hash to every symbol, so the informative part is near the
-        front.
-        """
+        """A kernel name with the Itanium mangling and JIT suffix trimmed to its first three parts."""
         if not name.startswith("_ZN"):
             return name
         parts: list[str] = []

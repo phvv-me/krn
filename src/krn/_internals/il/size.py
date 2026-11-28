@@ -25,10 +25,8 @@ def group_lanes(group_width: int, threads: int) -> int:
 
 
 def size_class(elements: int, group_width: int, threads: int, rows: int, resident: int) -> SizeClass:
-    """The class of a region over `elements` of one row, with `rows` blocks of `threads` and `resident` blocks a launch.
-
-    A target whose group is one lane has nothing to combine across lanes, so every row there is one thread's work. More
-    than a block holds is the grid's only where the launch has room for the chunks; else the block loops over it."""
+    """The class of a region over `elements` of one row, with `rows` blocks of `threads` and `resident` blocks a
+    launch."""
     if group_width == 1 or elements <= SERIAL_ELEMENTS:
         return SizeClass.THREAD
     if elements <= group_lanes(group_width, threads) * LANE_ELEMENTS:

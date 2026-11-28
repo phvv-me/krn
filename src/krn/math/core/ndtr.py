@@ -1,8 +1,5 @@
-from ... import math
 from ..._internals.forms import RealVersioned
-from ..._internals.operation import operation
-from ...facts.targets import Apple
-from ...types.numbers.floating import f32, fp
+from ._base import Apple, f32, fp, math, operation
 from ._erfc_corrected import _erfc_corrected
 from ._erfc_far import _erfc_far
 from .constants import ERF_NEAR, ERF_NEAR_TERMS
@@ -23,10 +20,7 @@ def ndtr[F: fp](x: F) -> F:
 
 @ndtr.on(Apple, method="approx")
 def _(x: f32):
-    """The approximate Phi of an f32 on an Apple GPU: erfc's approximate form at t = -x / sqrt 2.
-
-    Near zero, (1 - t ERF_NEAR_TERMS(t**2)) / 2; past it, half of `_erfc_far` of t**2 = x**2 / 2 from the exact square
-    of x halved, so the argument is never rounded, and 1 minus that for a positive x."""
+    """The approximate Phi of an f32 on an Apple GPU: erfc's approximate form at t = -x / sqrt 2."""
     size = math.abs(x)
     scaled = -x * SQRT_HALF
     near = 0.5 - 0.5 * (scaled * math.poly(scaled * scaled, ERF_NEAR_TERMS))

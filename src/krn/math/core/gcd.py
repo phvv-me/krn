@@ -1,7 +1,5 @@
-from ... import math
-from ..._internals.forms import Binary
-from ..._internals.operation import operation
 from ...types import Z
+from ._base import Binary, math, operation
 
 
 @Binary

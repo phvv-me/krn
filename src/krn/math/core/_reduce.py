@@ -1,7 +1,4 @@
-from ...frontend.kernel import kernel
-from ...types import f32, i32, u32
-from ...types.numbers.floating import fp
-from ...types.numbers.integer import u64
+from ._base import f32, fp, i32, kernel, u32, u64
 from ._pow2 import _pow2
 from ._two_prod import _two_prod
 from .where import where

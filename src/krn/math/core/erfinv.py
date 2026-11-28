@@ -1,8 +1,5 @@
-from ... import math
 from ..._internals.forms import RealVersioned
-from ..._internals.operation import operation
-from ...facts.targets import Apple
-from ...types.numbers.floating import f32, fp
+from ._base import Apple, f32, fp, math, operation
 from ._erf_step import _erf_step
 from ._erfc_step import _erfc_step
 from ._giles import _giles
@@ -33,10 +30,7 @@ erfinv.within(f32, approx={Apple: 3.76}, precise={Apple: 2.26})
 
 @erfinv.on(Apple, method="approx")
 def _(y: f32):
-    """The approximate erfinv of an f32 on an Apple GPU: Giles's estimate alone, with no Newton step.
-
-    One logarithm and two polynomials; y = 1 and y = -1 give the infinities, and past them the logarithm of a negative
-    product is NaN."""
+    """The approximate erfinv of an f32 on an Apple GPU: Giles's estimate alone, with no Newton step."""
     estimate = _giles(-math.log((1.0 - y) * (1.0 + y)), y)
     edge = y * math.inf
     return edge if math.abs(y) == 1.0 else estimate

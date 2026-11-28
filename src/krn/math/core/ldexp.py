@@ -1,10 +1,7 @@
-from ..._internals.operation import Services, compose, operation
 from ...compiler.dtypes import F32, F64, I32
-from ...compiler.ir import Expr, Intrinsic
-from ...errors import CaptureError, Span
-from ...facts.targets import NV, Apple
-from ...types import i32
-from ...types.numbers.floating import fp
+from ...compiler.ir import Intrinsic
+from ...errors import CaptureError
+from ._base import NV, Apple, Expr, Services, Span, compose, fp, i32, operation
 from ._lanes import _lanes
 from ._operand_sets import Shape, _elementwise
 from .where import where

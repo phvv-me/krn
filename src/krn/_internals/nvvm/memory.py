@@ -49,9 +49,7 @@ def _alignment(dtype: Dtype) -> int:
 
 
 def _fills_a_byte(dtype: Dtype) -> bool:
-    """Whether an element is an integer below 8 bits that takes a whole byte, which holds its value.
-
-    That is every such width but the packed ones (2 and 4 bits) and the flag u1, whose byte is 0 or 1."""
+    """Whether an element is an integer below 8 bits that takes a whole byte, which holds its value."""
     return dtype.is_int and dtype.bits < 8 and not dtype.sub_byte and dtype != U1
 
 

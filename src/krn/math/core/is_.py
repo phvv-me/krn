@@ -1,10 +1,10 @@
 from ..._internals.forms import Classified
 from ..._internals.operation import declaration, missing, selects_by
-from ...frontend.declarations import intercepted_by_capture
 from ...types.classes import Class
 from ...types.numbers.integer import u1
 from ...types.numbers.scalar import Scalar
 from .. import classified
+from ._base import intercepted_by_capture
 
 
 @Classified

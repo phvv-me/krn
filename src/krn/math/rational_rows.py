@@ -6,10 +6,7 @@ from ..types.numbers.rational import frac
 
 @kernel
 def _placed[Q: frac, S: sint, U: uint](like: Q, sign: S, size: U, den: U) -> Q:
-    """`size` over `den` as written, negative where `sign` is, as a fraction of the type of `like`.
-
-    A size past the numerator's type raises OverflowError. The type holds one more value below zero than above, so a
-    negative size is converted one short and stepped back."""
+    """`size` over `den` as written, negative where `sign` is, as a fraction of the type of `like`."""
     step = like.den.dtype(1) if (sign < 0) and (size != 0) else like.den.dtype(0)
     held = math.checked_cast(size - step, like.num.dtype)
     return like.dtype(-held - step.to(like.num.dtype) if sign < 0 else held, den)

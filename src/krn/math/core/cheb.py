@@ -1,8 +1,6 @@
 from collections.abc import Sequence
 
-from ..._internals.operation import operation
-from ...frontend.declarations import intercepted_by_capture
-from ...types.numbers.floating import fp
+from ._base import fp, intercepted_by_capture, operation
 
 
 @operation

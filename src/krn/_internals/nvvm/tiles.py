@@ -333,19 +333,7 @@ class Tiles:
         self._elements(stmt.value.shape, frame, write)
 
     def _wide_store(self, stmt: TileStore, frame: Layout | Fragment | None) -> int:
-        """How many elements of a row one vector access moves in the store `stmt`, 1 for one at a time.
-
-        A store moves wide when its value is elementwise over loads of launch tensors of its own shape, its lanes are
-        dealt the elements cyclically and every tensor holds whole elements of a byte or more; the width is the most
-        that fit in the dialect's `wide_store_bytes` of the widest element and divide the row. The host's lanes are
-        fibers on small stacks, so its dialect moves one element at a time.
-
-        A kernel with a masked raise anywhere never moves wide. The raise keeps the failed bit of an element in the lane
-        that owns it in the element map of its tile (`Failure.in_element`), and a run deals a lane the `width` elements
-        of one row instead: the bits of those elements sit in the `width` lanes that own them, in other warps, and no
-        barrier orders their raise before this store, so the lane could read none of them and would store the elements
-        that failed. A kernel whose failure state holds scalar raises only keeps the wide store, in which a lane that
-        has failed loads zeros and stores nothing."""
+        """How many elements of a row one vector access moves in the store `stmt`, 1 for one at a time."""
         tile = stmt.value.type
         loads = _elementwise_loads(stmt.value)
         if (
@@ -368,12 +356,7 @@ class Tiles:
         return width
 
     def _store_runs(self, stmt: TileStore, width: int, guard: Guard) -> None:
-        """Stores the value of `stmt` in runs of `width` elements of a row, dealt cyclically to the lanes.
-
-        A run that lies whole inside every tensor, along a last axis of stride 1 and at an address aligned to its
-        bytes, reads each tensor with one vector load and writes with one vector store; any other run, at an edge or
-        misaligned, moves its elements one at a time. A lane that has failed loads zeros and stores nothing, as a
-        scalar access does; the kernel has no masked raise (`_wide_store`), so no element is pending."""
+        """Stores the value of `stmt` in runs of `width` elements of a row, dealt cyclically to the lanes."""
         f, tile = self.function, stmt.value.type
         assert isinstance(tile, TileType), "a tile store stores a tile"
         loads = _elementwise_loads(stmt.value) or ()
@@ -426,9 +409,7 @@ class Tiles:
         self._elements(runs, lane_map(LayoutKind.CYCLIC, runs, self.lanes), run)
 
     def _vector_access(self, pointer: str, dtype: Dtype, width: int, values: list[str] | None) -> tuple[str, str]:
-        """The type and value of the vector of `width` elements of `dtype` at the aligned `pointer`.
-
-        It is loaded, zeros in a lane that has failed, or `values` are stored there as one vector."""
+        """The type and value of the vector of `width` elements of `dtype` at the aligned `pointer`."""
         f, element = self.function, str(ScalarType.of(dtype, None))
         kind = f"<{width} x {element}>"
         target, align = self._vector_pointer(pointer, element, kind), width * dtype.storage_bytes
@@ -2173,10 +2154,7 @@ def _reads(expr: Expr) -> tuple[tuple[Expr, Access], ...]:
 
 
 def _elementwise_loads(expr: Expr) -> tuple[TileLoad, ...] | None:
-    """The tile loads each element of the tile `expr` is computed from, or None where it is not elementwise.
-
-    Each tile node must be an elementwise operation, a table read, a constant fill, a name a `Local` of it binds, or a
-    load of a launch tensor in the shape of `expr`."""
+    """The tile loads each element of the tile `expr` is computed from, or None where it is not elementwise."""
     tile = expr.type
     assert isinstance(tile, TileType), "a stored value is a tile"
     wanted = tile.shape

@@ -100,13 +100,7 @@ def _merged(primary: ReadingAdapter, fallback: ReadingAdapter) -> ReadingAdapter
 
 
 def _absorb(known: list[ReadingAdapter], found: tuple[ReadingAdapter, ...]) -> tuple[list[ReadingAdapter], list[str]]:
-    """Merge one provider's records into the adapters of earlier providers, in place.
-
-    Physical evidence merges into the adapter it agrees with. A record without physical evidence merges only into the
-    one earlier adapter it descriptor-matches, and only when no other record of its provider claims that adapter.
-    A record whose descriptor ties several adapters is unattributed: it is neither merged nor aliased, and its probe
-    failure names the ambiguity. A record that ties none is a new adapter.
-    """
+    """Merge one provider's records into the adapters of earlier providers, in place."""
     earlier = tuple(known)
     claims = [tuple(i for i, d in enumerate(earlier) if descriptor_match(d, record)) for record in found]
     owners = Counter(i for indices in claims for i in indices)

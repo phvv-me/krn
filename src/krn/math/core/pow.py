@@ -1,12 +1,5 @@
 from ..._internals.forms import Power
-from ..._internals.operation import native, operation
-from ...compiler.dtypes import F16
-from ...facts.targets import Apple
-from ...frontend.declarations import intercepted_by_capture
-from ...frontend.scopes import libm as _libm
-from ...frontend.tensor import Tensor
-from ...frontend.tile import Tile
-from ...types.numbers.floating import fp
+from ._base import F16, Apple, Tensor, Tile, _libm, fp, intercepted_by_capture, native, operation
 
 
 @Power

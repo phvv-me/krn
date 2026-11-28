@@ -1,8 +1,5 @@
-from ... import math
 from ..._internals.forms import RealVersioned
-from ..._internals.operation import operation
-from ...facts.targets import Apple
-from ...types.numbers.floating import f32, fp
+from ._base import Apple, f32, fp, math, operation
 
 STEPS = 6
 LIMIT = 6.0
@@ -51,10 +48,7 @@ def digamma[F: fp](x: F) -> F:
 
 @digamma.on(Apple, method="approx")
 def _(x: f32):
-    """The approximate psi of an f32 on an Apple GPU: STEPS steps up to LIMIT, then its series.
-
-    Below 1/2 the reflection psi(1 - x) - pi / tan(pi x) with x reduced exactly, as the precise version does; a
-    negative integer gives NaN and infinity gives infinity."""
+    """The approximate psi of an f32 on an Apple GPU: STEPS steps up to LIMIT, then its series."""
     y = x if x >= 0.5 else 1.0 - x
     shift = y * 0.0
     for _ in range(STEPS):
