@@ -52,16 +52,20 @@ The dated sections this page held until 2026-11-18, the log of `krn.math` it hel
      size of the vector should be around the size of the scaling block"). The 4-bit types need no software path:
      "it's fine to let nv4 and other 4 bit types fail in Mac or GPUs that don't support it natively" (native on
      sm_100a, sm_101a and sm_120a).
-  4. `[~]` The old printer path out. Done: its entry points (`backend.lower` of the CUDA, Metal and CPU backends, the
-     kernel printer's `module`, the forced old path), so a form the IL does not take raises `FormNotImplemented`, a
-     `NotImplementedError` that says it comes later. Open: the gate on the M4 Pro and silo; the tests and examples of
-     the forms below marked as waiting, and their leaderboard versions removed ("you can remove the things that are
-     not implemented from the benchmark"); then the printer code nothing runs any more deleted by coverage of both
-     gates (about 75k tokens of `_internals/nvvm`; a prune by names was tried and is too coarse). The forms, by
-     builds on the M4 Pro (92 of 2,897): exception regions (`Try`, 30), block templates (`Blocked`, 16, pooling),
-     `tile.reshape` (12, matvec and vecmat), cache hints (8), an element packed below a byte (6), a collective under
-     a run-time lane mask (5), a block-scope atomic (4), a constant in a tile (4), `print` in a kernel (3),
-     `async_copy` (2), a complex lane exchange (2). Each is a task of its own under milestone 3, ported in that order.
+  4. `[~]` The old printer path out. Done (`806215d`): its entry points (`backend.lower` of the CUDA, Metal and
+     CPU backends, the kernel printer's `module`, the forced old path), so a form the IL does not take raises
+     `krn.errors.FormNotImplemented`, a `NotImplementedError` that says it comes later; `tests/conftest.py` reports a
+     test such a form stops as an expected failure, and 4 exception tests are marked by hand. On the M4 Pro the
+     hardware suite then fails only the 5 tests of item 5. Open, in order: (a) the examples the M4 Pro's loop finds
+     stopped by a waiting form move to `examples/planned`, and their leaderboard versions go ("you can remove the
+     things that are not implemented from the benchmark"); (b) silo's gate of this tree (jobs `krn-cut-suite-silo`,
+     `krn-cut-examples-silo`); (c) the printers' code nothing runs any more deleted by the coverage of both gates
+     (about 75k tokens of `_internals/nvvm`; a prune by names was tried and removes what is still used); (d) each
+     waiting form built on the IL, a task of its own under milestone 3, in this order by builds on the M4 Pro (92 of
+     2,897 before the cut): exception regions (`Try`, 30), block templates (`Blocked`, 16, pooling), `tile.reshape`
+     (12, matvec and vecmat), cache hints (8), an element packed below a byte (6), a collective under a run-time
+     lane mask (5), a block-scope atomic (4), a constant in a tile (4), `print` in a kernel (3), `async_copy` (2), a
+     complex lane exchange (2).
   5. `[ ]` The 5 hardware tests still failing on the M4 Pro (listed above).
   6. `[ ]` Comments out of the code: only `TODO` and `FIXME` comments stay (and tool directives such as `# noqa`);
      no module docstrings; docstrings on functions and classes only, and short. Measured: comments 42k tokens,
