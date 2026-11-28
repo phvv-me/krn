@@ -1,13 +1,15 @@
 from collections.abc import Iterable
 from dataclasses import replace
+from math import prod
 from typing import NoReturn
 
 from ...compiler import exits, ir
-from ...compiler.dtypes import I64, PY_BOOL, PY_INT, U1, Dtype
+from ...compiler.dtypes import I32, I64, PY_BOOL, PY_INT, U1, Dtype
 from ...compiler.plan import Plan, plan
 from ...compiler.space import expressions, joins, nested
 from ...compiler.validity import children, walk
 from ...errors import Span
+from ...frontend.blocks import BLOCK_TEMPLATES, BlockKind
 from ...frontend.geometry import Items, Tiles
 from ...frontend.memory import Space as MemorySpace
 from . import ops
@@ -25,6 +27,7 @@ REDUCTIONS = {
     ir.Reduction.PROD: CombineOp.MUL,
     ir.Reduction.COUNT: CombineOp.COUNT,
 }
+COMBINED = {"max": CombineOp.MAX, "min": CombineOp.MIN, "sum": CombineOp.ADD, "prod": CombineOp.MUL}
 AXIS_INDICES = {
     "block.index": IndexKind.BLOCK_ID,
     "thread.index": IndexKind.THREAD_ID,
@@ -92,7 +95,6 @@ REFUSED_KINDS: dict[type[ir.Node], str] = {
     ir.RingRead: "a read from an asynchronous ring waits for the planned stage's copies",
     ir.Breakpoint: "a debug statement is not an IL operation yet",
     ir.Print: "a debug statement is not an IL operation yet",
-    ir.Blocked: "a block template is not a portable tile operation yet",
     ir.Conv: "a convolution is not a portable tile operation yet",
     ir.Relayout: "a relayout is a planned-stage decision, not a portable tile operation",
     ir.FragmentRead: "a fragment read is a planned-stage decision, not a portable tile operation",
@@ -497,6 +499,8 @@ class Bridge:
                 return self._define(ops.Transpose(self._value(operand), (1, 0)), e.type, e.span)
             case ir.Reduce():
                 return self._reduce(e)
+            case ir.Blocked():
+                return self._blocked(e)
             case ir.Scan(operand=operand, axis=axis, op=op, exclusive=exclusive):
                 combine = CombineOp(op.value)
                 return self._define(ops.TileScan(combine, self._value(operand), axis, exclusive), e.type, e.span)
@@ -595,6 +599,63 @@ class Bridge:
             attrs += (("serves", str(e.serves)),)
         op = ops.TileReduce(REDUCTIONS[e.op], self._value(e.operand), e.axis, e.keepdims, attrs=attrs)
         return self._define(op, e.type, e.span)
+
+    def _blocked(self, e: ir.Blocked) -> Value:
+        """A block template: the operand's blocks (`tile.windows`) reduced over their elements. A template that keeps
+        the tile's shape repeats each block's maximum and sum over the block."""
+        template = BLOCK_TEMPLATES[e.template]
+        if template.function is not None or template.kind in (BlockKind.WEIGHTED, BlockKind.MAP):
+            raise Refusal(
+                f"the block template `{e.template}`", "a user, mapped or weighted template has no IL form yet", e.span
+            )
+        dtype, shape, name = e.operand.dtype, e.operand.shape, e.template
+        counts = tuple(
+            (extent - spread * (size - 1) - 1) // stride + 1
+            for extent, size, stride, spread in zip(shape, e.block, e.step, e.dilation, strict=True)
+        )
+        blocks = ir.TileType(dtype, (*counts, prod(e.block)))
+
+        def windows(x: Value) -> Value:
+            return self._define(ops.Windows(x, e.block, e.step, e.dilation), blocks, e.span)
+
+        def folded(op: CombineOp, x: Value, to: Dtype) -> Value:
+            attrs = () if to == dtype or op is CombineOp.COUNT else (("acc", str(to)),)
+            return self._define(ops.TileReduce(op, x, len(counts), attrs=attrs), ir.TileType(to, counts), e.span)
+
+        def math(fn: ir.Fn, x: Value, like: ir.ValueType) -> Value:
+            return self._define(ops.Math(fn, (x,)), like, e.span)
+
+        def binary(op: ir.Op, lhs: Value, rhs: Value, like: ir.ValueType) -> Value:
+            return self._define(ops.Binary(op, lhs, rhs), like, e.span)
+
+        def over_block(x: Value) -> Value:
+            return self._define(ops.Repeat(x, e.block), ir.TileType(dtype, shape), e.span)
+
+        operand = self._value(e.operand)
+        if name in COMBINED:
+            return folded(COMBINED[name], windows(operand), e.dtype)
+        held = ir.TileType(e.dtype, counts)
+        if name == "mean":
+            valid = self._define(ops.Cast(folded(CombineOp.COUNT, windows(operand), I32)), held, e.span)
+            return binary(ir.Op.DIV, folded(CombineOp.ADD, windows(operand), e.dtype), valid, held)
+        if name == "norm":
+            squares = binary(ir.Op.MUL, windows(operand), windows(operand), blocks)
+            return math(ir.Fn.SQRT, folded(CombineOp.ADD, squares, e.dtype), held)
+        if name == "logsumexp":
+            kept = ir.TileType(dtype, (*counts, 1))
+            top = self._define(ops.TileReduce(CombineOp.MAX, windows(operand), len(counts), True), kept, e.span)
+            shifted = binary(ir.Op.SUB, windows(operand), self._define(ops.Broadcast(top), blocks, e.span), blocks)
+            total = math(ir.Fn.LOG, folded(CombineOp.ADD, math(ir.Fn.EXP, shifted, blocks), e.dtype), held)
+            return binary(ir.Op.ADD, folded(CombineOp.MAX, windows(operand), e.dtype), total, held)
+        if tuple(count * size for count, size in zip(counts, e.block, strict=True)) != shape:
+            raise Refusal(f"the block template `{name}`", f"blocks of {e.block} do not tile {shape}", e.span)
+        whole = ir.TileType(dtype, shape)
+        shifted = binary(ir.Op.SUB, operand, over_block(folded(CombineOp.MAX, windows(operand), dtype)), whole)
+        weights = math(ir.Fn.EXP, shifted, whole)
+        total = folded(CombineOp.ADD, windows(weights), dtype)
+        if name == "softmax":
+            return binary(ir.Op.DIV, weights, over_block(total), whole)
+        return binary(ir.Op.SUB, shifted, over_block(math(ir.Fn.LOG, total, ir.TileType(dtype, counts))), whole)
 
     def _lazy_select(self, e: ir.Select) -> Value:
         """`then if cond else orelse` where an arm loads or synchronizes: only the chosen arm runs."""

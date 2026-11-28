@@ -24,6 +24,7 @@ from .pairs import moments_block, softmax_block
 
 TREE_DTYPES = (F16, BF16, F32)
 TABLE_ELEMENTS = 256
+SERIAL_TABLE_ELEMENTS = 1 << 16
 REPLICATED_ELEMENTS = 32
 ELEMENT_SCOPE = (("scope", "element"),)
 TREE_ROUNDS = 64
@@ -42,6 +43,8 @@ PRODUCERS = (
     ops.Broadcast,
     ops.Pad,
     ops.Reshape,
+    ops.Unfold,
+    ops.Windows,
     ops.TileReduce,
     ops.TileScan,
     ops.TileOnline,
@@ -60,7 +63,7 @@ FOLD = {
     Arith.DIV: lambda a, b: a // b if b else None,
     Arith.MOD: lambda a, b: a % b if b else None,
 }
-REFUSED = (ops.Unfold, ops.Dot, ops.LocalGet, ops.LocalSet)
+REFUSED = (ops.Dot, ops.LocalGet, ops.LocalSet)
 
 
 def halving[T](leaves: list[T], join: Callable[[T, T], T]) -> T:
@@ -259,6 +262,7 @@ class Plan:
     def __init__(self, kernel: Kernel, machine: Machine) -> None:
         self.machine = machine
         self.threads = machine.threads
+        self.table_elements = TABLE_ELEMENTS if machine.threads > 1 else SERIAL_TABLE_ELEMENTS
         self.sites: list[Site] = []
         self.producer: dict[int, Site] = {}
         self.scalar: dict[int, Op] = {}
@@ -436,7 +440,7 @@ class Plan:
                 return Access.FOLD
             case ops.Transpose() | ops.Flip() | ops.Reshape():
                 return Access.GATHER
-            case ops.Repeat() | ops.Broadcast():
+            case ops.Repeat() | ops.Broadcast() | ops.Unfold() | ops.Windows():
                 return Access.MANY
             case ops.Pad(before=before, after=after) if any(before) or any(after):
                 return Access.GATHER
@@ -580,17 +584,17 @@ class Plan:
                 raise Refusal("tile.scan", "a scan of a tile that one thread holds is not lowered yet", op.span)
             return Verdict(roots_, False, in_place, many, gather, "scan", invalid=invalid)
         if isinstance(op, ops.TileOnline):
-            if prod(_tile(value).shape) > TABLE_ELEMENTS:
+            if prod(_tile(value).shape) > self.table_elements:
                 raise Refusal(
-                    "tile.online", f"it has more than {TABLE_ELEMENTS} outputs, which a thread holds", op.span
+                    "tile.online", f"it has more than {self.table_elements} outputs, which a thread holds", op.span
                 )
             return Verdict(roots_, False, in_place, many, gather, "table")
         if isinstance(op, ops.TileReduce):
             if self.spread(op):
                 return Verdict(roots_, False, in_place, many, gather, "rows", invalid=invalid)
-            if prod(_tile(value).shape) > TABLE_ELEMENTS:
+            if prod(_tile(value).shape) > self.table_elements:
                 raise Refusal(
-                    "tile.reduce", f"it has more than {TABLE_ELEMENTS} outputs, which a thread holds", op.span
+                    "tile.reduce", f"it has more than {self.table_elements} outputs, which a thread holds", op.span
                 )
             return Verdict(roots_, False, in_place, many, gather, "table", invalid=invalid)
         fence = False
@@ -1330,11 +1334,29 @@ class Lowering(Rewriter):
                     return self.element(x, self.reshaped(coords, _tile(op.results[0]).shape, _tile(x).shape))
                 case ops.Pad():
                     return self.padded(op, coords)
+                case ops.Unfold(x=x, axis=axis, step=step):
+                    *lead, tap = coords
+                    lead[axis] = self.stepped(lead[axis], step, tap, 1)
+                    return self.element(x, tuple(lead))
+                case ops.Windows(x=x, block=block, step=step, dilation=dilation):
+                    *lead, tap = coords
+                    taps = self.unravel(tap, block)
+                    return self.element(
+                        x, tuple(self.stepped(*parts) for parts in zip(lead, step, taps, dilation, strict=True))
+                    )
                 case ops.TileReduce():
                     raise AssertionError("a reduction is kept in a table, which is read, not computed")
             if isinstance(op, ELEMENTWISE):
                 return self.elementwise(op, coords)
         raise Refusal(op.head, "the tiles pass cannot compute an element of it", op.span)
+
+    def stepped(self, window: Value, step: int, tap: Value, dilation: int) -> Value:
+        """The coordinate of tap `tap` of window `window`: `window * step + tap * dilation`."""
+        return self.arith(
+            Arith.ADD,
+            self.arith(Arith.MUL, window, self.const(step, INDEX)),
+            self.arith(Arith.MUL, tap, self.const(dilation, INDEX)),
+        )
 
     def padded(self, op: ops.Pad, coords: tuple[Value, ...]) -> Element:
         """The element of a padded tile: the operand's where it holds one, else the fill, so no lane is invalid."""
@@ -1522,6 +1544,10 @@ class Lowering(Rewriter):
                     return self.row_valid(x, divided, axis)
                 case ops.Broadcast(x=x):
                     return self.row_valid(x, self.aligned(_tile(x).shape, _tile(value).shape, coords), axis)
+                case ops.Windows(x=x, step=step) if axis == len(coords) - 1:
+                    zero = self.const(0, INDEX)
+                    first = tuple(self.stepped(c, s, zero, 1) for c, s in zip(coords[:-1], step, strict=True))
+                    return self.element(x, first).valid
             if not isinstance(op, ELEMENTWISE):
                 return None
             whole = _tile(value).shape

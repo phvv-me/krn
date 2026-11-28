@@ -890,6 +890,20 @@ class Unfold(Op):
 
 
 @node
+class Windows(Op):
+    """The blocks of `x`: one axis a tile axis, counting its blocks, then one axis of a block's elements in row-major
+    order. A block starts every `step` elements and takes every `dilation`-th one."""
+
+    mnemonic: ClassVar[str] = "tile.windows"
+    stages: ClassVar[frozenset[Stage]] = PORTABLE_ONLY
+
+    x: Value
+    block: tuple[int, ...]
+    step: tuple[int, ...]
+    dilation: tuple[int, ...]
+
+
+@node
 class TileReduce(Op):
     """Combines `x` along `axis`, onto `acc` when one is given."""
 

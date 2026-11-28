@@ -1208,6 +1208,9 @@ class _Checker:
     def op_Unfold(self, op: ops.Unfold) -> None:
         self.tile(op, op.x)
 
+    def op_Windows(self, op: ops.Windows) -> None:
+        self.tile(op, op.x)
+
     def op_TileReduce(self, op: ops.TileReduce) -> None:
         tile = self.tile(op, op.x)
         if tile and not 0 <= op.axis < len(tile.shape):
