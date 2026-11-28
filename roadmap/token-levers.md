@@ -56,6 +56,25 @@ The old printers (6) and the comments (3) follow the gates that are running. The
 under topics and the block-scaled types, since it is the largest and the code is ours to shape. The roadmap (2) with
 task 12. The special functions (4) and `capture.py` (5) each need the owner's word on the design first.
 
+## What the study of 2026-11-28 found {#token-findings}
+Owner, 2026-11-28: "stop running code and just study the codebase and modify it to clean it up and reduce token
+count and only check and verify sporadically after features are built."
+- **`src` holds almost no dead code.** A reach over imports, attribute names and string names, with the methods
+  dispatched by a built name kept (`visit_`, `stmt_`, `call_`, `method_`, `op_`), finds 40 definitions and 5.4k
+  tokens of 1,380k, now deleted. Lever 6 was wrong: the old printer classes of `_internals/nvvm` (146k) are all
+  reached, since the IL printer inherits from them (`Abi(KernelPrinter)`, `Function`). They shrink when the printer
+  protocol of the backend kit replaces that inheritance, not by deletion.
+- **`src` is 1,381k to 1,341k tokens** by: one prelude for `krn.math.core` (`_base`, 37 names, 10k out; lever 8),
+  private docstrings cut to their first paragraph (24k), the unreached definitions (5k). Docstrings are still 270k
+  in 6,831: a cap of 240 characters would take 53k more and one of 160 takes 94k, both by rewriting, not by rule.
+- **Conditionals.** `x if c else y` and `where` are one select; 793 calls of `krn.math` are ternaries, and `where`
+  stays where an arm is a literal, which the checkers type as `float | F`.
+- **The leaderboard's Mojo versions repeat 239k of their 373k tokens verbatim.** 57k moved to 3 shared modules under
+  `tests/bench/common/mojo` (`host_files`, `shared_matmul`, `shared_axis_taps`), and a version's size still counts
+  the modules it imports. The other 180k (`conv_part` 3,700 tokens in 17 files, `conv_gemm` 2,974 in 7, the `Job`
+  struct 281 in 29) use constants or a kernel their file defines, so they move only as generic definitions that take
+  those as parameters: the next step, by family, in Mojo and then Julia.
+
 ## One suite out of the leaderboard, the integration tests and the examples {#one-suite}
 Owner, 2026-11-28: "merge bench and integration and examples together to be a single thing, keeping coverage more or
 less the same. The benchmark is also testing the code." Today the three hold 1,808k tokens (1,188k, 403k, 217k) and say

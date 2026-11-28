@@ -20,6 +20,7 @@ if TYPE_CHECKING:
     from .host import Host
 
 DRIVER = Path(__file__).parent / "drivers" / "driver.mojo"
+SHARED = "common/mojo"  # beside the example folders: the modules their versions share
 ENV = "mojo"
 TIMEOUT_S = 1800
 CACHE = Path("/tmp/kbench-mojo")
@@ -43,14 +44,27 @@ def mb(*args: str) -> list[str]:
 def _binary(version: Path) -> Path:
     """The child binary of `version`, built once for its source and the driver's.
 
-    It is the driver with the version's folder on the import path, built under exact float32."""
-    digest = hashlib.sha256(version.read_bytes() + DRIVER.read_bytes()).hexdigest()[:16]
+    It is the driver with the version's folder and the shared modules on the import path, built under exact
+    float32."""
+    shared = version.parent.parent / SHARED
+    sources = [version, DRIVER, *sorted(shared.glob("*.mojo"))]
+    digest = hashlib.sha256(b"".join(source.read_bytes() for source in sources)).hexdigest()[:16]
     binary = CACHE / f"{version.parent.name}-{digest}"
     if not binary.exists():
         CACHE.mkdir(parents=True, exist_ok=True)
         partial = binary.with_name(binary.name + ".partial")
         command = mb(
-            "mojo", "build", str(DRIVER), "-I", str(version.parent), "--fp-mode", "contract=off", "-o", str(partial)
+            "mojo",
+            "build",
+            str(DRIVER),
+            "-I",
+            str(version.parent),
+            "-I",
+            str(shared),
+            "--fp-mode",
+            "contract=off",
+            "-o",
+            str(partial),
         )
         done = subprocess.run(command, capture_output=True, text=True, check=False, timeout=TIMEOUT_S, cwd=_workspace())
         if done.returncode:

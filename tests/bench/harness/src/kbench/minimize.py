@@ -397,7 +397,14 @@ def reduce(path: Path) -> Reduced:
     source = path.read_text()
     if path.suffix == ".py":
         return _python(source)
-    return _foreign(source, DIALECTS[path.suffix])
+    return _foreign(source + "".join(_shared(path, source)), DIALECTS[path.suffix])
+
+
+def _shared(path: Path, source: str) -> list[str]:
+    """The text of each shared module a version imports, from `common/<language>` beside the example folders: a version
+    is its file and what it shares with the others of its language, so its size counts both."""
+    modules = sorted((path.parent.parent / "common" / path.suffix[1:]).glob(f"*{path.suffix}"))
+    return ["\n" + module.read_text() for module in modules if re.search(rf"^from {module.stem} import ", source, re.M)]
 
 
 def _python(source: str) -> Reduced:
