@@ -50,6 +50,7 @@ from ..frontend.memory import Tensor
 from ..frontend.records import holds_numbers_only
 from ..layout import assertions_of, check_layouts, layout_of
 from ..profile.spans import span
+from ..trees import pinned
 from ..types.numbers.scalar import Scalar
 from .api import (
     Device,
@@ -626,6 +627,7 @@ class Launcher[**P]:
         constants = self._constants
         return (
             self.snapshot.key,
+            tuple((what, where, str(tree)) for what, where, tree in pinned()),
             os.environ.get("PYTHONBREAKPOINT"),
             repr(self.launch),
             self._sizes(arguments),

@@ -9,6 +9,7 @@ from ...compiler.inline import after_refusal, for_lowering
 from ...compiler.ir import TensorType
 from ...errors import CaptureError, FormNotImplemented
 from ...facts.targets import Target
+from ...trees import pinned
 from .. import il
 from ..dataclass import value
 from ..il.bridge import bridge
@@ -128,7 +129,7 @@ def _run(
 ) -> Trace:
     """Run the IL path on `ir`. The trace holds the lowered kernel when every piece took it, and the refusal that sends
     the build to `backend.lower` otherwise."""
-    context = il.Context(target=target, geometry=geometry, threads=threads)
+    context = il.Context(target=target, geometry=geometry, threads=threads, trees=pinned())
     planned = None
     try:
         kernel = bridge(ir, context)

@@ -9,7 +9,7 @@ from krn.compiler.ir import Fn
 from krn.compiler.ir import Op as Arith
 from krn.compiler.layout import SHARED_ALIGNMENT
 
-from ....trees import Blocks, Chain, Halving, Strides, Tree
+from ....trees import Blocks, Chain, Halving, Pins, Strides, Tree
 from ...dataclass import node, value
 from .. import ops
 from ..builder import Rewriter
@@ -65,6 +65,11 @@ FOLD = {
     Arith.MOD: lambda a, b: a % b if b else None,
 }
 REFUSED = (ops.Dot, ops.LocalGet, ops.LocalSet)
+
+
+def fold_name(kind: CombineOp, along: str, shape: tuple[int, ...]) -> str:
+    """The name `explain()` and a receipt give a reduction: what it combines, along what, of which tile."""
+    return f"{kind} along {along} of {list(shape)}"
 
 
 def halving[T](leaves: list[T], join: Callable[[T, T], T]) -> T:
@@ -260,8 +265,9 @@ class Plan:
     """What the kernel's tile values need, read once before the pass rewrites anything: who reads each value and how,
     which values are kept and where, and which stores may change what a load reads."""
 
-    def __init__(self, kernel: Kernel, machine: Machine) -> None:
+    def __init__(self, kernel: Kernel, machine: Machine, pins: Pins = ()) -> None:
         self.machine = machine
+        self.pins = {(what, where): tree for what, where, tree in pins}
         self.threads = machine.threads
         self.table_elements = TABLE_ELEMENTS if machine.threads > 1 else SERIAL_TABLE_ELEMENTS
         self.sites: list[Site] = []
@@ -464,14 +470,21 @@ class Plan:
         return Distribution(tile.shape, lanes, tile.layout)
 
     def fold_lanes(self, op: ops.TileReduce | ops.TileOnline | ops.TileFold) -> int:
-        """The lanes a fold along the axes of `op` takes."""
-        if id(op) in self.local_ops:
+        """The lanes a fold along the axes of `op` takes: one where a replay pins its tree, which one thread folds."""
+        if id(op) in self.local_ops or self.pin(op) is not None:
             return 1
         if isinstance(op, ops.TileFold):
             extent = prod(_tile(op.xs[0]).shape[axis] for axis in op.axes)
         else:
             extent = _tile(op.x).shape[op.axis]
         return min(self.machine.lanes(self.machine.size_class(extent)), self.threads)
+
+    def pin(self, op: Op) -> Tree | None:
+        """The tree a replay pins the reduction `op` to, None where it pins none."""
+        if not self.pins or not isinstance(op, ops.TileReduce):
+            return None
+        where = "" if op.span is None else f"{op.span.line}:{op.span.col}"
+        return self.pins.get((fold_name(op.op, f"axis {op.axis}", _tile(op.x).shape), where))
 
     def space(self, view: Value) -> Space:
         """The memory space of the tensor a view looks at."""
@@ -1607,17 +1620,15 @@ class Lowering(Rewriter):
             order = Blocks(size=width, inner=Halving(count=width), outer=Chain(count=blocks))
         if tree:
             order = Strides(lanes=lanes, inner=order, outer=self.plan.machine.lane_tree(lanes))
+        pin = self.plan.pin(op)
+        why = (
+            f"extent {extent} is {where}: {lanes} lanes, {rounds} rounds each, "
+            f"{'folded pairwise as the lane tree does' if pairwise else folding}, combined over {joined}"
+        )
+        if pin is not None:
+            why = f"extent {extent} folded by one thread in the tree a replay pins, in place of this target's {order}"
         self.notes.append(
-            Decision(
-                "tiles",
-                f"{fold.kind} along {fold.along} of {list(tile.shape)}",
-                f"extent {extent} is {where}: {lanes} lanes, "
-                f"{rounds} rounds each, "
-                f"{'folded pairwise as the lane tree does' if pairwise else folding}, "
-                f"combined over {joined}",
-                op.span,
-                tree=order,
-            )
+            Decision("tiles", fold_name(fold.kind, fold.along, tile.shape), why, op.span, tree=pin or order)
         )
         lane = self.lane(lanes)
         in_place = isinstance(op, ops.TileReduce) and self.plan.reads_in_place(op)
@@ -1658,7 +1669,18 @@ class Lowering(Rewriter):
                 lambda left, right: combine(b, combining, left, right),
             )
 
-        if pairwise or blocked:
+        if pin is not None:
+            neutral = identity(b, combining, dtype)
+            past = pin.leaves > extent
+
+            def leaf(index: Value) -> Value:
+                inside = self.arith(Arith.LT, index, self.const(extent, INDEX)) if past else None
+                value, valid = contribution(index, inside)
+                widened = self.const(1, I32) if counting else self.typed_cast(value, dtype)
+                return widened if valid is None else b.select(valid, widened, neutral)
+
+            total = self.ordered(pin, leaf, combining, dtype)
+        elif pairwise or blocked:
             if blocks == 1:
                 total = block(None)
             else:
@@ -1703,6 +1725,57 @@ class Lowering(Rewriter):
         if fold.acc is not None:
             total = combine(b, combining, self.typed_cast(self.element(fold.acc, out).value, dtype), total)
         return total if fold.result == dtype else self.cast(total, fold.result)
+
+    def ordered(self, tree: Tree, leaf: Callable[[Value], Value], op: CombineOp, dtype: Dtype) -> Value:
+        """The leaves `leaf(i)` combined in the order of `tree` by one thread, slowly: what a replay folds in place of
+        this target's own order."""
+        b = self.builder
+
+        def offset(scale: int, outer: Value, inner: Value) -> Value:
+            return self.arith(Arith.ADD, self.arith(Arith.MUL, outer, self.const(scale, INDEX)), inner)
+
+        def totals(count: int, make: Callable[[Value], Value]) -> Value:
+            held = self.local(dtype, count)
+            with b.for_(Level.ELEMENTS, self.const(0, INDEX), self.const(count, INDEX), name="t") as loop, self.scope():
+                b.store(held, loop.index, make(loop.index))
+            return held
+
+        match tree:
+            case Chain(count=count):
+                with (
+                    b.for_(
+                        Level.ELEMENTS,
+                        self.const(0, INDEX),
+                        self.const(count, INDEX),
+                        inits=(identity(b, op, dtype),),
+                        name="j",
+                    ) as loop,
+                    self.scope(),
+                ):
+                    loop.yield_(combine(b, op, loop.carried[0], leaf(loop.index)))
+                return loop.results[0]
+            case Halving(count=count):
+                held, live, size = totals(count, leaf), count, 1 << max(count - 1, 0).bit_length()
+                while size > 1:
+                    size //= 2
+                    if live > size:
+                        stop = self.const(live - size, INDEX)
+                        with b.for_(Level.ELEMENTS, self.const(0, INDEX), stop, name="h") as loop, self.scope():
+                            partner = b.load(held, self.arith(Arith.ADD, loop.index, self.const(size, INDEX)))
+                            b.store(held, loop.index, combine(b, op, b.load(held, loop.index), partner))
+                    live = min(live, size)
+                return b.load(held, self.const(0, INDEX))
+            case Blocks(size=size, inner=inner, outer=outer):
+                held = totals(
+                    outer.leaves, lambda g: self.ordered(inner, lambda j: leaf(offset(size, g, j)), op, dtype)
+                )
+                return self.ordered(outer, lambda i: b.load(held, i), op, dtype)
+            case Strides(lanes=lanes, inner=inner, outer=outer):
+                held = totals(
+                    lanes, lambda lane: self.ordered(inner, lambda j: leaf(offset(lanes, j, lane)), op, dtype)
+                )
+                return self.ordered(outer, lambda i: b.load(held, i), op, dtype)
+        raise Refusal("tile.reduce", f"a replay pins it to `{tree}`, a tree this pass does not fold", None)
 
     def holds_registers(self, value: Value) -> bool:
         """Whether computing `value` reads a tile kept in registers, which the fold must name the register of."""
@@ -2021,7 +2094,7 @@ class TilesPass(Pass):
         kernel = _FoldFlips(kernel).run(kernel)
         order = kernel.contract.reduction_order if kernel.contract is not None else ReductionOrder.ROUTINE
         machine = Machine.of(context.target, context.threads, order, launch_rows(kernel))
-        return Lowering(Plan(kernel, machine), context).run(kernel)
+        return Lowering(Plan(kernel, machine, context.trees), context).run(kernel)
 
 
 __all__ = ["Distribution", "TilesPass"]

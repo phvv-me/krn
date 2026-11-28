@@ -2,6 +2,7 @@ from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING
 
 from ...errors import Span
+from ...trees import Pins
 from ..dataclass import node
 from .regions import Dispatches, Kernel
 
@@ -24,11 +25,13 @@ class Refusal(Exception):
 
 @node
 class Context:
-    """The target, the launch geometry and the threads of a block, which every pass reads."""
+    """The target, the launch geometry and the threads of a block, which every pass reads, and the trees a replay
+    pins reductions to."""
 
     target: Target
     geometry: Geometry
     threads: int
+    trees: Pins = ()
 
 
 class Pass(ABC):

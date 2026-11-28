@@ -1,10 +1,13 @@
 import re
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Generator, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 from ._internals.dataclass import Record
 
 type Join[V] = Callable[[V, V], V]
+type Pins = tuple[tuple[str, str, Tree], ...]
 TOKEN = re.compile(r"\s*([a-z]+|\d+|[(),])")
 
 
@@ -111,6 +114,25 @@ class Strides(Tree):
 
     def __str__(self) -> str:
         return f"strides({self.lanes}, {self.inner}, {self.outer})"
+
+
+_pinned: ContextVar[Pins] = ContextVar("krn_pinned_trees", default=())
+
+
+def pinned() -> Pins:
+    """The trees the launches of this context fold their reductions in, each as (the reduction, where it is written,
+    its tree): what a replay on another device sets, and nothing outside one."""
+    return _pinned.get()
+
+
+@contextmanager
+def pinning(trees: Pins) -> Generator[None]:
+    """While the block runs, a kernel is built to fold each reduction `trees` names in its tree, on one thread."""
+    token = _pinned.set(trees)
+    try:
+        yield
+    finally:
+        _pinned.reset(token)
 
 
 def _parsed(tokens: list[str]) -> tuple[Tree, list[str]]:

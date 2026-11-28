@@ -5,7 +5,9 @@ every device
 that order gives the device's bits. `krn.record()` keeps, for each launch in its block, the kernel's source digest,
 its target, its specialization, those trees and the digests of what it read and wrote, and no values. The receipt is
 saved, read back, and `krn.replay` runs the same launches against it, all of them or one alone: equal inputs give the
-recorded bits, and a changed input is named by the launch that read it.
+recorded bits, and a changed input is named by the launch that read it. A receipt recorded on one device replays on
+every other: there a kernel is built to fold each reduction in the recorded tree, on one thread, so a layer
+normalization written as a kernel gives the recorded bits where the device's own order gives others.
 
 Milestone: 5
 Topics: record and replay, receipts, reduction trees, explain, bit reproduction
@@ -33,6 +35,14 @@ ROWS, COLS = 8, 4096
 def row_sums(x: Matrix[T.f32], out: Matrix[T.f32]) -> None:
     rows, cols = block.tile(4), slice(0, 4096)
     out[rows, 0:1] = x[rows, cols].sum(axis=1, keepdims=True)
+
+
+@kernel
+def layer_norm(x: Matrix[T.f32], out: Matrix[T.f32]) -> None:
+    rows, cols = block.tile(4, 256)
+    values = x[rows, cols]
+    moved = values - values.mean(axis=1, keepdims=True)
+    out[rows, cols] = moved / math.sqrt((moved * moved).mean(axis=1, keepdims=True) + 0.00001)
 
 
 def model(x: np.ndarray, sums: np.ndarray, device: krn.host.Device) -> np.ndarray:
@@ -82,6 +92,27 @@ def main() -> None:
             log.info("%s: a changed input is refused: %s", device, error)
         else:
             raise AssertionError("a replay with another input matched the receipt")
+
+    narrow = np.ascontiguousarray(x[:, :256])
+    for source in krn.devices():
+        recorded = np.zeros_like(narrow)
+        with krn.record() as receipt:
+            layer_norm[source](narrow, recorded)
+        for other in krn.devices():
+            own, again = np.zeros_like(narrow), np.zeros_like(narrow)
+            layer_norm[other](narrow, own)
+            with krn.replay(receipt):
+                layer_norm[other](narrow, again)
+            assert np.array_equal(again.view(np.uint32), recorded.view(np.uint32))
+            differ = int((own.view(np.uint32) != recorded.view(np.uint32)).sum())
+            log.info(
+                "a layer normalization recorded on %s replays on %s to the recorded bits; that device's own order "
+                "differs in %d of %d values",
+                source.target.arch,
+                other.target.arch,
+                differ,
+                narrow.size,
+            )
 
 
 if __name__ == "__main__":

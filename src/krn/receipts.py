@@ -13,7 +13,7 @@ import numpy as np
 
 from ._internals.dataclass import value
 from .frontend.tensor import Tensor
-from .trees import Tree
+from .trees import Pins, Tree, pinned, pinning
 
 if TYPE_CHECKING:
     from .frontend.kernel import Keyword, Placed
@@ -96,11 +96,18 @@ class Session(ABC):
     def after(self, found: Launch) -> None:
         """What the session does with a launch that ran."""
 
+    def pins(self, kernel: str, target: str) -> Pins:
+        """The trees a launch of `kernel` on `target` must fold its reductions in, none unless a replay says so."""
+        return ()
+
     def launched(
         self, placed: Placed, args: tuple[HostArgument, ...], launch: Geometry | None, kwargs: Mapping[str, Keyword]
     ) -> Returned:
         """Run one launch, reading what decided its bits before it and what it wrote after."""
         explained = placed.explain(*args, launch=launch, **kwargs)
+        if pins := self.pins(placed.kernel.name, explained.target):
+            with pinning(pins):
+                return self.launched(placed, args, launch, kwargs)
         names = [name.removeprefix("param ") for name, *_ in explained.signature]
         held = dict(zip(names, args, strict=False)) | dict(kwargs)
         read, written = ({path.split(".")[0] for path in paths} for paths in (explained.reads, explained.writes))
@@ -142,7 +149,8 @@ class Replaying(Session):
     layer, one launch): each launch takes the first recorded launch of its kernel that it has not replayed yet and
     that read the same bits, and `missing` lists what the block did not cover."""
 
-    IDENTITY = ("source", "target", "key", "geometry", "trees")
+    IDENTITY = ("source", "trees")
+    PLACE = ("target", "key", "geometry")
 
     def __init__(self, receipt: Receipt) -> None:
         super().__init__()
@@ -163,12 +171,7 @@ class Replaying(Session):
         ]
         if not open_:
             raise ReplayMismatch(f"{where} is not in the receipt, or each recorded launch of it was replayed already")
-        same = [
-            index
-            for index, recorded in open_
-            if recorded.inputs == found.inputs
-            and all(getattr(recorded, name) == getattr(found, name) for name in self.IDENTITY)
-        ]
+        same = [index for index, recorded in open_ if not self._difference(found, recorded)]
         if not same:
             raise ReplayMismatch(f"{where} {self._difference(found, open_[0][1])}")
         self.matched.append(same[0])
@@ -178,12 +181,26 @@ class Replaying(Session):
             raise ReplayMismatch(f"{where} wrote other bits than the receipt records in {', '.join(names)}")
 
     def _difference(self, found: Launch, recorded: Launch) -> str:
-        """How a launch differs from the recorded launch of its kernel that it comes closest to in order."""
-        for name in self.IDENTITY:
+        """How a launch differs from a recorded launch of its kernel, empty when it is that launch again. A launch
+        on another target than the recorded one is compared by its source, trees and inputs."""
+        names = self.IDENTITY if recorded.target != found.target else (*self.IDENTITY, *self.PLACE)
+        for name in names:
             if (now := getattr(found, name)) != (then := getattr(recorded, name)):
                 return f"differs from the receipt in its {name}: recorded {then!r}, now {now!r}"
-        names = sorted({name for name, _ in set(found.inputs) ^ set(recorded.inputs)})
-        return f"read other bits than the receipt records in {', '.join(names)}"
+        if names := sorted({name for name, _ in set(found.inputs) ^ set(recorded.inputs)}):
+            return f"read other bits than the receipt records in {', '.join(names)}"
+        return ""
+
+    def pins(self, kernel: str, target: str) -> Pins:
+        """The trees of the next recorded launch of `kernel`, when it ran on another target and no pin is set yet."""
+        if pinned():
+            return ()
+        for index, recorded in enumerate(self.receipt.launches):
+            if index not in self.matched and recorded.kernel == kernel:
+                if recorded.target == target:
+                    return ()
+                return tuple((what, where, Tree.parse(tree)) for what, where, tree in recorded.trees)
+        return ()
 
 
 _session: ContextVar[Session | None] = ContextVar("krn_receipt_session", default=None)
