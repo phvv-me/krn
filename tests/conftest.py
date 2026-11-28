@@ -25,7 +25,6 @@ pytest_plugins = [
     "tests.helpers.lease",  # holds the card's lease across the CUDA tests of a hardware run
     "tests.helpers.sticky",  # ends a run at a sticky CUDA error, so `hardware_run` continues in a fresh process
     "tests.helpers.refusal_summary",  # prints the checked and not-run launch counts per device at the end
-    "tests.integration.math.options",  # `--all-cells`: measures every math cell, not only the changed ones
 ]
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -179,6 +178,10 @@ def optional_native_probes(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption("--require-hardware", action="store_true", help="fail if no selected device test passes")
+    # tests/integration/test_math_functions.py: which functions, types and targets a session checks
+    parser.addoption("--math", help="math functions to check, comma-separated, or `all`; the common ones when unset")
+    parser.addoption("--math-types", help="float types to check among f4, f6, f8, f16, bf16, f32; all when unset")
+    parser.addoption("--math-devices", help="words of a vendor or an arch (apple, sm_120); every device when unset")
 
 
 def _gil_reenabled() -> bool:
