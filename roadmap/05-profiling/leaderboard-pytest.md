@@ -60,9 +60,13 @@ and competitor, as a plot or a table.
 0. By pytest's own means (owner, 2026-11-28: "we can use proper pytest fixtures, plugins and marks to organize the
    benchmark correctly"). Done: every item carries marks for its language, size, type (`native` for the inputs' own),
    topics, `gpu` or `cpu` and its arch, so `pytest tests/bench -m "krn and softmax and small"` selects (6 items of
-   5,075 on the M4 Pro); a session that names no CPU runs the accelerators alone. Open: the items built by
-   `pytest_generate_tests` with real parameters and `size`, `dtype`, `device` and `language` fixtures in place of the
-   hand-made `pytest.Function` objects and the stash; `--bench-languages` and `--bench-size` then give way to `-m`.
+   5,075 on the M4 Pro); a session that names no CPU runs the accelerators alone. Done too: the items are pytest's
+   own. `@setup` is the mark `bench` on a plain function, `pytest_generate_tests` gives each test one parameter, the
+   fixture `cell` (a `Cell` of language, size class, number type and `Place`), and `size_class`, `case`, `data`,
+   `bench` and `device` are fixtures over it; a version in another language or one this environment refuses is a
+   module whose one function takes the same parameter. The hand-made `pytest.Function` objects, the `Refused` class,
+   4 stash keys and `setup(sizes=...)`, which no version used, are gone; the same 5,075 items collect. Open:
+   `--bench-languages` and `--bench-size` give way to `-m`, and the session's sizes become a fixture a test can ask for.
 1. Done 2026-11-28 (`1612a86`): the CLI, campaign and report layers deleted, 121k tokens to 54k; vector add and
    softmax run by plain pytest on the M4 Pro with the slimmed harness first on the path.
 2. The environments install the harness from `tests/bench/harness` (the workspace's `mb.toml`, a re-lock, each host's

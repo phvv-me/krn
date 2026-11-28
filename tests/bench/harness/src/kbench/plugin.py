@@ -9,7 +9,6 @@ import fcntl
 import functools
 import gc
 import importlib.util
-import inspect
 import logging
 import os
 import pkgutil
@@ -25,7 +24,7 @@ from datetime import UTC, datetime
 from functools import partial
 from itertools import product
 from pathlib import Path
-from types import FrameType
+from types import FrameType, SimpleNamespace
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
@@ -33,13 +32,14 @@ import pytest
 from _pytest.outcomes import Failed
 
 from . import languages, scaling
+from ._values import value
 from .callee import Callee
-from .common import RUNG, SET, Common, is_version
+from .common import SET, Common, is_version
 from .data import Data
 from .foreign import Run
 from .harness import Harness
 from .host import FOREIGN, UNKNOWN_MACHINE, Host, Machine, default
-from .marker import Setup
+from .marker import BENCH
 from .memory import Watch
 from .placement import UNPLACED, Call, Placement, Probe, RanOn
 from .profile import ProfileFields
@@ -55,6 +55,7 @@ LOCK_PATH = Path("/tmp/kbench.lock")
 # how long past its alarm a phase may still run before the process ends: a phase waiting in native code never sees the
 # alarm (an MPS command buffer that never completed, torch cumsum on the M4 Pro, 2026-11-23)
 STUCK_SECONDS = 30.0
+UNSUPPORTED = "unsupported"  # the name of the item of a version this environment cannot run
 STUCK_EXIT = 75  # the exit status of a session ended by a stuck phase, EX_TEMPFAIL
 
 
@@ -207,10 +208,10 @@ class Case:
     times and probes, and for a version in another language, the run its host opened. `cold` says no earlier test of
     the session ran this version file in this language, so its first call compiles."""
 
-    def __init__(self, *, item: pytest.Item, host: Host, cold: bool) -> None:
+    def __init__(self, *, item: pytest.Item, cell: Cell, host: Host, cold: bool) -> None:
         self.version = item.path
         self.cold = cold
-        language = _language(item)
+        language = cell.language
         derive = languages.get(language).derive
         protocol = item.config.stash[PROTOCOL]
         self.compiling = partial(_bounded, item, protocol.compile_seconds, "first call")  # its compile and run
@@ -220,7 +221,7 @@ class Case:
             None if derive is None else pkgutil.resolve_name(derive),
             self.compiling,
         )
-        self.data = Data(_common(item), item.stash[SIZE], item.stash.get(TYPE, None))
+        self.data = Data(_common(item), cell.size, cell.kind)
         self.host = host
         self.run: Run | None = None
 
@@ -232,17 +233,38 @@ class Case:
             self.run = None
 
 
+@value
+class Place[D]:
+    """A device a session's conftest lists under DEVICES: its position there, its label and the device."""
+
+    index: int
+    label: str
+    device: D
+
+
+@value
+class Cell[D]:
+    """What one benchmark item runs: a language (the file's own or one derived from it), a size class, the number type
+    it runs at beside its inputs' own, and the device it takes, None for a version that places itself."""
+
+    language: str
+    size: str
+    kind: str | None = None
+    place: Place[D] | None = None
+
+    def label(self, own: str) -> str:
+        """The item's id: its size class, type and device, after the language where it is not the file's `own`."""
+        parts = (None if self.language == own else self.language, self.size, self.kind, self.place and self.place.label)
+        return "-".join(part for part in parts if part)
+
+
 RECORDER = pytest.StashKey[Recorder]()
 RESULT = pytest.StashKey[Path]()
 DEVICES = pytest.StashKey[
     tuple[tuple[str, object], ...]
 ]()  # (label, device) pairs a session's conftest lists, in order
-PLACE = pytest.StashKey[tuple[int, str, object] | None]()  # the (position, label, device) of one item, None for none
-SIZE = pytest.StashKey[str]()
-TYPE = pytest.StashKey[str]()  # the number type of an item that runs at one beside its inputs' own
 CASE = pytest.StashKey[Case]()
 RAN = pytest.StashKey[set[tuple[Path, str]]]()  # the version files, with their languages, a test of this session ran
-LANGUAGE = pytest.StashKey[str]()  # the language of an item, its file's own or one derived from it
 LOCK = pytest.StashKey[MachineLock]()
 MACHINE = pytest.StashKey[Machine]()
 TIMEOUT = pytest.StashKey[float]()
@@ -275,14 +297,11 @@ class NamedRefusal(pytest.skip.Exception):
         return NamedRefusal.on(error, phrase="fp8e4nv not supported", reason="Triton has no float8_e4m3fn below sm_89")
 
 
-class Refused(pytest.Function):
-    """The one item of a size class of a version this environment cannot run: it is skipped, and its row says why."""
-
-
 class Version(pytest.Module):
     """A version file. Its `@setup` functions are its tests. A language that its common.toml lists as unsupported, or
-    whose imports this environment lacks, is never imported: each size class it would run is a `Refused` item. An import
-    that a `try` guards and this environment lacks too refuses the file the same way, once pytest reports it."""
+    whose imports this environment lacks, is never imported: each size class it would run is an item that skips with
+    the reason. An import that a `try` guards and this environment lacks too refuses the file the same way, once
+    pytest reports it."""
 
     def collect(self) -> Iterator[pytest.Item | pytest.Collector]:
         if (reason := self._unsupported()) is not None:
@@ -305,10 +324,10 @@ class Version(pytest.Module):
         return None
 
 
-class Foreign(pytest.File):
-    """A version file in a language other than Python. Its host's run is one item per size class of the example's
-    default sizes, as a Python version's test is. A language its common.toml lists as unsupported, or whose host reports
-    missing here, is refused the same way."""
+class Foreign(pytest.Module):
+    """A version file in a language other than Python, which no Python module holds. Its host's run is one item per
+    size class of the example's default sizes, as a Python version's test is. A language its common.toml lists as
+    unsupported, or whose host reports missing here, is refused the same way."""
 
     def collect(self) -> Iterator[pytest.Item]:
         language = languages.language_of(self.path)
@@ -316,22 +335,28 @@ class Foreign(pytest.File):
         if (reason := common.unsupported.get(language) or FOREIGN[self.path.suffix].missing()) is not None:
             yield from _refused(self, reason)
             return
-        for size in _default_sizes(common, self.config):
-            item = pytest.Function.from_parent(self, name=f"{language}[{size}]", callobj=_foreign)
-            item.stash[SIZE] = size
-            yield item
+        yield from _stubs(self, language, _foreign)
 
 
-def _refused(collector: pytest.Collector, reason: str) -> Iterator[Refused]:
-    """One `Refused` item per default size class of the example, each of which skips with `reason`."""
+def _refused(collector: pytest.Module, reason: str) -> list[pytest.Function]:
+    """One item per default size class of the example, each of which skips with `reason`."""
 
-    def refused(machine: Machine) -> None:
+    def refused(cell: Cell, machine: Machine) -> None:
         pytest.skip(reason)
 
-    for size in _default_sizes(Common.load(collector.path.parent), collector.config):
-        item = Refused.from_parent(collector, name=f"unsupported[{size}]", callobj=refused)
-        item.stash[SIZE] = size
-        yield item
+    return _stubs(collector, UNSUPPORTED, refused)
+
+
+def _stubs(collector: pytest.Module, name: str, function: Callable[..., None]) -> list[pytest.Function]:
+    """The items of a version file that is not imported: `function` under `name`, once per cell."""
+    collector.obj = SimpleNamespace(**{name: function})
+    return _items(collector, name, function)
+
+
+def _items(collector: pytest.Module, name: str, function: Callable[..., None]) -> list[pytest.Function]:
+    """The items pytest generates for `function`, one per cell `pytest_generate_tests` gives it, and none when the
+    session leaves it no size class to run."""
+    return [item for item in collector._genfunctions(name, function) if cell_of(item) is not None]
 
 
 def _foreign(case: Case) -> None:
@@ -421,6 +446,7 @@ def pytest_configure(config: pytest.Config) -> None:
     # Triton's autotuner keeps its choice on disk, as Helion's does: a campaign's unrecorded first round tunes, and the
     # recorded rounds, held to the 10 s compile bound, read the choice back instead of tuning again
     os.environ.setdefault("TRITON_CACHE_AUTOTUNING", "1")
+    config.addinivalue_line("markers", f"{BENCH}: the test of a benchmark version file, which `@setup` marks")
     config.stash[RECORDER] = Recorder()
     lifted = config.getoption("bench_compile_seconds")
     config.stash[PROTOCOL] = Protocol() if lifted is None else Protocol(compile_seconds=lifted)
@@ -431,7 +457,7 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     if (chosen := config.getoption("bench_languages")) is None:
         return
     wanted = set(chosen.split(","))
-    kept = [item for item in items if SIZE not in item.stash or _language(item) in wanted]
+    kept = [item for item in items if (cell := cell_of(item)) is None or cell.language in wanted]
     deselected = [item for item in items if item not in kept]
     items[:] = kept
     config.hook.pytest_deselected(items=deselected)
@@ -442,7 +468,7 @@ def pytest_collection_finish(session: pytest.Session) -> None:
     host waits for it. A session of other tests takes no lock."""
     if session.config.getoption("bench_no_lock") or LOCK in session.config.stash:
         return
-    if any(SIZE in item.stash for item in session.items):
+    if any(cell_of(item) is not None for item in session.items):
         session.config.stash[LOCK] = MachineLock(LOCK_PATH)
 
 
@@ -457,43 +483,76 @@ def pytest_collect_file(file_path: Path, parent: pytest.Collector) -> pytest.Col
     return Version.from_parent(parent, path=file_path)
 
 
-def pytest_pycollect_makeitem(collector: pytest.Collector, name: str) -> list[pytest.Function] | None:
-    """Each `@setup` function becomes one test per size class it runs at, and one per device when it takes a `device`
-    argument: the devices the session's conftest lists under DEVICES, each with its label and its position."""
-    if not isinstance(collector, Version) or not isinstance(obj := getattr(collector.obj, name), Setup):
+def pytest_pycollect_makeitem(
+    collector: pytest.Collector, name: str, obj: Callable[..., None]
+) -> list[pytest.Function] | None:
+    """A `@setup` function of a version file is a test, whatever its name."""
+    if not isinstance(collector, Version) or all(found.name != BENCH for found in getattr(obj, "pytestmark", ())):
         return None
-    takes_device = "device" in inspect.signature(obj.function).parameters
-    devices = collector.config.stash.get(DEVICES, ()) if takes_device else ()
-    places = [(index, label, device) for index, (label, device) in enumerate(devices)]
-    if devices and (named := collector.config.getoption("--bench-places")):
-        places = [place for place in places if place[1] in named.split(",")]
+    return _items(collector, name, obj)
+
+
+def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
+    """One item a cell, as the parameter `cell`, marked by its language, size class, type and topics.
+
+    A `@setup` function runs each size class of the session in its file's language and in every language derived from
+    it, once more at each number type of an example it is written for, and on each device the session's conftest lists
+    when it takes a `device`. A version that is not imported runs each size class in its own language."""
+    collector = metafunc.definition.getparent(pytest.Module)
+    if not isinstance(collector, Version | Foreign):
+        return
+    config = metafunc.config
+    common = Common.load(collector.path.parent)
+    own = languages.language_of(collector.path)
+    sizes = _default_sizes(common, config)
+    if metafunc.definition.get_closest_marker(BENCH) is None:
+        cells = [Cell(language=own, size=size) for size in sizes]
+    else:
+        places = _places(config) if "device" in metafunc.fixturenames else [None]
+        runs = [own, *(name for name in languages.derived(own) if name not in common.unsupported)]
+        cells = [
+            Cell(language=language, size=size, kind=kind, place=place)
+            for language in runs
+            for size, kind, place in product(
+                sizes, [None, *common.types] if language in common.typed else [None], places
+            )
+        ]
+    marked = [
+        pytest.param(
+            cell,
+            id=cell.label(own),
+            marks=[mark(config, word) for word in (cell.language, cell.size, cell.kind or "native", *common.topics)],
+        )
+        for cell in cells
+    ]
+    metafunc.parametrize("cell", marked, indirect=True)
+
+
+def _places(config: pytest.Config) -> list[Place | None]:
+    """The devices the session's conftest lists under DEVICES, narrowed to the labels `--bench-places` names; one
+    empty place where it lists none."""
+    devices = config.stash.get(DEVICES, ())
+    places = [Place(index=index, label=label, device=device) for index, (label, device) in enumerate(devices)]
+    if devices and (named := config.getoption("--bench-places")):
+        places = [place for place in places if place.label in named.split(",")]
         if not places:
             labels = ", ".join(label for label, _ in devices)
             raise pytest.UsageError(f"--bench-places={named} names none of the devices: {labels}")
-    places = places or [None]
-    items = []
-    common = Common.load(collector.path.parent)
-    own = languages.language_of(collector.path)
-    # a derived language runs the same tests with its transform; one the example lists as unsupported runs none
-    runs = [own, *(name for name in languages.derived(own) if name not in common.unsupported)]
-    for language in runs:
-        # a version written for every number type of its example runs once more at each of them
-        kinds = [None, *common.types] if language in common.typed else [None]
-        for size, kind, place in product(_sizes_to_run(obj, common, collector.config), kinds, places):
-            label = f"{size}{'' if kind is None else f'-{kind}'}{'' if place is None else f'-{place[1]}'}"
-            label = label if language == own else f"{language}-{label}"
-            item = pytest.Function.from_parent(
-                collector, name=f"{name}[{label}]", callobj=obj.function, originalname=name
-            )
-            item.stash[SIZE] = size
-            item.stash[PLACE] = place
-            item.stash[LANGUAGE] = language
-            if kind is not None:
-                item.stash[TYPE] = kind
-            for word in (language, size, kind or "native", *common.topics):
-                item.add_marker(mark(collector.config, word))
-            items.append(item)
-    return items
+    return places or [None]
+
+
+def cell_of(item: pytest.Item) -> Cell | None:
+    """The cell of a benchmark item, None for any other test."""
+    spec = getattr(item, "callspec", None)
+    found = None if spec is None else spec.params.get("cell")
+    return found if isinstance(found, Cell) else None
+
+
+def _cell(item: pytest.Item) -> Cell:
+    """The cell of an item that is a benchmark's."""
+    if (cell := cell_of(item)) is None:
+        raise LookupError(f"{item.nodeid} is no benchmark item")
+    return cell
 
 
 def mark(config: pytest.Config, word: str) -> pytest.MarkDecorator:
@@ -507,7 +566,7 @@ def mark(config: pytest.Config, word: str) -> pytest.MarkDecorator:
 def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[None]) -> None:
     """Record one row per benchmark item, once its teardown has reported. The verdict of its setup or call waits for
     that report, so a teardown that overruns replaces it with `timeout` and the item keeps a single row."""
-    if SIZE not in item.stash or (call.when == "setup" and call.excinfo is None):
+    if cell_of(item) is None or (call.when == "setup" and call.excinfo is None):
         return
     if call.when != "teardown":
         item.stash[ROW] = _verdict(item, call)
@@ -523,7 +582,7 @@ def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[None]) ->
 def pytest_timeout_set_timer(item: pytest.Item, settings: Settings) -> bool | None:
     """Bound each phase of a benchmark item by the timeout, in place of pytest-timeout's alarm, which would cover the
     whole item and fire wherever the item stands. Any other item keeps pytest-timeout's alarm."""
-    if SIZE not in item.stash:
+    if cell_of(item) is None:
         return None
     item.stash[TIMEOUT] = settings.timeout
     return True
@@ -533,7 +592,7 @@ def pytest_timeout_set_timer(item: pytest.Item, settings: Settings) -> bool | No
 def pytest_runtest_setup(item: pytest.Item) -> Generator[None]:
     """Bound a benchmark item's setup by the timeout, and start the watch of its device memory before any fixture runs,
     so the baseline is the memory the process held when the case began."""
-    if SIZE in item.stash and (watch := _watch(item)) is not None:
+    if cell_of(item) is not None and (watch := _watch(item)) is not None:
         item.stash[WATCH] = watch
     with _bound(item, "setup"):
         yield
@@ -544,7 +603,7 @@ def pytest_runtest_call(item: pytest.Item) -> Generator[None]:
     """Bound a benchmark item's body by the timeout (its inputs placed and its output checked; the first call inside it
     is bounded by the protocol's `compile_seconds`), then measure the call once the body passed, bounded by
     `run_seconds`. Either overrun fails the call, so pytest reports it in the call's phase."""
-    if SIZE not in item.stash:
+    if cell_of(item) is None:
         yield
         return
     protocol = item.config.stash[PROTOCOL]
@@ -562,7 +621,7 @@ def pytest_runtest_teardown(item: pytest.Item) -> Generator[None]:
         try:
             yield
         finally:
-            if SIZE in item.stash:
+            if cell_of(item) is not None:
                 _release(item)
 
 
@@ -590,17 +649,23 @@ def machine(request: pytest.FixtureRequest, host: Host) -> Machine:
 
 
 @pytest.fixture
-def size_class(request: pytest.FixtureRequest) -> str:
-    """The size class of this test."""
-    return request.node.stash[SIZE]
+def cell(request: pytest.FixtureRequest) -> Cell:
+    """What this test runs: its language, size class, number type and device."""
+    return request.param
 
 
 @pytest.fixture
-def case(request: pytest.FixtureRequest, size_class: str, machine: Machine, host: Host) -> Case:
+def size_class(cell: Cell) -> str:
+    """The size class of this test."""
+    return cell.size
+
+
+@pytest.fixture
+def case(request: pytest.FixtureRequest, cell: Cell, machine: Machine, host: Host) -> Case:
     """The run of this test, which the plugin keeps to record it. `machine` is set up so every row names the machine."""
     ran = request.config.stash.setdefault(RAN, set())
-    run = (request.path, _language(request.node))
-    built = Case(item=request.node, host=host, cold=run not in ran)
+    run = (request.path, cell.language)
+    built = Case(item=request.node, cell=cell, host=host, cold=run not in ran)
     ran.add(run)
     request.node.stash[CASE] = built
     return built
@@ -618,23 +683,8 @@ def bench(case: Case) -> Bench:
     return case.bench
 
 
-def _sizes_to_run(setup: Setup, common: Common, config: pytest.Config) -> tuple[str, ...]:
-    """The size classes of a test: its own `sizes`, else the session's default for its example.
-
-    In a ladder session a test with its own `sizes` climbs the ladder only when they name the timed class the ladder
-    ends at, and in a grid session it runs the grid only when they name `kb`, the sizes the grid is laid over."""
-    default = _default_sizes(common, config)
-    if not setup.sizes:
-        return default
-    if config.getoption("bench_grid"):
-        return default if "kb" in setup.sizes else ()
-    if config.getoption("bench_ladder"):
-        return tuple(size for size in default if size.partition(RUNG)[0] in setup.sizes)
-    return setup.sizes
-
-
 def _default_sizes(common: Common, config: pytest.Config) -> tuple[str, ...]:
-    """The size classes a session runs for one example unless a test names its own.
+    """The size classes a session runs for one example.
 
     They are `small` and the largest timed size the memory allows; exactly the classes `--bench-size` names that the
     example has; or the one size `--bench-set` names. Under `--bench-ladder` they are the rungs of the ladder that ends
@@ -677,15 +727,15 @@ def _tokens(version: Path) -> Tokens:
 def _device_label(item: pytest.Item, placed: Placement) -> str:
     """The name of the device an item ran on: the label the session's DEVICES gives it, else the name its records
     give."""
-    place = item.stash.get(PLACE, None)
-    return placed.device if place is None else place[1]
+    place = _cell(item).place
+    return placed.device if place is None else place.label
 
 
 def _device_index(item: pytest.Item, machine: Machine) -> int | None:
     """The position of the device an item runs on in the session's DEVICES, so each device of one machine is its own
     row; the machine's index for an item that takes no device."""
-    place = item.stash.get(PLACE, None)
-    return machine.index if place is None else place[0]
+    place = _cell(item).place
+    return machine.index if place is None else place.index
 
 
 def _watch(item: pytest.Item) -> Watch | None:
@@ -712,16 +762,17 @@ def _row(item: pytest.Item, status: str, error: str | None = None) -> Row:
     the max error of its check when it ran one."""
     version = item.path
     common = _common(item)
-    size_class = item.stash[SIZE]
+    cell = _cell(item)
+    size_class = cell.size
     sizes = common.at(size_class)
     machine = item.config.stash.get(MACHINE, UNKNOWN_MACHINE)
     tokens = _tokens(version)
     case = item.stash.get(CASE, None)
-    language = _language(item)
+    language = cell.language
     placed = _placed(case, machine)
     return Row(
         arch=machine.arch,
-        bytes=common.work.moved(sizes, item.stash.get(TYPE, None)),
+        bytes=common.work.moved(sizes, cell.kind),
         cpu=machine.cpu,
         device=_device_label(item, placed),
         device_index=_device_index(item, machine),
@@ -742,7 +793,7 @@ def _row(item: pytest.Item, status: str, error: str | None = None) -> Row:
         peak_device_bytes=_peak_device_bytes(item, placed),
         ran_on=placed.ran_on,
         size_class=size_class,
-        dtype=item.stash.get(TYPE, None) or next(iter(common.inputs.values())).dtype,
+        dtype=cell.kind or next(iter(common.inputs.values())).dtype,
         source_sha256=source_sha256(version),
         status=status,
         tokens_implementation=size_geomean(tokens.implementation),
@@ -847,7 +898,7 @@ def _artifact(item: pytest.Item) -> Path | None:
     result file, or None when the session names no result file."""
     if (result := _result(item.config)) is None:
         return None
-    name = f"{item.path.parent.name}-{_language(item)}-{item.stash[SIZE]}.json"
+    name = f"{item.path.parent.name}-{_language(item)}-{_cell(item).size}.json"
     return result.with_name(f"{result.stem}.profiles") / name
 
 
@@ -881,7 +932,7 @@ def _verdict(item: pytest.Item, call: pytest.CallInfo[None]) -> Row:
             return _row(item, "timeout", exc.reason)
         case NamedRefusal():
             return _row(item, "unsupported", _error_text(exc))
-        case pytest.skip.Exception() if isinstance(item, Refused):
+        case pytest.skip.Exception() if getattr(item, "originalname", None) == UNSUPPORTED:
             return _row(item, "unsupported", _error_text(exc))
         case pytest.skip.Exception():
             return _row(item, "skipped", _error_text(exc))
@@ -897,8 +948,8 @@ def _overrun(call: pytest.CallInfo[None]) -> Overrun | None:
 
 
 def _language(item: pytest.Item) -> str:
-    """The language an item times: the one collection gave it, else its file's, as a refused item's is."""
-    return item.stash.get(LANGUAGE, None) or languages.language_of(item.path)
+    """The language an item times: its file's own, or one derived from it."""
+    return _cell(item).language
 
 
 def _bound(item: pytest.Item, phase: str) -> AbstractContextManager[None]:

@@ -1,34 +1,12 @@
-"""The `@setup` marker of a version file: the test its function is, and the size classes it runs at."""
+"""The `@setup` marker of a version file: the test its function is."""
 
 from collections.abc import Callable
-from typing import overload
 
-from ._values import value
+import pytest
 
-
-@value
-class Setup:
-    """A version file's test: the function the plugin runs, and the size classes it runs at.
-
-    sizes: empty for the example's default, else the size classes named here.
-    """
-
-    function: Callable[..., None]
-    sizes: tuple[str, ...] = ()
+BENCH = "bench"
 
 
-@overload
-def setup(function: Callable[..., None], /) -> Setup: ...
-
-
-@overload
-def setup(*, sizes: tuple[str, ...] = ()) -> Callable[[Callable[..., None]], Setup]: ...
-
-
-def setup(
-    function: Callable[..., None] | None = None, *, sizes: tuple[str, ...] = ()
-) -> Setup | Callable[[Callable[..., None]], Setup]:
-    """Mark a function as the test of its version file. `@setup(sizes=("small", "kb"))` narrows the size classes."""
-    if function is None:
-        return lambda fn: Setup(function=fn, sizes=sizes)
-    return Setup(function=function, sizes=sizes)
+def setup[**P](function: Callable[P, None]) -> Callable[P, None]:
+    """Mark a function as the test of its version file: the plugin collects it and gives it one item a cell."""
+    return getattr(pytest.mark, BENCH)(function)

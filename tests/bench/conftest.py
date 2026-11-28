@@ -1,5 +1,5 @@
 import pytest
-from kbench.plugin import DEVICES, PLACE, mark
+from kbench.plugin import DEVICES, Cell, cell_of, mark
 
 import krn
 from krn.facts.targets import CPU
@@ -15,11 +15,10 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     """Mark each placed item `gpu` or `cpu` and by its arch. A session that names no CPU (`-m cpu`, `--bench-places`)
     runs the accelerators alone, since the versions are written for them."""
     for item in items:
-        if (place := item.stash.get(PLACE, None)) is not None:
-            placed = place[2]
-            on_cpu = isinstance(placed, Device) and isinstance(placed.target, CPU)
+        if (cell := cell_of(item)) is not None and (place := cell.place) is not None:
+            on_cpu = isinstance(place.device, Device) and isinstance(place.device.target, CPU)
             item.add_marker(mark(config, "cpu" if on_cpu else "gpu"))
-            item.add_marker(mark(config, place[1]))
+            item.add_marker(mark(config, place.label))
     if "cpu" in (config.getoption("-m") or "") or config.getoption("--bench-places"):
         return
     off = [item for item in items if item.get_closest_marker("cpu") is not None]
@@ -28,6 +27,8 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
 
 
 @pytest.fixture
-def device(request: pytest.FixtureRequest) -> Device:
+def device(cell: Cell[Device]) -> Device:
     """The device of this item. kbench times each call through the host that owns this device."""
-    return request.node.stash[PLACE][2]
+    if cell.place is None:
+        raise pytest.UsageError("a version that takes `device` needs a session whose conftest lists devices")
+    return cell.place.device
