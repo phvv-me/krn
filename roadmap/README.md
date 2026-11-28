@@ -71,7 +71,12 @@ The dated sections this page held until 2026-11-18, the log of `krn.math` it hel
      (12, matvec and vecmat), cache hints (8), an element packed below a byte (6), a collective under a run-time
      lane mask (5), a block-scope atomic (4), a constant in a tile (4), `print` in a kernel (3), `async_copy` (2), a
      complex lane exchange (2).
-  5. `[ ]` The 5 hardware tests still failing on the M4 Pro (listed above).
+  5. `[ ]` The hardware tests still failing. On the M4 Pro, 5 (listed above). On silo's RTX 5080 (`sm_120a`), the
+     base `b43a0ab` ran 2,644 tests in 1 h 20 min: 2,578 passed, 14 failed, and all 218 examples it listed exit 0. Of
+     the 14, 5 are fixed since (the 4 litmus tests and `test_touched`), 4 are the M4 Pro's too (`test_fast_math`,
+     `test_narrow_formats`, `test_operation_forms[exp]`, `test_tensor_elementwise`), and 5 are the card's own:
+     `test_capability_errors` (2), `test_graph_capture_threads`, `test_opacity` and `test_portability`, 3 of them a
+     `KeyError: 'sm_120a'` in a table keyed by `sm_120`.
   6. `[ ]` Comments out of the code: only `TODO` and `FIXME` comments stay (and tool directives such as `# noqa`);
      no module docstrings; docstrings on functions and classes only, and short. Measured: comments 42k tokens,
      docstrings 378k of 1,507k.
