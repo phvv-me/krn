@@ -72,7 +72,8 @@ The dated sections this page held until 2026-11-18, the log of `krn.math` it hel
      docstrings 378k of 1,507k.
   7. `[ ]` Shorter names, close to PyTorch, CUDA and NumPy: `async_copy` becomes `copy`; the functions ending in
      `val` lose it (`polyval` becomes `poly`); a census of the public names first, then one rename a commit.
-  8. `[ ]` Fewer tokens by structure: imports (80k, 31k of them in `krn.math`), `compiler/capture.py` (one file of
+  8. `[~]` Fewer tokens by structure, measured and ordered in [token-levers.md](token-levers.md) (the leaderboard's
+     versions 1,188k, the roadmap 736k, the special functions 160k, `capture.py` 150k). First notes: imports (80k, 31k of them in `krn.math`), `compiler/capture.py` (one file of
      about 9,700 lines), third-party libraries in place of our code (Hypothesis and pytest plugins in the tests
      first).
   9. `[~]` The leaderboard ([#leaderboard-pytest](05-profiling/leaderboard-pytest.md)). Done: pytest alone, the
@@ -84,8 +85,8 @@ The dated sections this page held until 2026-11-18, the log of `krn.math` it hel
       downloads and parses, in the repository if they stay small, else a data branch; a page of the tool's
       evolution.
   11. `[~]` The PORTABLE drive holds the lake only. The owner confirmed that everything but `mainboard-lake` goes
-      (the replica included); the harness refuses an `rm` of a drive's top-level folders to an agent, so the owner
-      runs it. The mainboard skill and the workspace's AGENTS.md no longer name a replica there.
+      (the replica included); the ten folders sit in `/Volumes/PORTABLE/trash` (owner: "move the things to be
+      deleted from portable to a trash folder for now"), which the owner empties. The mainboard skill and the workspace's AGENTS.md no longer name a replica there.
   12. `[ ]` The roadmap itself: milestones broken down and reordered so nothing to do is lost; this list moves
       there.
   13. `[ ]` Push `main` once the gates pass, without publishing: the version stays at the released 0.0.1 until the
