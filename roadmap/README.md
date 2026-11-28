@@ -44,8 +44,12 @@ The dated sections this page held until 2026-11-18, the log of `krn.math` it hel
   1. `[x]` The state on GitHub and PyPI read; `main` holds the work, committed locally.
   2. `[x]` Modules nothing imports deleted (41.7k tokens).
   3. `[x]` The math table replaced by `tests/integration/test_math_functions.py`: the functions read from `krn.math`
-     by inspection, the common ones by default, `--math`, `--math-types`, `--math-devices` for the rest; types f4, f6,
-     f8, f16, bf16, f32 ("I don't think we need F64 or 128 by now").
+     by inspection, the common ones by default, `--math`, `--math-types`, `--math-devices` for the rest; types mx4,
+     mx6 and mx8 on vectors of 32-value blocks, and f16, bf16, f32 ("I don't think we need F64 or 128 by now"; "let's
+     focus on the ones that have scaling, because only those ones are actually useful in real cases").
+  3b. `[ ]` The same types everywhere: the leaderboard's `[types]` and the examples that use a bare f4, f6 or f8
+     element move to the block-scaled formats (MXFP4, MXFP6, MXFP8, NVFP4) on vectors sized in whole blocks ("the
+     size of the vector should be around the size of the scaling block").
   4. `[~]` The old printer path out. Done: its entry points (`backend.lower` of the CUDA, Metal and CPU backends, the
      kernel printer's `module`, the forced old path), so a form the IL does not take raises `FormNotImplemented`, a
      `NotImplementedError` that says it comes later. Open: the gate on the M4 Pro and silo; the tests and examples of
