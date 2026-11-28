@@ -68,6 +68,17 @@ class Trace:
         return (*rows, note)
 
     @property
+    def trees(self) -> tuple[tuple[str, str, str], ...]:
+        """The order of each reduction the passes built, as (the reduction, where it is written, its tree)."""
+        if self.planned is None:
+            return ()
+        return tuple(
+            (each.what, "" if each.span is None else f"{each.span.line}:{each.span.col}", str(each.tree))
+            for each in self.planned.decisions
+            if each.tree is not None
+        )
+
+    @property
     def planned_text(self) -> str:
         """The planned kernel as IL text, empty when the build never reached the planned stage. It is formatted when
         `explain()` asks, so a launch pays nothing for it."""

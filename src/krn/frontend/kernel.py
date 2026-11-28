@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Literal, cast, get_args, get_origin, overload
 
 import numpy as np
 
+from .. import receipts
 from .._devices import DeviceLookupError, PlacementError
 from .._internals import operation
 from .._internals.annotations import annotated, evaluated, parts, signature
@@ -74,7 +75,7 @@ class Kernel[**P, R = None, S = HostArgument, **Q = ...]:
         """Launch on the device these arguments place it on, evaluating the body's iteration space on them."""
         if (placed := self._placed.get(None)) is None:
             placed = self._placed[None] = Placed(self, None)
-        if (hot := placed.hot) is not None and hot.take(args, launch, kwargs):
+        if receipts.session() is None and (hot := placed.hot) is not None and hot.take(args, launch, kwargs):
             return None
         return self._launch(placed, args, launch, kwargs)
 
@@ -510,6 +511,8 @@ class Placed[**P, R]:
     def __call__[Return](
         self: Placed[P, Return], *args: HostArgument, launch: Launch | None = None, **kwargs: Keyword
     ) -> Return:
+        if (active := receipts.session()) is not None:
+            return cast("Return", active.launched(self, args, launch, kwargs))
         taken = (hot := self.hot) is not None and hot.take(args, launch, kwargs)
         return cast("Return", None if taken else self.run(args, launch, kwargs))
 

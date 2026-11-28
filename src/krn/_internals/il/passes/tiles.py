@@ -9,6 +9,7 @@ from krn.compiler.ir import Fn
 from krn.compiler.ir import Op as Arith
 from krn.compiler.layout import SHARED_ALIGNMENT
 
+from ....trees import Blocks, Chain, Halving, Strides, Tree
 from ...dataclass import node, value
 from .. import ops
 from ..builder import Rewriter
@@ -1599,6 +1600,13 @@ class Lowering(Rewriter):
             where = "a tile one thread holds" + (
                 "" if sized is SizeClass.THREAD else f", though its size class is {sized}: its items loop is not a grid"
             )
+        order: Tree = Chain(count=rounds)
+        if pairwise:
+            order = Halving(count=rounds)
+        elif blocked:
+            order = Blocks(size=width, inner=Halving(count=width), outer=Chain(count=blocks))
+        if tree:
+            order = Strides(lanes=lanes, inner=order, outer=self.plan.machine.lane_tree(lanes))
         self.notes.append(
             Decision(
                 "tiles",
@@ -1608,6 +1616,7 @@ class Lowering(Rewriter):
                 f"{'folded pairwise as the lane tree does' if pairwise else folding}, "
                 f"combined over {joined}",
                 op.span,
+                tree=order,
             )
         )
         lane = self.lane(lanes)

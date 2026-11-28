@@ -16,6 +16,7 @@ from ..types.numbers.scalar import Scalar
 from .dtypes import PY_INT
 from .ir import (
     Assign,
+    Atomic,
     Axis,
     Binary,
     Cast,
@@ -428,6 +429,17 @@ def closed(expression: Expr, definitions: Mapping[str, Expr]) -> Expr:
 def expressions(statement: Stmt) -> Iterator[Expr]:
     """The expressions a statement holds directly, not those of the statements nested in it."""
     return children(statement)
+
+
+def reads(kernel: Kernel) -> frozenset[tuple[str, ...]]:
+    """The paths of the tensors the kernel loads from, as `kernel.written` names the ones it stores to."""
+    return frozenset(
+        found.tensor.path
+        for statement in walk(kernel.body)
+        for expression in expressions(statement)
+        for found in nested(expression)
+        if isinstance(found, Load | TileLoad | Atomic)
+    )
 
 
 def nested(expression: Expr) -> Iterator[Expr]:

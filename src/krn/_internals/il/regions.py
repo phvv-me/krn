@@ -3,6 +3,7 @@ from dataclasses import field, replace
 from enum import StrEnum, auto
 from typing import TYPE_CHECKING
 
+from ...trees import Tree
 from ..dataclass import node
 from .types import Stage, Type
 from .values import Value
@@ -61,6 +62,7 @@ class Decision:
     why: str
     span: Span | None = None
     value: str = ""
+    tree: Tree | None = None
 
 
 @node

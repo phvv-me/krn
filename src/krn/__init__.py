@@ -57,6 +57,7 @@ from .layout import Aligned, ColMajor, Layout, RowMajor
 from .lib import lib
 from .lib.autodiff import Differentiable, differentiable
 from .math import bitcast
+from .receipts import Receipt, ReplayMismatch, record, replay
 from .runtime import host
 from .runtime.api import device, devices
 from .runtime.factories import asarray, full_like, ones, ones_like, tensor, zeros_like
@@ -117,6 +118,8 @@ __all__ = [
     "PrecisionWarning",
     "QMatrix",
     "QTile",
+    "Receipt",
+    "ReplayMismatch",
     "Reproducibility",
     "RowMajor",
     "Run",
@@ -167,6 +170,8 @@ __all__ = [
     "ones",
     "ones_like",
     "pipelined",
+    "record",
+    "replay",
     "requires",
     "rng",
     "shared_array",

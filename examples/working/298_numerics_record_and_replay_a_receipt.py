@@ -1,0 +1,89 @@
+"""Record what decided the bits of a row sum and a layer normalization, then replay them against the receipt, on
+every device
+
+`explain()` names the tree of each reduction the compiler builds, in closed form, and folding a row on the host in
+that order gives the device's bits. `krn.record()` keeps, for each launch in its block, the kernel's source digest,
+its target, its specialization, those trees and the digests of what it read and wrote, and no values. The receipt is
+saved, read back, and `krn.replay` runs the same launches against it, all of them or one alone: equal inputs give the
+recorded bits, and a changed input is named by the launch that read it.
+
+Milestone: 5
+Topics: record and replay, receipts, reduction trees, explain, bit reproduction
+Needs: 210_numerics_sum_rows_with_explicit_accumulators
+"""
+
+import logging
+import tempfile
+from functools import partial
+from pathlib import Path
+
+import numpy as np
+
+import krn
+from krn import Matrix, block, kernel, math
+from krn import types as T
+from krn.la import normalize
+from krn.trees import Tree
+
+log = logging.getLogger("298_numerics_record_and_replay_a_receipt")
+ROWS, COLS = 8, 4096
+
+
+@kernel
+def row_sums(x: Matrix[T.f32], out: Matrix[T.f32]) -> None:
+    rows, cols = block.tile(4), slice(0, 4096)
+    out[rows, 0:1] = x[rows, cols].sum(axis=1, keepdims=True)
+
+
+def model(x: np.ndarray, sums: np.ndarray, device: krn.host.Device) -> np.ndarray:
+    row_sums[device](x, sums)
+    return normalize(krn.tensor(x, device=device), center=math.mean, scale=partial(math.rms, eps=1e-5)).numpy()
+
+
+def main() -> None:
+    x = np.random.default_rng(0).standard_normal((ROWS, COLS)).astype(np.float32)
+    for device in krn.devices():
+        sums = np.zeros((ROWS, 1), np.float32)
+        (what, where, tree), *_ = row_sums[device].explain(x, sums).trees
+        with krn.record() as receipt:
+            normalized = model(x, sums, device)
+        folded = [Tree.parse(tree).fold(list(row), lambda a, b: np.float32(a + b), np.float32(-0.0)) for row in x]
+        assert np.array_equal(np.array(folded).view(np.uint32), sums[:, 0].view(np.uint32))
+        log.info("%s: %s at line %s is %s, and the host fold in that order gives its bits", device, what, where, tree)
+
+        with tempfile.TemporaryDirectory() as folder:
+            receipt.save(Path(folder) / "answer.receipt")
+            read = krn.Receipt.load(Path(folder) / "answer.receipt")
+        assert [launch.kernel for launch in read.launches] == [launch.kernel for launch in receipt.launches]
+        assert read.launches[0].tree(what) == Tree.parse(tree)
+
+        again = np.zeros_like(sums)
+        with krn.replay(read) as replayed:
+            repeated = model(x, again, device)
+        assert not replayed.missing
+        assert np.array_equal(again.view(np.uint32), sums.view(np.uint32))
+        assert np.array_equal(repeated.view(np.uint32), normalized.view(np.uint32))
+        log.info("%s: %d launches replayed to the recorded bits", device, len(read.launches))
+
+        with krn.replay(read) as part:
+            row_sums[device](x, np.zeros_like(sums))
+        assert [launch.kernel for launch in part.missing] == [launch.kernel for launch in read.launches[1:]]
+        log.info(
+            "%s: one launch replayed alone, and %d recorded launches are named as missing", device, len(part.missing)
+        )
+
+        changed = x.copy()
+        changed[3, 7] += 1.0
+        try:
+            with krn.replay(read):
+                model(changed, np.zeros_like(sums), device)
+        except krn.ReplayMismatch as error:
+            assert "launch 0 (row_sums" in str(error) and "read other bits" in str(error)
+            log.info("%s: a changed input is refused: %s", device, error)
+        else:
+            raise AssertionError("a replay with another input matched the receipt")
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    main()

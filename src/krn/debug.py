@@ -79,6 +79,9 @@ class Explanation:
     path: str = ""
     refusal: str = ""
     planned: str = ""
+    trees: tuple[tuple[str, str, str], ...] = ()
+    reads: tuple[str, ...] = ()
+    writes: tuple[str, ...] = ()
 
     @classmethod
     def refused(cls, kernel: str, placement: tuple[tuple[str, str, str], ...]) -> Self:

@@ -394,6 +394,9 @@ class Launcher[**P]:
             path=trace.path,
             refusal=trace.reason,
             planned=trace.planned_text,
+            trees=trace.trees,
+            reads=tuple(sorted(".".join(path) for path in space.reads(ir))),
+            writes=tuple(sorted(".".join(path) for path in ir.written)),
         )
 
     def submit(self, *args: HostArgument, **kwargs: HostArgument) -> Event:

@@ -9,6 +9,7 @@ from krn.compiler.ir import Fn
 from krn.compiler.ir import Op as Arith
 from krn.errors import Span
 from krn.facts.targets import REDUCTION_WARP, Target
+from krn.trees import Blocks, Chain, Halving, Tree
 
 from ..builder import Builder, Rewriter
 from ..context import Context, Pass, Refusal
@@ -268,6 +269,14 @@ class Machine:
     def segments(self, tree: int) -> int:
         return -(-self.threads // tree)
 
+    def lane_tree(self, lanes: int) -> Tree:
+        """The order the totals of `lanes` lanes are combined in: the lane tree of a group, or for a whole block the
+        lane tree of each segment and the segments' totals in segment order."""
+        width = min(self.reduction_width, lanes)
+        if lanes < self.threads or lanes <= width:
+            return Halving(count=lanes)
+        return Blocks(size=width, inner=Halving(count=width), outer=Chain(count=-(-lanes // width)))
+
     def chunks(self, elements: int) -> int:
         """The chunks a row of `elements` is cut into (`size.chunk_count`): 1 means the row stays one block."""
         return chunk_count(elements, self.threads, self.rows, self.resident)
@@ -377,7 +386,9 @@ class _Lowering(Rewriter):
         tree = self.machine.tree(what, op.span)
         segments = self.machine.segments(tree)
         how = "then lane 0 to every lane" if segments == 1 else "one shared slot a segment, two barriers"
-        self._decide(op, what, f"{segments} segments of {tree} lanes: a group reduce, {how}")
+        why = f"size class {SizeClass.BLOCK}: {segments} segments of {tree} lanes: a group reduce, {how}"
+        own = None if PINNED[0] in op.attrs else self.machine.lane_tree(self.machine.threads)
+        self.decisions.append(Decision("collectives", what, why, op.span, tree=own))
         with self.builder.at(op.span):
             self.bind(op.results[0], self._reduce(combining, self.lookup(op.xs[0]), tree))
 
