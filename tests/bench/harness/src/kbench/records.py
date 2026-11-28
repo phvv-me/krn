@@ -30,7 +30,7 @@ def exceeded(seconds: float) -> str:
 
 @value
 class Session:
-    """Where a row's process sits in a campaign (`kbench.campaign`): the campaign, whose name holds its seed, the
+    """Where a row's process sits in a campaign: the campaign, whose name holds its seed, the
     environment the process ran in, the replicate, and the position of the process in the order that replicate drew. A
     process is one session, so rows of equal sessions share a process, and the statistics pool a language's processes,
     not its samples. One language timed in two environments is two versions, which the cross-environment A/A
@@ -181,7 +181,7 @@ class Row:
     samples_effective: float | None = None  # the series' effective sample count (`kbench.protocol._effective`)
     samples_ns: tuple[int, ...] | None = None
     seed: int | None = None  # the seed the inputs were drawn from: the folder's, or `--bench-seed`'s
-    session: Session | None = None  # the timed series in run order, which `kbench.report best` reads
+    session: Session | None = None  # the timed series in run order
     stable: bool | None = None
     steady_batch_calls: int | None = None
     steady_drift: float | None = None
@@ -244,7 +244,7 @@ class ScalingRow:
 
 @value
 class TokenRow:
-    """The size of one version file, counted with no run by the census of `kbench.report tokens`. Its `status` is
+    """The size of one version file, counted with no run. Its `status` is
     `tokens`, which marks it as no measurement: the report reads it only to fill the token counts of the records with
     the same `source_sha256` and language. `kind` is the language's kind from `kbench.languages`, and `measured_at` the
     UTC time the file was counted, to the second."""

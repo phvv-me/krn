@@ -11,8 +11,7 @@ Two bounds are the protocol's too, and the bench plugin enforces them: a version
 process's build, start and first call), gets `compile_seconds`, and the timed series together get `run_seconds`; the
 rest of the body, its inputs placed and its output checked, has the item's timeout. Every count is a field of one value,
 loadable from TOML. Every callee is timed on one clock, the host clock around synchronizes, so no language is ranked on
-a device counter that another lacks. Versions are measured in separate processes in a seeded order by
-`kbench.campaign`."""
+a device counter that another lacks."""
 
 import gc
 import math

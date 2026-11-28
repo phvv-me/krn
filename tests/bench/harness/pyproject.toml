@@ -34,10 +34,6 @@ tokens = [
   "tiktoken>=0.14.0,<0.15",
   "tokenizers>=0.23.3,<0.24",
 ]
-# The maintenance CLI that writes the benchmark pages from the lake.
-report = ["cyclopts>=5.3.2,<6"]
-# The Bayesian comparison of `kbench.report best`, which the workspace's default environment carries.
-best = ["arviz>=1.3,<2", "nutpie>=0.16.11,<0.17", "pymc>=6.4,<7"]
 # The generic Metal timer, for a Mac environment without krn.
 apple = ["pyobjc-framework-Metal>=13,<14; sys_platform == 'darwin'"]
 # The generic CUDA timer, for a Linux environment without krn; cuda-core brings cuda-bindings.
