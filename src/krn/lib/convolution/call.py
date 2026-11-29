@@ -1,16 +1,26 @@
+import logging
+from collections.abc import Callable, Mapping
 from functools import cached_property
+from math import prod
+from time import perf_counter
 from typing import TYPE_CHECKING
 
 from ... import Tensor, Tiles, empty
 from ... import types as T
+from ..._internals.budget import BoundedMap
 from ..._internals.dataclass import value
-from .. import lib_cudnn
+from ...runtime.api import Stream
+from .. import lib_cudnn, lib_nv
+from ..lib import matmul
 from .constants import ROWS, TILE
 from .kernels import depthwise, pointwise, products
 from .window import Window
 
 if TYPE_CHECKING:
     from .conv import Axes, Conv
+
+log = logging.getLogger(__name__)
+_chosen: BoundedMap[lib_cudnn.Problem, str] = BoundedMap()
 
 
 @value
@@ -59,22 +69,44 @@ class Call[E: T.fp]:
     def taps(self) -> tuple[int, ...]:
         return _per_axis(tuple(self.w.shape[2:]), self.rank, 1)
 
-    def _launch_cudnn(self, out: Tensor[E]) -> None:
-        """The vendor's convolution: cuDNN reads a 1-D convolution as a 2-D one of height 1."""
+    @cached_property
+    def product(self) -> bool:
+        """Whether the call is one matrix product an image: a float32 1 x 1 convolution of one group, of stride 1 and
+        no padding, not transposed. The image as (channels, positions) is then the right operand as it lies."""
+        plain = self.conv.groups == 1 and not self.conv.transposed and self.x.dtype == T.f32
+        return plain and self.taps == self.stride == (1, 1, 1) and self.padding == (0, 0, 0)
+
+    @cached_property
+    def problem(self) -> lib_cudnn.Problem:
+        """The call as cuDNN reads it, a 1-D convolution as a 2-D one of height 1; it also names the call among the
+        measured routes."""
         kept = max(self.rank, 2)
         lead = (1,) * (kept - self.rank)
-        problem = lib_cudnn.Problem(
+        return lib_cudnn.Problem(
             dtype=self.x.dtype,
             x=(*self.x.shape[:2], *lead, *self.x.shape[2:]),
             w=(*self.w.shape[:2], *lead, *self.w.shape[2:]),
-            out=(*out.shape[:2], *lead, *out.shape[2:]),
+            out=(self.x.shape[0], self.filters, *self.sizes[3 - kept :]),
             stride=self.stride[3 - kept :],
             padding=self.padding[3 - kept :],
             dilation=self.dilation[3 - kept :],
             groups=self.conv.groups,
             transposed=self.conv.transposed,
         )
-        lib_cudnn.convolve(self.x, self.w, out, problem, self.x.device.launch_stream())
+
+    def _launch_product(self, out: Tensor[E]) -> None:
+        """A 1 x 1 convolution as the library product of the weights, (filters, channels), and each image, (channels,
+        positions), into the image's output."""
+        images, channels = self.x.shape[:2]
+        positions = prod(self.sizes)
+        weights = self.w.reshape(self.filters, channels)
+        x, held = self.x.reshape(images, channels, positions), out.reshape(images, self.filters, positions)
+        for image in range(images):
+            matmul(weights, lib_nv.slab(x, image), out=lib_nv.slab(held, image))
+
+    def _launch_cudnn(self, out: Tensor[E]) -> None:
+        """The vendor's convolution."""
+        lib_cudnn.convolve(self.x, self.w, out, self.problem, self.x.device.launch_stream())
 
     def _launch_depthwise(self, out: Tensor[E]) -> None:
         images, channels = self.x.shape[:2]
@@ -136,7 +168,8 @@ class Call[E: T.fp]:
         images, channels = self.x.shape[:2]
         out = empty((images, self.filters, *self.sizes[3 - self.rank :]), dtype=self.x.dtype, device=self.x.device)
         if lib_cudnn.takes(self.x):
-            self._launch_cudnn(out)
+            routes = {"cudnn": self._launch_cudnn} | ({"product": self._launch_product} if self.product else {})
+            _fastest(self.problem, routes, out, self.x.device.launch_stream())
             return out
         if self.stride[2] != 1 or (self.conv.transposed and self.stride != (1, 1, 1)):
             raise NotImplementedError(
@@ -151,6 +184,26 @@ class Call[E: T.fp]:
         else:
             self._launch_products(out)
         return out
+
+
+def _fastest[E: T.fp](
+    problem: lib_cudnn.Problem, routes: Mapping[str, Callable[[Tensor[E]], None]], out: Tensor[E], stream: Stream
+) -> None:
+    """Run the fastest of `routes` into `out`. The first call of a problem runs each route once to make its plans,
+    times one more run of each with the stream waited for, and keeps the name of the fastest for the later calls."""
+    if problem in _chosen:
+        routes[_chosen[problem]](out)
+        return
+    seconds = {}
+    for name, route in routes.items():
+        route(out)
+        lib_nv.sync(stream)
+        start = perf_counter()
+        route(out)
+        lib_nv.sync(stream)
+        seconds[name] = perf_counter() - start
+    chosen = _chosen.setdefault(problem, min(seconds, key=seconds.__getitem__))
+    log.info("conv: %s takes %s of %s", problem, chosen, seconds)
 
 
 def _per_axis(value: Axes, rank: int, fill: int) -> tuple[int, ...]:

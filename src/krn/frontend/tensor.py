@@ -213,6 +213,14 @@ class Tensor[E: Scalar, R: Rank = Rank]:
         """The reduction `op` in a new device tensor, which a backend computes."""
         raise TypeError(f"{type(self).__name__} names no device, so it has no storage to reduce")
 
+    @overload
+    def reshape(self, length: int, /) -> Tensor[E, L[1]]: ...
+    @overload
+    def reshape(self, rows: int, columns: int, /) -> Tensor[E, L[2]]: ...
+    @overload
+    def reshape(self, first: int, second: int, third: int, /) -> Tensor[E, L[3]]: ...
+    @overload
+    def reshape(self, *shape: int) -> Tensor[E]: ...
     def reshape(self, *shape: int) -> Tensor[E]:
         """The same storage seen with another shape of as many elements."""
         known = prod(extent for extent in shape if extent != -1)

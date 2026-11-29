@@ -96,8 +96,9 @@ class Session(ABC):
     def after(self, found: Launch) -> None:
         """What the session does with a launch that ran."""
 
-    def pins(self, kernel: str, target: str) -> Pins:
-        """The trees a launch of `kernel` on `target` must fold its reductions in, none unless a replay says so."""
+    def pins(self, kernel: str, target: str, trees: tuple[tuple[str, str, str], ...]) -> Pins:
+        """The trees a launch of `kernel` on `target` must fold its reductions in, none unless a replay says so; `trees`
+        are the ones the target folds them in by itself."""
         return ()
 
     def launched(
@@ -105,7 +106,7 @@ class Session(ABC):
     ) -> Returned:
         """Run one launch, reading what decided its bits before it and what it wrote after."""
         explained = placed.explain(*args, launch=launch, **kwargs)
-        if pins := self.pins(placed.kernel.name, explained.target):
+        if pins := self.pins(placed.kernel.name, explained.target, explained.trees):
             with pinning(pins):
                 return self.launched(placed, args, launch, kwargs)
         names = [name.removeprefix("param ") for name, *_ in explained.signature]
@@ -182,8 +183,10 @@ class Replaying(Session):
 
     def _difference(self, found: Launch, recorded: Launch) -> str:
         """How a launch differs from a recorded launch of its kernel, empty when it is that launch again. A launch
-        on another target than the recorded one is compared by its source, trees and inputs."""
-        names = self.IDENTITY if recorded.target != found.target else (*self.IDENTITY, *self.PLACE)
+        on another target than the recorded one, or one that folds in pinned trees, is compared by its source, trees
+        and inputs: its specialization is not the recorded one."""
+        moved = recorded.target != found.target or bool(pinned())
+        names = self.IDENTITY if moved else (*self.IDENTITY, *self.PLACE)
         for name in names:
             if (now := getattr(found, name)) != (then := getattr(recorded, name)):
                 return f"differs from the receipt in its {name}: recorded {then!r}, now {now!r}"
@@ -191,13 +194,15 @@ class Replaying(Session):
             return f"read other bits than the receipt records in {', '.join(names)}"
         return ""
 
-    def pins(self, kernel: str, target: str) -> Pins:
-        """The trees of the next recorded launch of `kernel`, when it ran on another target and no pin is set yet."""
+    def pins(self, kernel: str, target: str, trees: tuple[tuple[str, str, str], ...]) -> Pins:
+        """The trees of the next recorded launch of `kernel`, when no pin is set yet and this launch would fold in
+        other trees: it ran on another target, or the compiler has changed the order this target folds in since the
+        receipt was kept."""
         if pinned():
             return ()
         for index, recorded in enumerate(self.receipt.launches):
             if index not in self.matched and recorded.kernel == kernel:
-                if recorded.target == target:
+                if recorded.target == target and recorded.trees == trees:
                     return ()
                 return tuple((what, where, Tree.parse(tree)) for what, where, tree in recorded.trees)
         return ()

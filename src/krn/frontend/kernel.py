@@ -75,8 +75,10 @@ class Kernel[**P, R = None, S = HostArgument, **Q = ...]:
         """Launch on the device these arguments place it on, evaluating the body's iteration space on them."""
         if (placed := self._placed.get(None)) is None:
             placed = self._placed[None] = Placed(self, None)
-        if receipts.session() is None and (hot := placed.hot) is not None and hot.take(args, launch, kwargs):
-            return None
+        if receipts.session() is None:
+            for hot in placed.hots:
+                if hot.take(args, launch, kwargs):
+                    return None
         return self._launch(placed, args, launch, kwargs)
 
     @retained
@@ -456,8 +458,10 @@ class Placed[**P, R]:
             seen, self._seen = self._seen, tuple(map(id, values))
             if seen != self._seen:
                 return
-        self.hot = recent.launcher.hot(replay, call)
-        self._cold = None if self.hot is not None else replay
+        made = recent.launcher.hot(replay, call)
+        if made is not None:
+            self.hots = (made, *self.hots[: RECENTS - 1])
+        self._cold = None if made is not None else replay
 
     def _rest(self, launch: Launch | None, kwargs: Mapping[str, Keyword]) -> Rest:
         """What chooses a call's launcher besides its values (`Recent`)."""
@@ -518,8 +522,10 @@ class Placed[**P, R]:
     ) -> Return:
         if (active := receipts.session()) is not None:
             return cast("Return", active.launched(self, args, launch, kwargs))
-        taken = (hot := self.hot) is not None and hot.take(args, launch, kwargs)
-        return cast("Return", None if taken else self.run(args, launch, kwargs))
+        for hot in self.hots:
+            if hot.take(args, launch, kwargs):
+                return cast("Return", None)
+        return cast("Return", self.run(args, launch, kwargs))
 
     def run(self, args: tuple[HostArgument, ...], launch: Launch | None, kwargs: Mapping[str, Keyword]) -> Returned:
         """Launch one call, through one of the kernel's last encoded launches when this one matches it."""
@@ -570,7 +576,7 @@ class Placed[**P, R]:
     ) -> None:
         self.kernel, self.launch = cast("Kernel[P, R]", kernel), launch
         self.device, self.configuration = device, configuration
-        self.hot: Hot | None = None
+        self.hots: tuple[Hot, ...] = ()
         self._cold: Replay | None = None
         self._seen: tuple[int, ...] = ()
 

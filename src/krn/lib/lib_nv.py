@@ -1,9 +1,11 @@
 import threading
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
+from dataclasses import replace
 from functools import cache
 from importlib import import_module
 from types import ModuleType
+from typing import Literal as L
 from typing import Protocol, TypedDict, runtime_checkable
 
 from ..frontend.memory import Tensor, Vector
@@ -11,6 +13,7 @@ from ..layout import layout_of
 from ..runtime.api import Device, Stream
 from ..types.numbers.floating import FloatingPoint, bf16, f8e4m3fn, f8e5m2, f16, f32, f64
 from ..types.numbers.integer import u8
+from ..types.numbers.scalar import Scalar
 from .candidates import Declined
 
 _DATA_TYPES: dict[type[FloatingPoint], str] = {
@@ -76,6 +79,22 @@ def matrix_address(tensor: Tensor) -> tuple[int, bool]:
     if layout.contiguous and layout.order == (1, 0):
         return tensor.__cuda_array_interface__["data"][0], True
     return address(tensor), False
+
+
+def slab[E: Scalar](tensor: Tensor[E, L[3]], index: int) -> Tensor[E, L[2]]:
+    """The matrix `index` of a rank-3 device tensor along its first axis: a view of the same memory."""
+    from ..runtime.cuda_backend import CUDATensor
+
+    if not isinstance(tensor, CUDATensor):
+        raise TypeError(f"{type(tensor).__name__} is not CUDA device memory")
+    view = tensor._view
+    part = replace(
+        view,
+        shape=view.shape[1:],
+        byte_strides=view.byte_strides[1:],
+        byte_offset=view.byte_offset + index * view.byte_strides[0],
+    )
+    return CUDATensor(tensor._device, tensor.buffer, tensor.dtype, part, tensor._storage)
 
 
 def handle(stream: Stream) -> int:

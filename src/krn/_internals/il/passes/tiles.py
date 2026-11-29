@@ -1755,13 +1755,14 @@ class Lowering(Rewriter):
     def fold_run(self, fold: _Fold, loads: tuple[ops.TileLoad, ...]) -> int:
         """The consecutive elements one access of a fold reads, 1 for one at a time: the widest vector of the target
         that divides a row, where the fold computes each element from global tensors of whole-byte numbers and reduces
-        along their last axis."""
+        along their last axis, which each load keeps (a line along an earlier axis strides through memory)."""
         tile = _tile(fold.x)
         dtypes = [element(self.plan.made(load.view).ptr.type) for load in loads]
         if (
             not loads
             or len(tile.shape) - 1 not in fold.axes
             or any(d.sub_byte or d.part is not None or (d.is_int and d.bits < 8) for d in dtypes)
+            or not all(load.squeezed[-1] is False for load in loads)
         ):
             return 1
         width = self.wide_store_bytes // max(d.storage_bytes for d in dtypes)
