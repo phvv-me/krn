@@ -24,12 +24,12 @@ from ..frontend.memory import Matrix, Tensor, Vector
 from ..hw.system import System
 from ..runtime.api import Device, Stream, current_stream, default_device, place
 from ..runtime.settings import Settings, current_settings, retained
-from ..types.numbers.floating import FloatingPoint, f32, f64, fp, name_of, product_type
+from ..types.numbers.floating import FloatingPoint, f4e2m1, f6e2m3, f6e3m2, f16, f32, f64, fp, name_of, product_type
 
 if TYPE_CHECKING:
     from ..la.sparse import N2M4, NM, Coo, Rows
 
-from . import lib_cublaslt, lib_cusparse, lib_mps, lib_ours
+from . import lib_cublaslt, lib_cusparse, lib_kernels, lib_mps, lib_ours
 from .candidates import (
     PLANNED,
     Candidate,
@@ -56,7 +56,9 @@ from .candidates import (
 )
 
 log = logging.getLogger(__name__)
+NARROW = (f4e2m1, f6e2m3, f6e3m2)  # floats of fewer than 8 bits, each value exact in f16
 TUNE_MILLISECONDS = 20.0
+FAR = 2.0  # a candidate this many times slower than the fastest is timed no further
 TUNE_WINDOWS = 4
 
 
@@ -383,14 +385,19 @@ class Dispatcher:
         times: dict[str, float] = {}
         for sweep in (list(contest), list(reversed(contest))):
             for candidate in sweep:
-                if (milliseconds := await self._window(candidate, problem, operands, stream)) is not None:
+                fastest = min(times.values(), default=None)
+                if fastest is not None and times.get(candidate.name, 0.0) > FAR * fastest:
+                    continue
+                if (milliseconds := await self._window(candidate, problem, operands, stream, fastest)) is not None:
                     times[candidate.name] = min(milliseconds, times.get(candidate.name, milliseconds))
         return times
 
     async def _window[O: OperationOperands](
-        self, candidate: Candidate[O], problem: Problem, operands: O, stream: Stream
+        self, candidate: Candidate[O], problem: Problem, operands: O, stream: Stream, fastest: float | None
     ) -> float | None:
-        """Milliseconds per call of the best timed window of a candidate, or None if it declines the problem."""
+        """Milliseconds per call of the best timed window of a candidate, or None if it declines the problem. A
+        candidate whose first timed call is `FAR` times the `fastest` so far has lost, and its time is that call's: the
+        windows of a slow candidate on a large problem would hold the device for seconds."""
         try:
             candidate.run(problem, operands, stream)
         except (Declined, TargetError) as reason:
@@ -400,7 +407,10 @@ class Dispatcher:
         candidate.run(problem, operands, stream)
         probe = stream.record()
         await probe
-        repeats = min(max(int(TUNE_MILLISECONDS / max(probe.elapsed_since(begin), 1e-3)), 10), 2000)
+        first = probe.elapsed_since(begin)
+        if fastest is not None and first > FAR * fastest:
+            return first
+        repeats = min(max(int(TUNE_MILLISECONDS / max(first, 1e-3)), 2), 2000)
         windows = []
         for _ in range(TUNE_WINDOWS):
             begin = stream.record()
@@ -578,13 +588,24 @@ def matmul(
     require_stream_owner(stream.device, device)
     precision = Compute(precision)
     result = out if out is not None else device._empty(product_type(a.dtype, b.dtype), a.shape[0], b.shape[1])
-    problem = _matmul_problem(a, b, result.dtype, device.target, precision, epilogue, options, requirement)
+    left, right = _multiplied(a, device), _multiplied(b, device)
+    problem = _matmul_problem(left, right, result.dtype, device.target, precision, epilogue, options, requirement)
     if precision.reduced:
         caller = sys._getframe(2)
         _warn_reduced_accumulation(precision, device.target.arch, Span(caller.f_code.co_filename, caller.f_lineno, 1))
-    operands = Operands(a, b, result, bias)
+    operands = Operands(left, right, result, bias)
     dispatcher(device.target).launch(MatmulCandidate, problem, operands, stream)
     return result
+
+
+def _multiplied(x: Matrix, device: Device) -> Matrix:
+    """`x` as a product reads it. No library and no matrix unit multiplies an element of fewer than 8 bits, and every
+    value of one is exact in f16, so such an operand is widened to f16 on the device first."""
+    if x.dtype not in NARROW:
+        return x
+    wide = device._empty(f16, x.shape[0], x.shape[1])
+    lib_kernels.widened[device](x, wide)
+    return wide
 
 
 @retained

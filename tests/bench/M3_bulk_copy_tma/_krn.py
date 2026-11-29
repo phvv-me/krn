@@ -13,6 +13,7 @@ import numpy as np
 from kbench import setup
 from kbench.plugin import NamedRefusal
 
+import krn
 from krn import Blocks, Vector, block, grid, kernel, shared_array, thread
 from krn import types as T
 from krn.errors import TargetError
@@ -37,13 +38,13 @@ def bulk_copy_tile(x: Vector[T.i32], out: Vector[T.i32]) -> None:
 
 
 @setup
-def check(data, device):
+def check(data, bench, device):
     (values,) = data.inputs
-    x = np.floor(values).astype(np.int32).reshape(-1)
-    out = np.zeros_like(x)
+    x = krn.tensor(np.floor(values).astype(np.int32).reshape(-1), device=device)
+    out = krn.empty(x.shape[0], dtype=T.i32, device=device)
     try:
-        bulk_copy_tile[device](x, out, launch=Blocks(x.size // 256, threads=256))
+        bench(bulk_copy_tile[device])(x, out, launch=Blocks(x.shape[0] // 256, threads=256))
     except TargetError as error:
         assert "NVIDIA only" in str(error) and device.target.arch in str(error), str(error)
         raise NamedRefusal(f"unsupported on {device.target.arch}: {error.reason}") from error
-    data.check(out.astype(np.float64))
+    data.check(out.numpy().astype(np.float64))

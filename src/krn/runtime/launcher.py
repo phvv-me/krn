@@ -28,6 +28,7 @@ from .._internals.launch.capture import capture_kernel, capture_roles, constant_
 from .._internals.launch.repeat import Repeat, layout_key
 from .._internals.launch.staging import Uploads
 from ..backends.lanes import value_of
+from ..backends.phased import Phased
 from ..compiler import space
 from ..compiler.allocation import OutputPlan
 from ..compiler.artifacts import keep_launch, refuse_unadmitted
@@ -792,19 +793,35 @@ class Launcher[**P]:
                 held = self._buffers[key] = self.device._empty(to_sketch(dtype), count)
         return held
 
-    def _launch_phases(self, lowered: Lowered, values: tuple[HostArgument, ...], stream: Stream) -> Event:
-        """Launch the phases of a plan in order on one stream."""
+    def _launch_phases(
+        self, lowered: Lowered, values: tuple[HostArgument, ...], stream: Stream, *, fixed: bool
+    ) -> tuple[Event, Staged | None]:
+        """Launch the phases of a plan in order on one stream, each with its workspaces after the call's values; and
+        the encoded launch of them all, where the backend encodes every phase."""
         scalars = _entry_values(lowered, values)
-        buffers = {
-            name: self._workspace(stream, lowered, name, dtype, count)
-            for name, (dtype, count) in il_path.workspace_sizes(lowered.phases, scalars).items()
-        }
-        events = []
-        for phase in lowered.phases:
-            workspaces = tuple(buffers[il_path.buffer_name(workspace)] for workspace in phase.il.workspaces)
-            geometry = _planned_geometry(phase.il, scalars)
-            events.append(self.backend.launch(phase.lowered, (*values, *workspaces), geometry, stream))
-        return events[-1]
+        sizes = il_path.workspace_sizes(lowered.phases, scalars)
+
+        def workspaces(on: Stream) -> tuple[tuple[HostArgument, ...], ...]:
+            held = {name: self._workspace(on, lowered, name, dtype, count) for name, (dtype, count) in sizes.items()}
+            return tuple(
+                tuple(held[il_path.buffer_name(workspace)] for workspace in phase.il.workspaces)
+                for phase in lowered.phases
+            )
+
+        passed = [(*values, *buffers) for buffers in workspaces(stream)]
+        geometries = [_planned_geometry(phase.il, scalars) for phase in lowered.phases]
+        launches = list(zip(lowered.phases, passed, geometries, strict=True))
+        staged = (
+            [self.backend.stage(phase.lowered, given, geometry, stream) for phase, given, geometry in launches]
+            if fixed
+            else [None]
+        )
+        if None not in staged:
+            stream.admit(lowered.kernel.name, values)
+            phased = Phased(tuple(filter(None, staged)), workspaces, stream)
+            return phased.submit(stream, values), phased
+        events = [self.backend.launch(phase.lowered, given, geometry, stream) for phase, given, geometry in launches]
+        return events[-1], None
 
     def _launch(
         self,
@@ -820,7 +837,7 @@ class Launcher[**P]:
         origin = _caller_origin(name, self.device.target.arch, self.geometry)
         with snapshot_scope(self.snapshot), launched_from(origin):
             if lowered.phases:
-                return self._launch_phases(lowered, values, stream), None
+                return self._launch_phases(lowered, values, stream, fixed=fixed)
             if lowered.launch is not None:
                 geometry = _planned_geometry(lowered.launch, _entry_values(lowered, values))
             staged = self.backend.stage(lowered, values, geometry, stream) if fixed else None

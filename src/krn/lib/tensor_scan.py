@@ -2,14 +2,17 @@ from collections.abc import Callable
 
 from .. import Blocks, Const, Matrix, Tensor, Tiles, block, cg, kernel, math, pipelined, struct, zeros
 from .. import types as T
+from .._devices.access import require_stream_owner
 from ..compiler.dtypes import F32, Dtype, from_sketch, to_sketch
+from ..runtime.api import current_stream
 from ..runtime.factories import empty
 from ..types.numbers.floating import fp
 from ..types.numbers.integer import u1
 from ..types.numbers.scalar import Ordered
+from . import lib_cccl
 
 ROW_LANES = 512
-SCAN_STEP = 4
+SCAN_STEP = 4  # the values a lane keeps in registers a step, which `_four` reads once (8 measured slower)
 SCAN_WIDEST = 1024
 ROW_BLOCKS = 2048
 
@@ -133,61 +136,141 @@ def masked_cumsum_middle[E: T.Scalar, A: T.Scalar](
 
 @struct
 class Scan:
-    """The chunks of a row scan: the values of a chunk, a whole number of steps, and the lanes of its block."""
+    """A row scan: the values of a chunk (a whole number of steps), the lanes of its block, and its options. It
+    multiplies or adds, keeps for each element the fold of those before it, runs from the right, and reads a mask
+    that drops elements."""
 
     chunk: Const[int]
     lanes: Const[int]
+    product: Const[bool] = False
+    exclusive: Const[bool] = False
+    reverse: Const[bool] = False
+    masked: Const[bool] = False
 
 
 @kernel
-def scan_chunk_sums[E: T.Scalar, A: Ordered](x: Matrix[E], parts: Matrix[A], scan: Scan, acc: type[A]) -> None:
-    group = cg.this_thread_block()
+def _taken[A: Ordered](x, keep, row, c, scan: Scan, acc: type[A]) -> A:
+    """The value the scan folds at position `c` of its order: the row read from the right when the scan runs from
+    there, and zero where the mask drops the element."""
+    at = c
+    if scan.reverse:
+        at = x.shape[1] - 1 - c
+    value = x[row, at].to(acc)
+    if scan.masked:
+        value = math.where(keep[row, at], value, acc(0))
+    return value
+
+
+@kernel
+def _joined(a, b, scan: Scan):
+    """`a` and `b` multiplied or added, as the scan folds."""
+    return a * b if scan.product else a + b
+
+
+@kernel
+def _met(total, scan: Scan):
+    """`total` folded over the threads of the block."""
+    if scan.product:
+        return cg.this_thread_block().reduce(total, cg.times)
+    return cg.this_thread_block().reduce(total, cg.plus)
+
+
+@kernel
+def _identity[A: Ordered](scan: Scan, acc: type[A]) -> A:
+    """What the scan's fold starts from."""
+    return acc(1) if scan.product else acc(0)
+
+
+@kernel
+def scan_chunk_folds[E: T.Scalar, K: T.Scalar, A: Ordered](
+    x: Matrix[E], keep: Matrix[K], parts: Matrix[A], scan: Scan, acc: type[A]
+) -> None:
+    """The fold of each chunk of each row, one block a chunk."""
     row, part, lane = block.index().x, block.index().y, block.thread_rank()
-    total = acc(0)
+    total = _identity(scan, acc)
     for c in range(part * scan.chunk + lane, min((part + 1) * scan.chunk, x.shape[1]), scan.lanes):
-        total += x[row, c].to(acc)
-    total = group.reduce(total, cg.plus)
+        total = _joined(total, _taken(x, keep, row, c, scan, acc), scan)
+    total = _met(total, scan)
     if lane == 0:
         parts[row, part] = total
 
 
 @kernel
-def scan_rows[E: T.Scalar, D: T.Scalar, A: Ordered](
-    x: Matrix[E], parts: Matrix[A], out: Matrix[D], scan: Scan, acc: type[A]
+def scan_rows[E: T.Scalar, K: T.Scalar, D: T.Scalar, A: Ordered](
+    x: Matrix[E], keep: Matrix[K], parts: Matrix[A], out: Matrix[D], scan: Scan, acc: type[A]
 ) -> None:
+    """The scan of each chunk, one block a chunk: the fold of the chunks before it, then each lane's step of values
+    after the lanes before it."""
     group = cg.this_thread_block()
     row, part, lane = block.index().x, block.index().y, block.thread_rank()
-    carry = acc(0)
+    carry = _identity(scan, acc)
     for p in range(lane, part, scan.lanes):
-        carry += parts[row, p]
-    carry = group.reduce(carry, cg.plus)
+        carry = _joined(carry, parts[row, p], scan)
+    carry = _met(carry, scan)
     for start in range(part * scan.chunk, min((part + 1) * scan.chunk, x.shape[1]), scan.lanes * SCAN_STEP):
-        position = row, start + lane * SCAN_STEP
-        total: A = _lane_total(x, position, acc)
-        _lane_write(x, out, position, carry + group.inclusive_scan(total, cg.plus) - total, acc)
-        carry += group.reduce(total, cg.plus)
+        i = start + lane * SCAN_STEP
+        four = _four(x, keep, row, i, scan, acc)
+        total = _folded(four, scan)
+        if scan.product:
+            before = carry * group.exclusive_scan(total, cg.times, 1)
+        else:
+            before = carry + group.inclusive_scan(total, cg.plus) - total
+        _write_four(out, row, i, before, four, scan)
+        carry = _joined(carry, _met(total, scan), scan)
 
 
 @kernel
-def _lane_total[A: Ordered](x, position, acc: type[A]) -> A:
-    """The sum of a lane's values from `position`, in the accumulator."""
-    row, i = position
-    total = acc(0)
-    for k in range(SCAN_STEP):
-        if i + k < x.shape[1]:
-            total += x[row, i + k].to(acc)
-    return total
+def _four[A: Ordered](x, keep, row, c, scan: Scan, acc: type[A]):
+    """The four values from position `c` of the scan's order, read once: a lane keeps its step in registers."""
+    return (
+        _held(x, keep, row, c, scan, acc),
+        _held(x, keep, row, c + 1, scan, acc),
+        _held(x, keep, row, c + 2, scan, acc),
+        _held(x, keep, row, c + 3, scan, acc),
+    )
 
 
 @kernel
-def _lane_write[A: Ordered](x, out, position, before: A, acc: type[A]) -> None:
-    """A lane's running sums from `position`, each `before` plus the values up to it."""
-    row, i = position
-    running = before
-    for k in range(SCAN_STEP):
-        if i + k < x.shape[1]:
-            running += x[row, i + k].to(acc)
-            out[row, i + k] = running
+def _folded(four, scan: Scan):
+    """The fold of four values in order."""
+    first, second, third, fourth = four
+    return _joined(_joined(_joined(first, second, scan), third, scan), fourth, scan)
+
+
+@kernel
+def _write_four(out, row, c, running, four, scan: Scan):
+    """Write the running folds of four values from position `c`, and return the fold after them."""
+    first, second, third, fourth = four
+    running = _written(out, row, c, running, first, scan)
+    running = _written(out, row, c + 1, running, second, scan)
+    running = _written(out, row, c + 2, running, third, scan)
+    return _written(out, row, c + 3, running, fourth, scan)
+
+
+@kernel
+def _held[A: Ordered](x, keep, row, c, scan: Scan, acc: type[A]) -> A:
+    """The value the scan folds at position `c` of its order, read once and kept by its lane for its step of
+    `SCAN_STEP`; what the fold starts from past the end of the row."""
+    value = _identity(scan, acc)
+    if c < x.shape[1]:
+        value = _taken(x, keep, row, c, scan, acc)
+    return value
+
+
+@kernel
+def _written(out, row, c, running, value, scan: Scan):
+    """Write the running fold at position `c` of the scan's order, `running` with `value` joined, or `running` alone
+    for an exclusive scan, and return the fold after it."""
+    after = _joined(running, value, scan)
+    if c < out.shape[1]:
+        at = c
+        if scan.reverse:
+            at = out.shape[1] - 1 - c
+        if scan.exclusive:
+            out[row, at] = running
+        else:
+            out[row, at] = after
+    return after
 
 
 @kernel
@@ -226,20 +309,45 @@ def _softmax_rows(rows: Tensor) -> Tensor:
     return out
 
 
-def row_cumsum[R: T.Scalar](source: Tensor, result: type[R]) -> Tensor[R]:
-    """The cumsum of each row of a matrix, or of a vector as one row, in `result`."""
+def row_scan[R: T.Scalar](
+    source: Tensor,
+    result: type[R],
+    *,
+    product: bool = False,
+    exclusive: bool = False,
+    reverse: bool = False,
+    keep: Tensor | None = None,
+) -> Tensor[R]:
+    """The scan of each row of a matrix, or of a vector as one row, in `result`: a running sum, or a running product,
+    with the options of `Scan`; `keep` is the mask of the elements a masked sum reads."""
+    plain = not product and not reverse and keep is None and result == source.dtype
+    if len(source.shape) == 1 and plain and lib_cccl.takes(source):
+        out = source.device._empty(result, source.shape[0])
+        stream = current_stream.get() or source.device.default_stream
+        require_stream_owner(stream.device, source.device)
+        lib_cccl.cumsum(source, out, stream, exclusive=exclusive)
+        return out
     rows = source if len(source.shape) == 2 else source.reshape(1, source.shape[0])
     outer, n = rows.shape
-    acc, (scan, chunks) = (
+    acc, (plan, chunks) = (
         to_sketch(_working(from_sketch(source.dtype))),
         _scan_plan(outer, n, from_sketch(source.dtype)),
     )
+    scan = Scan(
+        chunk=plan.chunk,
+        lanes=plan.lanes,
+        product=product,
+        exclusive=exclusive,
+        reverse=reverse,
+        masked=keep is not None,
+    )
     parts = empty((outer, chunks), dtype=acc, device=source.device)
     out = empty((outer, n), dtype=result, device=source.device)
+    held = rows if keep is None else keep._reshape(rows.shape)  # an unmasked scan never reads it
     launch = Blocks(outer, chunks, threads=scan.lanes)
     if chunks > 1:
-        scan_chunk_sums(rows, parts, scan, acc=acc, launch=launch)
-    scan_rows(rows, parts, out, scan, acc=acc, launch=launch)
+        scan_chunk_folds(rows, held, parts, scan, acc=acc, launch=launch)
+    scan_rows(rows, held, parts, out, scan, acc=acc, launch=launch)
     return out if len(source.shape) == 2 else out.reshape(*source.shape)
 
 

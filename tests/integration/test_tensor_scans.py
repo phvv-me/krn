@@ -93,11 +93,24 @@ def test_cumprod_exclusive_reverse_and_masked_cumsum_match_numpy_on_every_axis_a
         np.testing.assert_array_equal(y.cumprod(1).numpy(), np.cumprod(ints.astype(np.int64), 1).astype(np.int32))
 
 
-def test_exclusive_reverse_and_masked_options_do_not_combine() -> None:
-    """Each option is one scan of its own, so combining them is refused by name before any launch."""
-    x = np.ones((4, 4), np.float32)
+def test_scan_options_combine_along_rows_and_not_along_another_axis() -> None:
+    """Along the rows of a matrix one scan takes every option, checked against NumPy. Along another axis each option is
+    a scan of its own, so combining them is refused by name before any launch."""
+    rng = np.random.default_rng(5)
+    a = rng.standard_normal((6, 301)).astype(np.float32)
+    keep = rng.random((6, 301)) < 0.6
+    whole, kept = a.astype(np.float64), np.where(keep, a.astype(np.float64), 0.0)
+    after = np.flip(np.cumsum(np.flip(whole, 1), 1), 1)
     for device in krn.devices():
+        x, mask = krn.tensor(a, device=device), krn.tensor(keep, device=device)
+        combined = {
+            "exclusive reverse": (x.cumsum(1, exclusive=True, reverse=True), after - whole),
+            "masked reverse": (x.cumsum(1, reverse=True, where=mask), np.flip(np.cumsum(np.flip(kept, 1), 1), 1)),
+            "masked exclusive": (x.cumsum(1, exclusive=True, where=mask), np.cumsum(kept, 1) - kept),
+        }
+        for name, (got, want) in combined.items():
+            np.testing.assert_allclose(got.numpy(), want, rtol=1e-4, atol=1e-4, err_msg=f"{name} on {device}")
         with pytest.raises(TypeError, match="exclusive reverse cumsum is not built"):
-            krn.tensor(x, device=device).cumsum(1, exclusive=True, reverse=True)
+            x.cumsum(0, exclusive=True, reverse=True)
         with pytest.raises(TypeError, match="masked cumsum takes no exclusive or reverse option"):
-            krn.tensor(x, device=device).cumsum(1, reverse=True, where=krn.tensor(x > 0, device=device))
+            x.cumsum(0, reverse=True, where=mask)

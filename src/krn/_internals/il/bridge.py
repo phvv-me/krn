@@ -4,7 +4,7 @@ from math import prod
 from typing import NoReturn
 
 from ...compiler import exits, ir
-from ...compiler.dtypes import I32, I64, PY_BOOL, PY_INT, U1, Dtype
+from ...compiler.dtypes import I32, I64, PY_BOOL, PY_INT, U1, U32, Dtype
 from ...compiler.plan import Plan, plan
 from ...compiler.space import expressions, joins, nested
 from ...compiler.validity import children, walk
@@ -64,6 +64,7 @@ GROUP_REDUCTIONS = {
     "warp.reduce_xor": CombineOp.XOR,
 }
 MATCHES = {"warp.match_any": MatchKind.ANY, "warp.match_all": MatchKind.ALL}
+AMONG = {"warp.all": ir.Op.EQ, "warp.any": ir.Op.NE}  # a vote among named lanes, as a test of their ballot
 EFFECTFUL_PREFIXES = (
     "warp.",
     "block.",
@@ -719,10 +720,14 @@ class Bridge:
             return self._shuffle(e, SHUFFLES[name])
         if name in VOTES:
             kind, scope = VOTES[name]
+            if name in AMONG and not self._full(args[1]):
+                votes, members = self._among(e)
+                return self.b.binary(AMONG[name], votes, members if kind is VoteKind.ALL else self.b.const(0, U32))
             self._checked_mask(e, args[1:])
             return self._define(ops.Vote(kind, self._value(args[0]), scope), e.type, e.span)
         if name == "warp.ballot":
-            self._checked_mask(e, args[1:])
+            if not self._full(args[1]):
+                return self._as(self._among(e)[0], self._type(e.type, e.span))
             return self._define(ops.Ballot(self._value(args[0])), e.type, e.span)
         if name in GROUP_REDUCTIONS:
             self._checked_mask(e, args[1:])
@@ -753,6 +758,14 @@ class Bridge:
             )
         self._checked_mask(e, (mask,))
         return self._define(ops.Shuffle(mode, self._value(x), self._value(lane), int(width.value)), e.type, e.span)
+
+    def _among(self, e: ir.Intrinsic) -> tuple[Value, Value]:
+        """The votes of `e` among the lanes its run-time mask names, and that mask, as words of 32 bits. Every lane of
+        the group votes and the mask keeps the members' bits, which is what a vote among the members returns to each
+        of them; a lane outside the mask receives the same word."""
+        predicate, mask = e.args
+        members = self._as(self._value(mask), U32)
+        return self.b.binary(ir.Op.AND, self.b.ballot(self._value(predicate)), members), members
 
     def _full(self, mask: ir.Expr) -> bool:
         """Whether `mask` is a constant that names every lane of a warp, which the IL's group operations assume."""

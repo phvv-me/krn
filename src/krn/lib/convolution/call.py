@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 from ... import Tensor, Tiles, empty
 from ... import types as T
 from ..._internals.dataclass import value
+from .. import lib_cudnn
 from .constants import ROWS, TILE
 from .kernels import depthwise, pointwise, products
 from .window import Window
@@ -41,7 +42,9 @@ class Call[E: T.fp]:
         """The output's depth, height and width."""
         extents = zip(self.spatial, self.stride, self.padding, self.dilation, self.taps, strict=True)
         if self.conv.transposed:
-            return tuple((i - 1) * s - 2 * p + d * (k - 1) + 1 for i, s, p, d, k in extents)
+            extra = _per_axis(self.conv.output_padding, self.rank, 0)
+            sizes = ((i - 1) * s - 2 * p + d * (k - 1) + 1 for i, s, p, d, k in extents)
+            return tuple(size + more for size, more in zip(sizes, extra, strict=True))
         return tuple((i + 2 * p - d * (k - 1) - 1) // s + 1 for i, s, p, d, k in extents)
 
     @cached_property
@@ -55,6 +58,23 @@ class Call[E: T.fp]:
     @cached_property
     def taps(self) -> tuple[int, ...]:
         return _per_axis(tuple(self.w.shape[2:]), self.rank, 1)
+
+    def _launch_cudnn(self, out: Tensor[E]) -> None:
+        """The vendor's convolution: cuDNN reads a 1-D convolution as a 2-D one of height 1."""
+        kept = max(self.rank, 2)
+        lead = (1,) * (kept - self.rank)
+        problem = lib_cudnn.Problem(
+            dtype=self.x.dtype,
+            x=(*self.x.shape[:2], *lead, *self.x.shape[2:]),
+            w=(*self.w.shape[:2], *lead, *self.w.shape[2:]),
+            out=(*out.shape[:2], *lead, *out.shape[2:]),
+            stride=self.stride[3 - kept :],
+            padding=self.padding[3 - kept :],
+            dilation=self.dilation[3 - kept :],
+            groups=self.conv.groups,
+            transposed=self.conv.transposed,
+        )
+        lib_cudnn.convolve(self.x, self.w, out, problem, self.x.device.launch_stream())
 
     def _launch_depthwise(self, out: Tensor[E]) -> None:
         images, channels = self.x.shape[:2]
@@ -113,14 +133,17 @@ class Call[E: T.fp]:
 
     def run(self) -> Tensor[E]:
         """The output, from the depthwise, the pointwise or the general kernel, whichever the arguments take."""
+        images, channels = self.x.shape[:2]
+        out = empty((images, self.filters, *self.sizes[3 - self.rank :]), dtype=self.x.dtype, device=self.x.device)
+        if lib_cudnn.takes(self.x):
+            self._launch_cudnn(out)
+            return out
         if self.stride[2] != 1 or (self.conv.transposed and self.stride != (1, 1, 1)):
             raise NotImplementedError(
                 f"krn.lib.convolution.Conv: stride {self.stride[3 - self.rank :]} reads every stride-th input column "
                 f"{'of a transposed convolution ' if self.conv.transposed else ''}through a strided tile read, which "
                 "the IL does not build yet; stride 1 along the last axis (along every axis when transposed) is built"
             )
-        images, channels = self.x.shape[:2]
-        out = empty((images, self.filters, *self.sizes[3 - self.rank :]), dtype=self.x.dtype, device=self.x.device)
         if self.conv.groups == channels == self.filters and not self.conv.transposed and self.stride[1] == 1:
             self._launch_depthwise(out)
         elif self.taps == self.stride == (1, 1, 1) and self.padding == (0, 0, 0):

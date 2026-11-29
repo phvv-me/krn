@@ -1,5 +1,5 @@
 from ..._internals.forms import RealVersioned
-from ._base import Apple, f32, fp, math, operation
+from ._base import NV, Apple, f32, fp, math, operation
 from ._stirling_series import _stirling_series
 
 
@@ -79,9 +79,9 @@ def gamma[F: fp](x: F) -> F:
     return x if x == math.inf else result
 
 
-@gamma.on(Apple, method="approx")
+@gamma.on(Apple | NV, method="approx")
 def _(x: f32):
-    """The approximate gamma of an f32 on an Apple GPU: its sign times the exponential of the approximate gammaln."""
+    """The approximate gamma of an f32 on a GPU: its sign times the exponential of the approximate gammaln."""
     value = math.gammasgn(x) * math.exp(math.gammaln(x), method="precise")
     pole = x < 0.0 and x == math.floor(x)
     return math.nan if pole else value

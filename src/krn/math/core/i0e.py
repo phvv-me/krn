@@ -1,5 +1,5 @@
 from ..._internals.forms import RealVersioned
-from ._base import Apple, f32, fp, math, operation
+from ._base import NV, Apple, f32, fp, math, operation
 from ._i0_series import _i0_series
 from ._i0e_above_8 import _i0e_above_8
 from .constants import BESSEL_I_EDGE, I0_FAR_TERMS, I0_NEAR_TERMS
@@ -16,9 +16,9 @@ def i0e[F: fp](x: F) -> F:
     return math.where(ax == math.inf, 0.0, value)
 
 
-@i0e.on(Apple, method="approx")
+@i0e.on(Apple | NV, method="approx")
 def _(x: f32):
-    """The approximate e**-|x| I0(x) of an f32 on an Apple GPU: two series fitted here, split at 8."""
+    """The approximate e**-|x| I0(x) of an f32 on a GPU: two series fitted here, split at 8."""
     size = math.abs(x)
     near = math.exp(-size) * math.poly(size * size, I0_NEAR_TERMS)
     held = math.fmax(size, BESSEL_I_EDGE)

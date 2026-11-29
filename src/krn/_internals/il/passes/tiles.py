@@ -29,6 +29,7 @@ SERIAL_TABLE_ELEMENTS = 1 << 16
 REPLICATED_ELEMENTS = 32
 ELEMENT_SCOPE = (("scope", "element"),)
 TREE_ROUNDS = 64
+UNROLLED = 8
 VECTOR_OPS = 4096
 STAGE_RUN = 8
 RECOMPUTE_OPS = 64
@@ -1594,7 +1595,13 @@ class Lowering(Rewriter):
         dtype = I32 if counting else accumulator(tile.dtype, fold.kind)
         frame_dist = self.plan.dist(fold.x, op)
         lanes = self.plan.fold_lanes(op)
-        rounds = -(-extent // lanes) if tree else extent
+        pin = self.plan.pin(op)
+        in_place = isinstance(op, ops.TileReduce) and self.plan.reads_in_place(op)
+        held_here = in_place and self.holds_registers(fold.x)
+        loads = () if counting or pin is not None or held_here else self.plan.vector_loads(fold.x) or ()
+        run = self.fold_run(fold, loads)
+        units = extent // run
+        rounds = -(-units // lanes) if tree else units
         pairwise = not counting and dtype.is_float and 1 < rounds <= TREE_ROUNDS
         blocked = (
             not counting and dtype.is_float and combining in (CombineOp.ADD, CombineOp.MUL) and rounds > TREE_ROUNDS
@@ -1620,7 +1627,9 @@ class Lowering(Rewriter):
             order = Blocks(size=width, inner=Halving(count=width), outer=Chain(count=blocks))
         if tree:
             order = Strides(lanes=lanes, inner=order, outer=self.plan.machine.lane_tree(lanes))
-        pin = self.plan.pin(op)
+        if run > 1:
+            order = Blocks(size=run, inner=Halving(count=run), outer=order)
+            where = f"{where}, read {run} consecutive elements an access"
         why = (
             f"extent {extent} is {where}: {lanes} lanes, {rounds} rounds each, "
             f"{'folded pairwise as the lane tree does' if pairwise else folding}, combined over {joined}"
@@ -1631,7 +1640,6 @@ class Lowering(Rewriter):
             Decision("tiles", fold_name(fold.kind, fold.along, tile.shape), why, op.span, tree=pin or order)
         )
         lane = self.lane(lanes)
-        in_place = isinstance(op, ops.TileReduce) and self.plan.reads_in_place(op)
         slots = fold.slots(out, len(tile.shape))
 
         def contribution(index: Value, inside: Value | None = None) -> tuple[Value, Value | None]:
@@ -1640,8 +1648,12 @@ class Lowering(Rewriter):
             if inside is not None:
                 index = b.select(inside, index, self.const(rounds - 1, INDEX))
             k = self.arith(Arith.ADD, self.arith(Arith.MUL, index, self.const(lanes, INDEX)), lane) if tree else index
-            guard = None if not tree or rounds * lanes == extent else self.arith(Arith.LT, k, self.const(extent, INDEX))
-            where = iter(self.unravel(k if guard is None else b.select(guard, k, self.const(0, INDEX)), reduced))
+            guard = None if not tree or rounds * lanes == units else self.arith(Arith.LT, k, self.const(units, INDEX))
+            position = k if guard is None else b.select(guard, k, self.const(0, INDEX))
+            if run > 1:
+                folded = self.fold_of_run(fold, loads, position, run, slots, dtype, combining)
+                return folded, self.conjoin(inside, guard)
+            where = iter(self.unravel(position, reduced))
             coords = tuple(next(where) if slot is None else slot for slot in slots)
             saved = self.frame
             if in_place and self.holds_registers(fold.x):
@@ -1652,22 +1664,36 @@ class Lowering(Rewriter):
             return held.value, self.conjoin(inside, guard, held.valid)
 
         def block(first: Value | None) -> Value:
-            """The `width` rounds from round `first` (the first round when None) folded in one balanced tree."""
+            """The `width` rounds from round `first` (the first round when None) folded in one balanced tree. A width
+            that is a power of two times `UNROLLED` folds its rounds `UNROLLED` at a time in registers, round `p`
+            with the rounds a stride of `width / UNROLLED` after it: the first levels of the same tree, with one
+            local store for each `UNROLLED` rounds in place of one a round."""
             neutral = identity(b, combining, dtype)
-            partials = self.local(dtype, width)
-            with (
-                b.for_(Level.ELEMENTS, self.const(0, INDEX), self.const(width, INDEX), name="j") as loop,
-                self.scope(),
-            ):
-                index = loop.index if first is None else self.arith(Arith.ADD, first, loop.index)
+
+            def join(left: Value, right: Value) -> Value:
+                return combine(b, combining, left, right)
+
+            def leaf(offset: Value) -> Value:
+                index = offset if first is None else self.arith(Arith.ADD, first, offset)
                 inside = None if blocks * width == rounds else self.arith(Arith.LT, index, self.const(rounds, INDEX))
                 value, valid = contribution(index, inside)
                 widened = self.typed_cast(value, dtype)
-                b.store(partials, loop.index, widened if valid is None else b.select(valid, widened, neutral))
-            return halving(
-                [b.load(partials, self.const(i, INDEX)) for i in range(width)],
-                lambda left, right: combine(b, combining, left, right),
-            )
+                return widened if valid is None else b.select(valid, widened, neutral)
+
+            groups, ragged = divmod(width, UNROLLED)
+            unrolled = 1 if ragged or groups & (groups - 1) else UNROLLED
+            groups = width // unrolled
+            partials = self.local(dtype, groups)
+            with (
+                b.for_(Level.ELEMENTS, self.const(0, INDEX), self.const(groups, INDEX), name="j") as loop,
+                self.scope(),
+            ):
+                strided = [
+                    leaf(self.arith(Arith.ADD, loop.index, self.const(groups * step, INDEX)) if step else loop.index)
+                    for step in range(unrolled)
+                ]
+                b.store(partials, loop.index, halving(strided, join))
+            return halving([b.load(partials, self.const(i, INDEX)) for i in range(groups)], join)
 
         if pin is not None:
             neutral = identity(b, combining, dtype)
@@ -1725,6 +1751,54 @@ class Lowering(Rewriter):
         if fold.acc is not None:
             total = combine(b, combining, self.typed_cast(self.element(fold.acc, out).value, dtype), total)
         return total if fold.result == dtype else self.cast(total, fold.result)
+
+    def fold_run(self, fold: _Fold, loads: tuple[ops.TileLoad, ...]) -> int:
+        """The consecutive elements one access of a fold reads, 1 for one at a time: the widest vector of the target
+        that divides a row, where the fold computes each element from global tensors of whole-byte numbers and reduces
+        along their last axis."""
+        tile = _tile(fold.x)
+        dtypes = [element(self.plan.made(load.view).ptr.type) for load in loads]
+        if (
+            not loads
+            or len(tile.shape) - 1 not in fold.axes
+            or any(d.sub_byte or d.part is not None or (d.is_int and d.bits < 8) for d in dtypes)
+        ):
+            return 1
+        width = self.wide_store_bytes // max(d.storage_bytes for d in dtypes)
+        while width > 1 and tile.shape[-1] % width:
+            width //= 2
+        return max(width, 1)
+
+    def fold_of_run(
+        self,
+        fold: _Fold,
+        loads: tuple[ops.TileLoad, ...],
+        position: Value,
+        run: int,
+        slots: list[Value | None],
+        dtype: Dtype,
+        combining: CombineOp,
+    ) -> Value:
+        """The fold of the `run` consecutive elements of run `position`, read in one vector access where the run is
+        whole and joined in a balanced tree; an element that is not valid joins as the identity."""
+        b, tile = self.builder, _tile(fold.x)
+        reduced = tuple(tile.shape[axis] for axis in fold.axes)
+        first = self.arith(Arith.MUL, position, self.const(run, INDEX))
+        each: list[tuple[Value, ...]] = []
+        for step in range(run):
+            at = self.arith(Arith.ADD, first, self.const(step, INDEX)) if step else first
+            where = iter(self.unravel(at, reduced))
+            each.append(tuple(next(where) if slot is None else slot for slot in slots))
+        whole = self.conjoin(*(self.whole_run(load, each) for load in dict.fromkeys(loads)))
+        for load in dict.fromkeys(loads):
+            self.preload(load, each, whole)
+        neutral = identity(b, combining, dtype)
+        leaves = []
+        for coords in each:
+            held = self.element(fold.x, coords)
+            widened = self.typed_cast(held.value, dtype)
+            leaves.append(widened if held.valid is None else b.select(held.valid, widened, neutral))
+        return halving(leaves, lambda left, right: combine(b, combining, left, right))
 
     def ordered(self, tree: Tree, leaf: Callable[[Value], Value], op: CombineOp, dtype: Dtype) -> Value:
         """The leaves `leaf(i)` combined in the order of `tree` by one thread, slowly: what a replay folds in place of

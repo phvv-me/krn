@@ -66,6 +66,7 @@ Numbers: bit tricks, strict and fast math against error contracts, accumulators,
 | [`210_numerics_sum_rows_with_explicit_accumulators.py`](working/210_numerics_sum_rows_with_explicit_accumulators.py) | Row sums and means with explicit accumulators: `Acc=` and `D=` choose the accumulator and the result apart | pass, 8 GPU kernels | pass, 8 GPU kernels | pass, 8 GPU kernels |
 | [`215_numerics_request_reproducible_sums.py`](working/215_numerics_request_reproducible_sums.py) | One cancellation-heavy sum under native, repeatable and portable requests, and the four refusals that bound them | pass, 5 GPU kernels | pass, 5 GPU kernels | pass, 5 GPU kernels |
 | [`220_numerics_total_into_a_one_element_vector.py`](working/220_numerics_total_into_a_one_element_vector.py) | Totals into a one-element vector: `full` starts it at 0, atomics add each item into it, and `.item()` reads it | not run yet | not run yet | not run yet |
+| [`298_numerics_record_and_replay_a_receipt.py`](working/298_numerics_record_and_replay_a_receipt.py) | Record what decided the bits of a row sum and a layer normalization (each reduction's tree, digests, no values), save the receipt, and replay it: on the same device, one launch alone, and on every other device, where a kernel folds each reduction in the recorded tree | not run yet | not run yet | not run yet |
 
 ### 3xx diagnostics
 

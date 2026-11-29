@@ -1,16 +1,14 @@
-"""GPU MODE problem 2 in krn: the inclusive prefix sum by `krn.lib.tensor_prefix.prefix_sum`, a written multi-block scan
-in three launches per level (each block scans its chunk and writes the chunk's total, the totals are scanned, and each
-chunk adds the total of the chunks before it).
-"""
+"""GPU MODE problem 2 in krn: the inclusive prefix sum as the host call `x.cumsum()` on a device vector, the row scan
+of `krn.lib.tensor_scan` over one row: each chunk's total in one launch, then each chunk scanned after the totals
+before it in a second."""
 
 from kbench import setup
 
 import krn
-from krn.lib.tensor_prefix import prefix_sum as krn_prefix_sum
 
 
 def prefix_sum(x):
-    return krn_prefix_sum(x)
+    return x.cumsum(axis=0)
 
 
 @setup

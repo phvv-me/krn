@@ -58,7 +58,7 @@ type Rest = tuple[
 class Kernel[**P, R = None, S = HostArgument, **Q = ...]:
     """A function that runs on the device. Capture decides its role from how it is used."""
 
-    __slots__ = ("_extents", "_placed", "_routes", "_shape", "base", "binds", "fn", "key", "name", "ranks", "recent")
+    __slots__ = ("_extents", "_placed", "_routes", "_shape", "base", "binds", "fn", "key", "name", "ranks", "recents")
 
     @overload
     def __call__(self, *args: P.args, **kwargs: P.kwargs) -> R: ...
@@ -159,7 +159,7 @@ class Kernel[**P, R = None, S = HostArgument, **Q = ...]:
         self.fn = fn
         self.name: str = getattr(fn, "__name__", type(fn).__name__)
         self._shape: tuple[int, type[DataclassInstance] | None] | None = None
-        self.recent: Recent | None = None
+        self.recents: tuple[Recent, ...] = ()
         self._extents: dict[str, tuple[int | None, ...]] | None = None
         self._placed: dict[Device | None, Placed[P, R]] = {}
         self._routes: dict[Location, Kernel] = {}
@@ -339,6 +339,9 @@ def view_key(tensor: Tensor) -> View:
     return type(tensor), view.shape, view.byte_strides, view.dtype, view.device, view.byte_offset
 
 
+RECENTS = 4  # the launches a kernel keeps: calls that alternate a few argument lists each meet their own
+
+
 class Match(Enum):
     """How a call matches the kept one: with the same tensors, or with others of the same views."""
 
@@ -352,7 +355,7 @@ class Recent:
     argument by type and value, and `rest`, the keyword names, the geometry, the bracket's device and configuration, the
     device scope and the settings."""
 
-    __slots__ = ("distinct", "generation", "held", "launcher", "replay", "rest")
+    __slots__ = ("generation", "held", "launcher", "replay", "rest", "sharing")
 
     @staticmethod
     def _matched(held: Held, value: Keyword) -> Match | None:
@@ -383,7 +386,7 @@ class Recent:
 
     def __init__(self, held: tuple[Held, ...], rest: Rest, launcher: Launcher, values: Iterable[Keyword]) -> None:
         self.held, self.rest, self.launcher = held, rest, launcher
-        self.distinct = _distinct(values)
+        self.sharing = _sharing(values)
         self.replay: Replay | None = None
         self.generation = operation.generation()
 
@@ -405,7 +408,7 @@ class Recent:
             return None
         if Match.SIMILAR not in found:
             return Match.EXACT
-        return Match.SIMILAR if self.distinct and _distinct(values) else None
+        return Match.SIMILAR if self.sharing == _sharing(values) else None
 
 
 def _is_held(held: Held, value: Keyword) -> bool:
@@ -414,10 +417,11 @@ def _is_held(held: Held, value: Keyword) -> bool:
     return key is value or (type(holder) is weakref.ref and holder() is value)
 
 
-def _distinct(values: Iterable[Keyword]) -> bool:
-    """Whether each tensor among `values` is its own storage."""
+def _sharing(values: Iterable[Keyword]) -> tuple[int, ...]:
+    """For each tensor among `values`, the position of the first one on its storage: which arguments share bytes. Two
+    calls whose tensors have the same views and share storage alike are the same launch."""
     storages = [id(value.allocation) for value in values if isinstance(value, Tensor)]
-    return len(set(storages)) == len(storages)
+    return tuple(storages.index(storage) for storage in storages)
 
 
 class Placed[**P, R]:
@@ -429,16 +433,17 @@ class Placed[**P, R]:
         self, args: tuple[HostArgument, ...], launch: Launch | None, kwargs: Mapping[str, Keyword]
     ) -> Launcher:
         """The launcher of one call, on the device its arguments place it on."""
-        rest, recent = self._rest(launch, kwargs), self.kernel.recent
-        if recent is not None and recent.match((*args, *kwargs.values()), rest) is not None:
-            return recent.launcher
+        rest, values = self._rest(launch, kwargs), (*args, *kwargs.values())
+        for recent in self.kernel.recents:
+            if recent.match(values, rest) is not None:
+                return recent.launcher
         named = self.launch if launch is None else launch
         blocks = named.blocks if isinstance(named, Tiles) else named
         arguments = (*args, *self._values(kwargs).values())
         configuration = self.configuration if self.configuration is not None else self._default(len(arguments))
         launcher = place(arguments, self.device).launcher(self.kernel, blocks, configuration, self._types(kwargs))
-        if (held := Recent.held_of(values := (*args, *kwargs.values()))) is not None:
-            self.kernel.recent = Recent(held, rest, launcher, values)
+        if (held := Recent.held_of(values)) is not None:
+            self.kernel.recents = (Recent(held, rest, launcher, values), *self.kernel.recents[: RECENTS - 1])
         return launcher
 
     def _warm(self, recent: Recent, call: Call) -> None:
@@ -517,17 +522,19 @@ class Placed[**P, R]:
         return cast("Return", None if taken else self.run(args, launch, kwargs))
 
     def run(self, args: tuple[HostArgument, ...], launch: Launch | None, kwargs: Mapping[str, Keyword]) -> Returned:
-        """Launch one call, through the kernel's last encoded launch when this one matches it."""
+        """Launch one call, through one of the kernel's last encoded launches when this one matches it."""
         values, rest = (*args, *kwargs.values()), self._rest(launch, kwargs)
-        if (recent := self.kernel.recent) is not None and recent.again(values, rest):
-            self._warm(recent, (args, launch, kwargs))
-            return None
+        for recent in self.kernel.recents:
+            if recent.again(values, rest):
+                self._warm(recent, (args, launch, kwargs))
+                return None
         launcher = self._launcher(args, launch, kwargs)
         bound = self._values(kwargs)
         returned = launcher(*args, **bound)
-        recent = self.kernel.recent
-        if recent is not None and recent.replay is None and recent.match(values, rest) is Match.EXACT:
-            recent.replay = launcher.replay_of(args, bound, tuple(kwargs))
+        for recent in self.kernel.recents:
+            if recent.replay is None and recent.match(values, rest) is Match.EXACT:
+                recent.replay = launcher.replay_of(args, bound, tuple(kwargs))
+                break
         return returned
 
     def __getitem__(self, selector: Bracketed | TileShape) -> Placed[P, R]:

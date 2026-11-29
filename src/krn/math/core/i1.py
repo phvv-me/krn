@@ -1,5 +1,5 @@
 from ..._internals.forms import RealVersioned
-from ._base import Apple, f32, fp, math, operation
+from ._base import NV, Apple, f32, fp, math, operation
 from ._i1_series import _i1_series
 from ._i1e_above_8 import _i1e_above_8
 from .constants import BESSEL_I_EDGE, I1_FAR_TERMS, I1_NEAR_TERMS
@@ -17,9 +17,9 @@ def i1[F: fp](x: F) -> F:
     return -value if x < 0.0 else value
 
 
-@i1.on(Apple, method="approx")
+@i1.on(Apple | NV, method="approx")
 def _(x: f32):
-    """The approximate I1 of an f32 on an Apple GPU: a power series below 8, i1e's far series past it."""
+    """The approximate I1 of an f32 on a GPU: a power series below 8, i1e's far series past it."""
     size = math.abs(x)
     near = size * math.poly(size * size, I1_NEAR_TERMS)
     held = math.fmax(size, BESSEL_I_EDGE)

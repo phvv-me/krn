@@ -83,6 +83,13 @@ count and only check and verify sporadically after features are built."
 - **Julia** repeated 80k of 164k tokens verbatim. A repeated top-level block that Julia's parser takes on its own is
   a file of `tests/bench/common/jl`, and the version writes `share("<name>")` where the block stood, so its top level
   is evaluated in the same order (the child defines `share` as an `include`). 33 files, 168 versions, 82k left.
+- **2026-11-29.** The leaderboard is 367k tokens in 63 folders (420k in 105): a family holds the problems that
+  differ by a parameter, and what the versions of merged folders repeated is said once (one generic version where
+  the folders differed by constants, one file with a table by problem where each had its own kernel). `common.toml`
+  is now the largest part, 87k in 63 files. Out of `src`: the `krn-round` tool (24k), `krn.lib.norms`, and the old
+  printer's scan lowering in capture (which also cost minutes of capture on a large tile). In: record and replay
+  (`krn.trees`, `krn.receipts`, about 5k) and the IL forms of pad, reshape, unfold and windows (about 3k); `src` is
+  1,263k.
 
 ## One suite out of the leaderboard, the integration tests and the examples {#one-suite}
 Owner, 2026-11-28: "merge bench and integration and examples together to be a single thing, keeping coverage more or

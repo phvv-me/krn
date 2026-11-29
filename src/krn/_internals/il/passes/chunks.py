@@ -48,7 +48,7 @@ from ..ops import (
     While,
 )
 from ..regions import Decision, Kernel, Launch, Region, Workspace, max_id, walk
-from ..size import row_bucket
+from ..size import PER_THREAD, row_bucket
 from ..types import INDEX, Level, PtrType, Space, TileType, Type, element, with_dtype
 from ..values import Ids, Value
 from ..verify import divergent_values
@@ -98,6 +98,7 @@ def _anchor(op: TileStore | Store | If | TileRaise) -> Value:
 
 
 ORDERED = frozenset({CombineOp.ADD, CombineOp.MUL})
+FIRST_PART = (("parts", "first"),)  # a device barrier whose next phase runs the first chunk of each row only
 
 
 def combining(op: Declared) -> CombineOp:
@@ -292,6 +293,12 @@ class ChunkPass(Pass):
             span = reds[0].span
             row, n, machine = self._shape(flat, context, reds)
             size = machine.size_class(n)
+            if size in (SizeClass.GRID, SizeClass.BLOCK) and self._a_thread_a_row(flat, reds, machine):
+                raise Unchunked(
+                    f"each of its {machine.rows} rows is a line that strides through memory, so a thread a row reads "
+                    "beside its neighbours where a block a row would read the same lines of memory from every block; "
+                    f"the rows fill the target's {machine.resident} resident blocks"
+                )
             if size is SizeClass.GRID:
                 try:
                     built = _Phases(flat, self._cut(flat, row, n, machine), context).build()
@@ -317,6 +324,27 @@ class ChunkPass(Pass):
             return built
         mapped = Decision("chunks", "rows loop on the grid", how, span)
         return replace(built, decisions=(*built.decisions, mapped))
+
+    @staticmethod
+    def _a_thread_a_row(flat: Kernel, reds: Sequence[Declared], machine: Machine) -> bool:
+        """Whether each row is best left to one thread: the rows alone fill the device (`PER_THREAD` of them for each
+        resident block), and every tile a reduction reads is a line that strides through memory, an axis of its tensor
+        kept before one that is dropped."""
+        if machine.rows < machine.resident * PER_THREAD:
+            return False
+        made = {r: op for op in flat.body.ops for r in op.results}
+        loads: list[TileLoad] = []
+        pending = [_operand(red) for red in reds]
+        while pending:
+            op = made.get(pending.pop())
+            if isinstance(op, TileLoad):
+                loads.append(op)
+            elif op is not None:
+                pending.extend(v for v in op.operands() if isinstance(v.type, TileType))
+        return bool(loads) and all(
+            any(dropped and not all(load.squeezed[:axis]) for axis, dropped in enumerate(load.squeezed))
+            for load in loads
+        )
 
     def _crossing_row(self, reds: Sequence[Declared]) -> tuple[int, ...]:
         """The one shape the reductions across rows run over; each row-local tile shares its first axis."""
@@ -478,6 +506,12 @@ class _Phases:
             raise Unchunked("it stores nothing from the reductions")
         return stores
 
+    def _of_rows(self, phase: int, needed: Sequence[_Reduction]) -> bool:
+        """Whether `phase` works on whole rows only: it publishes no partial, and each of its effects is the store of
+        one element, which the first chunk of a row makes. Such a phase needs one block a row, not one a chunk."""
+        mine = [store for store in self.stores if self.levels.get(_anchor(store), 0) == phase]
+        return all(isinstance(store, Store) for store in mine) and not any(red.level == phase for red in needed)
+
     def build(self) -> Kernel:
         plan, b = self.plan, self.builder
         needed = self._needed()
@@ -490,7 +524,7 @@ class _Phases:
             for phase in range(last + 1):
                 _Phase(self, phase, needed).emit()
                 if phase < last:
-                    b.emit(Barrier(BarrierScope.DEVICE))
+                    b.emit(Barrier(BarrierScope.DEVICE, attrs=FIRST_PART if self._of_rows(phase + 1, needed) else ()))
         why = (
             f"{' x '.join(map(str, plan.shape))} elements a row over {plan.rows} rows, a grid class row: {plan.chunks} "
             f"chunks of {plan.chunk} along its first axis "
@@ -777,14 +811,14 @@ class _Phase:
         return x if element(x.type) == dtype else self.b.cast(x, with_dtype(x.type, dtype))
 
     def _fold(self, parts: Value, op: CombineOp) -> Value:
-        """The partials of every chunk of the row in chunk order, combined by `op`."""
-        b = self.b
-        first = self._partial(parts, b.const(0, INDEX))
-        with b.for_(
-            Level.SERIAL, b.const(1, INDEX), b.const(self.plan.chunks, INDEX), inits=(first,), name="chunk"
-        ) as loop:
-            loop.yield_(combine(b, op, loop.carried[0], self._partial(parts, loop.index)))
-        return loop.results[0]
+        """The partials of every chunk of the row combined by `op`: one reduction of the row's partials as a tile, which
+        the block folds together. A loop of each thread over the chunks is as many loads again as the row has
+        elements."""
+        b, chunks = self.b, self.plan.chunks
+        base = b.mul(self.row, b.const(chunks, INDEX))
+        view = b.make_view(parts, (b.const(chunks, INDEX),), (b.const(1, INDEX),), base)
+        joining = CombineOp.ADD if op is CombineOp.COUNT else op  # the chunks' counts add up
+        return b.tile_reduce(joining, b.tile_load(view, (b.const(0, INDEX),), (chunks,)), 0)
 
     def _carry(self, red: _Reduction) -> Value:
         """The combined partials of the chunks a scan starts after: those before this chunk, or after it when it runs

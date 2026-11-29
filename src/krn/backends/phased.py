@@ -1,0 +1,52 @@
+from collections.abc import Callable, Sequence
+from typing import TYPE_CHECKING
+
+from .prepared import Prepared
+from .staged import Staged
+
+if TYPE_CHECKING:
+    from ..runtime.api import Event, HostArgument, Stream
+
+type Workspaces = Callable[[Stream], tuple[tuple[HostArgument, ...], ...]]
+
+
+class Phased(Staged):
+    """The encoded launches of a plan's phases, queued in order on one stream: each takes the call's arguments, then
+    its workspaces. `workspaces` gives the buffers of each phase on a stream, which every stream keeps for itself, so
+    two streams never write one buffer."""
+
+    def __init__(self, phases: tuple[Staged, ...], workspaces: Workspaces, stream: Stream) -> None:
+        self.phases, self.workspaces, self.stream = phases, workspaces, stream
+
+    def start(self, stream: Stream, arguments: Sequence[HostArgument]) -> None:
+        phases = self.phases if stream is self.stream else self._on(stream, arguments)
+        for phase, buffers in zip(phases, self.workspaces(stream), strict=True):
+            phase.start(stream, (*arguments, *buffers))
+
+    def submit(self, stream: Stream, arguments: Sequence[HostArgument]) -> Event:
+        self.start(stream, arguments)
+        return stream.record()
+
+    def prepare(self) -> Prepared | None:
+        prepared = [phase.prepare() for phase in self.phases]
+        return None if None in prepared else PreparedPhases(tuple(filter(None, prepared)), self.workspaces)
+
+    def rebound(self, arguments: Sequence[HostArgument]) -> Staged:
+        return Phased(self._on(self.stream, arguments), self.workspaces, self.stream)
+
+    def _on(self, stream: Stream, arguments: Sequence[HostArgument]) -> tuple[Staged, ...]:
+        """The phases encoded for `arguments` and the workspaces of `stream`."""
+        held = self.workspaces(stream)
+        return tuple(phase.rebound((*arguments, *buffers)) for phase, buffers in zip(self.phases, held, strict=True))
+
+
+class PreparedPhases(Prepared):
+    """The prepared launches of a plan's phases: each start writes the call's tensors and the stream's workspaces."""
+
+    def __init__(self, phases: tuple[Prepared, ...], workspaces: Workspaces) -> None:
+        self.phases, self.workspaces = phases, workspaces
+        self.fails = any(phase.fails for phase in phases)
+
+    def start(self, stream: Stream, arguments: Sequence[HostArgument]) -> None:
+        for phase, buffers in zip(self.phases, self.workspaces(stream), strict=True):
+            phase.start(stream, (*arguments, *buffers))

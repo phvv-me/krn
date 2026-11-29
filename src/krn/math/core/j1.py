@@ -1,5 +1,5 @@
 from ..._internals.forms import RealVersioned
-from ._base import Apple, f32, fp, kernel, math, operation
+from ._base import NV, Apple, f32, fp, kernel, math, operation
 from ._hankel_pq import _hankel_pq
 from ._miller_j01 import _miller_j01
 
@@ -117,9 +117,9 @@ def j1[F: fp](x: F) -> F:
     return math.copysign(1.0, x) * math.where(size == math.inf, math.nan, value)
 
 
-@j1.on(Apple, method="approx")
+@j1.on(Apple | NV, method="approx")
 def _(x: f32):
-    """The approximate J1 of an f32 on an Apple GPU: one polynomial or one wave, no series."""
+    """The approximate J1 of an f32 on a GPU: one polynomial or one wave, no series."""
     size = math.abs(x)
     near = x * math.poly(x * x, NEAR_TERMS)
     large = math.fmax(size, APPROX_SPLIT)

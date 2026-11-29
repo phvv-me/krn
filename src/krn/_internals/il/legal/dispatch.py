@@ -33,11 +33,14 @@ def _free(phase: tuple[Op, ...], extra: tuple[Value, ...]) -> list[Value]:
 
 
 def split(kernel: Kernel) -> tuple[Kernel, ...]:
-    """The launches of `kernel`: one kernel when it has no device barrier, else one a phase."""
+    """The launches of `kernel`: one kernel when it has no device barrier, else one a phase. A phase after a barrier
+    that names the first part runs the first block of the grid's other axes only: its grid keeps the x axis."""
     phases: list[list[Op]] = [[]]
+    of_rows = [False]
     for op in kernel.body.ops:
         if isinstance(op, ops.Barrier) and op.scope is BarrierScope.DEVICE:
             phases.append([])
+            of_rows.append(("parts", "first") in op.attrs)
         else:
             phases[-1].append(op)
     if len(phases) == 1:
@@ -46,8 +49,12 @@ def split(kernel: Kernel) -> tuple[Kernel, ...]:
     definitions = {result: op for op in kernel.body.ops for result in op.results}
     inputs = {*kernel.params, *(w.ptr for w in kernel.workspaces)}
     needed = (*kernel.launch.grid, *kernel.launch.block, *(w.count for w in kernel.workspaces))
-    return tuple(
+    launches = (
         _launch(kernel, index, tuple(phase), definitions, inputs, needed, order) for index, phase in enumerate(phases)
+    )
+    return tuple(
+        replace(launch, launch=replace(launch.launch, grid=launch.launch.grid[:1])) if rows else launch
+        for launch, rows in zip(launches, of_rows, strict=True)
     )
 
 

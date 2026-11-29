@@ -1,13 +1,14 @@
-"""KernelBench level 1, the convolutions in krn. A convolution of stride 1 is the family kernel
-`krn.lib.convolution.Conv`, which sums, over the kernel's taps, matrix products of tiles read straight from the input
-and the weights. `Conv` takes no stride yet, so a strided one runs a written kernel: an output element a thread,
-which walks its group's input channels and the taps that land inside the input (forward) or on a stride
-(transposed)."""
+"""KernelBench level 1, the convolutions in krn: `krn.lib.convolution.Conv`. On an NVIDIA device it is cuDNN's
+convolution. Elsewhere it is krn's family kernel, which sums, over the kernel's taps, matrix products of tiles read
+straight from the input and the weights; that kernel takes no stride yet, so there a strided problem runs a written
+kernel: an output element a thread, which walks its group's input channels and the taps that land inside the input
+(forward) or on a stride (transposed)."""
 
 from kbench import setup
 
 import krn
 from krn import T, Tensor, items, kernel
+from krn.lib import lib_cudnn
 from krn.lib.convolution import Conv
 
 
@@ -188,8 +189,15 @@ def check(data, bench, device):
     stride, padding, dilation, extra = (
         value if isinstance(value := params.get(name, default), list) else [value] * rank for name, default in DEFAULTS
     )
-    if set(stride) == {1}:
-        conv = Conv(padding=tuple(padding), dilation=tuple(dilation), groups=groups, transposed=transposed)
+    if set(stride) == {1} or lib_cudnn.takes(x):
+        conv = Conv(
+            stride=tuple(stride),
+            padding=tuple(padding),
+            dilation=tuple(dilation),
+            groups=groups,
+            transposed=transposed,
+            output_padding=tuple(extra),
+        )
         data.check(bench(conv)(x, w).numpy())
         return
     window = zip(x.shape[2:], w.shape[2:], stride, padding, dilation, extra, strict=True)

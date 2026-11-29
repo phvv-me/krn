@@ -63,4 +63,4 @@ strictness = "fast_math off (exact exp and log); _triton_config_enable_fp_fusion
 # once for every one of them.
 [types]
 names = ["float16", "bfloat16", "float8_e4m3fn"]
-languages = ["krn", "torch", "torch_compile"]
+languages = ["krn", "krn_library", "torch", "torch_compile"]

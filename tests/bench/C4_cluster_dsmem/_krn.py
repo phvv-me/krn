@@ -10,6 +10,7 @@ import numpy as np
 from kbench import setup
 from kbench.plugin import NamedRefusal
 
+import krn
 from krn import Blocks, Vector, cluster, grid, kernel, shared_array, thread
 from krn import types as T
 from krn.errors import TargetError
@@ -31,13 +32,13 @@ def exchange_tiles(x: Vector[T.i32], out: Vector[T.i32]) -> None:
 
 
 @setup
-def check(data, device):
+def check(data, bench, device):
     (values,) = data.inputs
-    x = np.floor(values).astype(np.int32)
-    out = np.zeros_like(x)
+    x = krn.tensor(np.floor(values).astype(np.int32).reshape(-1), device=device)
+    out = krn.empty(x.shape[0], dtype=T.i32, device=device)
     try:
-        exchange_tiles[device](x, out, launch=Blocks(values.shape[0], threads=THREADS, cluster=(2, 1, 1)))
+        bench(exchange_tiles[device])(x, out, launch=Blocks(values.shape[0], threads=THREADS, cluster=(2, 1, 1)))
     except TargetError as error:
         assert "cluster" in str(error) and device.target.arch in str(error), str(error)
         raise NamedRefusal(f"unsupported on {device.target.arch}: {error.reason}") from error
-    data.check(out.astype(np.float64))
+    data.check(out.numpy().astype(np.float64))

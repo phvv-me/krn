@@ -29,6 +29,40 @@ def map_scalar[E: T.Scalar](x: Vector[E], s: T.f32, out: Vector[T.f32], fn: Kern
 
 
 @kernel
+def compare_binary[E: T.Scalar](
+    x: Vector[E], y: Vector[E], out: Vector[T.u1], fn: Kernel[[T.f32, T.f32], T.u1]
+) -> None:
+    for i in items(out.shape[0]):
+        out[i] = fn(T.f32(x[i]), T.f32(y[i]))
+
+
+@kernel
+def compare_scalar[E: T.Scalar](x: Vector[E], s: T.f32, out: Vector[T.u1], fn: Kernel[[T.f32, T.f32], T.u1]) -> None:
+    for i in items(out.shape[0]):
+        out[i] = fn(T.f32(x[i]), s)
+
+
+@kernel
+def _lt(a: T.f32, b: T.f32) -> T.u1:
+    return T.u1(a < b)
+
+
+@kernel
+def _le(a: T.f32, b: T.f32) -> T.u1:
+    return T.u1(a <= b)
+
+
+@kernel
+def _gt(a: T.f32, b: T.f32) -> T.u1:
+    return T.u1(a > b)
+
+
+@kernel
+def _ge(a: T.f32, b: T.f32) -> T.u1:
+    return T.u1(a >= b)
+
+
+@kernel
 def _gelu(v: T.f32) -> T.f32:
     return math.gelu(v)
 
@@ -178,6 +212,7 @@ _VERSIONS: Final = {
 }
 _BINARY: Final = {"add": _add, "sub": _sub, "mul": _mul, "div": _div, "pow": _pow}
 _SCALAR: Final = {**_BINARY, "rsub": _rsub, "rdiv": _rdiv}
+_COMPARE: Final = {"__lt__": _lt, "__le__": _le, "__gt__": _gt, "__ge__": _ge}
 
 
 def _element(source: Tensor) -> Dtype:
@@ -265,6 +300,18 @@ def _binary(source: Tensor, op: str, other: Tensor | float) -> Tensor:
     return _finish(out, element, source.shape)
 
 
+def _compared(source: Tensor, name: str, other: Tensor | float) -> Tensor:
+    """The comparison `name` of every element of `source` with `other`, a bool tensor of its shape."""
+    element = _element(source)
+    out = source.device._empty(T.u1, prod(source.shape))
+    if isinstance(other, Tensor):
+        _matching(source, other, element)
+        compare_binary(_flat(source), _flat(other), out, fn=_COMPARE[name])
+    else:
+        compare_scalar(_flat(source), float(other), out, fn=_COMPARE[name])
+    return out._reshape(source.shape)
+
+
 _BINARY_METHODS: Final = {
     "add": "add",
     "__add__": "add",
@@ -286,7 +333,8 @@ _BINARY_METHODS: Final = {
 def elementwise_methods() -> dict[str, Callable[..., Tensor]]:
     """The host elementwise methods of a device tensor by name, from the tables, which `HostTensor` takes."""
     unary = {name: _unary_method("neg" if name == "__neg__" else name) for name in [*_UNARY, *_VERSIONS, "__neg__"]}
-    return unary | {name: _binary_method(op) for name, op in _BINARY_METHODS.items()}
+    compared = {name: _compare_method(name) for name in _COMPARE}
+    return unary | compared | {name: _binary_method(op) for name, op in _BINARY_METHODS.items()}
 
 
 def _unary_method(name: str) -> Callable[..., Tensor]:
@@ -297,6 +345,13 @@ def _unary_method(name: str) -> Callable[..., Tensor]:
         return _versioned(self, name, method)
 
     return versioned if name in _VERSIONS else plain
+
+
+def _compare_method(name: str) -> Callable[[Tensor, Tensor | float], Tensor]:
+    def method(self: Tensor, other: Tensor | float) -> Tensor:
+        return _compared(self, name, other)
+
+    return method
 
 
 def _binary_method(op: str) -> Callable[[Tensor, Tensor | float], Tensor]:

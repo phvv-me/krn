@@ -1,35 +1,31 @@
-"""Correctness folder F6 in krn: each byte read as int8 and as uint8 and widened to int32, checked against the readings
-of common.py. The sub-byte widths (i4, u4, i2, u2) have no device element type in krn: a named refusal, so the item
-checks the two widths the device has and is then skipped with the count "unsupported 4 of 6 widths"."""
+"""Correctness folder F6 in krn: each byte's low 8, 4 and 2 bits read signed and unsigned, against the readings of
+common.py. The sub-byte widths have no device element type in krn, so each is the plain idiom that stands in for one:
+the low bits masked for the unsigned reading, and shifted to the top of an int32 and arithmetically shifted back for
+the two's complement reading."""
 
 import numpy as np
-import pytest
 from kbench import setup
 
 import krn
-from krn import Vector, items, kernel
+from krn import Matrix, Vector, items, kernel
 from krn import types as T
 
-UNSUPPORTED = ("i4", "u4", "i2", "u2")
 
-
-# x takes its element type from the argument: one kernel, specialized for int8 and for uint8
 @kernel
-def widen(x, wide: Vector[T.i32]) -> None:
-    for i in items(x.shape[0]):
-        wide[i] = x[i].to(T.i32)
+def widths(codes: Vector[T.u8], out: Matrix[T.i32]) -> None:
+    for i in items(codes.shape[0]):
+        x = codes[i].to(T.i32)
+        out[i, 0] = (x << 24) >> 24
+        out[i, 1] = x
+        out[i, 2] = (x << 28) >> 28
+        out[i, 3] = x & 15
+        out[i, 4] = (x << 30) >> 30
+        out[i, 5] = x & 3
 
 
 @setup
-def check(data, device):
+def check(data, bench, device):
     (codes,) = data.inputs
-    n = codes.size
-    signed, unsigned = krn.empty(n, dtype=T.i32, device=device), krn.empty(n, dtype=T.i32, device=device)
-    widen[device](krn.tensor(codes.view(np.int8), device=device), signed)
-    widen[device](krn.tensor(codes, device=device), unsigned)
-    supported = np.stack([signed.numpy(), unsigned.numpy()], axis=1).astype(np.float64)
-    np.testing.assert_array_equal(supported, data.expected[:, [0, 1]], err_msg=f"i8 and u8 on {device}")
-    pytest.skip(
-        f"unsupported {len(UNSUPPORTED)} of 6 widths: {', '.join(UNSUPPORTED)} have no device element type on "
-        f"{device.target.arch}; i8 and u8 matched the readings on every byte"
-    )
+    out = krn.empty((codes.size, 6), dtype=T.i32, device=device)
+    bench(widths[device])(krn.tensor(codes, device=device), out)
+    data.check(out.numpy().astype(np.float64))

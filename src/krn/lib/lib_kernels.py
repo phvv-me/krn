@@ -4,6 +4,7 @@ from .. import (
     T,
     Vector,
     block,
+    items,
     kernel,
     pipelined,
     struct,
@@ -38,3 +39,10 @@ def matmul_epilogue[F: T.fp](t: MatmulTiling, a: Matrix[F], b: Matrix[F], bias: 
     if t.silu:
         acc = acc.silu()
     out[rows, cols] = acc
+
+
+@kernel
+def widened(x, y) -> None:
+    """`y = x`, each element converted to the element type of `y`."""
+    for r, c in items(x.shape[0], x.shape[1]):
+        y[r, c] = x[r, c].to(y.dtype)

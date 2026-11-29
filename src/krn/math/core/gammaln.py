@@ -1,5 +1,5 @@
 from ..._internals.forms import RealVersioned
-from ._base import Apple, f32, fp, math, operation
+from ._base import NV, Apple, f32, fp, math, operation
 from ._loggamma_one_to_two import _loggamma_one_to_two
 from ._stirling_series import _stirling_series
 
@@ -40,9 +40,9 @@ def gammaln[F: fp](x: F) -> F:
     return x if x == math.inf else value
 
 
-@gammaln.on(Apple, method="approx")
+@gammaln.on(Apple | NV, method="approx")
 def _(x: f32):
-    """The approximate log|gamma(x)| of an f32 on an Apple GPU: SHIFTS steps up to LIMIT, then Stirling's series."""
+    """The approximate log|gamma(x)| of an f32 on a GPU: SHIFTS steps up to LIMIT, then Stirling's series."""
     z = x if x >= 0.5 else 1.0 - x
     y = z
     product = z * 0.0 + 1.0
