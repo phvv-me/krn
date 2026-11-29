@@ -8,7 +8,8 @@ from kbench import setup
 
 import krn
 from krn import T, Tensor, items, kernel
-from krn.lib import lib_cudnn, lib_mpsgraph
+from krn.lang.apple import mpsgraph
+from krn.lang.nv import cudnn
 from krn.lib.convolution import Conv
 
 
@@ -189,7 +190,7 @@ def check(data, bench, device):
     stride, padding, dilation, extra = (
         value if isinstance(value := params.get(name, default), list) else [value] * rank for name, default in DEFAULTS
     )
-    if set(stride) == {1} or lib_cudnn.takes(x) or lib_mpsgraph.takes(x, w):
+    if set(stride) == {1} or cudnn.takes(x) or mpsgraph.takes(x, w):
         conv = Conv(
             stride=tuple(stride),
             padding=tuple(padding),

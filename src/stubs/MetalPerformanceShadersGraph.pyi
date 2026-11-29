@@ -1,4 +1,4 @@
-"""The part of PyObjC's MetalPerformanceShadersGraph that `krn.lib.lib_mpsgraph` calls."""
+"""The part of PyObjC's MetalPerformanceShadersGraph that `krn.lang.apple.mpsgraph` calls."""
 
 from collections.abc import Mapping, Sequence
 

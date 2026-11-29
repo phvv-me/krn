@@ -8,29 +8,15 @@ from functools import cache, cached_property
 from importlib import import_module
 from types import ModuleType
 
-from .._internals.budget import BoundedMap
-from .._internals.dataclass import node
-from ..compiler.arithmetic_spec import CONTRACTION, ArithmeticSpec, Family, Format
-from ..compiler.contract import ReductionOrder, Reproducibility
-from ..facts.opacity import OpaqueBehavior, opaque_for
-from ..facts.targets import NV, Target
-from ..frontend.memory import Vector
-from ..runtime.api import Stream
-from ..types.numbers.floating import (
-    FloatingPoint,
-    bf16,
-    f8e4m3fn,
-    f8e4m3fnuz,
-    f8e5m2,
-    f8e5m2fnuz,
-    f16,
-    f32,
-    f64,
-    name_of,
-)
-from ..types.numbers.integer import u8
-from . import lib_cublas, lib_nv
-from .candidates import (
+from ..._internals.budget import BoundedMap
+from ..._internals.cuda import libraries
+from ..._internals.dataclass import node
+from ...compiler.arithmetic_spec import CONTRACTION, ArithmeticSpec, Family, Format
+from ...compiler.contract import ReductionOrder, Reproducibility
+from ...facts.opacity import OpaqueBehavior, opaque_for
+from ...facts.targets import NV, Target
+from ...frontend.memory import Vector
+from ...lib.candidates import (
     Compute,
     Declined,
     Epilogue,
@@ -42,6 +28,21 @@ from .candidates import (
     Origin,
     Problem,
 )
+from ...runtime.api import Stream
+from ...types.numbers.floating import (
+    FloatingPoint,
+    bf16,
+    f8e4m3fn,
+    f8e4m3fnuz,
+    f8e5m2,
+    f8e5m2fnuz,
+    f16,
+    f32,
+    f64,
+    name_of,
+)
+from ...types.numbers.integer import u8
+from . import cublas
 
 type Pointers = tuple[int, int, int, int | None]
 type Stored = tuple[bool, bool]
@@ -246,7 +247,7 @@ def bindings() -> ModuleType:
 
 
 def _cublas() -> ModuleType:
-    if (found := lib_cublas.library()) is None:
+    if (found := cublas.library()) is None:
         raise ImportError("nvmath-python[cu13] is unavailable")
     return found
 
@@ -337,9 +338,9 @@ def plan_key(problem: Problem, pointers: Pointers, stored: Stored) -> PlanKey:
 
 def _placed(operands: Operands) -> tuple[Pointers, Stored]:
     """The addresses of the operands, and whether `a` and `b` are held transposed."""
-    (a, a_transposed), (b, b_transposed) = lib_nv.matrix_address(operands.a), lib_nv.matrix_address(operands.b)
-    bias = lib_nv.address(operands.bias) if operands.bias is not None else None
-    return (a, b, lib_nv.address(operands.out), bias), (a_transposed, b_transposed)
+    (a, a_transposed), (b, b_transposed) = libraries.matrix_address(operands.a), libraries.matrix_address(operands.b)
+    bias = libraries.address(operands.bias) if operands.bias is not None else None
+    return (a, b, libraries.address(operands.out), bias), (a_transposed, b_transposed)
 
 
 class Plan:
@@ -362,7 +363,7 @@ class Plan:
                 emulation = _emulation(api, cleanup, problem.options.mantissa_bits) if _fp64_emulated(problem) else None
                 self.desc = api.matmul_desc_create(
                     cublas.ComputeType[compute],
-                    lib_nv.data_type(f64 if scalar is ctypes.c_double else f32),
+                    libraries.data_type(f64 if scalar is ctypes.c_double else f32),
                 )
                 cleanup.callback(bindings().matmul_desc_destroy, self.desc)
                 if emulation is not None:
@@ -373,7 +374,7 @@ class Plan:
                 )
                 self._attribute(
                     bindings().MatmulDescAttribute.BIAS_DATA_TYPE,
-                    ctypes.c_int(lib_nv.data_type(_bias_type(problem))),
+                    ctypes.c_int(libraries.data_type(_bias_type(problem))),
                 )
                 if problem.options.sm_count > 0:
                     self._attribute(
@@ -396,7 +397,7 @@ class Plan:
                     (problem.dtypes[0], *((m, k) if a_transposed else (k, m))),
                     (problem.dtypes[2], n, m),
                 ):
-                    layout = api.matrix_layout_create(lib_nv.data_type(dtype), rows, columns, rows)
+                    layout = api.matrix_layout_create(libraries.data_type(dtype), rows, columns, rows)
                     cleanup.callback(bindings().matrix_layout_destroy, layout)
                     self.layouts.append(layout)
                 self.preference = api.matmul_preference_create()
@@ -518,7 +519,7 @@ class Plan:
 class Session:
     def __init__(self) -> None:
         self.plans: BoundedMap[PlanKey, Plan] = BoundedMap()
-        self.scratch: weakref.WeakKeyDictionary[Stream, lib_nv.Scratch] = weakref.WeakKeyDictionary()
+        self.scratch: weakref.WeakKeyDictionary[Stream, libraries.Scratch] = weakref.WeakKeyDictionary()
         self._handle: int | None = None
         self._handle_lock = threading.Lock()
 
@@ -542,7 +543,7 @@ class Session:
         try:
             scratch = self.scratch[stream]
         except KeyError:
-            scratch = self.scratch[stream] = lib_nv.Scratch(stream.device)
+            scratch = self.scratch[stream] = libraries.Scratch(stream.device)
         scratch.at_least(nbytes)
         return scratch.buffer
 
@@ -558,19 +559,19 @@ def _launch(
 ) -> None:
     """Enqueue `plan` on the operands at `pointers` in `workspace` on `stream`, then keep the operands and the
     workspace until it completes."""
-    address = (0, 0) if workspace is None else (lib_nv.address(workspace), nbytes)
-    plan.enqueue(session.handle, pointers, address, lib_nv.handle(stream))
+    address = (0, 0) if workspace is None else (libraries.address(workspace), nbytes)
+    plan.enqueue(session.handle, pointers, address, libraries.handle(stream))
     stream.keep(
         *(held for held in (operands.a, operands.b, operands.out, operands.bias, workspace) if held is not None)
     )
 
 
-_sessions = lib_nv.PerThread(Session)
+_sessions = libraries.PerThread(Session)
 
 
 @cache
 def _wheel_unavailable() -> str | None:
-    return lib_nv.unavailable(version)
+    return libraries.unavailable(version)
 
 
 class CublasLt(MatmulCandidate):

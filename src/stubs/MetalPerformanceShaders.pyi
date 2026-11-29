@@ -1,4 +1,4 @@
-"""The part of PyObjC's MetalPerformanceShaders that `patos_gpu.lib_mps` calls."""
+"""The part of PyObjC's MetalPerformanceShaders that `krn.lang.apple.mps` calls."""
 
 import Metal
 

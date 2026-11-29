@@ -21,9 +21,9 @@ import krn
 from krn import Reproducibility, configure, lib
 from krn.compiler.resolve import OperationRequirement
 from krn.errors import SettingError
+from krn.lang.apple.mps import CANDIDATES as MPS
+from krn.lang.nv.cublaslt import CANDIDATES as CUBLASLT
 from krn.lib.candidates import MatmulCandidate, NoCandidate
-from krn.lib.lib_cublaslt import CANDIDATES as CUBLASLT
-from krn.lib.lib_mps import CANDIDATES as MPS
 
 log = logging.getLogger("262_numerics_resolve_requests_against_scopes_and_dispatch")
 

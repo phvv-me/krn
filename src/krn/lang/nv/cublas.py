@@ -5,12 +5,12 @@ from importlib import import_module
 from math import prod
 from types import ModuleType
 
-from ..facts.targets import NV
-from ..frontend.memory import Tensor
-from ..runtime.api import Stream
-from ..types.numbers.floating import FloatingPoint, f32, f64
-from . import lib_nv
-from .candidates import Declined
+from ..._internals.cuda import libraries
+from ...facts.targets import NV
+from ...frontend.memory import Tensor
+from ...lib.candidates import Declined
+from ...runtime.api import Stream
+from ...types.numbers.floating import FloatingPoint, f32, f64
 
 ROUTINES: dict[type[FloatingPoint], tuple[str, type[ctypes.c_float | ctypes.c_double]]] = {
     f32: ("sgemm_strided_batched", ctypes.c_float),
@@ -44,7 +44,7 @@ class Session:
         self._finalizer = weakref.finalize(self, api.destroy, self.handle)
 
 
-_sessions = lib_nv.PerThread(Session)
+_sessions = libraries.PerThread(Session)
 
 
 def _dense(shape: tuple[int, ...], itemsize: int) -> tuple[int, ...]:
@@ -55,7 +55,7 @@ def _dense(shape: tuple[int, ...], itemsize: int) -> tuple[int, ...]:
 def _stack(tensor: Tensor) -> tuple[int, bool]:
     """The address of a stack's first matrix, and whether each matrix is held transposed: the stack is dense row-major
     memory, or the view of such memory with its last two axes exchanged, which the product reads by its flag."""
-    if not isinstance(tensor, lib_nv.CUDAArray):
+    if not isinstance(tensor, libraries.CUDAArray):
         raise TypeError(f"{type(tensor).__name__} is not CUDA device memory")
     view = tensor.view
     *lead, rows, columns = view.shape
@@ -82,7 +82,7 @@ def multiply(a: Tensor, b: Tensor, out: Tensor, stream: Stream) -> None:
     if result_held:
         raise Declined(f"a vendor product of stacks writes dense row-major matrices, and `out` of {out.shape} is not")
     session = _sessions()
-    api.set_stream(session.handle, lib_nv.handle(stream))
+    api.set_stream(session.handle, libraries.handle(stream))
     one, zero = scalar(1), scalar(0)
     getattr(api, name)(
         session.handle,

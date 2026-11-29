@@ -2472,6 +2472,10 @@ class Builder:
                 extent = int(stop.value - start.value)
             case Binary(op=Op.ADD, lhs=lhs, rhs=Const(value=int() as value)) if lhs == start:
                 extent = value
+            case Binary(op=Op.ADD, lhs=lhs, rhs=width) if lhs == start and entry_params(width):
+                raise self.needs_constant(hi or node, width, "a slice extent")
+            case _ if isinstance(start, Const) and entry_params(stop):
+                raise self.needs_constant(hi or node, stop, "a slice extent")
             case _:
                 raise self.error(
                     node,

@@ -6,22 +6,22 @@ from types import ModuleType
 
 import numpy as np
 
-from .._internals.budget import BoundedMap
-from ..facts.targets import NV
-from ..frontend.memory import Tensor
-from ..layout import layout_of
-from ..runtime.api import Stream
-from ..runtime.arguments import numpy_dtype
-from ..types.numbers.floating import f32, f64
-from ..types.numbers.integer import i32, i64, u32, u64
-from . import lib_nv
+from ..._internals.budget import BoundedMap
+from ..._internals.cuda import libraries
+from ...facts.targets import NV
+from ...frontend.memory import Tensor
+from ...layout import layout_of
+from ...runtime.api import Stream
+from ...runtime.arguments import numpy_dtype
+from ...types.numbers.floating import f32, f64
+from ...types.numbers.integer import i32, i64, u32, u64
 
 TYPES = (f32, f64, i32, i64, u32, u64)
 
 
 def library() -> ModuleType | None:
     """The parallel algorithms of CUDA-Python (`cuda.compute`, from the `cuda-cccl` wheel), None where it is absent."""
-    return lib_nv._binding("cuda.compute")
+    return libraries._binding("cuda.compute")
 
 
 def takes(x: Tensor) -> bool:
@@ -41,7 +41,7 @@ class Array:
     """A dense device tensor as `cuda.compute` reads an array: the CUDA array interface, with a NumPy dtype."""
 
     def __init__(self, tensor: Tensor) -> None:
-        if not isinstance(tensor, lib_nv.CUDAArray):
+        if not isinstance(tensor, libraries.CUDAArray):
             raise TypeError(f"{type(tensor).__name__} is not CUDA device memory")
         self.dtype = numpy_dtype(tensor.dtype)
         self.__cuda_array_interface__ = {**tensor.__cuda_array_interface__, "typestr": self.dtype.str, "strides": None}
@@ -53,7 +53,7 @@ class Queue:
     """One of our streams as `cuda.compute` takes a stream: the CUDA stream protocol."""
 
     def __init__(self, stream: Stream) -> None:
-        self.handle = lib_nv.handle(stream)
+        self.handle = libraries.handle(stream)
 
     def __cuda_stream__(self) -> tuple[int, int]:
         return 0, self.handle
@@ -83,19 +83,19 @@ class Session:
     def __init__(self) -> None:
         self.scans: dict[tuple[np.dtype, bool], Callable[..., int]] = {}
         self.sizes: BoundedMap[tuple[np.dtype, bool, int], int] = BoundedMap()
-        self.scratch: weakref.WeakKeyDictionary[Stream, lib_nv.Scratch] = weakref.WeakKeyDictionary()
+        self.scratch: weakref.WeakKeyDictionary[Stream, libraries.Scratch] = weakref.WeakKeyDictionary()
 
     def workspace(self, stream: Stream, nbytes: int) -> tuple[Tensor, Workspace]:
         """The scratch buffer of `stream`, grown to `nbytes`, and those bytes of it as temporary storage."""
         try:
             scratch = self.scratch[stream]
         except KeyError:
-            scratch = self.scratch[stream] = lib_nv.Scratch(stream.device)
+            scratch = self.scratch[stream] = libraries.Scratch(stream.device)
         address = scratch.at_least(nbytes)
         return scratch.buffer, Workspace(address, nbytes)
 
 
-_sessions = lib_nv.PerThread(Session)
+_sessions = libraries.PerThread(Session)
 
 
 def cumsum(x: Tensor, out: Tensor, stream: Stream, *, exclusive: bool) -> None:

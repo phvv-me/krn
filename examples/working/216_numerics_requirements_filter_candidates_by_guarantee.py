@@ -22,9 +22,9 @@ import krn
 from krn import Reproducibility, configure, lib
 from krn.compiler.resolve import OperationRequirement
 from krn.errors import TargetError
+from krn.lang.apple.mps import CANDIDATES as MPS
+from krn.lang.nv.cublaslt import CANDIDATES as CUBLASLT
 from krn.lib.candidates import MatmulCandidate
-from krn.lib.lib_cublaslt import CANDIDATES as CUBLASLT
-from krn.lib.lib_mps import CANDIDATES as MPS
 
 log = logging.getLogger("216_numerics_requirements_filter_candidates_by_guarantee")
 

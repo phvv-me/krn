@@ -969,7 +969,7 @@ markers = [
 # One aligned row per intrinsic, as in the research source.
 "src/krn/facts/catalog.py" = ["E501"]
 # An Objective-C selector is one Python name, and MPSGraph's run past the line: they cannot be wrapped.
-"src/krn/lib/lib_mpsgraph.py" = ["E501"]
+"src/krn/lang/apple/mpsgraph.py" = ["E501"]
 "src/stubs/MetalPerformanceShadersGraph.pyi" = ["E501"]
 # Parsed kernel fixtures deliberately contain unused variables, device print statements, lambdas bound to names, and
 # a raise in a handler without `from`, whose implicit context the rethrow tests check.

@@ -113,7 +113,7 @@ def test_scan_options_combine_along_rows_and_not_along_another_axis() -> None:
             np.testing.assert_allclose(got.numpy(), want, rtol=1e-4, atol=1e-4, err_msg=f"{name} on {device}")
         try:
             down = x.cumsum(0, exclusive=True, reverse=True).numpy()
-        except TypeError as refused:
+        except NotImplementedError as refused:
             assert "exclusive reverse cumsum is not built" in str(refused), f"{device}: {refused}"
         else:
             want = np.flip(np.cumsum(np.flip(whole, 0), 0), 0) - whole

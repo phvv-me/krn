@@ -2,12 +2,12 @@ import platform
 from importlib.util import find_spec
 from typing import TYPE_CHECKING
 
-from ..backends._metal import MetalStream, MetalTensor
-from ..facts.targets import Apple, Target
-from ..frontend.memory import Matrix
-from ..runtime.api import Stream
-from ..types.numbers.floating import FloatingPoint, f16, f32, fp
-from .candidates import Declined, Epilogue, LayoutDeclined, MatmulCandidate, Op, Operands, Origin, Problem
+from ...backends._metal import MetalStream, MetalTensor
+from ...facts.targets import Apple, Target
+from ...frontend.memory import Matrix
+from ...lib.candidates import Declined, Epilogue, LayoutDeclined, MatmulCandidate, Op, Operands, Origin, Problem
+from ...runtime.api import Stream
+from ...types.numbers.floating import FloatingPoint, f16, f32, fp
 
 if TYPE_CHECKING:
     import Metal

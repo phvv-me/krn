@@ -3,13 +3,14 @@ from math import prod
 
 from .. import Matrix, Tensor, Tiles, Vector, block, items, kernel, math
 from .. import types as T
-from .._devices.access import require_stream_owner
 from ..compiler.dtypes import I32, Dtype, from_sketch, to_sketch
 from ..errors import PerformanceWarning
+from ..facts.targets import Apple
 from ..frontend.tensor import Reduction
-from ..runtime.api import current_stream
+from ..lang.apple import mpsgraph
 from ..types.numbers.scalar import Ordered
-from . import lib_mpsgraph
+from .candidates import Declined
+from .general import General
 
 ARGUMENTS = ("argmax", "argmin")
 
@@ -138,19 +139,13 @@ def _arg(source: Tensor, op: Reduction, axis: int | None, keepdims: bool) -> Ten
     return _along(source, op, axis % rank, keepdims, out=I32)
 
 
+@General
 def _along(source: Tensor, op: Reduction, axis: int, keepdims: bool, out: Dtype) -> Tensor:
     """`source` reduced over one axis into `out`, with the axis moved to the middle of a rank-3 view for the kernel.
     The fold writes its working type, and `_cast` converts it once.
     """
     rank = len(source.shape)
     kept = [a for a in range(rank) if a != axis]
-    if op not in ARGUMENTS and lib_mpsgraph.takes(source):
-        shape = tuple(1 if a == axis else extent for a, extent in enumerate(source.shape))
-        found = source.device._empty(to_sketch(out), *shape)
-        stream = current_stream.get() or source.device.default_stream
-        require_stream_owner(stream.device, source.device)
-        lib_mpsgraph.reduce(source, found, op, axis, stream)
-        return found if keepdims else found._reshape(tuple(source.shape[a] for a in kept))
     if op not in ARGUMENTS and axis == rank - 1 and _dense(source):
         rows = prod(source.shape[:-1])
         folded = source.device._empty(source.dtype, rows, 1)
@@ -173,6 +168,17 @@ def _along(source: Tensor, op: Reduction, axis: int, keepdims: bool, out: Dtype)
         return result._reshape(tuple(source.shape[a] for a in kept))
     permuted = tuple(1 if a == axis else source.shape[a] for a in order)
     return result._reshape(permuted).transpose(*(order.index(a) for a in range(rank)))
+
+
+@_along.on(Apple)
+def mpsgraph_fold(source: Tensor, op: Reduction, axis: int, keepdims: bool, out: Dtype) -> Tensor:
+    """MPSGraph's reduction over the tensor's buffer; a position is krn's own, since the graph breaks ties its way."""
+    if op in ARGUMENTS or not mpsgraph.takes(source):
+        raise Declined("MPSGraph folds dense float32 or float16 tensors at the start of their buffers")
+    shape = tuple(1 if a == axis else extent for a, extent in enumerate(source.shape))
+    found = source.device._empty(to_sketch(out), *shape)
+    mpsgraph.reduce(source, found, op, axis, source.device.launch_stream())
+    return found if keepdims else found._reshape(tuple(extent for a, extent in enumerate(source.shape) if a != axis))
 
 
 def _cast(partial: Tensor, dtype: Dtype, launch: Tiles) -> Tensor:

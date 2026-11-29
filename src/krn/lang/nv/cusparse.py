@@ -7,16 +7,13 @@ from importlib import import_module
 from types import ModuleType
 from typing import ClassVar
 
-from .._internals.dataclass import node
-from ..compiler.contract import Reproducibility
-from ..facts.targets import Target
-from ..frontend.memory import Vector
-from ..la.sparse import NM, Bsr, Coo, Csr, Rows
-from ..runtime.api import Device, Stream
-from ..types.numbers.floating import FloatingPoint, bf16, f16, f32, f64, name_of
-from ..types.numbers.integer import u8
-from . import lib_nv as nv
-from .candidates import (
+from ..._internals.cuda import libraries as nv
+from ..._internals.dataclass import node
+from ...compiler.contract import Reproducibility
+from ...facts.targets import Target
+from ...frontend.memory import Vector
+from ...la.sparse import NM, Bsr, Coo, Csr, Rows
+from ...lib.candidates import (
     Declined,
     Op,
     Origin,
@@ -26,6 +23,9 @@ from .candidates import (
     SpmvCandidate,
     SpmvOperands,
 )
+from ...runtime.api import Device, Stream
+from ...types.numbers.floating import FloatingPoint, bf16, f16, f32, f64, name_of
+from ...types.numbers.integer import u8
 
 PAIRS: dict[tuple[type[FloatingPoint], ...], type[FloatingPoint]] = {
     (f32, f32, f32): f32,

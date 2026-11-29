@@ -5,16 +5,19 @@ from functools import cache
 from importlib.util import find_spec
 from math import prod
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from .._internals.budget import BoundedMap
-from .._internals.dataclass import value
-from ..facts.targets import NV
-from ..frontend.memory import Vector
-from ..frontend.tensor import Tensor
-from ..runtime.api import Stream
-from ..types.numbers.floating import FloatingPoint, bf16, f16, f32
-from ..types.numbers.integer import u8
-from . import lib_nv
+from ..._internals.budget import BoundedMap
+from ..._internals.cuda import libraries
+from ...facts.targets import NV
+from ...frontend.memory import Vector
+from ...frontend.tensor import Tensor
+from ...runtime.api import Stream
+from ...types.numbers.floating import FloatingPoint, bf16, f16, f32
+from ...types.numbers.integer import u8
+
+if TYPE_CHECKING:
+    from ...lib.convolution.problem import Problem
 
 LIBRARY = "libcudnn.so.9"
 DATA_TYPES: dict[type[FloatingPoint], int] = {f32: 0, f16: 2, bf16: 9}
@@ -37,22 +40,6 @@ class Perf(ctypes.Structure):
         ("math_type", ctypes.c_int),
         ("reserved", ctypes.c_int * 3),
     )
-
-
-@value
-class Problem:
-    """One convolution as cuDNN reads it: the element type, the shapes of the input, the weight and the output, the
-    window on each spatial axis, the groups, and whether it is the transpose (cuDNN's backward data pass)."""
-
-    dtype: type[FloatingPoint]
-    x: tuple[int, ...]
-    w: tuple[int, ...]
-    out: tuple[int, ...]
-    stride: tuple[int, ...]
-    padding: tuple[int, ...]
-    dilation: tuple[int, ...]
-    groups: int
-    transposed: bool
 
 
 @cache
@@ -158,7 +145,7 @@ class Session:
 
     def __init__(self) -> None:
         self.plans: BoundedMap[Problem, Plan] = BoundedMap()
-        self.scratch: weakref.WeakKeyDictionary[Stream, lib_nv.Scratch] = weakref.WeakKeyDictionary()
+        self.scratch: weakref.WeakKeyDictionary[Stream, libraries.Scratch] = weakref.WeakKeyDictionary()
         self._handle: ctypes.c_void_p | None = None
         self._lock = threading.Lock()
 
@@ -182,12 +169,12 @@ class Session:
         try:
             scratch = self.scratch[stream]
         except KeyError:
-            scratch = self.scratch[stream] = lib_nv.Scratch(stream.device)
+            scratch = self.scratch[stream] = libraries.Scratch(stream.device)
         scratch.at_least(nbytes)
         return scratch.buffer
 
 
-_sessions = lib_nv.PerThread(Session)
+_sessions = libraries.PerThread(Session)
 
 
 def convolve(x: Tensor, w: Tensor, out: Tensor, problem: Problem, stream: Stream) -> None:
@@ -197,6 +184,6 @@ def convolve(x: Tensor, w: Tensor, out: Tensor, problem: Problem, stream: Stream
     session = _sessions()
     plan = session.plan(problem)
     workspace = session.workspace(stream, plan.workspace)
-    _check(api.cudnnSetStream(session.handle, ctypes.c_void_p(lib_nv.handle(stream))), "the stream")
-    plan.enqueue(session.handle, lib_nv.address(x), lib_nv.address(w), lib_nv.address(out), lib_nv.address(workspace))
+    _check(api.cudnnSetStream(session.handle, ctypes.c_void_p(libraries.handle(stream))), "the stream")
+    plan.enqueue(session.handle, *(libraries.address(tensor) for tensor in (x, w, out, workspace)))
     stream.keep(x, w, out, workspace)

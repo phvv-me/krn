@@ -7,20 +7,21 @@ from functools import partial
 from importlib.util import find_spec
 from typing import TYPE_CHECKING
 
-from .._internals.budget import BoundedMap
-from .._internals.dataclass import value
-from ..backends._metal import MetalStream, MetalTensor
-from ..facts.targets import Apple
-from ..frontend.tensor import Tensor
-from ..layout import layout_of
-from ..runtime.api import Stream
-from ..types.numbers.floating import FloatingPoint, f16, f32
-from ..types.numbers.scalar import Scalar
-from . import lib_cudnn
+from ..._internals.budget import BoundedMap
+from ..._internals.dataclass import value
+from ...backends._metal import MetalStream, MetalTensor
+from ...facts.targets import Apple
+from ...frontend.tensor import Tensor
+from ...layout import layout_of
+from ...runtime.api import Stream
+from ...types.numbers.floating import FloatingPoint, f16, f32
+from ...types.numbers.scalar import Scalar
 
 if TYPE_CHECKING:
     import Metal
     import MetalPerformanceShadersGraph as mpsg
+
+    from ...lib.convolution.problem import Problem
 
 TYPES: tuple[type[FloatingPoint], ...] = (f32, f16)
 
@@ -93,7 +94,7 @@ def _run(key: Hashable, build: Callable[[], Built], operands: Sequence[Tensor], 
     stream.keep(*operands, out)
 
 
-def _convolution(problem: lib_cudnn.Problem) -> Built:
+def _convolution(problem: Problem) -> Built:
     """The graph of a convolution, or of its transpose, over two or three spatial axes, with torch's weight layout."""
     import MetalPerformanceShadersGraph as mpsg
 
@@ -150,7 +151,7 @@ def _convolution(problem: lib_cudnn.Problem) -> Built:
     return Built(graph=graph, operands=(source, weights), result=result)
 
 
-def convolve(x: Tensor, w: Tensor, out: Tensor, problem: lib_cudnn.Problem, stream: Stream) -> None:
+def convolve(x: Tensor, w: Tensor, out: Tensor, problem: Problem, stream: Stream) -> None:
     """Queue the convolution `problem` of `x` by `w` into `out` on `stream`, the tensors in the problem's shapes."""
     shaped = x.reshape(*problem.x), w.reshape(*problem.w)
     _run(("convolution", problem), partial(_convolution, problem), shaped, out.reshape(*problem.out), stream)

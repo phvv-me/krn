@@ -2,14 +2,16 @@ from collections.abc import Callable
 
 from .. import Blocks, Const, Matrix, Tensor, Tiles, block, cg, kernel, math, pipelined, struct, zeros
 from .. import types as T
-from .._devices.access import require_stream_owner
 from ..compiler.dtypes import F32, Dtype, from_sketch, to_sketch
-from ..runtime.api import current_stream
+from ..facts.targets import NV, Apple
+from ..lang.apple import mpsgraph
+from ..lang.nv import cccl
 from ..runtime.factories import empty
 from ..types.numbers.floating import fp
 from ..types.numbers.integer import u1
 from ..types.numbers.scalar import Ordered
-from . import lib_cccl, lib_mpsgraph
+from .candidates import Declined
+from .general import General
 
 ROW_LANES = 512
 SCAN_STEP = 4  # the values a lane keeps in registers a step, which `_four` reads once (8 measured slower)
@@ -320,13 +322,6 @@ def row_scan[R: T.Scalar](
 ) -> Tensor[R]:
     """The scan of each row of a matrix, or of a vector as one row, in `result`: a running sum, or a running product,
     with the options of `Scan`; `keep` is the mask of the elements a masked sum reads."""
-    plain = not product and not reverse and keep is None and result == source.dtype
-    if len(source.shape) == 1 and plain and lib_cccl.takes(source):
-        out = source.device._empty(result, source.shape[0])
-        stream = current_stream.get() or source.device.default_stream
-        require_stream_owner(stream.device, source.device)
-        lib_cccl.cumsum(source, out, stream, exclusive=exclusive)
-        return out
     rows = source if len(source.shape) == 2 else source.reshape(1, source.shape[0])
     outer, n = rows.shape
     acc, (plan, chunks) = (
@@ -351,18 +346,55 @@ def row_scan[R: T.Scalar](
     return out if len(source.shape) == 2 else out.reshape(*source.shape)
 
 
-def vendor_scan(
-    source: Tensor, axis: int, *, product: bool = False, exclusive: bool = False, reverse: bool = False
-) -> Tensor | None:
-    """The running sum, or product, of `source` along `axis` from the device's vendor graph (MPSGraph on an Apple
-    GPU), None where the device has none that reads the tensor."""
-    if not lib_mpsgraph.takes(source):
-        return None
+def along_rows(source: Tensor, axis: int) -> bool:
+    """Whether `axis` is the last one of a vector or a matrix, whose scan is the row scan."""
+    rank = len(source.shape)
+    return rank in (1, 2) and axis % rank == rank - 1
+
+
+def own_scan[R: T.Scalar](
+    source: Tensor, axis: int, result: type[R], *, product: bool = False, exclusive: bool = False, reverse: bool = False
+) -> Tensor[R]:
+    """krn's own unmasked scan along `axis` in `result`: the row scan along the last axis of a vector or a matrix, else
+    one kernel an option, so the options are not combined there."""
+    if along_rows(source, axis):
+        return row_scan(source, result, product=product, exclusive=exclusive, reverse=reverse)
+    if product:
+        return running(source, axis, cumprod_middle, result)
+    if exclusive and reverse:
+        raise NotImplementedError(
+            "an exclusive reverse cumsum is not built along an axis that is not the last of a matrix or a vector: "
+            "take exclusive=True or reverse=True"
+        )
+    if reverse:
+        return running(source, axis, reverse_cumsum_middle, result)
+    return running(source, axis, exclusive_cumsum_middle if exclusive else cumsum_middle, result)
+
+
+@General
+def scanned(source: Tensor, axis: int, product: bool, exclusive: bool, reverse: bool) -> Tensor:
+    """The running sum, or product, of `source` along `axis` in its own type."""
+    return own_scan(source, axis, source.dtype, product=product, exclusive=exclusive, reverse=reverse)
+
+
+@scanned.on(Apple)
+def mpsgraph_scan(source: Tensor, axis: int, product: bool, exclusive: bool, reverse: bool) -> Tensor:
+    """MPSGraph's cumulative sum or product over the tensor's buffer."""
+    if not mpsgraph.takes(source):
+        raise Declined("MPSGraph reads dense float32 or float16 tensors at the start of their buffers")
     out = empty(source.shape, dtype=source.dtype, device=source.device)
-    stream = current_stream.get() or source.device.default_stream
-    require_stream_owner(stream.device, source.device)
-    along = axis % len(source.shape)
-    lib_mpsgraph.scan(source, out, along, stream, product=product, exclusive=exclusive, reverse=reverse)
+    stream, along = source.device.launch_stream(), axis % len(source.shape)
+    mpsgraph.scan(source, out, along, stream, product=product, exclusive=exclusive, reverse=reverse)
+    return out
+
+
+@scanned.on(NV)
+def cccl_scan(source: Tensor, axis: int, product: bool, exclusive: bool, reverse: bool) -> Tensor:
+    """The device scan of CUDA-Python's parallel algorithms, one pass over a vector."""
+    if len(source.shape) != 1 or product or reverse or not cccl.takes(source):
+        raise Declined("the device scan sums a dense vector forward, in a type whose sum folds in the type itself")
+    out = source.device._empty(source.dtype, source.shape[0])
+    cccl.cumsum(source, out, source.device.launch_stream(), exclusive=exclusive)
     return out
 
 

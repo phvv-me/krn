@@ -1,34 +1,32 @@
-import logging
-from collections.abc import Callable, Mapping
 from dataclasses import replace
-from functools import cached_property
+from functools import cached_property, partial
 from math import prod
-from time import perf_counter
 from typing import TYPE_CHECKING
 
 from ... import Tensor, Tiles, empty
 from ... import types as T
-from ..._internals.budget import BoundedMap
+from ..._internals.cuda import libraries
 from ..._internals.dataclass import value
-from ...errors import CaptureError
-from ...facts.targets import NV
-from ...runtime.api import Stream
-from .. import lib_cudnn, lib_mpsgraph, lib_nv
+from ...facts.targets import NV, Apple
+from ...lang.apple import mpsgraph
+from ...lang.nv import cudnn
+from ..candidates import Declined
+from ..general import General
 from ..lib import matmul
 from .constants import ROWS, TILE
 from .kernels import depthwise, pointwise, products
-from .window import Tiling, Window
+from .problem import Problem
+from .window import Window
 
 if TYPE_CHECKING:
     from .conv import Axes, Conv
 
-log = logging.getLogger(__name__)
-_chosen: BoundedMap[lib_cudnn.Problem, str] = BoundedMap()
-# The general kernel's tile and the threads of its block (None: the planner's). A matrix unit takes its own blocks of
-# 64 by 64. Float32 on an NVIDIA device runs in registers: 512 threads keep 8 by 8 accumulators each of a tile of 128
-# filters by 256 columns, 64 channels a step, the fastest of the tiles measured on the RTX 5080 (2026-11-29).
-UNIT: tuple[Tiling, int | None] = (Tiling(), None)
-REGISTERS: tuple[Tiling, int | None] = (Tiling(filters=128, columns=256, step=64), 512)
+# The general kernel's tile, as (filters, columns of one output row, channels a product step), and the threads of its
+# block (None: the planner's). A matrix unit takes its own blocks of 64 by 64. Float32 on an NVIDIA device runs in
+# registers: 512 threads keep 8 by 8 accumulators each of a tile of 128 filters by 256 columns, 64 channels a step, the
+# fastest of the tiles measured on the RTX 5080 (2026-11-29).
+UNIT: tuple[tuple[int, int, int], int | None] = ((64, 64, 16), None)
+REGISTERS: tuple[tuple[int, int, int], int | None] = ((128, 256, 64), 512)
 
 
 @value
@@ -85,12 +83,12 @@ class Call[E: T.fp]:
         return plain and self.taps == self.stride == (1, 1, 1) and self.padding == (0, 0, 0)
 
     @cached_property
-    def problem(self) -> lib_cudnn.Problem:
-        """The call as cuDNN reads it, a 1-D convolution as a 2-D one of height 1; it also names the call among the
-        measured routes."""
+    def problem(self) -> Problem:
+        """The call as a vendor library reads it, a 1-D convolution as a 2-D one of height 1; it also names the call
+        among the measured bodies."""
         kept = max(self.rank, 2)
         lead = (1,) * (kept - self.rank)
-        return lib_cudnn.Problem(
+        return Problem(
             dtype=self.x.dtype,
             x=(*self.x.shape[:2], *lead, *self.x.shape[2:]),
             w=(*self.w.shape[:2], *lead, *self.w.shape[2:]),
@@ -101,20 +99,6 @@ class Call[E: T.fp]:
             groups=self.conv.groups,
             transposed=self.conv.transposed,
         )
-
-    def _launch_product(self, out: Tensor[E]) -> None:
-        """A 1 x 1 convolution as the library product of the weights, (filters, channels), and each image, (channels,
-        positions), into the image's output."""
-        images, channels = self.x.shape[:2]
-        positions = prod(self.sizes)
-        weights = self.w.reshape(self.filters, channels)
-        x, held = self.x.reshape(images, channels, positions), out.reshape(images, self.filters, positions)
-        for image in range(images):
-            matmul(weights, lib_nv.slab(x, image), out=lib_nv.slab(held, image))
-
-    def _launch_cudnn(self, out: Tensor[E]) -> None:
-        """The vendor's convolution."""
-        lib_cudnn.convolve(self.x, self.w, out, self.problem, self.x.device.launch_stream())
 
     def _launch_depthwise(self, out: Tensor[E]) -> None:
         images, channels = self.x.shape[:2]
@@ -153,19 +137,19 @@ class Call[E: T.fp]:
             weights = tapped.reshape(*self.taps, groups, outer, inner).transpose(3, 0, 1, 2, 4, 5)
             offsets = tuple(-p for p in self.padding)
         registers = isinstance(self.x.device.target, NV) and self.x.dtype == T.f32
-        tiling, threads = REGISTERS if registers else UNIT
+        (high, wide, step), threads = REGISTERS if registers else UNIT
         if registers:
-            tiling = replace(tiling, step=min(tiling.step, inner))
-        rows = groups * -(-outer // tiling.filters) * tiling.filters
-        tiles = Tiles(
-            (images * self.sizes[0] * self.sizes[1], rows, self.sizes[2]), (1, tiling.filters, tiling.columns)
-        )
+            step = min(step, inner)
+        rows = groups * -(-outer // high) * high
+        tiles = Tiles((images * self.sizes[0] * self.sizes[1], rows, self.sizes[2]), (1, high, wide))
         products[self.x.device](
             self.x.reshape(images, groups, inner, *self.spatial),
             weights,
             out.reshape(images, groups, outer, *self.sizes),
             self._window(offsets, flip=self.conv.transposed),
-            tiling,
+            high,
+            wide,
+            step,
             launch=replace(tiles.blocks, threads=threads),
         )
 
@@ -177,69 +161,67 @@ class Call[E: T.fp]:
         }
         return Window(**fields, flip=int(flip))
 
-    def _own(self) -> Callable[[Tensor[E]], None] | None:
-        """krn's own kernel for these arguments, the depthwise, the pointwise or the general one; None for a stride the
-        IL does not build yet."""
+    def own(self, out: Tensor[E]) -> None:
+        """krn's own kernel for these arguments, the depthwise, the pointwise or the general one."""
         channels = self.x.shape[1]
         if self.stride[2] != 1 or (self.conv.transposed and self.stride != (1, 1, 1)):
-            return None
-        if self.conv.groups == channels == self.filters and not self.conv.transposed and self.stride[1] == 1:
-            return self._launch_depthwise
-        if self.taps == self.stride == (1, 1, 1) and self.padding == (0, 0, 0):
-            return self._launch_pointwise
-        return self._launch_products
-
-    def run(self) -> Tensor[E]:
-        """The output: on an NVIDIA device from the fastest of cuDNN, the library product and krn's own kernel, each
-        timed once for the problem; on an Apple GPU from MPSGraph where it reads the tensors; elsewhere from krn's own
-        kernel."""
-        images = self.x.shape[0]
-        out = empty((images, self.filters, *self.sizes[3 - self.rank :]), dtype=self.x.dtype, device=self.x.device)
-        if lib_mpsgraph.takes(self.x, self.w):
-            lib_mpsgraph.convolve(self.x, self.w, out, self.problem, self.x.device.launch_stream())
-            return out
-        own = self._own()
-        if lib_cudnn.takes(self.x):
-            routes: dict[str, Callable[[Tensor[E]], None]] = {"cudnn": self._launch_cudnn}
-            if self.product:
-                routes["product"] = self._launch_product
-            if own is not None:
-                routes["own"] = own
-            _fastest(self.problem, routes, out, self.x.device.launch_stream())
-            return out
-        if own is None:
             raise NotImplementedError(
                 f"krn.lib.convolution.Conv: stride {self.stride[3 - self.rank :]} reads every stride-th input column "
                 f"{'of a transposed convolution ' if self.conv.transposed else ''}through a strided tile read, which "
                 "the IL does not build yet; stride 1 along the last axis (along every axis when transposed) is built"
             )
-        own(out)
+        if self.conv.groups == channels == self.filters and not self.conv.transposed and self.stride[1] == 1:
+            self._launch_depthwise(out)
+        elif self.taps == self.stride == (1, 1, 1) and self.padding == (0, 0, 0):
+            self._launch_pointwise(out)
+        else:
+            self._launch_products(out)
+
+    def run(self) -> Tensor[E]:
+        """The output, from the fastest body of `convolved` on the device."""
+        images = self.x.shape[0]
+        out = empty((images, self.filters, *self.sizes[3 - self.rank :]), dtype=self.x.dtype, device=self.x.device)
+        convolved(self, out)
         return out
 
 
-def _fastest[E: T.fp](
-    problem: lib_cudnn.Problem, routes: Mapping[str, Callable[[Tensor[E]], None]], out: Tensor[E], stream: Stream
-) -> None:
-    """Run the fastest of `routes` into `out`. The first call of a problem runs each route once to make its plans,
-    times one more run of each with the stream waited for, and keeps the name of the fastest for the later calls. A
-    route the compiler refuses for the problem is left out; the first route, the vendor's, is never refused."""
-    if problem in _chosen:
-        routes[_chosen[problem]](out)
-        return
-    seconds = {}
-    for name, route in routes.items():
-        try:
-            route(out)
-        except CaptureError as refused:
-            log.info("conv: %s leaves %s out: %s", problem, name, refused)
-            continue
-        lib_nv.sync(stream)
-        start = perf_counter()
-        route(out)
-        lib_nv.sync(stream)
-        seconds[name] = perf_counter() - start
-    chosen = _chosen.setdefault(problem, min(seconds, key=seconds.__getitem__))
-    log.info("conv: %s takes %s of %s", problem, chosen, seconds)
+def _problem[E: T.fp](call: Call[E], out: Tensor[E]) -> Problem:
+    return call.problem
+
+
+@partial(General, key=_problem)
+def convolved[E: T.fp](call: Call[E], out: Tensor[E]) -> None:
+    """A convolution into `out`: krn's own kernel, and on a device with a vendor library its plan where it is faster."""
+    call.own(out)
+
+
+@convolved.on(NV)
+def cudnn_plan[E: T.fp](call: Call[E], out: Tensor[E]) -> None:
+    """cuDNN's convolution, forward or as its backward data pass."""
+    if not cudnn.takes(call.x):
+        raise Declined(f"cuDNN has no convolution of {call.x.dtype.__name__} in this environment")
+    cudnn.convolve(call.x, call.w, out, call.problem, call.x.device.launch_stream())
+
+
+@convolved.on(NV)
+def library_product[E: T.fp](call: Call[E], out: Tensor[E]) -> None:
+    """A 1 x 1 convolution as the library product of the weights and each image."""
+    if not (call.product and cudnn.takes(call.x)):
+        raise Declined("only a float32 1 x 1 convolution of one group, stride 1 and no padding is one product an image")
+    images, channels = call.x.shape[:2]
+    positions = prod(call.sizes)
+    weights = call.w.reshape(call.filters, channels)
+    x, held = call.x.reshape(images, channels, positions), out.reshape(images, call.filters, positions)
+    for image in range(images):
+        matmul(weights, libraries.slab(x, image), out=libraries.slab(held, image))
+
+
+@convolved.on(Apple)
+def mpsgraph_plan[E: T.fp](call: Call[E], out: Tensor[E]) -> None:
+    """MPSGraph's convolution over the buffers of the tensors."""
+    if not mpsgraph.takes(call.x, call.w):
+        raise Declined("MPSGraph reads dense float32 or float16 tensors at the start of their buffers")
+    mpsgraph.convolve(call.x, call.w, out, call.problem, call.x.device.launch_stream())
 
 
 def _per_axis(value: Axes, rank: int, fill: int) -> tuple[int, ...]:

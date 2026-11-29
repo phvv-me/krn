@@ -8,13 +8,13 @@ from types import ModuleType
 from typing import Literal as L
 from typing import Protocol, TypedDict, runtime_checkable
 
-from ..frontend.memory import Tensor, Vector
-from ..layout import layout_of
-from ..runtime.api import Device, Stream
-from ..types.numbers.floating import FloatingPoint, bf16, f8e4m3fn, f8e5m2, f16, f32, f64
-from ..types.numbers.integer import u8
-from ..types.numbers.scalar import Scalar
-from .candidates import Declined
+from ...frontend.memory import Tensor, Vector
+from ...layout import layout_of
+from ...lib.candidates import Declined
+from ...runtime.api import Device, Stream
+from ...types.numbers.floating import FloatingPoint, bf16, f8e4m3fn, f8e5m2, f16, f32, f64
+from ...types.numbers.integer import u8
+from ...types.numbers.scalar import Scalar
 
 _DATA_TYPES: dict[type[FloatingPoint], str] = {
     f16: "CUDA_R_16F",
@@ -83,7 +83,7 @@ def matrix_address(tensor: Tensor) -> tuple[int, bool]:
 
 def slab[E: Scalar](tensor: Tensor[E, L[3]], index: int) -> Tensor[E, L[2]]:
     """The matrix `index` of a rank-3 device tensor along its first axis: a view of the same memory."""
-    from ..runtime.cuda_backend import CUDATensor
+    from ...runtime.cuda_backend import CUDATensor
 
     if not isinstance(tensor, CUDATensor):
         raise TypeError(f"{type(tensor).__name__} is not CUDA device memory")
@@ -99,7 +99,7 @@ def slab[E: Scalar](tensor: Tensor[E, L[3]], index: int) -> Tensor[E, L[2]]:
 
 def handle(stream: Stream) -> int:
     """The CUstream of one of our CUDA streams: the runtime's class, not a protocol, so a foreign stream is refused."""
-    from ..runtime.cuda_backend import CUDAStream
+    from ...runtime.cuda_backend import CUDAStream
 
     if not isinstance(stream, CUDAStream):
         raise TypeError(f"{type(stream).__name__} is not a CUDA stream of the krn backend")

@@ -7,8 +7,8 @@ from krn import lib
 from krn import types as T
 from krn.errors import TargetError
 from krn.facts.targets import NV, Feature
+from krn.lang.nv.cublaslt import version
 from krn.lib.candidates import NoCandidate
-from krn.lib.lib_cublaslt import version
 from krn.runtime.host import Device
 
 RTOL_F64 = 1e-12

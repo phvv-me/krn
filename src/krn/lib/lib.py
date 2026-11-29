@@ -20,7 +20,7 @@ from ..compiler.envelope import Envelope
 from ..compiler.performance import warn_once
 from ..compiler.resolve import OperationRequirement, Realized, resolve
 from ..errors import PerformanceWarning, PrecisionWarning, Span, TargetError
-from ..facts.targets import Target, all_targets
+from ..facts.targets import NV, Target, all_targets
 from ..frontend.memory import Matrix, Tensor, Vector
 from ..hw.system import System
 from ..runtime.api import Device, Event, Stream, current_stream, default_device, place
@@ -41,7 +41,9 @@ from ..types.numbers.floating import (
 if TYPE_CHECKING:
     from ..la.sparse import N2M4, NM, Coo, Rows
 
-from . import lib_cublas, lib_cublaslt, lib_cusparse, lib_kernels, lib_mps, lib_ours
+from ..lang.apple import mps
+from ..lang.nv import cublas, cublaslt, cusparse
+from . import lib_kernels, lib_ours
 from .candidates import (
     PLANNED,
     Candidate,
@@ -66,6 +68,7 @@ from .candidates import (
 from .candidates import (
     NoCandidate as NoCandidate,
 )
+from .general import General
 
 log = logging.getLogger(__name__)
 NARROW = frozenset({f4e2m1, f6e2m3, f6e3m2})  # floats of fewer than 8 bits, each value exact in f16
@@ -476,11 +479,11 @@ def _dispatcher(key: str, target: Target) -> Dispatcher:
     machine = System.detect()
     listed: list[Candidate] = [*lib_ours.CANDIDATES]
     if "MetalPerformanceShaders" in machine.libraries:
-        listed += lib_mps.CANDIDATES
+        listed += mps.CANDIDATES
     if "cublaslt" in target.libraries:
-        listed += lib_cublaslt.CANDIDATES
+        listed += cublaslt.CANDIDATES
     if "cusparse" in target.libraries:
-        listed += lib_cusparse.CANDIDATES
+        listed += cusparse.CANDIDATES
     listed += [candidate for candidate in PLANNED if candidate.library in machine.libraries]
     found: dict[Op, list[Candidate]] = {op: [] for op in Op}
     for candidate in listed:
@@ -654,15 +657,28 @@ def _stacks(a: Tensor, b: Tensor, out: Tensor | None) -> Tensor:
             f"{a.shape} and {b.shape}"
         )
     result = out if out is not None else device._empty(a.dtype, *a.shape[:-1], b.shape[-1])
-    if not lib_cublas.takes(a, b, result):
-        raise TargetError(
-            f"a product of {name_of(a.dtype)} and {name_of(b.dtype)} stacks into {name_of(result.dtype)}",
-            device.target.arch,
-            "it runs as cuBLAS's strided batch, on an NVIDIA device and float32 or float64 stacks of one type",
-            "multiply matrix by matrix, `lib.matmul` on each matrix of the stacks",
-        )
-    lib_cublas.multiply(a, b, result, stream)
+    stacked(a, b, result)
     return result
+
+
+@General
+def stacked(a: Tensor, b: Tensor, out: Tensor) -> None:
+    """The product of two stacks, matrix by matrix. krn has no kernel of its own for it yet, so a device without a
+    vendor body refuses the call."""
+    raise TargetError(
+        f"a product of {name_of(a.dtype)} and {name_of(b.dtype)} stacks into {name_of(out.dtype)}",
+        a.device.target.arch,
+        "it runs as cuBLAS's strided batch, on an NVIDIA device and float32 or float64 stacks of one type",
+        "multiply matrix by matrix, `lib.matmul` on each matrix of the stacks",
+    )
+
+
+@stacked.on(NV)
+def cublas_batch(a: Tensor, b: Tensor, out: Tensor) -> None:
+    """cuBLAS's strided batch."""
+    if not cublas.takes(a, b, out):
+        raise Declined("cuBLAS multiplies float32 or float64 stacks of one type")
+    cublas.multiply(a, b, out, a.device.launch_stream())
 
 
 def _multiplied(x: Matrix, device: Device) -> Matrix:
