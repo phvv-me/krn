@@ -18,13 +18,20 @@ The dated sections this page held until 2026-11-18, the log of `krn.math` it hel
 
 ## State, 2026-11-29: read this first
 
-- **2026-11-29, board 6** ([#board-6](05-profiling/board-campaigns.md#board-6)): `main` is 113 commits ahead of
-  `origin/main` at `29f7e30`, nothing pushed. The leaderboard has 63 folders (105 before) and ran on three machines
-  at every type a problem names. krn is within 70% of the fastest other version in 309 of 324 cells on the RTX 5080,
-  207 of 211 on the RTX 4090 and 198 of 332 on the M4 Pro (the Mac's rows are of `cedc694`). The session's goal, 70%
-  in every cell, is not met: the cells left on the cards each need a feature (asynchronous copies ahead of a product,
-  a strided tile read, one pass for several reductions of a row, table codecs for fp8), and the Mac's 134 are krn's
-  Metal kernels against MPS and MLX.
+- **2026-11-29, board 6** ([#board-6](05-profiling/board-campaigns.md#board-6)): `main` is 116 commits ahead of
+  `origin/main` at `6e5adab`, nothing pushed. The leaderboard has 63 folders (105 before) and ran on three machines
+  at every type a problem names. krn is within 70% of the fastest other version in **312 of 324 cells on the RTX
+  5080, 210 of 211 on the RTX 4090 and 237 of 332 on the M4 Pro** (309, 207 and 198 at `29f7e30`). The session's
+  goal, 70% in every cell, is not met. On the cards 13 cells are left: 8 forward convolutions behind Triton's
+  implicit GEMM, the cross entropy at two half types, R1's two scans, M1's staged ring, and the cluster problem
+  that sm_89 cannot run. On the Mac 95 are left: 3-D convolutions through MPSGraph (2x to 3x behind MLX), the
+  half-float maps and activations (krn's own function bodies against Metal's fast ones), poolings and positions
+  (no library call), scans (1.5x), the smallest problems (MPSGraph's 100 us a call), and 7 that need hardware the
+  Apple GPU lacks.
+- **The evening's work** (`74bd692`, `ace060a`, `6e5adab`): sources read once (import 10.1 to 3.4 s); runs of 16
+  bytes in one access on NVIDIA; digamma at f32 in one division; partials on the hot launch; the MPS product and
+  MPSGraph convolutions, reductions and scans on the Mac; the library contest and the stream's holds bounded. The
+  board entry names each with its measurement.
 - **Asked by the owner, 2026-11-29, and open**: "does this work make any sense? And how to give sense to it?" The
   manager's answer, for the owner to decide on: parity in every cell is a score on our own board and the heavy cells
   are met by vendor libraries, so the direction it proposes is one claim that can fail (typed low-precision kernels
@@ -38,11 +45,10 @@ The dated sections this page held until 2026-11-18, the log of `krn.math` it hel
   body read and hashed about 365 krn files, 23 ms a time, at import and again at each capture. A file whose inode,
   size and times are those of its last read is no longer read again (`Module.find`; a file younger than 2 s always
   is). A leaderboard session of one problem went from 16.3 to 8.7 s. 3.4 s is still the first thing a new user meets.
-- **The Mac at `29f7e30`**: the whole `tests/integration` suite passes on the M4 Pro and its CPU (exit 0), as it
-  does on silo. The Mac's leaderboard rows are still those of `cedc694`.
-- **After `29f7e30`**: a `functools.partial` that binds device tensors takes the
-  launch kept from the last call (236 to 26 us a call on the RTX 5080; the prepared and hot launches do not hold one
-  yet, so it stays at 26 where a plain call is at 3).
+- **Tests**: the whole `tests/integration` suite passes on silo (RTX 5080 and CPU) with everything but the last
+  MPSGraph trims, and on the M4 Pro at `29f7e30`; after that the Mac ran the files each change touches (launches,
+  products, convolutions, reductions, scans), not the whole suite. The Mac's leaderboard rows are of today's trees
+  for the folders named in the board entry and of `cedc694` for the rest (the maps, activations and poolings).
 
 The lines below are the state of 2026-11-28, evening.
 
