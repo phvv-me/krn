@@ -53,13 +53,14 @@ def model(x: np.ndarray, sums: np.ndarray, device: krn.host.Device) -> np.ndarra
 def main() -> None:
     x = np.random.default_rng(0).standard_normal((ROWS, COLS)).astype(np.float32)
     for device in krn.devices():
+        level = f"[device {device.target.arch}]"
         sums = np.zeros((ROWS, 1), np.float32)
         (what, where, tree), *_ = row_sums[device].explain(x, sums).trees
         with krn.record() as receipt:
             normalized = model(x, sums, device)
         folded = [Tree.parse(tree).fold(list(row), lambda a, b: np.float32(a + b), np.float32(-0.0)) for row in x]
         assert np.array_equal(np.array(folded).view(np.uint32), sums[:, 0].view(np.uint32))
-        log.info("%s: %s at line %s is %s, and the host fold in that order gives its bits", device, what, where, tree)
+        log.info("%s %s at line %s is %s, and the host fold in that order gives its bits", level, what, where, tree)
 
         with tempfile.TemporaryDirectory() as folder:
             receipt.save(Path(folder) / "answer.receipt")
@@ -73,14 +74,12 @@ def main() -> None:
         assert not replayed.missing
         assert np.array_equal(again.view(np.uint32), sums.view(np.uint32))
         assert np.array_equal(repeated.view(np.uint32), normalized.view(np.uint32))
-        log.info("%s: %d launches replayed to the recorded bits", device, len(read.launches))
+        log.info("%s %d launches replayed to the recorded bits", level, len(read.launches))
 
         with krn.replay(read) as part:
             row_sums[device](x, np.zeros_like(sums))
         assert [launch.kernel for launch in part.missing] == [launch.kernel for launch in read.launches[1:]]
-        log.info(
-            "%s: one launch replayed alone, and %d recorded launches are named as missing", device, len(part.missing)
-        )
+        log.info("%s one launch replayed alone, and %d recorded ones are named as missing", level, len(part.missing))
 
         changed = x.copy()
         changed[3, 7] += 1.0
@@ -89,7 +88,7 @@ def main() -> None:
                 model(changed, np.zeros_like(sums), device)
         except krn.ReplayMismatch as error:
             assert "launch 0 (row_sums" in str(error) and "read other bits" in str(error)
-            log.info("%s: a changed input is refused: %s", device, error)
+            log.info("%s a changed input is refused: %s", level, error)
         else:
             raise AssertionError("a replay with another input matched the receipt")
 

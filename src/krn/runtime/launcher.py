@@ -46,7 +46,7 @@ from ..errors import INFERRED, LaunchOrigin
 from ..exceptions.group import origin_at
 from ..facts.targets import REDUCTION_WARP
 from ..frontend.geometry import Blocks, Items
-from ..frontend.kernel import Kernel, Keyword, numbers_partial
+from ..frontend.kernel import Kernel, Keyword, holds_device_values, numbers_partial
 from ..frontend.memory import Tensor
 from ..frontend.records import holds_numbers_only
 from ..layout import assertions_of, check_layouts, layout_of
@@ -217,8 +217,9 @@ class Hot:
         args, launch, kwargs = call
         values = (*args, *kwargs.values())
         self._pinned, self._stream, self._device, self._name = pinned, stream, launcher.device, launcher.kernel.name
-        self._tensors = tuple((at, weakref.ref(value)) for at, value in enumerate(values) if isinstance(value, Tensor))
-        self._others = tuple((at, value) for at, value in enumerate(values) if not isinstance(value, Tensor))
+        same = [isinstance(value, Tensor) or holds_device_values(value) for value in values]
+        self._tensors = tuple((at, weakref.ref(value)) for at, value in enumerate(values) if same[at])
+        self._others = tuple((at, value) for at, value in enumerate(values) if not same[at])
         self._count, self._launch, self._keys = len(values), launch, tuple(kwargs)
         self._order = None if not kwargs and replay.order == tuple(range(len(args))) else replay.order
         self._context = (current_stream.get(), current_device.get(), current_settings())
@@ -236,7 +237,8 @@ class Hot:
         return _recorder.get() is None and current_generation() == self._generation and operation.current(self._stamp)
 
     def _holds(self, values: Sequence[Keyword]) -> bool:
-        """Whether `values` are the kept call's: each tensor the same object, each other value equal."""
+        """Whether `values` are the kept call's: each tensor and each struct of tensors the same object, each other
+        value equal."""
         for at, tensor in self._tensors:
             if tensor() is not values[at]:
                 return False
@@ -938,9 +940,9 @@ def _ml_dtypes_note(declared: Dtype, actual: Dtype) -> str:
 def _read_the_same(value: HostArgument) -> bool:
     """Whether a later launch of `value` reads it as this one did, so the launch can be kept encoded: a device tensor,
     a number, a number type, a kernel the specialization compiled in, a partial of one that binds numbers, or a struct
-    of numbers."""
+    of numbers or of device tensors and numbers."""
     if is_dataclass(value) and not isinstance(value, type):
-        return holds_numbers_only(value)
+        return holds_numbers_only(value) or holds_device_values(value)
     return (
         isinstance(value, Tensor | Scalar | np.generic | int | float | Kernel | Form)
         or is_sketch_type(value)

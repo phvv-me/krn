@@ -182,9 +182,10 @@ class Encoded(Staged):
         stream.expect(failures.read(current_origin() or self.origin))
 
     def prepare(self) -> Prepared | None:
-        """The launch with a slot of its own for each tensor's pointer, which each start writes in place."""
-        if (pointers := _pointers(self.abi)) is None:
-            return None
+        """The launch with a slot of its own for each tensor argument's pointer, which each start writes in place. A
+        struct's tensors keep the pointers they were encoded with: a call takes a prepared launch only with the very
+        struct it was encoded for."""
+        pointers = _pointers(self.abi)
         places = (place for place, (_, kind) in enumerate(self.abi) if isinstance(kind, TensorType))
         parameters, slots = list(self.parameters), []
         for place, at in zip(places, pointers, strict=True):
@@ -197,9 +198,9 @@ class Encoded(Staged):
     def rebound(self, arguments: Sequence[HostArgument]) -> Encoded:
         """The launch encoded for `arguments`, tensors of the views it was encoded for: each tensor's shape, strides
         and offset are the same values, so only its pointer is replaced, unless a struct holds a tensor."""
-        if (pointers := _pointers(self.abi)) is None:
+        if _holds_tensor(self.abi):
             return replace(self, parameters=_c_arguments(self.abi, arguments))
-        parameters = list(self.parameters)
+        pointers, parameters = _pointers(self.abi), list(self.parameters)
         tensors = (
             argument
             for (_, kind), argument in zip(self.abi, arguments, strict=True)
@@ -262,23 +263,22 @@ class PinnedLaunch:
 
 
 @lru_cache(maxsize=SPECIALIZATIONS)
-def _pointers(abi: tuple[tuple[str, ParamType], ...]) -> tuple[int, ...] | None:
-    """The place of each tensor parameter's pointer among a launch's C values, or None when a struct holds a tensor."""
+def _pointers(abi: tuple[tuple[str, ParamType], ...]) -> tuple[int, ...]:
+    """The place of each tensor parameter's pointer among a launch's C values."""
     positions, at = [], 0
     for name, kind in abi:
         if isinstance(kind, TensorType):
             positions.append(at)
-        elif isinstance(kind, StructType) and _holds_tensor(kind):
-            return None
         at += len(_slots(name, kind))
     return tuple(positions)
 
 
-def _holds_tensor(kind: StructType) -> bool:
-    """Whether a struct holds a tensor among its fields, at any depth."""
+@lru_cache(maxsize=SPECIALIZATIONS)
+def _holds_tensor(abi: tuple[tuple[str, ParamType], ...]) -> bool:
+    """Whether a struct parameter holds a tensor among its fields."""
     return any(
-        isinstance(field, TensorType) or (isinstance(field, StructType) and _holds_tensor(field))
-        for _, field in kind.fields
+        isinstance(kind, StructType) and any(isinstance(field, TensorType) for _, field in kind.fields)
+        for _, kind in abi
     )
 
 

@@ -15,3 +15,13 @@ class Window:
     dilation_h: Const[int]
     dilation_w: Const[int]
     flip: Const[int]
+
+
+@struct
+class Tiling:
+    """The output tile one block of the general kernel computes, `filters` by `columns` of one output row, and the
+    channels one product step reads."""
+
+    filters: Const[int] = 64
+    columns: Const[int] = 64
+    step: Const[int] = 16

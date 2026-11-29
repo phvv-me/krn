@@ -861,7 +861,10 @@ class Bridge:
     def _among(self, e: ir.Intrinsic) -> tuple[Value, Value]:
         """The votes of `e` among the lanes its run-time mask names, and that mask, as words of 32 bits. Every lane of
         the group votes and the mask keeps the members' bits, which is what a vote among the members returns to each
-        of them; a lane outside the mask receives the same word."""
+        of them; a lane outside the mask receives the same word. A one-lane warp has no lanes for a mask to name, and
+        its target refuses the vote by name."""
+        if self.context.target.warp_size == 1:
+            raise Refusal(f"the collective `{e.name}`", "its mask names lanes, and this target's warp has one", e.span)
         predicate, mask = e.args
         members = self._as(self._value(mask), U32)
         return self.b.binary(ir.Op.AND, self.b.ballot(self._value(predicate)), members), members

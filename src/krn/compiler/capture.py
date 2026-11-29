@@ -124,6 +124,7 @@ from .elementwise import fold_locals
 from .exits import Join, check_exits
 from .fold import fold as fold_expr
 from .fold import operations
+from .guarded import Guarded
 from .ir import (
     LIBM_PREFIX,
     Access,
@@ -1390,6 +1391,8 @@ class Builder:
         self.names = set(RESERVED)
         self.suffixes: dict[str, int] = {}
         self.assigned: Counter[str] = Counter()
+        self.around: list[list[Stmt]] = []
+        self.loop_marks: list[tuple[int, int]] = []
         self.returned: Binding | None = None
         self.weak: dict[str, Weak] = {}
         self.augmenting: str | None = None
@@ -1882,11 +1885,28 @@ class Builder:
 
     def open_block(self, nodes: Sequence[ast.stmt]) -> list[Stmt]:
         """The statements of `nodes`, still a list, so a later sibling block can retype a local they set."""
-        saved, self.out = self.out, []
-        for item in nodes:
-            self.stmt(item)
-        done, self.out = self.out, saved
+        with self.collecting() as done:
+            for item in nodes:
+                self.stmt(item)
         return done
+
+    @contextmanager
+    def collecting(self) -> Generator[list[Stmt]]:
+        """Capture into a list of its own; the list it leaves stays in `around`, for a proof that reads the
+        statements that ran before (`dominating`)."""
+        saved, self.out = self.out, []
+        self.around.append(saved)
+        try:
+            yield self.out
+        finally:
+            self.around.pop()
+            self.out = saved
+
+    def dominating(self) -> list[Stmt]:
+        """The statements that run before the next one in the same pass of the innermost loop, oldest first."""
+        depth, start = self.loop_marks[-1] if self.loop_marks else (0, 0)
+        lists = [*self.around, self.out]
+        return [*lists[depth][start:], *(statement for each in lists[depth + 1 :] for statement in each)]
 
     def stmt(self, node: ast.stmt) -> None:
         getattr(self, f"stmt_{type(node).__name__}", self.unsupported)(node)
@@ -2860,13 +2880,16 @@ class Builder:
 
     def checked(self, result: Expr, explicit: bool = False) -> Expr:
         """The operation `result` after its failure checks: each check is a guard before the operation, which then runs
-        on the operands the guards read, so a failing lane raises before it computes or stores anything."""
+        on the operands the guards read, so a failing lane raises before it computes or stores anything. A scalar
+        check the kernel's own statements rule out (`Guarded`) is not emitted."""
         held = result
         checks = Checks(result, explicit=explicit, whole=self.whole_tiles).conditions()
         if checks:
             held = self.held(result)
+            guarded = Guarded(self.dominating())
             for check in Checks(held, explicit=explicit, whole=self.whole_tiles).conditions():
-                self.out.append(self.failure(check, held.span))
+                if check.cond.shape or not guarded.impossible(check.cond):
+                    self.out.append(self.failure(check, held.span))
         if isinstance(held, Cast) and held.dtype.is_int and (held.operand.dtype.is_int or held.operand.dtype == PY_INT):
             return Truncate(held.type, held.operand, span=held.span)
         return held
@@ -3032,9 +3055,8 @@ class Builder:
         stays one expression; one with statements runs them in an arm that a flag guards."""
         if isinstance(value, Const) and bool(value.value) == (op is Op.LOR):
             return value
-        saved, self.out = self.out, []
-        right = operand()
-        body, self.out = self.out, saved
+        with self.collecting() as body:
+            right = operand()
         if not body or isinstance(value.type, TileType) or isinstance(right.type, TileType):
             self.out.extend(body)
             return self.binary(op, value, right, node)
@@ -3230,12 +3252,11 @@ class Builder:
         """An arm of a conditional expression or a `where`, its value and its statements, captured with the lanes `side`
         admits: the lanes of an enclosing arm narrow it further, so a nested one is predicated by every side around it.
         """
-        saved, self.out = self.out, []
-        outer, span = self.lane_guard, self.module.span(site)
-        self.lane_guard = side if outer is None else self.conjunction(outer, side, span)
-        value = self.value_arm(node)
-        self.lane_guard = outer
-        body, self.out = self.out, saved
+        with self.collecting() as body:
+            outer, span = self.lane_guard, self.module.span(site)
+            self.lane_guard = side if outer is None else self.conjunction(outer, side, span)
+            value = self.value_arm(node)
+            self.lane_guard = outer
         return value, body
 
     def conjunction(self, a: Expr, b: Expr, span: Span) -> Expr:
@@ -3871,12 +3892,12 @@ class Builder:
         reads or writes is not a multiple of BULK_ALIGNMENT bytes."""
         span = self.module.span(node)
         size = self.coerce(operands[2], PY_INT, node)
-        self.out.append(self.multiple_guard(name, "nbytes", size, span))
+        self.guard_multiple(name, "nbytes", size, span)
         for role, reference in (("destination", operands[0]), ("source", operands[1])):
             assert isinstance(reference, Load)
             element = Const(PY_INT, reference.dtype.storage_bytes, span=span)
             offset = Binary(PY_INT, Op.MUL, self.element_offset(reference, node), element, span=span)
-            self.out.append(self.multiple_guard(name, f"{role} byte offset", offset, span))
+            self.guard_multiple(name, f"{role} byte offset", offset, span)
 
     def element_offset(self, reference: Load, node: ast.AST) -> Expr:
         """The element offset of `reference` in its tensor, as Horner's rule over the row-major extents."""
@@ -3890,14 +3911,17 @@ class Builder:
             offset = Binary(PY_INT, Op.ADD, scaled, index, span=offset.span)
         return offset
 
-    def multiple_guard(self, name: str, label: str, value: Expr, span: Span) -> Stmt:
-        """The guard that fails `name` when `value`, a byte count or offset, is not a multiple of BULK_ALIGNMENT."""
+    def guard_multiple(self, name: str, label: str, value: Expr, span: Span) -> None:
+        """Fail `name` where `value`, a byte count or offset, is not a multiple of BULK_ALIGNMENT, unless what it is
+        made of rules that out (a constant, a product with one)."""
         remainder = Binary(PY_INT, Op.MOD, value, Const(PY_INT, BULK_ALIGNMENT, span=span), span=span)
         cond = Binary(U1, Op.NE, remainder, Const(PY_INT, 0, span=span), span=span)
+        if Guarded(self.dominating()).impossible(cond):
+            return
         message = Message.of(
             f"`{name}` {label} must be a multiple of {BULK_ALIGNMENT} bytes, got {{}}", [self.scalar_tag(value, span)]
         )
-        return self.guard(cond, ValueError, span, (message, (value,)), generated=True)
+        self.out.append(self.guard(cond, ValueError, span, (message, (value,)), generated=True))
 
     def available(self, entry: catalog.Entry, node: ast.AST) -> None:
         path = entry.name
@@ -8775,8 +8799,10 @@ class Builder:
     def loop_body(self, *, target: str | None = None, runs: bool = False) -> Generator[None]:
         """Capture the body of a runtime loop, which is captured once and runs once per pass."""
         known, entry = set(self.env), dict(self.maybe_unbound)
+        self.loop_marks.append((len(self.around), len(self.out)))
         with self.scope("loop"):
             yield
+        self.loop_marks.pop()
         if not runs:
             self.join_arms(known, [(dict(self.maybe_unbound), set(self.env)), (entry, known)], "loop")
         if target is not None:
@@ -9266,12 +9292,11 @@ class Builder:
             return
         flag = self.declare(self.fresh("while_test"), U1, node)
         self.out.append(Assign(flag, test, span=span))
-        saved, self.out = self.out, []
-        with self.under(flag), self.loop_body():
-            for statement in source:
-                self.stmt(statement)
-        self.out.append(Assign(flag, self.condition(test_source), span=span))
-        body, self.out = self.out, saved
+        with self.collecting() as body:
+            with self.under(flag), self.loop_body():
+                for statement in source:
+                    self.stmt(statement)
+            self.out.append(Assign(flag, self.condition(test_source), span=span))
         self.closed.append(body)
         self.out.append(While(flag, tuple(body), span=span))
 

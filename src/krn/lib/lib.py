@@ -9,7 +9,7 @@ from dataclasses import dataclass, field, replace
 from functools import cache
 from math import prod
 from threading import Thread
-from typing import TYPE_CHECKING, overload
+from typing import TYPE_CHECKING, TypeGuard, overload
 
 from .._devices.access import require_stream_owner
 from .._internals.dataclass import node
@@ -41,7 +41,7 @@ from ..types.numbers.floating import (
 if TYPE_CHECKING:
     from ..la.sparse import N2M4, NM, Coo, Rows
 
-from . import lib_cublaslt, lib_cusparse, lib_kernels, lib_mps, lib_ours
+from . import lib_cublas, lib_cublaslt, lib_cusparse, lib_kernels, lib_mps, lib_ours
 from .candidates import (
     PLANNED,
     Candidate,
@@ -581,20 +581,28 @@ def matmul[A: fp, B: fp, Y: fp](
     options: LibOptions | None = None,
     requirement: OperationRequirement | None = None,
 ) -> Matrix[Y]: ...
+@overload
+def matmul[S: fp](a: Tensor[S], b: Tensor[S], *, out: Tensor[S] | None = None) -> Tensor[S]: ...
 @retained
 def matmul(
-    a: Matrix,
-    b: Matrix,
+    a: Tensor,
+    b: Tensor,
     *,
     precision: Precision = Compute.EXACT,
     epilogue: Epilogue = Epilogue.NONE,
     bias: Vector | None = None,
-    out: Matrix | None = None,
+    out: Tensor | None = None,
     options: LibOptions | None = None,
     requirement: OperationRequirement | None = None,
-) -> Matrix:
+) -> Tensor:
     """a @ b with an optional fused epilogue, enqueued on the current stream. Allocates `out` when it is not given, in
-    the type that holds both inputs (the type itself for two equal ones)."""
+    the type that holds both inputs (the type itself for two equal ones). Two stacks, tensors of more than two axes
+    with the same leading ones, multiply matrix by matrix, with no epilogue or option."""
+    if not (_plane(a) and _plane(b) and (out is None or _plane(out))):
+        given = (Compute(precision), epilogue, bias, options, requirement)
+        if given != (Compute.EXACT, Epilogue.NONE, None, None, None):
+            raise TypeError("matmul of stacks takes no precision, epilogue, bias, options or requirement")
+        return _stacks(a, b, out)
     device = _call_device(a, b, bias, out)
     stream = current_stream.get() or device.default_stream
     require_stream_owner(stream.device, device)
@@ -607,6 +615,34 @@ def matmul(
         _warn_reduced_accumulation(precision, device.target.arch, Span(caller.f_code.co_filename, caller.f_lineno, 1))
     problem = _matmul_problem(left, right, result.dtype, device.target, precision, epilogue, options, requirement)
     dispatcher(device.target).launch(MatmulCandidate, problem, Operands(left, right, result, bias), stream)
+    return result
+
+
+def _plane(x: Tensor) -> TypeGuard[Matrix]:
+    """Whether a tensor is one matrix; with more axes it is a stack of them."""
+    return len(x.shape) == 2
+
+
+def _stacks(a: Tensor, b: Tensor, out: Tensor | None) -> Tensor:
+    """`a[p] @ b[p]` for every matrix `p` over the leading axes the two stacks share, enqueued on the current stream
+    as one vendor call."""
+    device = _call_device(a, b, out)
+    stream = current_stream.get() or device.default_stream
+    require_stream_owner(stream.device, device)
+    if min(len(a.shape), len(b.shape)) < 3 or a.shape[:-2] != b.shape[:-2] or a.shape[-1] != b.shape[-2]:
+        raise ValueError(
+            "matmul takes two matrices, or two stacks with the same leading axes, whose inner extents agree, got "
+            f"{a.shape} and {b.shape}"
+        )
+    result = out if out is not None else device._empty(a.dtype, *a.shape[:-1], b.shape[-1])
+    if not lib_cublas.takes(a, b, result):
+        raise TargetError(
+            f"a product of {name_of(a.dtype)} and {name_of(b.dtype)} stacks into {name_of(result.dtype)}",
+            device.target.arch,
+            "it runs as cuBLAS's strided batch, on an NVIDIA device and float32 or float64 stacks of one type",
+            "multiply matrix by matrix, `lib.matmul` on each matrix of the stacks",
+        )
+    lib_cublas.multiply(a, b, result, stream)
     return result
 
 

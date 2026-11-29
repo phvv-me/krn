@@ -308,7 +308,7 @@ class ChunkPass(Pass):
                     if flat is kernel:
                         raise
                     built, how = flat, f"a {size} class row of {n} elements is one block per row, uncut: {declined}"
-            elif size is SizeClass.BLOCK and flat is not kernel:
+            elif flat is not kernel and (size is SizeClass.BLOCK or self._few(size, machine)):
                 built, how = flat, f"a {size} class row of {n} elements is one block of the grid's x axis, with no cut"
             else:
                 raise Unchunked(
@@ -324,6 +324,12 @@ class ChunkPass(Pass):
             return built
         mapped = Decision("chunks", "rows loop on the grid", how, span)
         return replace(built, decisions=(*built.decisions, mapped))
+
+    @staticmethod
+    def _few(size: SizeClass, machine: Machine) -> bool:
+        """Whether GROUP class rows are few enough to take a block each: no more rows than the resident blocks, where a
+        thread a row would walk its row alone while the rest of the device stands idle."""
+        return size is SizeClass.GROUP and machine.rows <= machine.resident
 
     @staticmethod
     def _a_thread_a_row(flat: Kernel, reds: Sequence[Declared], machine: Machine) -> bool:
@@ -674,7 +680,8 @@ class _Phase:
 
     def _checked(self, op: If) -> None:
         """A check of the row: the test and what the failure reports are rebuilt before the branch (a value built inside
-        it would not exist outside), then the branch fails as the source's does."""
+        it would not exist outside), then the branch records the failure the source's raises. It is deferred: the
+        cut puts the barriers of later folds after a row's checks, which a lane that fails must still reach."""
         b = self.b
         defined = {r for inner in op.then.ops for r in inner.results}
         for inner in op.then.ops:
@@ -685,7 +692,8 @@ class _Phase:
         with b.if_(cond) as branch, branch.then():
             for inner in op.then.ops:
                 if isinstance(inner, Raise):
-                    b.emit(inner.map_operands(self.value))
+                    with b.at(inner.span):
+                        b.raise_(inner.site, *map(self.value, inner.values), deferred=True)
                 else:
                     self._commit(inner, inner.map_operands(self.value))
 

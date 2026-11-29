@@ -1,7 +1,7 @@
 from ... import Tensor, block, kernel, zeros
 from ... import types as T
 from .constants import ROWS, STEP, TILE
-from .window import Window
+from .window import Tiling, Window
 
 
 @kernel
@@ -29,13 +29,16 @@ def advanced(value, carry, end, start):
 
 
 @kernel
-def products[E: T.fp](x: Tensor[E, T.L[6]], w: Tensor[E, T.L[6]], out: Tensor[E, T.L[6]], window: Window) -> None:
+def products[E: T.fp](
+    x: Tensor[E, T.L[6]], w: Tensor[E, T.L[6]], out: Tensor[E, T.L[6]], window: Window, tiling: Tiling
+) -> None:
     """The products over the taps, one output tile a block."""
-    position, plane, tiles = block.index().z, out.shape[3] * out.shape[4], (w.shape[4] + TILE - 1) // TILE
+    position, plane = block.index().z, out.shape[3] * out.shape[4]
+    tiles = (w.shape[4] + tiling.filters - 1) // tiling.filters
     image, depth, row = position // plane, position // out.shape[4] % out.shape[3], position % out.shape[4]
-    group, filters = block.index().y // tiles, block.index().y % tiles * TILE
+    group, filters = block.index().y // tiles, block.index().y % tiles * tiling.filters
     column, base_d, base_h = (
-        block.index().x * TILE,
+        block.index().x * tiling.columns,
         depth * window.scale_d + window.offset_d,
         row * window.scale_h + window.offset_h,
     )
@@ -45,24 +48,25 @@ def products[E: T.fp](x: Tensor[E, T.L[6]], w: Tensor[E, T.L[6]], out: Tensor[E,
         end_tap(base_h, window.dilation_h, x.shape[4], w.shape[2]),
     )
     tap_d, tap_h, tap_w, channel = first_d, first_h, 0, 0
-    total = zeros(TILE, TILE)
-    for _ in range((end_d - first_d) * (end_h - first_h) * w.shape[3] * ((x.shape[2] + STEP - 1) // STEP)):
+    total = zeros(tiling.filters, tiling.columns)
+    steps = (x.shape[2] + tiling.step - 1) // tiling.step
+    for _ in range((end_d - first_d) * (end_h - first_h) * w.shape[3] * steps):
         weights = w[
             group,
             tap_d + window.flip * (w.shape[1] - 1 - 2 * tap_d),
             tap_h + window.flip * (w.shape[2] - 1 - 2 * tap_h),
             tap_w + window.flip * (w.shape[3] - 1 - 2 * tap_w),
-            filters : filters + TILE,
-            channel : channel + STEP,
+            filters : filters + tiling.filters,
+            channel : channel + tiling.step,
         ]
         left = column * window.scale_w + window.offset_w + tap_w * window.dilation_w
         front, top = base_d + tap_d * window.dilation_d, base_h + tap_h * window.dilation_h
-        total += weights @ x[image, group, channel : channel + STEP, front, top, left : left + TILE]
-        channel = wrapped(channel + STEP, x.shape[2], 0)
+        total += weights @ x[image, group, channel : channel + tiling.step, front, top, left : left + tiling.columns]
+        channel = wrapped(channel + tiling.step, x.shape[2], 0)
         tap_w = advanced(tap_w, channel == 0, w.shape[3], 0)
         tap_h = advanced(tap_h, channel == 0 and tap_w == 0, end_h, first_h)
         tap_d = advanced(tap_d, channel == 0 and tap_w == 0 and tap_h == first_h, end_d, first_d)
-    out[image, group, filters : filters + TILE, depth, row, column : column + TILE] = total
+    out[image, group, filters : filters + tiling.filters, depth, row, column : column + tiling.columns] = total
 
 
 @kernel

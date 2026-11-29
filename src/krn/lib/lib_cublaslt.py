@@ -29,7 +29,7 @@ from ..types.numbers.floating import (
     name_of,
 )
 from ..types.numbers.integer import u8
-from . import lib_nv
+from . import lib_cublas, lib_nv
 from .candidates import (
     Compute,
     Declined,
@@ -246,7 +246,7 @@ def bindings() -> ModuleType:
 
 
 def _cublas() -> ModuleType:
-    if (found := _binding("nvmath.bindings.cublas")) is None:
+    if (found := lib_cublas.library()) is None:
         raise ImportError("nvmath-python[cu13] is unavailable")
     return found
 

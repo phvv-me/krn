@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from ...compiler.dtypes import Sketch, is_sketch_type
-from ...frontend.kernel import Kernel, numbers_partial, view_key
+from ...frontend.kernel import Kernel, holds_device_values, numbers_partial, view_key
 from ...frontend.memory import Tensor
 from .. import operation
 from ..forms import Form
@@ -17,12 +17,13 @@ if TYPE_CHECKING:
     from ...backends.staged import Staged
     from ...runtime.api import HostArgument
 
-type Held = weakref.ref[Tensor] | tuple[type, str] | Sketch | Kernel | Form | DataclassInstance
+type Held = weakref.ref[Tensor | DataclassInstance] | tuple[type, str] | Sketch | Kernel | Form | DataclassInstance
 
 
 class Repeat:
-    """An encoded launch and the arguments it was encoded from: each tensor by identity, each number by type and text,
-    and each number type, kernel and struct of numbers by equality, which for a kernel is its identity."""
+    """An encoded launch and the arguments it was encoded from: each tensor and each struct of device tensors by
+    identity, each number by type and text, and each number type, kernel and struct of numbers by equality, which for
+    a kernel is its identity."""
 
     def __init__(
         self,
@@ -35,7 +36,7 @@ class Repeat:
         self.staged, self.positions, self.stamp = staged, positions, stamp
         self._held: tuple[Held, ...] = tuple(
             weakref.ref(argument, lambda _: forget(self))
-            if isinstance(argument, Tensor)
+            if isinstance(argument, Tensor) or holds_device_values(argument)
             else argument
             if is_sketch_type(argument) or isinstance(argument, Kernel | Form) or is_dataclass(argument)
             else (type(argument), repr(argument))
@@ -73,6 +74,8 @@ def layout_key(arguments: Sequence[HostArgument]) -> tuple[Hashable, ...] | None
             key.append(view_key(argument))
         elif isinstance(argument, Kernel | Form):
             key.append((Kernel, id(argument)))
+        elif holds_device_values(argument):
+            return None
         elif (
             is_sketch_type(argument)
             or is_dataclass(argument)

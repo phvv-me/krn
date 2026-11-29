@@ -1,7 +1,7 @@
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING
 
-from .prepared import Prepared
+from .prepared import Pinned, Prepared
 from .staged import Staged
 
 if TYPE_CHECKING:
@@ -50,3 +50,24 @@ class PreparedPhases(Prepared):
     def start(self, stream: Stream, arguments: Sequence[HostArgument]) -> None:
         for phase, buffers in zip(self.phases, self.workspaces(stream), strict=True):
             phase.start(stream, (*arguments, *buffers))
+
+    def pin(self, stream: Stream, arguments: Sequence[HostArgument]) -> Pinned | None:
+        """The phases held to `arguments` and to the workspaces `stream` has now, queued in order by one call."""
+        held = self.workspaces(stream)
+        pinned = [phase.pin(stream, (*arguments, *buffers)) for phase, buffers in zip(self.phases, held, strict=True)]
+        if None in pinned:
+            return None
+        return PinnedPhases(tuple(zip(filter(None, pinned), held, strict=True)))
+
+
+class PinnedPhases:
+    """The pinned launches of a plan's phases, each with the workspaces it was pinned to, which it keeps."""
+
+    __slots__ = ("_phases",)
+
+    def __call__(self, arguments: tuple[HostArgument, ...]) -> None:
+        for pinned, buffers in self._phases:
+            pinned((*arguments, *buffers))
+
+    def __init__(self, phases: tuple[tuple[Pinned, tuple[HostArgument, ...]], ...]) -> None:
+        self._phases = phases

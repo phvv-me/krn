@@ -7,7 +7,7 @@ from dataclasses import fields, is_dataclass, replace
 from enum import Enum, auto
 from functools import partial
 from types import FunctionType, GenericAlias, MethodType, UnionType
-from typing import TYPE_CHECKING, Literal, cast, get_args, get_origin, overload
+from typing import TYPE_CHECKING, Literal, TypeGuard, cast, get_args, get_origin, overload
 
 import numpy as np
 
@@ -36,7 +36,7 @@ from ..types.method import Method
 from ..types.numbers.scalar import Scalar
 from .geometry import Blocks, Geometry, Items, Tiles
 from .memory import Matrix, Tensor, Tensor3, Vector
-from .records import Const, holds_numbers_only
+from .records import STRUCT_FILE, Const, holds_numbers_only
 
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance
@@ -49,7 +49,11 @@ if TYPE_CHECKING:
 type Keyword = HostArgument | type[Scalar]
 type View = tuple[type, tuple[int, ...], tuple[int, ...], str, str, int]
 type Comparable = Keyword | str | tuple[Kernel, tuple[str, ...], tuple[tuple[str, str], ...]]
-type Held = tuple[weakref.ref[Tensor], tuple[View, Device]] | tuple[type, Comparable]
+type Held = (
+    tuple[weakref.ref[Tensor], tuple[View, Device]]
+    | tuple[weakref.ref[DataclassInstance], None]
+    | tuple[type, Comparable]
+)
 type Rest = tuple[
     tuple[str, ...], Launch | None, Launch | None, Device | None, DataclassInstance | None, Device | None, Settings
 ]
@@ -335,6 +339,18 @@ def numbers_partial(value: Keyword) -> bool:
     )
 
 
+def holds_device_values(value: Keyword) -> TypeGuard[DataclassInstance]:
+    """Whether a value is a @struct of device tensors and numbers, with a tensor among them: frozen, the very struct
+    passes the same values to every launch, and another struct is another launch."""
+    return (
+        is_dataclass(value)
+        and not isinstance(value, type)
+        and hasattr(value, STRUCT_FILE)
+        and not holds_numbers_only(value)
+        and all(isinstance(getattr(value, f.name), Tensor | bool | int | float | Scalar) for f in fields(value))
+    )
+
+
 def view_key(tensor: Tensor) -> View:
     """A tensor's type and view but for its storage."""
     view = tensor.view
@@ -353,9 +369,9 @@ class Match(Enum):
 
 class Recent:
     """The launcher of a kernel's last call whose arguments all live on a device or are numbers or number types, with
-    what chose it: each tensor held weakly by identity, since a tensor never moves, with its view and device, each other
-    argument by type and value, and `rest`, the keyword names, the geometry, the bracket's device and configuration, the
-    device scope and the settings."""
+    what chose it: each tensor held weakly by identity, since a tensor never moves, with its view and device, a struct
+    of device tensors weakly by identity alone, each other argument by type and value, and `rest`, the keyword names,
+    the geometry, the bracket's device and configuration, the device scope and the settings."""
 
     __slots__ = ("generation", "held", "launcher", "replay", "rest", "sharing")
 
@@ -366,15 +382,19 @@ class Recent:
             return Match.EXACT if held[1] is value or held == (type(value), _comparable(value)) else None
         if tensor() is value:
             return Match.EXACT
-        return Match.SIMILAR if isinstance(value, Tensor) and (view_key(value), value.device) == held[1] else None
+        similar = isinstance(value, Tensor) and held[1] is not None and (view_key(value), value.device) == held[1]
+        return Match.SIMILAR if similar else None
 
     @staticmethod
     def held_of(values: Iterable[Keyword]) -> tuple[Held, ...] | None:
-        """How a call's arguments are held: None when a host array or a struct places one, which may copy."""
+        """How a call's arguments are held: None when a host array or a struct of host arrays places one, which may
+        copy."""
         held: list[Held] = []
         for value in values:
             if isinstance(value, Tensor):
                 held.append((weakref.ref(value), (view_key(value), value.device)))
+            elif holds_device_values(value):
+                held.append((weakref.ref(value), None))
             elif (
                 isinstance(value, bool | int | float | Kernel)
                 or is_sketch_type(value)

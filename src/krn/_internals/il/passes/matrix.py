@@ -1,5 +1,6 @@
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from dataclasses import replace
 from enum import StrEnum, auto
 
@@ -29,6 +30,7 @@ from ..ops import (
     Op,
     TileLoad,
     TileStore,
+    ViewDim,
     Yield,
 )
 from ..regions import Decision, Kernel, Region, defs, kernel_ops, uses, walk
@@ -36,11 +38,26 @@ from ..types import INDEX, FragRole, FragType, Level, PtrType, Space, TileType, 
 from ..values import Value
 
 DIRECT_GLOBAL = False
+REGISTERS = 64  # the accumulators one thread keeps across a k loop, at most
 
 
 class RouteKind(StrEnum):
+    """How a product runs: on the matrix unit, in scalar accumulators each thread keeps in registers, or as a fold
+    of the accumulator tile. The first two are resident: their accumulators stay with their lanes across a loop."""
+
     MMA = auto()
+    REGISTERS = auto()
     FMA = auto()
+
+    @property
+    def resident(self) -> bool:
+        return self is not RouteKind.FMA
+
+    @property
+    def arithmetic(self) -> str:
+        """The arithmetic a route runs, which `explain` names and a receipt keeps: the unit's, or fused
+        multiply-adds in k order wherever their accumulators are held."""
+        return "mma" if self is RouteKind.MMA else "fma"
 
 
 class ProductShape(StrEnum):
@@ -93,6 +110,14 @@ class MatrixFacts:
         """The groups of lanes in a block."""
         return self.threads // self.group_width
 
+    def block(self, kind: RouteKind) -> tuple[int, int, int]:
+        """The (rows, columns, depth) one holder keeps as a block: the unit's, or one scalar of a thread."""
+        return self.shape if kind is RouteKind.MMA else (1, 1, 1)
+
+    def holders(self, kind: RouteKind) -> int:
+        """How many holders of blocks a block of threads has: its groups of lanes, or its threads."""
+        return self.groups if kind is RouteKind.MMA else self.threads
+
 
 @value
 class Product:
@@ -117,8 +142,9 @@ class Route:
 
 @value
 class Grid:
-    """How the groups of a block tile a product: `rows` by `cols` groups, each owning `tile_rows` by `tile_cols` blocks
-    of the unit, which it keeps as accumulator fragments across the k loop."""
+    """How the holders of a block of threads tile a product: `rows` by `cols` groups of lanes (or threads), each
+    owning `tile_rows` by `tile_cols` blocks of the unit (or scalars), which it keeps as accumulators across the k
+    loop."""
 
     rows: int
     cols: int
@@ -158,25 +184,38 @@ def route_of(product: Product, facts: MatrixFacts) -> Route:
         return Route(fold, why, ProductShape.RAGGED)
     if facts.threads % facts.group_width:
         return Route(fold, f"{facts.threads} threads are not whole groups of {facts.group_width} lanes")
-    if grid_of(p, facts) is None:
+    if grid_of(p, facts, RouteKind.MMA) is None:
         why = f"the product's {(p.m // um) * (p.n // un)} blocks do not tile {facts.groups} groups evenly"
         return Route(fold, why, ProductShape.FEW)
     why = f"whole {um}x{un}x{uk} blocks of {p.lhs} operands into float32 accumulators, in groups"
     return Route(RouteKind.MMA, why, ProductShape.WHOLE)
 
 
-def grid_of(product: Product, facts: MatrixFacts) -> Grid | None:
-    """The tiling of the product's blocks over the block's groups that loads the fewest operand blocks for each block
-    product (a group of `tile_rows` by `tile_cols` blocks loads `tile_rows + tile_cols` per k step), the wider group
-    tile first on a tie."""
-    um, un, _ = facts.shape
-    blocks_m, blocks_n, groups = product.m // um, product.n // un, facts.groups
+def grid_of(product: Product, facts: MatrixFacts, kind: RouteKind) -> Grid | None:
+    """The tiling of the product's blocks over the block's holders that loads the fewest operand blocks for each block
+    product (a holder of `tile_rows` by `tile_cols` blocks loads `tile_rows + tile_cols` per k step), the wider tile
+    first on a tie."""
+    um, un, _ = facts.block(kind)
+    blocks_m, blocks_n, groups = product.m // um, product.n // un, facts.holders(kind)
     tilings = [
         Grid(rows=rows, cols=groups // rows, tile_rows=blocks_m // rows, tile_cols=blocks_n // (groups // rows))
         for rows in range(1, groups + 1)
         if groups % rows == 0 and blocks_m % rows == 0 and blocks_n % (groups // rows) == 0
     ]
     return min(tilings, key=lambda g: (g.tile_rows + g.tile_cols, -g.tile_cols), default=None)
+
+
+def registers_of(product: Product, facts: MatrixFacts) -> Route | None:
+    """The register route of a float product whose elements tile the threads evenly, a tile of at most REGISTERS
+    scalars a thread; None where the fold of the accumulator tile computes it."""
+    grid = grid_of(product, facts, RouteKind.REGISTERS) if product.acc.is_float and product.k >= 1 else None
+    if grid is None or grid.per_group > REGISTERS:
+        return None
+    why = (
+        f"each thread keeps {grid.tile_rows}x{grid.tile_cols} scalar accumulators in registers across the k loop, "
+        "one fused multiply-add per product, in k order"
+    )
+    return Route(RouteKind.REGISTERS, why)
 
 
 def stage_layout(rows: int, cols: int, dtype: Dtype) -> tuple[int, int]:
@@ -229,11 +268,13 @@ class _Resident:
 
 @node
 class _Held:
-    """The accumulator fragments of a dot chain across a loop, in block order (row blocks first), with their tiling."""
+    """The accumulators of a dot chain across a loop, fragments or scalars by `kind`, in block order (row blocks
+    first), with their tiling."""
 
     frags: tuple[Value, ...]
     grid: Grid
     origin: _Origin
+    kind: RouteKind = RouteKind.MMA
 
 
 class MatrixPass(Pass):
@@ -261,7 +302,8 @@ class _Lowering(Rewriter):
         self._uses: dict[Value, list[Op]] = {}
         self._defs: dict[Value, Op | None] = {}
         self._constants: dict[Value, bool | int | float | str] = {}
-        self._frag_only: set[int] = set()
+        self._leaves: dict[RouteKind, set[int]] = {RouteKind.MMA: set(), RouteKind.REGISTERS: set()}
+        self._from_zero: set[int] = set()
         self._loop_indices: set[Value] = set()
         self._pending: dict[int, _Held] = {}
         self._fact_values: dict[str, Value] = {}
@@ -281,10 +323,13 @@ class _Lowering(Rewriter):
             start, step = self._constants.get(loop.start), self._constants.get(loop.step)
             if isinstance(start, int) and start >= 0 and isinstance(step, int) and step > 0:
                 self._loop_indices.add(loop.body.args[0])
+        self._from_zero = {id(op) for op in walk(kernel.body) if isinstance(op, Dot) and op.acc in self._zeros}
         for loop in (op for op in walk(kernel.body) if isinstance(op, For)):
             for j, dots in self._chains(loop, routes=False).items():
-                if self._direct_consumer(loop.results[j]) is not None:
-                    self._frag_only.update(id(dot) for dot in dots)
+                self._from_zero.update(id(dot) for dot in dots)
+                for kind, leaving in self._leaves.items():
+                    if self._direct_consumer(loop.results[j], kind) is not None:
+                        leaving.update(id(dot) for dot in dots)
         lowered = super().run(kernel)
         if not self.decisions:
             return kernel
@@ -302,18 +347,21 @@ class _Lowering(Rewriter):
             self._fact_ops.extend(scope.ops)
         return self._fact_values[name]
 
-    def _times(self, fact: str, count: int) -> Value:
-        """`count` multiples of the target fact `fact`, as a value."""
+    def _times(self, kind: RouteKind, fact: str, count: int) -> Value:
+        """`count` multiples of the block extent `fact` of a route, as a value: a target fact of the matrix unit, and
+        one for scalars."""
+        if kind is not RouteKind.MMA:
+            return self._c(count)
         return self._fact(fact) if count == 1 else self.builder.mul(self._fact(fact), self._c(count))
 
     def visit_Dot(self, op: Dot) -> None:
         product, route = self._plan(op)
         lhs, rhs = self.lookup(op.lhs), self.lookup(op.rhs)
         if (held := self._held.pop(op.acc, None)) is not None:
-            frags = self._multiply(op, product, (lhs, rhs), held.grid, held.origin, held.frags)
-            self._held[op.results[0]] = _Held(frags, held.grid, held.origin)
-        elif route.kind is RouteKind.MMA:
-            self.bind(op.results[0], self._product_tile(op, product, lhs, rhs))
+            frags = self._multiply(op, product, (lhs, rhs), held)
+            self._held[op.results[0]] = replace(held, frags=frags)
+        elif route.kind.resident:
+            self.bind(op.results[0], self._product_tile(op, product, lhs, rhs, route.kind))
         else:
             self.bind(op.results[0], self._fold(product, self.lookup(op.acc), lhs, rhs))
 
@@ -329,7 +377,11 @@ class _Lowering(Rewriter):
             )
         product = Product(m=m, n=n, k=k, lhs=lhs.dtype, rhs=rhs.dtype, acc=acc.dtype)
         route = route_of(product, self.facts)
-        tile = id(op) not in self._frag_only
+        if route.kind is RouteKind.FMA and id(op) in self._from_zero:
+            registers = registers_of(product, self.facts)
+            if registers is not None and self._fits(product, RouteKind.REGISTERS, self._as_tile(op, registers.kind)):
+                route = registers
+        tile = self._as_tile(op, route.kind)
         if route.kind is RouteKind.MMA and not self._fits(product, RouteKind.MMA, tile):
             need = self._spent + self._need(product, RouteKind.MMA, tile)[0]
             route = Route(
@@ -349,7 +401,7 @@ class _Lowering(Rewriter):
         self._reserved |= set(keys)
         line = op.span.line if op.span is not None else 0
         what = f"dot ({m}, {n}) at line {line}"
-        self.decisions.append(Decision("matrix", what, route.why, op.span, value=route.kind.value))
+        self.decisions.append(Decision("matrix", what, route.why, op.span, value=route.kind.arithmetic))
         if route.shape is not None:
             unit = "x".join(map(str, self.facts.shape))
             why = f"{m}x{n} over k={k} against the unit's {unit} block"
@@ -368,6 +420,10 @@ class _Lowering(Rewriter):
         self._plans[id(op)] = product, route
         return product, route
 
+    def _as_tile(self, op: Dot, kind: RouteKind) -> bool:
+        """Whether the result of `op` on the route `kind` is read as a tile, and not stored straight into a tensor."""
+        return id(op) not in self._leaves.get(kind, ())
+
     def _fits(self, product: Product, kind: RouteKind, tile: bool) -> bool:
         return self._spent + self._need(product, kind, tile)[0] <= self.facts.shared_bytes
 
@@ -380,8 +436,8 @@ class _Lowering(Rewriter):
         ]
         new = [key for key in keys if key not in self._reserved]
         need = sum(count * dtype.storage_bytes for _, dtype, count in new)
-        if kind is RouteKind.MMA and tile:
-            need += stage_layout(product.m, product.n, F32)[1] * F32.storage_bytes
+        if kind.resident and tile:
+            need += stage_layout(product.m, product.n, product.acc)[1] * product.acc.storage_bytes
         return need, new
 
     def _charge(self, nbytes: int, op: Op) -> None:
@@ -437,21 +493,34 @@ class _Lowering(Rewriter):
     def _c(self, number: int) -> Value:
         return self.builder.const(number, INDEX)
 
-    def _origin(self, grid: Grid) -> _Origin:
-        """The first row and column of the blocks this group owns, from its index in the block."""
+    def _origin(self, grid: Grid, kind: RouteKind) -> _Origin:
+        """The first row and column of the blocks this holder owns, from its index in the block of threads."""
         b = self.builder
-        group = b.index(IndexKind.GROUP_ID)
+        group = b.index(IndexKind.GROUP_ID if kind is RouteKind.MMA else IndexKind.THREAD_RANK)
         row = self._c(0)
         if grid.rows > 1:
-            row = b.mul(b.div(group, self._c(grid.cols)), self._times("matrix_m", grid.tile_rows))
+            row = b.mul(b.div(group, self._c(grid.cols)), self._times(kind, "matrix_m", grid.tile_rows))
         col = self._c(0)
         if grid.cols > 1:
-            col = b.mul(b.mod(group, self._c(grid.cols)), self._times("matrix_n", grid.tile_cols))
+            col = b.mul(b.mod(group, self._c(grid.cols)), self._times(kind, "matrix_n", grid.tile_cols))
         return _Origin(row, col)
 
-    def _zero_frags(self, grid: Grid) -> tuple[Value, ...]:
-        um, un, _ = self.facts.shape
-        return tuple(self.builder.frag_zero(FragRole.C, um, un, F32) for _ in range(grid.per_group))
+    def _zeros_held(self, product: Product, kind: RouteKind) -> _Held:
+        """The accumulators of a product from zero: fragments of the unit, or scalars of the accumulator's type."""
+        grid = grid_of(product, self.facts, kind)
+        assert grid is not None, "a resident product has a grid"
+        um, un, _ = self.facts.block(kind)
+        b = self.builder
+        zeros = tuple(
+            b.frag_zero(FragRole.C, um, un, F32) if kind is RouteKind.MMA else b.const(0.0, product.acc)
+            for _ in range(grid.per_group)
+        )
+        return _Held(zeros, grid, self._origin(grid, kind), kind)
+
+    def _held_type(self, product: Product, kind: RouteKind) -> FragType | Dtype:
+        """The type of one accumulator a loop carries."""
+        um, un, _ = self.facts.block(kind)
+        return FragType(FragRole.C, um, un, F32) if kind is RouteKind.MMA else product.acc
 
     def _sources(self, stages: tuple[_Stage, _Stage]) -> tuple[_Source, _Source]:
         """The stages as the sources a product reads."""
@@ -465,17 +534,13 @@ class _Lowering(Rewriter):
         """`value` counted in `dtype`."""
         return value if value.type == dtype else self.builder.cast(value, dtype)
 
-    def _multiply(
-        self,
-        op: Dot,
-        product: Product,
-        operands: tuple[Value, Value],
-        grid: Grid,
-        origin: _Origin,
-        frags: tuple[Value, ...],
-    ) -> tuple[Value, ...]:
-        """The fragments after the product of `op`."""
+    def _multiply(self, op: Dot, product: Product, operands: tuple[Value, Value], held: _Held) -> tuple[Value, ...]:
+        """The accumulators after the product of `op`."""
         b = self.builder
+        grid, origin, frags = held.grid, held.origin, held.frags
+        if held.kind is RouteKind.REGISTERS:
+            stages = self._stage(product, *operands)
+            return self._scalar_products(product, self._sources(stages), held)
         if (parts := self._direct_parts(op)) is None:
             stages = self._stage(product, *operands)
             return self._products(product, self._sources(stages), grid, origin, frags)
@@ -548,8 +613,13 @@ class _Lowering(Rewriter):
         them into the fragments, which the loop carries."""
         b, (um, un, uk) = self.builder, self.facts.shape
         lhs, rhs = sources
-        rows = [origin.row if i == 0 else b.add(origin.row, self._times("matrix_m", i)) for i in range(grid.tile_rows)]
-        cols = [origin.col if j == 0 else b.add(origin.col, self._times("matrix_n", j)) for j in range(grid.tile_cols)]
+        unit = RouteKind.MMA
+        rows = [
+            origin.row if i == 0 else b.add(origin.row, self._times(unit, "matrix_m", i)) for i in range(grid.tile_rows)
+        ]
+        cols = [
+            origin.col if j == 0 else b.add(origin.col, self._times(unit, "matrix_n", j)) for j in range(grid.tile_cols)
+        ]
         a_base = [b.add(lhs.base, b.mul(self._as(row, lhs.dtype), lhs.stride)) for row in rows]
         b_base = [b.add(rhs.base, self._as(col, rhs.dtype)) for col in cols]
         with b.for_(
@@ -569,65 +639,67 @@ class _Lowering(Rewriter):
             loop.yield_(*updated)
         return loop.results
 
-    def _materialize(self, product_shape: tuple[int, int], held: _Held, *, reserved: bool, op: Op) -> Value:
-        """The tile of the accumulator fragments, through a float32 tile in shared memory: each group stores its blocks,
-        a barrier orders them, and the tile is read back."""
+    def _materialize(self, product: Product, held: _Held, *, reserved: bool, op: Op) -> Value:
+        """The tile of the accumulators, through a tile in shared memory: each holder stores its blocks, a barrier
+        orders them, and the tile is read back."""
         b = self.builder
-        m, n = product_shape
-        stride, count = stage_layout(m, n, F32)
+        m, n, kind = product.m, product.n, held.kind
+        dtype = F32 if kind is RouteKind.MMA else product.acc
+        stride, count = stage_layout(m, n, dtype)
         if not reserved:
-            self._charge(count * F32.storage_bytes, op)
-        pointer = self._shared(None, F32, count)
+            self._charge(count * dtype.storage_bytes, op)
+        pointer = self._shared(None, dtype, count)
         grid, origin = held.grid, held.origin
         row_base = b.mul(origin.row, self._c(stride))
         for i in range(grid.tile_rows):
             for j in range(grid.tile_cols):
                 offset = b.add(
-                    b.add(row_base, self._times("matrix_m", i * stride)), b.add(origin.col, self._times("matrix_n", j))
+                    b.add(row_base, self._times(kind, "matrix_m", i * stride)),
+                    b.add(origin.col, self._times(kind, "matrix_n", j)),
                 )
-                b.frag_store(held.frags[i * grid.tile_cols + j], pointer, offset, self._c(stride))
+                value = held.frags[i * grid.tile_cols + j]
+                if kind is RouteKind.MMA:
+                    b.frag_store(value, pointer, offset, self._c(stride))
+                else:
+                    b.store(pointer, offset, value)
         b.barrier(BarrierScope.BLOCK)
         view = b.make_view(pointer, (self._c(m), self._c(n)), (self._c(stride), self._c(1)), self._c(0))
         return b.tile_load(view, (self._c(0), self._c(0)), (m, n))
 
-    def _product_tile(self, op: Dot, product: Product, lhs: Value, rhs: Value) -> Value:
-        """`acc + lhs @ rhs` for an accumulator the fragments do not stay in: the product runs from zero fragments and
-        passes through a shared tile, which is added to the accumulator. Where the accumulator is zero, the product is
-        the result."""
-        grid = grid_of(product, self.facts)
-        assert grid is not None, "a product on the unit has a grid"
-        origin = self._origin(grid)
-        frags = self._multiply(op, product, (lhs, rhs), grid, origin, self._zero_frags(grid))
-        held = _Held(frags, grid, origin)
-        tile = self._materialize((product.m, product.n), held, reserved=id(op) not in self._frag_only, op=op)
+    def _product_tile(self, op: Dot, product: Product, lhs: Value, rhs: Value, kind: RouteKind) -> Value:
+        """`acc + lhs @ rhs` for an accumulator that does not stay with its holders: the product runs from zero
+        accumulators and passes through a shared tile, which is added to the accumulator. Where the accumulator is
+        zero, as the register route's always is, the product is the result."""
+        zeros = self._zeros_held(product, kind)
+        held = replace(zeros, frags=self._multiply(op, product, (lhs, rhs), zeros))
+        tile = self._materialize(product, held, reserved=self._as_tile(op, kind), op=op)
         return tile if op.acc in self._zeros else self.builder.add(self.lookup(op.acc), tile)
 
     def visit_For(self, op: For) -> None:
         chains = self._chains(op)
         if not chains:
             return self.copy(op)
-        b, (um, un, _) = self.builder, self.facts.shape
+        b = self.builder
         kept = [j for j in range(len(op.inits)) if j not in chains]
         origins: dict[int, _Held] = {}
+        types: dict[int, FragType | Dtype] = {}
         for j, dots in chains.items():
-            product, _ = self._plan(dots[0])
-            grid = grid_of(product, self.facts)
-            assert grid is not None, "a chain of products on the unit has a grid"
-            origins[j] = _Held(self._zero_frags(grid), grid, self._origin(grid))
-        frag_type = FragType(FragRole.C, um, un, F32)
-        frag_args = {j: tuple(b.value(frag_type) for _ in held.frags) for j, held in origins.items()}
+            product, route = self._plan(dots[0])
+            origins[j] = self._zeros_held(product, route.kind)
+            types[j] = self._held_type(product, route.kind)
+        frag_args = {j: tuple(b.value(types[j]) for _ in held.frags) for j, held in origins.items()}
         args = (op.body.args[0], *(op.body.args[1 + j] for j in kept), *(a for j in chains for a in frag_args[j]))
         yield_op = op.body.ops[-1]
         assert isinstance(yield_op, Yield), "a loop that carries values ends in a yield"
         self._loops[id(yield_op)] = _Resident(tuple(kept), tuple((j, yield_op.values[j]) for j in chains))
         for j, held in origins.items():
-            self._held[op.body.args[1 + j]] = _Held(frag_args[j], held.grid, held.origin)
+            self._held[op.body.args[1 + j]] = replace(held, frags=frag_args[j])
         with b.region(args) as scope:
             for inner in op.body.ops:
                 self.visit(inner)
         self._loops.pop(id(yield_op))
         kept_results = tuple(b.value(op.results[j].type, op.results[j].name) for j in kept)
-        frag_results = {j: tuple(b.value(frag_type) for _ in held.frags) for j, held in origins.items()}
+        frag_results = {j: tuple(b.value(types[j]) for _ in held.frags) for j, held in origins.items()}
         inits = (
             *(self.lookup(op.inits[j]) for j in kept),
             *(f for j in chains for f in origins[j].frags),
@@ -649,16 +721,19 @@ class _Lowering(Rewriter):
             self.bind(op.results[j], result)
         for j, dots in chains.items():
             product, _ = self._plan(dots[0])
-            held = _Held(frag_results[j], origins[j].grid, origins[j].origin)
-            frame = f"{held.grid.per_group} fragments of {um}x{un} a group"
-            why = "every dot takes the matrix unit, and each group keeps its blocks across the k loop"
-            if (store := self._direct_consumer(op.results[j])) is not None:
-                self._pending[id(store)] = held
-                why += ", and leave by frag.store into the tensor"
+            held = replace(origins[j], frags=frag_results[j])
+            um, un, _ = self.facts.block(held.kind)
+            if held.kind is RouteKind.MMA:
+                frame = f"{held.grid.per_group} fragments of {um}x{un} a group"
+                why = "every dot takes the matrix unit, and each group keeps its blocks across the k loop"
             else:
-                tile = self._materialize(
-                    (product.m, product.n), held, reserved=id(dots[0]) not in self._frag_only, op=op
-                )
+                frame = f"{held.grid.tile_rows}x{held.grid.tile_cols} scalars a thread"
+                why = "every dot takes the register route, and each thread keeps its scalars across the k loop"
+            if (store := self._direct_consumer(op.results[j], held.kind)) is not None:
+                self._pending[id(store)] = held
+                why += ", and leave by a store into the tensor"
+            else:
+                tile = self._materialize(product, held, reserved=self._as_tile(dots[0], held.kind), op=op)
                 self.bind(op.results[j], tile)
             name = op.results[j].name or str(op.results[j])
             self.decisions.append(Decision("matrix", f"accumulator {name}", why, op.span, value=frame))
@@ -671,9 +746,10 @@ class _Lowering(Rewriter):
         self.builder.yield_(*kept, *frags)
 
     def _chains(self, op: For, *, routes: bool = True) -> dict[int, tuple[Dot, ...]]:
-        """The carried accumulators of a serial loop that stay in fragments: each starts as a zero fill, is read only by
-        a chain of dots in the loop body, and reaches the yield through the chain's last dot, every dot of which takes
-        the matrix unit (`routes` False asks the shape of the chains alone, before any route is decided)."""
+        """The carried accumulators of a serial loop that stay with their holders: each starts as a zero fill, is read
+        only by a chain of dots in the loop body, and reaches the yield through the chain's last dot, every dot of
+        which takes one resident route (`routes` False asks the shape of the chains alone, before any route is
+        decided)."""
         body = op.body
         if op.level is not Level.SERIAL or not body.ops or not isinstance(yield_op := body.ops[-1], Yield):
             return {}
@@ -694,29 +770,79 @@ class _Lowering(Rewriter):
                 len(self._uses.get(v, [])) == 1 and self._uses[v][0] is reader[0]
                 for v, reader in zip(values, readers, strict=True)
             )
-            if sole and (not routes or all(self._plan(d)[1].kind is RouteKind.MMA for d in chain)):
+            kinds = {self._plan(d)[1].kind for d in chain} if sole and routes else set()
+            if sole and (not routes or (len(kinds) == 1 and kinds.pop().resident)):
                 found[j] = chain
         return found
 
-    def _direct_consumer(self, result: Value) -> TileStore | None:
-        """The tile store that is the only reader of the accumulator `result` and takes the whole tile into a float32
-        tensor, which fragments can leave for with no tile in between."""
+    def _direct_consumer(self, result: Value, kind: RouteKind) -> TileStore | None:
+        """The tile store that is the only reader of the accumulator `result` and takes the whole tile into a tensor
+        of its type, which the accumulators of `kind` can leave for with no tile in between: fragments into a matrix,
+        scalars into two axes of a tensor of any rank."""
         readers = self._uses.get(result, [])
         if len(readers) != 1 or not isinstance(store := readers[0], TileStore) or store.value is not result:
             return None
         made, tile = self._defs.get(store.view), result.type
-        if not (isinstance(made, MakeView) and isinstance(tile, TileType) and len(made.strides) == 2):
+        if not (isinstance(made, MakeView) and isinstance(tile, TileType)):
             return None
-        if element(store.view.type) != F32 or store.extents != tile.shape or any(store.squeezed):
+        kept = tuple(extent for extent, squeezed in zip(store.extents, store.squeezed, strict=True) if not squeezed)
+        plane = len(made.strides) == 2 and not any(store.squeezed)
+        if element(store.view.type) != tile.dtype or kept != tile.shape or not (plane or kind is RouteKind.REGISTERS):
             return None
-        if not all(self._nonnegative(start) for start in store.starts):
+        if kind is RouteKind.MMA and not all(self._nonnegative(start) for start in store.starts):
             return None
         return store
 
     def visit_TileStore(self, op: TileStore) -> None:
         if (held := self._pending.pop(id(op), None)) is None:
             return self.copy(op)
-        self._leave(op, held)
+        if held.kind is RouteKind.REGISTERS:
+            self._leave_scalars(op, held)
+        else:
+            self._leave(op, held)
+
+    def _leave_scalars(self, op: TileStore, held: _Held) -> None:
+        """The scalars of `held` stored by `op` straight into their tensor, each where it lies inside: the store's two
+        kept axes take the thread's rows and columns, and an axis it names by one index takes that index."""
+        b = self.builder
+        made = self._defs[op.view]
+        assert isinstance(made, MakeView), "a direct consumer stores into a view"
+        ptr = self.lookup(made.ptr)
+        wide = self.lookup(made.strides[0]).type
+        assert isinstance(wide, Dtype), "a tensor's strides are scalars"
+
+        def widen(value: Value) -> Value:
+            return value if value.type == wide else b.cast(value, wide)
+
+        axes = range(len(made.strides))
+        rows, cols = (axis for axis in axes if not op.squeezed[axis])
+        starts = [widen(self.lookup(op.starts[axis])) for axis in axes]
+        strides = [widen(self.lookup(made.strides[axis])) for axis in axes]
+        limits = [self._limits(op, made, axis, widen) for axis in axes]
+        zero, one = b.const(0, wide), b.const(1, wide)
+
+        def inside(axis: int, index: Value) -> list[Value]:
+            """What keeps `index` inside `axis`: below each limit, and from 0 where the start can be negative."""
+            below = [b.binary(Arith.LE, b.add(index, one), limit) for limit in limits[axis]]
+            return below if self._nonnegative(op.starts[axis]) else [b.binary(Arith.GE, index, zero), *below]
+
+        fixed = [axis for axis in axes if op.squeezed[axis]]
+        base = widen(self.lookup(made.offset))
+        for axis in fixed:
+            base = b.add(base, b.mul(starts[axis], strides[axis]))
+        named = _all(b, [condition for axis in fixed for condition in inside(axis, starts[axis])])
+        row = b.add(starts[rows], widen(held.origin.row))
+        col = b.add(starts[cols], widen(held.origin.col))
+        with self._when(named):
+            for i in range(held.grid.tile_rows):
+                r = b.add(row, b.const(i, wide)) if i else row
+                in_rows = inside(rows, r)
+                along = b.add(base, b.mul(r, strides[rows]))
+                for j in range(held.grid.tile_cols):
+                    c = b.add(col, b.const(j, wide)) if j else col
+                    in_cols = inside(cols, c)
+                    with self._when(_all(b, [*in_rows, *in_cols])):
+                        b.store(ptr, b.add(along, b.mul(c, strides[cols])), held.frags[i * held.grid.tile_cols + j])
 
     def _leave(self, op: TileStore, held: _Held) -> None:
         """The accumulator fragments of `held` stored by `op` straight into their tensor, a block at a time."""
@@ -767,6 +893,39 @@ class _Lowering(Rewriter):
                     with branch.orelse():
                         self._edge(frag, (r, c), (ptr, base, stride0, stride1), limits, scratch, group, wide)
 
+    @contextmanager
+    def _when(self, condition: Value | None) -> Generator[None]:
+        """Build the block under `condition`, or as it stands where there is none."""
+        if condition is None:
+            yield
+            return
+        with self.builder.if_(condition) as branch, branch.then():
+            yield
+
+    def _scalar_products(self, product: Product, sources: tuple[_Source, _Source], held: _Held) -> tuple[Value, ...]:
+        """The k loop of one thread on the register route: each step loads the elements of column k of the left stage
+        and of row k of the right one that its scalars read, each once, and adds their products to the scalars the
+        loop carries, one fused multiply-add each."""
+        b, (lhs, rhs), grid, origin = self.builder, sources, held.grid, held.origin
+        rows = [origin.row if i == 0 else b.add(origin.row, self._c(i)) for i in range(grid.tile_rows)]
+        cols = [origin.col if j == 0 else b.add(origin.col, self._c(j)) for j in range(grid.tile_cols)]
+        a_base = [b.add(lhs.base, b.mul(self._as(row, lhs.dtype), lhs.stride)) for row in rows]
+        b_base = [b.add(rhs.base, self._as(col, rhs.dtype)) for col in cols]
+        with b.for_(Level.SERIAL, self._c(0), self._c(product.k), self._c(1), inits=held.frags, name="k") as loop:
+            left = [
+                self._as(b.load(lhs.ptr, b.add(base, self._as(loop.index, lhs.dtype))), product.acc) for base in a_base
+            ]
+            b_offset = b.mul(self._as(loop.index, rhs.dtype), rhs.stride)
+            right = [self._as(b.load(rhs.ptr, b.add(b_offset, base)), product.acc) for base in b_base]
+            loop.yield_(
+                *(
+                    b.math(Fn.FMA, left[i], right[j], loop.carried[i * grid.tile_cols + j])
+                    for i in range(grid.tile_rows)
+                    for j in range(grid.tile_cols)
+                )
+            )
+        return loop.results
+
     def _limits(
         self, op: TileStore | TileLoad, made: MakeView, axis: int, widen: Callable[[Value], Value]
     ) -> list[Value]:
@@ -782,16 +941,16 @@ class _Lowering(Rewriter):
         return found
 
     def _nonnegative(self, value: Value) -> bool:
-        """Whether a tile start is never negative: a non-negative constant, an index of the launch, or such terms added,
-        multiplied or cast."""
+        """Whether a tile start is never negative: a non-negative constant, an index of the launch, an extent of a
+        tensor, or such terms added, multiplied, divided, taken modulo or cast."""
         if value in self._loop_indices:
             return True
         match self._defs.get(value):
             case Const(value=number):
                 return isinstance(number, int) and number >= 0
-            case Index():
+            case Index() | ViewDim():
                 return True
-            case Binary(op=Arith.ADD | Arith.MUL, lhs=lhs, rhs=rhs):
+            case Binary(op=Arith.ADD | Arith.MUL | Arith.DIV | Arith.MOD, lhs=lhs, rhs=rhs):
                 return self._nonnegative(lhs) and self._nonnegative(rhs)
             case Cast(x=x):
                 return self._nonnegative(x)

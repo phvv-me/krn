@@ -31,6 +31,15 @@ def weighted_values(p: Tensor[T.f32, T.L[4]], v: Tensor[T.f32, T.L[4]], out: Ten
         out[b, h, i, e] = acc
 
 
+def attention(q, k, v, s, p, out, scale):
+    seq = s.shape[3]
+    scores(q, k, s, scale)
+    normalize_rows(
+        s.reshape(-1, seq), p.reshape(-1, seq), acc=ACC, center=math.amax, by=math.exp, reduce=total, then=quotient
+    )
+    weighted_values(p, v, out)
+
+
 @setup
 def check(data, bench, device):
     q, k, v = data.inputs
@@ -39,9 +48,5 @@ def check(data, bench, device):
     s = krn.empty((batch, heads, seq, seq), dtype=T.f32, device=device)
     p = krn.empty((batch, heads, seq, seq), dtype=T.f32, device=device)
     out = krn.empty((batch, heads, seq, emb), dtype=T.f32, device=device)
-    bench(scores)(qd, kd, s, emb**-0.5)
-    normalize_rows(
-        s.reshape(-1, seq), p.reshape(-1, seq), acc=ACC, center=math.amax, by=math.exp, reduce=total, then=quotient
-    )
-    weighted_values(p, vd, out)
+    bench(attention)(qd, kd, vd, s, p, out, emb**-0.5)
     data.check(out.numpy())

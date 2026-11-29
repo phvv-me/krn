@@ -175,7 +175,10 @@ def _printed_launches(
         return replace(lowered, launch=launches[0] if rows_on_grid else None)
     phases = []
     for legal in launches:
-        own = replace(declared, name=legal.name, params=(*declared.params, *_workspace_params(legal)))
+        # a grid barrier is the boundary between two launches here, so no launch needs every block resident at once
+        own = replace(
+            declared, name=legal.name, params=(*declared.params, *_workspace_params(legal)), cooperative=False
+        )
         phases.append(Phase(lowered=backend.lower_legal(replace(legal, origin=own), own, target, geometry), il=legal))
     return replace(phases[0].lowered, kernel=declared, phases=tuple(phases))
 
