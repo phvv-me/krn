@@ -52,6 +52,44 @@ The dated sections this page held until 2026-11-18, the log of `krn.math` it hel
   Compute then showed what is still open: 21 warp cycles an instruction at 2 to 4 steps against 11 to 14 at 8, 96 of
   a block's 128 threads running the loop for nothing, and a bounds branch on every load. The board is not re-timed:
   the cell counts above are those of `5faeb61`.
+- **Asked by the owner later that night, and what was found** (measured, not guessed):
+  - *The Mac's memory alerts.* A stream held every launch's arguments until 256 launches had passed, whatever their
+    size: 600 launches into new 16 MiB tensors peaked at 8.6 GiB resident, and 64 MiB tensors would pass the Mac's
+    24 GiB. Each device now counts the bytes it allocates and a stream's marker is due after 256 MiB of them: 0.9 GiB
+    at 16 MiB a tensor and 1.1 GiB at 64 MiB, flat. An autorelease pool a call, my first guess, changed nothing.
+  - *Triton.* See [#other-backends](03-compiler/pipeline-debugging.md#other-backends): krn's written kernels are
+    faster than Triton's in 45 of 92 shared cells on the RTX 5080 and 27 of 50 on the RTX 4090, and behind in 21 and
+    13, all in scheduling (products, convolutions, the layer norm). CUDA C compiles through NVVM, so it cannot beat
+    it. No Triton back end; its pipeliner's structure is what to port.
+  - *The old printer.* With the new step dump, the last build of each of the 98 kernel names of the leaderboard at
+    the small size on the RTX 5080 took the IL path: none fell back to `_internals/nvvm`'s printer (11,020 lines).
+    The tests and the examples are not counted yet, and a name's earlier builds are overwritten, so the next step
+    is a counter a build, then the deletion of `backend.lower` and what only it reaches.
+  - *Edge forms.* Of 19 forms a user would write, 9 worked. A plain `float` parameter failed in the verifier on
+    every device (fixed: a double, or a float32 on an Apple GPU). Still refused, each a small piece of work:
+    `out[:] = x * 2.0` (a returned `x * 2.0` works), `sum(x)` of a tensor, `for i, value in enumerate(x)`, a
+    `tuple[int, int]` parameter, and a strided or reversed view made on the host. One more from the leaderboard at the
+    small size: `lib.matmul` of two fp8 matrices into float32 has no candidate there (cuBLASLt has no algorithm for
+    the shape and krn's own kernel takes one type), which the board never showed because it judges the largest size. Already inferred and unused by
+    krn's own code: `items(x)` for `items(x.shape[0])` (38 places in the library and the leaderboard), a tile
+    kernel's launch (6 leaderboard files still pass `launch=Tiles(...)`), `zeros(8, 8)` with no type, and kernels
+    with no annotations at all.
+  - *What makes sense to continue.* The board says krn's own code generation is level with Triton's where both
+    run, and that the losses are a short list of scheduling features. So: build the pipeline tools first
+    ([pipeline-debugging.md](03-compiler/pipeline-debugging.md), steps 2 to 4), since every remaining gap was found
+    by reading device code by hand; then the scheduling features of [features-behind.md](05-profiling/features-behind.md)
+    in its order; delete the old printer once counted. What to stop: closing single cells with library calls where
+    the written kernel is the question, and any timing explained without a counter.
+- **A regression of that day, caught by the whole suite and not by the files each change touched**: since `ace060a`
+  `import krn` loaded Metal on the Mac, because the Apple product module imported the Metal backend
+  (`test_import_surface`). The Apple library modules now tell a Metal tensor and stream by the device's target
+  (`_internals/metal_guards.py`). The whole `tests/integration` suite then passed on silo (RTX 5080 and CPU) and on
+  the M4 Pro but for that test, which passes after the fix with the Apple library routes' tests.
+- **Built that night**: the step dump (`KRN_DEBUG_KEEP=steps`), with the verifier's findings a step; Nsight Compute
+  as data (`nsight.counters`); the stream's byte bound; the `float` parameter; `krn/krn.py/tmp` removed (1.0 GB and
+  21,150 files to the lake, the bug reports to [roadmap/upstream/](upstream/), with 5 findings added to
+  [upstream-bugs.md](upstream-bugs.md)); `krn.diagnostics` and `profile/bottleneck/core.py` deleted (260 lines no
+  code, test, example or document named).
 - **Tests after the night's work**: the static gate at each commit; on silo and on the M4 Pro the files each change
   reaches (convolutions, stacks, scans, reductions, vendor products, and every test of a `pipelined` loop), all
   passing; no whole-suite run, and nothing on the RTX 4090.

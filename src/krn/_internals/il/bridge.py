@@ -4,12 +4,13 @@ from math import prod
 from typing import NoReturn
 
 from ...compiler import exits, ir
-from ...compiler.dtypes import I32, I64, PY_BOOL, PY_INT, U1, U32, Dtype
+from ...compiler.dtypes import F32, F64, I32, I64, PY_BOOL, PY_FLOAT, PY_INT, U1, U32, Dtype
 from ...compiler.layout import ring_layout
 from ...compiler.plan import Plan, plan
 from ...compiler.space import expressions, joins, nested
 from ...compiler.validity import children, walk
 from ...errors import Span
+from ...facts.targets import Dtype as Format
 from ...frontend.blocks import BLOCK_TEMPLATES, BlockKind
 from ...frontend.geometry import Items, Tiles
 from ...frontend.memory import Space as MemorySpace
@@ -264,10 +265,11 @@ class Bridge:
         for ref in self.kernel.shared:
             self.shared[ir.qualified(ref.path)] = self.b.alloc_shared(ref.type.dtype, ref.extent, name=ref.path[-1])
 
-    @staticmethod
-    def _scalar(dtype: Dtype) -> Dtype:
-        """The dtype a value has in the IL: a Python int is the i64 every launch integer is, a Python bool a u1."""
-        return {PY_INT: I64, PY_BOOL: U1}.get(dtype, dtype)
+    def _scalar(self, dtype: Dtype) -> Dtype:
+        """The dtype a value has in the IL: a Python int is the i64 every launch integer is, a Python bool a u1, and a
+        Python float the widest float the target stores (a double, or a float32 on an Apple GPU, which has none)."""
+        wide = F64 if Format.F64 in self.context.target.storage else F32
+        return {PY_INT: I64, PY_BOOL: U1, PY_FLOAT: wide}.get(dtype, dtype)
 
     def _type(self, type_: ir.ValueType, span: Span | None = None) -> Type:
         match type_:

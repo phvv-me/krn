@@ -296,7 +296,7 @@ class AppleStream(Stream, MetalStream):
 
     def __init__(self, device: AppleGPUDevice) -> None:
         self._device = device
-        self._keeper = Keeper()
+        self._keeper = Keeper(device.allocated_bytes)
         self._expected = ExpectedLaunches()
         self._copies = HostCopies()
         self._prints = HostCopies()
@@ -555,6 +555,7 @@ class AppleGPUDevice(Device, MetalDevice):
             raise TypeError(f"{adapter.name} is not an Apple GPU, so no Metal device can open it")
         super().__init__(adapter, alias, generation)
         self.name = adapter.name
+        self._allocated = 0
         self._mtl = _device_of(adapter.registry_id)
         self.queue: MTLCommandQueue = self._mtl.newCommandQueue()
         self.commands = CommandBatch(self.queue)
@@ -724,7 +725,13 @@ class AppleGPUDevice(Device, MetalDevice):
         """A buffer of `nbytes` in shared storage."""
         if (buffer := self._mtl.newBufferWithLength_options_(nbytes, Metal.MTLResourceStorageModeShared)) is None:
             raise MemoryError(f"Metal refused a buffer of {nbytes} bytes of shared memory on {self.name}")
+        self._allocated += nbytes
         return buffer
+
+    def allocated_bytes(self) -> int:
+        """The bytes of every buffer this device has made so far, freed or not: what its streams bound their holds
+        by."""
+        return self._allocated
 
     def load(self, program: Program) -> MTLComputePipelineState:
         """The pipeline of `program` on this card, built on the first call for its key and kept after."""

@@ -1,0 +1,5 @@
+Apple M4 Pro / Version 27.2.1 (Build 26B131)
+functions ["uadd8_branch", "uadd8_value", "umul8_branch"]
+uadd8_branch pipeline failed: Compilation failed due to an interrupted connection: XPC_ERROR_CONNECTION_INTERRUPTED. This error occurred after multiple retries.
+uadd8_value pipeline failed: Compilation failed due to an interrupted connection: XPC_ERROR_CONNECTION_INTERRUPTED. This error occurred after multiple retries.
+umul8_branch pipeline ok

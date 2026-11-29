@@ -18,3 +18,4 @@ Gate: One validated IR and one backend contract carry every kernel to the emulat
 13. [Milestone review](review-m-compiler.md)
 14. [Compilation routes: the map, the simplification and the correctness plan](routes-simplification.md)
 15. [IR levels: one IR in three legal stages](ir-levels.md)
+16. [A pipeline that can be read, diffed and bisected; a Triton or C backend](pipeline-debugging.md)

@@ -2,7 +2,7 @@ import platform
 from importlib.util import find_spec
 from typing import TYPE_CHECKING
 
-from ...backends._metal import MetalStream, MetalTensor
+from ..._internals.metal_guards import metal_stream, metal_tensor
 from ...facts.targets import Apple, Target
 from ...frontend.memory import Matrix
 from ...lib.candidates import Declined, Epilogue, LayoutDeclined, MatmulCandidate, Op, Operands, Origin, Problem
@@ -55,8 +55,8 @@ def _held(matrix: Matrix) -> Held:
     distance apart."""
     view = matrix.view
     across, along = view.byte_strides
-    if isinstance(matrix, MetalTensor) and view.itemsize in (along, across):
-        return matrix.buffer, view.byte_offset, across if along == view.itemsize else along, along != view.itemsize
+    if (held := metal_tensor(matrix)) is not None and view.itemsize in (along, across):
+        return held.buffer, view.byte_offset, across if along == view.itemsize else along, along != view.itemsize
     raise LayoutDeclined(f"MPS reads rows of adjacent elements in a Metal buffer, and a view of {view} is not")
 
 
@@ -81,14 +81,14 @@ class Mps(MatmulCandidate):
         return None
 
     def run[S: fp](self, problem: Problem, operands: Operands[S], stream: Stream) -> None:
-        if not isinstance(stream, MetalStream):
+        if (queue := metal_stream(stream)) is None:
             raise Declined(f"MPS encodes on a Metal command queue, and a {type(stream).__name__} has none")
         held = _held(operands.a), _held(operands.b), _held(operands.out)
         if held[2][3]:
             raise LayoutDeclined("MPS writes rows of adjacent elements, and `out` is a transposed view")
         m, k = operands.a.shape
         shape, dtype = (m, operands.b.shape[1], k), problem.dtypes[0]
-        stream.encode(lambda command: multiply(held[2][0].device(), command, held, shape, dtype))
+        queue.encode(lambda command: multiply(held[2][0].device(), command, held, shape, dtype))
         stream.produced((operands.out,))
         stream.keep(operands.a, operands.b, operands.out)
 

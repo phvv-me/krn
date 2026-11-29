@@ -106,7 +106,7 @@ def _asked(settings: Debug, backend: Backend, artifacts: frozenset[Artifact] | N
             raise SettingError("artifacts", "frozenset()", ", ".join(Artifact))
         variable, asked = "artifacts", artifacts
     else:
-        requested = backend.makes if settings.keep is None else settings.keep
+        requested = backend.makes if settings.keep is None else settings.keep - {Artifact.STEPS}  # the pipeline's own
         variable, asked = "debug.keep", frozenset(requested) or frozenset({Artifact.IR, Artifact.SOURCE})
     if unmade := sorted(asked - backend.makes):
         makes, missing = ", ".join(sorted(backend.makes)), ", ".join(unmade)

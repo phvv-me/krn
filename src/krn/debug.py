@@ -47,6 +47,7 @@ class Artifact(StrEnum):
     SASS = auto()
     METALLIB = auto()
     ASSEMBLY = auto()
+    STEPS = auto()  # the IL after each pass of the pipeline, which no backend makes
 
 
 CALLEE_NOTE = "Capture expands every user callee at its call site; inline decisions apply to emitted helpers only."
@@ -155,7 +156,7 @@ class Explanation:
         return f"{table}\n\nplanned IL\n{self.planned}" if self.planned else table
 
 
-_KEEP_CHOICES = "ir, source, ptx, cubin, sass, metallib, or all"
+_KEEP_CHOICES = "ir, source, ptx, cubin, sass, metallib, steps, or all"
 
 
 @value

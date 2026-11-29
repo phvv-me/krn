@@ -283,7 +283,7 @@ Compiler artifacts, test receipts and research notes are different caches. Never
 
 ## Run a hardware round
 
-The owned CUDA hosts take one batch, `krn/krn.py/tests/hardware/cuda.toml`, from the projects workspace: one job per host, each writing `tmp/cuda/<host>.xml` and its measured record under `tmp/cuda`, which the batch fetches back. Before a round, check each host the batch names with `mb host list <host> --facts`, and drop a host with a blocking finding from the batch, saying why in its comment. A host that still owes runs an outcome is not set up again, since setup would replace the environment those runs wait on. A shared card is included only when `mb host list <host> --gpus` shows it idle. Price the round before any dispatch:
+The owned CUDA hosts take one batch, `krn/krn.py/tests/hardware/cuda.toml`, from the projects workspace: one job per host, each writing `evidence/cuda/<host>.xml` and its measured record under `evidence/cuda`, which the batch fetches back and the lake keeps (krn has no `tmp` folder: evidence goes under `evidence/`, then `mb data lake ingest` and `evict`; scratch goes to the system's temporary directory). Before a round, check each host the batch names with `mb host list <host> --facts`, and drop a host with a blocking finding from the batch, saying why in its comment. A host that still owes runs an outcome is not set up again, since setup would replace the environment those runs wait on. A shared card is included only when `mb host list <host> --gpus` shows it idle. Price the round before any dispatch:
 
 ```sh
 mb job submit --batch krn/krn.py/tests/hardware/cuda.toml --estimate

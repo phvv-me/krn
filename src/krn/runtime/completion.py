@@ -159,10 +159,13 @@ class Waiter:
 class Keeper:
     """Named launch arguments retained until the work that reads them completes."""
 
-    def __init__(self) -> None:
+    def __init__(self, allocated: Callable[[], int] = int) -> None:
+        """`allocated` reads the bytes the stream's device has allocated so far; a stream with no such count holds by
+        launches and named bytes alone."""
         self._lock = threading.Lock()
         self._open: list[Kept] = []
         self._bytes = 0
+        self._allocated, self._marked = allocated, allocated()
         self._marks: deque[tuple[Event, list[Kept]]] = deque()
         self._refused: list[tuple[Held, ...]] = []
         self._fault: BaseException | None = None
@@ -180,12 +183,16 @@ class Keeper:
 
     def keep(self, name: str, arguments: tuple[Held, ...], nbytes: int = 0) -> bool:
         """Hold a launch's arguments until a marker after it completes, and say whether a marker is due: after
-        `KEEP_LIMIT` launches, or once the launches that name the bytes they hold (`nbytes`) hold `KEEP_BYTES`."""
+        `KEEP_LIMIT` launches, once the launches that name the bytes they hold (`nbytes`) hold `KEEP_BYTES`, or once
+        the device has allocated `KEEP_BYTES` since the last marker. The last bounds a loop that launches into a new
+        tensor each time: its held outputs are what the device allocated (600 launches into new 16 MiB tensors peaked
+        at 8.6 GiB on the M4 Pro before it, 2026-11-29)."""
         with self._lock:
             self._refuse_if_quarantined(name, arguments)
             self._open.append((name, arguments))
             self._bytes += nbytes
-            return len(self._open) >= KEEP_LIMIT or self._bytes >= KEEP_BYTES
+            fresh = self._allocated() - self._marked
+            return len(self._open) >= KEEP_LIMIT or max(self._bytes, fresh) >= KEEP_BYTES
 
     def release(self) -> None:
         """Release the holds of every marker the device has passed, oldest first. A sync or a drain calls it after its
@@ -200,12 +207,12 @@ class Keeper:
         self.release()
         with self._lock:
             self._marks.append((event, self._open))
-            self._open, self._bytes = [], 0
+            self._open, self._bytes, self._marked = [], 0, self._allocated()
 
     def take_open(self) -> tuple[Kept, ...]:
         """Hand over the launches kept since the last marker, for an owner that replays them later."""
         with self._lock:
-            taken, self._open, self._bytes = self._open, [], 0
+            taken, self._open, self._bytes, self._marked = self._open, [], 0, self._allocated()
         return tuple(taken)
 
     def pending(self) -> tuple[str, ...]:

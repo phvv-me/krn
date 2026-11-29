@@ -22,6 +22,7 @@ from ..il.passes.pairs import PairPass
 from ..il.passes.tiles import TilesPass
 from ..il.print import print_module
 from ..il.size import SizeClass, chunk_count, row_bucket, size_class
+from ..il.steps import Steps
 
 if TYPE_CHECKING:
     from ...backends import Backend
@@ -130,9 +131,9 @@ def _run(
     """Run the IL path on `ir`. The trace holds the lowered kernel when every piece took it, and the refusal that sends
     the build to `backend.lower` otherwise."""
     context = il.Context(target=target, geometry=geometry, threads=threads, trees=pinned())
-    planned = None
+    planned, steps = None, Steps.of(ir.name)
     try:
-        kernel = bridge(ir, context)
+        kernel = steps("bridge", bridge(ir, context))
         for each in (
             ConstantsPass(values, pins),
             PairPass(),
@@ -141,13 +142,14 @@ def _run(
             TilesPass(),
             CollectivesPass(spells_directly(target)),
         ):
-            kernel = each.run(kernel, context)
-        planned = _planned(kernel, target)
-        legal = legalize(planned, context)
+            kernel = steps(each.name, each.run(kernel, context))
+        planned = steps("planned", _planned(kernel, target))
+        legal = steps("legal", legalize(planned, context))
         launches = legal.launches if isinstance(legal, il.Dispatches) else (legal,)
         lowered_kernel = _printed_launches(ir, backend, target, geometry, launches)
     except il.Refusal as refused:
         log.debug("%s: the IL path refused, falling back to today's printer: %s", ir.name, refused)
+        steps.refused(str(refused))
         return Trace(path=Path.FALLBACK, reason=str(refused), planned=planned)
     log.debug("%s: built on the IL path", ir.name)
     return Trace(path=Path.IL, planned=planned, lowered=lowered_kernel)

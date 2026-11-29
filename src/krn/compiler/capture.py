@@ -1673,6 +1673,8 @@ class Builder:
                         "constant, so the store would be ignored. Instead: drop `Const` from its annotation, or copy "
                         f"it into a local before the store (`{arg.arg}_local = {arg.arg}`)",
                     )
+                if dtype == PY_FLOAT and F64 not in self.target.storage and not self.module.is_const(arg.annotation):
+                    dtype = F32  # as an inferred float is: the target has no double to pass it as
                 self.env[arg.arg] = self.scalar_param(arg, dtype, span)
                 return dtype
             case TensorType() as tensor:

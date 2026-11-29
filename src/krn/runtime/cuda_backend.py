@@ -130,7 +130,7 @@ class CUDAStream(Stream):
     def __init__(self, device: CUDADevice, core: NativeStream) -> None:
         self._device = device
         self.core, self.handle = core, core.handle
-        self._keeper = Keeper()
+        self._keeper = Keeper(device.allocated_bytes)
         self._expected = ExpectedLaunches()
 
         debug.watch(self)
@@ -439,6 +439,7 @@ class CUDADevice(Device, ContextDevice):
             raise TypeError(f"{adapter.name} is not an NVIDIA GPU with a CUDA ordinal, so no CUDA device can open it")
         super().__init__(adapter, alias, generation)
         self.nv, self._ordinal = target, ordinal
+        self._allocated = 0
         self._stack = core_stack()
         self._stack.initialize()
         self._native = self._stack.device(ordinal)
@@ -627,6 +628,7 @@ class CUDADevice(Device, ContextDevice):
             return CUDATensor(self, self.native.allocate_graph(nbytes, stream.core), resolved, view, storage)
         storage = _Storage(Allocation(provider=Provider.POOL, pool=self.token))
         memory = self._pooled(nbytes, stream)
+        self._allocated += nbytes
         weakref.finalize(storage, memory.free, stream.core)
         return CUDATensor(self, memory, resolved, view, storage)
 
@@ -709,6 +711,11 @@ class CUDADevice(Device, ContextDevice):
                 self._layouts.clear()
             found = self._layouts[key] = (view, max(view.span_bytes, 1))
             return found
+
+    def allocated_bytes(self) -> int:
+        """The bytes of every tensor this device has allocated so far, freed or not: what its streams bound their
+        holds by."""
+        return self._allocated
 
     def _pooled(self, nbytes: int, stream: CUDAStream) -> NativeBuffer:
         """Device memory from the driver's pool, ordered on `stream`."""

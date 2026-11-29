@@ -9,8 +9,7 @@ from typing import TYPE_CHECKING
 
 from ..._internals.budget import BoundedMap
 from ..._internals.dataclass import value
-from ...backends._metal import MetalStream, MetalTensor
-from ...facts.targets import Apple
+from ..._internals.metal_guards import metal_stream, metal_tensor
 from ...frontend.tensor import Tensor
 from ...layout import layout_of
 from ...runtime.api import Stream
@@ -30,8 +29,7 @@ def takes(*tensors: Tensor) -> bool:
     """Whether MPSGraph reads and writes these tensors: an Apple GPU, the binding in the environment, and each tensor
     float32 or float16, dense, and at the start of its buffer, since a graph's data names a buffer and no offset."""
     return find_spec("MetalPerformanceShadersGraph") is not None and all(
-        isinstance(tensor, MetalTensor)
-        and isinstance(tensor.device.target, Apple)
+        metal_tensor(tensor) is not None
         and tensor.dtype in TYPES
         and tensor.view.byte_offset == 0
         and (layout := layout_of(tensor)).contiguous
@@ -66,7 +64,7 @@ def _run(key: Hashable, build: Callable[[], Built], operands: Sequence[Tensor], 
     import MetalPerformanceShaders as mps
     import MetalPerformanceShadersGraph as mpsg
 
-    if not isinstance(stream, MetalStream):
+    if (queue := metal_stream(stream)) is None:
         raise TypeError(f"MPSGraph encodes on a Metal command queue, and a {type(stream).__name__} has none")
     with _lock:
         try:
@@ -75,9 +73,10 @@ def _run(key: Hashable, build: Callable[[], Built], operands: Sequence[Tensor], 
             built = _graphs[key] = build()
 
     def data(tensor: Tensor) -> mpsg.MPSGraphTensorData:
-        assert isinstance(tensor, MetalTensor)
+        held = metal_tensor(tensor)
+        assert held is not None
         return mpsg.MPSGraphTensorData.alloc().initWithMTLBuffer_shape_dataType_(
-            tensor.buffer, list(tensor.shape), _code(tensor.dtype)
+            held.buffer, list(tensor.shape), _code(tensor.dtype)
         )
 
     feeds = {placeholder: data(tensor) for placeholder, tensor in zip(built.operands, operands, strict=True)}
@@ -89,7 +88,7 @@ def _run(key: Hashable, build: Callable[[], Built], operands: Sequence[Tensor], 
         )
         return wrapped.commandBuffer()
 
-    stream.encode(encode)
+    queue.encode(encode)
     stream.produced((out,))
     stream.keep(*operands, out)
 

@@ -38,5 +38,10 @@ class Pass(ABC):
     """One step of the pipeline: a kernel in, a kernel out, in the stage the pass produces. A pass that cannot take a
     node raises `Refusal`."""
 
+    @property
+    def name(self) -> str:
+        """The pass as its dumps and decisions name it: `TilesPass` is `tiles`."""
+        return type(self).__name__.removesuffix("Pass").lower()
+
     @abstractmethod
     def run(self, kernel: Kernel, context: Context) -> Kernel | Dispatches: ...
