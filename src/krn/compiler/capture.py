@@ -11,7 +11,7 @@ import sys
 from collections import Counter, defaultdict
 from collections.abc import Callable, Collection, Generator, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from dataclasses import field as dataclass_field
 from enum import Enum
 from fractions import Fraction
@@ -155,6 +155,7 @@ from .ir import (
     FromFragment,
     Handle,
     Handler,
+    HeldLoad,
     If,
     Intrinsic,
     Kernel,
@@ -211,12 +212,13 @@ from .ir import (
     ring_reads,
     substitute,
     substitute_statements,
+    swapped,
     tile_shape,
 )
 from .lanes import Layout, LayoutKind, OwnershipError, exchange_layout, lane_map
 from .layout import RING_NAME, SwizzleError, ring_layout
 from .lifetime import check_shared_lifetime
-from .matrix import FP8, pipeline_stages
+from .matrix import FP8, pipeline_stages, product_staging
 from .memory_model import Scope
 from .narrow import PRODUCT_REFUSED, is_narrow, refuse_product
 from .numerics import (
@@ -602,6 +604,10 @@ class IntrinsicSpec:
 
 
 VENDORS = {"krn.lang.apple": "apple", "krn.lang.nv.instructions": "nv"}
+# The steps a staged loop with no matrix product loads before it reads any, where the loop leaves the count to the
+# compiler: on the RTX 5080, 128 steps of an 8 by 8 tile take 10.1 us one by one, 6.5 at 2, 8.4 at 3, 6.6 at 4 and 4.5
+# at 8 (2026-11-29).
+IN_FLIGHT = 8
 
 COMPOSED_COLLECTIVES = {
     "block.sum": "block_sum",
@@ -2467,14 +2473,19 @@ class Builder:
         span = self.module.span(node)
         start = self.expr(lo) if lo else Const(PY_INT, 0, span=span)
         stop = self.expr(hi) if hi else Const(PY_INT, self.whole_extent(ref, axis, node), span=span)
-        match stop:
-            case Const() if isinstance(start, Const):
+        match start, stop:
+            case Const(), Const():
                 extent = int(stop.value - start.value)
-            case Binary(op=Op.ADD, lhs=lhs, rhs=Const(value=int() as value)) if lhs == start:
+            case _, Binary(op=Op.ADD, lhs=lhs, rhs=Const(value=int() as value)) if lhs == start:
                 extent = value
-            case Binary(op=Op.ADD, lhs=lhs, rhs=width) if lhs == start and entry_params(width):
+            case (
+                Binary(op=Op.ADD, lhs=low, rhs=Const(value=int() as first)),
+                Binary(op=Op.ADD, lhs=high, rhs=Const(value=int() as last)),
+            ) if low == high:  # `k + 8 : k + 16`, one base moved by two constants
+                extent = last - first
+            case _, Binary(op=Op.ADD, lhs=lhs, rhs=width) if lhs == start and entry_params(width):
                 raise self.needs_constant(hi or node, width, "a slice extent")
-            case _ if isinstance(start, Const) and entry_params(stop):
+            case Const(), _ if entry_params(stop):
                 raise self.needs_constant(hi or node, stop, "a slice extent")
             case _:
                 raise self.error(
@@ -9954,25 +9965,15 @@ class Builder:
         with self.under(extent), self.loop_body():
             body = self.block(node.body)
         del self.env[node.target.id]
-        body, stages = self.staged(body, start, depth if isinstance(depth, Const | Auto) else None, size, span)
-        self.out.append(
-            For(
-                start,
-                self.coerce(Const(PY_INT, 0, span=span), dtype, node),
-                self.coerce(extent, dtype, node),
-                size,
-                body,
-                pipelined=not chunked,
-                stages=stages,
-                span=span,
-            )
-        )
+        low, high = self.coerce(Const(PY_INT, 0, span=span), dtype, node), self.coerce(extent, dtype, node)
+        loop = For(start, low, high, size, body, pipelined=not chunked, span=span)
+        self.out.extend(self.staged(loop, depth if isinstance(depth, Const | Auto) else None))
 
-    def staged(
-        self, body: tuple[Stmt, ...], start: Var, depth: Const | Auto | None, size: int, span: Span
-    ) -> tuple[tuple[Stmt, ...], int]:
-        """The body of a `pipelined(stages=n)` loop with its copy ring, and the ring's stage count, 0 without a ring.
-        `depth` is the count the loop asks for, or AUTO for the most that fit."""
+    def staged(self, loop: For, depth: Const | Auto | None) -> tuple[For, ...]:
+        """A `pipelined` loop as it runs. With `stages=n` its tiles are read ahead: through a copy ring in shared
+        memory where they feed a matrix product, and in registers (`in_flight`) where they do not. `depth` is the
+        count the loop asks for, or AUTO for the most that fit."""
+        start, body, span = loop.var, loop.body, loop.span
         loads: list[TileLoad] = []
         for s in walk(body):
             for e in expressions(s):
@@ -9985,14 +9986,16 @@ class Builder:
                     ):
                         loads.append(found)
         if depth is None or not loads:
-            return body, 0
+            return (loop,)
         dtype = loads[0].dtype
         if any(load.dtype != dtype for load in loads):
             raise CaptureError(span, "the tile loads of a staged loop share one ring: give them one element type")
         _, stage = ring_layout([load.shape for load in loads], dtype.storage_bytes)
         stages = self._stage_count(depth, stage * dtype.storage_bytes, body, tuple(loads), span)
         if not stages:
-            return body, 0
+            return (loop,)
+        if stages > 1 and not product_staging(body, self.target.shared_bytes, tuple(loads)):
+            return self.in_flight(loop, loads, IN_FLIGHT if isinstance(depth, Auto) else stages)
         ring = TensorRef((f"{RING_NAME}{len(self.shared)}",), TensorType(dtype, 1), extent=stages * stage)
         self.shared.append(ring)
         issues = [
@@ -10011,7 +10014,40 @@ class Builder:
             Release(buffer=ring, stage=k, generation=start, participants=Scope.BLOCK, span=span)
             for k in range(len(loads))
         ]
-        return (*issues, *complete, *consume, *ring_reads(body, issues), *release), stages
+        return (replace(loop, body=(*issues, *complete, *consume, *ring_reads(body, issues), *release), stages=stages),)
+
+    def in_flight(self, loop: For, loads: Sequence[TileLoad], ahead: int) -> tuple[For, For]:
+        """A staged loop whose tiles feed no matrix product: each thread keeps its own elements, so the ring is its
+        registers, with no shared memory, no barrier and no asynchronous copy. The loop runs `ahead` steps a pass
+        with every tile of the pass loaded before any is read, so a thread has `ahead` loads in flight where the
+        plain loop waits for each (10.1 against 4.5 us on the RTX 5080 for 128 steps of an 8 by 8 tile, 2026-11-29).
+        The steps past the last whole pass run one by one."""
+        start, span = loop.var, loop.span
+        dtype = element_dtype(start.type)
+
+        def count(value: int) -> Expr:
+            return self.coerce(Const(PY_INT, value, span=span), dtype, span)
+
+        held: list[Stmt] = []
+        steps: list[Stmt] = []
+        for k in range(ahead):
+            at = Binary(start.type, Op.ADD, start, count(k * loop.step), span=span) if k else start
+            tiles = [Var(load.type, self.fresh("ahead"), span=span) for load in loads]
+            self.tiles.update({var.name: var for var in tiles})
+            kept = (HeldLoad(load.type, tensor=load.tensor, slices=load.slices, span=span) for load in loads)
+            held += [
+                TileAssign(var, substitute(source, start.name, at), span=span)
+                for var, source in zip(tiles, kept, strict=True)
+            ]
+            reads = [(substitute(load, start.name, at), var) for load, var in zip(loads, tiles, strict=True)]
+            steps += swapped(substitute_statements(loop.body, start.name, at), reads)
+        group = count(loop.step * ahead)
+        whole = Binary(start.type, Op.SUB, loop.hi, Binary(start.type, Op.MOD, loop.hi, group, span=span), span=span)
+        rest = Var(start.type, self.fresh(f"{start.name}_rest"), span=span)
+        return (
+            replace(loop, hi=whole, step=loop.step * ahead, body=(*held, *steps)),
+            replace(loop, var=rest, lo=whole, body=tuple(substitute_statements(loop.body, start.name, rest))),
+        )
 
     def _stage_count(
         self,

@@ -660,7 +660,8 @@ class Bridge:
     def _tile_load(self, e: ir.TileLoad) -> Value:
         starts, extents, squeezed, bounds = self._windows(e.slices)
         layout = TileLayout(e.type.layout.value) if isinstance(e.type, ir.TileType) else TileLayout.CYCLIC
-        return self.b.tile_load(self._view(e.tensor, e.span), starts, extents, squeezed, bounds, layout=layout)
+        view, ahead = self._view(e.tensor, e.span), isinstance(e, ir.HeldLoad)
+        return self.b.tile_load(view, starts, extents, squeezed, bounds, layout=layout, ahead=ahead)
 
     def _fill(self, e: ir.Fill) -> Value:
         attrs = () if e.space is MemorySpace.REGISTERS else (("space", str(e.space)),)

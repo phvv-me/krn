@@ -619,7 +619,9 @@ class Plan:
         fence = False
         if isinstance(op, ops.TileLoad):
             safe, fence = self._load_safe(site, roots, in_place)
-            if safe and not gather:
+            # a load marked `ahead` that fits a thread's registers is issued where it is written, not at its reader
+            ahead = dict(op.attrs).get("ahead", False) and in_place and self.dist(value).registers <= MAX_REGISTERS
+            if safe and not gather and not ahead:
                 return Verdict(roots_, True, in_place, many, gather, invalid=invalid)
         elif (
             not (many or gather)

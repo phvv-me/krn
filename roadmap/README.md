@@ -33,11 +33,28 @@ The dated sections this page held until 2026-11-18, the log of `krn.math` it hel
   bytes in one access on NVIDIA; digamma at f32 in one division; partials on the hot launch; the MPS product and
   MPSGraph convolutions, reductions and scans on the Mac; the library contest and the stream's holds bounded. The
   board entry names each with its measurement.
-- **Asked by the owner, 2026-11-29, and open**: "does this work make any sense? And how to give sense to it?" The
-  manager's answer, for the owner to decide on: parity in every cell is a score on our own board and the heavy cells
-  are met by vendor libraries, so the direction it proposes is one claim that can fail (typed low-precision kernels
-  whose results replay bit for bit across NVIDIA and Apple), the board kept as a regression gate at real sizes and
-  published as its own artifact, and the old printer path cut. Nothing in the plan below changes until the owner says.
+- **Decided by the owner, 2026-11-29 (night)**: the goals do not change. "The point here is going to be to write a
+  bunch of kernels quickly and easily directly in python, run them on heterogeneous devices and be able to port it
+  anywhere easily. Just like there is kotlin or flutter for multi app development, krn wants to be that tool." krn is
+  under 2 weeks old and has a year or more of work ahead; a regression during development is expected and the
+  leaderboard is what catches it. The manager's earlier proposal to narrow krn to one claim is withdrawn. What
+  follows from the decision: the features krn lacks against MLX and CUDA are listed, 42 of them with their cells,
+  in [features-behind.md](05-profiling/features-behind.md), and are built in that page's order; a cause enters the
+  roadmap only after a profiler or the kept device code showed it (the `krn` skill, rules 22 to 24).
+- **The night's work** (`519692d`): vendor libraries moved to `krn.lang.<vendor>.<library>` (CONTRIBUTING rule 52);
+  `krn.lib.general.General` gives a host function one body a class of device through `.on(condition)`, measured
+  once a problem, and the convolution, the product of stacks, the reductions and the scans use it; the convolution's
+  `Tiling` struct is gone (a kernel takes tile sizes as ints, and an entry int in a slice extent is keyed as one).
+  Then the first item of the features page, with the profiler first: M1's three-stage ring held no asynchronous
+  copy (a load, a store to shared memory, a barrier and a load back each step, read in the kept PTX), so a staged
+  loop whose tiles feed no product now keeps them in each thread's registers and loads a pass's tiles before it reads
+  any. On the RTX 5080 the timed call went from 26.4 to 8.4 us (torch: 4.1), and 8 steps a pass reach 4.5. Nsight
+  Compute then showed what is still open: 21 warp cycles an instruction at 2 to 4 steps against 11 to 14 at 8, 96 of
+  a block's 128 threads running the loop for nothing, and a bounds branch on every load. The board is not re-timed:
+  the cell counts above are those of `5faeb61`.
+- **Tests after the night's work**: the static gate at each commit; on silo and on the M4 Pro the files each change
+  reaches (convolutions, stacks, scans, reductions, vendor products, and every test of a `pipelined` loop), all
+  passing; no whole-suite run, and nothing on the RTX 4090.
 - **The day's work** (`e8ee1fc` to `29f7e30`): normalization over any run of axes; the leaderboard's families; record
   and replay, steps 1 to 4; the register route of a float product; products of stacks in `lib.matmul`; a proof that
   drops checks a kernel's own guard rules out; struct arguments, phased plans and guarded kernels on the hot launch

@@ -361,6 +361,12 @@ class TileLoad(Expr):
 
 
 @node
+class HeldLoad(TileLoad):
+    """A tile read issued where it is written and kept by each thread in its registers, so the reads of several steps
+    are in flight together. A plain `TileLoad` may be read where its reader is."""
+
+
+@node
 class RingRead(TileLoad):
     """The tile of a `TileLoad` that a staged loop reads from its ring: the copy into stage `stage` of `buffer` for
     generation `generation`, which the copy statement with that key brought in."""
@@ -1053,6 +1059,15 @@ def _ring_read(e: Expr, copies: Sequence[CopyIssue]) -> Expr:
                     span=e.span,
                 )
     return _mapped(e, lambda child: _ring_read(child, copies))
+
+
+def swapped(body: Sequence[Stmt], swaps: Sequence[tuple[Expr, Expr]]) -> list[Stmt]:
+    """The statements `body` with each expression equal to the first of a pair replaced by its second."""
+
+    def step(e: Expr) -> Expr:
+        return next((new for old, new in swaps if e == old), None) or _mapped(e, step)
+
+    return [_mapped(s, step) for s in body]
 
 
 def inlined(e: Expr) -> Expr:

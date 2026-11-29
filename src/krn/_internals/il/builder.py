@@ -1,6 +1,7 @@
 from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import replace
+from functools import partial
 from typing import TYPE_CHECKING
 
 from ...compiler.dtypes import I32, I64, U1, U32, Dtype
@@ -450,13 +451,15 @@ class Builder:
         bounds: Sequence[Value | None] | None = None,
         *,
         layout: TileLayout = TileLayout.CYCLIC,
+        ahead: bool = False,
         name: str | None = None,
     ) -> Value:
+        """A tile read; `ahead` marks one issued where it is written and kept in registers, not read at its reader."""
         squeezed = tuple(squeezed or (False,) * len(extents))
         shape = tuple(e for e, s in zip(extents, squeezed, strict=True) if not s)
         bounds = tuple(bounds or (None,) * len(extents))
         return self._one(
-            ops.TileLoad,
+            partial(ops.TileLoad, attrs=(("ahead", True),)) if ahead else ops.TileLoad,
             TileType(element(view.type), shape, layout),
             view,
             tuple(starts),
