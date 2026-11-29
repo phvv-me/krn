@@ -1,5 +1,6 @@
 import json
 from dataclasses import asdict, field, replace
+from functools import lru_cache
 
 from .._internals.dataclass import value
 from ..errors import SettingError
@@ -51,6 +52,7 @@ class Realized:
         )
 
 
+@lru_cache(maxsize=256)
 def resolve(scope: NumericContract, operation: OperationRequirement | None) -> Realized:
     """The guarantee of an operation under a scope: the request's reproducibility when it is at least the scope's, the
     union of both invariances, and a refusal naming both when the request is weaker or the contract is invalid."""

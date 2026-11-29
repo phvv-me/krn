@@ -2,8 +2,20 @@ from collections.abc import Callable, Mapping
 
 from ....compiler.dtypes import BF16, F16, F32
 from ....errors import TargetError
+from ...nvvm.asynchrony import (
+    BULK_LOAD,
+    MBARRIER_ARRIVE,
+    MBARRIER_ARRIVE_EXPECT,
+    MBARRIER_INIT,
+    MBARRIER_TRY_WAIT,
+    MBARRIER_TRY_WAIT_STATE,
+    WAIT_TRIES,
+)
+from ...nvvm.llvm_type import ScalarType
 from ...nvvm.math_functions import MathFunctions
+from ...nvvm.memory import CLUSTER_SPACE, MAPA
 from ...nvvm.mma import F32_STRUCT, LDMATRIX, MMA, MMA_SUFFIX, WORD_STRUCT
+from ...nvvm.pointer import Pointer
 from ...nvvm.simdgroup import BLOCK, BLOCKS, DEVICE_STORE, STORE, ZERO
 from .function import SsaFunction
 from .operand import Operand, build, lanes
@@ -65,6 +77,67 @@ SPELLINGS["nv.cp_async_commit"] = _call("llvm.nvvm.cp.async.commit.group", "void
 SPELLINGS["nv.cp_async_wait"] = _call("llvm.nvvm.cp.async.wait.group", "void")
 SPELLINGS["nv.cp_async_wait_all"] = _call("llvm.nvvm.cp.async.wait.all", "void")
 SPELLINGS["apple.simd_ballot"] = _call("air.simd_ballot.i64", "i64")
+
+
+SPELLINGS["nv.mbarrier_init"] = _call(MBARRIER_INIT, "void")
+SPELLINGS["nv.mbarrier_arrive"] = _call(MBARRIER_ARRIVE, "i64")
+SPELLINGS["nv.mbarrier_arrive_expect_tx"] = _call(MBARRIER_ARRIVE_EXPECT, "i64")
+
+
+@spells("nv.mbarrier_wait")
+def _mbarrier_wait(function: SsaFunction, attrs: Mapping[str, Attr], operands: tuple[Operand, ...]) -> str:
+    """Spins until the try-wait reports the phase complete. Each try suspends the thread for a bounded time, and a try
+    that finds the phase still open counts one toward `WAIT_TRIES`, past which the thread traps."""
+    check = MBARRIER_TRY_WAIT if attrs["parity"] else MBARRIER_TRY_WAIT_STATE
+    tries = function.generated("tries")
+    function.local(tries, "i64")
+    function.store(tries, "0")
+    labels = ("wait.head", "wait.retry", "wait.expired", "wait.done")
+    head, retry, expired, done = (function.label(prefix) for prefix in labels)
+    function.emit(f"br label %{head}")
+    function.open(head)
+    ready = function.invoke(check, "i1", tuple((o.type, o.text) for o in operands))
+    function.emit(f"br i1 {ready}, label %{done}, label %{retry}")
+    function.open(retry)
+    count = function.compute(f"add i64 {function.load(tries)}, 1")
+    function.store(tries, count)
+    exhausted = function.compute(f"icmp eq i64 {count}, {WAIT_TRIES}")
+    function.emit(f"br i1 {exhausted}, label %{expired}, label %{head}")
+    function.open(expired)
+    function.invoke("llvm.trap", "void", ())
+    function.emit("unreachable")
+    function.open(done)
+    return ""
+
+
+@spells("nv.bulk_load")
+def _bulk_load(function: SsaFunction, attrs: Mapping[str, Attr], operands: tuple[Operand, ...]) -> str:
+    destination, bar, source, nbytes = operands
+    held = tuple((o.type, o.text) for o in (destination, bar, source, nbytes))
+    return function.invoke(BULK_LOAD, "void", (*held, ("i64", "0"), ("i1", "false")))
+
+
+@spells("nv.cluster_sync")
+def _cluster_sync(function: SsaFunction, attrs: Mapping[str, Attr], operands: tuple[Operand, ...]) -> str:
+    function.call("llvm.nvvm.barrier.cluster.arrive", "void", ())
+    function.call("llvm.nvvm.barrier.cluster.wait", "void", ())
+    return ""
+
+
+@spells("nv.cluster_rank")
+def _cluster_rank(function: SsaFunction, attrs: Mapping[str, Attr], operands: tuple[Operand, ...]) -> str:
+    register = "nctarank" if attrs["count"] else "ctarank"
+    return function.call(f"llvm.nvvm.read.ptx.sreg.cluster.{register}", "i32", ())
+
+
+@spells("nv.dsmem_load")
+def _dsmem_load(function: SsaFunction, attrs: Mapping[str, Attr], operands: tuple[Operand, ...]) -> str:
+    """The element behind the cluster window that `mapa` gives the block-shared address in the block of that rank."""
+    pointer, rank = operands
+    window = function.invoke(MAPA, Pointer.of(CLUSTER_SPACE), ((pointer.type, pointer.text), (rank.type, rank.text)))
+    dtype = pointer.dtype
+    stored = ScalarType.of(dtype, None)
+    return function.compute(f"load {stored}, {Pointer.of(CLUSTER_SPACE)} {window}, align {dtype.storage_bytes}")
 
 
 @spells("nv.vote_sync")

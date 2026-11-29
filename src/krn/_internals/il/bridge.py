@@ -5,6 +5,7 @@ from typing import NoReturn
 
 from ...compiler import exits, ir
 from ...compiler.dtypes import I32, I64, PY_BOOL, PY_INT, U1, U32, Dtype
+from ...compiler.layout import ring_layout
 from ...compiler.plan import Plan, plan
 from ...compiler.space import expressions, joins, nested
 from ...compiler.validity import children, walk
@@ -12,6 +13,7 @@ from ...errors import Span
 from ...frontend.blocks import BLOCK_TEMPLATES, BlockKind
 from ...frontend.geometry import Items, Tiles
 from ...frontend.memory import Space as MemorySpace
+from ..dataclass import value
 from . import ops
 from .builder import KernelBuilder
 from .context import Context, Refusal
@@ -78,22 +80,46 @@ EFFECTFUL_PREFIXES = (
     "bulk.",
     "dsmem.",
 )
+# The calls of NVIDIA's asynchronous instructions that the legal stage builds by name: for each, the operands that name
+# an element, which the instruction takes by address, and whether it defines a value.
+NV_ELEMENTS: dict[str, tuple[tuple[int, ...], bool]] = {
+    "mbarrier.init": ((0,), False),
+    "mbarrier.arrive": ((0,), True),
+    "mbarrier.arrive_expect_tx": ((0,), True),
+    "mbarrier.wait": ((0,), False),
+    "mbarrier.wait_parity": ((0,), False),
+    "bulk.copy": ((0, 1, 3), False),
+    "dsmem.load": ((0,), True),
+    "cluster.sync": ((), False),
+    "cluster.block_rank": ((), True),
+    "cluster.num_blocks": ((), True),
+}
 REFUSED_PREFIXES = {
     "async_copy.": "an asynchronous copy waits for the planned ring and nv.cp_async",
-    "mbarrier.": "a transaction barrier waits for the planned ring and nv.cp_async",
-    "bulk.": "a bulk copy waits for the planned ring and nv.cp_async",
-    "dsmem.": "distributed shared memory has no planned form yet",
-    "cluster.": "a cluster has no planned form yet",
+    "mbarrier.": "this transaction barrier call has no legal row yet",
+    "bulk.": "a bulk store has no legal row yet",
+    "dsmem.": "a store into distributed shared memory has no legal row yet",
+    "cluster.": "this cluster call has no legal row yet",
 }
+
+
+@value
+class _Ring:
+    """The copy ring of a staged loop: its stages, the loop's step and first index, and the shape and the element
+    offset of each copy within one stage of `stage` elements."""
+
+    stages: int
+    step: int
+    start: Value
+    shapes: tuple[tuple[int, ...], ...]
+    offsets: tuple[int, ...]
+    stage: int
+
+
 REFUSED_KINDS: dict[type[ir.Node], str] = {
     ir.Raise: "a raise `from` another error has no IL form yet",
     ir.Try: "exception regions have no portable form yet",
     ir.Reraise: "exception regions have no portable form yet",
-    ir.CopyIssue: "an asynchronous ring waits for the planned stage's copies",
-    ir.CopyComplete: "an asynchronous ring waits for the planned stage's copies",
-    ir.Consume: "an asynchronous ring waits for the planned stage's copies",
-    ir.Release: "an asynchronous ring waits for the planned stage's copies",
-    ir.RingRead: "a read from an asynchronous ring waits for the planned stage's copies",
     ir.Breakpoint: "a debug statement is not an IL operation yet",
     ir.Print: "a debug statement is not an IL operation yet",
     ir.Relayout: "a relayout is a planned-stage decision, not a portable tile operation",
@@ -119,6 +145,7 @@ class Bridge:
         self.params: dict[str, Value] = {}
         self.views: dict[str, Value] = {}
         self.shared: dict[str, Value] = {}
+        self.rings: dict[str, _Ring] = {}
         self.bound: dict[str, Value] = {}
         self.items: list[ir.Var] = []
         self.hoisted: dict[ir.Expr, Value] = {}
@@ -308,6 +335,23 @@ class Bridge:
                 self.b.emit(ops.If(test, self._region(then), self._region(orelse)))
             case ir.Sync():
                 self.b.barrier(BarrierScope.BLOCK)
+            case ir.CopyIssue(buffer=buffer, source=source, stage=copy, generation=generation):
+                view, zeros, shape = self._ring_region(buffer, copy, generation)
+                self.b.emit(
+                    ops.TileStore(
+                        view,
+                        zeros,
+                        shape,
+                        (False,) * len(shape),
+                        (None,) * len(shape),
+                        self._tile_load(source),
+                        attrs=(("zero_invalid", True),),
+                    )
+                )
+            case ir.CopyComplete(stage=0) | ir.Release(stage=0):
+                self.b.barrier(BarrierScope.BLOCK)
+            case ir.CopyComplete() | ir.Consume() | ir.Release():
+                pass
             case ir.Raise(site=site, values=values, cond=None, cause=None):
                 self.b.raise_(site.id, *self._raised(values), deferred=site.id in self.deferred)
             case ir.Raise(site=site, values=values, cond=ir.Expr() as cond, cause=None):
@@ -330,6 +374,13 @@ class Bridge:
         counter = self.b.value(index, s.var.name)
         saved = self.bound.get(s.var.name)
         self.bound[s.var.name] = counter
+        copies = [stmt for stmt in s.body if isinstance(stmt, ir.CopyIssue)]
+        if copies:
+            shapes = tuple(copy.source.shape for copy in copies)
+            offsets, stage = ring_layout(shapes, copies[0].source.dtype.storage_bytes)
+            self.rings[ir.qualified(copies[0].buffer.path)] = _Ring(
+                stages=s.stages, step=s.step, start=lo, shapes=shapes, offsets=offsets, stage=stage
+            )
         try:
             body = self._region(s.body, (counter,))
         finally:
@@ -489,7 +540,11 @@ class Bridge:
                 return self._define(ops.Select(test, chosen, other), e.type, e.span)
             case ir.Local(name=name, value=value, body=body):
                 return self._let(name, value, body)
-            case ir.TileLoad() if not isinstance(e, ir.RingRead):
+            case ir.RingRead(buffer=buffer, stage=copy, generation=generation):
+                view, zeros, shape = self._ring_region(buffer, copy, generation)
+                layout = TileLayout(e.type.layout.value) if isinstance(e.type, ir.TileType) else TileLayout.CYCLIC
+                return self.b.tile_load(view, zeros, shape, layout=layout)
+            case ir.TileLoad():
                 return self._tile_load(e)
             case ir.Fill():
                 return self._fill(e)
@@ -582,6 +637,25 @@ class Bridge:
             return self._value(body)
         finally:
             self._restore(name, saved)
+
+    def _ring_region(
+        self, buffer: ir.TensorRef, copy: int, generation: ir.Expr
+    ) -> tuple[Value, tuple[Value, ...], tuple[int, ...]]:
+        """The region of copy `copy` in the stage of a ring that `generation` takes, as a view, with the starts and the
+        extents of its whole tile. Pass `g` of the loop takes stage `g % stages`, and each copy is stored there by the
+        block and read after a barrier: the ring is real, and its copies are loads and stores, which the legal stage
+        may make asynchronous."""
+        ring = self.rings[ir.qualified(buffer.path)]
+        shape = ring.shapes[copy]
+        at = self._value(generation)
+        index = at.type
+        passed = self.b.div(self.b.sub(at, self._as(ring.start, index)), self.b.const(ring.step, index))
+        slot = self.b.mod(passed, self.b.const(ring.stages, index))
+        offset = self.b.add(self.b.mul(slot, self.b.const(ring.stage, index)), self.b.const(ring.offsets[copy], index))
+        strides = tuple(self.b.const(prod(shape[axis + 1 :]), INDEX) for axis in range(len(shape)))
+        extents = tuple(self.b.const(extent, INDEX) for extent in shape)
+        view = self.b.make_view(self.shared[ir.qualified(buffer.path)], extents, strides, self._as(offset, INDEX))
+        return view, tuple(self.b.const(0, INDEX) for _ in shape), shape
 
     def _tile_load(self, e: ir.TileLoad) -> Value:
         starts, extents, squeezed, bounds = self._windows(e.slices)
@@ -712,6 +786,10 @@ class Bridge:
                 return self._grid_thread_rank(e)
             case "warp.size":
                 return self.b.fact("warp_size", self.context.target.warp_size, self._type(e.type, e.span))
+            case "grid.sync":
+                # every block meets: the launch ends here and the rest of the kernel is the next launch
+                self.b.emit(ops.Barrier(BarrierScope.DEVICE))
+                return None
             case "warp.sync":
                 self._checked_mask(e, args[:1])
                 self.b.barrier(BarrierScope.GROUP)
@@ -737,10 +815,31 @@ class Bridge:
         if name in MATCHES:
             self._checked_mask(e, args[1:])
             return self._define(ops.Match(MATCHES[name], self._value(args[0])), e.type, e.span)
+        if name in NV_ELEMENTS:
+            return self._by_address(e)
         for prefix, why in REFUSED_PREFIXES.items():
             if name.startswith(prefix):
                 raise Refusal(f"the intrinsic `{name}`", why, e.span)
         return self.b.intrinsic(name, self._stretched(args, e), self._type(e.type, e.span))
+
+    def _by_address(self, e: ir.Intrinsic) -> Value | None:
+        """A call of `NV_ELEMENTS` as the pinned call `nv.<name>`, which the legal stage builds: an operand that names
+        an element is the address of that element."""
+        places, defines = NV_ELEMENTS[e.name]
+        args = []
+        for place, arg in enumerate(e.args):
+            if place not in places:
+                args.append(self._value(arg))
+                continue
+            if not isinstance(arg, ir.Load):
+                raise Refusal(f"the intrinsic `{e.name}`", f"its operand {place} is not an element of a tensor", e.span)
+            pointer, index = self._address(arg.tensor, arg.index, arg.span)
+            args.append(self.b.ptr_add(pointer, index))
+        pinned = f"nv.{e.name.replace('.', '_')}"
+        if defines:
+            return self.b.intrinsic(pinned, args, self._type(e.type, e.span))
+        self.b.emit(ops.Intrinsic(pinned, tuple(args)))
+        return None
 
     def _grid_thread_rank(self, e: ir.Intrinsic) -> Value:
         """`block.rank * threads + thread.rank`, in the type the intrinsic has."""

@@ -550,14 +550,16 @@ class Session:
 def _launch(
     session: Session,
     plan: Plan,
+    pointers: Pointers,
     operands: Operands,
     stream: Stream,
     workspace: Vector[u8] | None,
     nbytes: int,
 ) -> None:
-    """Enqueue `plan` in `workspace` on `stream`, then keep the operands and the workspace until it completes."""
+    """Enqueue `plan` on the operands at `pointers` in `workspace` on `stream`, then keep the operands and the
+    workspace until it completes."""
     address = (0, 0) if workspace is None else (lib_nv.address(workspace), nbytes)
-    plan.enqueue(session.handle, _placed(operands)[0], address, lib_nv.handle(stream))
+    plan.enqueue(session.handle, pointers, address, lib_nv.handle(stream))
     stream.keep(
         *(held for held in (operands.a, operands.b, operands.out, operands.bias, workspace) if held is not None)
     )
@@ -638,10 +640,11 @@ class CublasLt(MatmulCandidate):
 
     def run(self, problem: Problem, operands: Operands, stream: Stream) -> None:
         session = _sessions()
-        plan = session.plan(problem, *_placed(operands))
+        pointers, stored = _placed(operands)
+        plan = session.plan(problem, pointers, stored)
         nbytes = plan.result.workspace_size
         workspace = session.workspace(stream, nbytes) if nbytes else None
-        _launch(session, plan, operands, stream, workspace, nbytes)
+        _launch(session, plan, pointers, operands, stream, workspace, nbytes)
 
 
 def multiply(
@@ -657,7 +660,8 @@ def multiply(
     nbytes = 0 if workspace is None else workspace.shape[0]
     problem = Problem(Op.MATMUL, (dtype,) * 3, shape, LibOptions(workspace_bytes=nbytes), epilogue)
     session = _sessions()
-    _launch(session, session.plan(problem, *_placed(operands)), operands, stream, workspace, nbytes)
+    pointers, stored = _placed(operands)
+    _launch(session, session.plan(problem, pointers, stored), pointers, operands, stream, workspace, nbytes)
 
 
 CANDIDATES = [CublasLt()]

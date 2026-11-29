@@ -23,14 +23,22 @@ from .nodes import (
     MmaOperand,
     MmaShape,
     NarrowFormat,
+    NVBulkLoad,
+    NVClusterRank,
+    NVClusterSync,
     NVCpAsync,
     NVCpAsyncCommit,
     NVCpAsyncWait,
     NVCpAsyncWaitAll,
     NVCvtFromNarrow,
     NVCvtToNarrow,
+    NVDsmemLoad,
     NVFast,
     NVLdMatrix,
+    NVMbarrierArrive,
+    NVMbarrierArriveExpectTx,
+    NVMbarrierInit,
+    NVMbarrierWait,
     NVMmaSync,
     NVRedux,
     NVReduxSync,
@@ -231,6 +239,60 @@ def _wait_all(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
     return ()
 
 
+def _clusters(op: ops.Intrinsic, site: Site) -> None:
+    _need(op, site, Feature.CLUSTERS in site.target.features, "it launches no clusters", "launch plain blocks")
+
+
+def _mbarrier_init(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
+    bar, count = op.args
+    emit_void(b, NVMbarrierInit, bar, convert(b, count, I32))
+    return ()
+
+
+def _mbarrier_arrive(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
+    return (emit(b, NVMbarrierArrive, op.results[0].type, *op.args),)
+
+
+def _mbarrier_arrive_expect_tx(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
+    bar, nbytes = op.args
+    return (emit(b, NVMbarrierArriveExpectTx, op.results[0].type, bar, convert(b, nbytes, I32)),)
+
+
+def _mbarrier_wait(parity: bool) -> Build:
+    def build(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
+        bar, phase = op.args
+        emit_void(b, NVMbarrierWait, parity, bar, convert(b, phase, I32) if parity else phase)
+        return ()
+
+    return build
+
+
+def _bulk_copy(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
+    destination, source, nbytes, bar = op.args
+    emit_void(b, NVBulkLoad, destination, bar, source, convert(b, nbytes, I32))
+    return ()
+
+
+def _cluster_sync(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
+    _clusters(op, site)
+    emit_void(b, NVClusterSync)
+    return ()
+
+
+def _cluster_rank(count: bool) -> Build:
+    def build(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
+        _clusters(op, site)
+        return (convert(b, emit(b, NVClusterRank, I32, count), op.results[0].type),)
+
+    return build
+
+
+def _dsmem_load(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
+    _clusters(op, site)
+    pointer, rank = op.args
+    return (emit(b, NVDsmemLoad, op.results[0].type, pointer, convert(b, rank, I32)),)
+
+
 def _encode(name: str) -> Build:
     def build(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
         form, dtype = CVT[name]
@@ -264,6 +326,16 @@ NV_BUILDS: Mapping[str, Build] = {
     "cp_async_commit_group": _commit,
     "cp_async_wait_group": _wait,
     "cp_async_wait_all": _wait_all,
+    "mbarrier_init": _mbarrier_init,
+    "mbarrier_arrive": _mbarrier_arrive,
+    "mbarrier_arrive_expect_tx": _mbarrier_arrive_expect_tx,
+    "mbarrier_wait": _mbarrier_wait(parity=False),
+    "mbarrier_wait_parity": _mbarrier_wait(parity=True),
+    "bulk_copy": _bulk_copy,
+    "cluster_sync": _cluster_sync,
+    "cluster_block_rank": _cluster_rank(count=False),
+    "cluster_num_blocks": _cluster_rank(count=True),
+    "dsmem_load": _dsmem_load,
     **{f"fast_{function}": _fast(NVFast, function) for function in sorted(FAST_NAMES)},
     **{f"cvt_rn_satfinite_{name}x2_f32": _encode(name) for name in CVT},
     **{f"cvt_rn_f16x2_{name}x2": _decode(name) for name in CVT},

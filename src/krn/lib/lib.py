@@ -2,6 +2,7 @@ import asyncio
 import logging
 import os
 import sys
+import warnings
 import weakref
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -18,13 +19,24 @@ from ..compiler.contract import NumericContract, Reproducibility
 from ..compiler.envelope import Envelope
 from ..compiler.performance import warn_once
 from ..compiler.resolve import OperationRequirement, Realized, resolve
-from ..errors import PrecisionWarning, Span, TargetError
+from ..errors import PerformanceWarning, PrecisionWarning, Span, TargetError
 from ..facts.targets import Target, all_targets
 from ..frontend.memory import Matrix, Tensor, Vector
 from ..hw.system import System
 from ..runtime.api import Device, Stream, current_stream, default_device, place
 from ..runtime.settings import Settings, current_settings, retained
-from ..types.numbers.floating import FloatingPoint, f4e2m1, f6e2m3, f6e3m2, f16, f32, f64, fp, name_of, product_type
+from ..types.numbers.floating import (
+    FloatingPoint,
+    f4e2m1,
+    f6e2m3,
+    f6e3m2,
+    f16,
+    f32,
+    f64,
+    fp,
+    name_of,
+    product_type,
+)
 
 if TYPE_CHECKING:
     from ..la.sparse import N2M4, NM, Coo, Rows
@@ -56,7 +68,7 @@ from .candidates import (
 )
 
 log = logging.getLogger(__name__)
-NARROW = (f4e2m1, f6e2m3, f6e3m2)  # floats of fewer than 8 bits, each value exact in f16
+NARROW = frozenset({f4e2m1, f6e2m3, f6e3m2})  # floats of fewer than 8 bits, each value exact in f16
 TUNE_MILLISECONDS = 20.0
 FAR = 2.0  # a candidate this many times slower than the fastest is timed no further
 TUNE_WINDOWS = 4
@@ -587,23 +599,31 @@ def matmul(
     stream = current_stream.get() or device.default_stream
     require_stream_owner(stream.device, device)
     precision = Compute(precision)
-    result = out if out is not None else device._empty(product_type(a.dtype, b.dtype), a.shape[0], b.shape[1])
     left, right = _multiplied(a, device), _multiplied(b, device)
-    problem = _matmul_problem(left, right, result.dtype, device.target, precision, epilogue, options, requirement)
+    held = f32 if left is not a or right is not b else product_type(a.dtype, b.dtype)
+    result = out if out is not None else device._empty(held, a.shape[0], b.shape[1])
     if precision.reduced:
         caller = sys._getframe(2)
         _warn_reduced_accumulation(precision, device.target.arch, Span(caller.f_code.co_filename, caller.f_lineno, 1))
-    operands = Operands(left, right, result, bias)
-    dispatcher(device.target).launch(MatmulCandidate, problem, operands, stream)
+    problem = _matmul_problem(left, right, result.dtype, device.target, precision, epilogue, options, requirement)
+    dispatcher(device.target).launch(MatmulCandidate, problem, Operands(left, right, result, bias), stream)
     return result
 
 
 def _multiplied(x: Matrix, device: Device) -> Matrix:
     """`x` as a product reads it. No library and no matrix unit multiplies an element of fewer than 8 bits, and every
-    value of one is exact in f16, so such an operand is widened to f16 on the device first."""
+    value of one is exact in f16, so such an operand is widened into a new f16 matrix on the device first, and the
+    product is then held in f32."""
     if x.dtype not in NARROW:
         return x
-    wide = device._empty(f16, x.shape[0], x.shape[1])
+    rows, columns = x.shape
+    warnings.warn(
+        f"matmul widens {rows * columns} {name_of(x.dtype)} elements into a new f16 matrix of {2 * rows * columns} "
+        "bytes: no library and no matrix unit multiplies an element of fewer than 8 bits as it is stored",
+        PerformanceWarning,
+        stacklevel=4,
+    )
+    wide = device._empty(f16, rows, columns)
     lib_kernels.widened[device](x, wide)
     return wide
 

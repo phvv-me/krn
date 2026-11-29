@@ -205,6 +205,85 @@ class NVCpAsyncWaitAll(VendorOp):
 
 
 @node
+class NVMbarrierInit(VendorOp):
+    """`mbarrier.init`: the barrier at shared `bar` expects `count` arrivals a phase."""
+
+    mnemonic: ClassVar[str] = "nv.mbarrier_init"
+
+    bar: Value
+    count: Value
+
+
+@node
+class NVMbarrierArrive(VendorOp):
+    """`mbarrier.arrive`: one arrival at shared `bar`. The result is the token of the phase it arrived in."""
+
+    mnemonic: ClassVar[str] = "nv.mbarrier_arrive"
+
+    bar: Value
+
+
+@node
+class NVMbarrierArriveExpectTx(VendorOp):
+    """`mbarrier.arrive.expect_tx`: one arrival at shared `bar` that also expects `nbytes` of bulk copies this phase."""
+
+    mnemonic: ClassVar[str] = "nv.mbarrier_arrive_expect_tx"
+
+    bar: Value
+    nbytes: Value
+
+
+@node
+class NVMbarrierWait(VendorOp):
+    """Tries `mbarrier.try_wait` until the phase `phase` of shared `bar` completes: a token, or with `parity` the
+    parity bit of the phase."""
+
+    mnemonic: ClassVar[str] = "nv.mbarrier_wait"
+
+    parity: bool
+    bar: Value
+    phase: Value
+
+
+@node
+class NVBulkLoad(VendorOp):
+    """`cp.async.bulk`: `nbytes` from global `src` to shared `dst`, counted by the barrier at shared `bar`."""
+
+    mnemonic: ClassVar[str] = "nv.bulk_load"
+
+    dst: Value
+    bar: Value
+    src: Value
+    nbytes: Value
+
+
+@node
+class NVClusterSync(VendorOp):
+    """`barrier.cluster.arrive` then `barrier.cluster.wait`: every thread of the cluster meets."""
+
+    mnemonic: ClassVar[str] = "nv.cluster_sync"
+
+
+@node
+class NVClusterRank(VendorOp):
+    """The rank of this block in its cluster (`ctarank`), or with `count` the blocks of the cluster (`nctarank`)."""
+
+    mnemonic: ClassVar[str] = "nv.cluster_rank"
+
+    count: bool
+
+
+@node
+class NVDsmemLoad(VendorOp):
+    """The element at shared `ptr` as the block of cluster rank `rank` holds it: `mapa`, then a load."""
+
+    mnemonic: ClassVar[str] = "nv.dsmem_load"
+
+    ptr: Value
+    rank: Value
+
+
+@node
 class NVCvtToNarrow(VendorOp):
     """`cvt.rn.satfinite.<format>x2.f32`: the two f32 `hi` and `lo` as the two codes of a narrow float, packed in a u16
     with `lo` in the low byte."""

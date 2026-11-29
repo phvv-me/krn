@@ -259,7 +259,7 @@ def _results(op: Op) -> tuple[Value, ...]:
 
 def _result(op: Op) -> Value | None:
     """The tile an operation computes, None for any other operation (a loop that carries a tile computes none)."""
-    return op.results[0] if isinstance(op, PRODUCERS) and _is_tile(op.results[0]) else None
+    return op.results[0] if isinstance(op, PRODUCERS) and op.results and _is_tile(op.results[0]) else None
 
 
 class Plan:
