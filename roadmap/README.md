@@ -16,7 +16,35 @@ The dated sections this page held until 2026-11-18, the log of `krn.math` it hel
 3. **The standing priorities** (owner, 2026-11-12, in order): every example works on every owned device and is double-checked; the leaderboard and its tables; the test-runner system; the type-system migration; Python 3.15 in January 2027. The 6 foundation kernels of M20 are the workload that drives the performance work.
 4. **Release last** (M21). No changelog before 0.1, and no commit, push or release without the owner's word.
 
-## State, 2026-11-28 (evening): read this first
+## State, 2026-11-29: read this first
+
+- **2026-11-29, board 6** ([#board-6](05-profiling/board-campaigns.md#board-6)): `main` is 113 commits ahead of
+  `origin/main` at `29f7e30`, nothing pushed. The leaderboard has 63 folders (105 before) and ran on three machines
+  at every type a problem names. krn is within 70% of the fastest other version in 309 of 324 cells on the RTX 5080,
+  207 of 211 on the RTX 4090 and 198 of 332 on the M4 Pro (the Mac's rows are of `cedc694`). The session's goal, 70%
+  in every cell, is not met: the cells left on the cards each need a feature (asynchronous copies ahead of a product,
+  a strided tile read, one pass for several reductions of a row, table codecs for fp8), and the Mac's 134 are krn's
+  Metal kernels against MPS and MLX.
+- **Asked by the owner, 2026-11-29, and open**: "does this work make any sense? And how to give sense to it?" The
+  manager's answer, for the owner to decide on: parity in every cell is a score on our own board and the heavy cells
+  are met by vendor libraries, so the direction it proposes is one claim that can fail (typed low-precision kernels
+  whose results replay bit for bit across NVIDIA and Apple), the board kept as a regression gate at real sizes and
+  published as its own artifact, and the old printer path cut. Nothing in the plan below changes until the owner says.
+- **The day's work** (`e8ee1fc` to `29f7e30`): normalization over any run of axes; the leaderboard's families; record
+  and replay, steps 1 to 4; the register route of a float product; products of stacks in `lib.matmul`; a proof that
+  drops checks a kernel's own guard rules out; struct arguments, phased plans and guarded kernels on the hot launch
+  path. Two regressions of the day were caught by the board alone and are fixed in `29f7e30`.
+- **`import krn` took about 10 s** on silo and takes 3.4 s after `29f7e30`: the source closure of each registered
+  body read and hashed about 365 krn files, 23 ms a time, at import and again at each capture. A file whose inode,
+  size and times are those of its last read is no longer read again (`Module.find`; a file younger than 2 s always
+  is). A leaderboard session of one problem went from 16.3 to 8.7 s. 3.4 s is still the first thing a new user meets.
+- **The Mac at `29f7e30`**: the whole `tests/integration` suite passes on the M4 Pro and its CPU (exit 0), as it
+  does on silo. The Mac's leaderboard rows are still those of `cedc694`.
+- **After `29f7e30`**: a `functools.partial` that binds device tensors takes the
+  launch kept from the last call (236 to 26 us a call on the RTX 5080; the prepared and hot launches do not hold one
+  yet, so it stays at 26 where a plain call is at 3).
+
+The lines below are the state of 2026-11-28, evening.
 
 - **One tree, on `main`, 99 commits ahead of `origin/main`, nothing pushed.** `pyproject.toml` says 0.0.2 and a push
   of `main` with a new version publishes, so the push waits for the version back at 0.0.1 and for the owner to name

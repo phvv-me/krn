@@ -23,7 +23,7 @@ from .._internals.floats import float_if_exact
 from .._internals.forms import Form
 from .._internals.launch import callables, il_path
 from .._internals.launch.bulk_views import bulk_tensors, check_bulk_views
-from .._internals.launch.callables import admit, operands
+from .._internals.launch.callables import admit, operand_places, operands
 from .._internals.launch.capture import capture_kernel, capture_roles, constant_parameters, entry_value
 from .._internals.launch.repeat import Repeat, layout_key
 from .._internals.launch.staging import Uploads
@@ -46,7 +46,7 @@ from ..errors import INFERRED, LaunchOrigin
 from ..exceptions.group import origin_at
 from ..facts.targets import REDUCTION_WARP
 from ..frontend.geometry import Blocks, Items
-from ..frontend.kernel import Kernel, Keyword, holds_device_values, numbers_partial
+from ..frontend.kernel import Kernel, Keyword, holds_device_values, numbers_partial, tensors_partial
 from ..frontend.memory import Tensor
 from ..frontend.records import holds_numbers_only
 from ..layout import assertions_of, check_layouts, layout_of
@@ -433,9 +433,9 @@ class Launcher[**P]:
         """Keep the launch `bound` just encoded, so the same call submits it again (`_repeated`)."""
         if (staged := bound.staged) is None:
             return
-        names = tuple(arguments)
-        positions = tuple(names.index(name) for name, _ in bound.ir.params)
-        repeat = Repeat(staged, tuple(arguments.values()), positions, bound.stamp, self._forget)
+        names, bindings = tuple(arguments), operand_places(arguments)
+        places = tuple(names.index(name) if name in names else bindings[name] for name, _ in bound.ir.params)
+        repeat = Repeat(staged, tuple(arguments.values()), places, bound.stamp, self._forget)
         self._recent = (repeat, *self._recent[: RECENT - 1])
         if (key := layout_key(tuple(arguments.values()))) is not None:
             self._shaped.pop(key, None)
@@ -462,9 +462,8 @@ class Launcher[**P]:
             return None
         for owner in argument_owners(arguments.values()):
             require_argument_access(self.device, owner)
-        given = tuple(arguments.values())
-        values = tuple(given[position] for position in kept.positions)
-        return Repeat(kept.staged.rebound(values), (), kept.positions, kept.stamp, self._forget), values
+        values = kept.values(tuple(arguments.values()))
+        return Repeat(kept.staged.rebound(values), (), kept.places, kept.stamp, self._forget), values
 
     def replay_of(
         self, args: tuple[HostArgument, ...], kwargs: Mapping[str, HostArgument], names: tuple[str, ...]
@@ -474,8 +473,10 @@ class Launcher[**P]:
         if self.configuration is not None or (found := self._repeated(arguments) or self._similar(arguments)) is None:
             return None
         repeat = found[0]
+        if (positions := repeat.positions()) is None:
+            return None
         called = {name: place for place, name in enumerate((*self._names[: len(args)], *names))}
-        order = tuple(called.get(self._names[position], -1) for position in repeat.positions)
+        order = tuple(called.get(self._names[position], -1) for position in positions)
         if -1 in order or (prepared := repeat.staged.prepare()) is None:
             return None
         return Replay(prepared=prepared, order=order, stamp=repeat.stamp)
@@ -939,14 +940,15 @@ def _ml_dtypes_note(declared: Dtype, actual: Dtype) -> str:
 
 def _read_the_same(value: HostArgument) -> bool:
     """Whether a later launch of `value` reads it as this one did, so the launch can be kept encoded: a device tensor,
-    a number, a number type, a kernel the specialization compiled in, a partial of one that binds numbers, or a struct
-    of numbers or of device tensors and numbers."""
+    a number, a number type, a kernel the specialization compiled in, a partial of one that binds numbers or device
+    tensors, or a struct of numbers or of device tensors and numbers."""
     if is_dataclass(value) and not isinstance(value, type):
         return holds_numbers_only(value) or holds_device_values(value)
     return (
         isinstance(value, Tensor | Scalar | np.generic | int | float | Kernel | Form)
         or is_sketch_type(value)
         or numbers_partial(value)
+        or tensors_partial(value)
     )
 
 

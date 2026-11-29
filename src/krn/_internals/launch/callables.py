@@ -118,6 +118,17 @@ def operand_arguments(arguments: Mapping[str, HostArgument]) -> dict[str, HostAr
     }
 
 
+def operand_places(arguments: Mapping[str, HostArgument]) -> dict[str, tuple[int, int]]:
+    """Where a call holds each tensor of `operand_arguments`: the position of its kernel argument and its place among
+    the tensors that argument binds."""
+    return {
+        name: (position, place)
+        for position, (param, argument) in enumerate(arguments.items())
+        if is_callable(argument)
+        for place, name in enumerate(callee(param, argument).operands())
+    }
+
+
 def operands(ir: IrKernel, arguments: Mapping[str, HostArgument]) -> dict[str, HostArgument]:
     """The values the compiled function takes, in its parameter order: the declared arguments, then the tensors the
     kernel arguments bind. A kernel argument takes no slot of its own."""

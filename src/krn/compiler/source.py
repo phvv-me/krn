@@ -7,6 +7,7 @@ import linecache
 import sys
 import sysconfig
 import threading
+import time
 from collections import ChainMap, Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import is_dataclass
@@ -312,6 +313,8 @@ def slice_args(subscript: ast.expr) -> list[ast.expr]:
 
 
 PARSED: dict[tuple[Path, str], Module] = {}
+UNCHANGED: dict[str, tuple[tuple[int, int, int, int], Module]] = {}
+SETTLED_NS = 2_000_000_000
 
 
 def _text(path: Path) -> tuple[Path, str] | None:
@@ -494,15 +497,28 @@ class Module:
     @classmethod
     def find(cls, path: Path) -> Module | None:
         """The module at `path` as its text is now, or None when neither the file nor linecache has the text. A parse is
-        reused while the text is unchanged, so an edit made in a running process reaches the next capture."""
+        reused while the text is unchanged, so an edit made in a running process reaches the next capture. A file is not
+        read again while its inode, size and times are those of its last read, when that read found it `SETTLED_NS`
+        old: an edit moves the times, and one in the same clock tick as a read is why a young file is always read."""
+        try:
+            stat = path.stat()
+        except OSError:
+            stamp = None
+        else:
+            stamp = (stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+            if (kept := UNCHANGED.get(str(path))) is not None and kept[0] == stamp:
+                return kept[1]
         if (found := _text(path)) is None:
             return None
         name, text = found
         key = (name, hashlib.sha256(text.encode()).hexdigest())
         try:
-            return PARSED[key]
+            module = PARSED[key]
         except KeyError:
-            return PARSED.setdefault(key, cls(name, text))
+            module = PARSED.setdefault(key, cls(name, text))
+        if stamp is not None and max(stamp[2:]) < time.time_ns() - SETTLED_NS:
+            UNCHANGED[str(path)] = (stamp, module)
+        return module
 
     def span(self, node: ast.AST) -> Span:
         return Span.of(self.file, node)

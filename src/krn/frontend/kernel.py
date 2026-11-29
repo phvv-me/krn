@@ -339,6 +339,16 @@ def numbers_partial(value: Keyword) -> bool:
     )
 
 
+def tensors_partial(value: Keyword) -> TypeGuard[partial]:
+    """Whether a value is a partial of a kernel that binds device tensors and Python numbers, a tensor among them."""
+    if not isinstance(value, partial) or not isinstance(value.func, Kernel):
+        return False
+    bound = (*value.args, *value.keywords.values())
+    return any(isinstance(item, Tensor) for item in bound) and all(
+        isinstance(item, Tensor | bool | int | float | Scalar) for item in bound
+    )
+
+
 def holds_device_values(value: Keyword) -> TypeGuard[DataclassInstance]:
     """Whether a value is a @struct of device tensors and numbers, with a tensor among them: frozen, the very struct
     passes the same values to every launch, and another struct is another launch."""

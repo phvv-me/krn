@@ -32,6 +32,38 @@ convention (Apple's float-to-half conversion saturates, krn's fp8 saturates as N
     pedro-cvlab 1915 to 1918), dispatched from the tree of 2026-11-27 11:25 JST.
   - The Mac: part 1 from the tree, 11:30 to 15:13 JST (1,419 sittings, `/tmp/krn/il/manager/board-1-mac.log`). In the
 
+- [~] **board-6** (2026-11-29) {#board-6}: the 63 folders at every type a problem names, one plain pytest session a
+  folder. The other languages ran once in each host's bench environments (silo, pedro-cvlab, the Mac at small, kb and
+  then mid); krn's rows ran in the krn environment, on the Mac from a worktree at `cedc694` and on the two cards from
+  copies of the tree as it changed, the last rows at `29f7e30`. The rows are in the lake under
+  `krn/krn.py/tmp/bench/board6`, `board6b` and `board6c`. A cell is a problem, a type and a machine; krn's best correct
+  row (written or library) is read at the largest size class another language ran correctly, on the steady series.
+  - **RTX 5080**: 324 cells, krn correct in 324, within 70% of the fastest in 309, the fastest in 142. Below: 8
+    forward convolutions against Triton's implicit GEMM (1.48x to 2.08x; cuDNN and krn's own kernel are level), the
+    cross entropy at float16 and bfloat16 (2.4x, the row tile is staged in shared memory for two reductions), the
+    layer norm at fp8 and fp4 (2.1x to 2.4x, the conversions), the two scans of R1 (6.5x, 31 us of host time a scan
+    call), the pipelined tile loop of M1 (6.5x: the host queues it in 3 us, and the device takes 26 us against 10
+    for the loop with no stages, so the 128 steps of the three-stage ring cost about 125 ns each in barriers; each
+    thread reads only the element it copied, so the barrier of such a stage can go, or the copy be a true
+    asynchronous one) and one small fp4 loss (the triplet
+    margin at 3 by 70, 6.3x at `29f7e30` and 1.5x after it: its term is a partial that binds a device tensor, which
+    no kept launch held; it takes the repeated launch now, 26 us a call, and a batch of the steady series is then
+    16 calls, so the device's wake after the synchronize, about 0.75 ms, is most of each sample).
+  - **RTX 4090**: 211 cells (the other languages' first pass), krn correct in 210, within 70% in 207. Below: digamma at
+    float16 and bfloat16 (1.47x), the layer norm at fp8 (2.4x), and the cluster problem, which sm_89 cannot run.
+    The normalization, layer norm, reduction and softmax folders were measured again at `29f7e30`: the same counts.
+  - **M4 Pro**: 332 cells, krn correct in 289, within 70% in 198, the fastest in 127, at `cedc694`. Below: 134. No
+    correct row in 43 (27 time out at mid: krn's own convolutions, poolings and written products; 7 need hardware the
+    Apple GPU lacks). The rest are krn's Metal kernels against MPS and MLX: products 1.6x to 2.3x, reductions over a
+    dimension 4x, scans 2.8x, the half-float maps 1.4x to 2.4x.
+  - Found and fixed on the way (`8f03b02` to `29f7e30`): the register route of a float product (6 to 20 TFLOP/s on
+    the RTX 5080 for krn's own kernel), the launch paths of struct arguments, failing kernels whose checks cannot
+    fail, plans of several launches, and two regressions the board caught that no test did (a cut row's check before
+    a barrier; a masked vote on a one-lane warp).
+  - What the remaining cells need, each a feature and not a tuning: asynchronous copies ahead of the product
+    (`num_stages`), a strided tile read, one pass for several reductions of a row, table codecs for fp8, and a
+    leaner call path for host operations that allocate their result.
+
 ## Results so far {#board-results}
 A DuckDB summary of the recorded rows (`/tmp/krn/il/manager/board_r1.sql`, `board_r2.sql`): per folder, type and arch,
 the median of krn's two rounds against the fastest correct other row, kernel or library; the BEST report follows once
