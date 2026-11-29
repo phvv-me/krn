@@ -95,7 +95,8 @@ def test_cumprod_exclusive_reverse_and_masked_cumsum_match_numpy_on_every_axis_a
 
 def test_scan_options_combine_along_rows_and_not_along_another_axis() -> None:
     """Along the rows of a matrix one scan takes every option, checked against NumPy. Along another axis each option is
-    a scan of its own, so combining them is refused by name before any launch."""
+    a scan of its own, so combining them is refused by name before any launch, except where the device's vendor
+    graph runs the unmasked scan (MPSGraph on an Apple GPU), which takes both options along any axis."""
     rng = np.random.default_rng(5)
     a = rng.standard_normal((6, 301)).astype(np.float32)
     keep = rng.random((6, 301)) < 0.6
@@ -110,7 +111,12 @@ def test_scan_options_combine_along_rows_and_not_along_another_axis() -> None:
         }
         for name, (got, want) in combined.items():
             np.testing.assert_allclose(got.numpy(), want, rtol=1e-4, atol=1e-4, err_msg=f"{name} on {device}")
-        with pytest.raises(TypeError, match="exclusive reverse cumsum is not built"):
-            x.cumsum(0, exclusive=True, reverse=True)
+        try:
+            down = x.cumsum(0, exclusive=True, reverse=True).numpy()
+        except TypeError as refused:
+            assert "exclusive reverse cumsum is not built" in str(refused), f"{device}: {refused}"
+        else:
+            want = np.flip(np.cumsum(np.flip(whole, 0), 0), 0) - whole
+            np.testing.assert_allclose(down, want, rtol=1e-4, atol=1e-4, err_msg=f"exclusive reverse down on {device}")
         with pytest.raises(TypeError, match="masked cumsum takes no exclusive or reverse option"):
             x.cumsum(0, reverse=True, where=mask)

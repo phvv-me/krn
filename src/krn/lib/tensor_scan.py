@@ -9,7 +9,7 @@ from ..runtime.factories import empty
 from ..types.numbers.floating import fp
 from ..types.numbers.integer import u1
 from ..types.numbers.scalar import Ordered
-from . import lib_cccl
+from . import lib_cccl, lib_mpsgraph
 
 ROW_LANES = 512
 SCAN_STEP = 4  # the values a lane keeps in registers a step, which `_four` reads once (8 measured slower)
@@ -349,6 +349,21 @@ def row_scan[R: T.Scalar](
         scan_chunk_folds(rows, held, parts, scan, acc=acc, launch=launch)
     scan_rows(rows, held, parts, out, scan, acc=acc, launch=launch)
     return out if len(source.shape) == 2 else out.reshape(*source.shape)
+
+
+def vendor_scan(
+    source: Tensor, axis: int, *, product: bool = False, exclusive: bool = False, reverse: bool = False
+) -> Tensor | None:
+    """The running sum, or product, of `source` along `axis` from the device's vendor graph (MPSGraph on an Apple
+    GPU), None where the device has none that reads the tensor."""
+    if not lib_mpsgraph.takes(source):
+        return None
+    out = empty(source.shape, dtype=source.dtype, device=source.device)
+    stream = current_stream.get() or source.device.default_stream
+    require_stream_owner(stream.device, source.device)
+    along = axis % len(source.shape)
+    lib_mpsgraph.scan(source, out, along, stream, product=product, exclusive=exclusive, reverse=reverse)
+    return out
 
 
 def _scan_plan(outer: int, n: int, element: Dtype) -> tuple[Scan, int]:

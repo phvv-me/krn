@@ -21,6 +21,7 @@ from .tensor_scan import (
     row_scan,
     running,
     softmax,
+    vendor_scan,
 )
 
 
@@ -61,6 +62,8 @@ class HostTensor[E: T.Scalar, R: Rank = Rank, S: TensorStorage = TensorStorage](
         return dense_copy(self)
 
     def cumprod(self, axis: int = -1) -> Tensor[E]:
+        if (found := vendor_scan(self, axis, product=True)) is not None:
+            return found
         if _along_rows(self, axis):
             return row_scan(self, self.dtype, product=True)
         return running(self, axis, cumprod_middle, self.dtype)
@@ -77,6 +80,9 @@ class HostTensor[E: T.Scalar, R: Rank = Rank, S: TensorStorage = TensorStorage](
         """Along the rows of a matrix or along a vector, one scan takes every option. Along another axis each option is
         a scan of its own, so the options are not combined there."""
         result = self.dtype if dtype is None else dtype
+        plain = where is None and result == self.dtype
+        if plain and (found := vendor_scan(self, axis, exclusive=exclusive, reverse=reverse)) is not None:
+            return found
         if _along_rows(self, axis):
             return row_scan(self, result, exclusive=exclusive, reverse=reverse, keep=where)
         if exclusive and reverse:

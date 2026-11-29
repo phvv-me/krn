@@ -3,10 +3,13 @@ from math import prod
 
 from .. import Matrix, Tensor, Tiles, Vector, block, items, kernel, math
 from .. import types as T
+from .._devices.access import require_stream_owner
 from ..compiler.dtypes import I32, Dtype, from_sketch, to_sketch
 from ..errors import PerformanceWarning
 from ..frontend.tensor import Reduction
+from ..runtime.api import current_stream
 from ..types.numbers.scalar import Ordered
+from . import lib_mpsgraph
 
 ARGUMENTS = ("argmax", "argmin")
 
@@ -141,6 +144,13 @@ def _along(source: Tensor, op: Reduction, axis: int, keepdims: bool, out: Dtype)
     """
     rank = len(source.shape)
     kept = [a for a in range(rank) if a != axis]
+    if op not in ARGUMENTS and lib_mpsgraph.takes(source):
+        shape = tuple(1 if a == axis else extent for a, extent in enumerate(source.shape))
+        found = source.device._empty(to_sketch(out), *shape)
+        stream = current_stream.get() or source.device.default_stream
+        require_stream_owner(stream.device, source.device)
+        lib_mpsgraph.reduce(source, found, op, axis, stream)
+        return found if keepdims else found._reshape(tuple(source.shape[a] for a in kept))
     if op not in ARGUMENTS and axis == rank - 1 and _dense(source):
         rows = prod(source.shape[:-1])
         folded = source.device._empty(source.dtype, rows, 1)

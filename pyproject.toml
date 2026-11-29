@@ -67,6 +67,7 @@ refs = [
 apple = [
   "pyobjc-framework-Metal>=13,<14; sys_platform == 'darwin'",
   "pyobjc-framework-MetalPerformanceShaders>=13,<14; sys_platform == 'darwin'",
+  "pyobjc-framework-MetalPerformanceShadersGraph>=13,<14; sys_platform == 'darwin'",
 ]
 # hip-python itself is a py3 wheel, but its rocm-bindings dependencies are CPython abi3 manylinux wheels for x86_64 only.
 # amdsmi is AMD's own Python wrapper; it loads libamd_smi from the ROCm install.
@@ -967,6 +968,9 @@ markers = [
 [tool.ruff.lint.per-file-ignores]
 # One aligned row per intrinsic, as in the research source.
 "src/krn/facts/catalog.py" = ["E501"]
+# An Objective-C selector is one Python name, and MPSGraph's run past the line: they cannot be wrapped.
+"src/krn/lib/lib_mpsgraph.py" = ["E501"]
+"src/stubs/MetalPerformanceShadersGraph.pyi" = ["E501"]
 # Parsed kernel fixtures deliberately contain unused variables, device print statements, lambdas bound to names, and
 # a raise in a handler without `from`, whose implicit context the rethrow tests check.
 "tests/kernels/**/*.py" = ["B007", "B904", "E731", "F841", "RUF059", "SIM108", "UP037", "T201"]

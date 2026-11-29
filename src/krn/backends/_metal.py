@@ -162,9 +162,10 @@ class MetalStream(ABC):
         graph captures, keep the dispatch for the graph instead and return None."""
 
     @abstractmethod
-    def encode(self, work: Callable[[MTLCommandBuffer], None]) -> MTLCommandBuffer:
+    def encode(self, work: Callable[[MTLCommandBuffer], MTLCommandBuffer | None]) -> MTLCommandBuffer:
         """Commit a command buffer that `work` encodes, after the work queued so far: a vendor kernel opens encoders
-        of its own, so it takes a command buffer no launch is encoding into."""
+        of its own, so it takes a command buffer no launch is encoding into. `work` returns the buffer to commit when
+        the vendor committed the given one and went on in another (an MPSGraph does), else None."""
 
     @abstractmethod
     def defer_print(self, flush: Callable[[], None]) -> None:

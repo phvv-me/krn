@@ -155,9 +155,9 @@ class CUDAStream(Stream):
         """The launch span of one copy this stream issues, recorded only by a profiling session that collects spans."""
         return marked(f"copy {kind}", self.device.target.arch, id(self), lambda: self.handle, kind=kind, nbytes=nbytes)
 
-    def keep_launch(self, name: str, arguments: tuple[Held, ...]) -> None:
+    def keep_launch(self, name: str, arguments: tuple[Held, ...], nbytes: int = 0) -> None:
         """Hold a launch's arguments until a marker after it has completed; the device reads them until then."""
-        if self._keeper.keep(name, arguments) and not self.capturing:
+        if self._keeper.keep(name, arguments, nbytes) and not self.capturing:
             self.record()
 
     def release(self) -> None:

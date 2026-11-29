@@ -1,14 +1,14 @@
 """KernelBench level 1, the convolutions in krn: `krn.lib.convolution.Conv`. On an NVIDIA device it is cuDNN's
-convolution. Elsewhere it is krn's family kernel, which sums, over the kernel's taps, matrix products of tiles read
-straight from the input and the weights; that kernel takes no stride yet, so there a strided problem runs a written
-kernel: an output element a thread, which walks its group's input channels and the taps that land inside the input
-(forward) or on a stride (transposed)."""
+convolution and on an Apple GPU MPSGraph's. Elsewhere it is krn's family kernel, which sums, over the kernel's taps,
+matrix products of tiles read straight from the input and the weights; that kernel takes no stride yet, so there a
+strided problem runs a written kernel: an output element a thread, which walks its group's input channels and the
+taps that land inside the input (forward) or on a stride (transposed)."""
 
 from kbench import setup
 
 import krn
 from krn import T, Tensor, items, kernel
-from krn.lib import lib_cudnn
+from krn.lib import lib_cudnn, lib_mpsgraph
 from krn.lib.convolution import Conv
 
 
@@ -189,7 +189,7 @@ def check(data, bench, device):
     stride, padding, dilation, extra = (
         value if isinstance(value := params.get(name, default), list) else [value] * rank for name, default in DEFAULTS
     )
-    if set(stride) == {1} or lib_cudnn.takes(x):
+    if set(stride) == {1} or lib_cudnn.takes(x) or lib_mpsgraph.takes(x, w):
         conv = Conv(
             stride=tuple(stride),
             padding=tuple(padding),

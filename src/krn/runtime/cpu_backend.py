@@ -102,7 +102,7 @@ class CPUStream(Stream):
     def device(self) -> CPUDevice:
         return self._device
 
-    def keep_launch(self, name: str, arguments: tuple[HostArgument, ...]) -> None:
+    def keep_launch(self, name: str, arguments: tuple[HostArgument, ...], nbytes: int = 0) -> None:
         """Nothing to hold: the launch has read its arguments when it returned."""
 
     def release(self) -> None:

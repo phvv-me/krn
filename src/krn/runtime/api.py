@@ -115,8 +115,9 @@ class Stream(Described, ABC):
         return False
 
     @abstractmethod
-    def keep_launch(self, name: str, arguments: tuple[HostArgument, ...]) -> None:
-        """Hold a launch's arguments until a marker after it has completed; the device reads them until then."""
+    def keep_launch(self, name: str, arguments: tuple[HostArgument, ...], nbytes: int = 0) -> None:
+        """Hold a launch's arguments until a marker after it has completed; the device reads them until then. `nbytes`
+        is what a launch that allocates at each call holds, which brings the next marker forward."""
 
     @abstractmethod
     def release(self) -> None:
@@ -154,8 +155,10 @@ class Stream(Described, ABC):
 
     def keep(self, *held: Tensor | np.ndarray) -> None:
         """Hold these objects until the work enqueued before this call completes. A library calls it right after it
-        enqueues, with its operands and its workspace, so they outlive the device's reads of them."""
-        self.keep_launch("library", held)
+        enqueues, with its operands and its workspace, so they outlive the device's reads of them. Their bytes count
+        toward the next marker, since a call that allocates its result holds a new one each time."""
+        nbytes = sum(each.nbytes if isinstance(each, np.ndarray) else each.view.span_bytes for each in held)
+        self.keep_launch("library", held, nbytes)
 
     def __enter__(self) -> Self:
         """Make this the current stream of the running thread or task. Leaving restores the previous one."""

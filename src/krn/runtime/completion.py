@@ -14,6 +14,9 @@ type Kept = tuple[str, tuple[Held, ...]]
 
 log = logging.getLogger(__name__)
 KEEP_LIMIT = 256
+# The bytes that launches which name theirs may hold before a marker is due: a library call allocates its result at
+# each call, and 256 results of a convolution are tens of gigabytes.
+KEEP_BYTES = 1 << 28
 
 
 def outcome(outcomes: Sequence[BaseException | None]) -> BaseException | None:
@@ -159,6 +162,7 @@ class Keeper:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._open: list[Kept] = []
+        self._bytes = 0
         self._marks: deque[tuple[Event, list[Kept]]] = deque()
         self._refused: list[tuple[Held, ...]] = []
         self._fault: BaseException | None = None
@@ -174,12 +178,14 @@ class Keeper:
         with self._lock:
             self._refuse_if_quarantined(name, arguments)
 
-    def keep(self, name: str, arguments: tuple[Held, ...]) -> bool:
-        """Hold a launch's arguments until a marker after it completes, and say whether a marker is due."""
+    def keep(self, name: str, arguments: tuple[Held, ...], nbytes: int = 0) -> bool:
+        """Hold a launch's arguments until a marker after it completes, and say whether a marker is due: after
+        `KEEP_LIMIT` launches, or once the launches that name the bytes they hold (`nbytes`) hold `KEEP_BYTES`."""
         with self._lock:
             self._refuse_if_quarantined(name, arguments)
             self._open.append((name, arguments))
-            return len(self._open) >= KEEP_LIMIT
+            self._bytes += nbytes
+            return len(self._open) >= KEEP_LIMIT or self._bytes >= KEEP_BYTES
 
     def release(self) -> None:
         """Release the holds of every marker the device has passed, oldest first. A sync or a drain calls it after its
@@ -194,12 +200,12 @@ class Keeper:
         self.release()
         with self._lock:
             self._marks.append((event, self._open))
-            self._open = []
+            self._open, self._bytes = [], 0
 
     def take_open(self) -> tuple[Kept, ...]:
         """Hand over the launches kept since the last marker, for an owner that replays them later."""
         with self._lock:
-            taken, self._open = self._open, []
+            taken, self._open, self._bytes = self._open, [], 0
         return tuple(taken)
 
     def pending(self) -> tuple[str, ...]:

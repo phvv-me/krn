@@ -89,9 +89,19 @@ convention (Apple's float-to-half conversion saturates, krn's fp8 saturates as N
     contest ran a contender's two calls whatever they cost, which on the Mac held the GPU for seconds and timed out
     the rows around it (a contender whose warm call has not finished in twice the fastest has lost, and a problem
     whose static choice takes over 5 ms a call is not contested).
-  - **Not done on the Mac**: convolutions, poolings, reductions over a dimension and scans have no vendor route, and
-    krn's own Metal kernels time out or run 3x to 4x behind MPS and MLX there. MPSGraph through PyObjC is the route
-    (the binding is in the `ane` environment, not in krn's); it is the largest group of cells left, about 60.
+  - **MPSGraph on the Mac** (after `ace060a`; the binding joined krn's `apple` extra): `lib_mpsgraph` builds a graph
+    of one operation a problem and encodes it over krn's own Metal buffers, operands and result, with no copy.
+    `Conv` takes it for every rank, stride, dilation, group and transpose (15 cases against the definition in
+    `tests/integration/test_convolution.py`, which krn had no test for), and so do the host reductions of values
+    over an axis and the scans. A convolution of 16 by 64 by 128 by 128 by 128 filters of 3 by 3 takes 5.4 ms
+    (torch on MPS 5.3). Positions stay with krn's kernel: MPSGraph's argmax breaks a tie otherwise than NumPy.
+    What the board found on the way: a stream held every library result until a marker 256 launches later, tens of
+    gigabytes of convolution outputs on the Mac (a marker is now due by bytes held too); and a row that overruns
+    leaves its work on the GPU under the next rows of the session, so the Mac's heavy folders were measured one
+    problem a session.
+  - **Still open on the Mac**: 3-D convolutions through MPSGraph are 2x to 3x behind MLX's own kernels; the smallest
+    problems pay MPSGraph's 100 us a call against MLX's 32 us; the half-float maps and activations are bound by
+    krn's own function bodies, which torch replaces with Metal's fast ones; poolings have no library call in krn.
 
 ## Results so far {#board-results}
 A DuckDB summary of the recorded rows (`/tmp/krn/il/manager/board_r1.sql`, `board_r2.sql`): per folder, type and arch,

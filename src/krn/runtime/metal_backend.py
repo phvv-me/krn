@@ -344,13 +344,13 @@ class AppleStream(Stream, MetalStream):
         observe(command, dispatch.name, dispatch.grid, dispatch.threads, dispatch.shared_bytes)
         return command
 
-    def encode(self, work: Callable[[MTLCommandBuffer], None]) -> MTLCommandBuffer:
+    def encode(self, work: Callable[[MTLCommandBuffer], MTLCommandBuffer | None]) -> MTLCommandBuffer:
         self._refuse_capture("a vendor kernel")
         self._device.commands.commit()
         command = self._device.queue.commandBuffer()
-        work(command)
-        command.commit()
-        return command
+        last = work(command) or command
+        last.commit()
+        return last
 
     @staticmethod
     def _bind(encoder: MTLComputeCommandEncoder, dispatch: Dispatch) -> None:
@@ -411,12 +411,12 @@ class AppleStream(Stream, MetalStream):
         finally:
             self.release()
 
-    def keep_launch(self, name: str, arguments: tuple[Held, ...]) -> None:
+    def keep_launch(self, name: str, arguments: tuple[Held, ...], nbytes: int = 0) -> None:
         """Hold a launch's arguments until a marker after it has completed; the device reads them until then. A captured
         launch holds nothing: its graph keeps the buffers and pipelines it reads."""
         if self.capturing:
             return
-        if self._keeper.keep(name, arguments):
+        if self._keeper.keep(name, arguments, nbytes):
             self.record()
 
     def _refuse_capture(self, what: str) -> None:

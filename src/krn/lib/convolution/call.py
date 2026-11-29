@@ -13,7 +13,7 @@ from ..._internals.dataclass import value
 from ...errors import CaptureError
 from ...facts.targets import NV
 from ...runtime.api import Stream
-from .. import lib_cudnn, lib_nv
+from .. import lib_cudnn, lib_mpsgraph, lib_nv
 from ..lib import matmul
 from .constants import ROWS, TILE
 from .kernels import depthwise, pointwise, products
@@ -191,9 +191,13 @@ class Call[E: T.fp]:
 
     def run(self) -> Tensor[E]:
         """The output: on an NVIDIA device from the fastest of cuDNN, the library product and krn's own kernel, each
-        timed once for the problem; elsewhere from krn's own kernel."""
+        timed once for the problem; on an Apple GPU from MPSGraph where it reads the tensors; elsewhere from krn's own
+        kernel."""
         images = self.x.shape[0]
         out = empty((images, self.filters, *self.sizes[3 - self.rank :]), dtype=self.x.dtype, device=self.x.device)
+        if lib_mpsgraph.takes(self.x, self.w):
+            lib_mpsgraph.convolve(self.x, self.w, out, self.problem, self.x.device.launch_stream())
+            return out
         own = self._own()
         if lib_cudnn.takes(self.x):
             routes: dict[str, Callable[[Tensor[E]], None]] = {"cudnn": self._launch_cudnn}
