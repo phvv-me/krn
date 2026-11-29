@@ -450,18 +450,20 @@ class Placed[**P, R]:
 
     def _warm(self, recent: Recent, call: Call) -> None:
         """Make the hot launch of a call the kept prepared launch just served, once it is worth making."""
-        if (replay := recent.replay) is None or self._cold is replay:
+        if (replay := recent.replay) is None or any(replay is cold for cold in self._cold):
             return
         args, launch, kwargs = call
         values = (*args, *kwargs.values())
         if recent.match(values, self._rest(launch, kwargs)) is not Match.EXACT:
-            seen, self._seen = self._seen, tuple(map(id, values))
-            if seen != self._seen:
+            ids = tuple(map(id, values))
+            seen, self._seen = ids in self._seen, (ids, *self._seen[: RECENTS - 1])
+            if not seen:
                 return
         made = recent.launcher.hot(replay, call)
         if made is not None:
             self.hots = (made, *self.hots[: RECENTS - 1])
-        self._cold = None if made is not None else replay
+        else:
+            self._cold = (replay, *self._cold[: RECENTS - 1])
 
     def _rest(self, launch: Launch | None, kwargs: Mapping[str, Keyword]) -> Rest:
         """What chooses a call's launcher besides its values (`Recent`)."""
@@ -577,8 +579,8 @@ class Placed[**P, R]:
         self.kernel, self.launch = cast("Kernel[P, R]", kernel), launch
         self.device, self.configuration = device, configuration
         self.hots: tuple[Hot, ...] = ()
-        self._cold: Replay | None = None
-        self._seen: tuple[int, ...] = ()
+        self._cold: tuple[Replay, ...] = ()
+        self._seen: tuple[tuple[int, ...], ...] = ()
 
     def _default(self, count: int) -> DataclassInstance | None:
         """The struct's defaults, when a call of `count` arguments leaves the configuration out."""

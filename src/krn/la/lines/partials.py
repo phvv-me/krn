@@ -15,8 +15,9 @@ PARTS = 6
 @struct
 class Plan:
     """The chunks of long lines: the values of a chunk, the chunks a matrix row is cut into (a line is one row, or
-    one row of every stride of lines), the lanes of a block, the line length, the write (`AFFINE`, `EXP` or `LOG`)
-    and the center (a code of `constants`)."""
+    one row of every stride of lines), the lanes of a block, the line length, the write (`AFFINE`, `EXP` or `LOG`),
+    the center (a code of `constants`), and the partials the center and the scale read: the shifted sum and sum of
+    squares, the largest and smallest value, the sum of magnitudes."""
 
     chunk: Const[int]
     pieces: Const[int]
@@ -24,6 +25,9 @@ class Plan:
     length: T.f32
     write: Const[int]
     center: Const[int]
+    moments: Const[bool] = True
+    peaks: Const[bool] = True
+    magnitudes: Const[bool] = True
 
 
 @kernel
@@ -36,16 +40,19 @@ def chunk_sums[E: T.fp](x: Matrix[E], parts: Matrix[T.f32], plan: Plan) -> None:
     top, low = -math.inf, math.inf
     for column in range(piece * plan.chunk + lane, min((piece + 1) * plan.chunk, x.shape[1]), plan.lanes):
         value = x[row, column].to(T.f32)
-        total += value - shift
-        squares += (value - shift) * (value - shift)
-        top, low = max(top, value), min(low, value)
-        magnitudes += math.abs(value)
-    total, squares, magnitudes = (
-        group.reduce(total, cg.plus),
-        group.reduce(squares, cg.plus),
-        group.reduce(magnitudes, cg.plus),
-    )
-    top, low = group.reduce(top, cg.greater), group.reduce(low, cg.less)
+        if plan.moments:
+            total += value - shift
+            squares += (value - shift) * (value - shift)
+        if plan.peaks:
+            top, low = max(top, value), min(low, value)
+        if plan.magnitudes:
+            magnitudes += math.abs(value)
+    if plan.moments:
+        total, squares = group.reduce(total, cg.plus), group.reduce(squares, cg.plus)
+    if plan.peaks:
+        top, low = group.reduce(top, cg.greater), group.reduce(low, cg.less)
+    if plan.magnitudes:
+        magnitudes = group.reduce(magnitudes, cg.plus)
     if lane == 0:
         parts[line, PARTS * part + SUM] = total
         parts[line, PARTS * part + SQUARES] = squares
