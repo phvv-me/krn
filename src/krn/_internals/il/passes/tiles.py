@@ -495,13 +495,15 @@ class Plan:
 
     def aligned(self, ptr: Value, width: int) -> int:
         """The bytes a vector access of `width` elements keeps at a multiple of `width` elements into `ptr`, 0 where
-        that is no more than the element's own: a block-shared array starts on `SHARED_ALIGNMENT` bytes, and any other
-        pointer is not known to start on any."""
-        if not isinstance(self.scalar.get(ptr.id), ops.AllocShared):
-            return 0
+        that is no more than the element's own: a block-shared array starts on `SHARED_ALIGNMENT` bytes, a tensor the
+        launch passes (a pointer no operation made) on the bytes its target passes every tensor pointer on, and any
+        other pointer on none known."""
         pointer = ptr.type
         assert isinstance(pointer, PtrType)
-        return min(width * pointer.dtype.storage_bytes, SHARED_ALIGNMENT)
+        made = self.scalar.get(ptr.id)
+        passed = made is None and pointer.space is Space.GLOBAL
+        start = SHARED_ALIGNMENT if isinstance(made, ops.AllocShared) else self.machine.tensor_alignment * passed
+        return min(width * pointer.dtype.storage_bytes, start)
 
     def vector_loads(self, value: Value) -> tuple[ops.TileLoad, ...] | None:
         """The loads a stored `value` is computed from, or None where a vector run cannot hold it: every node of it
@@ -612,6 +614,8 @@ class Plan:
                     "tile.reduce", f"it has more than {self.table_elements} outputs, which a thread holds", op.span
                 )
             return Verdict(roots_, False, in_place, many, gather, "table", invalid=invalid)
+        if not gather and self.positional(value):
+            return Verdict(roots_, True, in_place, many, gather, invalid=invalid)
         fence = False
         if isinstance(op, ops.TileLoad):
             safe, fence = self._load_safe(site, roots, in_place)
@@ -637,6 +641,27 @@ class Plan:
         if in_place and self.dist(value).registers <= MAX_REGISTERS:
             return False
         return isinstance(site.op, ELEMENTWISE) and self.cost(value) <= RECOMPUTE_OPS
+
+    def positional(self, value: Value) -> bool:
+        """Whether `value` is a few elementwise operations over fills and ranges alone, so a function of its
+        coordinates: a reader computes it where it reads, at coordinates several elements share too (a broadcast),
+        as it does a range itself."""
+
+        def works(v: Value) -> bool:
+            if not _is_tile(v):
+                return True
+            site = self.producer.get(v.id)
+            if site is None or isinstance(site.op, ops.Fill | ops.Arange):
+                return site is not None
+            return isinstance(site.op, ELEMENTWISE) and all(map(works, site.op.operands()))
+
+        site = self.producer.get(value.id)
+        return (
+            site is not None
+            and isinstance(site.op, ELEMENTWISE)
+            and self.cost(value) <= RECOMPUTE_OPS
+            and all(map(works, site.op.operands()))
+        )
 
     def cost(self, value: Value) -> int:
         """The operations that computing `value` takes per element: the elementwise operations under it, down to the
@@ -918,7 +943,7 @@ class Lowering(Rewriter):
         count = len(each)
 
         def vector() -> tuple[Value, ...]:
-            loaded = b.load(made.ptr, first, count)
+            loaded = b.load(made.ptr, first, count, align=self.plan.aligned(made.ptr, count))
             return (*(b.extract(loaded, k) for k in range(count)), *([self.true()] * count if bounded else []))
 
         def single() -> tuple[Value, ...]:

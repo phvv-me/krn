@@ -25,7 +25,7 @@ from .._internals.launch import callables, il_path
 from .._internals.launch.bulk_views import bulk_tensors, check_bulk_views
 from .._internals.launch.callables import admit, operand_places, operands
 from .._internals.launch.capture import capture_kernel, capture_roles, constant_parameters, entry_value
-from .._internals.launch.repeat import Repeat, layout_key
+from .._internals.launch.repeat import Place, Repeat, layout_key, placed
 from .._internals.launch.staging import Uploads
 from ..backends.lanes import value_of
 from ..backends.phased import Phased
@@ -46,7 +46,7 @@ from ..errors import INFERRED, LaunchOrigin
 from ..exceptions.group import origin_at
 from ..facts.targets import REDUCTION_WARP
 from ..frontend.geometry import Blocks, Items
-from ..frontend.kernel import Kernel, Keyword, holds_device_values, numbers_partial, tensors_partial
+from ..frontend.kernel import Binding, Kernel, Keyword, holds_device_values, numbers_partial, tensors_partial
 from ..frontend.memory import Tensor
 from ..frontend.records import holds_numbers_only
 from ..layout import assertions_of, check_layouts, layout_of
@@ -182,11 +182,16 @@ def current_origin() -> Origin | None:
 @dataclass(frozen=True, slots=True)
 class Replay:
     """A prepared launch of one call, the place of each of its operands among a later call's values (the positional
-    ones, then the keywords in their order), and the stamp of the operations its plan consulted."""
+    ones, then the keywords in their order; a tensor a partial binds by the partial's place and its own among those
+    the partial binds), and the stamp of the operations its plan consulted."""
 
     prepared: Prepared
-    order: tuple[int, ...]
+    order: tuple[Place, ...]
     stamp: operation.Stamp
+
+    def operands(self, values: Sequence[Keyword]) -> tuple[HostArgument, ...]:
+        """The operands of the prepared launch among a call's values; a number type is no operand."""
+        return tuple([value for value in placed(values, self.order) if not isinstance(value, type)])
 
 
 type Call = tuple[tuple[HostArgument, ...], Launch | None, Mapping[str, Keyword]]
@@ -198,6 +203,7 @@ class Hot:
     no graph recording."""
 
     __slots__ = (
+        "_bound",
         "_context",
         "_count",
         "_device",
@@ -205,9 +211,9 @@ class Hot:
         "_keys",
         "_launch",
         "_name",
-        "_order",
         "_others",
         "_pinned",
+        "_replay",
         "_stamp",
         "_stream",
         "_tensors",
@@ -219,9 +225,12 @@ class Hot:
         self._pinned, self._stream, self._device, self._name = pinned, stream, launcher.device, launcher.kernel.name
         same = [isinstance(value, Tensor) or holds_device_values(value) for value in values]
         self._tensors = tuple((at, weakref.ref(value)) for at, value in enumerate(values) if same[at])
-        self._others = tuple((at, value) for at, value in enumerate(values) if not same[at])
+        self._bound = tuple((at, Binding(value)) for at, value in enumerate(values) if tensors_partial(value))
+        self._others = tuple(
+            (at, value) for at, value in enumerate(values) if not same[at] and not tensors_partial(value)
+        )
         self._count, self._launch, self._keys = len(values), launch, tuple(kwargs)
-        self._order = None if not kwargs and replay.order == tuple(range(len(args))) else replay.order
+        self._replay = None if not kwargs and replay.order == tuple(range(len(args))) else replay
         self._context = (current_stream.get(), current_device.get(), current_settings())
         self._generation, self._stamp = launcher.device.generation, replay.stamp
 
@@ -237,10 +246,13 @@ class Hot:
         return _recorder.get() is None and current_generation() == self._generation and operation.current(self._stamp)
 
     def _holds(self, values: Sequence[Keyword]) -> bool:
-        """Whether `values` are the kept call's: each tensor and each struct of tensors the same object, each other
-        value equal."""
+        """Whether `values` are the kept call's: each tensor and each struct of tensors the same object, each partial
+        that binds tensors one of the same kernel over the same tensors and numbers, each other value equal."""
         for at, tensor in self._tensors:
             if tensor() is not values[at]:
+                return False
+        for at, binding in self._bound:
+            if not binding.binds(values[at]):
                 return False
         return not self._others or all((value := values[at]) is held or value == held for at, held in self._others)
 
@@ -260,11 +272,7 @@ class Hot:
         if not self._repeats(args, launch, kwargs) or not self._current():
             return False
         self._device.require_open()
-        if self._order is None:
-            operands = args
-        else:
-            values = (*args, *kwargs.values())
-            operands = tuple([value for value in map(values.__getitem__, self._order) if not isinstance(value, type)])
+        operands = args if self._replay is None else self._replay.operands((*args, *kwargs.values()))
         self._stream.admit(self._name, operands)
         _launched.device = self._device
         self._pinned(operands)
@@ -462,7 +470,7 @@ class Launcher[**P]:
             return None
         for owner in argument_owners(arguments.values()):
             require_argument_access(self.device, owner)
-        values = kept.values(tuple(arguments.values()))
+        values = tuple(placed(tuple(arguments.values()), kept.places))
         return Repeat(kept.staged.rebound(values), (), kept.places, kept.stamp, self._forget), values
 
     def replay_of(
@@ -473,13 +481,16 @@ class Launcher[**P]:
         if self.configuration is not None or (found := self._repeated(arguments) or self._similar(arguments)) is None:
             return None
         repeat = found[0]
-        if (positions := repeat.positions()) is None:
-            return None
         called = {name: place for place, name in enumerate((*self._names[: len(args)], *names))}
-        order = tuple(called.get(self._names[position], -1) for position in positions)
-        if -1 in order or (prepared := repeat.staged.prepare()) is None:
+        order: list[Place] = []
+        for place in repeat.places:
+            position, bound = (place, None) if isinstance(place, int) else place
+            if (at := called.get(self._names[position])) is None:
+                return None
+            order.append(at if bound is None else (at, bound))
+        if (prepared := repeat.staged.prepare()) is None:
             return None
-        return Replay(prepared=prepared, order=order, stamp=repeat.stamp)
+        return Replay(prepared=prepared, order=tuple(order), stamp=repeat.stamp)
 
     def replay(self, replay: Replay, operands: tuple[HostArgument, ...]) -> bool:
         """Queue `replay` on `operands`, taken by its `order` from a call that matched its own."""
@@ -498,8 +509,7 @@ class Launcher[**P]:
     def hot(self, replay: Replay, call: Call) -> Hot | None:
         """The hot launch of a call `replay` serves: its prepared launch pinned to the call's own tensors."""
         args, _, kwargs = call
-        values = (*args, *kwargs.values())
-        operands = tuple([value for value in map(values.__getitem__, replay.order) if not isinstance(value, type)])
+        operands = replay.operands((*args, *kwargs.values()))
         if replay.prepared.fails or _recorder.get() is not None:
             return None
         stream = self._stream(operands)

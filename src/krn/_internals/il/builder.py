@@ -270,10 +270,13 @@ class Builder:
     def index(self, kind: IndexKind, axis: Axis = Axis.X, type_: Type = INDEX, *, name: str | None = None) -> Value:
         return self._one(ops.Index, type_, kind, axis, name=name)
 
-    def load(self, ptr: Value, index: Value, width: int = 1, *, name: str | None = None) -> Value:
-        """`ptr[index]`; `width` above 1 loads that many consecutive elements as a vector."""
+    def load(self, ptr: Value, index: Value, width: int = 1, *, align: int = 0, name: str | None = None) -> Value:
+        """`ptr[index]`; `width` above 1 loads that many consecutive elements as a vector, which starts on a multiple
+        of `align` bytes when that is given."""
         dtype = element(ptr.type)
-        return self._one(ops.Load, dtype if width == 1 else VecType(width, dtype), ptr, index, name=name)
+        result = self.value(dtype if width == 1 else VecType(width, dtype), name)
+        self.emit(ops.Load(ptr, index, results=(result,), attrs=(("align", align),) if align else ()))
+        return result
 
     def store(self, ptr: Value, index: Value, value: Value) -> None:
         self.emit(ops.Store(ptr, index, value))

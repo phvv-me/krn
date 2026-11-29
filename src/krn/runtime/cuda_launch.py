@@ -82,9 +82,10 @@ def device_view(array: np.ndarray) -> ViewDescriptor:
     return replace(host_view(array, Lowering.CUDA), byte_offset=0, owner="cuda memory", device="cuda")
 
 
-def flatten(name: str, kind: ParamType, value: Value) -> Iterator[Number]:
+def flatten(name: str, kind: ParamType, value: Value, on: int = 1) -> Iterator[Number]:
     """The parameter values of one argument in order: the number, a tensor's pointer, shape, element strides and element
-    offset, or a struct's fields."""
+    offset, or a struct's fields. A pointer is passed on a multiple of `on` bytes: one that is not is moved down to
+    one, and the elements it moved by go to the offset, so the kernel reads the same elements."""
     match kind, value:
         case Dtype(is_complex=True), int() | float() | complex():
             yield from (complex(value).real, complex(value).imag)
@@ -97,14 +98,15 @@ def flatten(name: str, kind: ParamType, value: Value) -> Iterator[Number]:
             view = value.view
             if not stores_as(kind.dtype, value.element) or len(view.shape) != kind.rank:
                 raise mismatched_kind(name, kind, str(value.element), view.shape)
-            yield value.pointer
+            past = value.pointer % on
+            yield value.pointer - past
             yield from view.shape
             yield from view.element_strides
-            yield view.element_offset
+            yield view.element_offset + past // view.itemsize
         case StructType(fields=()), _:
             return
         case StructType(), Mapping():
             for field, field_kind in kind.fields:
-                yield from flatten(field, field_kind, value[field])
+                yield from flatten(field, field_kind, value[field], on)
         case _:
             raise TypeError(f"argument `{name}` is {value!r}, expected {kind}")

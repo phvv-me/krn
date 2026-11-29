@@ -1,9 +1,12 @@
+import weakref
+from collections.abc import Callable
 from functools import cache
 from math import prod
 from types import ModuleType
 
 import numpy as np
 
+from .._internals.budget import BoundedMap
 from ..facts.targets import NV
 from ..frontend.memory import Tensor
 from ..layout import layout_of
@@ -62,19 +65,65 @@ def _zero(dtype: np.dtype) -> np.ndarray:
     return np.zeros(1, dtype)
 
 
+class Workspace:
+    """The first `nbytes` of a stream's scratch buffer as `cuda.compute` takes temporary storage: its size and its
+    address."""
+
+    def __init__(self, address: int, nbytes: int) -> None:
+        self.nbytes, self._address = nbytes, address
+
+    def data_ptr(self) -> int:
+        return self._address
+
+
+class Session:
+    """The scans of one thread: the scan object of each element type and kind, built once and called again, the bytes
+    of temporary storage it asked for at each length, and the scratch buffer of each stream."""
+
+    def __init__(self) -> None:
+        self.scans: dict[tuple[np.dtype, bool], Callable[..., int]] = {}
+        self.sizes: BoundedMap[tuple[np.dtype, bool, int], int] = BoundedMap()
+        self.scratch: weakref.WeakKeyDictionary[Stream, lib_nv.Scratch] = weakref.WeakKeyDictionary()
+
+    def workspace(self, stream: Stream, nbytes: int) -> tuple[Tensor, Workspace]:
+        """The scratch buffer of `stream`, grown to `nbytes`, and those bytes of it as temporary storage."""
+        try:
+            scratch = self.scratch[stream]
+        except KeyError:
+            scratch = self.scratch[stream] = lib_nv.Scratch(stream.device)
+        address = scratch.at_least(nbytes)
+        return scratch.buffer, Workspace(address, nbytes)
+
+
+_sessions = lib_nv.PerThread(Session)
+
+
 def cumsum(x: Tensor, out: Tensor, stream: Stream, *, exclusive: bool) -> None:
     """Queue the running sum of the vector `x` into `out` on `stream`: the device scan in one pass over the elements,
-    the sum of those before each one when `exclusive`. The operands are kept until it completes."""
+    the sum of those before each one when `exclusive`. The operands and the scratch are kept until it completes."""
     api = library()
     assert api is not None
-    scan = api.exclusive_scan if exclusive else api.inclusive_scan
-    held = Array(x)
-    scan(
-        d_in=held,
-        d_out=Array(out),
-        op=api.OpKind.PLUS,
-        init_value=_zero(held.dtype),
-        num_items=held.size,
-        stream=Queue(stream),
-    )
-    stream.keep(x, out)
+    held, session = Array(x), _sessions()
+    kind = (held.dtype, exclusive)
+    operands = {
+        "d_in": held,
+        "d_out": Array(out),
+        "op": api.OpKind.PLUS,
+        "init_value": _zero(held.dtype),
+        "num_items": held.size,
+        "stream": Queue(stream),
+    }
+    try:
+        scan = session.scans[kind]
+    except KeyError:
+        make = api.make_exclusive_scan if exclusive else api.make_inclusive_scan
+        scan = session.scans[kind] = make(
+            d_in=held, d_out=operands["d_out"], op=api.OpKind.PLUS, init_value=operands["init_value"]
+        )
+    try:
+        nbytes = session.sizes[*kind, held.size]
+    except KeyError:
+        nbytes = session.sizes[*kind, held.size] = scan(temp_storage=None, **operands)
+    scratch, storage = session.workspace(stream, nbytes)
+    scan(temp_storage=storage, **operands)
+    stream.keep(x, out, scratch)

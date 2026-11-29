@@ -225,6 +225,7 @@ class Machine:
     order: ReductionOrder
     rows: int = 1
     resident: int = 0
+    tensor_alignment: int = 0
 
     @classmethod
     def of(cls, target: Target, threads: int, order: ReductionOrder, rows: int = 1) -> Machine:
@@ -236,6 +237,7 @@ class Machine:
             order=order,
             rows=rows,
             resident=target.resident_blocks,
+            tensor_alignment=target.tensor_alignment,
         )
 
     @property

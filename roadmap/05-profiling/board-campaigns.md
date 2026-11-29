@@ -63,6 +63,35 @@ convention (Apple's float-to-half conversion saturates, krn's fp8 saturates as N
   - What the remaining cells need, each a feature and not a tuning: asynchronous copies ahead of the product
     (`num_stages`), a strided tile read, one pass for several reductions of a row, table codecs for fp8, and a
     leaner call path for host operations that allocate their result.
+  - **Later the same day** (after `74bd692`), from full passes of krn's rows on both cards and the cheap folders on
+    the Mac: RTX 5080 312 of 324, RTX 4090 210 of 211 (the one left is the cluster problem, which sm_89 cannot run).
+    What moved them:
+    - **Vector accesses to global memory.** The fp8 and fp4 layer norms cost what float16 did, 0.45 ms, because every
+      element was its own load: a vector load printed with the element's alignment is split by the NVIDIA backend.
+      A CUDA launch now passes every tensor pointer on 16 bytes (`Target.tensor_alignment`; a pointer off 16 bytes
+      goes down to one and the difference into the offset, so imported memory at any address still launches), and
+      a run that starts on a multiple of its width is one `ld.global.v4.b32`: fp8 0.45 to 0.195 ms (Triton 0.186).
+      "Table codecs for fp8" was a wrong guess; the conversions were never the cost.
+    - **digamma on NVIDIA at f32**: the six recurrence steps are one division (the sum of 1 / (y + i) as P'(y) /
+      P(y)) and the series stops where an f32 does. 0.81 to 0.66 ms on the RTX 5080, and the two half-float cells of
+      the RTX 4090 pass (they were 3% over the bound).
+    - **A partial that binds device tensors on the prepared and the hot launch**: 26 to 4.6 us a call, which closes
+      the small fp4 triplet loss.
+    - **A value that is a function of its coordinates is computed where it is read** (a cast of a range under a
+      broadcast was staged in shared memory, 16 KB and a barrier, in the cross entropy); measured next.
+    - `Tensor.cumsum` on NVIDIA holds its scan object and scratch: 32 to 22 us a call. R1 is still 4.4x: torch runs
+      one scan and a subtraction where the krn version runs two scans.
+  - **The Mac's vendor route**: `lib_mps` declared the MPS product and declined every problem. It runs now (the
+    stream commits a command buffer the vendor kernel encodes into), takes operands held transposed by MPS's own
+    flags, and is the target's first choice: 512 by 4096 by 4096 at f32 in 3.4 ms where krn's own kernel takes 61
+    (torch 3.3). Two things the board found on the way: the tuning file held winners stored when MPS declined, so
+    those sizes kept krn's kernel (the candidate's version now carries the adapter's revision), and the timing
+    contest ran a contender's two calls whatever they cost, which on the Mac held the GPU for seconds and timed out
+    the rows around it (a contender whose warm call has not finished in twice the fastest has lost, and a problem
+    whose static choice takes over 5 ms a call is not contested).
+  - **Not done on the Mac**: convolutions, poolings, reductions over a dimension and scans have no vendor route, and
+    krn's own Metal kernels time out or run 3x to 4x behind MPS and MLX there. MPSGraph through PyObjC is the route
+    (the binding is in the `ane` environment, not in krn's); it is the largest group of cells left, about 60.
 
 ## Results so far {#board-results}
 A DuckDB summary of the recorded rows (`/tmp/krn/il/manager/board_r1.sql`, `board_r2.sql`): per folder, type and arch,

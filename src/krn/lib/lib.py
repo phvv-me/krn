@@ -23,7 +23,7 @@ from ..errors import PerformanceWarning, PrecisionWarning, Span, TargetError
 from ..facts.targets import Target, all_targets
 from ..frontend.memory import Matrix, Tensor, Vector
 from ..hw.system import System
-from ..runtime.api import Device, Stream, current_stream, default_device, place
+from ..runtime.api import Device, Event, Stream, current_stream, default_device, place
 from ..runtime.settings import Settings, current_settings, retained
 from ..types.numbers.floating import (
     FloatingPoint,
@@ -71,6 +71,10 @@ log = logging.getLogger(__name__)
 NARROW = frozenset({f4e2m1, f6e2m3, f6e3m2})  # floats of fewer than 8 bits, each value exact in f16
 TUNE_MILLISECONDS = 20.0
 FAR = 2.0  # a candidate this many times slower than the fastest is timed no further
+WARM_MILLISECONDS = 50.0  # what a candidate's first call is always given to finish
+# A problem whose static choice takes longer than this a call is not contested: a contender's first call holds the
+# device for as long as it runs, which no wait cuts short, and the static order is the target's answer for large work.
+CONTEST_MILLISECONDS = 5.0
 TUNE_WINDOWS = 4
 
 
@@ -398,7 +402,9 @@ class Dispatcher:
         for sweep in (list(contest), list(reversed(contest))):
             for candidate in sweep:
                 fastest = min(times.values(), default=None)
-                if fastest is not None and times.get(candidate.name, 0.0) > FAR * fastest:
+                if fastest is not None and times.get(candidate.name, 0.0) >= FAR * fastest:
+                    continue
+                if fastest is not None and fastest > CONTEST_MILLISECONDS and candidate.name not in times:
                     continue
                 if (milliseconds := await self._window(candidate, problem, operands, stream, fastest)) is not None:
                     times[candidate.name] = min(milliseconds, times.get(candidate.name, milliseconds))
@@ -409,12 +415,21 @@ class Dispatcher:
     ) -> float | None:
         """Milliseconds per call of the best timed window of a candidate, or None if it declines the problem. A
         candidate whose first timed call is `FAR` times the `fastest` so far has lost, and its time is that call's: the
-        windows of a slow candidate on a large problem would hold the device for seconds."""
+        windows of a slow candidate on a large problem would hold the device for seconds. One whose warm call has not
+        finished `FAR` times the `fastest` after it was queued (`WARM_MILLISECONDS` at least, which a first call may
+        take beyond its work) has lost too, and its time is that wait: the device runs that one call of it and no
+        other, and the contest goes on without waiting for it."""
         try:
             candidate.run(problem, operands, stream)
         except (Declined, TargetError) as reason:
             log.info("lib: %s declined %s while timing: %s", candidate.name, problem.op, reason)
             return None
+        if fastest is not None:
+            limit = max(FAR * fastest, WARM_MILLISECONDS)
+            try:
+                await asyncio.wait_for(_finished(stream.record()), limit / 1e3)
+            except TimeoutError:
+                return limit
         begin = stream.record()
         candidate.run(problem, operands, stream)
         probe = stream.record()
@@ -432,6 +447,10 @@ class Dispatcher:
             await end
             windows.append(end.elapsed_since(begin) / repeats)
         return min(windows[1:])
+
+
+async def _finished(event: Event) -> None:
+    await event
 
 
 def fingerprint(candidates: Mapping[Op, Sequence[Candidate]]) -> str:

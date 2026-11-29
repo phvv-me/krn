@@ -9,7 +9,7 @@ import numpy as np
 from ...compiler.capture import BoundArgument, BoundScalar, BoundTensor, Callee
 from ...compiler.dtypes import PY_BOOL, PY_FLOAT, PY_INT, from_sketch
 from ...compiler.ir import Kernel as IrKernel
-from ...frontend.kernel import Kernel
+from ...frontend.kernel import Kernel, Keyword
 from ...frontend.memory import Tensor
 from ...runtime.api import HostArgument
 from ...types.numbers.scalar import Scalar
@@ -94,7 +94,7 @@ def _bound(name: str, value: HostArgument) -> BoundArgument:
     )
 
 
-def tensors(argument: HostArgument) -> tuple[np.ndarray | Tensor, ...]:
+def tensors(argument: Keyword) -> tuple[np.ndarray | Tensor, ...]:
     """The tensors a kernel argument's partial binds, in the order of the operands its callee names."""
     if not isinstance(argument, partial):
         return ()

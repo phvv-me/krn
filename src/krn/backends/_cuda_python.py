@@ -72,6 +72,7 @@ if TYPE_CHECKING:
     from ..runtime.api import Device, Event, HostArgument, Launch, Stream
 
 MIN_SM = 80
+ALIGNMENT = NV.tensor_alignment
 NV_EXTRA = ("cuda-core", "cuda-bindings", "cuda-pathfinder", "nvidia-nvjitlink", "nvidia-nvvm")
 _BUILDS: dict[str, Build] = {}
 _CUDA_TYPES: dict[type, bool] = {}
@@ -142,6 +143,7 @@ class Encoded(Staged):
     errors: ProgramErrors | None = None
     origin: Callable[[], LaunchOrigin] | None = None
     failure: ctypes.c_uint64 | None = None
+    placed: bool = True
 
     def start(self, stream: Stream, arguments: Sequence[HostArgument]) -> None:
         """Queue the launch, in its span while a profiling session collects them."""
@@ -184,7 +186,9 @@ class Encoded(Staged):
     def prepare(self) -> Prepared | None:
         """The launch with a slot of its own for each tensor argument's pointer, which each start writes in place. A
         struct's tensors keep the pointers they were encoded with: a call takes a prepared launch only with the very
-        struct it was encoded for."""
+        struct it was encoded for. None for a launch of storage that is not `_placed`, whose offsets are its own."""
+        if not self.placed:
+            return None
         pointers = _pointers(self.abi)
         places = (place for place, (_, kind) in enumerate(self.abi) if isinstance(kind, TensorType))
         parameters, slots = list(self.parameters), []
@@ -197,9 +201,11 @@ class Encoded(Staged):
 
     def rebound(self, arguments: Sequence[HostArgument]) -> Encoded:
         """The launch encoded for `arguments`, tensors of the views it was encoded for: each tensor's shape, strides
-        and offset are the same values, so only its pointer is replaced, unless a struct holds a tensor."""
-        if _holds_tensor(self.abi):
-            return replace(self, parameters=_c_arguments(self.abi, arguments))
+        and offset are the same values, so only its pointer is replaced, unless a struct holds a tensor or some storage,
+        here or there, is not `_placed`."""
+        if _holds_tensor(self.abi) or not (self.placed and _placed(arguments)):
+            whole = _c_arguments(self.abi, arguments)
+            return replace(self, parameters=whole, failure=None, placed=_placed(arguments))
         pointers, parameters = _pointers(self.abi), list(self.parameters)
         tensors = (
             argument
@@ -224,6 +230,8 @@ class PreparedLaunch(Prepared):
         encoded = self._encoded
         if encoded.errors is not None or encoded.cluster is not None or (grid := encoded.grid) is None:
             return None
+        if not _placed(arguments):
+            return None
         values = list(encoded.parameters)
         for place, slot in self._slots:
             if not isinstance(tensor := arguments[place], LaunchTensor):
@@ -240,7 +248,9 @@ class PreparedLaunch(Prepared):
             for place, slot in self._slots:
                 if not isinstance(tensor := arguments[place], LaunchTensor):
                     raise TypeError(f"{self._encoded.name}: argument {place} is not a device tensor, as when prepared")
-                slot.value = tensor.pointer
+                if (address := tensor.pointer) % ALIGNMENT:
+                    return self._encoded.rebound(arguments).start(stream, arguments)
+                slot.value = address
             self._encoded.start(stream, arguments)
 
 
@@ -484,6 +494,7 @@ class CudaPythonBackend(Backend):
             abi=kernel.abi,
             errors=kernel.errors,
             origin=current_origin(),
+            placed=_placed(arguments),
         )
 
     def _resident(
@@ -824,12 +835,20 @@ def _slots(name: str, kind: ParamType) -> tuple[Slot, ...]:
 
 
 def _c_arguments(abi: Sequence[tuple[str, ParamType]], arguments: Sequence[HostArgument]) -> tuple[Argument, ...]:
-    """The C values of one launch in the ABI's order: each parameter's fields as `flatten` yields them, as ctypes."""
+    """The C values of one launch in the ABI's order: each parameter's fields as `flatten` yields them, as ctypes, each
+    tensor pointer on ALIGNMENT bytes, which a kernel's vector accesses count on."""
     return tuple(
         _c_value(slot, number)
         for (name, kind), argument in zip(abi, arguments, strict=True)
-        for slot, number in zip(_slots(name, kind), flatten(name, kind, _value(argument)), strict=True)
+        for slot, number in zip(_slots(name, kind), flatten(name, kind, _value(argument), ALIGNMENT), strict=True)
     )
+
+
+def _placed(arguments: Sequence[HostArgument]) -> bool:
+    """Whether the storage of every tensor argument starts on ALIGNMENT bytes, as memory krn allocates does and
+    imported memory may not: a launch then passes each pointer and offset as the tensor holds them, so a tensor of the
+    same view takes the launch with its pointer alone replaced."""
+    return not any(isinstance(argument, LaunchTensor) and argument.pointer % ALIGNMENT for argument in arguments)
 
 
 def _value(argument: HostArgument) -> Value:

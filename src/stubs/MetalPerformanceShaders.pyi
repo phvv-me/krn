@@ -15,6 +15,9 @@ class MPSMatrix:
     @classmethod
     def alloc(cls) -> MPSMatrix: ...
     def initWithBuffer_descriptor_(self, buffer: Metal.MTLBuffer, descriptor: MPSMatrixDescriptor) -> MPSMatrix: ...
+    def initWithBuffer_offset_descriptor_(
+        self, buffer: Metal.MTLBuffer, offset: int, descriptor: MPSMatrixDescriptor
+    ) -> MPSMatrix: ...
 
 class MPSMatrixMultiplication:
     @classmethod

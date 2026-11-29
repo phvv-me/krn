@@ -1,13 +1,20 @@
 import weakref
 from collections.abc import Callable, Hashable, Sequence
 from dataclasses import is_dataclass
-from functools import partial
 from typing import TYPE_CHECKING
 
 import numpy as np
 
 from ...compiler.dtypes import Sketch, is_sketch_type
-from ...frontend.kernel import Kernel, holds_device_values, numbers_partial, tensors_partial, view_key
+from ...frontend.kernel import (
+    Binding,
+    Kernel,
+    Keyword,
+    holds_device_values,
+    numbers_partial,
+    tensors_partial,
+    view_key,
+)
 from ...frontend.memory import Tensor
 from .. import operation
 from ..forms import Form
@@ -24,22 +31,10 @@ type Held = Kept | Binding
 type Place = int | tuple[int, int]
 
 
-class Binding:
-    """A partial of a kernel as a launch holds it: the kernel by identity, the keyword names, and each value the
-    partial binds as `Repeat` holds an argument, so another partial of the same kernel over the same tensors and
-    numbers is the same call."""
-
-    __slots__ = ("kernel", "names", "values")
-
-    def __init__(self, bound: partial, kept: Callable[[HostArgument], Kept]) -> None:
-        self.kernel, self.names = bound.func, tuple(bound.keywords)
-        self.values = tuple(map(kept, (*bound.args, *bound.keywords.values())))
-
-    def binds(self, given: HostArgument) -> bool:
-        if not isinstance(given, partial) or given.func is not self.kernel or tuple(given.keywords) != self.names:
-            return False
-        values = (*given.args, *given.keywords.values())
-        return len(values) == len(self.values) and all(map(_is_same, self.values, values, strict=True))
+def placed[V: Keyword](values: Sequence[V], places: Sequence[Place]) -> list[V | np.ndarray | Tensor]:
+    """The value at each place among a call's values: the value at a position, or the tensor at `(position, n)`, the
+    n-th tensor that the partial at that position binds."""
+    return [values[place] if isinstance(place, int) else tensors(values[place[0]])[place[1]] for place in places]
 
 
 class Repeat:
@@ -59,10 +54,7 @@ class Repeat:
     ) -> None:
         self.staged, self.places, self.stamp = staged, places, stamp
         self._forget = forget
-        self._held: tuple[Held, ...] = tuple(
-            Binding(argument, self._kept) if tensors_partial(argument) else self._kept(argument)
-            for argument in arguments
-        )
+        self._held: tuple[Held, ...] = tuple(map(self._kept, arguments))
 
     def operands(self, arguments: tuple[HostArgument, ...]) -> tuple[HostArgument, ...] | None:
         """The values the encoded launch takes from a call's arguments, or None for another call."""
@@ -70,21 +62,11 @@ class Repeat:
             return None
         if not operation.current(self.stamp):
             return None
-        return self.values(arguments)
+        return tuple(placed(arguments, self.places))
 
-    def positions(self) -> tuple[int, ...] | None:
-        """The places when each is an argument's position, None when a partial binds one of the values."""
-        places = tuple(place for place in self.places if isinstance(place, int))
-        return places if len(places) == len(self.places) else None
-
-    def values(self, arguments: tuple[HostArgument, ...]) -> tuple[HostArgument, ...]:
-        """The values at this launch's places in a call's arguments."""
-        return tuple(
-            arguments[place] if isinstance(place, int) else tensors(arguments[place[0]])[place[1]]
-            for place in self.places
-        )
-
-    def _kept(self, argument: HostArgument) -> Kept:
+    def _kept(self, argument: HostArgument) -> Held:
+        if tensors_partial(argument):
+            return Binding(argument, lambda _: self._forget(self))
         if isinstance(argument, Tensor) or holds_device_values(argument):
             return weakref.ref(argument, lambda _: self._forget(self))
         if is_sketch_type(argument) or isinstance(argument, Kernel | Form) or is_dataclass(argument):

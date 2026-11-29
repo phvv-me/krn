@@ -270,6 +270,8 @@ class Target(metaclass=Vendor):
     _printed_matrix_unit: ClassVar[MatrixUnit] = MatrixUnit.NONE
     _wide_store_bytes: ClassVar[int] = 1
     _resident_blocks: ClassVar[int] = 0
+    # the bytes every tensor pointer of a launch is a multiple of, 0 where a launch passes pointers as they are
+    tensor_alignment: ClassVar[int] = 0
 
     @property
     def library_workspace_bytes(self) -> int:
@@ -440,6 +442,7 @@ class NV(Target):
     _printed_matrix_unit: ClassVar[MatrixUnit] = MatrixUnit.MMA_16X8X16
     _wide_store_bytes: ClassVar[int] = 16
     _resident_blocks: ClassVar[int] = 2048
+    tensor_alignment: ClassVar[int] = 16
     prints_fast_form: ClassVar[bool] = True
     libraries: ClassVar[frozenset[str]] = frozenset({"cublaslt", "cusparse", "cusolver"})
     printf: ClassVar[bool] = True
@@ -595,7 +598,7 @@ class Apple(Target):
     _resident_blocks: ClassVar[int] = 64
     libraries: ClassVar[frozenset[str]] = frozenset({"mps"})
     library_preference: ClassVar[Mapping[str, tuple[str, ...]]] = MappingProxyType(
-        {"matmul": ("ours", "mps"), "cholesky": ("ours",)}
+        {"matmul": ("mps", "ours"), "cholesky": ("ours",)}
     )
     prints_fast_form: ClassVar[bool] = True
     atomic_native: ClassVar[Mapping[str, frozenset[str]]] = MappingProxyType(

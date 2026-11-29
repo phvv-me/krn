@@ -52,6 +52,7 @@ type Comparable = Keyword | str | tuple[Kernel, tuple[str, ...], tuple[tuple[str
 type Held = (
     tuple[weakref.ref[Tensor], tuple[View, Device]]
     | tuple[weakref.ref[DataclassInstance], None]
+    | tuple[Binding, None]
     | tuple[type, Comparable]
 )
 type Rest = tuple[
@@ -349,6 +350,31 @@ def tensors_partial(value: Keyword) -> TypeGuard[partial]:
     )
 
 
+class Binding:
+    """A partial of a kernel that binds device tensors (`tensors_partial`), as a kept launch holds it: the kernel by
+    identity, the keyword names, each tensor weakly by identity and each number by type and text. Another partial of
+    the same kernel over the same tensors and numbers is the same call, and `forget` hears of a tensor that died."""
+
+    __slots__ = ("kernel", "names", "values")
+
+    def __init__(self, bound: partial, forget: Callable[[weakref.ref[Tensor]], None] | None = None) -> None:
+        self.kernel, self.names = bound.func, tuple(bound.keywords)
+        self.values = tuple(
+            weakref.ref(item, forget) if isinstance(item, Tensor) else (type(item), repr(item))
+            for item in (*bound.args, *bound.keywords.values())
+        )
+
+    def binds(self, given: Keyword) -> bool:
+        """Whether `given` is a partial of this kernel over these tensors and numbers."""
+        if not isinstance(given, partial) or given.func is not self.kernel or tuple(given.keywords) != self.names:
+            return False
+        values = (*given.args, *given.keywords.values())
+        return len(values) == len(self.values) and all(
+            held() is value if isinstance(held, weakref.ref) else (type(value), repr(value)) == held
+            for held, value in zip(self.values, values, strict=True)
+        )
+
+
 def holds_device_values(value: Keyword) -> TypeGuard[DataclassInstance]:
     """Whether a value is a @struct of device tensors and numbers, with a tensor among them: frozen, the very struct
     passes the same values to every launch, and another struct is another launch."""
@@ -388,6 +414,8 @@ class Recent:
     @staticmethod
     def _matched(held: Held, value: Keyword) -> Match | None:
         """How one value matches what holds it, or None."""
+        if isinstance(binding := held[0], Binding):
+            return Match.EXACT if binding.binds(value) else None
         if not isinstance(tensor := held[0], weakref.ref):
             return Match.EXACT if held[1] is value or held == (type(value), _comparable(value)) else None
         if tensor() is value:
@@ -405,6 +433,8 @@ class Recent:
                 held.append((weakref.ref(value), (view_key(value), value.device)))
             elif holds_device_values(value):
                 held.append((weakref.ref(value), None))
+            elif tensors_partial(value):
+                held.append((Binding(value), None))
             elif (
                 isinstance(value, bool | int | float | Kernel)
                 or is_sketch_type(value)
@@ -426,8 +456,7 @@ class Recent:
         """Queue the prepared launch on a call of `values` that matches this one, or return False."""
         if (replay := self.replay) is None or self.match(values, rest) is None:
             return False
-        operands = tuple([value for value in map(values.__getitem__, replay.order) if not isinstance(value, type)])
-        return self.launcher.replay(replay, operands)
+        return self.launcher.replay(replay, replay.operands(values))
 
     def match(self, values: tuple[Keyword, ...], rest: Rest) -> Match | None:
         """How a call of `values` matches the kept one, or None."""
@@ -450,9 +479,15 @@ def _is_held(held: Held, value: Keyword) -> bool:
 
 
 def _sharing(values: Iterable[Keyword]) -> tuple[int, ...]:
-    """For each tensor among `values`, the position of the first one on its storage: which arguments share bytes. Two
-    calls whose tensors have the same views and share storage alike are the same launch."""
-    storages = [id(value.allocation) for value in values if isinstance(value, Tensor)]
+    """For each tensor among `values`, those a partial binds included, the position of the first one on its storage:
+    which arguments share bytes. Two calls whose tensors have the same views and share storage alike are the same
+    launch."""
+    storages = [
+        id(tensor.allocation)
+        for value in values
+        for tensor in ((*value.args, *value.keywords.values()) if isinstance(value, partial) else (value,))
+        if isinstance(tensor, Tensor)
+    ]
     return tuple(storages.index(storage) for storage in storages)
 
 

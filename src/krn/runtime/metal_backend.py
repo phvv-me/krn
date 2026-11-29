@@ -344,6 +344,14 @@ class AppleStream(Stream, MetalStream):
         observe(command, dispatch.name, dispatch.grid, dispatch.threads, dispatch.shared_bytes)
         return command
 
+    def encode(self, work: Callable[[MTLCommandBuffer], None]) -> MTLCommandBuffer:
+        self._refuse_capture("a vendor kernel")
+        self._device.commands.commit()
+        command = self._device.queue.commandBuffer()
+        work(command)
+        command.commit()
+        return command
+
     @staticmethod
     def _bind(encoder: MTLComputeCommandEncoder, dispatch: Dispatch) -> None:
         """Bind each buffer of a dispatch at its index and the argument block after them."""
