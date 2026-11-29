@@ -99,9 +99,16 @@ convention (Apple's float-to-half conversion saturates, krn's fp8 saturates as N
     gigabytes of convolution outputs on the Mac (a marker is now due by bytes held too); and a row that overruns
     leaves its work on the GPU under the next rows of the session, so the Mac's heavy folders were measured one
     problem a session.
+  - **The Mac's half-float maps and activations** (about 32 cells) were not bound by krn's function bodies, as the
+    line above this one said for a few hours: `abs` took the same 1.65 ms for 67 M float16 values as the others,
+    against MPSGraph's 1.3 ms. The maps family kernel ran an element a thread; as tiles (a block a run of 4096) it
+    takes 1.21 ms, and sin, log1p and the rest follow (1.3 to 1.5 ms). `maps.each` runs tiles on an Apple GPU and
+    an element a thread elsewhere, since on the RTX 5080 the tile form is level for light functions and slower for
+    gamma and gammaln. Computing in float16 itself was tried first and withdrawn: it gained four cells and put elu
+    and selu outside their tolerance. M4 Pro: 264 of 332.
   - **Still open on the Mac**: 3-D convolutions through MPSGraph are 2x to 3x behind MLX's own kernels; the smallest
-    problems pay MPSGraph's 100 us a call against MLX's 32 us; the half-float maps and activations are bound by
-    krn's own function bodies, which torch replaces with Metal's fast ones; poolings have no library call in krn.
+    problems pay MPSGraph's 100 us a call against MLX's 32 us; normalizations (11 cells) and scans (1.5x behind
+    MLX); poolings and positions have no library call in krn.
 
 ## Results so far {#board-results}
 A DuckDB summary of the recorded rows (`/tmp/krn/il/manager/board_r1.sql`, `board_r2.sql`): per folder, type and arch,

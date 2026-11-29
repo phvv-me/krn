@@ -21,5 +21,5 @@ def check(data, bench, device):
     (x,) = data.inputs
     held = krn.tensor(x, device=device).reshape(-1)
     y = krn.empty(held.shape, dtype=held.dtype, device=device)
-    bench(each[device])(held, y, fn=new_gelu, acc=T.f32)
+    bench(each)(held, y, fn=new_gelu, acc=T.f32)
     data.check(y.numpy().reshape(x.shape))

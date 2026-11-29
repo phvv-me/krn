@@ -21,13 +21,12 @@ The dated sections this page held until 2026-11-18, the log of `krn.math` it hel
 - **2026-11-29, board 6** ([#board-6](05-profiling/board-campaigns.md#board-6)): `main` is 116 commits ahead of
   `origin/main` at `6e5adab`, nothing pushed. The leaderboard has 63 folders (105 before) and ran on three machines
   at every type a problem names. krn is within 70% of the fastest other version in **312 of 324 cells on the RTX
-  5080, 210 of 211 on the RTX 4090 and 237 of 332 on the M4 Pro** (309, 207 and 198 at `29f7e30`). The session's
+  5080, 210 of 211 on the RTX 4090 and 264 of 332 on the M4 Pro** (309, 207 and 198 at `29f7e30`). The session's
   goal, 70% in every cell, is not met. On the cards 13 cells are left: 8 forward convolutions behind Triton's
   implicit GEMM, the cross entropy at two half types, R1's two scans, M1's staged ring, and the cluster problem
-  that sm_89 cannot run. On the Mac 95 are left: 3-D convolutions through MPSGraph (2x to 3x behind MLX), the
-  half-float maps and activations (krn's own function bodies against Metal's fast ones), poolings and positions
-  (no library call), scans (1.5x), the smallest problems (MPSGraph's 100 us a call), and 7 that need hardware the
-  Apple GPU lacks.
+  that sm_89 cannot run. On the Mac 68 are left: 18 convolutions (3-D through MPSGraph, 2x to 3x behind MLX, and
+  the smallest, which pay MPSGraph's 100 us a call), 11 normalizations, 6 poolings (no library call), 5 products,
+  4 scans (1.5x behind MLX), positions, a few small launches, and 7 that need hardware the Apple GPU lacks.
 - **The evening's work** (`74bd692`, `ace060a`, `6e5adab`): sources read once (import 10.1 to 3.4 s); runs of 16
   bytes in one access on NVIDIA; digamma at f32 in one division; partials on the hot launch; the MPS product and
   MPSGraph convolutions, reductions and scans on the Mac; the library contest and the stream's holds bounded. The

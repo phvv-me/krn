@@ -151,7 +151,7 @@ def _plain(name: str, label: str, device: Device) -> bool:
         pytest.skip(f"{name} has no finite result inside {label}")
     source = krn.tensor(x, device=device)
     out = krn.empty(source.shape, dtype=element, device=device)
-    each[device](source, out, fn=function, acc=T.f32)
+    each(source, out, fn=function, acc=T.f32)
     got = out.numpy()[held]
     places = _places(got, want[held], dtype)
     worst = int(np.argmax(places))
