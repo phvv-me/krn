@@ -1,15 +1,18 @@
+from collections.abc import Callable
 from dataclasses import replace
 from functools import cache
 from hashlib import sha256
 from pathlib import Path
+from weakref import WeakKeyDictionary
 
 from ..compiler.contract import Reproducibility
 from ..facts.targets import Apple, Feature, Target
 from ..frontend.geometry import Items, Tiles
+from ..frontend.tensor import Tensor
 from ..la.sparse import NM, Coo, clear, spmm, spmv, spmv_coo, spmv_vector
 from ..lang.nv import loaded, nm_matmul, sparse_unit_refusal
-from ..runtime.api import Stream, default_device
-from ..types.numbers.floating import bf16, f16, f32, f64, name_of, widens_to
+from ..runtime.api import Device, Stream, current_stream, default_device
+from ..types.numbers.floating import FloatingPoint, bf16, f16, f32, f64, name_of, widens_to
 from .candidates import (
     Epilogue,
     MatmulCandidate,
@@ -51,6 +54,20 @@ def _nm_version() -> str:
     return _digest("../lang/nv/__init__.py", "../la/sparse.py", "../_internals/nvvm/sparse_mma.py")
 
 
+_EMPTY_BIAS: WeakKeyDictionary[Device, dict[type[FloatingPoint], Tensor]] = WeakKeyDictionary()
+
+
+def _no_bias(device: Device, dtype: type[FloatingPoint]) -> Tensor:
+    """The tensor a product with no bias passes the epilogue kernel, which never reads it: made once for each device
+    and type, since making it took 27 of the 49 us a call of this product cost over a launch at 256 cubed (2026-11-30).
+    It has 4,096 elements, since a launch that passes a tensor of one element costs 15 us more on the M4 Pro than one
+    that passes one of 4,096 (2026-11-30; the cause is not found)."""
+    held = _EMPTY_BIAS.setdefault(device, {})
+    if dtype not in held:
+        held[dtype] = device._empty(dtype, 4096)
+    return held[dtype]
+
+
 class _KernelVersion:
     def library_version(self) -> str:
         return _kernel_version()
@@ -77,16 +94,34 @@ class Ours(_KernelVersion, MatmulCandidate):
         return None
 
     def run(self, problem: Problem, operands: Operands, stream: Stream) -> None:
-        a, b, out = operands.a, operands.b, operands.out
-        bias = operands.bias or stream.device._empty(a.dtype, 1)
+        self.prepare(problem, operands, stream)()
+
+    def prepare(self, problem: Problem, operands: Operands, stream: Stream) -> Callable[[], None]:
+        """The launch of this product with what it holds made once: the empty bias a product with none takes, the
+        tiling, and the launch geometry. The call it returns takes no argument and enqueues the kernel."""
+        a, b, out, device = operands.a, operands.b, operands.out, stream.device
+        bias = operands.bias or _no_bias(stream.device, a.dtype)
         flags = FLAGS[problem.epilogue]
-        with stream:
-            if (schedule := schedule_of(stream.device.target, problem)) is None:
-                matmul_epilogue[MatmulTiling(**flags)](a, b, bias, out)
+        if (schedule := schedule_of(stream.device.target, problem)) is None:
+            tiling, launch = MatmulTiling(**flags), None
+        else:
+            rows, cols, step, threads = schedule
+            tiling = MatmulTiling(bm=rows, bn=cols, bk=step, **flags)
+            launch = replace(Tiles(out.shape, (rows, cols)).blocks, threads=threads)
+
+        def enqueue() -> None:
+            if launch is None:
+                matmul_epilogue[tiling](a, b, bias, out)
             else:
-                rows, cols, step, threads = schedule
-                launch = replace(Tiles(out.shape, (rows, cols)).blocks, threads=threads)
-                matmul_epilogue[MatmulTiling(bm=rows, bn=cols, bk=step, **flags)](a, b, bias, out, launch=launch)
+                matmul_epilogue[tiling](a, b, bias, out, launch=launch)
+
+        def run() -> None:
+            if (current_stream.get() or device.default_stream) is stream:
+                return enqueue()
+            with stream:
+                enqueue()
+
+        return run
 
 
 # The schedules of the product on an Apple GPU, as (rows, columns, K step, threads) of one block: the sweeps of

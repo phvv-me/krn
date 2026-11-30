@@ -4,17 +4,17 @@ import os
 import sys
 import warnings
 import weakref
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Hashable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from functools import cache
+from functools import cache, partial
 from math import prod
 from threading import Thread
 from typing import TYPE_CHECKING, TypeGuard, overload
 
 from .._devices.access import require_stream_owner
-from .._internals.dataclass import node
+from .._internals.dataclass import node, value
 from ..cache.tuning import TuningDb as TuningDb
-from ..compiler.arithmetic_spec import ArithmeticSpec
+from ..compiler.arithmetic_spec import ArithmeticSpec, Family
 from ..compiler.contract import NumericContract, Reproducibility
 from ..compiler.envelope import Envelope
 from ..compiler.performance import warn_once
@@ -27,6 +27,7 @@ from ..runtime.api import Device, Event, Stream, current_stream, default_device,
 from ..runtime.settings import Settings, current_settings, retained
 from ..types.numbers.floating import (
     FloatingPoint,
+    bf16,
     f4e2m1,
     f6e2m3,
     f6e3m2,
@@ -46,7 +47,7 @@ from ..types.numbers.floating import (
 if TYPE_CHECKING:
     from ..la.sparse import N2M4, NM, Coo, Rows
 
-from ..lang.apple import mps, npu
+from ..lang.apple import mps, mpsgraph, npu
 from ..lang.nv import cublas, cublaslt, cusparse
 from . import lib_kernels, lib_ours
 from .candidates import (
@@ -194,6 +195,21 @@ class Dispatcher:
         envelope = self._envelope(candidate, problem, tuning) if _bit_exact(realized.guarantee) else None
         effective = self._effective(candidate, problem)
         return replace(realized, operation=problem.op, algorithm=candidate.name, envelope=envelope, effective=effective)
+
+    def named(self, problem: Problem, algorithm: str) -> Realized:
+        """What a body of the target's own, which the dispatcher does not list, guarantees for the problem: the device's
+        arithmetic, under the contract the scope realizes, which a call that asks for more is refused by name."""
+        problem = self.resolved(problem)
+        realized = resolve(self.scope, problem.requirement)
+        if realized.guarantee is not Reproducibility.NATIVE:
+            raise LibraryTargetError(
+                f"lib.{problem.op}={algorithm}",
+                self.target.arch,
+                f"{algorithm} guarantees native, not reproducibility={realized.guarantee}",
+                "use lib.mode=auto, or run it as ours",
+            )
+        effective = ArithmeticSpec(family=Family.MATRIX)
+        return replace(realized, operation=problem.op, algorithm=algorithm, envelope=None, effective=effective)
 
     def _refuse_streams(self, candidate: Candidate, problem: Problem, streams: int) -> None:
         """Refuse a launch whose contract the `streams` it shares break, naming the setting that restores it."""
@@ -484,9 +500,6 @@ def _dispatcher(key: str, target: Target) -> Dispatcher:
     snapshot = _snapshots[key]
     machine = System.detect()
     listed: list[Candidate] = [*lib_ours.CANDIDATES]
-    if "MetalPerformanceShaders" in machine.libraries:
-        listed += mps.CANDIDATES
-        listed += npu.CANDIDATES
     if "cublaslt" in target.libraries:
         listed += cublaslt.CANDIDATES
     if "cusparse" in target.libraries:
@@ -575,6 +588,111 @@ def _refuse_precision(problem: Problem, target: Target) -> None:
         )
 
 
+def _class_of(operands: Operands, problem: Problem, stream: Stream | None) -> Hashable:
+    """The problem of a product as the choice of its body reads it: the types, the size class of each extent, and what
+    else changes which body takes it."""
+    sizes = tuple(extent.bit_length() for extent in problem.shape)
+    return problem.dtypes, sizes, problem.epilogue, problem.precision, problem.requirement, operands.bias is None
+
+
+def _pinned() -> str | None:
+    """The body `lib.matmul` (or `lib.mode`) pins the product to, or None to let the fastest take it."""
+    lib = current_settings().lib
+    mode = lib.matmul or lib.mode
+    return None if mode == "auto" else mode
+
+
+def _prepared_portable(operands: Operands, problem: Problem, stream: Stream | None) -> Callable[[], None]:
+    """The launch of what the dispatcher chooses for the problem, with what that candidate builds on every call made
+    once (the kernel, its tiling and launch geometry), or the dispatcher's own launch for one that holds none."""
+    device = operands.out.device
+    stream = stream or device.launch_stream()
+    dispatch = dispatcher(device.target)
+    candidate = dispatch.choose(MatmulCandidate, problem, capturing=False, operands=operands)
+    if (prepare := getattr(candidate, "prepare", None)) is None:
+        return partial(dispatch.launch, MatmulCandidate, problem, operands, stream)
+    return prepare(problem, operands, stream)
+
+
+@partial(General, key=_class_of, pin=_pinned, prepare=_prepared_portable)
+def multiplied(operands: Operands, problem: Problem, stream: Stream | None) -> None:
+    """The product of `operands`, queued on `stream`: the library's candidates for the target, krn's own kernel and
+    the vendor's (`dispatcher`), or on a device with a matrix engine of its own the body that is fastest for the
+    problem, measured once on its first call."""
+    stream = stream or operands.out.device.launch_stream()
+    try:
+        dispatcher(operands.out.device.target).launch(MatmulCandidate, problem, operands, stream)
+    except NoCandidate as refused:
+        if isinstance(refused, LibraryTargetError):
+            raise
+        raise Declined(str(refused)) from refused
+
+
+def _native(problem: Problem, who: str) -> None:
+    """Refuse, naming `who`, what a vendor body does not take of a product: an epilogue, a reduced precision, a
+    numerical guarantee or arithmetic its library does not report. The portable body refuses or runs those."""
+    contract = problem.contract
+    if problem.epilogue is not Epilogue.NONE:
+        raise Declined(f"{who} has no {problem.epilogue} epilogue")
+    if problem.precision not in (Compute.EXACT, Compute.STRICT):
+        raise Declined(f"{who} has no {problem.precision} precision contract")
+    if contract.reproducibility is not Reproducibility.NATIVE or contract.invariance or problem.arithmetic is not None:
+        raise Declined(f"{who} guarantees the arithmetic of the device, and the call asks for more")
+
+
+def _discarding(prepared: Callable[[], Matrix] | Callable[[], Tensor]) -> Callable[[], None]:
+    """What a prepared product of a vendor module runs, which returns its result, as a body returns nothing."""
+
+    def run() -> None:
+        prepared()
+
+    return run
+
+
+def _no_body(refused: Declined, target: Target) -> NoCandidate:
+    """The refusal of a product that no body took, as `lib.matmul` raises it: by name of the pin that limited the call
+    where there is one, else the reasons of the bodies."""
+    if (pin := _pinned()) is not None:
+        return LibraryTargetError(f"lib.matmul={pin}", target.arch, str(refused), "use lib.mode=auto")
+    return NoCandidate(str(refused))
+
+
+def _prepared_neural_engine(operands: Operands, problem: Problem, stream: Stream | None) -> Callable[[], None]:
+    _native(problem, "the NPU")
+    return _discarding(npu.prepare(operands.a, operands.b, operands.out, stream=stream))
+
+
+@multiplied.on(Apple, label="npu", prepare=_prepared_neural_engine)
+def neural_engine(operands: Operands, problem: Problem, stream: Stream | None) -> None:
+    """The Neural Engine beside the GPU, for a float16 product too large for the GPU alone to be as fast."""
+    _prepared_neural_engine(operands, problem, stream)()
+
+
+def _prepared_mps(operands: Operands, problem: Problem, stream: Stream | None) -> Callable[[], None]:
+    _native(problem, "MPS")
+    return _discarding(mps.prepare(operands.a, operands.b, operands.out, stream=stream))
+
+
+@multiplied.on(Apple, label="mps", prepare=_prepared_mps)
+def metal_performance_shaders(operands: Operands, problem: Problem, stream: Stream | None) -> None:
+    """MPS's matrix multiplication, for float16 and float32."""
+    _prepared_mps(operands, problem, stream)()
+
+
+def _prepared_graph(operands: Operands, problem: Problem, stream: Stream | None) -> Callable[[], None]:
+    _native(problem, "MPSGraph")
+    if problem.dtypes != (bf16, bf16, bf16):
+        raise Declined("MPSGraph takes the product of bfloat16 matrices; MPS takes float16 and float32 ones")
+    return _discarding(mpsgraph.prepare(operands.a, operands.b, operands.out, stream=stream))
+
+
+@multiplied.on(Apple, label="mpsgraph", prepare=_prepared_graph)
+def metal_graph(operands: Operands, problem: Problem, stream: Stream | None) -> None:
+    """MPSGraph's compiled product, for bfloat16, which MPS has no type for: it is no faster than MPS in float16 or
+    float32, and in float16 twice as slow (roadmap/05-profiling/product-schedules.md#apple-matmul-table)."""
+    _prepared_graph(operands, problem, stream)()
+
+
 @overload
 def matmul[S: fp](
     a: Matrix[S],
@@ -645,8 +763,64 @@ def matmul(
         _warn_reduced_accumulation(precision, device.target.arch, Span(caller.f_code.co_filename, caller.f_lineno, 1))
     dtypes = (left.dtype, right.dtype, result.dtype)
     problem = _matmul_problem(left, right, dtypes, device.target, precision, epilogue, options, requirement)
-    dispatcher(device.target).launch(MatmulCandidate, problem, Operands(left, right, result, bias), stream)
+    problem = dispatcher(device.target).resolved(problem)
+    try:
+        multiplied(Operands(left, right, result, bias), problem, stream)
+    except Declined as refused:
+        raise _no_body(refused, device.target) from refused
     return result
+
+
+@value
+class MatmulPlan:
+    """A product made ready to run again: the body that is fastest for it is chosen, and what that body builds on every
+    call (a vendor kernel and its matrix descriptors, a compiled graph, a Neural Engine program and its surfaces, a krn
+    kernel with its launch geometry) is built once. `plan()` queues the product on the stream the plan was made on and
+    returns `out`; it reads and writes the tensors as they are when it runs, so a loop that changes them in place
+    multiplies the new values. A plan is for one thread at a time."""
+
+    out: Tensor
+    algorithm: str
+    run: Callable[[], None]
+
+    def __call__(self) -> Tensor:
+        self.run()
+        return self.out
+
+
+@retained
+def plan_matmul(
+    a: Matrix,
+    b: Matrix,
+    *,
+    precision: Precision = Compute.EXACT,
+    epilogue: Epilogue = Epilogue.NONE,
+    bias: Vector | None = None,
+    out: Matrix | None = None,
+    options: LibOptions | None = None,
+    requirement: OperationRequirement | None = None,
+) -> MatmulPlan:
+    """The product `matmul(a, b, ...)` of these tensors as a plan (`MatmulPlan`) that runs it again with none of the
+    work of a call: the problem made, the body chosen and measured, the library's objects built. Making the plan runs
+    the product once, which is how the fastest body is chosen. Operands of a type no matrix unit multiplies as it is
+    stored (fp8 and narrower on an Apple GPU, the fp6 and fp4 types) are refused: a plan holds no conversion."""
+    device = _call_device(a, b, bias, out)
+    stream = current_stream.get() or device.default_stream
+    require_stream_owner(stream.device, device)
+    if _widened(a.dtype, device.target) or _widened(b.dtype, device.target):
+        raise NoCandidate(f"a plan multiplies its operands as they are stored, and {a.dtype} by {b.dtype} widens first")
+    result = out if out is not None else device._empty(product_type(a.dtype, b.dtype), a.shape[0], b.shape[1])
+    dtypes = (a.dtype, b.dtype, result.dtype)
+    problem = _matmul_problem(a, b, dtypes, device.target, Compute(precision), epilogue, options, requirement)
+    problem = dispatcher(device.target).resolved(problem)
+    operands = Operands(a, b, result, bias)
+    try:
+        run = multiplied.plan(operands, problem, stream)
+    except Declined as refused:
+        raise _no_body(refused, device.target) from refused
+    return MatmulPlan(
+        out=result, algorithm=multiplied.planned_label(operands, problem, stream) or multiplied.own, run=run
+    )
 
 
 def _plane(x: Tensor) -> TypeGuard[Matrix]:
@@ -736,7 +910,11 @@ def explain_matmul[A: fp, B: fp](
     problem = _matmul_problem(
         a, b, _read_types(a, b, device.target), device.target, Compute(precision), epilogue, options, requirement
     )
-    return dispatcher(device.target).realized(MatmulCandidate, problem)
+    dispatch = dispatcher(device.target)
+    held = Operands(a, b, a)  # the tensors say where the call is; the result's type is the problem's
+    if (label := multiplied.label(held, dispatch.resolved(problem), None)) not in ("", multiplied.own):
+        return dispatch.named(problem, label)
+    return dispatch.realized(MatmulCandidate, problem)
 
 
 @overload

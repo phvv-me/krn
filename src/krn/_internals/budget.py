@@ -23,6 +23,10 @@ class BoundedMap[K: Hashable, V]:
     def __getitem__(self, key: K) -> V:
         return self._items[key]
 
+    def get(self, key: K) -> V | None:
+        """The value under `key`, or None."""
+        return self._items.get(key)
+
     def __iter__(self) -> Iterator[K]:
         return iter(self._items)
 

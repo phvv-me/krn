@@ -10,9 +10,11 @@ from typing import TYPE_CHECKING
 from ..._internals.budget import BoundedMap
 from ..._internals.dataclass import value
 from ..._internals.metal_guards import metal_stream, metal_tensor
+from ...facts.targets import Apple
 from ...frontend.tensor import Tensor
 from ...layout import layout_of
-from ...runtime.api import Stream
+from ...lib.candidates import Declined
+from ...runtime.api import Stream, current_stream
 from ...types.numbers.floating import FloatingPoint, bf16, f16, f32
 from ...types.numbers.scalar import Scalar
 
@@ -66,14 +68,39 @@ def _code(dtype: type[Scalar]) -> int:
 _products: BoundedMap[Hashable, mpsg.MPSGraphExecutable] = BoundedMap()
 
 
-def multiply(a: Tensor, b: Tensor, out: Tensor, stream: Stream) -> None:
-    """Queue `out = a @ b` on `stream` as one compiled graph, made once for the type and the shapes: the matrices share
-    one type, float32, float16 or bfloat16, and the graph accumulates as the device does for it."""
+def refusal(a: Tensor, b: Tensor, out: Tensor) -> str | None:
+    """Why MPSGraph cannot multiply `a` by `b` into `out`, or None where it can."""
+    if not isinstance(a.device.target, Apple):
+        return f"MPSGraph multiplies Metal buffers, and {a.device.target.arch} tensors are not"
+    if len({a.dtype, b.dtype, out.dtype}) != 1 or a.dtype not in PRODUCT_TYPES:
+        names = ", ".join(each.dtype.__name__ for each in (a, b, out))
+        return f"MPSGraph takes the product of matrices of one type, float32, float16 or bfloat16, not {names}"
+    if not takes(a, b, out, types=PRODUCT_TYPES):
+        return "MPSGraph reads dense matrices from the start of their buffers"
+    return None
+
+
+def matmul(a: Tensor, b: Tensor, out: Tensor | None = None, *, stream: Stream | None = None) -> Tensor:
+    """`out = a @ b` as one compiled graph, made once for the type and the shapes and queued on `stream` (the current
+    one) without a wait, and `out`, made in the type of `a` when none is given. The matrices share one type, float32,
+    float16 or bfloat16, which MPSGraph accumulates as the device does for it; it is the route of bfloat16, which
+    `krn.lang.apple.mps` has no type for. It raises `Declined` for anything else, naming the reason."""
+    return prepare(a, b, out, stream=stream)()
+
+
+def prepare(a: Tensor, b: Tensor, out: Tensor | None = None, *, stream: Stream | None = None) -> Callable[[], Tensor]:
+    """What `matmul` does for these matrices with the graph compiled and the buffers' tensor data made once: the call it
+    returns takes no argument, queues the product and returns `out`."""
     import MetalPerformanceShaders as mps
     import MetalPerformanceShadersGraph as mpsg
 
+    stream = stream or current_stream.get() or a.device.default_stream
     if (queue := metal_stream(stream)) is None:
-        raise TypeError(f"MPSGraph encodes on a Metal command queue, and a {type(stream).__name__} has none")
+        raise Declined(f"MPSGraph encodes on a Metal command queue, and a {type(stream).__name__} has none")
+    if out is None:
+        out = a.device._empty(a.dtype, a.shape[0], b.shape[1])
+    if reason := refusal(a, b, out):
+        raise Declined(reason)
     left_held, right_held, out_held = (metal_tensor(matrix) for matrix in (a, b, out))
     assert left_held and right_held and out_held, "a product reads and writes Metal tensors"
     (m, k), n, code = a.shape, b.shape[1], _code(a.dtype)
@@ -98,6 +125,7 @@ def multiply(a: Tensor, b: Tensor, out: Tensor, stream: Stream) -> None:
         mpsg.MPSGraphTensorData.alloc().initWithMTLBuffer_shape_dataType_(each.buffer, list(matrix.shape), code)
         for each, matrix in zip((left_held, right_held, out_held), (a, b, out), strict=True)
     ]
+    result_tensor = out
 
     def encode(command: Metal.MTLCommandBuffer) -> Metal.MTLCommandBuffer:
         wrapped = mps.MPSCommandBuffer.commandBufferWithCommandBuffer_(command)
@@ -106,9 +134,13 @@ def multiply(a: Tensor, b: Tensor, out: Tensor, stream: Stream) -> None:
         )
         return wrapped.commandBuffer()
 
-    queue.encode(encode)
-    stream.produced((out,))
-    stream.keep(a, b, out)
+    def run() -> Tensor:
+        queue.encode(encode)
+        stream.produced((result_tensor,))
+        stream.keep(a, b, result_tensor)
+        return result_tensor
+
+    return run
 
 
 def _run(key: Hashable, build: Callable[[], Built], operands: Sequence[Tensor], out: Tensor, stream: Stream) -> None:

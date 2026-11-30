@@ -1,16 +1,26 @@
+"""Metal Performance Shaders' matrix multiplication, the GPU's own product kernel, as a plain function of krn tensors.
+
+`matmul(a, b, out)` multiplies float16 matrices, float32 matrices, or float16 matrices into a float32 result, in place
+in the tensors' Metal buffers and queued on the current stream, with no copy. A transposed view is read by a flag of the
+product, a row-strided one by its row pitch. `matmul` raises `Declined` for what MPS does not take (another type, a
+tensor that is not a Metal buffer of rows of adjacent elements), naming the reason, and `takes` answers the same
+question without calling. The host `@` (`krn.lib.matmul`) reaches it as the body `mps` of one `General`, and the Neural
+Engine's split gives it the rows the engine leaves (`first`).
+"""
+
 import platform
 import threading
+from collections.abc import Callable
 from functools import lru_cache
 from importlib.util import find_spec
 from typing import TYPE_CHECKING
 
 from ..._internals.metal_guards import metal_stream, metal_tensor
-from ...facts.targets import Apple, Target
+from ...facts.targets import Apple
 from ...frontend.memory import Matrix
-from ...lib.candidates import Declined, Epilogue, LayoutDeclined, MatmulCandidate, Op, Operands, Origin, Problem
-from ...runtime.api import Stream
-from ...types.numbers.floating import FloatingPoint, bf16, f16, f32, fp
-from . import mpsgraph
+from ...lib.candidates import Declined, LayoutDeclined
+from ...runtime.api import Stream, current_stream
+from ...types.numbers.floating import FloatingPoint, f16, f32
 
 if TYPE_CHECKING:
     import Metal
@@ -21,37 +31,27 @@ type Held = tuple[Metal.MTLBuffer, int, int, bool]
 
 # the types of a, b and the result that MPS multiplies: one float type, or float16 operands into a float32 result
 TAKEN = ((f16, f16, f16), (f32, f32, f32), (f16, f16, f32))
+VERSION = f"{platform.mac_ver()[0]}-r1"
 
 
-def multiply(
-    device: Metal.MTLDevice,
-    command: Metal.MTLCommandBuffer,
-    held: tuple[Held, ...],
-    shape: tuple[int, ...],
-    dtypes: tuple[type[FloatingPoint], ...],
-) -> None:
-    """Encode `out = a @ b`; `shape` is (m, n, k), `dtypes` those of a, b and out, and `held` are the three matrices,
-    each as `_held` gives it: its buffer, the byte offset of its first element, the bytes from one stored row to the
-    next, and whether it is stored transposed, which MPS reads by a flag of the product."""
+def unavailable() -> str | None:
+    """Why MPS cannot run on this machine: its Metal bindings are missing, so the import would fail on first use."""
+    if find_spec("Metal") is None or find_spec("MetalPerformanceShaders") is None:
+        return "the Metal and MetalPerformanceShaders bindings (PyObjC) are not installed on this machine"
+    return None
+
+
+def _matrix(place: Held, rows: int, columns: int, dtype: type[FloatingPoint]) -> mps.MPSMatrix:
+    """The MPSMatrix over the buffer of a matrix held as `_held` gives it; a transposed one is stored the other way."""
     import MetalPerformanceShaders as mps
 
     codes: dict[type[FloatingPoint], int] = {f32: mps.MPSDataTypeFloat32, f16: mps.MPSDataTypeFloat16}
-    (m, n, k) = shape
-
-    def matrix(place: Held, rows: int, columns: int, dtype: type[FloatingPoint]) -> mps.MPSMatrix:
-        buffer, offset, row_bytes, transposed = place
-        stored = (columns, rows) if transposed else (rows, columns)
-        descriptor = mps.MPSMatrixDescriptor.matrixDescriptorWithRows_columns_rowBytes_dataType_(
-            *stored, row_bytes, codes[dtype]
-        )
-        return mps.MPSMatrix.alloc().initWithBuffer_offset_descriptor_(buffer, offset, descriptor)
-
-    a, b, out = held
-    _product(
-        device, a[3], b[3], (m, n, k), threading.get_ident()
-    ).encodeToCommandBuffer_leftMatrix_rightMatrix_resultMatrix_(
-        command, matrix(a, m, k, dtypes[0]), matrix(b, k, n, dtypes[1]), matrix(out, m, n, dtypes[2])
+    buffer, offset, row_bytes, transposed = place
+    stored = (columns, rows) if transposed else (rows, columns)
+    descriptor = mps.MPSMatrixDescriptor.matrixDescriptorWithRows_columns_rowBytes_dataType_(
+        *stored, row_bytes, codes[dtype]
     )
+    return mps.MPSMatrix.alloc().initWithBuffer_offset_descriptor_(buffer, offset, descriptor)
 
 
 @lru_cache(maxsize=256)
@@ -81,81 +81,70 @@ def _held(matrix: Matrix) -> Held:
     raise LayoutDeclined(f"MPS reads rows of adjacent elements in a Metal buffer, and a view of {view} is not")
 
 
-class Mps(MatmulCandidate):
-    # the adapter's revision joins the system's version: before r1 it declined every problem, so a winner stored then
-    # was measured without it and is measured again
-    name, op, origin, version = "mps", Op.MATMUL, Origin.VENDOR, f"{platform.mac_ver()[0]}-r1"
+def refusal(a: Matrix, b: Matrix, out: Matrix) -> str | None:
+    """Why MPS cannot multiply `a` by `b` into `out`, or None where it can."""
+    if not isinstance(a.device.target, Apple):
+        return f"MPS multiplies Metal buffers, and {a.device.target.arch} tensors are not"
+    dtypes = (a.dtype, b.dtype, out.dtype)
+    if dtypes not in TAKEN:
+        names = ", ".join(d.__name__ for d in dtypes)
+        return f"MPS takes f16 or f32 in all three matrices, or f16 operands into f32, not {names}"
+    return None
 
-    def unavailable(self, target: Target) -> str | None:
-        """Why MPS cannot run on this machine: its Metal bindings are missing, so the import would fail on first use."""
-        if find_spec("Metal") is None or find_spec("MetalPerformanceShaders") is None:
-            return "the Metal and MetalPerformanceShaders bindings (PyObjC) are not installed on this machine"
-        return None
 
-    def refusal(self, problem: Problem, target: Target) -> str | None:
-        if not isinstance(target, Apple):
-            return f"MPS multiplies Metal buffers, and {target.arch} tensors are not"
-        if problem.dtypes not in TAKEN:
-            names = ", ".join(d.__name__ for d in problem.dtypes)
-            return f"MPS takes f16 or f32 in all three matrices, or f16 operands into f32, not {names}"
-        if problem.epilogue is not Epilogue.NONE:
-            return f"MPS has no {problem.epilogue} epilogue"
-        return None
+def takes(a: Matrix, b: Matrix, out: Matrix) -> bool:
+    """Whether `matmul` multiplies these matrices, by type: a layout it cannot read is refused at the call."""
+    return refusal(a, b, out) is None
 
-    def run[S: fp](self, problem: Problem, operands: Operands[S], stream: Stream) -> None:
-        self.run_rows(problem, operands, stream, 0)
 
-    def run_rows[S: fp](self, problem: Problem, operands: Operands[S], stream: Stream, first: int) -> None:
-        """Enqueue `out[first:] = a[first:] @ b`, the rows from `first` on, which the NPU leaves to the GPU when it
-        takes the rows before (`krn.lang.apple.npu`)."""
-        if (queue := metal_stream(stream)) is None:
-            raise Declined(f"MPS encodes on a Metal command queue, and a {type(stream).__name__} has none")
-        (a, a_offset, a_row, a_transposed), b, (out, out_offset, out_row, out_transposed) = (
-            _held(operands.a),
-            _held(operands.b),
-            _held(operands.out),
+def matmul(a: Matrix, b: Matrix, out: Matrix | None = None, *, first: int = 0, stream: Stream | None = None) -> Matrix:
+    """`out[first:] = a[first:] @ b` with MPS, queued on `stream` (the current one) and not waited for, and `out`: the
+    result is made in the type of `a` when none is given. `first` is the row to start at, for a product another device
+    shares. A transposed `out` is refused, as every type and layout MPS does not read."""
+    return _plan(a, b, out, first, stream)()
+
+
+def prepare(
+    a: Matrix, b: Matrix, out: Matrix | None = None, *, first: int = 0, stream: Stream | None = None
+) -> Callable[[], Matrix]:
+    """What `matmul` does for these matrices, with everything that depends on them made once: the kernel, the
+    descriptors, the stream's queue. The call it returns takes no argument, queues the product and returns `out`."""
+    return _plan(a, b, out, first, stream)
+
+
+def _plan(a: Matrix, b: Matrix, out: Matrix | None, first: int, stream: Stream | None) -> Callable[[], Matrix]:
+    """The queueing of the product of `a` by `b` rows `first` on, as a call that holds what it built: the kernel and the
+    three matrices over the buffers."""
+    stream = stream or current_stream.get() or a.device.default_stream
+    if (queue := metal_stream(stream)) is None:
+        raise Declined(f"MPS encodes on a Metal command queue, and a {type(stream).__name__} has none")
+    if out is None:
+        out = a.device._empty(a.dtype, a.shape[0], b.shape[1])
+    if reason := refusal(a, b, out):
+        raise Declined(reason)
+    (a_buffer, a_offset, a_row, a_transposed), b_held, (out_buffer, out_offset, out_row, out_transposed) = (
+        _held(a),
+        _held(b),
+        _held(out),
+    )
+    if out_transposed or (first and a_transposed):
+        raise LayoutDeclined("MPS writes rows of adjacent elements, and `out` is a transposed view")
+    m, k = a.shape
+    n = b.shape[1]
+    kernel = _product(out_buffer.device(), a_transposed, b_held[3], (m - first, n, k), threading.get_ident())
+    matrices = (
+        _matrix((a_buffer, a_offset + first * a_row, a_row, a_transposed), m - first, k, a.dtype),
+        _matrix(b_held, k, n, b.dtype),
+        _matrix((out_buffer, out_offset + first * out_row, out_row, out_transposed), m - first, n, out.dtype),
+    )
+    result = out
+
+    def run() -> Matrix:
+        queue.encode_open(
+            lambda command: kernel.encodeToCommandBuffer_leftMatrix_rightMatrix_resultMatrix_(command, *matrices)
         )
-        if out_transposed or (first and a_transposed):
-            raise LayoutDeclined("MPS writes rows of adjacent elements, and `out` is a transposed view")
-        held = (
-            (a, a_offset + first * a_row, a_row, a_transposed),
-            b,
-            (out, out_offset + first * out_row, out_row, out_transposed),
-        )
-        m, k = operands.a.shape
-        shape = (m - first, operands.b.shape[1], k)
-        queue.encode(lambda command: multiply(out.device(), command, held, shape, problem.dtypes))
-        stream.produced((operands.out,))
-        stream.keep(operands.a, operands.b, operands.out)
+        stream.produced((result,))
+        stream.keep(a, b, result)
+        return result
 
-
-class MpsGraph(MatmulCandidate):
-    """A compiled MPSGraph product, the route of bfloat16 matrices, which MPSMatrixMultiplication has no type for. A
-    float16 or float32 product takes `Mps`: the graph is no faster for them, and for float16 it is twice as slow
-    (roadmap/05-profiling/product-schedules.md#apple-matmul-table)."""
-
-    name, op, origin, version = "mpsgraph", Op.MATMUL, Origin.VENDOR, f"{platform.mac_ver()[0]}-r1"
-
-    def unavailable(self, target: Target) -> str | None:
-        """Why MPSGraph cannot run on this machine: its PyObjC binding is missing."""
-        if find_spec("Metal") is None or find_spec("MetalPerformanceShadersGraph") is None:
-            return "the Metal and MetalPerformanceShadersGraph bindings (PyObjC) are not installed on this machine"
-        return None
-
-    def refusal(self, problem: Problem, target: Target) -> str | None:
-        if not isinstance(target, Apple):
-            return f"MPSGraph multiplies Metal buffers, and {target.arch} tensors are not"
-        if set(problem.dtypes) != {bf16}:
-            return "MPSGraph takes the product of bfloat16 matrices; MPS takes float16 and float32 ones"
-        if problem.epilogue is not Epilogue.NONE:
-            return f"MPSGraph has no {problem.epilogue} epilogue"
-        return None
-
-    def run[S: fp](self, problem: Problem, operands: Operands[S], stream: Stream) -> None:
-        a, b, out = operands.a, operands.b, operands.out
-        if not mpsgraph.takes(a, b, out, types=mpsgraph.PRODUCT_TYPES):
-            raise LayoutDeclined("MPSGraph reads dense matrices from the start of their buffers")
-        mpsgraph.multiply(a, b, out, stream)
-
-
-CANDIDATES = [Mps(), MpsGraph()]
+    return run

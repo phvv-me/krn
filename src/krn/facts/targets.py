@@ -670,7 +670,7 @@ class Apple(Target):
     _resident_blocks: ClassVar[int] = 64
     libraries: ClassVar[frozenset[str]] = frozenset({"mps", "mpsgraph", "npu"})
     library_preference: ClassVar[Mapping[str, tuple[str, ...]]] = MappingProxyType(
-        {"matmul": ("npu", "mps", "mpsgraph", "ours"), "cholesky": ("ours",)}
+        {"matmul": ("ours",), "cholesky": ("ours",)}
     )
     prints_fast_form: ClassVar[bool] = True
     atomic_native: ClassVar[Mapping[str, frozenset[str]]] = MappingProxyType(

@@ -22,16 +22,19 @@ import krn
 from krn import Reproducibility, configure, lib
 from krn.compiler.resolve import OperationRequirement
 from krn.errors import TargetError
-from krn.lang.apple.mps import CANDIDATES as MPS
 from krn.lang.nv.cublaslt import CANDIDATES as CUBLASLT
-from krn.lib.candidates import MatmulCandidate
 
 log = logging.getLogger("216_numerics_requirements_filter_candidates_by_guarantee")
 
 
-def vendor_candidate(device: krn.host.Device) -> MatmulCandidate | None:
-    """The vendor matmul that the device's target names: MPS on Apple, cuBLASLt on NVIDIA, none on a CPU here."""
-    return next((c for c in (*MPS, *CUBLASLT) if c.name in device.target.libraries), None)
+def vendor_bodies(device: krn.host.Device) -> tuple[frozenset[str], frozenset[Reproducibility]] | None:
+    """The names of the vendor matmuls the device's target has, and the bits they guarantee: cuBLASLt on NVIDIA, the
+    Neural Engine, MPS and MPSGraph on an Apple GPU, which guarantee the device's own bits, and none on a CPU."""
+    if candidate := next((c for c in CUBLASLT if c.name in device.target.libraries), None):
+        return frozenset({candidate.name}), candidate.guarantees
+    if names := device.target.libraries & {"npu", "mps", "mpsgraph"}:
+        return frozenset(names), frozenset({Reproducibility.NATIVE})
+    return None
 
 
 def main() -> None:
@@ -42,7 +45,7 @@ def main() -> None:
 def check(device: krn.host.Device) -> None:
     level = f"[device {device.target.arch}]"
     a = krn.tensor(np.ones((8, 8), np.float32), device=device)
-    vendor = vendor_candidate(device)
+    vendor = vendor_bodies(device)
 
     with configure(lib=krn.Lib(matmul="ours"), reproducibility=Reproducibility.REPEATABLE):
         ours = lib.explain_matmul(a, a)
@@ -55,12 +58,12 @@ def check(device: krn.host.Device) -> None:
                 try:
                     plan = lib.explain_matmul(a, a)
                 except TargetError as error:
-                    assert vendor is None or reproducibility not in vendor.guarantees, str(error)
-                    assert vendor is None or f"{vendor.name} guarantees" in str(error), str(error)
+                    assert vendor is None or reproducibility not in vendor[1], str(error)
+                    assert vendor is None or any(f"{name} guarantees" in str(error) for name in vendor[0]), str(error)
                     log.info("%s %s refuses the vendor library: %s", level, reproducibility, str(error)[:160])
                 else:
-                    assert vendor is not None and reproducibility in vendor.guarantees, plan
-                    assert plan.algorithm == vendor.name and plan.guarantee is reproducibility, plan
+                    assert vendor is not None and reproducibility in vendor[1], plan
+                    assert plan.algorithm in vendor[0] and plan.guarantee is reproducibility, plan
                     log.info(
                         "%s %s plans the vendor library %s with a %s guarantee",
                         level,
