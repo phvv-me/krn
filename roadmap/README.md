@@ -91,11 +91,18 @@ any timing explained without a counter.
 1. **Read the pipeline before changing it** ([pipeline-debugging.md](03-compiler/pipeline-debugging.md), steps 2
    to 5): raise on a verifier problem after each pass; remarks with names in place of free text; bisect by pass; one
    place for a lowering decision (done for staging on 2026-11-30, the placement of tiles is next).
-2. **The scheduling features**, in the order of [features-behind.md](05-profiling/features-behind.md). Next: the
-   matrix instruction that takes fp8, fp6 and fp4 as they are on sm_120a, and a converting direct store
+2. **The scheduling features**, in the order of [features-behind.md](05-profiling/features-behind.md). The native
+   fp8, fp6 and fp4 instructions and block-scaled MXFP8 are built (merge `98e8f6c`); next the transposing copy, the
+   rest of the gap to Triton, a converting direct store and the packed NVFP4 and MXFP4 forms
    ([product-schedules.md](05-profiling/product-schedules.md#product-next)); the strided tile read and the
    convolution as an implicit product (8 convolution cells on the cards); several reductions of a row in one pass
    (the layer norm, the cross entropy); loops of more than one product in the ring.
+   **Apple's devices as general tools** (owner, 2026-11-30): the Neural Engine, MPS and MPSGraph routes become bodies
+   of `General` functions, "built flexibly into the framework so end users can use the neural engine and mps tools
+   easily"; "a general graph tool and maybe a system to call tensor cores, neural engine and such generally"; the
+   private APIs are allowed ("ok to call the private apis, lets just create a simple and clear interface for it"); and
+   a prepared product, a plan held for one shape and its tensors and called like a kernel, which removes the host
+   call that loses 512 cubed ([apple-study.md](15-backends-bindings/apple-study.md)).
 3. **The forms that wait for the IL** (21 planned examples stop on them, and the leaderboard versions removed on
    2026-11-28): `tile.reshape`,
    `tile.pad` and block templates first; then exception regions, cache hints, an element packed below a byte, a
