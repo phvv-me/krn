@@ -217,6 +217,11 @@ product on the RTX 5080, and within 3e-2 on the RTX 4090, whose native rows carr
   not by the bytes it moves. The ring pays now: the stored bytes go straight to the instruction, so AUTO's rule for a
   converted operand does not apply, and the best schedule of every native cell has a direct ring (2 stages on the
   RTX 5080, 3 on the RTX 4090).
+- **The ring is what makes the native route pay, and what the converting route cannot use.** Best schedule at 4096
+  cubed, with no ring against with one, native: 1,439 and 812 us for e4m3 on the RTX 5080 (1.77 times), 1,420 and 714 on the
+  RTX 4090 (1.99 times); the float16 route: 2,103 and 2,633 on the RTX 5080 (the ring is 1.25 times slower) and 1,679 and
+  1,624 on the RTX 4090 (level). At 1024 cubed the ring takes native from 31.9 to 20.0 us (e4m3, RTX 5080) and from 35.6
+  to 26.5 (RTX 4090) and does nothing for the half route (61.0 and 60.6; 42.6 and 49.5).
 - **The schedule differs from float16's:** 128x64 tiles on the RTX 5080 (128x128 for float16), a K step of 32 or 64, and
   128 threads. A step of 16 cannot take the instruction, so the leaderboard's written product steps 32 deep for a byte
   type (`tests/bench/L1_001_square_matmul/_krn.py`).
