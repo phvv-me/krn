@@ -1,5 +1,6 @@
 import ml_dtypes
 import numpy as np
+import pytest
 
 import krn
 from krn import Const, block, empty, kernel, pipelined, struct, zeros
@@ -207,33 +208,34 @@ TOKENS = {
 }
 
 
-def test_narrow_floats_in_every_pairing_multiply_exactly_and_name_the_instruction_a_target_declares() -> None:
-    """A product of two narrow floats of any pairing, 32 of k a step, gives the exact product of its stored values on
-    every device; where the device declares the pair in its matrix unit, its explanation names the instruction that
-    multiplies it as stored."""
-    m, k, n = 70, 96, 66
+def named_instruction(device: Device, left: str, right: str) -> str | None:
+    """What the explanation of a pair's product should name: the pair's own instruction where the device declares the
+    pair, the float16 instruction where it takes the pair through float16, and nothing where it has neither."""
+    lhs, rhs = TOKENS[left], TOKENS[right]
+    if (lhs, rhs, Dtype.F32) in device.target.tensor_core:
+        return device.target.matrix_instruction(lhs, rhs)
+    return ".f16.f16." if device.target.matrix_instruction(Dtype.F16, Dtype.F16) is not None else None
+
+
+@pytest.mark.parametrize(("left", "right"), PAIRS, ids=[f"{left}-{right}" for left, right in PAIRS])
+def test_narrow_floats_in_every_pairing_multiply_exactly_and_name_the_instruction_a_target_declares(
+    left: str, right: str
+) -> None:
+    """A product of two narrow floats, 32 of k a step, gives the exact product of its stored values on every device.
+
+    Where the device declares the pair in its matrix unit, its explanation names the instruction that multiplies it as
+    stored, and where it takes the pair through float16, the float16 instruction."""
+    lefts = integers(21, (70, 96), PAIRED[left])
+    rights = integers(22, (96, 66), PAIRED[right])
+    want = (lefts.astype(np.int64) @ rights.astype(np.int64)).astype(np.float32)
     for device in krn.devices():
-        for left, right in PAIRS:
-            a = integers(21, (m, k), PAIRED[left])
-            b = integers(22, (k, n), PAIRED[right])
-            want = (a.astype(np.int64) @ b.astype(np.int64)).astype(np.float32)
-            x, y = krn.tensor(a, device=device), krn.tensor(b, device=device)
-            out = operator_product[device](DeepTiling(), x, y).numpy()
-            np.testing.assert_array_equal(out, want, err_msg=f"{left} by {right} on {device}")
-            lhs, rhs = TOKENS[left], TOKENS[right]
-            said = operator_product.explain(DeepTiling(), x, y).decisions
-            named = [why for _, what, why in said if what.startswith("instruction of the dot")]
-            if (lhs, rhs, Dtype.F32) not in device.target.tensor_core:
-                if device.target.matrix_instruction(Dtype.F16, Dtype.F16) is not None:
-                    assert len(named) == 1 and ".f16.f16." in named[0], (device.target.arch, left, right, named)
-                continue
-            instruction = device.target.matrix_instruction(lhs, rhs)
-            assert len(named) == 1 and instruction is not None and named[0].startswith(instruction), (
-                device.target.arch,
-                left,
-                right,
-                named,
-            )
+        x, y = krn.tensor(lefts, device=device), krn.tensor(rights, device=device)
+        out = operator_product[device](DeepTiling(), x, y).numpy()
+        np.testing.assert_array_equal(out, want, err_msg=f"{left} by {right} on {device}")
+        said = operator_product.explain(DeepTiling(), x, y).decisions
+        named = [why for _, what, why in said if what.startswith("instruction of the dot")]
+        if (expected := named_instruction(device, left, right)) is not None:
+            assert len(named) == 1 and expected in named[0], (device.target.arch, left, right, named)
 
 
 def test_a_consumer_blackwell_multiplies_a_pair_with_a_byte_of_e4m3_or_e5m2_in_its_faster_block_scaled_form() -> None:

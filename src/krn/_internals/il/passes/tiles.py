@@ -298,6 +298,11 @@ class Plan:
         self.local: set[int] = set()
         self.local_ops: set[int] = set()
         self._canon: dict[int, tuple] = {}
+        self._decide(kernel)
+
+    def _decide(self, kernel: Kernel) -> None:
+        """Every tile's verdict: the kernel's scalars and sites are read, its carries checked, then each site decided
+        from the last back, so a value's readers are decided before it."""
         for op in walk(kernel.body):
             self.scalar.update({r.id: op for r in op.results if not _is_tile(r)})
         self._scan(kernel.body, False)
@@ -518,18 +523,20 @@ class Plan:
         return min(width * pointer.dtype.storage_bytes, start)
 
     def unit_axis(self, op: ops.TileLoad | ops.TileStore) -> int | None:
-        """The axis of the tile of `op` along which its tensor steps one element, None where no axis of the tile does or
-        the launch's layout class names none."""
+        """The axis of the tile of `op` along which its tensor steps one element.
+
+        None where no axis of the tile does or the launch's layout class names none."""
         unit = self.units.get(self.made(op.view).ptr.id)
         axes = [axis for axis, squeezed in enumerate(op.squeezed) if not squeezed]
         return axes.index(unit) if unit in axes else None
 
-    def transposed(self, load: ops.TileLoad, roots: set[int], in_place: bool) -> tuple[int, ...]:
-        """The axes, slowest first, that a block reads the tile of `load` along when that is the way to read it from a
-        transposed tensor: the tensor steps along an axis of the tile other than the last, so lanes that run along the
-        last would each read a line of memory of their own, and every reader is a store that steps along the last,
-        which lanes write whole lines of. The tile is kept in shared memory, written along the load's own axis and read
-        along the store's, in a few kilobytes. Empty where none of that holds."""
+    def transposed(self, load: ops.TileLoad, roots: set[int], *, in_place: bool) -> tuple[int, ...]:
+        """The axes, slowest first, that a block reads the tile of `load` along from a transposed tensor.
+
+        That is the way to read it when the tensor steps along an axis of the tile other than the last, so lanes that
+        run along the last would each read a line of memory of their own, and every reader is a store that steps along
+        the last, which lanes write whole lines of. The tile is kept in shared memory, written along the load's own axis
+        and read along the store's, in a few kilobytes. Empty where none of that holds."""
         tile = _tile(load.results[0])
         unit = self.unit_axis(load)
         last = len(tile.shape) - 1
@@ -670,7 +677,7 @@ class Plan:
             safe, fence = self._load_safe(site, roots, in_place)
             # a load marked `ahead` that fits a thread's registers is issued where it is written, not at its reader
             ahead = dict(op.attrs).get("ahead", False) and in_place and self.dist(value).registers <= MAX_REGISTERS
-            order = self.transposed(op, roots, in_place) if not gather else ()
+            order = self.transposed(op, roots, in_place=in_place) if not gather else ()
             if safe and not gather and not ahead and not order:
                 return Verdict(roots_, True, in_place, many, gather, invalid=invalid)
         elif (
@@ -688,7 +695,17 @@ class Plan:
             home = "table"
         else:
             home = "shared"
-        return Verdict(roots_, False, in_place, many, gather, home, fence, invalid, order)
+        return Verdict(
+            roots_,
+            fused=False,
+            in_place=in_place,
+            many=many,
+            gather=gather,
+            home=home,
+            fence=fence,
+            invalid=invalid,
+            order=order,
+        )
 
     def recomputes(self, site: Site, value: Value, in_place: bool) -> bool:
         """Whether `value`, which several loops read, is computed again in each, not kept."""
@@ -924,13 +941,14 @@ class Lowering(Rewriter):
         return width
 
     def vector_store(self, op: ops.TileStore, dist: Distribution, width: int, loads: tuple[ops.TileLoad, ...]) -> None:
-        """The store as runs of `width` consecutive elements of a row, one vector access each. A tile that lies whole
-        inside the tensors, which is checked once for the tile, moves every run as a vector with no check of its own;
-        any other tile checks each run."""
+        """The store as runs of `width` consecutive elements of a row, one vector access each.
+
+        A tile that lies whole inside the tensors, which is checked once for the tile, moves every run as a vector with
+        no check of its own; any other tile checks each run."""
         b, tile = self.builder, _tile(op.value)
         runs = Distribution((*tile.shape[:-1], tile.shape[-1] // width), dist.lanes, tile.layout)
 
-        def run(frame: Frame, checked: bool) -> None:
+        def run(frame: Frame, *, checked: bool) -> None:
             *lead, last = frame.coords
             starts = self.arith(Arith.MUL, last, self.const(width, INDEX))
             each: list[tuple[Value, ...]] = [
@@ -960,15 +978,15 @@ class Lowering(Rewriter):
             with self.when(self.first_copy(dist)):
                 self.choose(whole, vector, single, ())
 
-        def sweep(checked: bool) -> Callable[[], tuple[Value, ...]]:
+        def sweep(*, checked: bool) -> Callable[[], tuple[Value, ...]]:
             def go() -> tuple[Value, ...]:
-                self.elements(runs, lambda frame: run(frame, checked))
+                self.elements(runs, lambda frame: run(frame, checked=checked))
                 return ()
 
             return go
 
         entire = self.conjoin(*(self.whole_tile(view, tile, width) for view in (op, *dict.fromkeys(loads))))
-        self.choose(entire, sweep(False), sweep(True), ())
+        self.choose(entire, sweep(checked=False), sweep(checked=True), ())
 
     def async_store(self, op: ops.TileStore, dist: Distribution, width: int, load: ops.TileLoad) -> None:
         """The store of a tile of device memory into a stage as asynchronous copies: each whole run of `width`
@@ -982,7 +1000,7 @@ class Lowering(Rewriter):
         target, source = self.plan.made(op.view), self.plan.made(load.view)
         size = element(source.ptr.type).storage_bytes
 
-        def run(frame: Frame, checked: bool) -> None:
+        def run(frame: Frame, *, checked: bool) -> None:
             *lead, last = frame.coords
             starts = self.arith(Arith.MUL, last, self.const(width, INDEX))
             each: list[tuple[Value, ...]] = [
@@ -1017,24 +1035,25 @@ class Lowering(Rewriter):
             with self.when(self.first_copy(dist)):
                 self.choose(whole, copies, single, ())
 
-        def sweep(checked: bool) -> Callable[[], tuple[Value, ...]]:
+        def sweep(*, checked: bool) -> Callable[[], tuple[Value, ...]]:
             def go() -> tuple[Value, ...]:
-                self.elements(runs, lambda frame: run(frame, checked))
+                self.elements(runs, lambda frame: run(frame, checked=checked))
                 return ()
 
             return go
 
         self.choose(
             self.conjoin(self.whole_tile(op, tile, width), self.whole_tile(load, tile, width)),
-            sweep(False),
-            sweep(True),
+            sweep(checked=False),
+            sweep(checked=True),
             (),
         )
 
     def whole_tile(self, op: ops.TileLoad | ops.TileStore, tile: TileType, width: int) -> Value | None:
-        """Whether every run of `width` along the last axis of the tile of `op` can move as one vector: its first and
-        its last element inside the tensor, its last axis of stride 1, and `width` dividing its first element and the
-        stride of every other axis it steps along, so each run starts on a multiple of it."""
+        """Whether every run of `width` along the last axis of the tile of `op` can move as one vector.
+
+        It can with its first and its last element inside the tensor, its last axis of stride 1, and `width` dividing
+        its first element and the stride of every other axis it steps along, so each run starts on a multiple of it."""
         made = self.plan.made(op.view)
         axes = [axis for axis, squeezed in enumerate(op.squeezed) if not squeezed]
         first, inside = self.cells(made, op, tuple(self.const(0, INDEX) for _ in tile.shape))
@@ -1213,27 +1232,20 @@ class Lowering(Rewriter):
         self.homes[value.id] = home
 
     def in_shared(self, op: Op, value: Value, verdict: Verdict) -> None:
-        """The tile of `value` in block-shared memory. A load of a transposed tensor is written along the tensor's own
-        order, so that lanes read neighbouring elements of memory, and each row of its stage is one element longer, so
-        that the lanes that read it along the other axis meet different banks."""
+        """The tile of `value` in block-shared memory.
+
+        A load of a transposed tensor is written along the tensor's own order, so that lanes read neighbouring elements
+        of memory, and each row of its stage is one element longer, so that the lanes that read it along the other axis
+        meet different banks."""
         tile = _tile(value)
         dist = replace(self.plan.dist(value), order=verdict.order)
-        pad = int(bool(verdict.order))
-        rows = dist.elements // tile.shape[verdict.order[-1]] if verdict.order else 0
-        count = dist.elements + pad * rows
-        home = Shared(
-            self.stage(tile.dtype, count),
-            self.stage(U1, count) if verdict.invalid else None,
-            tile.shape,
-            verdict.order,
-            pad,
-        )
+        home = self._stage_of(tile, dist, verdict)
         self.builder.barrier(BarrierScope.BLOCK)
 
         def write(frame: Frame) -> None:
             held = self.compute(op, frame.coords)
             if verdict.order:
-                position = self.ravel(frame.coords, tile.shape, verdict.order, pad)
+                position = self.ravel(frame.coords, tile.shape, verdict.order, home.pad)
             else:
                 position = self.position(dist, frame.register)
             with self.when(self.first_copy(dist)):
@@ -1244,6 +1256,14 @@ class Lowering(Rewriter):
         self.elements(dist, write)
         self.builder.barrier(BarrierScope.BLOCK)
         self.homes[value.id] = home
+
+    def _stage_of(self, tile: TileType, dist: Distribution, verdict: Verdict) -> Shared:
+        """The block-shared stage of a tile: a load read in another order has rows one element longer."""
+        pad = int(bool(verdict.order))
+        rows = dist.elements // tile.shape[verdict.order[-1]] if verdict.order else 0
+        count = dist.elements + pad * rows
+        valids = self.stage(U1, count) if verdict.invalid else None
+        return Shared(self.stage(tile.dtype, count), valids, tile.shape, verdict.order, pad)
 
     def online(self, op: ops.TileOnline) -> None:
         """Two dependent reductions in one pass over the row: each lane folds its elements with the one-element step of
@@ -2086,9 +2106,10 @@ class Lowering(Rewriter):
             return self.arith(Arith.ADD, self.arith(Arith.MUL, lane, self.const(dist.registers, INDEX)), register)
         return self.arith(Arith.ADD, self.arith(Arith.MUL, register, self.const(dist.lanes, INDEX)), lane)
 
-    def unravel(self, position: Value, shape: tuple[int, ...], order: tuple[int, ...] = ()) -> tuple[Value, ...]:
-        """The coordinates of the row-major `position` in a tile of `shape`, its axes taken in `order` when one is
-        given."""
+    def unravel(self, position: Value, shape: Sequence[int], order: Sequence[int] = ()) -> tuple[Value, ...]:
+        """The coordinates of the row-major `position` in a tile of `shape`.
+
+        Its axes are taken in `order` when one is given."""
         if order:
             found = self.unravel(position, tuple(shape[a] for a in order))
             return tuple(found[order.index(axis)] for axis in range(len(shape)))
@@ -2099,11 +2120,11 @@ class Lowering(Rewriter):
         found.append(position)
         return tuple(reversed(found))
 
-    def ravel(
-        self, coords: tuple[Value, ...], shape: tuple[int, ...], order: tuple[int, ...] = (), pad: int = 0
-    ) -> Value:
-        """The row-major position of `coords` in a tile of `shape` (its axes taken in `order` when one is given, and
-        each row of the last axis `pad` elements longer): the coordinates are read at 0 along an axis of extent 1."""
+    def ravel(self, coords: Sequence[Value], shape: Sequence[int], order: Sequence[int] = (), pad: int = 0) -> Value:
+        """The row-major position of `coords` in a tile of `shape`.
+
+        Its axes are taken in `order` when one is given, each row of the last axis is `pad` elements longer, and the
+        coordinates are read at 0 along an axis of extent 1."""
         if order:
             coords, shape = tuple(coords[a] for a in order), tuple(shape[a] for a in order)
         where = self.const(0, INDEX)

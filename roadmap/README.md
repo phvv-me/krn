@@ -106,7 +106,14 @@ any timing explained without a counter.
       674 us, 154 M);
    d. the packed NVFP4 and MXFP4 forms with a tile of packed bytes (970 TFLOPS raw);
    e. 6- and 4-bit pairs converted to e4m3 as staged, to take the doubled rate;
-   f. the board's report (BEST, `krn-report`) judging product cells against `nvmath`.
+   f. the board's report: BEST (`packages/kbench/src/kbench/report/best.py`, 2026-11-30, in the monorepo and not
+      committed) now opens with "The aim", each device's cells at the largest size class won by krn against 70%, takes
+      the `nvmath` row alone as the other side where a cell has one, and counts matching it as a win; its refusal of
+      "two rows of one session" no longer fires on a session that runs two languages. `L1_matmul` has an `nvmath`
+      version since `56a4bba`. Left: the `nvmath` row has never run on a card, because `nvmath-python` is in the
+      `krn` environment, which has no torch on Linux, and not in `bench`, which has torch (adding it re-solves
+      `mb.lock`, waiting on the owner); and a board campaign with two replicates, which BEST needs to fit the spread
+      between processes.
 3. **Hopper, sm_90a** ([hopper.md](15-backends-bindings/hopper.md); owner, 2026-11-30: "start integrating hopper sm90
    tools into krn"): the warpgroup product (`wgmma`), tensor-map copies (shared with 2c), stage mbarriers (shared with
    2a), warp specialization with `setmaxnreg`, cluster multicast, the `stmatrix` epilogue. On a GH200 krn's float16

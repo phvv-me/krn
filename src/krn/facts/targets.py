@@ -286,30 +286,36 @@ class Target(metaclass=Vendor):
         return self._printed_matrix_unit if self.tensor_core else MatrixUnit.NONE
 
     def matrix_depth(self, lhs: Dtype, rhs: Dtype) -> int | None:
-        """The depth (k) of the one instruction that multiplies `lhs` by `rhs` into float32, or None where the unit
-        takes no such pair: the unit's own depth for a pair it multiplies."""
+        """The depth (k) of the one instruction that multiplies `lhs` by `rhs` into float32.
+
+        The unit's own depth for a pair it multiplies, None where it takes no such pair."""
         shape = self.matrix_unit.shape
         return shape[2] if shape is not None and (lhs, rhs, Dtype.F32) in self.tensor_core else None
 
     def matrix_instruction(self, lhs: Dtype, rhs: Dtype) -> str | None:
-        """The instruction that multiplies `lhs` by `rhs` into float32, as its vendor writes it; None where the target
-        writes none of its own or the unit takes no such pair."""
+        """The instruction that multiplies `lhs` by `rhs` into float32, as its vendor writes it.
+
+        None where the target writes none of its own or the unit takes no such pair."""
         return None
 
     def matrix_scaled_instruction(self, lhs: Dtype, rhs: Dtype) -> str | None:
-        """The instruction that multiplies `lhs` by `rhs` with an e8m0 scale for each run of 32 of k into float32, as
-        its vendor writes it; None where the unit has none for the pair."""
+        """The instruction that multiplies `lhs` by `rhs` into float32 with a scale for each run of 32 of k.
+
+        The scale is an e8m0, and the instruction is written as its vendor writes it; None where the unit has none."""
         return None
 
     @property
     def bytes_ldmatrix(self) -> bool:
-        """Whether the unit's right operand of bytes is loaded transposed from shared memory, 16 columns at a time."""
+        """Whether the unit's right operand of bytes is loaded transposed from shared memory.
+
+        It is loaded 16 columns at a time."""
         return False
 
     @property
     def group_width(self) -> int:
-        """The lanes of one group that run in lockstep, as the planned stage reads them: `warp_size` by a name no
-        vendor owns."""
+        """The lanes of one group that run in lockstep, as the planned stage reads them.
+
+        It is `warp_size` by a name no vendor owns."""
         return self.warp_size
 
     @property
@@ -452,6 +458,7 @@ _FP8 = (_F.F8E4M3FN, _F.F8E5M2)
 _F8F6F4 = (*_FP8, _F.F6E3M2, _F.F6E2M3, _F.F4E2M1)
 _F8F6F4_ARCHS = frozenset({"sm_120a", "sm_121a"})
 _FP8_DEPTH = 32
+_MXF8F6F4_HEAD = "mma.sync.aligned.m16n8k32.row.col.kind::mxf8f6f4.block_scale.scale_vec::1X.f32"
 _FP8_OPAQUE = {"sm_89": frozenset({Opaque.MMA_FP8}), "sm_90a": frozenset({Opaque.WGMMA_FP8})}
 _PTX_TYPES = {
     _F.F16: "f16",
@@ -465,9 +472,11 @@ _PTX_TYPES = {
 
 
 def _tensor_core(arch: str) -> frozenset[tuple[Dtype, Dtype, Dtype]]:
-    """The element pairs `_MMA_PAIRS` gives `arch`, each row from its minimum sm, and the narrow floats the matrix
-    instructions take as they are: e4m3 and e5m2 in any pairing from sm_89 (`mma.sync m16n8k32`), and every pairing of
-    those with e3m2, e2m3 and e2m1 on the consumer Blackwells (`kind::f8f6f4`)."""
+    """The element pairs the matrix unit of `arch` multiplies.
+
+    The pairs `_MMA_PAIRS` gives, each row from its minimum sm, and the narrow floats the matrix instructions take as
+    they are: e4m3 and e5m2 in any pairing from sm_89 (`mma.sync m16n8k32`), and every pairing of those with e3m2,
+    e2m3 and e2m1 on the consumer Blackwells (`kind::f8f6f4`)."""
     sm = int(arch.removeprefix("sm_").removesuffix("a"))
     pairs = {(a, b, acc) for a, b, acc, minimum in _MMA_PAIRS if sm >= minimum}
     narrow = _F8F6F4 if arch in _F8F6F4_ARCHS else _FP8 if sm >= 89 else ()
@@ -526,15 +535,19 @@ class NV(Target):
         return self.f8f6f4
 
     def matrix_depth(self, lhs: Dtype, rhs: Dtype) -> int | None:
-        """A pair of narrow floats takes `mma.sync m16n8k32`, 32 of k an instruction, where the halves take k16."""
+        """A pair of narrow floats takes `mma.sync m16n8k32`.
+
+        That is 32 of k an instruction, where the halves take 16."""
         depth = super().matrix_depth(lhs, rhs)
         return _FP8_DEPTH if depth is not None and lhs in _F8F6F4 and rhs in _F8F6F4 else depth
 
     def matrix_instruction(self, lhs: Dtype, rhs: Dtype) -> str | None:
-        """The PTX `mma.sync` of the pair. A Blackwell consumer multiplies a pair with a byte of e4m3 or e5m2 in the
-        block-scaled form at twice the rate of `kind::f8f6f4` (485 and 244 TFLOPS of raw instructions on the RTX 5080,
-        every such pairing), so a product of unscaled codes takes it with both scales 1 (ue8m0 127), which gives the
-        same exact products; a pair of 6 and 4-bit codes runs at 244 in either, and takes the plain form."""
+        """The PTX `mma.sync` of the pair.
+
+        A Blackwell consumer multiplies a pair with a byte of e4m3 or e5m2 in the block-scaled form at twice the rate of
+        `kind::f8f6f4` (485 and 244 TFLOPS of raw instructions on the RTX 5080, every such pairing), so a product of
+        unscaled codes takes it with both scales 1 (ue8m0 127), which gives the same exact products; a pair of 6 and
+        4-bit codes runs at 244 in either, and takes the plain form."""
         if (depth := self.matrix_depth(lhs, rhs)) is None:
             return None
         if depth == _FP8_DEPTH and self.f8f6f4 and (lhs in _FP8 or rhs in _FP8):
@@ -543,12 +556,12 @@ class NV(Target):
         return f"mma.sync.aligned.m16n8k{depth}.row.col{kind}.f32.{_PTX_TYPES[lhs]}.{_PTX_TYPES[rhs]}.f32"
 
     def matrix_scaled_instruction(self, lhs: Dtype, rhs: Dtype) -> str | None:
-        """The consumer Blackwells scale any pairing of the narrow floats by an e8m0 for each run of 32 of k in the same
-        instruction (`kind::mxf8f6f4`, `scale_vec::1X`)."""
+        """The consumer Blackwells scale any pairing of the narrow floats in the same instruction.
+
+        One e8m0 scales each run of 32 of k (`kind::mxf8f6f4`, `scale_vec::1X`)."""
         if not self.f8f6f4 or lhs not in _F8F6F4 or rhs not in _F8F6F4:
             return None
-        head = "mma.sync.aligned.m16n8k32.row.col.kind::mxf8f6f4.block_scale.scale_vec::1X.f32"
-        return f"{head}.{_PTX_TYPES[lhs]}.{_PTX_TYPES[rhs]}.f32.ue8m0"
+        return f"{_MXF8F6F4_HEAD}.{_PTX_TYPES[lhs]}.{_PTX_TYPES[rhs]}.f32.ue8m0"
 
     @property
     def library_workspace_bytes(self) -> int:

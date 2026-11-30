@@ -1,9 +1,6 @@
-# KernelBench level 1, the products of a matrix: C = A @ B for float32 operands of the shapes each problem states.
-# A may carry leading axes (problems 10 and 11), both operands a batch axis (3), and B may be a vector (4, checked as
-# a column). `params` names what differs from the plain product: `triangle` keeps the upper or the lower triangle of
-# C (14, 15), `diagonal` gives A as its diagonal (12), and `scalar` multiplies A by a number instead of B (5).
-# KernelBench draws torch.rand (0 to 1), symmetric (13) or triangular (14, 15) operands; this folder draws every
-# operand uniform on -1 to 1, so each dot product is a sum of signed terms and no version can skip half the work.
+# KernelBench level 1, C = A @ B for float32 operands. A may carry leading axes (10, 11), both a batch axis (3), B may
+# be a vector (4). `params`: `triangle` keeps a triangle of C (14, 15), `diagonal` gives A as its diagonal (12),
+# `scalar` multiplies A by a number (5). Operands are uniform on -1 to 1, so no version can skip half the work.
 kernelbench_level = 1
 seed = 20261111
 
@@ -31,6 +28,14 @@ revision = "v1.6.0"
 license = "BSD-3-Clause"
 adapted = "matmul with the epilogue, autograd and autotune paths removed: a fixed Config of 128 by 128 by 32 tiles, l2_groupings 8, 8 warps and 3 stages, float32 output and accumulator, static_shapes kept, the ragged edges masked by the compiler"
 strictness = "dot_precision 'ieee' (the default is tf32); _triton_config_enable_fp_fusion False through hl.register_tunable and the Config; fast_math off by default"
+
+[provenance.nvmath]
+source = "https://github.com/NVIDIA/nvmath-python, tag v1.0.0; docs: https://docs.nvidia.com/cuda/nvmath-python/latest/host-apis/linalg/generated/nvmath.linalg.advanced.MatmulOptions.html"
+path = "examples/linalg/advanced/matmul/example04_stateful_torch.py (plan and execute) and example30_torch_inplace.py (c as the inplace output)"
+revision = "bb27be436099b36559bae15a307c94d76b12e902"
+license = "Apache-2.0"
+adapted = "Matmul(a, b, c) on torch CUDA tensors with c as the inplace output and beta 0.0, planned once before the timed call, execute() alone timed; leading axes of A folded into its rows, a vector B as a column, a batch of both as cuBLASLt's batch; the triangle of 14 and 15 kept after the product; 5 (scalar) and 12 (diagonal) are no matrix product and are skipped"
+strictness = "MatmulOptions compute_type COMPUTE_32F set explicitly: exact float32, no TF32; alpha 1.0, beta 0.0; cuBLASLt reads the operands in place with no copy"
 
 [problems.L1_002_standard_matmul]
 title = "Standard matrix multiplication"
