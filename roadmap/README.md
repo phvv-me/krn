@@ -18,7 +18,9 @@ project are the numbered list of [CONTRIBUTING.md](../CONTRIBUTING.md); this fol
 2. **The aim** (owner, 2026-11-16). A kernel written once runs within 1.3 times the best known implementation on
    the M4 Pro and on one card (#schedule-launch), through one IR in three checked stages (#ir-levels), so that a new
    vendor is one folder (#vendor-kit). Simplicity and a low token count are part of it: the compiler's modules
-   shrink, and a krn kernel stays the shortest in tokens. Performance comes first and tokens second.
+   shrink, and a krn kernel stays the shortest in tokens. Performance comes first and tokens second. On the
+   leaderboard (owner, 2026-11-30): krn the fastest in 70% of the cells of every device, with cuBLAS as the reference
+   of an NVIDIA matrix product ([#board-aim](05-profiling/board-campaigns.md#board-aim)).
 3. **`krn.math` as a measured surface** (owner, 2026-11-16 to 2026-11-18). Every function takes every number type
    it has a form for, each cell of function, type and device is measured against an exact reference, and a call with
    no form is a compile error that names the conversion to write (#number-tower, #math-surface; the owner's rules
@@ -42,10 +44,11 @@ project are the numbered list of [CONTRIBUTING.md](../CONTRIBUTING.md); this fol
   NVVM, Metal and the CPU. Every kernel of the leaderboard takes this path. The old printer's entry points are gone
   (`806215d`), and 10,719 lines of `_internals/nvvm` wait for their deletion ([#old-printer](03-compiler/pipeline-debugging.md#old-printer)).
 - **The leaderboard** ([board-campaigns.md](05-profiling/board-campaigns.md)). 66 folders in `tests/bench`, timed
-  by kbench on three machines at every type a problem names. At board 6 (`5faeb61`, 2026-11-29) krn is within 70%
-  of the fastest other version in 312 of 324 cells on the RTX 5080, 210 of 211 on the RTX 4090 and 267 of 332 on
-  the M4 Pro. Not re-timed since. Against Triton alone, krn's written kernels are faster in 45 of 92 shared cells on
-  the RTX 5080 and behind in 21, all of them scheduling ([#other-backends](03-compiler/pipeline-debugging.md#other-backends)).
+  by kbench on three machines at every type a problem names. The aim (owner, 2026-11-30): krn the fastest in 70% of
+  the cells of every device ([#board-aim](05-profiling/board-campaigns.md#board-aim)). At board 6 (`5faeb61`,
+  2026-11-29) it is the fastest in 142 of 324 cells on the RTX 5080 (44%) and 127 of 332 on the M4 Pro (38%); the
+  RTX 4090's count was not taken. Not re-timed since. Against Triton alone, krn's written kernels are faster in 45 of
+  92 shared cells on the RTX 5080 and slower in 47, all of them scheduling ([#other-backends](03-compiler/pipeline-debugging.md#other-backends)).
 - **Built in the last three days**, each with its measurements on its page:
   - software pipelining: a product's operand stages are a ring filled by asynchronous copies, in the stored type,
     and a loop with no product reads ahead in registers on every device (float16 at 4096 cubed: 2,849 to 1,617 us on
@@ -91,10 +94,30 @@ any timing explained without a counter.
 1. **Read the pipeline before changing it** ([pipeline-debugging.md](03-compiler/pipeline-debugging.md), steps 2
    to 5): raise on a verifier problem after each pass; remarks with names in place of free text; bisect by pass; one
    place for a lowering decision (done for staging on 2026-11-30, the placement of tiles is next).
-2. **The scheduling features**, in the order of [features-behind.md](05-profiling/features-behind.md). The native
-   fp8, fp6 and fp4 instructions and block-scaled MXFP8 are built (merge `98e8f6c`); next the transposing copy, the
-   rest of the gap to Triton, a converting direct store and the packed NVFP4 and MXFP4 forms
-   ([product-schedules.md](05-profiling/product-schedules.md#product-next)); the strided tile read and the
+2. **The NVIDIA product against cuBLAS** (owner, 2026-11-30: cuBLAS and nvmath are the oracle of a matrix product and
+   a matrix-vector product, matching them is enough, Triton and torch only compare tokens;
+   [board-campaigns.md](05-profiling/board-campaigns.md#board-product-oracle)). Built (merges `98e8f6c`, `5069c28`): the
+   native fp8, fp6 and fp4 instructions, block-scaled MXFP8, the block-scaled instruction for unscaled fp8 (twice the
+   rate), the transposing copy, the converting fragment store, mixed narrow pairs. Next, in measured order
+   ([product-schedules.md](05-profiling/product-schedules.md#product-next), features-behind items 43 to 55):
+   a. stage barriers of their own, mbarriers a slot (12% of fp8 on the RTX 5080);
+   b. 32-bit index arithmetic keyed by the size class (2 to 8% of fp8);
+   c. tensor-map copies feeding `mma.sync` on sm_120 (cuBLASLt's fp8 kernel: 362 us, 38 M instructions, against krn's
+      674 us, 154 M);
+   d. the packed NVFP4 and MXFP4 forms with a tile of packed bytes (970 TFLOPS raw);
+   e. 6- and 4-bit pairs converted to e4m3 as staged, to take the doubled rate;
+   f. the board's report (BEST, `krn-report`) judging product cells against `nvmath`.
+3. **Hopper, sm_90a** ([hopper.md](15-backends-bindings/hopper.md); owner, 2026-11-30: "start integrating hopper sm90
+   tools into krn"): the warpgroup product (`wgmma`), tensor-map copies (shared with 2c), stage mbarriers (shared with
+   2a), warp specialization with `setmaxnreg`, cluster multicast, the `stmatrix` epilogue. On a GH200 krn's float16
+   product at 4096 cubed is 1,793 us against cuBLAS's 341.
+4. **The leaderboard on Miyabi-G**: the 12 essential folders ran on a MIG slice (PBS 4339607; what failed is in
+   [hopper.md](15-backends-bindings/hopper.md#hopper-mig-essential)) and wait for a whole node (4339592, `debug-g`),
+   then the whole board in 8 `debug-g` jobs of about 8 folders. Fixes it found, for every target: a scan along an axis
+   of a whole-tensor tile maps its rows across blocks (the four `L1_scan` cells refuse at `kb`), and the library's fp8
+   product gets krn's native fp8 kernel as a candidate; the `bench` environment for linux-aarch64
+   so the competitors run there (an `mb.lock` change, waiting on the owner); the AI agent queue requested.
+5. **The scheduling features**, in the order of [features-behind.md](05-profiling/features-behind.md): the strided tile read and the
    convolution as an implicit product (8 convolution cells on the cards); several reductions of a row in one pass
    (the layer norm, the cross entropy); loops of more than one product in the ring.
    **Apple's devices as general tools** (owner, 2026-11-30): the Neural Engine, MPS and MPSGraph routes become bodies
@@ -103,32 +126,32 @@ any timing explained without a counter.
    private APIs are allowed ("ok to call the private apis, lets just create a simple and clear interface for it"); and
    a prepared product, a plan held for one shape and its tensors and called like a kernel, which removes the host
    call that loses 512 cubed ([apple-study.md](15-backends-bindings/apple-study.md)).
-3. **The forms that wait for the IL** (21 planned examples stop on them, and the leaderboard versions removed on
+6. **The forms that wait for the IL** (21 planned examples stop on them, and the leaderboard versions removed on
    2026-11-28): `tile.reshape`,
    `tile.pad` and block templates first; then exception regions, cache hints, an element packed below a byte, a
    collective under a run-time lane mask, a block-scope atomic, a constant in a tile, `print` in a kernel and a
    complex lane exchange. Each is a task of milestone 3.
-4. **Delete the old printer** ([#old-printer](03-compiler/pipeline-debugging.md#old-printer)): count the builds
+7. **Delete the old printer** ([#old-printer](03-compiler/pipeline-debugging.md#old-printer)): count the builds
    that reach it over the tests and the examples, then delete what nothing reaches. The IL printer inherits from
    the old printers, which alone keeps about 146k tokens of `_internals/nvvm`, so the printer protocol of the
    backend kit comes with it. Leads of 2026-11-30: `Statements` of `_internals/nvvm` has no constructor call left
    but the CuTe subclass, and `plan_products` of `compiler/matrix.py` has no caller.
-5. **The leaderboard**: re-time the board after items 1 to 3; the BEST report; the next families (products 16
+8. **The leaderboard**: re-time the board after items 1 to 6; the BEST report; the next families (products 16
    folders, reductions and pooling 12, losses 7, scans 5; [family-batches.md](20-foundation-kernels/family-batches.md));
    the same types everywhere (block-scaled formats on vectors of whole blocks); `common.toml`; the history files
    the site reads ([leaderboard-pytest.md](05-profiling/leaderboard-pytest.md)).
-6. **Record and replay, step 5**: the mode system (native, repeatable, portable) deleted
+9. **Record and replay, step 5**: the mode system (native, repeatable, portable) deleted
    ([reproducibility.md](05-profiling/reproducibility.md)).
-7. **Forms a user writes that are refused** (the probe of 2026-11-29): `out[:] = x * 2.0`, `sum(x)` of a tensor,
+10. **Forms a user writes that are refused** (the probe of 2026-11-29): `out[:] = x * 2.0`, `sum(x)` of a tensor,
    `for i, value in enumerate(x)`, a `tuple[int, int]` parameter, a strided or reversed host view, a bare `Matrix`
    annotation, module constants assigned by tuple unpacking, and `lib.matmul` of two fp8 matrices at the small size.
    Then krn's own code takes the inferred forms it already has (`items(x)`, a tile kernel's launch).
-8. **The owner's tasks of 2026-11-28 still open** ([owner-tasks.md](owner-tasks.md) holds each in full;
+11. **The owner's tasks of 2026-11-28 still open** ([owner-tasks.md](owner-tasks.md) holds each in full;
    [token-levers.md](token-levers.md) where the tokens are): comments out of `examples` and `tests/examples`;
    `async_copy` renamed `copy`; `.on` with one container keyword; `krn.lib.norms` removed; fewer tokens by
    structure; the special functions merged into families; a study of what makes a backend plug in with little code;
    one suite out of `tests/bench`, `tests/integration` and `examples`.
-9. **The release** (M21): `main` pushed without publishing once the owner names the next release's deliverable.
+12. **The release** (M21): `main` pushed without publishing once the owner names the next release's deliverable.
 
 Later, not started: **strings** (owner, 2026-11-30: "we do plan for string support later on, so we can migrate some
 of cutok basic string operations to here"; `krn.data.strings` and `krn.data.columns` are the start, and Velox's

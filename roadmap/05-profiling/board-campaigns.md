@@ -5,6 +5,22 @@ on all devices." This page records every campaign that feeds the leaderboard: wh
 where its records are, and what is left. The leaderboard is BEST (`python -m kbench.report best`, `leaderboard.md`)
 and the pages `krn-report` writes in `docs/benchmarks/`. The manager updates this file as each campaign moves.
 
+## The aim {#board-aim}
+The owner, 2026-11-30: "What I wanted is to aim to have 70% of the examples where krn is fastest in every device." A
+cell is one machine, problem and type, read at the largest size class another language ran correctly on the steady
+series; krn wins it when its best correct row (written or library) is the fastest. The aim is that krn wins at least
+70% of the cells of every device, with no tolerance band.
+
+## The oracle of a product {#board-product-oracle}
+The owner, 2026-11-30: "for matmul and mat-vec mul cases, our reference oracle should be cublas / nvmath. It is likely
+very hard to beat it, but if we can match it should be enough, so we should not even need triton or torch in these
+cases if it is indeed faster, maybe just serve as comparison for number of tokens." So a cell of a matrix product or a
+matrix-vector product on an NVIDIA card is judged against the vendor library alone: the `nvmath` row (nvmath-python,
+cuBLAS and cuBLASLt underneath), and krn wins the cell when its best correct row is as fast as that row. Triton's and
+torch's rows stay in those folders as the comparison of how many tokens a version takes, not as the time to beat. Where
+another row is faster than the library (a fused kernel the library lacks), the library still sets the cell and the
+faster row is named beside it. Not yet in BEST or `krn-report`, which still take the fastest other.
+
 ## The axes {#board-axes}
 - **Types.** fp32 is the inputs' own float32; fp16 is float16 and bfloat16; fp8 is float8_e4m3fn; fp4 is
   float4_e2m1fn. A folder runs at a type when the `[types]` table of its `common.toml` names it, and a language runs
@@ -38,8 +54,7 @@ convention (Apple's float-to-half conversion saturates, krn's fp8 saturates as N
   copies of the tree as it changed, the last rows at `29f7e30`. The rows are in the lake under
   `krn/krn.py/tmp/bench/board6`, `board6b` and `board6c`. A cell is a problem, a type and a machine; krn's best correct
   row (written or library) is read at the largest size class another language ran correctly, on the steady series.
-  - **RTX 5080**: 324 cells, krn correct in 324, within 70% of the fastest in 309, the fastest in 142. Below: 8
-    forward convolutions against Triton's implicit GEMM (1.48x to 2.08x; cuDNN and krn's own kernel are level), the
+  - **RTX 5080**: 324 cells, krn correct in 324 and the fastest in 142 (44%). The widest gaps: 8 forward convolutions against Triton's implicit GEMM (1.48x to 2.08x; cuDNN and krn's own kernel are level), the
     cross entropy at float16 and bfloat16 (2.4x, the row tile is staged in shared memory for two reductions), the
     layer norm at fp8 and fp4 (2.1x to 2.4x, the conversions), the two scans of R1 (6.5x, 31 us of host time a scan
     call), the pipelined tile loop of M1 (6.5x: the host queues it in 3 us, and the device takes 26 us against 10
@@ -49,12 +64,12 @@ convention (Apple's float-to-half conversion saturates, krn's fp8 saturates as N
     margin at 3 by 70, 6.3x at `29f7e30` and 1.5x after it: its term is a partial that binds a device tensor, which
     no kept launch held; it takes the repeated launch now, 26 us a call, and a batch of the steady series is then
     16 calls, so the device's wake after the synchronize, about 0.75 ms, is most of each sample).
-  - **RTX 4090**: 211 cells (the other languages' first pass), krn correct in 210, within 70% in 207. Below: digamma at
-    float16 and bfloat16 (1.47x), the layer norm at fp8 (2.4x), and the cluster problem, which sm_89 cannot run.
+  - **RTX 4090**: 211 cells (the other languages' first pass), krn correct in 210; how many it was the fastest in was
+    not counted. The widest gaps: digamma at float16 and bfloat16 (1.47x), the layer norm at fp8 (2.4x), and the cluster problem, which sm_89 cannot run.
     The normalization, layer norm, reduction and softmax folders were measured again at `29f7e30`: the same counts.
-  - **M4 Pro**: 332 cells, krn correct in 289, within 70% in 198, the fastest in 127, at `cedc694`. Below: 134. No
-    correct row in 43 (27 time out at mid: krn's own convolutions, poolings and written products; 7 need hardware the
-    Apple GPU lacks). The rest are krn's Metal kernels against MPS and MLX: products 1.6x to 2.3x, reductions over a
+  - **M4 Pro**: 332 cells, krn correct in 289 and the fastest in 127 (38%), at `cedc694`. No correct row in 43 (27
+    time out at mid: krn's own convolutions, poolings and written products; 7 need hardware the Apple GPU lacks). The
+    widest gaps among the rest are krn's Metal kernels against MPS and MLX: products 1.6x to 2.3x, reductions over a
     dimension 4x, scans 2.8x, the half-float maps 1.4x to 2.4x.
   - Found and fixed on the way (`8f03b02` to `29f7e30`): the register route of a float product (6 to 20 TFLOP/s on
     the RTX 5080 for krn's own kernel), the launch paths of struct arguments, failing kernels whose checks cannot

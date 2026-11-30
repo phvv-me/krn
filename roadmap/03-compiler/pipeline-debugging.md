@@ -90,7 +90,7 @@ the kernel language.
 Asked by the owner on 2026-11-29: "Maybe we should just have a triton backend then? Triton or C could beat NVVM?"
 
 - **The count** (the board's rows, largest size both ran, steady series). RTX 5080: krn's written kernel is faster
-  than Triton in 45 of 92 cells, within 1.43 times in 26 and behind in 21, a geometric mean of 1.05 times Triton's
+  than Triton in 45 of 92 cells and slower in 47, a geometric mean of 1.05 times Triton's
   speed; with krn's library row, 57 of 102 faster and 11 behind (1.20 times). RTX 4090: 27 of 50 faster and 13
   behind (1.17 times); with the library row, 38 of 56 and none behind (1.41 times). Triton has no row in the other
   two thirds of the cells: fp8, fp4, the block-scaled types, bfloat16 in places, and every problem below a tile.

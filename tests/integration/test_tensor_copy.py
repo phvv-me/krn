@@ -70,8 +70,9 @@ def test_a_copy_of_a_transposed_matrix_matches_numpy_for_every_element_type_and_
 
 
 def test_a_tile_read_from_a_transposed_matrix_is_staged_in_shared_memory_where_a_block_has_lanes() -> None:
-    """The lanes of a block write whole lines of the result, so the tile is read along the source's own axis into a stage
-    and out of it along the other: where the device has lanes that coalesce, `explain()` names it, and the copy is exact."""
+    """The lanes of a block write whole lines of the result, so the tile is read along the source's own axis into a
+    stage and out of it along the other: where the device has lanes that coalesce, `explain()` names it, and the copy
+    is exact."""
     host = np.random.default_rng(5).integers(-100, 100, size=(96, 160)).astype(np.float32)
     for device in krn.devices():
         view, out = krn.tensor(host, device=device).T, krn.tensor(np.zeros(host.T.shape, np.float32), device=device)
