@@ -200,3 +200,43 @@ def test_a_staged_product_reads_operands_at_an_offset_and_refuses_stages_that_do
             staged[device](big, big, out, 64, 128, 128, launch=Tiles((256, 256), (128, 128)))
         automatic[device](big, big, out, 128, 128, launch=Tiles((256, 256), (128, 128)))
         assert not out.numpy().any(), device
+
+
+@kernel
+def stored_in_half(a, b, c, tile: int, step: int) -> None:
+    rows, cols = block.tile(tile, tile)
+    acc = zeros(T.f32, tile, tile)
+    for ks in pipelined(a.shape[1], step):
+        acc += a[rows, ks] @ b[ks, cols]
+    c[rows, cols] = acc
+
+
+OUTPUTS = {"f16": (T.f16, np.float16), "bf16": (T.bf16, ml_dtypes.bfloat16)}
+
+
+@pytest.mark.parametrize("name", OUTPUTS)
+@pytest.mark.parametrize(
+    ("m", "k", "n", "tile", "step"),
+    [(128, 256, 128, 64, 32), (70, 50, 38, 32, 16), (100, 200, 90, 64, 32)],
+    ids=["whole", "ragged", "ragged-steps"],
+)
+def test_a_product_stored_in_a_half_type_is_its_float32_product_rounded_to_nearest_even(
+    name: str, m: int, k: int, n: int, tile: int, step: int
+) -> None:
+    """The accumulators leave in a tensor of float16 or bfloat16 with no tile of float32 in shared memory between: each
+    fragment is converted as the lane stores it, over whole tiles and at every ragged edge. Quarters up to 6 make sums
+    that float32 holds exactly and the half types round."""
+    dtype, host = OUTPUTS[name]
+    rng = np.random.default_rng(m + k + n)
+    a_host = (rng.integers(-24, 25, (m, k)) / 4).astype(np.float16)
+    b_host = (rng.integers(-24, 25, (k, n)) / 4).astype(np.float16)
+    want = (a_host.astype(np.float64) @ b_host.astype(np.float64)).astype(np.float32).astype(host)
+    launch = Tiles((m, n), (tile, tile))
+    for device in krn.devices():
+        a, b = krn.tensor(a_host, dtype=T.f16, device=device), krn.tensor(b_host, dtype=T.f16, device=device)
+        c = krn.zeros((m, n), dtype=dtype, device=device)
+        stored_in_half[device](a, b, c, tile, step, launch=launch)
+        np.testing.assert_array_equal(c.numpy(), want, err_msg=f"{name} on {device}")
+        if device.target.vendor == "nv":
+            said = [why for _, what, why in stored_in_half.explain(a, b, c, tile, step).decisions]
+            assert any("as they are stored" in why for why in said), (device.target.arch, said)
