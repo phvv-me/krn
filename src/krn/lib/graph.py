@@ -291,7 +291,7 @@ def executed(program: Net, *tensors: Tensor) -> None:
         operands = [values[each] for each in op.inputs]
         values[op.id] = _replay(op, operands)
     for id, out in zip(program.outputs, tensors[len(program.inputs) :], strict=True):
-        _copy(values[id], out)
+        tensor_copy.copy_into(values[id], out)
 
 
 def _replay(op: Op, operands: Sequence[Tensor]) -> Tensor:
@@ -331,15 +331,6 @@ def _add_row(matrix: Tensor, row: Tensor) -> Tensor:
     out = matrix.device._empty(matrix.dtype, *matrix.shape)
     add_row(matrix, row, out)
     return out
-
-
-def _copy(source: Tensor, out: Tensor) -> None:
-    """`source` into the tensor `out` the call returns."""
-    match tuple(out.shape):
-        case (_,):
-            tensor_copy.copy_vector(source, out)
-        case _:
-            tensor_copy.copy_matrix(source, out)
 
 
 @executed.on(Apple, label="mpsgraph", prepare=mpsgraph.prepare_graph)
