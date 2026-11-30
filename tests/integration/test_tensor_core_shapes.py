@@ -171,3 +171,64 @@ def test_a_half_accumulator_is_refused_by_name_on_every_device() -> None:
             assert "f32" in str(refusal) or "float32" in str(refusal), (device.target.arch, str(refusal))
         else:
             raise AssertionError(f"a float16 accumulator ran on {device}; the unit accumulates in float32")
+
+
+@struct
+class DeepTiling:
+    bm: Const[int] = 64
+    bn: Const[int] = 64
+    bk: Const[int] = 32
+
+
+PAIRED = {
+    "e4m3": ml_dtypes.float8_e4m3fn,
+    "e5m2": ml_dtypes.float8_e5m2,
+    "e3m2": ml_dtypes.float6_e3m2fn,
+    "e2m3": ml_dtypes.float6_e2m3fn,
+    "e2m1": ml_dtypes.float4_e2m1fn,
+}
+PAIRS = (
+    ("e4m3", "e4m3"),
+    ("e5m2", "e5m2"),
+    ("e4m3", "e5m2"),
+    ("e3m2", "e3m2"),
+    ("e2m3", "e2m3"),
+    ("e2m1", "e2m1"),
+    ("e4m3", "e2m1"),
+    ("e5m2", "e3m2"),
+    ("e2m3", "e2m1"),
+)
+TOKENS = {
+    "e4m3": Dtype.F8E4M3FN,
+    "e5m2": Dtype.F8E5M2,
+    "e3m2": Dtype.F6E3M2,
+    "e2m3": Dtype.F6E2M3,
+    "e2m1": Dtype.F4E2M1,
+}
+
+
+def test_narrow_floats_in_every_pairing_multiply_exactly_and_name_the_instruction_a_target_declares() -> None:
+    """A product of two narrow floats of any pairing, 32 of k a step, gives the exact product of its stored values on
+    every device; where the device declares the pair in its matrix unit, its explanation names the instruction that
+    multiplies it as stored."""
+    m, k, n = 70, 96, 66
+    for device in krn.devices():
+        for left, right in PAIRS:
+            a = integers(21, (m, k), PAIRED[left])
+            b = integers(22, (k, n), PAIRED[right])
+            want = (a.astype(np.int64) @ b.astype(np.int64)).astype(np.float32)
+            x, y = krn.tensor(a, device=device), krn.tensor(b, device=device)
+            out = operator_product[device](DeepTiling(), x, y).numpy()
+            np.testing.assert_array_equal(out, want, err_msg=f"{left} by {right} on {device}")
+            lhs, rhs = TOKENS[left], TOKENS[right]
+            if (lhs, rhs, Dtype.F32) not in device.target.tensor_core:
+                continue
+            said = operator_product.explain(DeepTiling(), x, y).decisions
+            named = [why for _, what, why in said if what.startswith("instruction of the dot")]
+            instruction = device.target.matrix_instruction(lhs, rhs)
+            assert len(named) == 1 and instruction is not None and named[0].startswith(instruction), (
+                device.target.arch,
+                left,
+                right,
+                named,
+            )

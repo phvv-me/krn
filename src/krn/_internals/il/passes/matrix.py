@@ -6,7 +6,7 @@ from enum import StrEnum, auto
 
 from krn._internals.dataclass import node, value
 from krn.compiler.contract import ReductionOrder
-from krn.compiler.dtypes import BF16, F16, F32, Dtype
+from krn.compiler.dtypes import BF16, F4E2M1, F16, F32, Dtype, fp
 from krn.compiler.ir import Fn
 from krn.compiler.ir import Op as Arith
 from krn.compiler.matrix import plane
@@ -41,6 +41,9 @@ from ..values import Value
 
 DIRECT_GLOBAL = False
 REGISTERS = 64  # the accumulators one thread keeps across a k loop, at most
+UNIT_TYPES = (F16, BF16, F32)
+NARROW_FLOATS = (fp(4, 3), fp(5, 2), fp(3, 2), fp(2, 3), F4E2M1)  # e4m3, e5m2, e3m2, e2m3 and e2m1
+TOKENS = {Token(str(dtype)): dtype for dtype in (*UNIT_TYPES, *NARROW_FLOATS)}
 
 
 class RouteKind(StrEnum):
@@ -78,33 +81,51 @@ class MatrixFacts:
 
     unit: MatrixUnit
     dtypes: frozenset[Dtype]
+    depths: frozenset[tuple[Dtype, Dtype, int]]
+    instructions: frozenset[tuple[Dtype, Dtype, str]]
     group_width: int
     threads: int
     shared_bytes: int
     order: ReductionOrder
     arch: str
     async_copy: bool
+    column_pairs: bool
 
     @classmethod
     def of(cls, target: Target, *, threads: int, order: ReductionOrder) -> MatrixFacts:
-        """The matrix facts of `target`: the dtypes are the floats the unit multiplies in pairs into float32."""
+        """The matrix facts of `target`: the dtypes are the floats the unit multiplies in pairs into float32, and each
+        pair has the depth of the one instruction that multiplies it, which is its own for the narrow floats."""
         pairs = target.tensor_core
-        dtypes = frozenset(d for d in (F16, BF16, F32) if (Token(str(d)), Token(str(d)), Token(str(F32))) in pairs)
+        dtypes = frozenset(d for d in UNIT_TYPES if (Token(str(d)), Token(str(d)), Token.F32) in pairs)
+        found = [(TOKENS[a], TOKENS[b]) for a, b, acc in pairs if acc is Token.F32 and a in TOKENS and b in TOKENS]
         return cls(
             unit=target.matrix_unit,
             dtypes=dtypes,
+            depths=frozenset((a, b, target.matrix_depth(Token(str(a)), Token(str(b))) or 0) for a, b in found),
+            instructions=frozenset(
+                (a, b, target.matrix_instruction(Token(str(a)), Token(str(b))) or "") for a, b in found
+            ),
             group_width=target.warp_size,
             threads=threads,
             shared_bytes=target.shared_bytes,
             order=order,
             arch=target.arch,
             async_copy=target.has(Feature.ASYNC_COPY),
+            column_pairs=target.bytes_ldmatrix,
         )
 
     @property
     def shape(self) -> tuple[int, int, int]:
-        """The (rows, columns, depth) of one block product; a unit that is NONE has none."""
+        """The (rows, columns, depth) of one block product of the unit's own types; a unit that is NONE has none."""
         return self.unit.shape or (0, 0, 0)
+
+    def depth(self, lhs: Dtype, rhs: Dtype) -> int | None:
+        """The depth of the one instruction that multiplies `lhs` by `rhs`, None where the unit takes no such pair."""
+        return next((depth for a, b, depth in self.depths if (a, b) == (lhs, rhs)), None)
+
+    def instruction(self, lhs: Dtype, rhs: Dtype) -> str:
+        """The instruction that multiplies `lhs` by `rhs` as its vendor writes it; empty where the target names none."""
+        return next((text for a, b, text in self.instructions if (a, b) == (lhs, rhs)), "")
 
     @property
     def direct_global(self) -> bool:
@@ -168,12 +189,12 @@ def route_of(product: Product, facts: MatrixFacts) -> Route:
     fold = RouteKind.FMA
     if facts.unit is MatrixUnit.NONE or not facts.dtypes:
         return Route(fold, "this target has no matrix unit product for this dot, so the fma fold computes it")
-    um, un, uk = facts.shape
+    um, un, _ = facts.shape
     p = product
     if facts.order is not ReductionOrder.ROUTINE:
         return Route(fold, f"the reduction order is {facts.order}, and the unit sums in its own order")
-    if p.lhs not in facts.dtypes or p.rhs != p.lhs:
-        takes = " or ".join(sorted(str(d) for d in facts.dtypes))
+    if (uk := facts.depth(p.lhs, p.rhs)) is None:
+        takes = " or ".join(sorted({str(a) for a, b, _ in facts.depths if a == b}))
         return Route(fold, f"the operands are {p.lhs} and {p.rhs}, and this target's unit takes {takes}")
     if p.acc != F32:
         return Route(fold, f"the accumulator is {p.acc}, and the unit accumulates in float32")
@@ -186,6 +207,12 @@ def route_of(product: Product, facts: MatrixFacts) -> Route:
         why = (
             f"the product {p.m}x{p.n} over k={p.k} is not whole {um}x{un}x{uk} blocks, which need m a multiple of "
             f"{um}, n of {un} and k of {uk}"
+        )
+        return Route(fold, why, ProductShape.RAGGED)
+    if facts.column_pairs and p.rhs in NARROW_FLOATS and p.n % 16:
+        why = (
+            f"the product {p.m}x{p.n} over k={p.k} has n not a multiple of 16, and the unit loads the bytes of its "
+            "right operand 16 columns at a time"
         )
         return Route(fold, why, ProductShape.RAGGED)
     if facts.threads % facts.group_width:
@@ -377,6 +404,18 @@ class _Lowering(Rewriter):
             self._fact_ops.extend(scope.ops)
         return self._fact_values[name]
 
+    def _depth(self, product: Product) -> Value:
+        """The depth of the instruction that multiplies the product's operands, as a target fact: `matrix_k` for the
+        unit's own types and `matrix_k32` for the narrow floats that take 32 of k an instruction."""
+        depth = self.facts.depth(product.lhs, product.rhs) or self.facts.shape[2]
+        if depth == self.facts.shape[2]:
+            return self._fact("matrix_k")
+        if (name := f"matrix_k{depth}") not in self._fact_values:
+            with self.builder.region() as scope:
+                self._fact_values[name] = self.builder.fact(name, depth, INDEX)
+            self._fact_ops.extend(scope.ops)
+        return self._fact_values[name]
+
     def _times(self, kind: RouteKind, fact: str, count: int) -> Value:
         """`count` multiples of the block extent `fact` of a route, as a value: a target fact of the matrix unit, and
         one for scalars."""
@@ -445,11 +484,16 @@ class _Lowering(Rewriter):
             name = f"type of the dot at line {line}"
             self.decisions.append(Decision("matrix", name, why, op.span, value=str(product.lhs)))
         if route.shape is not None:
-            unit = "x".join(map(str, self.facts.shape))
+            unit = "x".join(map(str, (*self.facts.shape[:2], self.facts.depth(product.lhs, product.rhs) or "")))
             why = f"{m}x{n} over k={k} against the unit's {unit} block"
             self.decisions.append(
                 Decision("matrix", f"size class of the dot at line {line}", why, op.span, value=route.shape.value)
             )
+        if route.kind is RouteKind.MMA and (instruction := self.facts.instruction(product.lhs, product.rhs)):
+            depth = self.facts.depth(product.lhs, product.rhs)
+            why = f"{instruction}: the unit multiplies {product.lhs} by {product.rhs}, {depth} of k, into float32"
+            name = f"instruction of the dot at line {line}"
+            self.decisions.append(Decision("matrix", name, why, op.span, value=instruction))
         if route.kind is RouteKind.MMA and self.facts.direct_global:
             reads = "device" if self._direct_parts(op, product) is not None else "stage"
             why = (
@@ -857,7 +901,8 @@ class _Lowering(Rewriter):
     ) -> tuple[Value, ...]:
         """The k loop of one group: each step loads the operand blocks its fragments read, each once, and multiplies
         them into the fragments, which the loop carries."""
-        b, (um, un, uk) = self.builder, self.facts.shape
+        b, (um, un, _) = self.builder, self.facts.shape
+        uk = self.facts.depth(product.lhs, product.rhs) or self.facts.shape[2]
         lhs, rhs = sources
         unit = RouteKind.MMA
         rows = [
@@ -868,9 +913,7 @@ class _Lowering(Rewriter):
         ]
         a_base = [b.add(lhs.base, b.mul(self._as(row, lhs.dtype), lhs.stride)) for row in rows]
         b_base = [b.add(rhs.base, self._as(col, rhs.dtype)) for col in cols]
-        with b.for_(
-            Level.SERIAL, self._c(0), self._c(product.k), self._fact("matrix_k"), inits=frags, name="k"
-        ) as loop:
+        with b.for_(Level.SERIAL, self._c(0), self._c(product.k), self._depth(product), inits=frags, name="k") as loop:
             a_blocks = [
                 b.frag_load(lhs.ptr, b.add(base, self._as(loop.index, lhs.dtype)), lhs.stride, FragRole.A, um, uk)
                 for base in a_base

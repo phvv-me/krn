@@ -54,6 +54,11 @@ class MmaOperand(StrEnum):
     BF16 = auto()
     S8 = auto()
     F64 = auto()
+    F8E4M3FN = auto()
+    F8E5M2 = auto()
+    F6E3M2 = auto()
+    F6E2M3 = auto()
+    F4E2M1 = auto()
 
 
 class NarrowFormat(StrEnum):
@@ -159,9 +164,21 @@ class NVLdMatrix(VendorOp):
 
 
 @node
+class NVLdMatrixBytes(VendorOp):
+    """`ldmatrix.m16n16.trans.b8` (sm_120a): `count` 16 by 16 blocks of bytes at the shared pointer `src`, each row
+    named by a lane, read transposed as `2 * count` words."""
+
+    mnemonic: ClassVar[str] = "nv.ldmatrix_bytes"
+
+    count: int
+    src: Value
+
+
+@node
 class NVMmaSync(VendorOp):
     """`mma.sync.aligned`: `a @ b + c` of one warp, over the registers `a`, `b` and `c` hold. `ab` is the operand
-    type of the product and `shape` its block."""
+    type of the product and `shape` its block. `instruction` is the PTX of a form no LLVM intrinsic names (the narrow
+    floats), which the printer writes as it stands."""
 
     mnemonic: ClassVar[str] = "nv.mma_sync"
 
@@ -170,6 +187,7 @@ class NVMmaSync(VendorOp):
     a: Value
     b: Value
     c: Value
+    instruction: str = ""
 
 
 @node

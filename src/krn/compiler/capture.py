@@ -8664,7 +8664,8 @@ class Builder:
         return acc
 
     def accumulate(self, node: ast.AST, acc: Expr, lhs: Expr, rhs: Expr, product: ast.AST) -> None:
-        """Keep fp8 loads raw; widen mixed f16/bf16/f32 operands losslessly before instruction selection."""
+        """Keep fp8 loads raw, and a pair of operands the target's matrix unit multiplies as they are; widen any other
+        mixed f16/bf16/f32 operands losslessly before instruction selection."""
         if not (isinstance(acc, Var) and isinstance(acc.type, TileType)):
             raise self.error(node, "the target of `+= a @ b` must be a tile variable")
         if not (
@@ -8718,7 +8719,8 @@ class Builder:
                 f"the accumulator is {acc.type.dtype} {acc.type.shape}, the product is {product_dtype} ({m}, {n}); "
                 "integer products accumulate in int32, and float products in float32",
             )
-        if not fp8 and operands[0] != operands[1]:
+        taken = (str(operands[0]), str(operands[1])) in {(str(a), str(b)) for a, b, _ in self.target.tensor_core}
+        if not (fp8 or taken) and operands[0] != operands[1]:
             lhs, rhs = self.convert(product_dtype, lhs, product), self.convert(product_dtype, rhs, product)
         self.out.append(Accumulate(acc, lhs, rhs, span=self.module.span(node)))
 

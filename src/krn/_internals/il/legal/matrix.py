@@ -1,9 +1,10 @@
-from ....compiler.dtypes import BF16, F16, F32, I32, I64, Dtype
+from ....compiler.dtypes import BF16, F4E2M1, F16, F32, I32, I64, U8, U32, Dtype, fp
 from ....compiler.ir import Op as Arith
 from ....facts.targets import NV, Apple, Feature, Target
+from ....facts.targets import Dtype as Token
 from .. import ops
 from ..builder import Builder
-from ..ops import IndexKind
+from ..ops import CastKind, IndexKind
 from ..types import FragRole, FragType, Type, VecType, VendorType, element
 from ..values import Value
 from .nodes import (
@@ -14,16 +15,20 @@ from .nodes import (
     MmaOperand,
     MmaShape,
     NVLdMatrix,
+    NVLdMatrixBytes,
     NVMmaSync,
 )
 from .shared import convert, emit, emit_void
 from .table import Site, row
 
 SM80 = NV[80]
+SM89 = NV[89]
 UNIT = (Feature.TENSOR_CORE,)
 OPERANDS = (F16, BF16)
+NARROW = (fp(4, 3), fp(5, 2), fp(3, 2), fp(2, 3), F4E2M1)
 BLOCKS = (F16, F32)
 APPLE_BLOCK = (8, 8)
+LDMATRIX_BYTES = ("sm_120a", "sm_121a")
 
 
 def fragment_type(frag: Type, target: Target) -> Type:
@@ -57,10 +62,11 @@ def _index(b: Builder, offset: Value, stride: Value, row_term: Value, column: Va
     return b.add(b.add(offset, b.mul(row_term, convert(b, stride, offset.type))), column)
 
 
-@row(ops.FragLoad, "nv.ldmatrix.a", NV, minimum=SM80, requires=UNIT, variants={"a"}, dtypes=OPERANDS)
+@row(ops.FragLoad, "nv.ldmatrix.a", NV, minimum=SM80, requires=UNIT, variants={"a"}, dtypes=(*OPERANDS, *NARROW))
 def _ldmatrix_a(b: Builder, op: ops.FragLoad, site: Site) -> tuple[Value, ...]:
-    """The 16x16 A block by `ldmatrix.x4`: lane `l` names the 16-byte row `(l & 7) + 8 * ((l >> 3) & 1)` and the half
-    `8 * (l >> 4)` of it, and the four registers it gets are the four A registers."""
+    """The 16 by 16 halves, or 16 by 32 bytes, of the A block by `ldmatrix.x4`: lane `l` names the 16-byte row
+    `(l & 7) + 8 * ((l >> 3) & 1)` and the half `16 / elem_bytes * (l >> 4)` elements along it, and the four registers
+    it gets are the four A registers."""
     lane = b.cast(b.index(IndexKind.LANE_ID), op.offset.type)
 
     def const(number: int) -> Value:
@@ -70,7 +76,7 @@ def _ldmatrix_a(b: Builder, op: ops.FragLoad, site: Site) -> tuple[Value, ...]:
         b.binary(Arith.AND, lane, const(7)),
         b.mul(const(8), b.binary(Arith.AND, b.binary(Arith.SHR, lane, const(3)), const(1))),
     )
-    columns = b.mul(const(8), b.binary(Arith.SHR, lane, const(4)))
+    columns = b.mul(const(16 // element(op.ptr.type).storage_bytes), b.binary(Arith.SHR, lane, const(4)))
     source = b.ptr_add(op.ptr, _index(b, op.offset, op.stride, rows, columns))
     return (emit(b, NVLdMatrix, VecType(4, I32), 4, False, source),)
 
@@ -84,12 +90,67 @@ def _ldmatrix_b(b: Builder, op: ops.FragLoad, site: Site) -> tuple[Value, ...]:
     return (emit(b, NVLdMatrix, VecType(2, I32), 2, True, source),)
 
 
+@row(ops.FragLoad, "nv.ldmatrix.bytes", NV, archs=LDMATRIX_BYTES, requires=UNIT, variants={"b"}, dtypes=NARROW)
+def _ldmatrix_bytes(b: Builder, op: ops.FragLoad, site: Site) -> tuple[Value, ...]:
+    """The 32x8 B block of bytes, a logical [k][n] tile, by `ldmatrix.m16n16.x2.trans.b8`, which reads 16 columns from a
+    16-byte boundary: lane `l` names the 16-byte row `l` of the tile's 32 rows of k, and gets the 4 consecutive k of its
+    column `l >> 2` and rows `4 * (l & 3)`, in registers 0 and 2 for the first 8 columns and 1 and 3 for the next 8. A
+    block that starts 8 bytes past a boundary reads from the boundary before it and takes the second 8."""
+    lane = b.cast(b.index(IndexKind.LANE_ID), op.offset.type)
+
+    def const(number: int) -> Value:
+        return b.const(number, op.offset.type)
+
+    second = b.binary(Arith.AND, op.offset, const(8))
+    source = b.ptr_add(op.ptr, _index(b, b.sub(op.offset, second), op.stride, lane, const(0)))
+    words = emit(b, NVLdMatrixBytes, VecType(4, I32), 2, source)
+    odd = b.binary(Arith.NE, second, const(0))
+    return (b.pack([b.select(odd, b.extract(words, 1 + 2 * half), b.extract(words, 2 * half)) for half in (0, 1)]),)
+
+
+@row(ops.FragLoad, "nv.lds.bytes", NV, minimum=SM89, requires=UNIT, variants={"b"}, dtypes=NARROW[:2])
+def _bytes_b(b: Builder, op: ops.FragLoad, site: Site) -> tuple[Value, ...]:
+    """The 32x8 B block of bytes, a logical [k][n] tile, as each lane gathers it: no `ldmatrix` before sm_120a turns
+    bytes, so lane `l` reads its column `l >> 2` at the rows `4 * (l & 3) + i` and 16 more, and packs four bytes into
+    each of its two B registers."""
+    lane = b.cast(b.index(IndexKind.LANE_ID), op.offset.type)
+
+    def const(number: int) -> Value:
+        return b.const(number, op.offset.type)
+
+    column = b.binary(Arith.SHR, lane, const(2))
+    first = b.mul(const(4), b.binary(Arith.AND, lane, const(3)))
+    words = []
+    for half in (0, 16):
+        placed = []
+        for i in range(4):
+            index = _index(b, op.offset, op.stride, b.add(first, const(half + i)), column)
+            byte = b.cast(b.cast(b.load(op.ptr, index), U8, CastKind.BITCAST), U32, CastKind.CONVERT)
+            placed.append(byte if i == 0 else b.binary(Arith.SHL, byte, b.const(8 * i, U32)))
+        word = placed[0]
+        for byte in placed[1:]:
+            word = b.binary(Arith.OR, word, byte)
+        words.append(b.cast(word, I32, CastKind.BITCAST))
+    return (b.pack(words),)
+
+
 @row(ops.Mma, "nv.mma_sync", NV, minimum=SM80, requires=UNIT, dtypes=OPERANDS)
 def _mma_sync(b: Builder, op: ops.Mma, site: Site) -> tuple[Value, ...]:
     """`mma.sync.aligned.m16n8k16` of the A and B registers into the f32 accumulator registers."""
     assert site.source is not None and isinstance(site.source, ops.Mma)
     operand = MmaOperand(str(_frag_dtype(site.source.a)))
     return (emit(b, NVMmaSync, op.c.type, MmaShape.M16N8K16, operand, op.a, op.b, op.c),)
+
+
+@row(ops.Mma, "nv.mma_sync.narrow", NV, minimum=SM89, requires=UNIT, dtypes=NARROW)
+def _mma_sync_narrow(b: Builder, op: ops.Mma, site: Site) -> tuple[Value, ...]:
+    """`mma.sync.aligned.m16n8k32` of the A and B registers of narrow floats into the f32 accumulator registers: one
+    byte an element, so an A register holds 4 of its 16 elements and a B register 4 of its 8."""
+    assert site.source is not None and isinstance(site.source, ops.Mma)
+    lhs, rhs = (_frag_dtype(operand) for operand in (site.source.a, site.source.b))
+    instruction = site.target.matrix_instruction(Token(str(lhs)), Token(str(rhs)))
+    assert instruction is not None, f"{site.target.arch} has no matrix instruction for {lhs} by {rhs}"
+    return (emit(b, NVMmaSync, op.c.type, MmaShape.M16N8K32, MmaOperand(str(lhs)), op.a, op.b, op.c, instruction),)
 
 
 def _frag_dtype(frag: Value) -> Dtype:

@@ -163,11 +163,54 @@ def _ldmatrix(function: SsaFunction, attrs: Mapping[str, Attr], operands: tuple[
     return build(function, "i32", _fields(function, WORD_STRUCT[f"x{count}"], words, count))
 
 
+@spells("nv.ldmatrix_bytes")
+def _ldmatrix_bytes(function: SsaFunction, attrs: Mapping[str, Attr], operands: tuple[Operand, ...]) -> str:
+    """`ldmatrix.m16n16.trans.b8`, which no LLVM intrinsic names, as PTX: the shared address is the 32 bits of the
+    pointer, and each of the `2 * count` words is a register out."""
+    count = int(attrs["count"])
+    (source,) = operands
+    address = function.compute(f"ptrtoint {source.type} {source.text} to i32")
+    outputs = ", ".join(f"${i}" for i in range(2 * count))
+    ptx = f"ldmatrix.sync.aligned.m16n16.x{count}.trans.shared.b8 {{{outputs}}}, [${2 * count}];"
+    struct = "{" + ", ".join(["i32"] * (2 * count)) + "}"
+    constraints = ",".join(["=r"] * (2 * count) + ["r"])
+    words = function.compute(f'call {struct} asm "{ptx}", "{constraints}"(i32 {address})')
+    return build(function, "i32", _fields(function, struct, words, 2 * count))
+
+
+def _container(function: SsaFunction, word: str, shift: int) -> str:
+    """The four bytes of `word` as `mma.sync` reads them from a register: an e2m1 code, held in the low 4 bits of its
+    byte, sits in the central bits (`kind::f8f6f4`), so it moves up by `shift` and the spare bits are cleared."""
+    if not shift:
+        return word
+    moved = function.compute(f"shl i32 {word}, {shift}")
+    return function.compute(f"and i32 {moved}, {0x3C3C3C3C}")
+
+
+def _mma_instruction(function: SsaFunction, instruction: str, operands: tuple[Operand, ...]) -> str:
+    """The product of 8-bit containers of the PTX `instruction`, which names its operand types last: the A words, the B
+    words and the f32 accumulators in, the four f32 accumulators out."""
+    a, b, c = operands
+    left, right = instruction.split(".")[-3:-1]
+    shifts = (2 if left == "e2m1" else 0, 2 if right == "e2m1" else 0)
+    words = tuple(
+        _container(function, word, shift)
+        for shift, side in zip(shifts, (a, b), strict=True)
+        for word in lanes(function, side)
+    )
+    ptx = f"{instruction} {{$0, $1, $2, $3}}, {{$4, $5, $6, $7}}, {{$8, $9}}, {{$10, $11, $12, $13}};"
+    arguments = ", ".join([*(f"i32 {word}" for word in words), *(f"float {lane}" for lane in lanes(function, c))])
+    result = function.compute(f'call {F32_STRUCT} asm "{ptx}", "=f,=f,=f,=f,r,r,r,r,r,r,f,f,f,f"({arguments})')
+    return build(function, "float", _fields(function, F32_STRUCT, result, 4))
+
+
 @spells("nv.mma_sync")
 def _mma(function: SsaFunction, attrs: Mapping[str, Attr], operands: tuple[Operand, ...]) -> str:
     """The m16n8k16 product of f16 or bf16 words into f32 accumulators: f16 words are bit-cast to pairs of halves, bf16
-    words go to the intrinsic as they are."""
+    words go to the intrinsic as they are. A form with an `instruction` is written as that PTX."""
     a, b, c = operands
+    if attrs["instruction"]:
+        return _mma_instruction(function, str(attrs["instruction"]), operands)
     if attrs["shape"] != "m16n8k16" or attrs["ab"] not in ("f16", "bf16"):
         raise refuse(function, f"nv.mma_sync {attrs['shape']} {attrs['ab']}")
     dtype = F16 if attrs["ab"] == "f16" else BF16
