@@ -44,3 +44,23 @@ GPU, starts at once on a crowded day), timing on a whole node (`debug-g` for 30 
 `interact-g` for 2 hours), never `short-g` or `regular-g` for a quick check: on 2026-11-30 `short-g` estimated an 11-hour
 wait and `debug-g` 3 hours while `debug-mig` started a job at once. The AI agent queue (`ai-interact-g`, 48 hours) would
 hold a GH200 for a whole working session; its access is requested for project xg25g007.
+
+### The essential board on a MIG slice (2026-11-30) {#hopper-mig-essential}
+Twelve folders (the products, softmax, layer norm, reduction, convolution, attention, vector add, scans, and the
+Hopper folders `M3_bulk_copy_tma`, `C4_cluster_dsmem`, `M2_mbarrier_phases`) with `krn,krn_library` on a quarter GH200
+(PBS 4339607, `debug-mig`, about 27 minutes). The Hopper folders, layer norm, reduction and vector add passed. What
+failed, by cause:
+
+1. **Overruns (38 rows).** The first is the square product's float32 row at the `kb` size: on a quarter of the GPU
+   krn's float32 route at 4096 cubed (6.6 ms on a whole GH200, by `mma.sync` and `cp.async`) runs past kbench's bound of
+   3 s for one timed run, and the GPU work it leaves behind makes every later row wait in `cuCtxSynchronize` past the
+   same bound. A MIG slice is for the `small` class and correctness; the `kb` class needs a whole node.
+2. **The four scans of `L1_scan`** (cumprod, reverse, exclusive, masked) refuse at `kb` on every target, the Mac and
+   the cards included and since board 6 at least: their kernels write the whole matrix as one tile
+   (`y[:, :] = x[:, :].cumsum(1)`), and the tiles pass stages that tile in shared memory ("staging needs 4294967296
+   bytes"). A scan along an axis of a whole-tensor tile must map its rows across blocks; a planned-tile task, not a
+   Hopper one.
+3. **The library's fp8 product at the `small` size**: cuBLASLt has no algorithm for that shape and krn's own library
+   kernel (`matmul_epilogue`) takes no fp8, so `lib.matmul` has no candidate; the native fp8 kernel should be one.
+4. **A convolution through cuDNN** failed its algorithm choice for lack of device memory (24 GB on the slice), and a
+   later one raised a `KeyError` for a plan the interrupted call never stored.

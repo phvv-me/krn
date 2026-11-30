@@ -18,7 +18,9 @@ project are the numbered list of [CONTRIBUTING.md](../CONTRIBUTING.md); this fol
 2. **The aim** (owner, 2026-11-16). A kernel written once runs within 1.3 times the best known implementation on
    the M4 Pro and on one card (#schedule-launch), through one IR in three checked stages (#ir-levels), so that a new
    vendor is one folder (#vendor-kit). Simplicity and a low token count are part of it: the compiler's modules
-   shrink, and a krn kernel stays the shortest in tokens. Performance comes first and tokens second.
+   shrink, and a krn kernel stays the shortest in tokens. Performance comes first and tokens second. On the
+   leaderboard (owner, 2026-11-30): krn the fastest in 70% of the cells of every device, with cuBLAS as the reference
+   of an NVIDIA matrix product ([#board-aim](05-profiling/board-campaigns.md#board-aim)).
 3. **`krn.math` as a measured surface** (owner, 2026-11-16 to 2026-11-18). Every function takes every number type
    it has a form for, each cell of function, type and device is measured against an exact reference, and a call with
    no form is a compile error that names the conversion to write (#number-tower, #math-surface; the owner's rules
@@ -42,10 +44,11 @@ project are the numbered list of [CONTRIBUTING.md](../CONTRIBUTING.md); this fol
   NVVM, Metal and the CPU. Every kernel of the leaderboard takes this path. The old printer's entry points are gone
   (`806215d`), and 10,719 lines of `_internals/nvvm` wait for their deletion ([#old-printer](03-compiler/pipeline-debugging.md#old-printer)).
 - **The leaderboard** ([board-campaigns.md](05-profiling/board-campaigns.md)). 66 folders in `tests/bench`, timed
-  by kbench on three machines at every type a problem names. At board 6 (`5faeb61`, 2026-11-29) krn is within 70%
-  of the fastest other version in 312 of 324 cells on the RTX 5080, 210 of 211 on the RTX 4090 and 267 of 332 on
-  the M4 Pro. Not re-timed since. Against Triton alone, krn's written kernels are faster in 45 of 92 shared cells on
-  the RTX 5080 and behind in 21, all of them scheduling ([#other-backends](03-compiler/pipeline-debugging.md#other-backends)).
+  by kbench on three machines at every type a problem names. The aim (owner, 2026-11-30): krn the fastest in 70% of
+  the cells of every device ([#board-aim](05-profiling/board-campaigns.md#board-aim)). At board 6 (`5faeb61`,
+  2026-11-29) it is the fastest in 142 of 324 cells on the RTX 5080 (44%) and 127 of 332 on the M4 Pro (38%); the
+  RTX 4090's count was not taken. Not re-timed since. Against Triton alone, krn's written kernels are faster in 45 of
+  92 shared cells on the RTX 5080 and slower in 47, all of them scheduling ([#other-backends](03-compiler/pipeline-debugging.md#other-backends)).
 - **Built in the last three days**, each with its measurements on its page:
   - software pipelining: a product's operand stages are a ring filled by asynchronous copies, in the stored type,
     and a loop with no product reads ahead in registers on every device (float16 at 4096 cubed: 2,849 to 1,617 us on
@@ -108,8 +111,11 @@ any timing explained without a counter.
    tools into krn"): the warpgroup product (`wgmma`), tensor-map copies (shared with 2c), stage mbarriers (shared with
    2a), warp specialization with `setmaxnreg`, cluster multicast, the `stmatrix` epilogue. On a GH200 krn's float16
    product at 4096 cubed is 1,793 us against cuBLAS's 341.
-4. **The leaderboard on Miyabi-G**: the 12 essential folders on a MIG slice (PBS 4339607) and a whole node (4339592,
-   `debug-g`), then the whole board in 8 `debug-g` jobs of about 8 folders; the `bench` environment for linux-aarch64
+4. **The leaderboard on Miyabi-G**: the 12 essential folders ran on a MIG slice (PBS 4339607; what failed is in
+   [hopper.md](15-backends-bindings/hopper.md#hopper-mig-essential)) and wait for a whole node (4339592, `debug-g`),
+   then the whole board in 8 `debug-g` jobs of about 8 folders. Fixes it found, for every target: a scan along an axis
+   of a whole-tensor tile maps its rows across blocks (the four `L1_scan` cells refuse at `kb`), and the library's fp8
+   product gets krn's native fp8 kernel as a candidate; the `bench` environment for linux-aarch64
    so the competitors run there (an `mb.lock` change, waiting on the owner); the AI agent queue requested.
 5. **The scheduling features**, in the order of [features-behind.md](05-profiling/features-behind.md): the strided tile read and the
    convolution as an implicit product (8 convolution cells on the cards); several reductions of a row in one pass

@@ -114,9 +114,10 @@ native instruction, the byte-type step of 32 and both bounds hoists of the first
   the float16 route is 1,845 written and 1,453 autotuned, 12% ahead of autotuned Triton (1,650) and 1.4 times behind the
   library (1,035).
 - **float32: 1.5 times behind torch**, with no matrix unit to use; the register route is what krn has.
-- The leaderboard cell is held by the library row where it is within 1.43 times of the best, by the board's rule; with
-  the native instruction the fp4 cell on the RTX 5080 is krn's (autotuned 796 against 1,429), and the fp8 cell is torch's
-  (389, at 1.16 times the library's 451).
+- With the native instruction krn wins the fp4 cell on the RTX 5080 (autotuned 796 against the library's 1,429 and
+  every other row behind it). The fp8 cells are cuBLAS's: torch's 389 us is the cuBLASLt kernel, the reference a
+  product is matched against ([#board-product-oracle](board-campaigns.md#board-product-oracle)), against krn's 451
+  (library) and 685 (autotuned).
 
 ### Changed because of it (2026-11-30) {#product-changes}
 - **A product in a narrow float goes through the matrix unit.** Where both operands are one float type the unit does
