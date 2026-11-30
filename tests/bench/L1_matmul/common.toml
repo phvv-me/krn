@@ -32,6 +32,14 @@ license = "BSD-3-Clause"
 adapted = "matmul with the epilogue, autograd and autotune paths removed: a fixed Config of 128 by 128 by 32 tiles, l2_groupings 8, 8 warps and 3 stages, float32 output and accumulator, static_shapes kept, the ragged edges masked by the compiler"
 strictness = "dot_precision 'ieee' (the default is tf32); _triton_config_enable_fp_fusion False through hl.register_tunable and the Config; fast_math off by default"
 
+[provenance.nvmath]
+source = "https://github.com/NVIDIA/nvmath-python, tag v1.0.0; docs: https://docs.nvidia.com/cuda/nvmath-python/latest/host-apis/linalg/generated/nvmath.linalg.advanced.MatmulOptions.html"
+path = "examples/linalg/advanced/matmul/example04_stateful_torch.py (plan and execute) and example30_torch_inplace.py (c as the inplace output)"
+revision = "bb27be436099b36559bae15a307c94d76b12e902"
+license = "Apache-2.0"
+adapted = "Matmul(a, b, c) on torch CUDA tensors with c as the inplace output and beta 0.0, planned once before the timed call, execute() alone timed; leading axes of A folded into its rows, a vector B as a column, a batch of both as cuBLASLt's batch; the triangle of 14 and 15 kept after the product; 5 (scalar) and 12 (diagonal) are no matrix product and are skipped"
+strictness = "MatmulOptions compute_type COMPUTE_32F set explicitly: exact float32, no TF32; alpha 1.0, beta 0.0; cuBLASLt reads the operands in place with no copy"
+
 [problems.L1_002_standard_matmul]
 title = "Standard matrix multiplication"
 kernelbench_id = 2
