@@ -8745,9 +8745,12 @@ class Builder:
                 f"the accumulator is {acc.type.dtype} {acc.type.shape}, the product is {product_dtype} ({m}, {n}); "
                 "integer products accumulate in int32, and float products in float32",
             )
-        taken = (str(operands[0]), str(operands[1])) in {(str(a), str(b)) for a, b, _ in self.target.tensor_core}
+        units = {(str(a), str(b)) for a, b, _ in self.target.tensor_core}
+        taken = (str(operands[0]), str(operands[1])) in units
         if not (fp8 or taken or scaled) and operands[0] != operands[1]:
-            lhs, rhs = self.convert(product_dtype, lhs, product), self.convert(product_dtype, rhs, product)
+            narrow = all(d.kind is Kind.FLOAT and d.bits <= 8 for d in operands)
+            held = F16 if narrow and (str(F16), str(F16)) in units else product_dtype
+            lhs, rhs = self.convert(held, lhs, product), self.convert(held, rhs, product)
         self.out.append(Accumulate(acc, lhs, rhs, span=self.module.span(node)))
 
     def stmt_If(self, node: ast.If) -> None:

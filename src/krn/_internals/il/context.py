@@ -25,13 +25,15 @@ class Refusal(Exception):
 
 @node
 class Context:
-    """The target, the launch geometry and the threads of a block, which every pass reads, and the trees a replay
-    pins reductions to."""
+    """The target, the launch geometry and the threads of a block, which every pass reads, the trees a replay pins
+    reductions to, and the axis along which each launch tensor steps one element at a time (`units`: the tensor's name
+    and its axis; a tensor with no such axis is absent), which the launch's layout classes fix."""
 
     target: Target
     geometry: Geometry
     threads: int
     trees: Pins = ()
+    units: tuple[tuple[str, int], ...] = ()
 
 
 class Pass(ABC):

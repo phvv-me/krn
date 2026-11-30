@@ -25,6 +25,7 @@ type Spell = Callable[[SsaFunction, Mapping[str, Attr], tuple[Operand, ...]], st
 
 SPELLINGS: dict[str, Spell] = {}
 NARROW_TYPES = ("e4m3", "e5m2", "e3m2", "e2m3", "e2m1")
+UNIT_SCALE = 0x7F7F7F7F
 SIMD_SHUFFLES = {
     "idx": "air.simd_shuffle.i32",
     "up": "air.simd_shuffle_up.i32",
@@ -193,7 +194,8 @@ def _mma_instruction(
 ) -> str:
     """The product of 8-bit containers of the PTX `instruction`: the A words, the B words and the f32 accumulators in,
     the four f32 accumulators out. A block-scaled form takes the two scale registers of the lane after them, read from
-    their first byte."""
+    their first byte; one given none (a product of unscaled codes, which the card multiplies at twice the rate in this
+    form) takes the scale 1 for both."""
     a, b, c = operands
     left, right = (part for part in instruction.split(".") if part in NARROW_TYPES)
     shifts = (2 if left == "e2m1" else 0, 2 if right == "e2m1" else 0)
@@ -202,11 +204,12 @@ def _mma_instruction(
         for shift, side in zip(shifts, (a, b), strict=True)
         for word in lanes(function, side)
     )
-    tail = ", $14, {0, 0}, $15, {0, 0}" if scales else ""
+    scaled = ".block_scale" in instruction
+    tail = ", $14, {0, 0}, $15, {0, 0}" if scaled else ""
     ptx = f"{instruction} {{$0, $1, $2, $3}}, {{$4, $5, $6, $7}}, {{$8, $9}}, {{$10, $11, $12, $13}}{tail};"
     arguments = [*(f"i32 {word}" for word in words), *(f"float {lane}" for lane in lanes(function, c))]
-    arguments += [f"i32 {register.text}" for register in scales]
-    constraints = "=f,=f,=f,=f,r,r,r,r,r,r,f,f,f,f" + ",r,r" * bool(scales)
+    arguments += [f"i32 {register.text}" for register in scales] or [f"i32 {UNIT_SCALE}"] * 2 * scaled
+    constraints = "=f,=f,=f,=f,r,r,r,r,r,r,f,f,f,f" + ",r,r" * scaled
     result = function.compute(f'call {F32_STRUCT} asm "{ptx}", "{constraints}"({", ".join(arguments)})')
     return build(function, "float", _fields(function, F32_STRUCT, result, 4))
 

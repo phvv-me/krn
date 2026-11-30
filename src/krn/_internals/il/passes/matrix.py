@@ -20,6 +20,7 @@ from ..context import Context, Pass, Refusal
 from ..ops import (
     AllocShared,
     BarrierScope,
+    CastKind,
     Binary,
     Cast,
     Const,
@@ -95,6 +96,7 @@ class MatrixFacts:
     arch: str
     async_copy: bool
     column_pairs: bool
+    converting_store: bool
 
     @classmethod
     def of(cls, target: Target, *, threads: int, order: ReductionOrder) -> MatrixFacts:
@@ -122,6 +124,7 @@ class MatrixFacts:
             arch=target.arch,
             async_copy=target.has(Feature.ASYNC_COPY),
             column_pairs=target.bytes_ldmatrix,
+            converting_store=target.vendor == "nv",
         )
 
     @property
@@ -391,6 +394,7 @@ class _Lowering(Rewriter):
         self._fact_values: dict[str, Value] = {}
         self._fact_ops: list[Op] = []
         self._scaled: dict[int, _Scaling] = {}
+        self._folded: set[int] = set()
 
     def run(self, kernel: Kernel) -> Kernel:
         self._constants = {r: op.value for op in walk(kernel.body) if isinstance(op, Const) for r in op.results}
@@ -1193,6 +1197,9 @@ class _Lowering(Rewriter):
             if (store := self._direct_consumer(op.results[j], held.kind)) is not None:
                 self._pending[id(store)] = held
                 why += ", and leave by a store into the tensor"
+                if self._converts(cast := self._defs.get(store.value), op.results[j], held.kind):
+                    self._folded.add(id(cast))
+                    why += f", converted to {element(store.value.type)} as they are stored"
             else:
                 tile = self._materialize(product, held, reserved=self._as_tile(dots[0], held.kind), op=op)
                 self.bind(op.results[j], tile)
@@ -1239,11 +1246,16 @@ class _Lowering(Rewriter):
     def _direct_consumer(self, result: Value, kind: RouteKind) -> TileStore | None:
         """The tile store that is the only reader of the accumulator `result` and takes the whole tile into a tensor
         of its type, which the accumulators of `kind` can leave for with no tile in between: fragments into a matrix,
-        scalars into two axes of a tensor of any rank."""
+        scalars into two axes of a tensor of any rank. Fragments of float32 may first pass through the one cast to
+        float16 or bfloat16 that is their only reader: the stores of the fragments convert."""
         readers = self._uses.get(result, [])
-        if len(readers) != 1 or not isinstance(store := readers[0], TileStore) or store.value is not result:
+        value = result
+        if len(readers) == 1 and self._converts(readers[0], result, kind):
+            value = readers[0].results[0]
+            readers = self._uses.get(value, [])
+        if len(readers) != 1 or not isinstance(store := readers[0], TileStore) or store.value is not value:
             return None
-        made, tile = self._defs.get(store.view), result.type
+        made, tile = self._defs.get(store.view), value.type
         if not (isinstance(made, MakeView) and isinstance(tile, TileType)):
             return None
         kept = tuple(extent for extent, squeezed in zip(store.extents, store.squeezed, strict=True) if not squeezed)
@@ -1253,6 +1265,26 @@ class _Lowering(Rewriter):
         if kind is RouteKind.MMA and not all(self._nonnegative(start) for start in store.starts):
             return None
         return store
+
+    def _converts(self, reader: Op | None, result: Value, kind: RouteKind) -> bool:
+        """Whether `reader` is the cast of the float32 fragments `result` to float16 or bfloat16 that a store of the
+        fragments does as it writes them (rounding to nearest even)."""
+        converted = reader.results[0].type if isinstance(reader, Cast) else None
+        return (
+            self.facts.converting_store
+            and kind is RouteKind.MMA
+            and isinstance(reader, Cast)
+            and reader.kind is CastKind.CONVERT
+            and isinstance(result.type, TileType)
+            and result.type.dtype == F32
+            and isinstance(converted, TileType)
+            and converted.dtype in (F16, BF16)
+        )
+
+    def visit_Cast(self, op: Cast) -> None:
+        """A cast the fragments' store does is not emitted."""
+        if id(op) not in self._folded:
+            self.copy(op)
 
     def visit_TileStore(self, op: TileStore) -> None:
         if (held := self._pending.pop(id(op), None)) is None:
@@ -1441,6 +1473,8 @@ class _Lowering(Rewriter):
         with b.for_(Level.ELEMENTS, self._c(0), self._c(um * un // width), name="e") as loop:
             position = b.add(b.mul(loop.index, self._c(width)), lane)
             value = b.load(scratch, b.add(mine, position))
+            if (stored := element(ptr.type)) != F32:
+                value = b.cast(value, stored)
             dr = b.cast(b.div(position, self._c(un)), wide)
             dc = b.cast(b.mod(position, self._c(un)), wide)
             ar, ac = b.add(r, dr), b.add(c, dc)

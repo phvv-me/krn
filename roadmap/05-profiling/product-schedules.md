@@ -77,46 +77,46 @@ that of the smaller shapes). An Apple GPU has no asynchronous copy, so it runs n
 `tests/bench/L1_001_square_matmul` at 4096 cubed, steady median in microseconds, kbench, one session a card and an
 environment. The output is stored in the input's type (float32 for fp8 and fp4), which the sweep's float32 output is
 not. "loose" passes the folder's tolerance and not its agreement bound. Two runs: the first of the day, before the
-matrix unit took fp8, fp6 and fp4 as they are (`krn/krn.py/evidence/bench/product-2026-11-30/`), and the last, with the
-native instruction, the byte-type step of 32 and both bounds hoists
-(`krn/krn.py/evidence/bench/product-native-2026-11-30/`, silo and pedro-cvlab, 2026-11-30).
+matrix unit took fp8, fp6 and fp4 as they are (`krn/krn.py/evidence/bench/product-2026-11-30/`), and the last, after the
+second round (the block-scaled instruction at both scales 1, the transposing copy and the converting store, with the
+native instruction, the byte-type step of 32 and both bounds hoists of the first;
+`krn/krn.py/evidence/bench/product-round-two-2026-11-30/`, silo and pedro-cvlab).
 
 | Type | Card | torch | Triton | Triton autotuned | krn library | krn written | krn autotuned | krn written, first run | krn autotuned, first run |
 |---|---|---|---|---|---|---|---|---|---|
-| float16 | RTX 5080 | 1,209 | 1,321 (loose) | 1,213 (loose) | 1,271 | 1,884 | 1,761 | 1,936 | 1,782 |
-| float16 | RTX 4090 | 820 | 842 (loose) | 821 (loose) | 886 | 1,388 | 1,198 | 1,379 | 1,158 |
-| bfloat16 | RTX 5080 | 1,208 | 1,316 | 1,212 | 1,265 | 1,887 | 1,751 | 1,935 | 1,782 |
-| bfloat16 | RTX 4090 | 897 | 828 | 817 | 942 | 1,384 | 1,197 | 1,369 | 1,157 |
-| float32 | RTX 5080 | 3,503 | 3,964 | 4,336 | 3,556 | 7,250 | 5,239 | 7,242 | 5,247 |
-| float32 | RTX 4090 | 2,436 | 2,687 | 2,939 | 2,491 | 5,187 | 3,754 | over the run's 3 s | 3,728 |
-| fp8 e4m3 | RTX 5080 | 386 | 869 | 680 | 534 | 938 | 865 | 2,305 | 2,016 |
-| fp8 e4m3 | RTX 4090 | 475 (loose) | 708 (loose) | 515 (loose) | 577 (loose) | 1,218 (loose) | 716 (loose) | 1,660 | 1,562 |
-| fp4 e2m1 | RTX 5080 | 4,196 | 3,668 | 2,349 | 1,428 | 958 | 796 | 2,294 | 2,020 |
-| fp4 e2m1 | RTX 4090 | 3,014 | 2,386 | 1,657 | 1,037 | 1,855 | 1,462 | 2,041 | 1,871 |
+| float16 | RTX 5080 | 1,208 | 1,320 (loose) | 1,214 (loose) | 1,271 | 1,856 | 1,429 | 1,936 | 1,782 |
+| float16 | RTX 4090 | 821 | 842 (loose) | 822 (loose) | 885 | 1,377 | 948 | 1,379 | 1,158 |
+| bfloat16 | RTX 5080 | 1,208 | 1,317 | 1,211 | 1,266 | 1,860 | 1,429 | 1,935 | 1,782 |
+| bfloat16 | RTX 4090 | 897 | 826 | 817 | 941 | 1,373 | 946 | 1,369 | 1,157 |
+| float32 | RTX 5080 | 3,510 | 3,968 | 4,338 | 3,555 | 7,239 | 5,232 | 7,242 | 5,247 |
+| float32 | RTX 4090 | 2,423 | 2,657 | 2,925 | 2,464 | 5,129 | 3,712 | over the run's 3 s | 3,728 |
+| fp8 e4m3 | RTX 5080 | 389 | 869 | 680 | 451 | 933 | 685 | 2,305 | 2,016 |
+| fp8 e4m3 | RTX 4090 | 476 (loose) | 712 (loose) | 517 (loose) | 538 (loose) | 1,212 (loose) | 713 (loose) | 1,660 | 1,562 |
+| fp4 e2m1 | RTX 5080 | 4,242 | 3,660 | 2,350 | 1,429 | 960 | 796 | 2,294 | 2,020 |
+| fp4 e2m1 | RTX 4090 | 3,013 | 2,382 | 1,650 | 1,035 | 1,845 | 1,453 | 2,041 | 1,871 |
 
 - **The written kernel, before and after.** It converted every type to float32, so its half-type rows ran as the
-  float32 row does (7,242 us on the RTX 5080). It now runs float16 in 1,884 (3.8 times faster) and 1,761 with the
-  measured schedule. The last run's half-type rows are within 4% of the first run's, either way: the cells whose
-  schedule has a ring and a float16 output did not gain from the bounds hoists
-  ([features-behind.md](features-behind.md#triton-profile)), which moved the sweep's float32-output schedules by 1 to 8%.
-- **Half types: 1.4 to 1.5 times behind Triton** with the measured schedule (1,198 against 821 on the RTX 4090). The
-  sweep's best with a float32 output is 915 and 1,394, so about 20% of the gap is the float16 output's round trip
-  through shared memory (finding 8), and the rest is the kernel itself ([the 5080's counters](features-behind.md#triton-profile-5080)).
-- **fp8 through the native instruction: 2.4 times faster than the first run on the RTX 5080 (2,305 to 938, 2,016 to 865
-  autotuned) and 1.4 to 2.2 times on the RTX 4090 (1,660 to 1,218, 1,562 to 716).** Still behind: autotuned krn is 2.2
-  times behind torch (386) and 1.27 behind autotuned Triton (680) on the RTX 5080, 1.5 and 1.39 times behind torch and
-  autotuned Triton on the RTX 4090 (all loose there). torch and the library run cuBLASLt's `nvjet` kernel (362 us under
-  ncu, a sixth of krn's instructions) and the library row's 534 us is that kernel plus a transposing copy of B that krn
-  takes 8 times longer over than torch ([features-behind.md](features-behind.md#triton-profile-5080), item 50).
+  float32 row does (7,242 us on the RTX 5080). It now runs float16 in 1,856 (3.9 times faster), and 1,429 with the
+  measured schedule.
+- **Half types, with the converting store: 1.18 times behind torch on the RTX 5080 and 1.16 on the RTX 4090** at the
+  measured schedule (1,429 against 1,208; 948 against 821), where they were 1.46 times behind on each: the float16
+  output no longer passes its product tile through shared memory (finding 8), -19% and -21%. The written row, a fixed
+  64 by 64 schedule, does not change much (1,856 and 1,377): its tile is the cost. What is left is the kernel itself
+  ([the 5080's counters](features-behind.md#triton-profile-5080)).
+- **fp8: the autotuned row is level with autotuned Triton on the RTX 5080 (685 against 680) and 1.38 times behind it on
+  the RTX 4090 (all loose there); 1.76 and 1.50 times behind torch (389 and 476).** The first run's 2,016 and 1,562 are
+  now 685 and 713. The RTX 5080's gain is the instruction's rate (above): 2.9 times in all. torch and the library run
+  cuBLASLt's `nvjet` kernel (362 us under ncu, a quarter of krn's instructions); the library row's 451 is that kernel plus
+  a transposing copy of B, which took 534 before the staged copy ([features-behind.md](features-behind.md#triton-profile-5080-found)).
 - **fp4 and the other narrow types: krn is the fastest cell on the RTX 5080 and the RTX 4090's second.** The written
-  kernel takes the native instruction for e2m1 on the RTX 5080 (958 us, 796 autotuned, against the library's 1,428,
-  autotuned Triton's 2,349 and torch's 4,196: 1.8 times the next row). On the RTX 4090, which has no such instruction,
-  the float16 route is 1,855 written and 1,462 autotuned, 12% ahead of autotuned Triton (1,657) and 1.4 times behind the
-  library (1,037).
+  kernel takes the native instruction for e2m1 on the RTX 5080 (960 us, 796 autotuned, against the library's 1,429,
+  autotuned Triton's 2,350 and torch's 4,242: 1.8 times the next row). On the RTX 4090, which has no such instruction,
+  the float16 route is 1,845 written and 1,453 autotuned, 12% ahead of autotuned Triton (1,650) and 1.4 times behind the
+  library (1,035).
 - **float32: 1.5 times behind torch**, with no matrix unit to use; the register route is what krn has.
 - The leaderboard cell is held by the library row where it is within 1.43 times of the best, by the board's rule; with
-  the native instruction the fp4 cell on the RTX 5080 is krn's (autotuned 796 against 1,428), and the fp8 cell is torch's
-  (386, at 1.39 times the library's 534).
+  the native instruction the fp4 cell on the RTX 5080 is krn's (autotuned 796 against 1,429), and the fp8 cell is torch's
+  (389, at 1.16 times the library's 451).
 
 ### Changed because of it (2026-11-30) {#product-changes}
 - **A product in a narrow float goes through the matrix unit.** Where both operands are one float type the unit does
@@ -185,7 +185,7 @@ Hopper's warpgroup instructions (`wgmma`) fed by the bulk tensor copy (TMA). krn
 small size, and krn's own library kernel takes no fp8, so that cell fails.
 
 ### The matrix instruction that takes them as they are (2026-11-30) {#product-native}
-The first item of the plan above, built. A product of e4m3 and e5m2 tiles, alone or paired, takes `mma.sync.aligned.m16n8k32`
+The first item of the plan above, built. (The numbers of this section are the first round's; the second round found that `kind::f8f6f4` runs at half the rate of the block-scaled form, which a pair with a byte of e4m3 or e5m2 now takes with both scales 1: 674 us on the RTX 5080 at 4096 cubed, [below](#product-round-two).) A product of e4m3 and e5m2 tiles, alone or paired, takes `mma.sync.aligned.m16n8k32`
 from sm_89, and every pairing of e4m3, e5m2, e3m2, e2m3 and e2m1 takes it with `kind::f8f6f4` on sm_120a and sm_121a
 (PTX 8.7), on the bytes as stored: no conversion, 32 of K an instruction. The target facts declare each pair and its
 instruction (`Target.matrix_depth`, `matrix_instruction`; `krn.facts.targets`), the matrix pass takes the pair's depth, and
@@ -273,32 +273,86 @@ for 16 of k, and `ldmatrix.x2` reads B from the (n, k / 2) stage. All four forms
 `bid = tid = 0`.
 
 Exact against the float64 product for all five types and the mixed pairs, 128 to 256 rows, k up to 384 and tile steps of
-32 and 64 (`tests/integration/test_scaled_tile_product.py`, 2026-11-30). 4096 cubed, MXFP8, RTX 5080: 1,807 us (76 TFLOPS)
-at 128x128 tiles and a K step of 128, against 811 us for the same codes unscaled with the ring (169 TFLOPS). The
-scaled product has no ring yet (it stages its codes and its scales each step between two barriers); it is 1.2 times
-faster than the float16 route of unscaled codes (2,103 us) and does what that route cannot, a scale for each run of k.
+32 and 64 (`tests/integration/test_scaled_tile_product.py`, 2026-11-30). 4096 cubed, MXFP8, RTX 5080: 975 us (141 TFLOPS)
+at 128x128 tiles, a K step of 128 and 128 threads (256 threads 1,458, a step of 64 1,410), against 674 us for the same codes
+unscaled with the ring (205 TFLOPS; 811 at the time of the first measurement here, before the instruction's rate was
+found). The scaled product has no ring (it stages its codes and its scales each step between two barriers); one was built
+and is slower, 1,152 us ([the second round](#product-round-two)). It is 2.2 times faster than the float16 route of
+unscaled codes (2,103 us) and does what that route cannot, a scale for each run of k.
 
 **What waits: the packed forms.** NVFP4 and packed MXFP4 read two codes to a byte along k, so their operands are tiles of
 bytes holding pairs, and krn's tile of `f4e2m1x2` widens its loads to one code a byte. The instructions and the layouts
 are measured (above), so the work left is the tile: a `(rows, k / 2)` tile of bytes the `scaled` operand reads as pairs,
 and a packed global tensor read as bytes by a `cp.async` ring. NVFP4's scale is `ue4m3` (no `T` type yet) and its block is 16.
 
+### What the same day's second round built (2026-11-30) {#product-round-two}
+The owner asked for the recommendations of the report above, in order. Each is measured against the board and with the
+counters of [features-behind.md](features-behind.md#triton-profile-5080-found).
+
+1. **A transposing copy.** A tile read along an axis of its tensor other than the last, and stored along the last of the
+   result's, sent each lane to a line of memory of its own. The layout class of each launch tensor, which already keys the
+   specialization, now reaches the IL (`Context.units`), and the tiles pass keeps such a load in shared memory (written
+   along the tensor's own axis order, read along the store's, each row one element longer so the reading lanes meet
+   different banks), for a tile of at most 16 KiB where the block has lanes that coalesce. The library's matrix copy takes
+   its tile as ints (64 by 64 up to 2 bytes an element, 32 by 64 above): its 16 by 16 was slow for a plain copy too.
+
+   | 4096 by 4096, steady us | RTX 5080 before | RTX 5080 after | RTX 4090 after |
+   |---|---|---|---|
+   | bytes, transposed | 113 (172 cold) | 29 | 25 (121 cold before) |
+   | float16, transposed | 133 | 41 | 69 (DRAM writes) |
+   | float32, transposed | 216 | 166 (the memory's rate) | 153 |
+   | bytes, plain copy | 73 | 10 | |
+   | float16, plain copy | 79 | 18 | |
+
+   The library's fp8 row of the board: 534 to 453 us on the RTX 5080 (the cuBLASLt kernel is 362 of it; torch's own
+   transposition is 21 us against krn's 45 cold under ncu). Exact on both cards and the M4 Pro for five element types and
+   ragged shapes (`test_tensor_copy.py`).
+2. **The gap to Triton.** Found, and mostly closed for fp8, by the instruction's rate (above and in
+   [features-behind.md](features-behind.md#triton-profile-5080-found)): a pair with a byte of e4m3 or e5m2 on a consumer
+   Blackwell takes the block-scaled instruction with both scales 1.
+
+   | Best of five schedules, 4096 cubed, steady us | before | now | TFLOPS now |
+   |---|---|---|---|
+   | RTX 5080, e4m3 | 788 | 674 | 204 |
+   | RTX 5080, e5m2 | 786 | 674 | 204 |
+   | RTX 5080, e3m2, e2m3 (6-bit pairs) | 787 | 787 | 175 |
+   | RTX 5080, e2m1 (4-bit pair) | 760 | 760 | 181 |
+   | RTX 4090, e4m3 | 705 | 707 | 194 |
+   | RTX 4090, e2m1 (float16 route) | 1,928 | 1,929 | 71 |
+
+   The float16 product on the RTX 5080 is at 98.6 TFLOPS against Triton's 112 and cuBLASLt's 114 (the instruction can do
+   122): the stall profile puts it on the matrix pipe's wait (52% of the samples), the dependent-instruction waits (20%)
+   and the shared-memory pipe (10%, the `ldmatrix` conflicts); a swizzle would take at most 3%, and nothing else measured
+   moves it.
+3. **A converting direct store.** Accumulators that leave through a cast to float16 or bfloat16 are converted by the
+   store of the fragments (`nv.mma_store_c`), with no tile of float32 in shared memory, no barrier and no second copy;
+   `explain()` says "converted to f16 as they are stored". Exact against the rounded float32 product at whole tiles and
+   ragged edges on both cards. RTX 5080, the board's autotuned float16 and bfloat16: 1,761 to 1,429 and 1,751 to 1,428 us
+   (-19%), 1.18 times torch's 1,209 where it was 1.46.
+4. **The packed forms and a ring for the scaled product.** Measured, not built. The packed instructions (`kind::mxf4`,
+   `kind::mxf4nvf4`) run at 970 TFLOPS raw, twice the byte form; they need a tile of packed bytes (two codes a byte, which
+   the board's fp4 inputs are not: they are one code a byte) with its loads, stage and fragment layouts, which the raw
+   probes of the first round settled but no code reads. The ring for the block-scaled product was built, exact at 512 and
+   4096 cubed, and is slower than the plain loop (1,152 against 975 us at 128x128 and 128 of K: two stages of the codes and
+   the scales double the block's shared memory and halve the blocks a multiprocessor holds; a K step of 64 has 2 scale
+   bytes a row, under a `cp.async`), so it was taken out again (`triton-profile/scaled_ring.patch`).
+5. **Mixed narrow pairs on the float16 route.** A pair of different narrow floats a card has no instruction for (e5m2 by
+   e2m1 on the RTX 4090) converts both to float16 where the unit multiplies float16, and takes its instruction; exact on
+   both cards (`test_tensor_core_shapes.py`).
+6. **A paired-K B stage.** Not built: the adjacent B pair faked gains nothing at the doubled rate (697 against 673 us).
+
 ### Next, in order {#product-next}
-1. **The packed block-scaled forms** (above): a tile of packed bytes, then `kind::mxf4` and `kind::mxf4nvf4` with the
-   scales of 2 and 4 runs a register, and a ring for a scaled product.
-2. **A converting direct store**: accumulators that leave into a tensor of another float type convert as they are
-   stored, with no product tile in shared memory (finding 8).
-3. **The float16 and fp8 kernels themselves**: 99 TFLOPS float16 and 169 fp8 on the RTX 5080, 150 and 193 on the RTX 4090.
-   What Triton's code has that krn's lacks, with the cost of each, is measured in
-   [features-behind.md](features-behind.md#triton-profile) and, for the RTX 5080, in
-   [its second half](features-behind.md#triton-profile-5080): the two bounds checks are built (the vector store's alone
-   is 19 to 33% of a kernel with no ring), the swizzle is worth at most 3% and the adjacent B pair 3 to 5%, and the
-   rest of the 14% (float16) and 24 to 31% (fp8) behind Triton is not yet located.
-4. **A measured choice in the library**: `lib.matmul` times its bodies once a problem; the schedules of this sweep
-   are candidates for its written-kernel body.
-5. **Mixed narrow pairs a card has no instruction for**: e5m2 by e2m1 on the RTX 4090 converts both operands to float32
-   at capture and takes the register route (`explain()` shows `fma` and no instruction), where e2m1 by e2m1 takes the
-   float16 matrix route. Both operands are values of float16, so the pair could take it too (example 646 shows both on
-   an RTX 4090).
-6. **A transposing copy**: the library's fp8 row spends 172 us of its 534 on `b.T.copy()` (item 50 of
-   [features-behind.md](features-behind.md#the-list)); torch's transposition of the same bytes takes 21.
+1. **The packed block-scaled forms**: a tile of packed bytes (two codes a byte), then `kind::mxf4` and `kind::mxf4nvf4` with
+   the scales of 2 and 4 runs a register; 970 TFLOPS of raw instructions against the byte form's 485.
+2. **32-bit index arithmetic**, keyed by the size class of the launch (every tensor under 2^31 elements): fp8 -2.3 to -7.8%
+   at 128x128 and 128x64 tiles, float16 -0.5% (faked, [features-behind.md](features-behind.md#triton-profile-5080-found)).
+3. **A pair of 6 or 4-bit codes at the byte rate**: both run at 244 in either instruction form, and fp8 runs at 485, so
+   converting them to e4m3 as they are staged (every value of them is one) could take the doubled rate, at the price of
+   the conversion; unmeasured.
+4. **Tensor-map copies** feeding `mma.sync` on sm_120: cuBLASLt's fp8 kernel (362 us, 38 M instructions) uses them and
+   krn's (674 us, 154 M) has none; whether they are the cause is unmeasured. With them an XOR-swizzled shared layout
+   (at most 3% of float16).
+5. **A vector staged transposing copy**: global loads of 16 bytes along the source's axis, so that the copy takes the 21 us
+   of torch's instead of 29 to 45.
+6. **A measured choice in the library**: `lib.matmul` times its bodies once a problem; the schedules of this sweep are
+   candidates for its written-kernel body.
