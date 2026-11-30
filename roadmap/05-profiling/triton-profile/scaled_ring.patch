@@ -1,0 +1,199 @@
+A ring for the block-scaled product (2026-11-30), measured and taken out again: 1,152 us against the plain loop's 975 at 128x128 tiles and 128 of K (see
+product-schedules.md#product-round-two). The patch below is the matrix pass. Two more edits made it run, both reverted too:
+  capture.py, Builder.visit_Attribute, before `case Expr() if node.attr == "dtype":`:
+      case SliceExpr() if node.attr == "start":
+          return base.start
+  (so that a `pipelined` loop's scale slice can be written `(ks.start // bk).tile(bk // RUN)`, as scaled_ring_probe.py does), and
+  tiles.py, Lowering.visit_TileStore: an asynchronous copy only where a run is 4 bytes or more:
+      size = element(self.plan.made(loads[0].view).ptr.type).storage_bytes
+      ... and width * size >= 4
+diff --git a/src/krn/_internals/il/passes/matrix.py b/src/krn/_internals/il/passes/matrix.py
+index cbccb02..2e481c8 100644
+--- a/src/krn/_internals/il/passes/matrix.py
++++ b/src/krn/_internals/il/passes/matrix.py
+@@ -46,6 +46,7 @@ from ..values import Value
+ DIRECT_GLOBAL = False
+ REGISTERS = 64  # the accumulators one thread keeps across a k loop, at most
+ SCALE_RUN = 32  # the run of k that one scale covers in the block-scaled instruction
++ASYNC_BYTES = 4  # the least bytes one asynchronous copy moves
+ UNIT_TYPES = (F16, BF16, F32)
+ NARROW_FLOATS = (fp(4, 3), fp(5, 2), fp(3, 2), fp(2, 3), F4E2M1)  # e4m3, e5m2, e3m2, e2m3 and e2m1
+ TOKENS = {Token(str(dtype)): dtype for dtype in (*UNIT_TYPES, *NARROW_FLOATS)}
+@@ -320,13 +321,13 @@ class _Ring:
+     stages: int
+     step: int
+     product: Product
+-    operands: tuple[Value, Value]
++    operands: tuple[Value, ...]
+     made: tuple[Op, ...]
+     late: tuple[Op, ...]
+     loads: tuple[TileLoad, ...]
+     slots: tuple[_Stage, ...]
+     counts: tuple[int, ...]
+-    direct: tuple[int | None, int | None]
++    direct: tuple[int | None, ...]
+ 
+ 
+ @node
+@@ -701,21 +702,23 @@ class _Lowering(Rewriter):
+         zero = self._c(0)
+         return tuple(_Source(stage.ptr, self._c(stage.stride), zero, INDEX) for stage in stages)
+ 
+-    def _scaled_products(self, op: Dot, product: Product, held: _Held) -> tuple[Value, ...]:
++    def _scaled_products(
++        self, op: Dot, product: Product, held: _Held, sources: tuple[_Source, ...] | None = None
++    ) -> tuple[Value, ...]:
+         """The k loop of one group of a block-scaled product: each step loads, once, the blocks of the codes its
+         fragments read, the weights' blocks, and the scales of the run of 32 of k it covers, and multiplies them into
+         the fragments, which the loop carries. The weights stand as (n, k), so each block loads straight, as the left
+-        operand's does."""
++        operand's does. The sources are the ring's slots where the loop has one, else the stages of this step."""
+         b, (um, un, _) = self.builder, self.facts.shape
+         grid, origin = held.grid, held.origin
+         depth = self.facts.depth(product.lhs, product.rhs) or SCALE_RUN
+-        lhs, weights, lhs_scales, rhs_scales = self._stage_scaled(product, self._scaled[id(op)])
++        lhs, weights, lhs_scales, rhs_scales = sources or self._stage_scaled(product, self._scaled[id(op)])
+         rows = [origin.row if i == 0 else b.add(origin.row, self._c(i * um)) for i in range(grid.tile_rows)]
+         cols = [origin.col if j == 0 else b.add(origin.col, self._c(j * un)) for j in range(grid.tile_cols)]
+-        a_base = [b.mul(row, lhs.stride) for row in rows]
+-        w_base = [b.mul(col, weights.stride) for col in cols]
+-        sa_base = [b.mul(row, lhs_scales.stride) for row in rows]
+-        sb_base = [b.mul(col, rhs_scales.stride) for col in cols]
++        a_base = [b.add(lhs.base, b.mul(row, lhs.stride)) for row in rows]
++        w_base = [b.add(weights.base, b.mul(col, weights.stride)) for col in cols]
++        sa_base = [b.add(lhs_scales.base, b.mul(row, lhs_scales.stride)) for row in rows]
++        sb_base = [b.add(rhs_scales.base, b.mul(col, rhs_scales.stride)) for col in cols]
+         with b.for_(
+             Level.SERIAL, self._c(0), self._c(product.k), self._depth(product), inits=held.frags, name="k"
+         ) as loop:
+@@ -756,11 +759,16 @@ class _Lowering(Rewriter):
+ 
+         if not self.facts.async_copy:
+             return without(f"{self.facts.arch} has no asynchronous copy, so each step stages its operands as it comes")
+-        if any(id(dot) in self._scaled for dot in dots):
+-            return without("a block-scaled product stages its codes and its scales as each step comes")
+         if len(dots) != 1 or not isinstance(step, int):
+             return without("a ring serves a loop of one product and a constant step")
+-        if (parts := self._operands(op, dots[0])) is None:
++        scaling = self._scaled.get(id(dots[0]))
++        if scaling is not None and scaling.runs * SCALE.storage_bytes < ASYNC_BYTES:
++            return without(
++                f"a block-scaled product's {scaling.runs} scales of a row are under the {ASYNC_BYTES} bytes of an "
++                "asynchronous copy: it stages its codes and its scales as each step comes; a step of "
++                f"{ASYNC_BYTES * SCALE_RUN} of k or more takes the ring"
++            )
++        if (parts := self._operands(op, dots[0], scaling)) is None:
+             return without("an operand is not made of whole two-axis tiles of device memory, placed by the counter")
+         made, late = parts
+         loads = tuple(inner for inner in made if isinstance(inner, TileLoad))
+@@ -769,24 +777,34 @@ class _Lowering(Rewriter):
+             stage_layout(load.extents[0], load.extents[1], dtype) for load, dtype in zip(loads, stored, strict=True)
+         ]
+         sizes = [count * dtype.storage_bytes for (_, count), dtype in zip(layouts, stored, strict=True)]
+-        product, operands = self._plan(dots[0])[0], (dots[0].lhs, dots[0].rhs)
++        product = self._plan(dots[0])[0]
++        operands, computed = (
++            ((dots[0].lhs, dots[0].rhs), (product.lhs, product.rhs))
++            if scaling is None
++            else (
++                (scaling.a_codes, scaling.w_codes, scaling.a_scales, scaling.w_scales),
++                (product.lhs, product.rhs, SCALE, SCALE),
++            )
++        )
+         results = [load.results[0] for load in loads]
+-        left, right = (
+-            results.index(operand) if operand in results and stored[results.index(operand)] == computed else None
+-            for operand, computed in zip(operands, (product.lhs, product.rhs), strict=True)
++        direct = tuple(
++            results.index(operand) if operand in results and stored[results.index(operand)] == dtype else None
++            for operand, dtype in zip(operands, computed, strict=True)
+         )
+-        if (left is None or right is None) and dict(op.attrs).get("fit", False):
++        if None in direct and (scaling is not None or dict(op.attrs).get("fit", False)):
+             return without(
+                 "an operand converts on the way, and a ring of its stored tiles with a conversion a step measured "
+                 "slower than staging each step; a written stage count takes the ring"
++                if scaling is None
++                else "an operand of a block-scaled product is converted on the way, which a ring does not hold"
+             )
+-        replaced = sum(sizes[index] for index in {left, right} if index is not None)
++        replaced = sum(sizes[index] for index in {*direct} - {None})
+         stages = self._stages_that_fit(op, asked, sum(sizes), replaced)
+         if stages < 2:
+             return without(f"two stages of the operands do not fit the block's {self.facts.shared_bytes} shared bytes")
+         self._spent += stages * sum(sizes) - replaced
+         why = f"asynchronous copies fill the operand stages {stages - 1} steps ahead of the product, one barrier a step"
+-        if left is None or right is None:
++        if None in direct:
+             why = (
+                 f"asynchronous copies fill stages of the stored tiles {stages - 1} steps ahead, and each step converts "
+                 "its own from shared memory"
+@@ -798,7 +816,7 @@ class _Lowering(Rewriter):
+             step=step,
+             product=product,
+             operands=operands,
+-            direct=(left, right),
++            direct=direct,
+             made=made,
+             late=late,
+             loads=loads,
+@@ -827,13 +845,15 @@ class _Lowering(Rewriter):
+             )
+         return stages
+ 
+-    def _operands(self, op: For, dot: Dot) -> tuple[tuple[Op, ...], tuple[Op, ...]] | None:
++    def _operands(
++        self, op: For, dot: Dot, scaling: _Scaling | None = None
++    ) -> tuple[tuple[Op, ...], tuple[Op, ...]] | None:
+         """The operations of the loop's body that make the operands of `dot`, in order, when a step ahead can copy
+         its tiles from the counter alone: first the scalar arithmetic and the tile loads, then what converts or
+         combines the loaded tiles. None when an operation is anything `_copied_ahead` does not admit."""
+         inside = {result: inner for inner in op.body.ops for result in inner.results}
+         wanted: set[tuple[Value, ...]] = set()
+-        todo = [dot.lhs, dot.rhs]
++        todo = [dot.lhs, dot.rhs] if scaling is None else [scaling.a_codes, scaling.w_codes, scaling.a_scales, scaling.w_scales]
+         while todo:
+             if (inner := inside.get(todo.pop())) is None or inner.results in wanted:
+                 continue
+@@ -892,7 +912,7 @@ class _Lowering(Rewriter):
+                 b.emit(TileStore(view, (zero, zero), (rows, cols), (False, False), (None, None), tile, attrs=attrs))
+         b.emit(Intrinsic("nv.cp_async_commit_group", ()))
+ 
+-    def _ring_step(self, ring: _Ring) -> tuple[_Source, _Source]:
++    def _ring_step(self, ring: _Ring) -> tuple[_Source, ...]:
+         """Queue the step `stages - 1` ahead of the loop's current one, and return what the current step reads: its
+         slot for an operand that is a stored tile, and the operand's ordinary stage, filled from the slot, for one
+         that is converted first."""
+@@ -914,7 +934,7 @@ class _Lowering(Rewriter):
+             sources.append(_Source(stage.ptr, self._c(stage.stride), place, INDEX))
+         if tiles:
+             b.barrier(BarrierScope.BLOCK)
+-        return sources[0], sources[1]
++        return tuple(sources)
+ 
+     def _slot_tiles(self, ring: _Ring, slot: Value) -> dict[Value, Value]:
+         """The tiles a step reads back from `slot` and what the ring's `late` operations make of them, by the values
+@@ -981,16 +1001,18 @@ class _Lowering(Rewriter):
+         """The accumulators after the product of `op`."""
+         b = self.builder
+         grid, origin, frags = held.grid, held.origin, held.frags
+-        if id(op) in self._scaled:
+-            return self._scaled_products(op, product, held)
+         if (ring := self._rings.get(id(op))) is not None:
+             sources = self._ring_step(ring)
+-            if held.kind is RouteKind.REGISTERS:
+-                updated = self._scalar_products(product, sources, held)
++            if id(op) in self._scaled:
++                updated = self._scaled_products(op, product, held, sources)
++            elif held.kind is RouteKind.REGISTERS:
++                updated = self._scalar_products(product, (sources[0], sources[1]), held)
+             else:
+-                updated = self._products(product, sources, grid, origin, frags)
++                updated = self._products(product, (sources[0], sources[1]), grid, origin, frags)
+             self._settle(ring)
+             return updated
++        if id(op) in self._scaled:
++            return self._scaled_products(op, product, held)
+         if held.kind is RouteKind.REGISTERS:
+             stages = self._stage(product, *operands)
+             return self._scalar_products(product, self._sources(stages), held)

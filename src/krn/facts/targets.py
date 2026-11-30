@@ -531,9 +531,14 @@ class NV(Target):
         return _FP8_DEPTH if depth is not None and lhs in _F8F6F4 and rhs in _F8F6F4 else depth
 
     def matrix_instruction(self, lhs: Dtype, rhs: Dtype) -> str | None:
-        """The PTX `mma.sync` of the pair: the narrow floats of a Blackwell consumer take `kind::f8f6f4`."""
+        """The PTX `mma.sync` of the pair. A Blackwell consumer multiplies a pair with a byte of e4m3 or e5m2 in the
+        block-scaled form at twice the rate of `kind::f8f6f4` (485 and 244 TFLOPS of raw instructions on the RTX 5080,
+        every such pairing), so a product of unscaled codes takes it with both scales 1 (ue8m0 127), which gives the same
+        exact products; a pair of 6 and 4-bit codes runs at 244 in either, and takes the plain form."""
         if (depth := self.matrix_depth(lhs, rhs)) is None:
             return None
+        if depth == _FP8_DEPTH and self.f8f6f4 and (lhs in _FP8 or rhs in _FP8):
+            return self.matrix_scaled_instruction(lhs, rhs)
         kind = ".kind::f8f6f4" if depth == _FP8_DEPTH and self.f8f6f4 else ""
         return f"mma.sync.aligned.m16n8k{depth}.row.col{kind}.f32.{_PTX_TYPES[lhs]}.{_PTX_TYPES[rhs]}.f32"
 

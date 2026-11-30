@@ -207,8 +207,10 @@ def _frag_dtype(frag: Value) -> Dtype:
 
 @row(ops.FragStore, "nv.mma_store_c", NV, minimum=SM80, requires=UNIT, dtypes=(F32,))
 def _store_c(b: Builder, op: ops.FragStore, site: Site) -> tuple[Value, ...]:
-    """The accumulator's four f32 registers of a lane stored at their elements: register `r` is the row
-    `l // 4 + 8 * (r >> 1)` and the column `2 * (l % 4) + (r & 1)` of the 16x8 block."""
+    """The accumulator's four f32 registers of a lane stored at their elements, converted to the pointer's type where it
+    is another: register `r` is the row `l // 4 + 8 * (r >> 1)` and the column `2 * (l % 4) + (r & 1)` of the 16x8
+    block."""
+    stored = element(op.ptr.type)
     lane = b.cast(b.index(IndexKind.LANE_ID), op.offset.type)
 
     def const(number: int) -> Value:
@@ -219,7 +221,8 @@ def _store_c(b: Builder, op: ops.FragStore, site: Site) -> tuple[Value, ...]:
     for register in range(4):
         rows = b.add(group, const(8 * (register >> 1)))
         index = _index(b, op.offset, op.stride, rows, b.add(column, const(register & 1)))
-        b.store(op.ptr, index, b.extract(op.frag, register))
+        value = b.extract(op.frag, register)
+        b.store(op.ptr, index, value if stored == F32 else b.cast(value, stored))
     return ()
 
 

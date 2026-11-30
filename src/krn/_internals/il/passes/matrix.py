@@ -96,6 +96,8 @@ class MatrixFacts:
     arch: str
     async_copy: bool
     column_pairs: bool
+    converting_store: bool
+    fragment_converts: bool
 
     @classmethod
     def of(cls, target: Target, *, threads: int, order: ReductionOrder) -> MatrixFacts:
@@ -123,6 +125,8 @@ class MatrixFacts:
             arch=target.arch,
             async_copy=target.has(Feature.ASYNC_COPY),
             column_pairs=target.bytes_ldmatrix,
+            converting_store=target.vendor in ("nv", "apple"),
+            fragment_converts=target.vendor == "nv",
         )
 
     @property
@@ -402,11 +406,11 @@ class _Lowering(Rewriter):
         self._from_zero: set[int] = set()
         self._loop_indices: set[Value] = set()
         self._pending: dict[int, _Held] = {}
-        self._absorbed: set[int] = set()
         self._rings: dict[int, _Ring] = {}
         self._fact_values: dict[str, Value] = {}
         self._fact_ops: list[Op] = []
         self._scaled: dict[int, _Scaling] = {}
+        self._folded: set[int] = set()
 
     def run(self, kernel: Kernel) -> Kernel:
         self._constants = {r: op.value for op in walk(kernel.body) if isinstance(op, Const) for r in op.results}
@@ -1329,9 +1333,10 @@ class _Lowering(Rewriter):
                 why = "every dot takes the register route, and each thread keeps its scalars across the k loop"
             if (store := self._direct_consumer(op.results[j], held.kind)) is not None:
                 self._pending[id(store)] = held
-                if store.value is not op.results[j]:
-                    self._absorbed.add(id(self._defs[store.value]))
                 why += ", and leave by a store into the tensor"
+                if self._converts(cast := self._defs.get(store.value), op.results[j], held.kind):
+                    self._folded.add(id(cast))
+                    why += f", converted to {element(store.value.type)} as they are stored"
             else:
                 tile = self._materialize(product, held, reserved=self._as_tile(dots[0], held.kind), op=op)
                 self.bind(op.results[j], tile)
@@ -1376,26 +1381,18 @@ class _Lowering(Rewriter):
         return found
 
     def _direct_consumer(self, result: Value, kind: RouteKind) -> TileStore | None:
-        """The tile store that is the only reader of the accumulator `result`, or of its conversion to another float
-        type that nothing else reads, and takes the whole tile into a tensor of its type, which the accumulators of
-        `kind` can leave for with no tile in between: fragments into a matrix, scalars into two axes of a tensor of any
-        rank."""
-        stored = result
-        # measured on the M4 Pro (apple-study.md#apple-narrow-output); a card round enables it for the others
-        converts = kind is RouteKind.MMA and self.facts.unit is MatrixUnit.SIMDGROUP_8X8
-        if (
-            converts
-            and len(readers := self._uses.get(result, [])) == 1
-            and isinstance(cast := readers[0], Cast)
-            and cast.kind is CastKind.CONVERT
-            and isinstance(narrow := cast.results[0].type, TileType)
-            and narrow.dtype.is_float
-        ):
-            stored = cast.results[0]
-        readers = self._uses.get(stored, [])
-        if len(readers) != 1 or not isinstance(store := readers[0], TileStore) or store.value is not stored:
+        """The tile store that is the only reader of the accumulator `result` and takes the whole tile into a tensor
+        of its type, which the accumulators of `kind` can leave for with no tile in between: fragments into a matrix,
+        scalars into two axes of a tensor of any rank. Fragments of float32 may first pass through the one cast to
+        float16 or bfloat16 that is their only reader: the stores of the fragments convert."""
+        readers = self._uses.get(result, [])
+        value = result
+        if len(readers) == 1 and self._converts(readers[0], result, kind):
+            value = readers[0].results[0]
+            readers = self._uses.get(value, [])
+        if len(readers) != 1 or not isinstance(store := readers[0], TileStore) or store.value is not value:
             return None
-        made, tile = self._defs.get(store.view), stored.type
+        made, tile = self._defs.get(store.view), value.type
         if not (isinstance(made, MakeView) and isinstance(tile, TileType)):
             return None
         kept = tuple(extent for extent, squeezed in zip(store.extents, store.squeezed, strict=True) if not squeezed)
@@ -1406,9 +1403,24 @@ class _Lowering(Rewriter):
             return None
         return store
 
+    def _converts(self, reader: Op | None, result: Value, kind: RouteKind) -> bool:
+        """Whether `reader` is the cast of the float32 fragments `result` to float16 or bfloat16 that a store of the
+        fragments does as it writes them (rounding to nearest even)."""
+        converted = reader.results[0].type if isinstance(reader, Cast) else None
+        return (
+            self.facts.converting_store
+            and kind is RouteKind.MMA
+            and isinstance(reader, Cast)
+            and reader.kind is CastKind.CONVERT
+            and isinstance(result.type, TileType)
+            and result.type.dtype == F32
+            and isinstance(converted, TileType)
+            and converted.dtype in (F16, BF16)
+        )
+
     def visit_Cast(self, op: Cast) -> None:
-        """A conversion of accumulators that their store makes as they leave is not made again."""
-        if id(op) not in self._absorbed:
+        """A cast the fragments' store does is not emitted."""
+        if id(op) not in self._folded:
             self.copy(op)
 
     def visit_TileStore(self, op: TileStore) -> None:
@@ -1464,13 +1476,15 @@ class _Lowering(Rewriter):
 
     def _leave(self, op: TileStore, held: _Held) -> None:
         """The accumulator fragments of `held` stored by `op` straight into their tensor, a block at a time. A tensor of
-        another float type than the accumulators' takes each block through the group's scratch block, where each lane
+        another float type than the accumulators' is stored by a fragment store that converts where the target has one
+        (NVIDIA's), and otherwise takes each block through the group's scratch block, where each lane
         converts the elements it holds as it stores them: the product tile that a conversion would take through shared
         memory is 16 KB at 64 by 64, which holds a core's blocks to one."""
         b, (um, un, _) = self.builder, self.facts.shape
         made = self._defs[op.view]
         assert isinstance(made, MakeView), "a direct consumer stores into a view"
         target = element(made.ptr.type)
+        direct = target == F32 or self.facts.fragment_converts  # whether the fragment store takes this pointer
         ptr = self.lookup(made.ptr)
         wide = self.lookup(made.strides[0]).type
         assert isinstance(wide, Dtype), "a tensor's strides are scalars"
@@ -1502,7 +1516,7 @@ class _Lowering(Rewriter):
                     *([] if unit_stride else [b.eq(stride1, number(1))]),
                 ]
                 inside = _all(b, whole)
-                if inside is None and target == F32:
+                if inside is None and direct:
                     b.frag_store(frag, ptr, offset, stride0)
                     continue
                 if scratch is None:
@@ -1510,7 +1524,7 @@ class _Lowering(Rewriter):
                     self._charge(groups * um * un * F32.storage_bytes, op)
                     scratch = self._shared(("scratch", F32, groups * um * un), F32, groups * um * un)
                 tensor = ptr, base, stride0, stride1
-                if target != F32 or inside is None:
+                if not direct or inside is None:
                     self._edge(frag, (r, c), tensor, limits, scratch, group, wide, target)
                     continue
                 with b.if_(inside) as branch:

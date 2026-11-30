@@ -32,6 +32,7 @@ TREE_ROUNDS = 64
 UNROLLED = 8
 VECTOR_OPS = 4096
 STAGE_RUN = 8
+STAGED_BYTES = 1 << 14
 RECOMPUTE_OPS = 64
 ELEMENTWISE = (ops.Unary, ops.Binary, ops.Math, ops.Select, ops.Cast, ops.Intrinsic, ops.Call)
 PRODUCERS = (
@@ -133,12 +134,14 @@ class _Fold:
 @node
 class Distribution:
     """The elements one lane holds of a tile of `shape`: `registers` of them, the lane's `r`th at the row-major position
-    `r * lanes + lane` (cyclic) or `lane * registers + r` (blocked)."""
+    `r * lanes + lane` (cyclic) or `lane * registers + r` (blocked), the axes taken slowest first in `order` where one
+    is given (the lanes then run along its last axis)."""
 
     shape: tuple[int, ...]
     lanes: int
     layout: TileLayout
     local: bool = False
+    order: tuple[int, ...] = ()
 
     @property
     def elements(self) -> int:
@@ -190,12 +193,14 @@ class Table:
 
 @node
 class Shared:
-    """A tile in block-shared memory, written under a barrier: row-major over its axes, or over `order`."""
+    """A tile in block-shared memory, written under a barrier: row-major over its axes, or over `order`, each row of the
+    last axis `pad` elements longer than the tile (so lanes that step along the other axes meet different banks)."""
 
     values: Value
     valids: Value | None
     shape: tuple[int, ...]
     order: tuple[int, ...] = ()
+    pad: int = 0
 
 
 type Home = Registers | Table | Shared
@@ -229,7 +234,8 @@ class Carry:
 
 @node
 class Verdict:
-    """What the plan decided for a tile value: `home` is None where the value is computed at its reader."""
+    """What the plan decided for a tile value: `home` is None where the value is computed at its reader, and `order` is
+    the axes, slowest first, that a load kept in shared memory is read along (its tensor's own order)."""
 
     roots: frozenset[int]
     fused: bool
@@ -239,6 +245,7 @@ class Verdict:
     home: str | None = None
     fence: bool = False
     invalid: bool = False
+    order: tuple[int, ...] = ()
 
 
 def _is_tile(value: Value) -> bool:
@@ -266,9 +273,14 @@ class Plan:
     """What the kernel's tile values need, read once before the pass rewrites anything: who reads each value and how,
     which values are kept and where, and which stores may change what a load reads."""
 
-    def __init__(self, kernel: Kernel, machine: Machine, pins: Pins = ()) -> None:
+    def __init__(
+        self, kernel: Kernel, machine: Machine, pins: Pins = (), units: tuple[tuple[str, int], ...] = ()
+    ) -> None:
         self.machine = machine
         self.pins = {(what, where): tree for what, where, tree in pins}
+        stepped = dict(units)
+        self.units = {param.id: stepped[param.name] for param in kernel.params if param.name in stepped}
+        self.staged_bytes = 0
         self.threads = machine.threads
         self.table_elements = TABLE_ELEMENTS if machine.threads > 1 else SERIAL_TABLE_ELEMENTS
         self.sites: list[Site] = []
@@ -505,6 +517,43 @@ class Plan:
         start = SHARED_ALIGNMENT if isinstance(made, ops.AllocShared) else self.machine.tensor_alignment * passed
         return min(width * pointer.dtype.storage_bytes, start)
 
+    def unit_axis(self, op: ops.TileLoad | ops.TileStore) -> int | None:
+        """The axis of the tile of `op` along which its tensor steps one element, None where no axis of the tile does or
+        the launch's layout class names none."""
+        unit = self.units.get(self.made(op.view).ptr.id)
+        axes = [axis for axis, squeezed in enumerate(op.squeezed) if not squeezed]
+        return axes.index(unit) if unit in axes else None
+
+    def transposed(self, load: ops.TileLoad, roots: set[int], in_place: bool) -> tuple[int, ...]:
+        """The axes, slowest first, that a block reads the tile of `load` along when that is the way to read it from a
+        transposed tensor: the tensor steps along an axis of the tile other than the last, so lanes that run along the
+        last would each read a line of memory of their own, and every reader is a store that steps along the last,
+        which lanes write whole lines of. The tile is kept in shared memory, written along the load's own axis and read
+        along the store's, in a few kilobytes. Empty where none of that holds."""
+        tile = _tile(load.results[0])
+        unit = self.unit_axis(load)
+        last = len(tile.shape) - 1
+        size = prod(tile.shape) * max(tile.dtype.storage_bytes, 1)
+        if (
+            not in_place
+            or load.results[0].id in self.local
+            or unit is None
+            or unit == last
+            or self.space(load.view) is not Space.GLOBAL
+            or prod(tile.shape) < self.threads
+            or self.staged_bytes + size > STAGED_BYTES
+            or not roots
+            or not all(
+                isinstance(store := self.sites[root].op, ops.TileStore)
+                and self.unit_axis(store) == last
+                and _tile(store.value).shape == tile.shape
+                for root in roots
+            )
+        ):
+            return ()
+        self.staged_bytes += size
+        return tuple(axis for axis in range(last + 1) if axis != unit) + (unit,)
+
     def vector_loads(self, value: Value) -> tuple[ops.TileLoad, ...] | None:
         """The loads a stored `value` is computed from, or None where a vector run cannot hold it: every node of it
         must compute an element of the stored shape from its own element (an elementwise operation, a constant fill, a
@@ -616,12 +665,13 @@ class Plan:
             return Verdict(roots_, False, in_place, many, gather, "table", invalid=invalid)
         if not gather and self.positional(value):
             return Verdict(roots_, True, in_place, many, gather, invalid=invalid)
-        fence = False
+        fence, order = False, ()
         if isinstance(op, ops.TileLoad):
             safe, fence = self._load_safe(site, roots, in_place)
             # a load marked `ahead` that fits a thread's registers is issued where it is written, not at its reader
             ahead = dict(op.attrs).get("ahead", False) and in_place and self.dist(value).registers <= MAX_REGISTERS
-            if safe and not gather and not ahead:
+            order = self.transposed(op, roots, in_place) if not gather else ()
+            if safe and not gather and not ahead and not order:
                 return Verdict(roots_, True, in_place, many, gather, invalid=invalid)
         elif (
             not (many or gather)
@@ -630,13 +680,15 @@ class Plan:
         ):
             return Verdict(roots_, True, in_place, many, gather, invalid=invalid)
         thread_own = value.id in self.local
-        if in_place and (thread_own or self.dist(value).registers <= MAX_REGISTERS):
+        if order:
+            home = "shared"
+        elif in_place and (thread_own or self.dist(value).registers <= MAX_REGISTERS):
             home = "registers"
         elif thread_own or prod(_tile(value).shape) <= REPLICATED_ELEMENTS:
             home = "table"
         else:
             home = "shared"
-        return Verdict(roots_, False, in_place, many, gather, home, fence, invalid)
+        return Verdict(roots_, False, in_place, many, gather, home, fence, invalid, order)
 
     def recomputes(self, site: Site, value: Value, in_place: bool) -> bool:
         """Whether `value`, which several loops read, is computed again in each, not kept."""
@@ -1132,7 +1184,8 @@ class Lowering(Rewriter):
         what(op, value, verdict)
         if verdict.fence:
             self.builder.barrier(BarrierScope.BLOCK)
-        self.note(op, f"{op.head} kept in {verdict.home}", self.plan.dist(value))
+        along = f", read along its tensor's axis order {list(verdict.order)}" if verdict.order else ""
+        self.note(op, f"{op.head} kept in {verdict.home}{along}", self.plan.dist(value))
 
     def keep(self, carry: Carry) -> None:
         """The registers of a carried tile: one local array for the init, the argument and the result."""
@@ -1160,18 +1213,29 @@ class Lowering(Rewriter):
         self.homes[value.id] = home
 
     def in_shared(self, op: Op, value: Value, verdict: Verdict) -> None:
+        """The tile of `value` in block-shared memory. A load of a transposed tensor is written along the tensor's own
+        order, so that lanes read neighbouring elements of memory, and each row of its stage is one element longer, so
+        that the lanes that read it along the other axis meet different banks."""
         tile = _tile(value)
-        dist = self.plan.dist(value)
+        dist = replace(self.plan.dist(value), order=verdict.order)
+        pad = int(bool(verdict.order))
+        rows = dist.elements // tile.shape[verdict.order[-1]] if verdict.order else 0
+        count = dist.elements + pad * rows
         home = Shared(
-            self.stage(tile.dtype, dist.elements),
-            self.stage(U1, dist.elements) if verdict.invalid else None,
+            self.stage(tile.dtype, count),
+            self.stage(U1, count) if verdict.invalid else None,
             tile.shape,
+            verdict.order,
+            pad,
         )
         self.builder.barrier(BarrierScope.BLOCK)
 
         def write(frame: Frame) -> None:
             held = self.compute(op, frame.coords)
-            position = self.position(dist, frame.register)
+            if verdict.order:
+                position = self.ravel(frame.coords, tile.shape, verdict.order, pad)
+            else:
+                position = self.position(dist, frame.register)
             with self.when(self.first_copy(dist)):
                 self.builder.store(home.values, position, held.value)
                 if home.valids is not None:
@@ -1431,7 +1495,7 @@ class Lowering(Rewriter):
                     b.load(values, frame.register), None if valids is None else b.load(valids, frame.register)
                 )
             case Table(values=values, valids=valids, shape=shape) | Shared(values=values, valids=valids, shape=shape):
-                where = self.ravel(coords, shape, home.order if isinstance(home, Shared) else ())
+                where = self.ravel(coords, shape, *((home.order, home.pad) if isinstance(home, Shared) else ()))
                 held = self.typed_cast(b.load(values, where), _tile(value).dtype)
                 return Element(held, None if valids is None else b.load(valids, where))
         raise AssertionError(home)
@@ -1987,7 +2051,7 @@ class Lowering(Rewriter):
         registers = self.const(dist.registers, INDEX)
         with self.builder.for_(Level.ELEMENTS, self.const(0, INDEX), registers, name="r") as loop, self.scope():
             position = self.position(dist, loop.index)
-            frame = Frame(dist, loop.index, self.unravel(position, dist.shape))
+            frame = Frame(dist, loop.index, self.unravel(position, dist.shape, dist.order))
             saved, self.frame = self.frame, frame
             with self.when(self.arith(Arith.LT, position, self.const(dist.elements, INDEX)) if dist.padded else None):
                 body(frame)
@@ -2021,8 +2085,12 @@ class Lowering(Rewriter):
             return self.arith(Arith.ADD, self.arith(Arith.MUL, lane, self.const(dist.registers, INDEX)), register)
         return self.arith(Arith.ADD, self.arith(Arith.MUL, register, self.const(dist.lanes, INDEX)), lane)
 
-    def unravel(self, position: Value, shape: tuple[int, ...]) -> tuple[Value, ...]:
-        """The coordinates of the row-major `position` in a tile of `shape`."""
+    def unravel(self, position: Value, shape: tuple[int, ...], order: tuple[int, ...] = ()) -> tuple[Value, ...]:
+        """The coordinates of the row-major `position` in a tile of `shape`, its axes taken in `order` when one is
+        given."""
+        if order:
+            found = self.unravel(position, tuple(shape[a] for a in order))
+            return tuple(found[order.index(axis)] for axis in range(len(shape)))
         found = []
         for extent in reversed(shape[1:]):
             found.append(self.arith(Arith.MOD, position, self.const(extent, INDEX)))
@@ -2030,16 +2098,19 @@ class Lowering(Rewriter):
         found.append(position)
         return tuple(reversed(found))
 
-    def ravel(self, coords: tuple[Value, ...], shape: tuple[int, ...], order: tuple[int, ...] = ()) -> Value:
-        """The row-major position of `coords` in a tile of `shape` (its axes taken in `order` when one is given): the
-        coordinates are read at 0 along an axis of extent 1."""
+    def ravel(
+        self, coords: tuple[Value, ...], shape: tuple[int, ...], order: tuple[int, ...] = (), pad: int = 0
+    ) -> Value:
+        """The row-major position of `coords` in a tile of `shape` (its axes taken in `order` when one is given, and
+        each row of the last axis `pad` elements longer): the coordinates are read at 0 along an axis of extent 1."""
         if order:
             coords, shape = tuple(coords[a] for a in order), tuple(shape[a] for a in order)
         where = self.const(0, INDEX)
-        for coord, extent in zip(coords, shape, strict=True):
+        for at, (coord, extent) in enumerate(zip(coords, shape, strict=True)):
+            row = extent + pad * (at == len(shape) - 1)
             where = self.arith(
                 Arith.ADD,
-                self.arith(Arith.MUL, where, self.const(extent, INDEX)),
+                self.arith(Arith.MUL, where, self.const(row, INDEX)),
                 self.const(0, INDEX) if extent == 1 else coord,
             )
         return where
@@ -2290,7 +2361,8 @@ class TilesPass(Pass):
         kernel = _FoldFlips(kernel).run(kernel)
         order = kernel.contract.reduction_order if kernel.contract is not None else ReductionOrder.ROUTINE
         machine = Machine.of(context.target, context.threads, order, launch_rows(kernel))
-        return Lowering(Plan(kernel, machine, context.trees), context).run(kernel)
+        units = context.units if context.target.warp_size > 1 else ()
+        return Lowering(Plan(kernel, machine, context.trees, units), context).run(kernel)
 
 
 __all__ = ["Distribution", "TilesPass"]

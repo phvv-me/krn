@@ -782,8 +782,10 @@ class Launcher[**P]:
             pins = frozenset(name for name, kind in self._constants.items() if kind is not type)
             numbers = {name: v for name in pins if isinstance(v := arguments[name], int | float)}
             folded = {**dict(captured.keyed), **numbers}
-            extents = _entry_scalars(ir, operands(ir, arguments))
-            lowered, trace = il_path.lowered(ir, self.backend, target, geometry, threads, folded, pins, extents)
+            named = operands(ir, arguments)
+            extents = _entry_scalars(ir, named)
+            units = _unit_axes(ir, named)
+            lowered, trace = il_path.lowered(ir, self.backend, target, geometry, threads, folded, pins, extents, units)
             for each in [phase.lowered for phase in lowered.phases] or [lowered]:
                 keep_launch(self.backend, each)
             return lowered.kernel, self._compiled(lowered), trace, captured.keyed
@@ -973,6 +975,18 @@ def _entry_scalars(ir: IrKernel, operands_: Mapping[str, HostArgument]) -> dict[
         elif isinstance(argument, int | float):
             found[name] = argument
     return found
+
+
+def _unit_axes(ir: IrKernel, operands_: Mapping[str, HostArgument]) -> tuple[tuple[str, int], ...]:
+    """The tensors of a call that step one element along some axis, and that axis: the layout class the specialization
+    is keyed by says it, so the IL may rely on it."""
+    return tuple(
+        (name, unit)
+        for name, kind in ir.params
+        if isinstance(kind, TensorType)
+        and isinstance(argument := operands_[name], np.ndarray | Tensor)
+        and (unit := layout_of(argument).unit_axis) is not None
+    )
 
 
 def _entry_values(lowered: Lowered, values: tuple[HostArgument, ...]) -> dict[str, int | float]:

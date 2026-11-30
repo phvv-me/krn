@@ -102,10 +102,11 @@ def lowered(
     values: Mapping[str, int | float] | None = None,
     pins: frozenset[str] = frozenset(),
     scalars: Mapping[str, int | float] | None = None,
+    units: tuple[tuple[str, int], ...] = (),
 ) -> tuple[Lowered, Trace]:
     """The lowering of the checked kernel `ir` that a launch runs and `krn.debug.emit` shows: the IL path where every
     piece takes the kernel, else `backend.lower`. `threads` is the threads per block of `geometry`."""
-    trace = _run(ir, backend, target, geometry, threads, values or {}, pins, scalars)
+    trace = _run(ir, backend, target, geometry, threads, values or {}, pins, scalars, units)
     if trace.lowered is not None:
         return trace.lowered, trace
     if not backend.own_source:
@@ -127,10 +128,11 @@ def _run(
     values: Mapping[str, int | float],
     pins: frozenset[str],
     scalars: Mapping[str, int | float] | None,
+    units: tuple[tuple[str, int], ...],
 ) -> Trace:
     """Run the IL path on `ir`. The trace holds the lowered kernel when every piece took it, and the refusal that sends
     the build to `backend.lower` otherwise."""
-    context = il.Context(target=target, geometry=geometry, threads=threads, trees=pinned())
+    context = il.Context(target=target, geometry=geometry, threads=threads, trees=pinned(), units=units)
     planned, steps = None, Steps.of(ir.name)
     try:
         kernel = steps("bridge", bridge(ir, context))
