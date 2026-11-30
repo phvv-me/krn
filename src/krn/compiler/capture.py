@@ -601,8 +601,7 @@ VENDORS = {"krn.lang.apple": "apple", "krn.lang.nv.instructions": "nv"}
 # in flight (measured: roadmap/05-profiling/product-schedules.md#stages-by-elements).
 IN_FLIGHT = {"nv": (8, 32 * 1024), "apple": (4, 16 * 1024)}
 IN_FLIGHT_ELSEWHERE = (8, 32 * 1024)
-# The most steps a written count may read ahead with no product: past it the copies of the body cost seconds of compile
-# (256 steps of an 8 by 8 tile take 2.5 s on the M4 Pro) and 1024 overflow the compiler's recursion (2026-11-30).
+# A written count past it costs seconds of compile, and 1024 overflowed the compiler's recursion (2026-11-30).
 MOST_AHEAD = 32
 # The stages an AUTO ring of a product takes: 2, one copy in flight beside one product. Each stage costs the block
 # shared memory and so the blocks a multiprocessor holds: a float16 product of 4096 cubed in 128 by 128 tiles on the
