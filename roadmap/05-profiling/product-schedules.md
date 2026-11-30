@@ -42,7 +42,10 @@ Steady time a call in microseconds: the best with no stages, the best with stage
 | M4 Pro GPU | float32 | 493 | | 3,746 | 4.6 | 64x64, 16, 1, 128 |
 
 A float32 product at 4096 cubed was left out on the cards (no matrix unit takes float32 there, and its ranking is
-that of the smaller shapes). An Apple GPU has no asynchronous copy, so it runs no stages.
+that of the smaller shapes). An Apple GPU has no asynchronous copy, so a loop that leaves `stages` out runs none there; a
+written 2 runs a ring that plain loads fill through registers, which measured slower on the M4 Pro
+([apple-study](../15-backends-bindings/apple-study.md#apple-ring-measured)). The Apple rows above store float32; the
+product against its competitors at every size and type is [below](#apple-matmul-table).
 
 ### What the sweep says {#product-findings}
 1. **The type a product is written in decided more than its schedule.** Before this day a product of two fp8, fp6 or
@@ -112,14 +115,188 @@ agreement bound.
 - **A product in a narrow float goes through the matrix unit.** Where both operands are one float type the unit does
   not take and the accumulator is float32, the matrix pass looks for a type the unit multiplies that holds every
   value of theirs (`Dtype.holds`: no more mantissa bits, a lowest value no finer, a largest no larger): float16 for
-  fp8, fp6 and fp4 on an NVIDIA card and on the Apple GPU, float32 for bfloat16 on the Apple GPU. The operands convert
-  as they are staged, the product is the same product, and `explain()` names the type. RTX 5080, 1024 cubed, 128x128
-  tiles: fp8, fp6 and fp4 from 431 to 97 us with no stages. M4 Pro, bfloat16 at 4096 cubed: 35.7 to 29.0 ms.
+  fp8, fp6 and fp4 on an NVIDIA card and on the Apple GPU, float32 for bfloat16 on the Apple GPU until the same day's
+  native bfloat16 fragments (below). The operands convert as they are staged, the product is the same product, and
+  `explain()` names the type. RTX 5080, 1024 cubed, 128x128 tiles: fp8, fp6 and fp4 from 431 to 97 us with no stages.
+  M4 Pro, bfloat16 at 4096 cubed: 35.7 to 29.0 ms through float32, then 26.2 ms (5.25 TFLOP/s) with bfloat16
+  fragments the unit takes as stored.
 - **A loop that leaves `stages` out takes no ring for a converted operand**; a written stage count still does.
 - **The leaderboard's square product** (`tests/bench/L1_001_square_matmul`): the written version multiplies in the
   stored type and leaves `stages` out (it converted every type to float32 and took no stages), and `_krn_autotune.py` is a
-  new row, `krn_autotune`, beside `triton_autotune` and `helion_autotune`: 9 schedules from this sweep, the fastest
-  chosen on the problem's own operands before the timed call.
+  new row, `krn_autotune`, beside `triton_autotune` and `helion_autotune`: 11 schedules from this sweep (two of them
+  for the M4 Pro's small products), the fastest chosen on the problem's own operands before the timed call.
+- **A float16 or bfloat16 output no longer costs the Apple GPU a product tile in shared memory** (finding 8 is fixed
+  there: 12% at 4096 cubed, [apple-study](../15-backends-bindings/apple-study.md#apple-narrow-output)); the
+  cards still have it.
+
+### The product on the M4 Pro against every competitor (2026-11-30) {#apple-matmul-table}
+The owner's question: can krn's product be the fastest on the M4 Pro at every size we try. One process and one protocol
+(`product-schedules/apple_table.py`): each route is set up on the cell's operands, the routes take turns in three rounds
+of two batches of 0.15 s, and the table has the best mean call in microseconds, with a sample of rows of every result
+checked against the float64 product of the stored values (the worst error of any route is the rounding of the stored
+type: 3.8e-4 float16, 3.3e-3 bfloat16, 3.4e-6 float32, 1.1e-7 for fp8 whose output is float32). Evidence:
+`krn/krn.py/evidence/apple-matmul/2026-11-30/final-<type>.jsonl`, with the baseline of the morning in `baseline.jsonl`.
+
+The routes. **krn** is the written kernel (a `pipelined` loop over 64 by 64 blocks, K step 16, 128 threads, in the stored
+type); **krn_autotune** is the best of 11 schedules chosen on the cell's operands; **krn_library** is `lib.matmul(a, b)`
+after its contest (the route it took is below); **krn_mps** and **krn_npu** are the library pinned to MPS and to the
+Neural Engine (which shares the output rows with MPS, [study](../15-backends-bindings/apple-study.md#apple-npu-built)).
+The competitors are **MLX** (its steel GEMM), **MPS** (`MPSMatrixMultiplication` called directly, with the same buffers),
+**MPSGraph** (a compiled graph executable) and **torch** (`torch.matmul` on `mps`). A dash is a route that refuses the
+cell by name (MPS has no bfloat16 or 8-bit product, the engine multiplies in float16 and starts at 1024 cubed). The
+last three columns are krn's fastest route, the fastest competitor and the second over the first (below 1 krn is
+behind).
+
+float16:
+
+| shape (m, k, n) | krn | krn_autotune | krn_library | krn_mps | krn_npu | mlx | mps | mpsgraph | torch | best krn | best other | krn over other |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 256 x 256 x 256 | 27 | 15 | 74 | 73 | - | 27 | 33 | 88 | 26 | 15 (krn_autotune) | 26 (torch) | 1.74x |
+| 512 x 512 x 512 | 75 | 74 | 74 | 73 | - | 75 | 52 | 170 | 69 | 73 (krn_mps) | 52 (mps) | 0.71x |
+| 1024 x 1024 x 1024 | 452 | 452 | 351 | 368 | 347 | 379 | 368 | 791 | 384 | 347 (krn_npu) | 368 (mps) | 1.06x |
+| 2048 x 2048 x 2048 | 3,362 | 3,311 | 1,324 | 2,840 | 1,315 | 2,849 | 2,840 | 5,567 | 2,855 | 1,315 (krn_npu) | 2,840 (mps) | 2.16x |
+| 4096 x 4096 x 4096 | 26,644 | 26,046 | 10,506 | 22,821 | 10,385 | 22,561 | 23,291 | 49,054 | 22,682 | 10,385 (krn_npu) | 22,561 (mlx) | 2.17x |
+| 8192 x 8192 x 8192 | 233,335 | 230,173 | 118,959 | 213,604 | 120,951 | 202,980 | 213,953 | 484,522 | 200,914 | 118,959 (krn_library) | 200,914 (torch) | 1.69x |
+| 4096 x 4096 x 256 | 1,776 | 1,778 | 1,122 | 1,473 | 1,131 | 1,523 | 1,512 | 3,195 | 1,479 | 1,122 (krn_library) | 1,479 (torch) | 1.32x |
+| 256 x 4096 x 4096 | 1,772 | 2,111 | 941 | 1,462 | 941 | 1,481 | 1,495 | 3,225 | 1,480 | 941 (krn_library) | 1,480 (torch) | 1.57x |
+| 8192 x 1024 x 1024 | 3,428 | 3,471 | 1,317 | 2,830 | 1,317 | 2,857 | 2,854 | 5,221 | 2,842 | 1,317 (krn_library) | 2,842 (torch) | 2.16x |
+
+bfloat16:
+
+| shape (m, k, n) | krn | krn_autotune | krn_library | krn_mps | krn_npu | mlx | mps | mpsgraph | torch | best krn | best other | krn over other |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 256 x 256 x 256 | 27 | 14 | 72 | - | - | 24 | - | 24 | 26 | 14 (krn_autotune) | 24 (mpsgraph) | 1.68x |
+| 512 x 512 x 512 | 73 | 73 | 75 | - | - | 75 | - | 52 | 68 | 73 (krn_autotune) | 52 (mpsgraph) | 0.71x |
+| 1024 x 1024 x 1024 | 448 | 449 | 369 | - | - | 380 | - | 369 | 383 | 369 (krn_library) | 369 (mpsgraph) | 1.00x |
+| 2048 x 2048 x 2048 | 3,322 | 3,458 | 2,842 | - | - | 2,848 | - | 2,839 | 2,853 | 2,842 (krn_library) | 2,839 (mpsgraph) | 1.00x |
+| 4096 x 4096 x 4096 | 26,168 | 25,842 | 22,693 | - | - | 22,551 | - | 22,620 | 22,676 | 22,693 (krn_library) | 22,551 (mlx) | 0.99x |
+| 8192 x 8192 x 8192 | 208,930 | 205,370 | 180,961 | - | - | 180,276 | - | 180,902 | 181,544 | 180,961 (krn_library) | 180,276 (mlx) | 1.00x |
+| 4096 x 4096 x 256 | 1,746 | 1,916 | 1,464 | - | - | 1,478 | - | 1,462 | 1,480 | 1,464 (krn_library) | 1,462 (mpsgraph) | 1.00x |
+| 256 x 4096 x 4096 | 1,749 | 1,884 | 1,464 | - | - | 1,470 | - | 1,462 | 1,479 | 1,464 (krn_library) | 1,462 (mpsgraph) | 1.00x |
+| 8192 x 1024 x 1024 | 3,356 | 3,312 | 2,829 | - | - | 2,847 | - | 2,827 | 2,842 | 2,829 (krn_library) | 2,827 (mpsgraph) | 1.00x |
+
+float32:
+
+| shape (m, k, n) | krn | krn_autotune | krn_library | krn_mps | krn_npu | mlx | mps | mpsgraph | torch | best krn | best other | krn over other |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 256 x 256 x 256 | 25 | 15 | 69 | 69 | - | 24 | 33 | 24 | 28 | 15 (krn_autotune) | 24 (mpsgraph) | 1.63x |
+| 512 x 512 x 512 | 75 | 75 | 71 | 65 | - | 79 | 59 | 59 | 74 | 65 (krn_mps) | 59 (mpsgraph) | 0.91x |
+| 1024 x 1024 x 1024 | 486 | 486 | 407 | 407 | - | 422 | 406 | 406 | 420 | 407 (krn_mps) | 406 (mps) | 1.00x |
+| 2048 x 2048 x 2048 | 3,696 | 3,702 | 3,125 | 3,126 | - | 3,209 | 3,122 | 3,125 | 3,135 | 3,125 (krn_library) | 3,122 (mps) | 1.00x |
+| 4096 x 4096 x 4096 | 29,244 | 29,294 | 24,823 | 24,810 | - | 25,462 | 24,786 | 24,807 | 24,879 | 24,810 (krn_mps) | 24,786 (mps) | 1.00x |
+| 8192 x 8192 x 8192 | 246,169 | 248,614 | 213,329 | 213,245 | - | 215,854 | 213,342 | 214,135 | 216,755 | 213,245 (krn_mps) | 213,342 (mps) | 1.00x |
+| 4096 x 4096 x 256 | 1,946 | 2,103 | 1,617 | 1,616 | - | 1,658 | 1,614 | 1,613 | 1,640 | 1,616 (krn_mps) | 1,613 (mpsgraph) | 1.00x |
+| 256 x 4096 x 4096 | 1,928 | 1,932 | 1,590 | 1,590 | - | 1,646 | 1,587 | 1,588 | 1,607 | 1,590 (krn_mps) | 1,587 (mps) | 1.00x |
+| 8192 x 1024 x 1024 | 3,718 | 3,720 | 3,138 | 3,186 | - | 3,260 | 3,191 | 3,201 | 3,197 | 3,138 (krn_library) | 3,191 (mps) | 1.02x |
+
+fp8 e4m3 (stored as one byte, the output float32; no competitor has an 8-bit float product on this machine). The
+written kernel widens to float16 as it stages. `lib.matmul` widens each operand into a float16 matrix on the device
+(a `PerformanceWarning` names the copy) and runs MPS's float16 product into float32, with the two widening kernels
+inside the timed call; `final-f8-library.jsonl`:
+
+| shape (m, k, n) | krn | krn_autotune | krn_library | best krn | TFLOP/s |
+|---|---:|---:|---:|---:|---:|
+| 256 x 256 x 256 | 30 | 18 | 159 | 18 (krn_autotune) | 1.9 |
+| 512 x 512 x 512 | 88 | 85 | 176 | 85 (krn_autotune) | 3.2 |
+| 1024 x 1024 x 1024 | 555 | 532 | 410 | 410 (krn_library) | 5.2 |
+| 2048 x 2048 x 2048 | 4,159 | 3,904 | 2,993 | 2,993 (krn_library) | 5.7 |
+| 4096 x 4096 x 4096 | 32,748 | 29,901 | 23,418 | 23,418 (krn_library) | 5.9 |
+| 8192 x 8192 x 8192 | 260,415 | 236,438 | 184,742 | 184,742 (krn_library) | 6.0 |
+| 4096 x 4096 x 256 | 2,178 | 2,489 | 2,029 | 2,029 (krn_library) | 4.2 |
+| 256 x 4096 x 4096 | 2,193 | 2,187 | 1,787 | 1,787 (krn_library) | 4.8 |
+| 8192 x 1024 x 1024 | 4,160 | 3,874 | 2,989 | 2,989 (krn_library) | 5.7 |
+
+The route the library took in each cell: float16 MPS at 256 and 512 cubed and the Neural Engine with MPS in every cell
+from 1024 cubed (the engine alone at 1024 cubed, a split above it); bfloat16 MPSGraph in every cell; float32 MPS in
+every cell; fp8 MPS in every cell, on the widened operands.
+
+What the table says, honestly.
+- **It is not the fastest at every size.** Of the 27 floating cells krn is ahead by more than 1% in 11 (float16 in 8,
+  and 256 cubed in bfloat16 and float32), level to within 1% in 13, and behind in 3: 512 cubed in every type (0.71
+  times in float16 and bfloat16, 0.91 in float32). The ties are the cells where the library's route is the vendor's own
+  call (MPS, MPSGraph), which cannot be faster than itself. The loss at 512 cubed is two things: the host call (74
+  microseconds of `lib.matmul` against 52 for the raw MPS call; 66 of host time in
+  [the study](../15-backends-bindings/apple-study.md#apple-host-cost)) and krn's own kernel, which runs 3.8 TFLOP/s
+  there against MPS's 5.2.
+- **float16 is where krn is ahead: from 1024 cubed 1.06 to 2.17 times the best competitor**, and the cause is a
+  device the competitors do not use: the Neural Engine takes the first rows of the output and MPS the rest, at the
+  same time (13.2 TFLOP/s at 4096 cubed against MLX's 6.1; 9.2 against torch's 5.5 at 8192 cubed, where the engine is
+  slow and takes 0.375 of the rows). Below 1024 cubed the engine alone is slower than MPS (175 against 86 microseconds
+  at 512 cubed, [study](../15-backends-bindings/apple-study.md#apple-npu-built)).
+- **At 256 cubed the best krn route is the written kernel with a 32 by 32 block, 1.6 to 1.7 times the best other**
+  in every type, and the library's `@` is not that route (74 against 15): the host path costs 66 microseconds a call
+  and the kernel launch 15.
+- **The written kernel is 13 to 19% behind MPS and MLX from 1024 cubed** in every type (float16 4096 cubed: 26,046
+  with the measured schedule, 5.28 TFLOP/s, against 22,561, 6.09; float32: 29,244 against 24,786; float16 1024
+  cubed: 452 against 368). The ring, the schedule, the output store, the alignment and the optimizer were each ruled
+  out ([study](../15-backends-bindings/apple-study.md#apple-ring-measured)); the cause is not found.
+- **bfloat16 and float32 tie MPSGraph, MLX, MPS and torch to within 1%** from 1024 cubed. The library calls the same
+  MPS kernels, so the table measures what the call costs: nothing from 1024 cubed up, 12 microseconds at 512 cubed in
+  float32 and 23 in bfloat16.
+- **fp8 has no rival on this machine, and the library beats the written kernel from 1024 cubed**: `lib.matmul`
+  widens both operands into float16 matrices (two copies a call, in the timed time) and multiplies them on MPS, 5.2 to
+  6.0 TFLOP/s against the written kernel's 4.0 to 4.7 (4096 cubed: 23.4 against 29.9 ms with the measured schedule).
+  The written kernel wins below that (18 and 85 microseconds at 256 and 512 cubed, against 159 and 176), where a
+  call's copies and host cost are the product. The written fp8 kernel is 3 to 18% slower than its float16 sibling at
+  the same shape (2048 cubed 3.90 against 3.31 ms, 4096 cubed 29.9 against 26.0, 8192 cubed 236 against 230), the cost
+  finding 6 attributes to the widening as the tiles stage.
+- **Against the morning's baseline** (`baseline.jsonl`, the same script before any change), at 4096 cubed in
+  microseconds: the written float16 kernel 29,719 to 26,644 (the converting store), the written bfloat16 kernel 37,926
+  to 26,168 (bfloat16 fragments and the same store), `lib.matmul` in float16 22,665 (MPS) to 10,506 (the engine with
+  MPS), in bfloat16 no route to 22,693 (MPSGraph, which the library now calls), fp8 unchanged at 32,708 (29,879 with
+  the measured schedule). Float32's written kernel did not change (32,567 and 29,244), and its baseline ran in a slower state
+  of the machine (its MPS 28,484 against 24,786 now, where float16's MPS did not move: 22,644 and 23,291), so a table
+  compares the routes of one run, and the absolute microseconds of two runs can differ by 15%.
+
+### The schedules of the product on the M4 Pro (2026-11-30) {#apple-schedules}
+`sweep.py` on the Apple GPU: 7 tiles (32 by 32 to 128 by 128), K steps of 16 and 32, two thread counts of 64 to 256, the
+plain loop (the ring is slower, [study](../15-backends-bindings/apple-study.md#apple-ring-measured)), the cells of the
+table without fp8 and without 8192 cubed (24 of them), 28 schedules a cell, 672 points, a float32 output, steady kernel
+time with no host call
+(`evidence/apple-matmul/2026-11-30/schedules.jsonl`). The best block of each cell, and the block of the written kernel
+(64 by 64, K step 16, 128 threads) against it:
+
+| type | shape (m, k, n) | best block (rows x columns, K step, threads) | best TFLOP/s | written kernel's 64x64, 16, 128 | gain |
+|---|---|---|---:|---:|---:|
+| float16 | 256 x 256 x 256 | 32x32, 32, 128 | 2.13 | 1.39 | 1.53x |
+| float16 | 512 x 512 x 512 | 64x32, 16, 128 | 3.80 | 3.77 | 1.01x |
+| float16 | 1024 x 1024 x 1024 | 64x64, 32, 128 | 4.79 | 4.77 | 1.00x |
+| float16 | 4096 x 4096 x 256 | 64x64, 32, 128 | 4.87 | 4.83 | 1.01x |
+| float16 | 256 x 4096 x 4096 | 64x64, 32, 128 | 4.89 | 4.86 | 1.01x |
+| float16 | 2048 x 2048 x 2048 | 64x32, 16, 64 | 5.22 | 5.13 | 1.02x |
+| float16 | 8192 x 1024 x 1024 | 64x32, 16, 64 | 5.17 | 5.08 | 1.02x |
+| float16 | 4096 x 4096 x 4096 | 64x32, 16, 64 | 5.30 | 5.18 | 1.02x |
+| bfloat16 | 256 x 256 x 256 | 32x32, 32, 128 | 2.18 | 1.39 | 1.57x |
+| bfloat16 | 512 x 512 x 512 | 64x32, 16, 128 | 3.84 | 3.80 | 1.01x |
+| bfloat16 | 1024 x 1024 x 1024 | 64x64, 16, 128 | 4.83 | 4.83 | 1.00x |
+| bfloat16 | 4096 x 4096 x 256 | 64x32, 16, 64 | 4.92 | 4.90 | 1.00x |
+| bfloat16 | 256 x 4096 x 4096 | 64x32, 16, 64 | 4.91 | 4.90 | 1.00x |
+| bfloat16 | 2048 x 2048 x 2048 | 64x32, 16, 64 | 5.24 | 5.20 | 1.01x |
+| bfloat16 | 8192 x 1024 x 1024 | 64x32, 16, 64 | 5.22 | 5.17 | 1.01x |
+| bfloat16 | 4096 x 4096 x 4096 | 64x32, 16, 64 | 5.31 | 5.26 | 1.01x |
+| float32 | 256 x 256 x 256 | 32x32, 32, 128 | 2.07 | 1.01 | 2.05x |
+| float32 | 512 x 512 x 512 | 64x32, 16, 128 | 3.70 | 3.54 | 1.04x |
+| float32 | 1024 x 1024 x 1024 | 64x64, 16, 128 | 4.37 | 4.37 | 1.00x |
+| float32 | 4096 x 4096 x 256 | 64x64, 16, 128 | 4.41 | 4.41 | 1.00x |
+| float32 | 256 x 4096 x 4096 | 64x64, 16, 128 | 4.45 | 4.45 | 1.00x |
+| float32 | 2048 x 2048 x 2048 | 64x64, 16, 128 | 4.64 | 4.64 | 1.00x |
+| float32 | 8192 x 1024 x 1024 | 64x64, 16, 128 | 4.63 | 4.63 | 1.00x |
+| float32 | 4096 x 4096 x 4096 | 64x64, 16, 128 | 4.69 | 4.69 | 1.00x |
+
+- **One block, 64 by 64 with a K step of 16 and 128 threads, is within 2% of the best from 512 cubed up in every type.**
+  The only large gain is below it: at 256 cubed a 32 by 32 block is 1.5 to 2 times faster (a 64 by 64 block gives 16
+  blocks there, a 32 by 32 block 64). The library's own kernel therefore chooses between those two by the output's
+  elements (`lib_ours.schedule_of`: 32 by 32, K step 32 up to 256 by 256 outputs, 64 by 64 above), and `krn_autotune`
+  carries both and nine more for problems the sweep did not see.
+- **A 64 by 32 block with 64 threads is 1 to 2% better from 2048 cubed** in float16 and bfloat16 and no better than
+  the 64 by 64 block in float32; the gap is inside the noise of one session, so the library takes no third schedule.
+- **Float32 is 11% below float16** (4.69 against 5.30 TFLOP/s at 4096 cubed): the operands are twice the bytes.
+- **The library's own product costs 12 to 64 microseconds a call over the same kernel launched directly** (`lib.matmul`
+  pinned to `ours` against a direct launch with the same block, best mean of five batches: 67 against 18 at 256 cubed,
+  89 against 77 at 512, 511 against 463 at 1024, 3,434 against 3,369 at 2048). At 256 cubed 27 of the 49 is the empty
+  bias tensor the epilogue kernel takes, made on every call (a call that makes it is 45); the rest, and the part that
+  stays when the GPU is the bound (48 at 1024 cubed), is not found. On the Apple GPU `@` takes the engine or MPS before
+  it, so a user who wants the smallest products fast launches the written kernel.
 
 ### `stages` left out, and how far a loop with no product reads ahead (2026-11-30) {#stages-by-elements}
 The owner, 2026-11-30: "i think if we leave stages as none, it should be auto by default, no? Where stages is positive
@@ -174,8 +351,10 @@ card cell above, and the cumsum on the RTX 4090 runs 2.2 to 3.1 times faster tha
    registers of 8 packed e2m1 each (row `g` or `g + 8`, column `8t + (i & 7)` or that plus 32) and B two registers
    (row `8t + (i & 7)` or that plus 32, column `g`). All need sm_120a and PTX 8.7 (9.1 for `scale_vec::4X` with
    `ue8m0`). Order: the unscaled fp8 form first (one new unit depth, 32), then MXFP8, then the packed fp4 forms.
-2. **A converting direct store**: accumulators that leave into a tensor of another float type convert as they are
-   stored, with no product tile in shared memory (finding 8).
+2. **A converting direct store on the cards**: accumulators that leave into a tensor of another float type convert as
+   they are stored, with no product tile in shared memory (finding 8). Built and measured on the Apple GPU
+   ([apple-study](../15-backends-bindings/apple-study.md#apple-narrow-output)); a card round enables it by dropping
+   one condition of `_direct_consumer` in `il/passes/matrix.py` and measuring the sweep's float16 cells.
 3. **The float16 kernel itself**: 96 TFLOPS on the RTX 5080 and 150 on the RTX 4090. The comparison with Triton and
    torch at each type is the leaderboard's (below).
 4. **A measured choice in the library**: `lib.matmul` times its bodies once a problem; the schedules of this sweep

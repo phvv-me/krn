@@ -39,31 +39,57 @@ Owner, 2026-11-08: f64 on the Apple GPU is refused with krn's explained error, n
 ### [~] Apple CPU backend {#apple-cpu}
 **Do.** An llvmlite in-process JIT of the same LLVM IR with a host triple, Accelerate for libraries. Reduction reordering only through a `krn.configure` mode. **Check.** The working examples run on the M4 Pro CPU against NumPy.
 
-### [ ] NPU surface {#apple-npu}
-**Do.** An open, experimental surface in `krn.lang.apple.npu`: MIL programs through the private in-memory compiler, IOSurface buffers shared with the GPU, shared events, and precisions beyond fp16 where they exist. Known limits: fp16 only today, at most 127 programs per process. **Check.** The GPU and NPU split matmul (17.8 TFLOP/s at 2048³) as an example, with energy measured.
+### [~] NPU surface {#apple-npu}
+Built 2026-11-30 (`krn.lang.apple.npu`, [study](apple-study.md#apple-npu-built)): float16 products compiled to MIL
+(`matmul` of two run-time inputs), loaded through the private in-memory compiler, at most 100 programs at once (the
+oldest is unloaded past that; the process holds about 128), and evaluated on IOSurfaces that wrap the pages of Metal
+buffers, so the engine reads and writes a krn tensor in place. Open: shared events, precisions beyond fp16, the
+convolution that bakes a constant weight into the program (14.0 TFLOP/s at 2048³ against 9.9 for run-time operands,
+unbuilt since a product of two tensors has no constant), and the energy of a product. **Do.** The remaining pieces.
+**Check.** The split matmul as an example, with energy measured against the GPU alone.
 
-### [ ] Shared allocation across Apple devices {#apple-shared-alloc}
+### [~] Shared allocation across Apple devices {#apple-shared-alloc}
 Depends: #allocator-contract
-**Do.** `krn.memory.shared(shape, dtype, devices=(...))` allocates one IOSurface-backed buffer and aliases it on each named device with no copy: the GPU through a no-copy Metal buffer over the surface, the CPU through its base address, the NPU through the surface itself. It replaces the deferred memory-unified decision (D5). A device that cannot alias it raises `NotImplementedError` naming the device. **Check.** An example writes on the CPU, reads on the GPU and the NPU, and agrees with NumPy with zero copies (the host and device addresses match).
+Found 2026-11-30: an IOSurface created with the `IOSurfaceAddress` property wraps the pages of a Metal buffer, so a krn
+tensor is readable by the NPU in place with no allocation API at all (`npu.surface_of`, one surface for a buffer's
+life); the Metal buffers `newBufferWithLength` makes start on a page. A matrix that is a view, strided, transposed or
+in a buffer off a page is refused by name and the next route takes it. **Do.** `krn.memory.shared(shape, dtype,
+devices=(...))` still waits for #allocator-contract: it would allocate one IOSurface-backed buffer and alias it on each
+named device, which the wrapping already does for an existing one. It replaces the deferred memory-unified decision
+(D5). **Check.** An example writes on the CPU, reads on the GPU and the NPU, and agrees with NumPy with zero copies (the
+host and device addresses match).
 
-### [ ] NPU library route for matmul {#apple-npu-route}
+### [x] NPU library route for matmul {#apple-npu-route}
 Depends: #apple-npu #apple-shared-alloc
-Measured on the M4 Pro (2026-11-30, [study](apple-study.md#apple-study-npu)): a float16 product with a constant
-operand runs 1.70, 10.11, 14.03 and 8.26 TFLOP/s on the NPU at 512³, 1024³, 2048³ and 4096³, against 0.67, 4.11, 5.62
-and 6.02 for MPS on the GPU. It is a route of the host `@`, admitted only for float16 operands and result.
-**Do.** `krn.lang.apple.npu` compiles matmul and 1x1 convolution to MIL (fp16, channels-first), caches the compiled program by shape, and counts loaded programs against the 127 limit. Admitted only where it measures better than the GPU in time or energy (owner, 2026-11-08). **Check.** Matmul on the NPU agrees with an fp32 NumPy reference within the fp16 bound, and the refusal for an unsupported operation names the feature and the NPU.
+Done 2026-11-30: `npu.Npu` is a candidate of `lib.matmul` (the host `@`), admitted for float16 operands and a float16
+result whose extents are multiples of 32 up to 16,384, and only where the model of `rows_of` says it beats the GPU by
+8% (from 1024³, which measured 347 microseconds against 368, 1.06 times; 2048³ 2.2 times, 4096³ 2.2 times). It is the
+first of the static order of an Apple target (`npu`, `mps`, `mpsgraph`, `ours`) and `lib.explain_matmul` names it; the eighth call's
+contest of the library still runs where the product takes under 5 ms. A wider type is refused by name (`float16`), a
+program the daemon refuses declines to the next route, and a graph capture never takes it. The study's convolution form
+with a constant weight is not built. Measured table: [product-schedules](../05-profiling/product-schedules.md#apple-matmul-table).
+**Do.** Nothing open on the route. **Check.** `tests/integration/test_matmul_float16_routes.py` runs sizes that take
+MPS, the engine alone and a split, and the pinned route, against NumPy within the float16 bound.
 
-### [ ] Split dispatch across devices {#apple-split}
+### [x] Split dispatch across devices {#apple-split}
 Depends: #apple-npu-route
-**Do.** `krn.split(op, out, {gpu: 0.25, npu: 0.75})` partitions the output rows by the given fraction and launches each part on its device, ordered with events (shared events on the NPU side), returning one completion. The fraction is given or measured, never hidden. **Check.** The split matmul example reproduces the 17.8 TFLOP/s result at 2048³ (research/backend-study/ane/) and agrees with NumPy, with energy measured against GPU alone.
+Done 2026-11-30 inside the route, not as a public `krn.split`: the engine takes the first `rows_of(m, n, k)` rows of
+the output and MPS the rest, MPS's command buffer committed first and the engine's evaluation, which blocks the host,
+running while it works (the ten shapes of the [study](apple-study.md#apple-npu-built) at 1.3 to 2.25 times MPS). The
+fraction is measured per shape and carried by a model of the two devices. **Do.** A public `krn.split(op, out,
+{gpu: 0.25, npu: 0.75})` waits for a second consumer of the idea; the events of the NPU side are not built, the host
+blocks. **Check.** The 2048³ product splits 0.61 and runs 13.1 TFLOP/s (1,315 microseconds, `final-f16.jsonl`; the study measured 13.6 at 0.625 and 17.8 with a
+constant weight), and agrees with NumPy.
 
-### [ ] A product's ring filled by plain loads {#apple-register-ring}
-**Do.** On a target with no asynchronous copy, a product's operand stages are two threadgroup slots: each step loads the
-next tile into registers, multiplies from the current slot, then stores the registers into the other slot, with one
-barrier a step (the double-buffered GEMM of yaroslavvb/m5-gemm, 3.2 times single-buffered at 1024² on an M5 Max and
-even at 4096², [study](apple-study.md#apple-study-instead)). **Check.** The product sweep of
-`05-profiling/product-schedules.md` on the M4 Pro with and without it; it becomes what a loop that leaves `stages` out
-takes on Apple only where it measures faster.
+### [~] A product's ring filled by plain loads {#apple-register-ring}
+Built and measured 2026-11-30 ([study](apple-study.md#apple-ring-measured)): correct, and 15 to 45% slower than the
+plain loop at every schedule of the sweep on the M4 Pro (float16 1024³: 548 against 448 microseconds at 64 by 64 tiles
+and a K step of 32; 4096³: 34,113 against 26,259). A loop that leaves `stages` out therefore stays the plain loop on
+Apple, and a written `stages=2` runs the ring (a larger count is refused by name). The cause of the slowness is not
+found: the stage rows' bank conflicts, the optimizer, the load alignment, the memory traffic and the schedule were each
+ruled out by a measurement, and the plain loop itself is 15% under MPS and MLX. **Do.** Find what bounds the plain
+loop with the GPU's instruction trace; the ring is worth another measurement on an M5, whose scheduler may differ.
+**Check.** The product sweep of `05-profiling/product-schedules.md` on the M4 Pro, ring against plain: done.
 
 ### [ ] Probe the hidden asynchronous copy {#apple-async-probe}
 **Do.** One kernel that calls `air.simdgroup_async_copy_2d` from krn's printed AIR, compiled on the M4 Pro under macOS 26,
