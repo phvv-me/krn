@@ -221,10 +221,12 @@ def test_narrow_floats_in_every_pairing_multiply_exactly_and_name_the_instructio
             out = operator_product[device](DeepTiling(), x, y).numpy()
             np.testing.assert_array_equal(out, want, err_msg=f"{left} by {right} on {device}")
             lhs, rhs = TOKENS[left], TOKENS[right]
-            if (lhs, rhs, Dtype.F32) not in device.target.tensor_core:
-                continue
             said = operator_product.explain(DeepTiling(), x, y).decisions
             named = [why for _, what, why in said if what.startswith("instruction of the dot")]
+            if (lhs, rhs, Dtype.F32) not in device.target.tensor_core:
+                if device.target.matrix_instruction(Dtype.F16, Dtype.F16) is not None:
+                    assert len(named) == 1 and ".f16.f16." in named[0], (device.target.arch, left, right, named)
+                continue
             instruction = device.target.matrix_instruction(lhs, rhs)
             assert len(named) == 1 and instruction is not None and named[0].startswith(instruction), (
                 device.target.arch,
