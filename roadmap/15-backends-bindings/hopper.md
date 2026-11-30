@@ -38,6 +38,35 @@ say so: "Hopper's wgmma has no printer, so sm_90a names mma.sync's block"), tens
 6. [ ] **The epilogue** {#hopper-epilogue}. `stmatrix` and a tensor-map store for the output tile, with the converting
    store of float16 and bfloat16 outputs.
 
+## The forms, read from PTX ISA 9.5 (2026-11-30) {#hopper-forms}
+
+**The warpgroup product.** `wgmma.mma_async.sync.aligned.m64nNk16.f32.f16.f16 d, a-desc, b-desc, scale-d, imm-scale-a,
+imm-scale-b, imm-trans-a, imm-trans-b;` (bf16 the same; `k32` for e4m3 and e5m2, `k8` for tf32), N any multiple of 8
+from 8 to 256, A from shared memory through a descriptor or from registers (`d, a, b-desc, ...`). `scale-d` false
+writes `D = A*B` (the first step), true accumulates. The four warps of a warpgroup issue it together; warp `w` holds rows
+`16w` to `16w + 15` of the 64, and within a warp the accumulators follow the m16n8 fragment of `mma.sync` once for each 8
+columns: N/2 float32 registers a thread (to be confirmed on the device before the printer relies on it).
+Ordering: `wgmma.fence` before the first `mma_async` that reads registers written by ordinary code, `commit_group` after
+a step's instructions, `wait_group N` before reading the accumulators or reusing a stage, and `fence.proxy.async` between
+ordinary stores to shared memory and an `mma_async` that reads them (a stage written by `cp.async` or by threads; a stage
+written by a tensor-map copy needs none).
+
+**The matrix descriptor**, 64 bits: start address bits 0 to 13, the leading byte offset bits 16 to 29 and the stride
+byte offset bits 32 to 45, each encoded as `(x & 0x3FFFF) >> 4`; the base offset bits 49 to 51 (swizzled modes only); the
+swizzle bits 62 to 63 (0 none, 1 128-byte, 2 64-byte, 3 32-byte). Operands are laid out in core matrices of 8 rows by 16
+bytes; the swizzle atom is 8 by 8 core matrices at 128 bytes, 8 by 4 (K-major) or 4 by 8 (MN-major) at 64, 8 by 2 or 2 by 8
+at 32, 8 by 1 or 1 by 8 with none. So the ring's stage layout becomes a swizzled tile the descriptor names, not the
+padded rows of today.
+
+**The tensor-map copy.** The host makes a 128-byte `CUtensorMap` with `cuTensorMapEncodeTiled` (`cuda.bindings.driver`):
+data type, rank, global address, dims, byte strides (multiples of 16), the box (the tile), element strides, interleave,
+swizzle (matching the descriptor's), L2 promotion and the out-of-bounds fill (zeros, which gives the ragged edges for
+free). The kernel takes it as a `.param .align 64 .b8 [128]` grid-constant parameter, and one thread issues
+`cp.async.bulk.tensor.2d.shared::cluster.global.mbarrier::complete_tx::bytes [stage], [map, {x, y}], [bar];` after
+`mbarrier.arrive.expect_tx.shared::cta.b64 _, [bar], bytes;`; consumers wait with `mbarrier.try_wait.parity`.
+`fence.proxy.tensormap` orders a map rewritten on the device. sm_120 has the same copy, so the map, the parameter and
+the barrier serve both targets.
+
 ## How it is tested {#hopper-testing}
 krn has no Hopper card of its own; the GH200s are on Miyabi-G. Correctness runs on a MIG slice (`debug-mig`, a quarter
 GPU, starts at once on a crowded day), timing on a whole node (`debug-g` for 30 minutes or the interactive line on
