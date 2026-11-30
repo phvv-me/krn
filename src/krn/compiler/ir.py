@@ -290,6 +290,16 @@ class Transpose(Expr):
     operand: Expr
 
 
+@node
+class ScaledTile(Expr):
+    """A matrix tile of narrow float codes with a scale for each run of its columns: element (i, j) is
+    `codes[i, j] * scales[i, j // block]`, where `block` is the codes' columns over the scales'. Only the operand of a
+    product the matrix unit multiplies in block-scaled form."""
+
+    codes: Expr
+    scales: Expr
+
+
 class ScanOp(StrEnum):
     """The combination a `Scan` runs: a sum or a product (min and max come later)."""
 

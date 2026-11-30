@@ -1,7 +1,8 @@
 """KernelBench level 1, problem 1 in krn with a measured schedule: the tiled product over a set of tiles, K steps,
 stage counts and block sizes, the fastest one chosen for the shape, the type and the device before the timed call, as
 the autotuned Triton and Helion versions choose theirs. The operands multiply in the type they are stored in: the
-compiler takes a float narrower than 16 bits through the matrix unit in float16, which holds each of its values.
+compiler takes the matrix instruction that multiplies a float of 8 bits or fewer as stored (32 of K deep, so only a
+step of 32 or more) where the target has one, and otherwise runs it in float16, which holds each of its values.
 
 The set is the schedules that came first for some card, type and shape in the sweeps of 2026-11-30
 (roadmap/05-profiling/product-schedules.md), with the plain loops a device with no asynchronous copy takes: on the M4
@@ -29,6 +30,8 @@ SCHEDULES = (
     (64, 64, 16, 4, 256),
     (64, 128, 16, 2, 128),
     (128, 128, 32, 2, 128),
+    (128, 128, 32, 3, 128),
+    (128, 64, 32, 2, 128),
     (128, 128, 16, 4, 128),
     (64, 128, 32, 2, 512),
 )

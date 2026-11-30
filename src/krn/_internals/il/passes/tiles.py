@@ -872,17 +872,19 @@ class Lowering(Rewriter):
         return width
 
     def vector_store(self, op: ops.TileStore, dist: Distribution, width: int, loads: tuple[ops.TileLoad, ...]) -> None:
-        """The store as runs of `width` consecutive elements of a row, one vector access each."""
+        """The store as runs of `width` consecutive elements of a row, one vector access each. A tile that lies whole
+        inside the tensors, which is checked once for the tile, moves every run as a vector with no check of its own;
+        any other tile checks each run."""
         b, tile = self.builder, _tile(op.value)
         runs = Distribution((*tile.shape[:-1], tile.shape[-1] // width), dist.lanes, tile.layout)
 
-        def run(frame: Frame) -> None:
+        def run(frame: Frame, checked: bool) -> None:
             *lead, last = frame.coords
             starts = self.arith(Arith.MUL, last, self.const(width, INDEX))
             each: list[tuple[Value, ...]] = [
                 (*lead, self.arith(Arith.ADD, starts, self.const(k, INDEX))) for k in range(width)
             ]
-            whole = self.conjoin(*(self.whole_run(view, each) for view in (op, *loads)))
+            whole = self.conjoin(*(self.whole_run(view, each) for view in (op, *loads))) if checked else None
             for load in dict.fromkeys(loads):
                 self.preload(load, each, whole)
             held = [self.element(op.value, coords) for coords in each]
@@ -906,25 +908,35 @@ class Lowering(Rewriter):
             with self.when(self.first_copy(dist)):
                 self.choose(whole, vector, single, ())
 
-        self.elements(runs, run)
+        def sweep(checked: bool) -> Callable[[], tuple[Value, ...]]:
+            def go() -> tuple[Value, ...]:
+                self.elements(runs, lambda frame: run(frame, checked))
+                return ()
+
+            return go
+
+        entire = self.conjoin(*(self.whole_tile(view, tile, width) for view in (op, *dict.fromkeys(loads))))
+        self.choose(entire, sweep(False), sweep(True), ())
 
     def async_store(self, op: ops.TileStore, dist: Distribution, width: int, load: ops.TileLoad) -> None:
         """The store of a tile of device memory into a stage as asynchronous copies: each whole run of `width`
         elements moves from global to shared memory in pieces of 16, 8 or 4 bytes with no register between, and
-        arrives later (the pass that asked for it waits for the group and synchronizes). A run at an edge of the
-        tensor takes the guarded load and store of any stage, which zero what lies outside."""
+        arrives later (the pass that asked for it waits for the group and synchronizes). A tile that lies whole inside
+        the tensor, which is checked once for the tile, copies every run with no check of its own; a run of any
+        other tile takes the guarded load and store of any stage where it is at an edge, which zero what lies
+        outside."""
         b, tile = self.builder, _tile(op.value)
         runs = Distribution((*tile.shape[:-1], tile.shape[-1] // width), dist.lanes, tile.layout)
         target, source = self.plan.made(op.view), self.plan.made(load.view)
         size = element(source.ptr.type).storage_bytes
 
-        def run(frame: Frame) -> None:
+        def run(frame: Frame, checked: bool) -> None:
             *lead, last = frame.coords
             starts = self.arith(Arith.MUL, last, self.const(width, INDEX))
             each: list[tuple[Value, ...]] = [
                 (*lead, self.arith(Arith.ADD, starts, self.const(k, INDEX))) for k in range(width)
             ]
-            whole = self.conjoin(self.whole_run(op, each), self.whole_run(load, each))
+            whole = self.conjoin(self.whole_run(op, each), self.whole_run(load, each)) if checked else None
 
             def copies() -> tuple[Value, ...]:
                 to, _ = self.cells(target, op, each[0])
@@ -953,7 +965,39 @@ class Lowering(Rewriter):
             with self.when(self.first_copy(dist)):
                 self.choose(whole, copies, single, ())
 
-        self.elements(runs, run)
+        def sweep(checked: bool) -> Callable[[], tuple[Value, ...]]:
+            def go() -> tuple[Value, ...]:
+                self.elements(runs, lambda frame: run(frame, checked))
+                return ()
+
+            return go
+
+        self.choose(
+            self.conjoin(self.whole_tile(op, tile, width), self.whole_tile(load, tile, width)),
+            sweep(False),
+            sweep(True),
+            (),
+        )
+
+    def whole_tile(self, op: ops.TileLoad | ops.TileStore, tile: TileType, width: int) -> Value | None:
+        """Whether every run of `width` along the last axis of the tile of `op` can move as one vector: its first and
+        its last element inside the tensor, its last axis of stride 1, and `width` dividing its first element and the
+        stride of every other axis it steps along, so each run starts on a multiple of it."""
+        made = self.plan.made(op.view)
+        axes = [axis for axis, squeezed in enumerate(op.squeezed) if not squeezed]
+        first, inside = self.cells(made, op, tuple(self.const(0, INDEX) for _ in tile.shape))
+        _, end = self.cells(made, op, tuple(self.const(extent - 1, INDEX) for extent in tile.shape))
+        zero, step = self.const(0, I64), self.const(width, I64)
+        last = self.index64(made.strides[axes[-1]])
+        unit = (
+            None if self.known.get(made.strides[axes[-1]].id) == 1 else self.arith(Arith.EQ, last, self.const(1, I64))
+        )
+        rows = [
+            self.arith(Arith.EQ, self.arith(Arith.MOD, self.index64(made.strides[axis]), step), zero)
+            for axis in axes[:-1]
+        ]
+        aligned = self.arith(Arith.EQ, self.arith(Arith.MOD, first, step), zero)
+        return self.conjoin(unit, aligned, *rows, *inside, *end)
 
     def choose(
         self,

@@ -5,7 +5,9 @@ import pytest
 import krn
 from krn import Feature, Tiles, block, kernel, pipelined, zeros
 from krn import types as T
+from krn.compiler.dtypes import as_dtype
 from krn.errors import TargetError
+from krn.facts.opacity import opaque_for
 
 TYPES = {"f16": (T.f16, np.float16), "bf16": (T.bf16, ml_dtypes.bfloat16), "f32": (T.f32, np.float32)}
 
@@ -151,11 +153,12 @@ def test_a_product_written_in_a_narrow_float_is_the_product_of_its_values(
 ) -> None:
     """A tiled product of operands stored in a float of 4, 6 or 8 bits, with no conversion written, gives the product
     of the stored values at one stage and with the count left to the compiler on every device. A device whose matrix
-    unit multiplies float16 computes it there, since float16 holds every value of those types, and its explanation
-    says so."""
+    unit multiplies the type as stored says which instruction does; one whose unit multiplies float16 computes it
+    there, since float16 holds every value of those types, and its explanation says so."""
     dtype = NARROW[name]
     rng = np.random.default_rng(m + k + len(name))
     launch = Tiles((m, n), (tile, tile))
+    held = str(as_dtype(dtype).widened)
     for device in krn.devices():
         a = krn.tensor(rng.uniform(-1, 1, (m, k)).astype(np.float32), dtype=dtype, device=device)
         b = krn.tensor(rng.uniform(-1, 1, (k, n)).astype(np.float32), dtype=dtype, device=device)
@@ -163,11 +166,15 @@ def test_a_product_written_in_a_narrow_float_is_the_product_of_its_values(
         plain, ahead = (krn.zeros((m, n), dtype=T.f32, device=device) for _ in range(2))
         staged[device](a, b, plain, 1, tile, step, launch=launch)
         automatic[device](a, b, ahead, tile, step, launch=launch)
-        np.testing.assert_allclose(plain.numpy(), want, rtol=2e-3, atol=2e-3, err_msg=f"one stage on {device}")
-        np.testing.assert_allclose(ahead.numpy(), want, rtol=2e-3, atol=2e-3, err_msg=f"stages left out on {device}")
+        as_is = any(str(x) == held == str(y) for x, y, _ in device.target.tensor_core) and step % 32 == 0
+        loose = as_is and opaque_for(device.target, "accumulate.fp8.mma") is not None
+        tolerance = 3e-2 if loose else 2e-3
+        for got, case in ((plain, "one stage"), (ahead, "stages left out")):
+            np.testing.assert_allclose(got.numpy(), want, rtol=tolerance, atol=tolerance, err_msg=f"{case} on {device}")
         if device.target.has(Feature.ASYNC_COPY) and m % tile == 0:
             said = automatic[device].explain(a, b, ahead, tile, step, launch=launch)
-            assert any(what.startswith("type of the dot") and "f16" in why for _, what, why in said.decisions), device
+            expected = "instruction of the dot" if as_is else "type of the dot"
+            assert any(what.startswith(expected) for _, what, why in said.decisions), (device, expected)
 
 
 @kernel

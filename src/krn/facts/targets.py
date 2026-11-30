@@ -2,6 +2,7 @@ from collections.abc import Mapping
 from dataclasses import field, fields
 from enum import Flag, StrEnum, auto
 from functools import cache
+from itertools import product
 from types import MappingProxyType, UnionType
 from typing import ClassVar, Self, get_args
 
@@ -99,6 +100,7 @@ class Opaque(StrEnum):
     that run it. A target lists the ones it runs in its `opaque` field."""
 
     MMA_SYNC = auto()
+    MMA_FP8 = auto()
     WGMMA_FP8 = auto()
     SIMDGROUP_MATRIX = auto()
     CUBLAS_TF32 = auto()
@@ -283,6 +285,27 @@ class Target(metaclass=Vendor):
         """The matrix unit krn forms a product on, which is NONE on a row that prints no matrix instruction."""
         return self._printed_matrix_unit if self.tensor_core else MatrixUnit.NONE
 
+    def matrix_depth(self, lhs: Dtype, rhs: Dtype) -> int | None:
+        """The depth (k) of the one instruction that multiplies `lhs` by `rhs` into float32, or None where the unit
+        takes no such pair: the unit's own depth for a pair it multiplies."""
+        shape = self.matrix_unit.shape
+        return shape[2] if shape is not None and (lhs, rhs, Dtype.F32) in self.tensor_core else None
+
+    def matrix_instruction(self, lhs: Dtype, rhs: Dtype) -> str | None:
+        """The instruction that multiplies `lhs` by `rhs` into float32, as its vendor writes it; None where the target
+        writes none of its own or the unit takes no such pair."""
+        return None
+
+    def matrix_scaled_instruction(self, lhs: Dtype, rhs: Dtype) -> str | None:
+        """The instruction that multiplies `lhs` by `rhs` with an e8m0 scale for each run of 32 of k into float32, as
+        its vendor writes it; None where the unit has none for the pair."""
+        return None
+
+    @property
+    def bytes_ldmatrix(self) -> bool:
+        """Whether the unit's right operand of bytes is loaded transposed from shared memory, 16 columns at a time."""
+        return False
+
     @property
     def group_width(self) -> int:
         """The lanes of one group that run in lockstep, as the planned stage reads them: `warp_size` by a name no
@@ -425,12 +448,30 @@ _MMA_PAIRS: tuple[tuple[Dtype, Dtype, Dtype, int], ...] = (
 
 
 _APPLE_TENSOR_CORE = frozenset({(_F.F16, _F.F16, _F.F32), (_F.BF16, _F.BF16, _F.F32), (_F.F32, _F.F32, _F.F32)})
+_FP8 = (_F.F8E4M3FN, _F.F8E5M2)
+_F8F6F4 = (*_FP8, _F.F6E3M2, _F.F6E2M3, _F.F4E2M1)
+_F8F6F4_ARCHS = frozenset({"sm_120a", "sm_121a"})
+_FP8_DEPTH = 32
+_FP8_OPAQUE = {"sm_89": frozenset({Opaque.MMA_FP8}), "sm_90a": frozenset({Opaque.WGMMA_FP8})}
+_PTX_TYPES = {
+    _F.F16: "f16",
+    _F.BF16: "bf16",
+    _F.F8E4M3FN: "e4m3",
+    _F.F8E5M2: "e5m2",
+    _F.F6E3M2: "e3m2",
+    _F.F6E2M3: "e2m3",
+    _F.F4E2M1: "e2m1",
+}
 
 
 def _tensor_core(arch: str) -> frozenset[tuple[Dtype, Dtype, Dtype]]:
-    """The element pairs `_MMA_PAIRS` gives `arch`: each row from its minimum sm."""
+    """The element pairs `_MMA_PAIRS` gives `arch`, each row from its minimum sm, and the narrow floats the matrix
+    instructions take as they are: e4m3 and e5m2 in any pairing from sm_89 (`mma.sync m16n8k32`), and every pairing of
+    those with e3m2, e2m3 and e2m1 on the consumer Blackwells (`kind::f8f6f4`)."""
     sm = int(arch.removeprefix("sm_").removesuffix("a"))
-    return frozenset((a, b, acc) for a, b, acc, minimum in _MMA_PAIRS if sm >= minimum)
+    pairs = {(a, b, acc) for a, b, acc, minimum in _MMA_PAIRS if sm >= minimum}
+    narrow = _F8F6F4 if arch in _F8F6F4_ARCHS else _FP8 if sm >= 89 else ()
+    return frozenset(pairs | {(a, b, _F.F32) for a, b in product(narrow, repeat=2)})
 
 
 @node
@@ -472,6 +513,37 @@ class NV(Target):
     @property
     def generation(self) -> int | None:
         return self.sm
+
+    @property
+    def f8f6f4(self) -> bool:
+        """Whether `mma.sync` takes every pairing of e4m3, e5m2, e3m2, e2m3 and e2m1 (`kind::f8f6f4`), as the consumer
+        Blackwells do, rather than e4m3 and e5m2 alone, as every card from sm_89 does."""
+        return self.arch in _F8F6F4_ARCHS
+
+    @property
+    def bytes_ldmatrix(self) -> bool:
+        """`ldmatrix.m16n16.trans.b8` arrives with `kind::f8f6f4`, on the consumer Blackwells."""
+        return self.f8f6f4
+
+    def matrix_depth(self, lhs: Dtype, rhs: Dtype) -> int | None:
+        """A pair of narrow floats takes `mma.sync m16n8k32`, 32 of k an instruction, where the halves take k16."""
+        depth = super().matrix_depth(lhs, rhs)
+        return _FP8_DEPTH if depth is not None and lhs in _F8F6F4 and rhs in _F8F6F4 else depth
+
+    def matrix_instruction(self, lhs: Dtype, rhs: Dtype) -> str | None:
+        """The PTX `mma.sync` of the pair: the narrow floats of a Blackwell consumer take `kind::f8f6f4`."""
+        if (depth := self.matrix_depth(lhs, rhs)) is None:
+            return None
+        kind = ".kind::f8f6f4" if depth == _FP8_DEPTH and self.f8f6f4 else ""
+        return f"mma.sync.aligned.m16n8k{depth}.row.col{kind}.f32.{_PTX_TYPES[lhs]}.{_PTX_TYPES[rhs]}.f32"
+
+    def matrix_scaled_instruction(self, lhs: Dtype, rhs: Dtype) -> str | None:
+        """The consumer Blackwells scale any pairing of the narrow floats by an e8m0 for each run of 32 of k in the same
+        instruction (`kind::mxf8f6f4`, `scale_vec::1X`)."""
+        if not self.f8f6f4 or lhs not in _F8F6F4 or rhs not in _F8F6F4:
+            return None
+        head = "mma.sync.aligned.m16n8k32.row.col.kind::mxf8f6f4.block_scale.scale_vec::1X.f32"
+        return f"{head}.{_PTX_TYPES[lhs]}.{_PTX_TYPES[rhs]}.f32.ue8m0"
 
     @property
     def library_workspace_bytes(self) -> int:
@@ -516,7 +588,7 @@ class NV(Target):
                 scaled,
                 {} if arch in measured_denormals else None,
                 convert,
-                opaque | ({Opaque.WGMMA_FP8} if arch == "sm_90a" else frozenset()),
+                opaque | _FP8_OPAQUE.get(arch, frozenset()),
                 tensor_core=_tensor_core(arch),
             )
             for arch, (kib, features, dtypes, scaled, convert) in rows.items()

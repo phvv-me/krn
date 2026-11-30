@@ -600,7 +600,8 @@ class FragStore(Op):
 
 @node
 class Mma(Op):
-    """`a @ b + c` over fragments: a is (m, k), b is (k, n), c and the result are (m, n)."""
+    """`a @ b + c` over fragments: a is (m, k), b is (k, n), c and the result are (m, n). `sa` and `sb`, where given,
+    are the block scales of a and b, and the product is `(a * sa) @ (b * sb) + c`."""
 
     mnemonic: ClassVar[str] = "mma"
     stages: ClassVar[frozenset[Stage]] = UP_TO_PLANNED
@@ -608,6 +609,8 @@ class Mma(Op):
     a: Value
     b: Value
     c: Value
+    sa: Value | None = None
+    sb: Value | None = None
 
 
 @node
@@ -836,6 +839,19 @@ class Transpose(Op):
 
     x: Value
     perm: tuple[int, ...]
+
+
+@node
+class Scaled(Op):
+    """The tile `codes` with a block scale for each run of k: element (i, j) is `codes[i, j] * scales[i, j // block]`,
+    where `block` is the columns of `codes` over the columns of `scales`. Only a product that the matrix unit multiplies
+    in block-scaled form reads it, and the matrix pass takes it apart there."""
+
+    mnemonic: ClassVar[str] = "tile.scaled"
+    stages: ClassVar[frozenset[Stage]] = PORTABLE_ONLY
+
+    codes: Value
+    scales: Value
 
 
 @node

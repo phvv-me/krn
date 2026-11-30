@@ -1,0 +1,24 @@
+--- a/src/krn/_internals/il/legal/matrix.py
++++ b/src/krn/_internals/il/legal/matrix.py
+@@ -81,7 +81,9 @@
+         b.mul(const(8), b.binary(Arith.AND, b.binary(Arith.SHR, lane, const(3)), const(1))),
+     )
+     columns = b.mul(const(16 // element(op.ptr.type).storage_bytes), b.binary(Arith.SHR, lane, const(4)))
+-    source = b.ptr_add(op.ptr, _index(b, op.offset, op.stride, rows, columns))
++    flip = b.binary(Arith.SHL, b.binary(Arith.AND, b.binary(Arith.SHR, rows, const(1)), const(3)), const(3))
++    where = b.binary(Arith.XOR, _index(b, op.offset, op.stride, rows, columns), flip)
++    source = b.ptr_add(op.ptr, where)
+     return (emit(b, NVLdMatrix, VecType(4, I32), 4, False, source),)
+ 
+ 
+@@ -90,7 +92,9 @@
+     """The 16x8 B block, a logical [k][n] tile, by `ldmatrix.x2.trans`: lane `l` names the 16-byte row `l & 15`."""
+     lane = b.cast(b.index(IndexKind.LANE_ID), op.offset.type)
+     rows = b.binary(Arith.AND, lane, b.const(15, op.offset.type))
+-    source = b.ptr_add(op.ptr, _index(b, op.offset, op.stride, rows, b.const(0, op.offset.type)))
++    flip = b.binary(Arith.SHL, b.binary(Arith.AND, rows, b.const(7, op.offset.type)), b.const(3, op.offset.type))
++    where = b.binary(Arith.XOR, _index(b, op.offset, op.stride, rows, b.const(0, op.offset.type)), flip)
++    source = b.ptr_add(op.ptr, where)
+     return (emit(b, NVLdMatrix, VecType(2, I32), 2, True, source),)
+ 
+ 

@@ -4,7 +4,7 @@ from typing import Literal as L
 
 from ..types.classes import Class
 from ..types.method import Method
-from ..types.numbers.floating import FloatingPoint, Selector, bf16, cfp, f8e4m3fn, f8e5m2, f16, f32, f64, fp
+from ..types.numbers.floating import FloatingPoint, Selector, bf16, cfp, e8m0, f8e4m3fn, f8e5m2, f16, f32, f64, fp
 from ..types.numbers.integer import Integer, i32, u1
 from ..types.numbers.scalar import Ordered, Scalar
 from ..types.rounding import Rounding
@@ -810,6 +810,14 @@ class Tile[E: Scalar, R: Rank = Rank]:
         """Index-string tile operations, captured in a kernel: `a.ein("m k, k n -> m n", b)` is `a @ b` in an f32 tile,
         and `a.ein("a [b] -> a", op="sum")` reduces the bracketed axis with sum, mean, max or min."""
         intercepted_by_capture("Tile.ein")
+
+    def scaled(self: Tile[E, L[2]], scales: Tile[e8m0, L[2]]) -> Tile[E, L[2]]:
+        """The tile of fp8, fp6 or fp4 codes with a scale of e8m0 for each run of its columns, one row of scales for
+        each row of codes: element (i, j) is `self[i, j] * scales[i, j // run]`, where `run` is the columns of `self`
+        over the columns of `scales`. It is the operand of a block-scaled product,
+        `acc += a.scaled(sa) @ w.scaled(sw).transpose()`, which a matrix unit with block scaling multiplies as it
+        stands; a target without one refuses it by name. A kernel construct, read by capture."""
+        intercepted_by_capture("Tile.scaled")
 
     def transpose(self: Tile[E, L[2]]) -> Tile[E, L[2]]:
         """The transpose of a matrix tile: element (i, j) of the result is element (j, i) of the operand. A kernel

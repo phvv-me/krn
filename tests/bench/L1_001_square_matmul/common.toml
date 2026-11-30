@@ -211,7 +211,7 @@ tuning = "16 configs: the tutorial's 8 tiles and its 8 marked for fp8, num_stage
 
 [provenance.krn_autotune]
 source = "the written kernel of _krn.py with its tile, K step, stage count and block size as arguments"
-adapted = "11 schedules, the ones that came first for some card, type and shape in the sweeps of 2026-11-30; each is compiled and timed over three calls on the problem's own operands before the timed call, and the fastest runs"
+adapted = "13 schedules, the ones that came first for some card, type and shape in the sweeps of 2026-11-30; each is compiled and timed over three calls on the problem's own operands before the timed call, and the fastest runs"
 strictness = "strict by default; operands multiply in their stored type, a float under 16 bits through the matrix unit in float16, which holds each of its values; the tile sizes change the fp32 summation order of the dot, within the folder's tolerance"
 
 [provenance.helion_autotune]
