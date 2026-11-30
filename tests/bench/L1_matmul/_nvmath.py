@@ -14,11 +14,13 @@ OPTIONS = MatmulOptions(compute_type=MatmulComputeType.COMPUTE_32F, inplace=True
 TRIANGLES = {"upper": torch.triu, "lower": torch.tril}
 
 
-def planned(a: torch.Tensor, b: torch.Tensor) -> Matmul:
-    """The planned product of `a` and `b`, written into a tensor it holds. Not a context manager: the plugin times the
-    call after the body, so the object must outlive it."""
-    out = torch.empty((*a.shape[:-1], b.shape[-1]), device="cuda", dtype=torch.float32)
-    product = Matmul(a, b, out, beta=0.0, options=OPTIONS)
+def planned(left: torch.Tensor, right: torch.Tensor) -> Matmul:
+    """The planned float32 product of `left` (..., m, k) and `right` (..., k, n), written into a (..., m, n) tensor.
+
+    The object holds that tensor. It is not a context manager: the plugin times the call after the body, so the object
+    must outlive it."""
+    out = torch.empty((*left.shape[:-1], right.shape[-1]), device="cuda", dtype=torch.float32)
+    product = Matmul(left, right, out, beta=0.0, options=OPTIONS)
     product.plan()
     return product
 
@@ -29,12 +31,12 @@ def check(data, bench):
         pytest.skip("unsupported: nvmath needs a CUDA device here")
     if data.params.get("scalar") or data.params.get("diagonal"):
         pytest.skip("unsupported: a matrix times a scalar or a diagonal is no matrix product")
-    a, b = (torch.as_tensor(t, device="cuda") for t in data.inputs)
-    shape = (*a.shape[:-1], b.shape[-1]) if b.ndim > 1 else (a.shape[0], 1)
-    if b.ndim == 1:
-        b = b.unsqueeze(1)
-    if a.ndim > 2 and b.ndim == 2:
-        a = a.reshape(-1, a.shape[-1])
-    result = bench(planned(a, b).execute)().reshape(shape)
+    left, right = (torch.as_tensor(t, device="cuda") for t in data.inputs)
+    shape = (*left.shape[:-1], right.shape[-1]) if right.ndim > 1 else (left.shape[0], 1)
+    if right.ndim == 1:
+        right = right.unsqueeze(1)
+    if left.ndim > 2 and right.ndim == 2:
+        left = left.reshape(-1, left.shape[-1])
+    result = bench(planned(left, right).execute)().reshape(shape)
     triangle = data.params.get("triangle")
     data.check((TRIANGLES[triangle](result) if triangle else result).cpu().numpy())
