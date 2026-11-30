@@ -7,16 +7,12 @@ from ...compiler.ir import (
     Assign,
     Breakpoint,
     Const,
-    Consume,
-    CopyComplete,
-    CopyIssue,
     Effect,
     Expr,
     For,
     If,
     Print,
     Raise,
-    Release,
     Reraise,
     Stmt,
     Store,
@@ -34,7 +30,6 @@ from ...facts.targets import Target
 from .failure import Failure
 from .function import Function
 from .llvm_type import TARGET, ScalarType
-from .pipeline import CopyRing, Ring
 from .printing import printing_for
 from .regions import Regions
 from .scalars import Scalars
@@ -43,9 +38,6 @@ from .tiles import Tiles
 
 NODE_OPEN = "the NVVM printer lowers this statement in a later item (#nvvm-memory or #nvvm-collectives)"
 TILE_OPEN = "tile variables print with #nvvm-memory and #nvvm-tiles"
-ONE_STAGE = "a copy ring of one stage has no copy in flight during the compute, so it is no pipeline"
-ONE_STAGE_INSTEAD = "use stages=2 or more, or drop stages= to print the loop plainly"
-COPY_MARKERS = (CopyIssue, CopyComplete, Consume, Release)
 COMPOUND = (If, While, For, Try)
 DEBUG_TRAP = "llvm.debugtrap"
 COUNTER_TYPE = "i64"
@@ -113,8 +105,6 @@ class Statements:
                 self._if(cond, then, orelse)
             case While(cond=cond, body=body, items=items):
                 self._while(cond, body, items)
-            case For(pipelined=True, stages=stages) if stages:
-                self._staged_for(stmt)
             case For():
                 self._for(stmt)
             case Store():
@@ -241,77 +231,6 @@ class Statements:
             self.function.emit(f"br label %{head}")
         self.function.open(end)
 
-    def _staged_for(self, loop: For) -> None:
-        """`pipelined(stages=S)` over a copy ring. Before the loop, the copies of the first S-1 iterations are issued,
-        one group each."""
-        copies = tuple(stmt for stmt in loop.body if isinstance(stmt, CopyIssue))
-        if not copies:
-            self._for(loop)
-            return
-        if loop.stages < 2:
-            raise TargetError("pipelined(stages=1)", TARGET, ONE_STAGE, ONE_STAGE_INSTEAD, span=loop.span)
-        var = loop.var
-        self._declare(var)
-        ring = self.tiles.open_ring(copies, loop.stages)
-        protocol = CopyRing(self.function, loop.stages)
-        counter = self.function.generated("count")
-        self.function.local(counter, COUNTER_TYPE)
-        self.function.store(counter, self._i64(loop.lo))
-        bound = self._i64(loop.hi)
-        self.function.store(ring.slot, "0")
-        for stage in range(loop.stages - 1):
-            start = self.function.compute(f"add {COUNTER_TYPE} {self.function.load(counter)}, {stage * loop.step}")
-            self._issue(loop, ring, copies, start, str(stage), bound)
-        head, inside, end = self._labels("staged.head", "staged.body", "staged.end")
-        self.function.emit(f"br label %{head}")
-        self.function.open(head)
-        protocol.wait()
-        protocol.barrier()
-        compare = LOOP_COMPARE[var.dtype.kind, True]
-        test = self.function.compute(f"icmp {compare} {COUNTER_TYPE} {self.function.load(counter)}, {bound}")
-        self.function.emit(f"br i1 {test}, label %{inside}, label %{end}")
-        self.function.open(inside)
-        ahead = self.function.compute(
-            f"add {COUNTER_TYPE} {self.function.load(counter)}, {(loop.stages - 1) * loop.step}"
-        )
-        ahead_slot = self._advance(ring.slot, loop.stages, loop.stages - 1)
-        self._issue(loop, ring, copies, ahead, ahead_slot, bound)
-        target = I64 if var.dtype == PY_INT else var.dtype
-        self.function.store(var.name, self.scalars.truncate(I64, target, self.function.load(counter), var.span))
-        computed = _computed(loop.body)
-        self.run(computed)
-        with self._last_line(computed):
-            advanced = self.function.compute(f"add {COUNTER_TYPE} {self.function.load(counter)}, {loop.step}")
-            self.function.store(counter, advanced)
-            self.function.store(ring.slot, self._advance(ring.slot, loop.stages, 1))
-        with self.closing(computed):
-            self.function.emit(f"br label %{head}")
-        self.function.open(end)
-        protocol.drain()
-
-    def _advance(self, slot: str, stages: int, by: int) -> str:
-        """The stage `by` iterations after the stage in the local `slot`, as an i64 operand."""
-        shifted = self.function.compute(f"add i64 {self.function.load(slot)}, {by}")
-        return self.function.compute(f"urem i64 {shifted}, {stages}")
-
-    def _issue(self, loop: For, ring: Ring, copies: tuple[CopyIssue, ...], start: str, slot: str, bound: str) -> None:
-        """Issues the copies of the iteration that starts at `start` into stage `slot`, if that iteration is inside the
-        loop, and commits its group either way, so that every iteration owns exactly one group."""
-        taken, merged = self._labels("staged.issue", "staged.commit")
-        compare = LOOP_COMPARE[loop.var.dtype.kind, True]
-        inside = self.function.compute(f"icmp {compare} {COUNTER_TYPE} {start}, {bound}")
-        self.function.emit(f"br i1 {inside}, label %{taken}, label %{merged}")
-        self.function.open(taken)
-        target = I64 if loop.var.dtype == PY_INT else loop.var.dtype
-        self.function.store(loop.var.name, self.scalars.truncate(I64, target, start, loop.var.span))
-        for copy in copies:
-            with self.function.located(copy.span):
-                self.tiles.copy(copy, ring, slot)
-        with self.closing(copies):
-            self.function.emit(f"br label %{merged}")
-        self.function.open(merged)
-        CopyRing(self.function, loop.stages).commit()
-
     def _i64(self, expr: Expr) -> str:
         """A range bound as an i64: a Python int already is one, and a narrower integer extends by its own
         signedness."""
@@ -340,14 +259,3 @@ class Statements:
 
 def _ends_compound(body: tuple[Stmt, ...]) -> bool:
     return bool(body) and isinstance(body[-1], COMPOUND)
-
-
-def _computed(body: tuple[Stmt, ...]) -> tuple[Stmt, ...]:
-    """The statements a ring's loop prints for its body. The copy markers are its issue, wait and barrier. A Sync at
-    either end is adjacent to that barrier, which the loop's head already executes on every pass, including the last."""
-    rest = [stmt for stmt in body if not isinstance(stmt, COPY_MARKERS)]
-    if rest and isinstance(rest[0], Sync):
-        rest = rest[1:]
-    if rest and isinstance(rest[-1], Sync):
-        rest = rest[:-1]
-    return tuple(rest)

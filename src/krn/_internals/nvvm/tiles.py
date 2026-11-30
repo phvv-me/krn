@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, TypeGuard
 
 from ...compiler.admission import STATIC_SHARED_BYTES
 from ...compiler.blocks import unlowered
-from ...compiler.dtypes import F16, F32, I32, Dtype, Kind, sint
+from ...compiler.dtypes import F16, F32, I32, Dtype, sint
 from ...compiler.ir import (
     LIBM_PREFIX,
     TABLE_PREFIX,
@@ -19,7 +19,6 @@ from ...compiler.ir import (
     Cast,
     Const,
     Conv,
-    CopyIssue,
     Expr,
     Fill,
     Fn,
@@ -37,7 +36,6 @@ from ...compiler.ir import (
     Repeat,
     Reshape,
     Reverse,
-    RingRead,
     Scan,
     ScanOp,
     Select,
@@ -52,10 +50,8 @@ from ...compiler.ir import (
     Unary,
     Unfold,
     Var,
-    inlined,
     is_elementwise,
     mentions,
-    qualified,
     tile_axes,
 )
 from ...compiler.lanes import (
@@ -66,7 +62,7 @@ from ...compiler.lanes import (
     lane_map,
     transposed_layout,
 )
-from ...compiler.layout import SHARED_ALIGNMENT, WARP_LANES, SharedLayout, ring_layout
+from ...compiler.layout import SHARED_ALIGNMENT, WARP_LANES, SharedLayout
 from ...compiler.matrix import MMA_DEPTH, ROUTE_MMA, Products, plane, scratch_shape, stage_key
 from ...compiler.space import nested
 from ...compiler.validity import children
@@ -75,7 +71,6 @@ from ...frontend.blocks import BLOCK_TEMPLATES, BlockKind
 from ...frontend.memory import Space
 from ..dataclass import value
 from .address import SHARED_SPACE, SharedAddress, TileAddress
-from .asynchrony import sized
 from .boxes import Boxes, tensor_extent
 from .coordinates import warp_lanes, warp_shift
 from .distribute import (
@@ -93,11 +88,8 @@ from .failure import Failure
 from .function import Function
 from .literal import Literal
 from .llvm_type import TARGET, ScalarType
-from .memory import GLOBAL_SPACE, Memory
+from .memory import Memory
 from .mma import MMAProduct
-from .names import llvm_name
-from .pipeline import CopyRing, Ring
-from .pointer import bare
 from .reduce_tree import PARTIAL, PARTIAL_COUNT, LaneTree
 from .scalars import constant_count
 from .simdgroup import BLOCK, ZERO, Accumulators, SimdgroupMatrix
@@ -111,12 +103,6 @@ type Guard = Callable[[Callable[[], None]], None]
 TRUE = "true"
 VALID = "i1"
 INT32_MAX = (1 << 31) - 1
-CHUNK_BYTES = (16, 8, 4)
-NEGATIVE_START = (
-    "a ring copy takes the valid elements of each chunk as a prefix, which holds only while the last-axis start is "
-    "never negative: a loop index, a block origin or a non-negative constant. A start below zero would copy each chunk "
-    "from its invalid lanes, so it is refused here rather than printed"
-)
 COUNT_OPEN = "a reduction over more than 2**31 - 1 elements, whose valid count the int32 lane tree cannot hold"
 COUNT_INSTEAD = "reduce a shorter axis, or sum the halves of the row separately"
 NODE_OPEN = "the NVVM printer lowers this tile expression in a later item (#nvvm-tiles)"
@@ -146,19 +132,6 @@ class Stage:
     shape: tuple[int, ...]
     element: str
     align: int
-
-
-class _RingTile(TileAddress):
-    """The pointers of one tile of a copy ring. The tile is stored row-major and unpadded in its stage of the iteration,
-    which the ring's slot names, so a matrix unit reads its blocks from the copy with no stage of its own."""
-
-    def __init__(self, tiles: Tiles, ring: Ring, stage: int, span: Span | None) -> None:
-        self.tiles, self.ring, self.stage, self.span = tiles, ring, stage, span
-        self.slot = tiles.function.load(ring.slot)
-
-    def pointer(self, row: str, col: str) -> str:
-        cell = self.tiles._ring_cell(self.ring, self.stage, (row, col), self.slot)
-        return bare(self.tiles.scalars.memory.address(self.ring.buffer, (cell,), self.span))
 
 
 class Access(Enum):
@@ -211,7 +184,6 @@ class Tiles:
         self._bound: dict[str, Element] = {}
         self._wide: dict[TileLoad, str] = {}
         self._blocks: dict[str, Callable[[tuple[str, ...]], Element]] = {}
-        self._rings: dict[str, Ring] = {}
         self._moved: dict[int, str] = {}
         self._flags: dict[int, str] = {}
         self._frame_layout: Layout | Fragment | None = None
@@ -597,9 +569,8 @@ class Tiles:
         self._register, self._frame_layout = outer
 
     def accumulate(self, stmt: Accumulate) -> None:
-        """`acc += lhs @ rhs`. Each operand is staged whole, masked where invalid, so each lane reads it from the stage,
-        unless it is a copy ring's, which every lane reads from its ring slot. The product takes the route `Products`
-        plans for it."""
+        """`acc += lhs @ rhs`. Each operand is staged whole, masked where invalid, so each lane reads it from the stage.
+        The product takes the route `Products` plans for it."""
         if mentions(stmt.lhs, stmt.acc.name) or mentions(stmt.rhs, stmt.acc.name):
             raise TargetError("an accumulate", TARGET, SELF_READ, SELF_READ_INSTEAD, span=stmt.span)
         tile = stmt.acc.type
@@ -721,7 +692,7 @@ class Tiles:
 
     def _row_stride(self, address: TileAddress, operand: Expr) -> int:
         """The row length in elements of a staged operand, which a simdgroup load reads at one constant stride. Only a
-        padded stage has one: an XOR-swizzled layout, or a copy ring's slot, is refused by name."""
+        padded stage has one: an XOR-swizzled layout is refused by name."""
         if not isinstance(address, SharedAddress) or address.layout.swizzle.bits:
             raise TargetError(
                 "a product operand that a simdgroup matrix reads",
@@ -733,9 +704,7 @@ class Tiles:
         return address.layout.swizzle.row_stride // operand.dtype.storage_bytes
 
     def _product_tile(self, operand: Expr) -> TileAddress:
-        """The tile that a matrix unit reads the blocks of a product operand from: its copy ring slot, or its stage."""
-        if isinstance(operand, RingRead):
-            return _RingTile(self, self._rings[operand.buffer.path[-1]], operand.stage, operand.span)
+        """The tile that a matrix unit reads the blocks of a product operand from: its stage."""
         stage = self._stages[stage_key(operand)]
         return SharedAddress(self.function, stage.values, stage.layout, self.arrays)
 
@@ -888,8 +857,6 @@ class Tiles:
                 result = self.element(body, idx)
                 self._bound = bound
                 return result
-            case RingRead(buffer=buffer, stage=stage):
-                return self._load(expr.tensor, expr.slices, idx, expr.span, self._rings[buffer.path[-1]], stage)
             case TileLoad() if expr in self._wide:
                 return Element(self._wide[expr], TRUE)
             case TileLoad(tensor=tensor, slices=slices):
@@ -1213,8 +1180,6 @@ class Tiles:
         slices: tuple[SliceExpr, ...],
         idx: tuple[str, ...],
         span: Span | None,
-        ring: Ring | None = None,
-        stage: int = 0,
     ) -> Element:
         """A tile read: an element inside the tensor is loaded, and one outside it is an invalid lane that reads as
         zero. The load runs only in its own block, so an invalid cell is never touched."""
@@ -1227,11 +1192,7 @@ class Tiles:
             taken, missed, merged = (self.function.label(prefix) for prefix in ("tile.load", "tile.miss", "tile.end"))
             self.function.emit(f"br i1 {ok}, label %{taken}, label %{missed}")
             self.function.open(taken)
-            if ring is None:
-                loaded = self.scalars.memory.read(tensor, cells, span)
-            else:
-                cell = self._ring_cell(ring, stage, idx, self.function.load(ring.slot))
-                loaded = self.scalars.memory.read(ring.buffer, (cell,), span)
+            loaded = self.scalars.memory.read(tensor, cells, span)
             self.function.emit(f"br label %{merged}")
             self.function.open(missed)
             self.function.emit(f"br label %{merged}")
@@ -1243,123 +1204,6 @@ class Tiles:
         if self.failure is None:
             return Element(read(), ok)
         return Element(self.failure.value_unless_failed(str(ScalarType.of(dtype, span)), zero, read), ok)
-
-    def open_ring(self, copies: tuple[CopyIssue, ...], stages: int) -> Ring:
-        """Opens the copy ring of a staged loop, whose `copies` are in stage order: its shared buffer, the element
-        offset of each copy's stage region, and the local slot that holds the stage of the iteration being computed."""
-        buffer = copies[0].buffer
-        shapes = tuple(copy.source.shape for copy in copies)
-        offsets, stage_elements = ring_layout(shapes, buffer.type.dtype.storage_bytes)
-        slot = self.function.generated("ring.slot")
-        self.function.local(slot, "i64")
-        ring = Ring(
-            buffer=buffer, stages=stages, shapes=shapes, offsets=offsets, stage_elements=stage_elements, slot=slot
-        )
-        self._rings[buffer.path[-1]] = ring
-        return ring
-
-    def copy(self, copy: CopyIssue, ring: Ring, slot: str) -> None:
-        """Prints one copy into stage `slot` of its ring, with the loop variable already bound to the iteration it
-        copies. The lanes take the chunks of the tile in turn."""
-        shape, elem = copy.source.shape, copy.source.dtype.storage_bytes
-        if 0 in shape:
-            return
-        width = _chunk_bytes(shape, elem)
-        if width is None:
-            self._each_lane(_count(shape), lambda q: self._copy_element(copy, ring, slot, self._unravel(q, shape)))
-            return
-        self._each_lane(_count(shape) // (width // elem), lambda c: self._copy_chunk(copy, ring, slot, c, width))
-
-    def _copy_chunk(self, copy: CopyIssue, ring: Ring, slot: str, chunk: str, width: int) -> None:
-        """One chunk of `width` bytes, the `chunk`th of the tile's rows in row-major order, copied into the stage."""
-        source, span = copy.source, copy.span
-        elem = source.dtype.storage_bytes
-        per = width // elem
-        per_row = source.shape[-1] // per
-        row = self.function.compute(f"udiv i64 {chunk}, {per_row}")
-        column = self.function.compute(f"urem i64 {chunk}, {per_row}")
-        start = self.function.compute(f"mul i64 {column}, {per}")
-        rows = self._unravel(row, source.shape[:-1]) if len(source.shape) > 1 else ()
-        lasts = [start if j == 0 else self.function.compute(f"add i64 {start}, {j}") for j in range(per)]
-        inside = [self._cells(source.tensor, source.slices, (*rows, last)) for last in lasts]
-        valid = [self._all(conditions) for _, conditions in inside]
-        count = "0"
-        for flag in valid:
-            count = self.function.compute(f"add i32 {count}, {self.function.compute(f'zext i1 {flag} to i32')}")
-        size = sized(self.function, self.failure, self.function.compute(f"mul i32 {count}, {elem}"))
-        cell = self._ring_cell(ring, copy.stage, (*rows, start), slot)
-        pointer = self.scalars.memory.address(source.tensor, inside[0][0], span)
-        destination = self.scalars.memory.address(ring.buffer, (cell,), span)
-        last_axis = max(axis for axis, sl in enumerate(source.slices) if not sl.squeeze)
-        assert _nonnegative(source.slices[last_axis].start), NEGATIVE_START
-        unit = self.function.compute(f"icmp eq i64 %{llvm_name(qualified(source.tensor.stride(last_axis)))}, 1")
-
-        def plain() -> None:
-            for last in lasts:
-                self._copy_element(copy, ring, slot, (*rows, last))
-
-        def pieces() -> None:
-            self._copy_pieces(copy, ring, cell, pointer, size, width)
-
-        def whole() -> None:
-            CopyRing(self.function, ring.stages).copy(destination, pointer, size, width)
-
-        def four() -> None:
-            self._choose(self._all((unit, self._aligned(pointer, 4))), pieces, plain)
-
-        fast = self._all((unit, self._aligned(pointer, width)))
-        self._choose(fast, whole, four if width > 4 and elem <= 4 else plain)
-
-    def _copy_pieces(self, copy: CopyIssue, ring: Ring, cell: str, pointer: str, size: str, width: int) -> None:
-        """A chunk of `width` bytes as copies of 4 bytes, each taking the part of the `size` bytes that falls in it."""
-        step = 4 // copy.source.dtype.storage_bytes
-        scalar = ScalarType.of(copy.source.dtype, copy.span)
-        protocol = CopyRing(self.function, ring.stages)
-        for piece in range(width // 4):
-            left = self.function.compute(f"sub i32 {size}, {4 * piece}")
-            piece_cell = self.function.compute(f"add i64 {cell}, {piece * step}")
-            destination = self.scalars.memory.address(ring.buffer, (piece_cell,), copy.span)
-            element = self.function.dialect.element_type(GLOBAL_SPACE, str(scalar))
-            source = f"{element} {self.function.compute(f'getelementptr {scalar}, {pointer}, i64 {piece * step}')}"
-            protocol.copy(destination, source, self._clamp(left), 4)
-
-    def _clamp(self, left: str) -> str:
-        """`left` clamped to the range 0 to 4, the bytes that a 4-byte copy reads of a source of `left` bytes."""
-        positive = self.function.compute(f"icmp sgt i32 {left}, 0")
-        nonnegative = self.function.compute(f"select i1 {positive}, i32 {left}, i32 0")
-        short = self.function.compute(f"icmp slt i32 {nonnegative}, 4")
-        return self.function.compute(f"select i1 {short}, i32 {nonnegative}, i32 4")
-
-    def _aligned(self, pointer: str, nbytes: int) -> str:
-        """Whether the typed pointer `pointer` is aligned to `nbytes`, a power of two."""
-        address = self.function.compute(f"ptrtoint {pointer} to i64")
-        low = self.function.compute(f"and i64 {address}, {nbytes - 1}")
-        return self.function.compute(f"icmp eq i64 {low}, 0")
-
-    def _copy_element(self, copy: CopyIssue, ring: Ring, slot: str, idx: tuple[str, ...]) -> None:
-        """Loads one element of the copy's tile, zero outside the tensor, and stores it into the stage."""
-        element = self.element(copy.source, idx)
-        cell = self._ring_cell(ring, copy.stage, idx, slot)
-        self.scalars.memory.write(ring.buffer, (cell,), element.value, copy.span)
-
-    def _ring_cell(self, ring: Ring, stage: int, idx: tuple[str, ...], slot: str) -> str:
-        """The element of the ring at position `idx` of the tile of copy `stage`, in the stage `slot`."""
-        base = self.function.compute(f"mul i64 {slot}, {ring.stage_elements}")
-        offset = self.function.compute(f"add i64 {base}, {ring.offsets[stage]}")
-        return self.function.compute(f"add i64 {offset}, {self._linear(ring.shapes[stage], idx)}")
-
-    def _each_lane(self, count: int, body: Callable[[str], None]) -> None:
-        """Runs `body` once for each position below `count` that this lane takes: lane t takes t, t + L, and so on for
-        the L lanes of the block, in a counted loop over the rounds whose last round is guarded."""
-        lane = self._lane()
-
-        def round_(index: str) -> None:
-            spread = self.function.compute(f"mul i64 {index}, {self.lanes}")
-            position = self.function.compute(f"add i64 {spread}, {lane}")
-            inside = self.function.compute(f"icmp ult i64 {position}, {count}")
-            self._choose(inside, lambda: body(position), lambda: None)
-
-        self.function.counted(-(-count // self.lanes), round_)
 
     def _choose(self, cond: str, taken: Callable[[], None], missed: Callable[[], None]) -> None:
         """Runs `taken` in the blocks where the i1 `cond` holds and `missed` where it does not, and continues in one
@@ -1824,7 +1668,7 @@ class Tiles:
         operand whole, even one that holds no lane state, since each element of the product reads its row or column from
         the stage."""
         tile = operand.type
-        if not isinstance(tile, TileType) or 0 in tile.shape or isinstance(operand, RingRead):
+        if not isinstance(tile, TileType) or 0 in tile.shape:
             return None
         self._prepare(operand, False)
         self._tabulate(operand)
@@ -1888,7 +1732,6 @@ class Tiles:
         widest power of two the target moves that divides the row."""
         wide = (
             isinstance(expr, TileLoad)
-            and not isinstance(expr, RingRead)
             and expr.tensor.space is Space.GLOBAL
             and tile.dtype in (F16, F32)
             and Memory.element(expr.tensor, expr.span) == tile.dtype
@@ -2077,7 +1920,7 @@ def _elementwise_loads(expr: Expr) -> tuple[TileLoad, ...] | None:
             return visit(node.value, bound) and visit(node.body, bound | {node.name})
         if isinstance(node, TileLoad):
             loads.append(node)
-            return not isinstance(node, RingRead) and shape == wanted and node.tensor.space is Space.GLOBAL
+            return shape == wanted and node.tensor.space is Space.GLOBAL
         lanewise = is_elementwise(node) or (isinstance(node, Intrinsic) and node.name.startswith(TABLE_PREFIX))
         return (
             (isinstance(node, Var) and node.name in bound)
@@ -2124,24 +1967,6 @@ def _replicable(expr: Expr) -> bool:
     return all(_replicable(child) for child in children(expr))
 
 
-def _nonnegative(expr: Expr) -> bool:
-    """Whether a slice start is never negative: a non-negative constant, a loop index, a block origin (an unsigned block
-    index cast and multiplied or added with such terms), or a local bound to one of them. Any other start is not known
-    to be."""
-    match expr:
-        case Const():
-            return int(expr.value) >= 0
-        case Var():
-            return True
-        case Cast(operand=operand):
-            return operand.dtype.kind is Kind.UINT or _nonnegative(operand)
-        case Local():
-            return _nonnegative(inlined(expr))
-        case Binary(op=Op.ADD | Op.MUL, lhs=lhs, rhs=rhs):
-            return _nonnegative(lhs) and _nonnegative(rhs)
-    return False
-
-
 def _count(shape: tuple[int, ...]) -> int:
     total = 1
     for extent in shape:
@@ -2151,9 +1976,3 @@ def _count(shape: tuple[int, ...]) -> int:
 
 def _alignment(dtype: Dtype) -> int:
     return dtype.storage_bytes
-
-
-def _chunk_bytes(shape: tuple[int, ...], elem_bytes: int) -> int | None:
-    """The widest cp.async size that holds whole elements and divides a row of the tile, or None when no size does."""
-    row = shape[-1] * elem_bytes
-    return next((width for width in CHUNK_BYTES if width % elem_bytes == 0 and row % width == 0), None)

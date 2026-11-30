@@ -10,12 +10,11 @@ from ..frontend.memory import Space
 from .contract import NumericContract
 from .dtypes import I64, PY_INT, U1, Dtype, part_of
 from .lanes import Layout, LayoutKind
-from .memory_model import Scope
 
 if TYPE_CHECKING:
     from ..exceptions import ProgramErrors, RaiseSite
 
-IR_GRAMMAR_VERSION = 27
+IR_GRAMMAR_VERSION = 28
 
 
 class Op(StrEnum):
@@ -367,16 +366,6 @@ class HeldLoad(TileLoad):
 
 
 @node
-class RingRead(TileLoad):
-    """The tile of a `TileLoad` that a staged loop reads from its ring: the copy into stage `stage` of `buffer` for
-    generation `generation`, which the copy statement with that key brought in."""
-
-    buffer: TensorRef
-    stage: int
-    generation: Expr
-
-
-@node
 class Fill(Expr):
     """The tile whose every element is `value`. In registers each element is the constant where it is read; in shared
     memory the block fills a buffer of it before a uniform barrier, so every thread reads a value that any thread
@@ -559,7 +548,8 @@ class For(Node):
     step: int
     body: tuple[Stmt, ...]
     pipelined: bool = False
-    stages: int = 0
+    stages: int = 0  # the steps a product's operand stages are filled ahead; `fit`: lowered to what shared memory holds
+    fit: bool = False
 
 
 @node
@@ -589,51 +579,6 @@ class Effect(Node):
     """An intrinsic or an atomic called for its effect: a fence, a warp barrier, an update whose old value is unused."""
 
     value: Expr
-
-
-@node
-class CopyIssue(Node):
-    """Start an asynchronous copy of the tile `source` into stage `stage` of the ring `buffer`, as generation
-    `generation`, for the `participants` that complete it. The stage stays occupied until its `Release`, as
-    `async_order` states."""
-
-    buffer: TensorRef
-    source: TileLoad
-    stage: int
-    generation: Expr
-    participants: Scope
-
-
-@node
-class CopyComplete(Node):
-    """Wait until the copy of `generation` into stage `stage` of `buffer` has landed for `participants`. It orders that
-    copy alone, not the memory around it."""
-
-    buffer: TensorRef
-    stage: int
-    generation: Expr
-    participants: Scope
-
-
-@node
-class Consume(Node):
-    """A consumer's read of a completed stage, the declared use the copy exists for, by `participants` no wider than
-    the ones it completed for."""
-
-    buffer: TensorRef
-    stage: int
-    generation: Expr
-    participants: Scope
-
-
-@node
-class Release(Node):
-    """Give stage `stage` of `buffer` back to the ring after its consumers, so a later generation may issue into it."""
-
-    buffer: TensorRef
-    stage: int
-    generation: Expr
-    participants: Scope
 
 
 @node
@@ -725,10 +670,6 @@ type Stmt = (
     | If
     | Sync
     | Effect
-    | CopyIssue
-    | CopyComplete
-    | Consume
-    | Release
     | Breakpoint
     | Print
     | Raise
@@ -1038,27 +979,6 @@ def substitute(e: Expr, name: str, value: Expr) -> Expr:
 def substitute_statements(body: Sequence[Stmt], name: str, value: Expr) -> list[Stmt]:
     """The statements `body` with each read of the tile `name` replaced by `value`, as `substitute` does."""
     return [_mapped(s, lambda child: substitute(child, name, value)) for s in body]
-
-
-def ring_reads(body: Sequence[Stmt], copies: Sequence[CopyIssue]) -> list[Stmt]:
-    """The statements `body` with each load of a copy's source replaced by a `RingRead` of that copy."""
-    return [_mapped(s, lambda child: _ring_read(child, copies)) for s in body]
-
-
-def _ring_read(e: Expr, copies: Sequence[CopyIssue]) -> Expr:
-    if isinstance(e, TileLoad) and not isinstance(e, RingRead):
-        for copy in copies:
-            if copy.source == e:
-                return RingRead(
-                    e.type,
-                    tensor=e.tensor,
-                    slices=e.slices,
-                    buffer=copy.buffer,
-                    stage=copy.stage,
-                    generation=copy.generation,
-                    span=e.span,
-                )
-    return _mapped(e, lambda child: _ring_read(child, copies))
 
 
 def swapped(body: Sequence[Stmt], swaps: Sequence[tuple[Expr, Expr]]) -> list[Stmt]:

@@ -19,13 +19,76 @@ debugger or profiler to understand precisely what is happening?"). The tools are
 | # | Feature | What changed | Measured |
 |---|---|---|---|
 | 2 | A staged ring with no barrier where each thread reads only what it copied | `pipelined(..., stages=n)` over tiles that feed no matrix product keeps the ring in each thread's registers: `n` steps a pass, every tile of the pass loaded before any is read (`Capture.in_flight`, `HeldLoad`, the `ahead` attribute of `tile.load`). No shared memory, no barrier, no copy instruction. `stages=AUTO` takes 8 | RTX 5080, 128 steps of an 8 by 8 tile: 26.4 us before; 10.1 with no stages, 6.5 at 2, 8.4 at 3, 6.6 at 4, 4.5 at 8. M1's timed call (3 stages) is 2.0 times torch's 4.1 us, from 6.5 times |
+| 1 | Asynchronous copies ahead of a product (2026-11-30) | `pipelined(..., stages=n)` over a matrix product: the product's operand stages are a ring of `n` slots, and each step queues `cp.async` copies of the step `n - 1` ahead straight from global to shared memory, multiplies from its own slot while they travel, then waits for the next group and synchronizes the block once (`_Ring` in the matrix pass, `async_store` in the tiles pass). The capture only carries the count. `stages=AUTO` takes 2; a count that does not fit shared memory is refused by name and AUTO takes fewer. Operands converted on the way (fp8 computed in float16) keep the ring in their stored type: the copies stay asynchronous and each step converts its own slot into the product's ordinary stage (`_Ring.late`) | See the tables below |
+| 2b | Reading ahead on every device (2026-11-30) | A staged loop with no product reads ahead in registers on any target; AUTO does so on GPUs and not on CPUs | M4 Pro GPU: 28.2 to 17.7 us at 256 rows, 440 to 347 at 8,192 rows (8 ahead). CPU: 470 to 540 us small, 1,088 to 915 large |
 | - | One body a class of device for a host function | `krn.lib.general.General`: `.on(condition)` bodies call `krn.lang.<vendor>.<library>`, the first call of a problem times the bodies that take it | An Apple GPU now measures MPSGraph against krn's own kernel for a convolution, a reduction and a scan; the cells are not re-timed yet |
+
+### The ring of a product, measured (2026-11-30)
+
+A tiled product `acc += a[rows, ks] @ b[ks, cols]` in 128 by 128 tiles, 32 of K a step, steady time a call:
+
+| Card, type, size | No stages | Staged before (`519692d`) | 2 stages | 3 stages | 4 stages |
+|---|---|---|---|---|---|
+| RTX 5080, float16, 1024 cubed | 92.0 us | 119.7 us | 49.8 us | 51.1 us | 49.6 us |
+| RTX 5080, bfloat16, 1024 cubed | 91.8 us | | 49.8 us | 51.1 us | 49.5 us |
+| RTX 5080, float16, 4096 cubed | 2,849 us | | 1,617 us | 2,497 us | 2,414 us |
+| RTX 4090, float16, 4096 cubed | 1,820 us | | 970 us | 1,690 us | 1,627 us |
+| RTX 5080, float32 (register route, 512 threads), 1024 cubed | 150.7 us | | 141.2 us | 142.9 us | refused: 131,072 bytes |
+| RTX 5080, fp8 computed in float16, 1024 cubed, ring in float16 (plain copies) | 96.0 us | | 95.2 us | 95.8 us | |
+| RTX 5080, fp8 computed in float16, 1024 cubed, ring in the stored type | 96.3 us | | 81.1 us | 82.2 us | |
+| RTX 5080, fp8 computed in float16, 4096 cubed, ring in the stored type | 2,994 us | | 2,710 us | 2,737 us | |
+| RTX 4090, fp8 computed in float16, 4096 cubed, ring in the stored type | 1,901 us | | 1,652 us | 1,656 us | |
+
+By tile shape on the RTX 4090 (float16, 2048 cubed, no stages against AUTO): tile 16 step 8, 3,735 to 3,118 us; 16
+and 16, 5,244 to 3,017; 32 and 16, 347 to 387 (the one loss); 64 and 16, 243 to 176; 64 and 32, 262 to 203; 128 and
+32, 213 to 138; 128 and 64, 232 to 198.
+
+What the profiler says (`nsight.counters`, RTX 5080, 4096 cubed, one launch):
+
+| | Instructions | Warps stalled a cycle, by reason | Registers a thread | Occupancy |
+|---|---|---|---|---|
+| No stages | 278 M | global loads 5.96, matrix pipe 3.45, wait 2.75, shared 1.37 | 207 | 16.6% |
+| 2 stages | 178 M | matrix pipe 6.04, wait 3.18, shared 1.73, global loads 0.49 | 196 | 16.6% |
+| 4 stages | 179 M | matrix pipe 3.51, wait 3.13, shared 2.55 | 196 | 8.3% |
+
+- The ring removes the wait on global memory (5.96 to 0.49 warps a cycle) and 36% of the instructions; the staged
+  kernel is bound by the matrix unit's pipe.
+- Each stage costs shared memory: at 4 stages one block fits a multiprocessor where 2 did, which is why 3 and 4
+  stages are slower at 4096 cubed and AUTO takes 2.
+- 196 registers a thread hold 2 blocks a multiprocessor (17% occupancy). 256 threads a block change little (1,568
+  against 1,617 us), so occupancy is not the limit; the share of matrix instructions is (64 of about 340 a warp a
+  step). Cutting the address arithmetic and guards around them is the next lever for this kernel, which at 85
+  TFLOPS is 2 times behind Triton's fp8 row and 4 times behind cuBLAS.
+- Operands converted on the way (fp8 computed in float16). With the ring in float16 the copies had to convert, so
+  they were plain loads and stores, and the profiler showed the same wait on global memory with and without stages
+  (RTX 4090, 4096 cubed: 2.93 against 3.13 stalled warps a cycle; 1,901 against 1,836 us, and 3,361 at 3 stages).
+  The ring now holds the stored type, so the copies are asynchronous, and each step converts its slot into the
+  product's stage: 1,901 to 1,652 us at 2 stages and 1,656 at 3; fp8 e5m2 at 512 cubed 51.1 to 46.7; RTX 5080,
+  2,994 to 2,710 at 4096 cubed and 96.3 to 81.1 at 1024 cubed. The wait on global memory falls to 0.30 (0.18 on
+  the RTX 5080, from 3.76) and the kernel is now bound by shared memory (3.76 stalled warps a cycle on both
+  cards): the conversion reads one byte and writes one float16 at a time, 409 M instructions against 173 M for
+  stored float16.
+  Next lever: convert while loading the unit's fragments from the slot, which removes the second stage and one
+  barrier a step, or convert 4 elements a load.
+- A stored type packed below a byte (fp4) is still compiled by the old printer, which runs a staged product as the
+  plain loop: right, with no gain (57.7 against 56.6 us at 512 cubed).
+- Double stored and computed in float16 needs 147,456 shared bytes at 2 stages of 128 by 32 tiles, so an explicit
+  count is refused by name and AUTO runs the plain loop.
+- A float32 product in tiles this large takes the fold route, which keeps no operand stage, so it has no ring
+  (`explain()` says so); on the register route the ring gives 6%, since that product is bound by its arithmetic.
+- On an Apple GPU the product gains nothing from reading its operands straight from device memory (0.49 ms staged
+  against 0.53 at float16, 1024 cubed), and there is no asynchronous copy, so a product's stages stay refused by
+  name there and AUTO takes none.
 
 ## Found while building, open
 
-- **The staged ring was never asynchronous** (*read*: kept PTX). Before today a three-stage ring was a load, a store to
-  shared memory, a `bar.sync` and a load back, each step; the PTX held no `cp.async`. Item 1 below is therefore still
-  to build for loops that feed a product.
+- **Small refusals met on the way** (2026-11-30): a bare `Matrix` annotation with no element type fails with
+  "<class 'int'> has no lowering in this slice"; module constants assigned by tuple unpacking (`BM, BN = 128, 128`)
+  are an undefined name in a kernel; a module constant that is not a number literal is refused by name (that one
+  has a clear message).
+- **The staged ring was never asynchronous** (*read*: kept PTX). Before 2026-11-29 a three-stage ring was a load, a
+  store to shared memory, a `bar.sync` and a load back, each step; the PTX held no `cp.async`. For a product it was
+  also 30% slower than no stages. Built on 2026-11-30 (item 1 above).
 - **Warp cycles per instruction differ by stage count** (*read*: ncu, one cold launch each). The loop with 2, 3 or 4
   steps a pass runs at 21 warp cycles an executed instruction; with 8, and the hand-written form that loads 2 tiles of
   one element before the next element, at 11 to 14. All have an L1 hit rate of 74.85% (4 loads a 128-byte line). The
@@ -40,7 +103,7 @@ debugger or profiler to understand precisely what is happening?"). The tools are
 
 | # | Feature | From | krn today | Cells it reaches | Effort |
 |---|---|---|---|---|---|
-| 1 | Asynchronous copies in the staged loop (`cp.async`, `wait_group`), tiles of step k+1 issued while step k multiplies | CUDA, Triton `num_stages` | *read*: primitives in `krn.lang.nv`; the ring is synchronous | square products, attention, forward convolutions | M |
+| 1 | Asynchronous copies in the staged loop (`cp.async`, `wait_group`), tiles of step k+1 issued while step k multiplies | CUDA, Triton `num_stages` | built 2026-11-30 for a loop of one product; the convolution's tap loop and converted operands are not on it | square products, attention, forward convolutions | M |
 | 2 | Barrier dropped where a thread reads only what it stored | CUDA memory model | built today for loops with no product | M1 | S |
 | 3 | Strided and im2col tile read | Triton block pointers, TMA im2col (*unread*) | absent; a strided convolution is refused | 8 forward convolutions, strided 1-D convolutions | M |
 | 4 | Implicit-GEMM convolution, taps as the K loop | Triton's version in `tests/bench/L1_convolution/_triton.py`, CUTLASS | krn's kernel is level with cuDNN, 1.5 to 2.1 times behind Triton | 8 forward convolutions on the RTX 5080 | M |

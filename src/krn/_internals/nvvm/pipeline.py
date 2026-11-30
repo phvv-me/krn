@@ -1,5 +1,3 @@
-from ...compiler.ir import TensorRef
-from ..dataclass import value
 from .function import Function
 from .memory import GLOBAL_SPACE, SHARED_SPACE
 from .pointer import bare
@@ -7,26 +5,12 @@ from .pointer import bare
 COPY = "llvm.nvvm.cp.async.{kind}.shared.global.{nbytes}.s"
 COMMIT = "llvm.nvvm.cp.async.commit.group"
 WAIT = "llvm.nvvm.cp.async.wait.group"
-WAIT_ALL = "llvm.nvvm.cp.async.wait.all"
 COPY_SIZES = (4, 8, 16)
 
 
-@value
-class Ring:
-    """The copy ring of one staged loop: its shared buffer and its stage count. Copy k is stage k, and its tile has the
-    shape `shapes[k]` at element `offsets[k]` of each stage, which takes `stage_elements` elements."""
-
-    buffer: TensorRef
-    stages: int
-    shapes: tuple[tuple[int, ...], ...]
-    offsets: tuple[int, ...]
-    stage_elements: int
-    slot: str
-
-
 class CopyRing:
-    """Prints the calls of a ring of `stages` stages into `function`: the copies, the commit of each iteration's group,
-    the wait that keeps `stages - 2` groups in flight, the barrier, and the drain after the loop."""
+    """Prints the asynchronous copy calls of a kernel into `function`: a copy, the commit of a group, and the wait
+    that leaves a number of groups in flight."""
 
     def __init__(self, function: Function, stages: int) -> None:
         if stages < 2:
@@ -76,19 +60,7 @@ class CopyRing:
         if self.function.asynchronous:
             self.function.invoke(COMMIT, "void", ())
 
-    def wait(self) -> None:
-        """Waits until at most `stages - 2` groups are in flight, which leaves the group of the iteration being computed
-        landed."""
-        self.wait_pending(str(self.stages - 2))
-
     def wait_pending(self, pending: str) -> None:
         """Waits until at most `pending`, an i32 operand, groups are in flight."""
         if self.function.asynchronous:
             self.function.invoke(WAIT, "void", (("i32", pending),))
-
-    def barrier(self) -> None:
-        self.function.barrier()
-
-    def drain(self) -> None:
-        if self.function.asynchronous:
-            self.function.invoke(WAIT_ALL, "void", ())

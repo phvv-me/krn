@@ -1,5 +1,5 @@
 import math
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import replace
 from enum import StrEnum, auto
@@ -10,8 +10,9 @@ from krn.compiler.dtypes import BF16, F16, F32, Dtype
 from krn.compiler.ir import Fn
 from krn.compiler.ir import Op as Arith
 from krn.compiler.matrix import plane
+from krn.errors import TargetError
 from krn.facts.targets import Dtype as Token
-from krn.facts.targets import MatrixUnit, Target
+from krn.facts.targets import Feature, MatrixUnit, Target
 
 from ..builder import Builder, Rewriter
 from ..context import Context, Pass, Refusal
@@ -26,6 +27,7 @@ from ..ops import (
     For,
     Index,
     IndexKind,
+    Intrinsic,
     MakeView,
     Op,
     TileLoad,
@@ -80,6 +82,8 @@ class MatrixFacts:
     threads: int
     shared_bytes: int
     order: ReductionOrder
+    arch: str
+    async_copy: bool
 
     @classmethod
     def of(cls, target: Target, *, threads: int, order: ReductionOrder) -> MatrixFacts:
@@ -93,6 +97,8 @@ class MatrixFacts:
             threads=threads,
             shared_bytes=target.shared_bytes,
             order=order,
+            arch=target.arch,
+            async_copy=target.has(Feature.ASYNC_COPY),
         )
 
     @property
@@ -258,6 +264,27 @@ type _StageKey = tuple[str, Dtype, int]
 
 
 @node
+class _Ring:
+    """The stages of the one product of a staged loop: `stages` slots for each tile `loads` reads from device memory,
+    in the tile's stored type. Each step queues the asynchronous copies of the step `stages - 1` ahead into the slot
+    the step before it read, multiplies from its own slot while they travel, then waits for the next step's copies
+    and synchronizes the block once. `made` is what a step ahead computes from its counter (scalar arithmetic and the
+    loads); `late` is what happens to the loaded tiles before the product (conversions), which a step does from its
+    slot into the product's ordinary operand stage."""
+
+    loop: For
+    stages: int
+    step: int
+    product: Product
+    operands: tuple[Value, Value]
+    made: tuple[Op, ...]
+    late: tuple[Op, ...]
+    loads: tuple[TileLoad, ...]
+    slots: tuple[_Stage, ...]
+    counts: tuple[int, ...]
+
+
+@node
 class _Resident:
     """A loop that keeps accumulators in fragments: the carried positions that stay tiles' values, and for each
     accumulator its position and the value its last dot gives the yield."""
@@ -306,6 +333,7 @@ class _Lowering(Rewriter):
         self._from_zero: set[int] = set()
         self._loop_indices: set[Value] = set()
         self._pending: dict[int, _Held] = {}
+        self._rings: dict[int, _Ring] = {}
         self._fact_values: dict[str, Value] = {}
         self._fact_ops: list[Op] = []
 
@@ -465,30 +493,206 @@ class _Lowering(Rewriter):
         """Stores both operand tiles in their stages between two barriers: the first frees the stages from the previous
         product that read them, the second orders the stores before any read."""
         b = self.builder
-        stages = []
         b.barrier(BarrierScope.BLOCK)
-        for role, dtype, rows, cols, tile in (
-            ("lhs", product.lhs, product.m, product.k, lhs),
-            ("rhs", product.rhs, product.k, product.n, rhs),
-        ):
-            stride, count = stage_layout(rows, cols, dtype)
-            pointer = self._shared((role, dtype, count), dtype, count)
-            view = b.make_view(pointer, (self._c(rows), self._c(cols)), (self._c(stride), self._c(1)), self._c(0))
-            zero = self._c(0)
-            b.emit(
-                TileStore(
-                    view,
-                    (zero, zero),
-                    (rows, cols),
-                    (False, False),
-                    (None, None),
-                    tile,
-                    attrs=(("zero_invalid", True),),
-                )
+        stages = self._stage_one(product, 0, lhs), self._stage_one(product, 1, rhs)
+        b.barrier(BarrierScope.BLOCK)
+        return stages
+
+    def _stage_one(self, product: Product, side: int, tile: Value) -> _Stage:
+        """Stores the operand tile of one side of a product (0 the left) in its stage."""
+        b = self.builder
+        role, dtype, rows, cols = (
+            ("lhs", product.lhs, product.m, product.k) if side == 0 else ("rhs", product.rhs, product.k, product.n)
+        )
+        stride, count = stage_layout(rows, cols, dtype)
+        pointer = self._shared((role, dtype, count), dtype, count)
+        view = b.make_view(pointer, (self._c(rows), self._c(cols)), (self._c(stride), self._c(1)), self._c(0))
+        zero = self._c(0)
+        attrs = (("zero_invalid", True),)
+        b.emit(TileStore(view, (zero, zero), (rows, cols), (False, False), (None, None), tile, attrs=attrs))
+        return _Stage(pointer, stride)
+
+    def _ring(self, op: For, dots: Sequence[Dot]) -> _Ring | None:
+        """The ring a staged loop of the products `dots` asks for, or None, with the reason recorded, where the loop
+        takes none: a target with no asynchronous copy, more than one product, operands that are not made of whole
+        tiles of device memory placed by plain arithmetic of the counter, or stages that do not fit the block's
+        shared memory."""
+        asked, step = int(dict(op.attrs).get("stages", 0)), self._constants.get(op.step)
+        if asked < 2:
+            return None
+
+        def without(why: str) -> None:
+            self.decisions.append(Decision("matrix", "stages of the k loop", why, op.span, value="none"))
+
+        if not self.facts.async_copy:
+            return without(f"{self.facts.arch} has no asynchronous copy, so each step stages its operands as it comes")
+        if len(dots) != 1 or not isinstance(step, int):
+            return without("a ring serves a loop of one product and a constant step")
+        if (parts := self._operands(op, dots[0])) is None:
+            return without("an operand is not made of whole two-axis tiles of device memory, placed by the counter")
+        made, late = parts
+        loads = tuple(inner for inner in made if isinstance(inner, TileLoad))
+        stored = [_matrix(load.results[0], dots[0]).dtype for load in loads]
+        layouts = [
+            stage_layout(load.extents[0], load.extents[1], dtype) for load, dtype in zip(loads, stored, strict=True)
+        ]
+        sizes = [count * dtype.storage_bytes for (_, count), dtype in zip(layouts, stored, strict=True)]
+        replaced = sum(
+            size for load, size in zip(loads, sizes, strict=True) if load.results[0] in (dots[0].lhs, dots[0].rhs)
+        )
+        stages = self._stages_that_fit(op, asked, sum(sizes), replaced)
+        if stages < 2:
+            return without(f"two stages of the operands do not fit the block's {self.facts.shared_bytes} shared bytes")
+        self._spent += stages * sum(sizes) - replaced
+        why = f"asynchronous copies fill the operand stages {stages - 1} steps ahead of the product, one barrier a step"
+        if late:
+            why = (
+                f"asynchronous copies fill stages of the stored tiles {stages - 1} steps ahead, and each step converts "
+                "its own from shared memory"
             )
-            stages.append(_Stage(pointer, stride))
-        b.barrier(BarrierScope.BLOCK)
-        return stages[0], stages[1]
+        self.decisions.append(Decision("matrix", "stages of the k loop", why, op.span, value=str(stages)))
+        return _Ring(
+            loop=op,
+            stages=stages,
+            step=step,
+            product=self._plan(dots[0])[0],
+            operands=(dots[0].lhs, dots[0].rhs),
+            made=made,
+            late=late,
+            loads=loads,
+            slots=tuple(
+                _Stage(self._shared(None, dtype, stages * count), stride)
+                for (stride, count), dtype in zip(layouts, stored, strict=True)
+            ),
+            counts=tuple(count for _, count in layouts),
+        )
+
+    def _stages_that_fit(self, op: For, asked: int, one: int, replaced: int) -> int:
+        """The most stages up to `asked` whose slots fit the block's shared memory, at `one` bytes a stage less the
+        `replaced` bytes of the operand stages the slots stand in for. A count the kernel wrote that does not fit is
+        refused by name; a `fit` count (AUTO's) is lowered."""
+        stages = asked
+        while stages >= 2 and self._spent + stages * one - replaced > self.facts.shared_bytes:
+            stages -= 1
+        if stages < asked and not dict(op.attrs).get("fit", False):
+            raise TargetError(
+                f"pipelined(..., stages={asked})",
+                self.facts.arch,
+                f"{asked} stages of the product's operands need {self._spent + asked * one - replaced} block-shared "
+                f"bytes, and the block has {self.facts.shared_bytes}",
+                "use stages=AUTO, which takes the most stages that fit, or smaller tiles",
+                span=op.span,
+            )
+        return stages
+
+    def _operands(self, op: For, dot: Dot) -> tuple[tuple[Op, ...], tuple[Op, ...]] | None:
+        """The operations of the loop's body that make the operands of `dot`, in order, when a step ahead can copy
+        its tiles from the counter alone: first the scalar arithmetic and the tile loads, then what converts or
+        combines the loaded tiles. None when an operation is anything `_copied_ahead` does not admit."""
+        inside = {result: inner for inner in op.body.ops for result in inner.results}
+        wanted: set[tuple[Value, ...]] = set()
+        todo = [dot.lhs, dot.rhs]
+        while todo:
+            if (inner := inside.get(todo.pop())) is None or inner.results in wanted:
+                continue
+            if not self._copied_ahead(inner):
+                return None
+            wanted.add(inner.results)
+            todo.extend(inner.operands())
+        chosen = [inner for inner in op.body.ops if inner.results in wanted]
+        if not any(isinstance(inner, TileLoad) for inner in chosen):
+            return None
+        late = tuple(
+            inner
+            for inner in chosen
+            if not isinstance(inner, TileLoad) and any(isinstance(result.type, TileType) for result in inner.results)
+        )
+        return tuple(inner for inner in chosen if inner not in late), late
+
+    @staticmethod
+    def _copied_ahead(inner: Op) -> bool:
+        """Whether a step ahead can make `inner` from its counter: scalar arithmetic, a conversion, or a whole
+        two-axis tile load of device memory. Nothing with an effect."""
+        if not isinstance(inner, TileLoad):
+            return isinstance(inner, Const | Index | Cast | Binary | ViewDim)
+        kind = inner.view.type
+        whole = len(inner.extents) == 2 and not any(inner.squeezed)
+        return whole and isinstance(kind, ViewType) and kind.space is Space.GLOBAL
+
+    def _slot(self, ring: _Ring, index: int, slot: Value) -> Value:
+        """The view of `slot` of the ring's stages of load `index`."""
+        b, stage = self.builder, ring.slots[index]
+        rows, cols = ring.loads[index].extents
+        place = b.mul(slot, self._c(ring.counts[index]))
+        return b.make_view(stage.ptr, (self._c(rows), self._c(cols)), (self._c(stage.stride), self._c(1)), place)
+
+    def _again(self, made: Sequence[Op], remade: dict[Value, Value]) -> None:
+        """Emit the operations `made` once more, reading `remade` in place of the values it names, and add their new
+        results to it."""
+        for inner in made:
+            results = tuple(self.fresh(result) for result in inner.results)
+            operands = inner.map_operands(lambda old: remade.get(old, self.lookup(old)))
+            self.builder.emit(replace(operands, results=results))
+            remade.update(zip(inner.results, results, strict=True))
+
+    def _fill(self, ring: _Ring, counter: Value, slot: Value) -> None:
+        """Queue the copies of the tiles of the step at `counter` into `slot`, as one committed group. A step past the
+        loop's stop queues none: no step reads its slot."""
+        b = self.builder
+        zero = self._c(0)
+        with self._when(b.binary(Arith.LT, counter, self.lookup(ring.loop.stop))):
+            remade = {ring.loop.body.args[0]: counter}
+            self._again(ring.made, remade)
+            for index, load in enumerate(ring.loads):
+                rows, cols = load.extents
+                view, tile = self._slot(ring, index, slot), remade[load.results[0]]
+                attrs = (("zero_invalid", True), ("async", True))
+                b.emit(TileStore(view, (zero, zero), (rows, cols), (False, False), (None, None), tile, attrs=attrs))
+        b.emit(Intrinsic("nv.cp_async_commit_group", ()))
+
+    def _ring_step(self, ring: _Ring) -> tuple[_Source, _Source]:
+        """Queue the step `stages - 1` ahead of the loop's current one, and return what the current step reads: its
+        slot for an operand that is a stored tile, and the operand's ordinary stage, filled from the slot, for one
+        that is converted first."""
+        b, counter = self.builder, ring.loop.body.args[0]
+        wide = counter.type
+        assert isinstance(wide, Dtype), "a loop counts in a scalar"
+        step = b.div(b.sub(counter, self.lookup(ring.loop.start)), b.const(ring.step, wide))
+        ahead = b.add(counter, b.const((ring.stages - 1) * ring.step, wide))
+        later = b.mod(b.add(step, b.const(ring.stages - 1, wide)), b.const(ring.stages, wide))
+        self._fill(ring, ahead, self._as(later, INDEX))
+        slot = self._as(b.mod(step, b.const(ring.stages, wide)), INDEX)
+        converted = self._converted(ring, slot) if ring.late else {}
+        stored = {load.results[0]: index for index, load in enumerate(ring.loads)}
+        sources = []
+        for side, operand in enumerate(ring.operands):
+            if operand in converted:
+                stage, place = self._stage_one(ring.product, side, converted[operand]), self._c(0)
+            else:
+                index = stored[operand]
+                stage, place = ring.slots[index], b.mul(slot, self._c(ring.counts[index]))
+            sources.append(_Source(stage.ptr, self._c(stage.stride), place, INDEX))
+        if converted:
+            b.barrier(BarrierScope.BLOCK)
+        return sources[0], sources[1]
+
+    def _converted(self, ring: _Ring, slot: Value) -> dict[Value, Value]:
+        """What the ring's `late` operations make of the tiles in `slot`, by the values of the loop's body they stand
+        for: the operands that are converted before the product."""
+        b, zero = self.builder, self._c(0)
+        remade = {
+            load.results[0]: b.tile_load(self._slot(ring, index, slot), (zero, zero), load.extents)
+            for index, load in enumerate(ring.loads)
+        }
+        loaded = set(remade)
+        self._again(ring.late, remade)
+        return {old: new for old, new in remade.items() if old not in loaded}
+
+    def _settle(self, ring: _Ring) -> None:
+        """Wait until the copies of the next step have arrived, then order them before its reads and this step's reads
+        before the copies that will overwrite its slot: one barrier."""
+        self.builder.emit(Intrinsic("nv.cp_async_wait_group", (self._c(ring.stages - 2),)))
+        self.builder.barrier(BarrierScope.BLOCK)
 
     def _c(self, number: int) -> Value:
         return self.builder.const(number, INDEX)
@@ -538,6 +742,14 @@ class _Lowering(Rewriter):
         """The accumulators after the product of `op`."""
         b = self.builder
         grid, origin, frags = held.grid, held.origin, held.frags
+        if (ring := self._rings.get(id(op))) is not None:
+            sources = self._ring_step(ring)
+            if held.kind is RouteKind.REGISTERS:
+                updated = self._scalar_products(product, sources, held)
+            else:
+                updated = self._products(product, sources, grid, origin, frags)
+            self._settle(ring)
+            return updated
         if held.kind is RouteKind.REGISTERS:
             stages = self._stage(product, *operands)
             return self._scalar_products(product, self._sources(stages), held)
@@ -678,6 +890,9 @@ class _Lowering(Rewriter):
     def visit_For(self, op: For) -> None:
         chains = self._chains(op)
         if not chains:
+            if int(dict(op.attrs).get("stages", 0)) >= 2 and any(isinstance(inner, Dot) for inner in op.body.ops):
+                why = "the product keeps no accumulators with its threads, so it has no operand stage to fill ahead"
+                self.decisions.append(Decision("matrix", "stages of the k loop", why, op.span, value="none"))
             return self.copy(op)
         b = self.builder
         kept = [j for j in range(len(op.inits)) if j not in chains]
@@ -694,6 +909,14 @@ class _Lowering(Rewriter):
         self._loops[id(yield_op)] = _Resident(tuple(kept), tuple((j, yield_op.values[j]) for j in chains))
         for j, held in origins.items():
             self._held[op.body.args[1 + j]] = replace(held, frags=frag_args[j])
+        dots = [dot for chain in chains.values() for dot in chain]
+        if (ring := self._ring(op, dots)) is not None:
+            self._rings[id(dots[0])] = ring
+            start = self.lookup(op.start)
+            for ahead in range(ring.stages - 1):
+                counter = b.add(start, b.const(ahead * ring.step, start.type)) if ahead else start
+                self._fill(ring, counter, self._c(ahead))
+            self._settle(ring)
         with b.region(args) as scope:
             for inner in op.body.ops:
                 self.visit(inner)

@@ -3,22 +3,13 @@ import math
 from .._internals.dataclass import value
 from .contract import ReductionOrder
 from .dtypes import BF16, F16, F32, Dtype, fp
-from .ir import Accumulate, Expr, Fill, RingRead, Stmt, TileAssign, TileStore, TileType, Var, mentions
+from .ir import Accumulate, Expr, Fill, Stmt, TileAssign, TileStore, TileType, Var, mentions
 from .lanes import lane_map
 from .layout import WARP_LANES, Shape, SharedLayout
 from .validity import children, walk
 
 FP8 = (fp(4, 3), fp(5, 2))
 FP8_TARGETS = "sm_89, sm_90a, sm_100a, sm_120a"
-
-
-def pipeline_stages(stage_bytes: int, budget: int, body: tuple[Stmt, ...], ringed: tuple[Expr, ...]) -> int:
-    """The most copy-ring stages, at most four as the schedule space allows, whose ring and the products of `body` fit
-    `budget` bytes of block-shared memory, where a product takes what the ring leaves; 0 when not even two do."""
-    return next(
-        (s for s in (4, 3, 2) if s * stage_bytes + product_staging(body, budget - s * stage_bytes, ringed) <= budget),
-        0,
-    )
 
 
 MMA_ROWS, MMA_COLS, MMA_DEPTH = 16, 8, 16
@@ -55,22 +46,13 @@ def stage_key(expr: Expr) -> int | str:
     return expr.name if isinstance(expr, Var) else id(expr)
 
 
-def operand_stage_bytes(expr: Expr, ringed: tuple[Expr, ...] = ()) -> int:
+def operand_stage_bytes(expr: Expr) -> int:
     """The block-shared bytes a product operand takes as a stage. The stage holds its values, zero where invalid, with
     no validity array."""
     tile = expr.type
-    if isinstance(expr, RingRead) or expr in ringed or not isinstance(tile, TileType) or 0 in tile.shape:
+    if not isinstance(tile, TileType) or 0 in tile.shape:
         return 0
     return plane(tile.shape, tile.dtype.storage_bytes)[1]
-
-
-def product_staging(body: tuple[Stmt, ...], budget: int, ringed: tuple[Expr, ...]) -> int:
-    """The block-shared bytes the product statements of `body` take, planned as the printer plans them on whole warps
-    under the routine order, the case the matrix unit runs."""
-    planned = plan_products(
-        body, lanes=WARP_LANES, order=ReductionOrder.ROUTINE, budget=budget, distributed=frozenset(), ringed=ringed
-    )
-    return planned.bytes
 
 
 @value
@@ -92,7 +74,6 @@ def plan_products(
     order: ReductionOrder,
     budget: int,
     distributed: frozenset[str],
-    ringed: tuple[Expr, ...] = (),
     matrix_dtypes: frozenset[Dtype] = MATRIX_DTYPES,
     matrix_fragments: bool = True,
     fragment_tile: bool = False,
@@ -100,9 +81,7 @@ def plan_products(
     """The routes and frames of the products of `body`, planned in print order against `budget` block-shared bytes. An
     accumulator keeps one frame: when any of its dots cannot take the matrix unit, every dot of it takes the fma fold.
     """
-    return _Planner(
-        body, lanes, order, budget, distributed, ringed, matrix_dtypes, matrix_fragments, fragment_tile
-    ).plan()
+    return _Planner(body, lanes, order, budget, distributed, matrix_dtypes, matrix_fragments, fragment_tile).plan()
 
 
 def _dot_route(
@@ -139,10 +118,10 @@ def _dot_route(
     return ROUTE_MMA, f"whole m16n8k16 blocks of {dtype} operands into float32 accumulators, on whole warps"
 
 
-def _operand_bytes(stmt: Accumulate, ringed: tuple[Expr, ...]) -> int:
+def _operand_bytes(stmt: Accumulate) -> int:
     """The block-shared bytes the operands of `stmt` take as stages, the right one taking none when it is the left."""
-    rhs = 0 if stage_key(stmt.rhs) == stage_key(stmt.lhs) else operand_stage_bytes(stmt.rhs, ringed)
-    return operand_stage_bytes(stmt.lhs, ringed) + rhs
+    rhs = 0 if stage_key(stmt.rhs) == stage_key(stmt.lhs) else operand_stage_bytes(stmt.rhs)
+    return operand_stage_bytes(stmt.lhs) + rhs
 
 
 def _product_bytes(tile: TileType) -> int:
@@ -179,13 +158,12 @@ class _Planner:
         order: ReductionOrder,
         budget: int,
         distributed: frozenset[str],
-        ringed: tuple[Expr, ...],
         matrix_dtypes: frozenset[Dtype],
         matrix_fragments: bool,
         fragment_tile: bool,
     ) -> None:
         self.body, self.lanes, self.order, self.budget = body, lanes, order, budget
-        self.distributed, self.ringed, self.matrix_dtypes = distributed, ringed, matrix_dtypes
+        self.distributed, self.matrix_dtypes = distributed, matrix_dtypes
         self.fragment_tile = fragment_tile
         self.fragmentable = _fragment_names(body) if matrix_fragments else frozenset()
         self.dots: list[tuple[Accumulate, TileType]] = []
@@ -210,7 +188,7 @@ class _Planner:
 
     def _dot(self, stmt: Accumulate, tile: TileType) -> None:
         name = stmt.acc.name
-        operands = _operand_bytes(stmt, self.ringed)
+        operands = _operand_bytes(stmt)
         product = 0 if name in self.fragmentable else _product_bytes(tile)
         if name in self.demoted:
             self._fma(stmt, operands, f"the accumulator {name} takes the fma fold for all its dots")

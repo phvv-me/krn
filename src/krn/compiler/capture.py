@@ -50,7 +50,7 @@ from ..exceptions.program import ProgramErrors
 from ..exceptions.sites import ArgTag, ErrorSiteTable
 from ..exceptions.table import ErrorClassTable
 from ..exceptions.transport import slots_for
-from ..facts.targets import REDUCTION_WARP, Feature, Target, all_targets, kernel_facts
+from ..facts.targets import CPU, REDUCTION_WARP, Feature, Target, all_targets, kernel_facts
 from ..frontend import reductions
 from ..frontend.atomic import (
     ORDER_SENSITIVE,
@@ -76,7 +76,6 @@ from ..types.numbers.rational import frac
 from ..types.rounding import Rounding
 from . import branch_returns, loop_exits, tabled
 from . import narrow as narrow_floats
-from .admission import shared_array_bytes
 from .arithmetic_spec import ArithmeticSpec, Family, Format
 from .binding import BindingError, Source, assign, default_values, parameters, unsupported_call
 from .blocks import DeclaredTile, alias_refusal, is_library, tile_annotation
@@ -141,10 +140,7 @@ from .ir import (
     Cast,
     Chain,
     Const,
-    Consume,
     Conv,
-    CopyComplete,
-    CopyIssue,
     Dim,
     Effect,
     Expr,
@@ -171,7 +167,6 @@ from .ir import (
     Reduce,
     Reduction,
     Relayout,
-    Release,
     Repeat,
     Reraise,
     Reshape,
@@ -209,17 +204,15 @@ from .ir import (
     is_elementwise,
     mentions,
     reads_elementwise,
-    ring_reads,
     substitute,
     substitute_statements,
     swapped,
     tile_shape,
 )
 from .lanes import Layout, LayoutKind, OwnershipError, exchange_layout, lane_map
-from .layout import RING_NAME, SwizzleError, ring_layout
+from .layout import SwizzleError
 from .lifetime import check_shared_lifetime
-from .matrix import FP8, pipeline_stages, product_staging
-from .memory_model import Scope
+from .matrix import FP8
 from .narrow import PRODUCT_REFUSED, is_narrow, refuse_product
 from .numerics import (
     denormal_message,
@@ -608,6 +601,10 @@ VENDORS = {"krn.lang.apple": "apple", "krn.lang.nv.instructions": "nv"}
 # compiler: on the RTX 5080, 128 steps of an 8 by 8 tile take 10.1 us one by one, 6.5 at 2, 8.4 at 3, 6.6 at 4 and 4.5
 # at 8 (2026-11-29).
 IN_FLIGHT = 8
+# The stages an AUTO ring of a product takes: 2, one copy in flight beside one product. Each stage costs the block
+# shared memory and so the blocks a multiprocessor holds: a float16 product of 4096 cubed in 128 by 128 tiles on the
+# RTX 5080 takes 2,849 us with no stages, 1,617 at 2, 2,497 at 3 and 2,414 at 4 (2026-11-30).
+MOST_STAGES = 2
 
 COMPOSED_COLLECTIVES = {
     "block.sum": "block_sum",
@@ -9972,10 +9969,12 @@ class Builder:
         self.out.extend(self.staged(loop, depth if isinstance(depth, Const | Auto) else None))
 
     def staged(self, loop: For, depth: Const | Auto | None) -> tuple[For, ...]:
-        """A `pipelined` loop as it runs. With `stages=n` its tiles are read ahead: through a copy ring in shared
-        memory where they feed a matrix product, and in registers (`in_flight`) where they do not. `depth` is the
-        count the loop asks for, or AUTO for the most that fit."""
-        start, body, span = loop.var, loop.body, loop.span
+        """A `pipelined` loop as it runs. With `stages=n` its tiles are read ahead. Where they feed a matrix product
+        the loop only carries the count: the product's operand stages are the ring, which the matrix pass fills that
+        many steps ahead, and `fit` lets it lower an AUTO count to what the block's shared memory holds. Where they
+        feed none, each thread reads ahead in its registers (`in_flight`). `depth` is the count the loop asks for,
+        or AUTO."""
+        start, body = loop.var, loop.body
         loads: list[TileLoad] = []
         for s in walk(body):
             for e in expressions(s):
@@ -9989,34 +9988,13 @@ class Builder:
                         loads.append(found)
         if depth is None or not loads:
             return (loop,)
-        dtype = loads[0].dtype
-        if any(load.dtype != dtype for load in loads):
-            raise CaptureError(span, "the tile loads of a staged loop share one ring: give them one element type")
-        _, stage = ring_layout([load.shape for load in loads], dtype.storage_bytes)
-        stages = self._stage_count(depth, stage * dtype.storage_bytes, body, tuple(loads), span)
-        if not stages:
+        product = any(isinstance(s, Accumulate) for s in walk(body))
+        stages = self._stage_count(depth, loop.span, product=product)
+        if stages < 2:
             return (loop,)
-        if stages > 1 and not product_staging(body, self.target.shared_bytes, tuple(loads)):
-            return self.in_flight(loop, loads, IN_FLIGHT if isinstance(depth, Auto) else stages)
-        ring = TensorRef((f"{RING_NAME}{len(self.shared)}",), TensorType(dtype, 1), extent=stages * stage)
-        self.shared.append(ring)
-        issues = [
-            CopyIssue(buffer=ring, source=load, stage=k, generation=start, participants=Scope.BLOCK, span=span)
-            for k, load in enumerate(loads)
-        ]
-        complete = [
-            CopyComplete(buffer=ring, stage=k, generation=start, participants=Scope.BLOCK, span=span)
-            for k in range(len(loads))
-        ]
-        consume = [
-            Consume(buffer=ring, stage=k, generation=start, participants=Scope.BLOCK, span=span)
-            for k in range(len(loads))
-        ]
-        release = [
-            Release(buffer=ring, stage=k, generation=start, participants=Scope.BLOCK, span=span)
-            for k in range(len(loads))
-        ]
-        return (replace(loop, body=(*issues, *complete, *consume, *ring_reads(body, issues), *release), stages=stages),)
+        if product:
+            return (replace(loop, stages=stages, fit=isinstance(depth, Auto)),)
+        return self.in_flight(loop, loads, stages)
 
     def in_flight(self, loop: For, loads: Sequence[TileLoad], ahead: int) -> tuple[For, For]:
         """A staged loop whose tiles feed no matrix product: each thread keeps its own elements, so the ring is its
@@ -10051,31 +10029,26 @@ class Builder:
             replace(loop, var=rest, lo=whole, body=tuple(substitute_statements(loop.body, start.name, rest))),
         )
 
-    def _stage_count(
-        self,
-        depth: Const | Auto,
-        stage_bytes: int,
-        body: tuple[Stmt, ...],
-        ringed: tuple[Expr, ...],
-        span: Span | None,
-    ) -> int:
-        """The stages of a copy ring whose stage is `stage_bytes`: the count the loop asks for, or for AUTO the most
-        that fit the block-shared memory the kernel has left beside the products of `body`."""
+    def _stage_count(self, depth: Const | Auto, span: Span | None, *, product: bool) -> int:
+        """The steps a staged loop reads ahead. With no product it reads ahead in registers, which every target has:
+        the count it asks for, and for AUTO `IN_FLIGHT` on a GPU and none on a CPU, where reading ahead measured slower
+        at small sizes and faster at large ones (M4 Pro, 2026-11-30). With a product its stages are filled by
+        asynchronous copies: a target with none refuses an explicit count by name and takes none for AUTO."""
+        if not product:
+            return int(depth.value) if isinstance(depth, Const) else 0 if isinstance(self.target, CPU) else IN_FLIGHT
         if isinstance(depth, Const):
             stages = int(depth.value)
             if stages > 1 and not self.target.has(Feature.ASYNC_COPY):
                 raise TargetError(
-                    f"pipelined(..., stages={stages})",
+                    f"pipelined(..., stages={stages}) over a matrix product",
                     self.target.arch,
-                    f"{stages} stages need the ASYNC_COPY feature (asynchronous copies), "
+                    f"the stages of a product's operands are filled by asynchronous copies (ASYNC_COPY), "
                     f"which {self.target.arch} lacks",
-                    "use stages=1, the synchronous copy every target runs, or stages=AUTO, which takes no ring there",
+                    "use stages=AUTO, which takes none there, or no stages",
                     span=span,
                 )
             return stages
-        if not self.target.has(Feature.ASYNC_COPY):
-            return 0
-        return pipeline_stages(stage_bytes, self.target.shared_bytes - shared_array_bytes(self.shared), body, ringed)
+        return MOST_STAGES if self.target.has(Feature.ASYNC_COPY) else 0
 
     def schedule_name(self, node: ast.expr) -> str | None:
         """The schedule a `schedule=` argument names: a call such as `Uniform()`, or a config field holding one."""

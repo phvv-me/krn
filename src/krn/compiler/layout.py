@@ -1,4 +1,3 @@
-import math
 from collections import Counter
 from collections.abc import Iterator, Sequence
 
@@ -124,15 +123,3 @@ class SharedLayout:
             )
         start = segment.row * self.swizzle.row_stride + segment.byte_col
         return range(start // WORD_BYTES, (start + segment.nbytes - 1) // WORD_BYTES + 1)
-
-
-def ring_layout(shapes: Sequence[tuple[int, ...]], elem_bytes: int) -> tuple[tuple[int, ...], int]:
-    """The element offset of each copy's region within one stage of a copy ring, and the elements one stage takes. A
-    region starts on a SHARED_ALIGNMENT boundary, so every cp.async chunk of up to that size lands aligned."""
-    per_boundary = SHARED_ALIGNMENT // elem_bytes
-    offsets: list[int] = []
-    stage = 0
-    for shape in shapes:
-        offsets.append(stage)
-        stage += -(-math.prod(shape) // per_boundary) * per_boundary
-    return tuple(offsets), stage

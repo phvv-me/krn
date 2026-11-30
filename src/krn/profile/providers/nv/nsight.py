@@ -12,6 +12,27 @@ from .refusal import PRIVILEGE_REASON, PRIVILEGE_REMEDY
 NO_COUNTERS = "ERR_NVGPUCTRPERM"
 STANDALONE = Path("/opt/nvidia/nsight-compute")
 SECTIONS = ("SpeedOfLight", "MemoryWorkloadAnalysis", "WarpStateStats", "InstructionStats", "Occupancy", "LaunchStats")
+STALL = "smsp__average_warps_issue_stalled_{}_per_issue_active"
+# Why a warp that has an instruction does not issue it, as the card counts it: a barrier, a load or store still on its
+# way (long scoreboard: global memory; short: shared memory and the matrix unit), a pipe that is full (math: the
+# arithmetic and matrix unit; lg: loads and stores; mio: shared memory; tex), a branch, or no turn (not selected).
+STALLS = (
+    "barrier",
+    "branch_resolving",
+    "dispatch_stall",
+    "drain",
+    "lg_throttle",
+    "long_scoreboard",
+    "math_pipe_throttle",
+    "membar",
+    "mio_throttle",
+    "no_instruction",
+    "not_selected",
+    "short_scoreboard",
+    "sleeping",
+    "tex_throttle",
+    "wait",
+)
 
 
 def nsys() -> Path:
@@ -76,14 +97,30 @@ class KernelCounters:
     def threads(self) -> float:
         return self.metrics["Threads"]
 
+    @property
+    def registers(self) -> float:
+        """Registers a thread, which with shared memory bound the blocks a multiprocessor holds."""
+        return self.metrics["Registers Per Thread"]
+
+    @property
+    def stalls(self) -> dict[str, float]:
+        """The warps stalled for each reason of `STALLS` an active cycle, largest first: what the kernel waits on."""
+        found = {reason: self.metrics.get(f"{STALL.format(reason)}.ratio", 0.0) for reason in STALLS}
+        return dict(sorted(found.items(), key=lambda item: -item[1]))
+
 
 def counters(*command: str, timeout: float = 600.0) -> tuple[KernelCounters, ...]:
     """Run `command`, a program and its arguments such as `(sys.executable, "probe.py")`, under Nsight Compute and
     return the counters of every kernel it launches, in launch order. The program runs once and slower than alone,
     so its launches are cold: read the counters to learn what bounds a kernel, and time it without the profiler."""
     sections = [argument for section in SECTIONS for argument in ("--section", section)]
+    stalls = ",".join(STALL.format(reason) for reason in STALLS)
     done = subprocess.run(
-        [str(ncu()), "--csv", *sections, *command], capture_output=True, text=True, timeout=timeout, check=False
+        [str(ncu()), "--csv", *sections, "--metrics", stalls, *command],
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        check=False,
     )
     check_counters(done.stdout + done.stderr)
     lines = done.stdout.splitlines()

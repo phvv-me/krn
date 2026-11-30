@@ -1,7 +1,6 @@
 from collections.abc import Iterable, Iterator
 
 from ..errors import CaptureError, Span
-from . import async_order
 from .dtypes import U1
 from .ir import (
     Accumulate,
@@ -81,7 +80,6 @@ class _Check:
         self.block(self.kernel.body, frozenset())
         self.storage()
         self.launch()
-        async_order.check(self.kernel.body)
 
     def block(self, body: tuple[Stmt, ...], defined: frozenset[str]) -> frozenset[str]:
         """The locals that hold a value after `body` on every path, given those that hold one before it."""

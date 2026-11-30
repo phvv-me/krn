@@ -18,15 +18,11 @@ from .ir import (
     Accumulate,
     Atomic,
     Breakpoint,
-    Consume,
-    CopyComplete,
-    CopyIssue,
     Effect,
     Expr,
     Kernel,
     Node,
     Print,
-    Release,
     Reraise,
     Stmt,
     Store,
@@ -45,15 +41,9 @@ class EffectKind(StrEnum):
     SYNC = auto()
     EFFECT = auto()
     ATOMIC = auto()
-    COPY_ISSUE = auto()
-    COPY_COMPLETE = auto()
-    CONSUME = auto()
-    RELEASE = auto()
     BREAKPOINT = auto()
     PRINT = auto()
 
-
-COPY_EFFECTS = frozenset({EffectKind.COPY_ISSUE, EffectKind.COPY_COMPLETE, EffectKind.CONSUME, EffectKind.RELEASE})
 
 _STATEMENT_KINDS: dict[type[Stmt], EffectKind] = {
     Store: EffectKind.STORE,
@@ -61,10 +51,6 @@ _STATEMENT_KINDS: dict[type[Stmt], EffectKind] = {
     Accumulate: EffectKind.ACCUMULATE,
     Sync: EffectKind.SYNC,
     Effect: EffectKind.EFFECT,
-    CopyIssue: EffectKind.COPY_ISSUE,
-    CopyComplete: EffectKind.COPY_COMPLETE,
-    Consume: EffectKind.CONSUME,
-    Release: EffectKind.RELEASE,
     Breakpoint: EffectKind.BREAKPOINT,
     Print: EffectKind.PRINT,
 }
@@ -351,8 +337,6 @@ def _regions(body: tuple[Stmt, ...]) -> Iterator[_Region | Reraise]:
 def _tensor(s: Stmt) -> tuple[str, ...] | None:
     match s:
         case Store(tensor=ref) | TileStore(tensor=ref):
-            return ref.path
-        case CopyIssue(buffer=ref) | CopyComplete(buffer=ref) | Consume(buffer=ref) | Release(buffer=ref):
             return ref.path
     return None
 

@@ -16,7 +16,42 @@ The dated sections this page held until 2026-11-18, the log of `krn.math` it hel
 3. **The standing priorities** (owner, 2026-11-12, in order): every example works on every owned device and is double-checked; the leaderboard and its tables; the test-runner system; the type-system migration; Python 3.15 in January 2027. The 6 foundation kernels of M20 are the workload that drives the performance work.
 4. **Release last** (M21). No changelog before 0.1, and no commit, push or release without the owner's word.
 
-## State, 2026-11-29: read this first
+## State, 2026-11-30: read this first
+
+- **2026-11-30, pipelining built** (owner: "let's work on studying these pipelining solutions and building them in
+  krn for all devices and dtypes"; tables in [features-behind.md](05-profiling/features-behind.md)). Measured first:
+  staging a product had never worked. Before 2026-11-29 it was 30% slower than no stages (120 against 92 us, float16,
+  1024 cubed) with no asynchronous copy in its device code, three stages or more failed at float32 with AUTO
+  included, and my register change of 2026-11-29 had caught product loops by mistake and made them 4 to 11 times
+  slower (found with the step dump: their loads were marked `ahead`). Built: the product's operand stages are the
+  ring, filled by `cp.async` in the matrix pass. Float16 at 4096 cubed: 2,849 to 1,617 us on the RTX 5080 and 1,820
+  to 970 on the RTX 4090; AUTO takes 2 stages, since each stage costs the blocks a multiprocessor holds. With the
+  ring the wait on global memory falls from 5.96 to 0.49 stalled warps a cycle and the matrix unit's pipe becomes
+  the limit. A loop with no product reads ahead in registers on every device (M4 Pro GPU: 28 to 18 us); a product's
+  stages stay tied to asynchronous copies, which only NVIDIA cards have. `nsight.counters` now returns stall
+  reasons and registers a thread.
+- **Converted operands** (fp8 stored, float16 computed): the ring holds the stored type, so the copies stay
+  asynchronous, and each step converts its own slot (4096 cubed: 1,901 to 1,652 us on the RTX 4090, where 3
+  stages took 3,361 before, and 2,994 to 2,710 on the RTX 5080). The profiler shows the wait moved from global to shared memory, so the next lever is converting
+  while the unit's fragments load.
+- **What the ring does not reach yet**: types packed below a byte (fp4: the old printer runs the plain loop), a
+  float32 product on the fold route (no operand stage), the convolution's tap loop (not a `pipelined` loop), and
+  loops of more than one product. The leaderboard's own product versions convert
+  to float32, so no leaderboard cell moves from this alone; M1's does on the Apple GPU, where it was unsupported.
+  Whether `pipelined` with no `stages` should mean AUTO is for the owner: AUTO won at 6 of 7 tile shapes for
+  products and on both GPUs for element loops, and the scans that use `pipelined` are not measured with it.
+- **Removed with it** (413 lines net): the capture's ring statements (`CopyIssue`, `CopyComplete`, `Consume`,
+  `Release`, `RingRead`), which nothing builds now that a staged loop carries only its count; their order checker
+  (`compiler/async_order.py`), their bridge cases, and the old printer's ring (`_staged_for`, `open_ring`, the copy
+  methods). The capture IR's grammar is 28. Left for the old printer's removal: `plan_products` in
+  `compiler/matrix.py`, whose only caller went with the ring.
+- **Strings, later** (owner, 2026-11-30: "we do plan for string support later on, so we can migrate some of cutok
+  basic string operations to here"). Not started. `krn.data.strings` and `krn.data.columns` are the start; the
+  general string kernels of cutok move here when it begins. References for the layout: Velox's `StringView` (short
+  strings inline, a prefix for comparisons) and cuDF's string columns. Velox itself is a C++ query engine, not a
+  dependency.
+
+The lines below are the state of 2026-11-29.
 
 - **2026-11-29, board 6** ([#board-6](05-profiling/board-campaigns.md#board-6)): `main` is 116 commits ahead of
   `origin/main` at `6e5adab`, nothing pushed. The leaderboard has 63 folders (105 before) and ran on three machines

@@ -2,14 +2,10 @@ from ...compiler.ir import (
     Accumulate,
     Assign,
     Breakpoint,
-    Consume,
-    CopyComplete,
-    CopyIssue,
     Effect,
     For,
     If,
     Raise,
-    Release,
     Reraise,
     Stmt,
     Store,
@@ -50,8 +46,6 @@ class CuTileStatements(Statements):
             case Accumulate(acc=acc, lhs=lhs, rhs=rhs):
                 product = f"ct.mma({self.expressions.render(lhs)}, {self.expressions.render(rhs)}, {acc.name})"
                 return [f"{pad}{acc.name} = {product}"]
-            case CopyIssue() | CopyComplete() | Consume() | Release():
-                return []
             case For(var=var, lo=lo, hi=hi, step=step, body=body):
                 start, stop = self.expressions.render(lo), self.expressions.render(hi)
                 self.expressions.loops[var.name] = stmt

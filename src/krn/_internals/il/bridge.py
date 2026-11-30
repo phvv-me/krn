@@ -5,7 +5,6 @@ from typing import NoReturn
 
 from ...compiler import exits, ir
 from ...compiler.dtypes import F32, F64, I32, I64, PY_BOOL, PY_FLOAT, PY_INT, U1, U32, Dtype
-from ...compiler.layout import ring_layout
 from ...compiler.plan import Plan, plan
 from ...compiler.space import expressions, joins, nested
 from ...compiler.validity import children, walk
@@ -14,7 +13,6 @@ from ...facts.targets import Dtype as Format
 from ...frontend.blocks import BLOCK_TEMPLATES, BlockKind
 from ...frontend.geometry import Items, Tiles
 from ...frontend.memory import Space as MemorySpace
-from ..dataclass import value
 from . import ops
 from .builder import KernelBuilder
 from .context import Context, Refusal
@@ -104,19 +102,6 @@ REFUSED_PREFIXES = {
 }
 
 
-@value
-class _Ring:
-    """The copy ring of a staged loop: its stages, the loop's step and first index, and the shape and the element
-    offset of each copy within one stage of `stage` elements."""
-
-    stages: int
-    step: int
-    start: Value
-    shapes: tuple[tuple[int, ...], ...]
-    offsets: tuple[int, ...]
-    stage: int
-
-
 REFUSED_KINDS: dict[type[ir.Node], str] = {
     ir.Raise: "a raise `from` another error has no IL form yet",
     ir.Try: "exception regions have no portable form yet",
@@ -146,7 +131,6 @@ class Bridge:
         self.params: dict[str, Value] = {}
         self.views: dict[str, Value] = {}
         self.shared: dict[str, Value] = {}
-        self.rings: dict[str, _Ring] = {}
         self.bound: dict[str, Value] = {}
         self.items: list[ir.Var] = []
         self.hoisted: dict[ir.Expr, Value] = {}
@@ -337,23 +321,6 @@ class Bridge:
                 self.b.emit(ops.If(test, self._region(then), self._region(orelse)))
             case ir.Sync():
                 self.b.barrier(BarrierScope.BLOCK)
-            case ir.CopyIssue(buffer=buffer, source=source, stage=copy, generation=generation):
-                view, zeros, shape = self._ring_region(buffer, copy, generation)
-                self.b.emit(
-                    ops.TileStore(
-                        view,
-                        zeros,
-                        shape,
-                        (False,) * len(shape),
-                        (None,) * len(shape),
-                        self._tile_load(source),
-                        attrs=(("zero_invalid", True),),
-                    )
-                )
-            case ir.CopyComplete(stage=0) | ir.Release(stage=0):
-                self.b.barrier(BarrierScope.BLOCK)
-            case ir.CopyComplete() | ir.Consume() | ir.Release():
-                pass
             case ir.Raise(site=site, values=values, cond=None, cause=None):
                 self.b.raise_(site.id, *self._raised(values), deferred=site.id in self.deferred)
             case ir.Raise(site=site, values=values, cond=ir.Expr() as cond, cause=None):
@@ -376,18 +343,11 @@ class Bridge:
         counter = self.b.value(index, s.var.name)
         saved = self.bound.get(s.var.name)
         self.bound[s.var.name] = counter
-        copies = [stmt for stmt in s.body if isinstance(stmt, ir.CopyIssue)]
-        if copies:
-            shapes = tuple(copy.source.shape for copy in copies)
-            offsets, stage = ring_layout(shapes, copies[0].source.dtype.storage_bytes)
-            self.rings[ir.qualified(copies[0].buffer.path)] = _Ring(
-                stages=s.stages, step=s.step, start=lo, shapes=shapes, offsets=offsets, stage=stage
-            )
         try:
             body = self._region(s.body, (counter,))
         finally:
             self._restore(s.var.name, saved)
-        attrs = (("pipelined", True), ("stages", s.stages)) if s.pipelined else ()
+        attrs = (("pipelined", True), ("stages", s.stages), ("fit", s.fit)) if s.pipelined else ()
         self.b.emit(ops.For(Level.SERIAL, lo, hi, step, (), body, attrs=attrs))
 
     def _while(self, s: ir.While) -> None:
@@ -542,10 +502,6 @@ class Bridge:
                 return self._define(ops.Select(test, chosen, other), e.type, e.span)
             case ir.Local(name=name, value=value, body=body):
                 return self._let(name, value, body)
-            case ir.RingRead(buffer=buffer, stage=copy, generation=generation):
-                view, zeros, shape = self._ring_region(buffer, copy, generation)
-                layout = TileLayout(e.type.layout.value) if isinstance(e.type, ir.TileType) else TileLayout.CYCLIC
-                return self.b.tile_load(view, zeros, shape, layout=layout)
             case ir.TileLoad():
                 return self._tile_load(e)
             case ir.Fill():
@@ -639,25 +595,6 @@ class Bridge:
             return self._value(body)
         finally:
             self._restore(name, saved)
-
-    def _ring_region(
-        self, buffer: ir.TensorRef, copy: int, generation: ir.Expr
-    ) -> tuple[Value, tuple[Value, ...], tuple[int, ...]]:
-        """The region of copy `copy` in the stage of a ring that `generation` takes, as a view, with the starts and the
-        extents of its whole tile. Pass `g` of the loop takes stage `g % stages`, and each copy is stored there by the
-        block and read after a barrier: the ring is real, and its copies are loads and stores, which the legal stage
-        may make asynchronous."""
-        ring = self.rings[ir.qualified(buffer.path)]
-        shape = ring.shapes[copy]
-        at = self._value(generation)
-        index = at.type
-        passed = self.b.div(self.b.sub(at, self._as(ring.start, index)), self.b.const(ring.step, index))
-        slot = self.b.mod(passed, self.b.const(ring.stages, index))
-        offset = self.b.add(self.b.mul(slot, self.b.const(ring.stage, index)), self.b.const(ring.offsets[copy], index))
-        strides = tuple(self.b.const(prod(shape[axis + 1 :]), INDEX) for axis in range(len(shape)))
-        extents = tuple(self.b.const(extent, INDEX) for extent in shape)
-        view = self.b.make_view(self.shared[ir.qualified(buffer.path)], extents, strides, self._as(offset, INDEX))
-        return view, tuple(self.b.const(0, INDEX) for _ in shape), shape
 
     def _tile_load(self, e: ir.TileLoad) -> Value:
         starts, extents, squeezed, bounds = self._windows(e.slices)

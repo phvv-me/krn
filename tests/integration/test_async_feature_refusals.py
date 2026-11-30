@@ -4,7 +4,6 @@ import pytest
 import krn
 from krn import (
     Blocks,
-    Const,
     Feature,
     Matrix,
     Tiles,
@@ -78,15 +77,6 @@ def warp_specialized_copies(a: Matrix[T.i32], out: Matrix[T.i32]) -> None:
     rows, cols = block.tile(8, 8)
     acc = zeros(T.i32, 8, 8)
     for ks in pipelined(a.shape[1], 8, schedule=WarpSpecialized()):
-        acc += a[rows, ks]
-    out[rows, cols] = acc
-
-
-@kernel
-def staged_copies(a: Matrix[T.i32], out: Matrix[T.i32], stages: Const[int]) -> None:
-    rows, cols = block.tile(8, 8)
-    acc = zeros(T.i32, 8, 8)
-    for ks in pipelined(a.shape[1], 8, stages=stages):
         acc += a[rows, ks]
     out[rows, cols] = acc
 
@@ -165,13 +155,3 @@ def test_warp_specialized_is_refused_by_name_where_bulk_copies_do_not_exist() ->
         with pytest.raises(TargetError) as caught:
             warp_specialized_copies[device](a, np.zeros((32, 8), np.int32), launch=Tiles((32, 8), (8, 8)))
         _refused(caught.value, "WarpSpecialized", "BULK_COPY", arch=device.target.arch)
-
-
-def test_an_explicit_stage_count_is_refused_by_name_where_async_copy_is_missing() -> None:
-    a = np.arange(32 * 64, dtype=np.int32).reshape(32, 64)
-    for device in krn.devices():
-        if device.target.has(Feature.ASYNC_COPY):
-            continue
-        with pytest.raises(TargetError) as caught:
-            staged_copies[device](a, np.zeros((32, 8), np.int32), 2, launch=Tiles((32, 8), (8, 8)))
-        _refused(caught.value, "ASYNC_COPY", arch=device.target.arch)

@@ -8,12 +8,8 @@ from ...debug import Artifact
 from ...runtime.settings import current_settings
 from .regions import Dispatches, Kernel
 from .text import format_kernel
+from .types import Stage
 from .verify import problems
-
-
-def kernel_stage(kernel: Kernel | Dispatches) -> str:
-    """The stage a step's result is in: a kernel's own, and a dispatch plan's launches are legal."""
-    return kernel.stage.value if isinstance(kernel, Kernel) else "legal"
 
 
 @dataclass(slots=True)
@@ -47,15 +43,17 @@ class Steps:
         digest = blake2b(text.encode(), digest_size=8).digest()
         name = f"{len(self.lines):02d}-{step}"
         self.folder.mkdir(parents=True, exist_ok=True)
-        found = problems(kernel, kernel.stage) if isinstance(kernel, Kernel) and digest != self.last else []
+        state, verdict = "same", ""
         if digest != self.last:
+            state = "changed"
             (self.folder / f"{name}.il").write_text(text)
-        if found:
-            (self.folder / f"{name}.problems").write_text("\n".join(map(str, found)) + "\n")
-        state = "changed" if digest != self.last else "same"
-        self._line(
-            f"{name:18} {seconds * 1e3:9.2f} ms  {state:8} {len(found)} problems in the {kernel_stage(kernel)} stage"
-        )
+            # the legal stage checks itself against the operations its target spells, which this record does not know
+            if isinstance(kernel, Kernel) and kernel.stage is not Stage.LEGAL:
+                found = problems(kernel, kernel.stage)
+                verdict = f"{len(found)} problems in the {kernel.stage.value} stage"
+                if found:
+                    (self.folder / f"{name}.problems").write_text("\n".join(map(str, found)) + "\n")
+        self._line(f"{name:18} {seconds * 1e3:9.2f} ms  {state:8} {verdict}".rstrip())
         self.last, self.since = digest, perf_counter()
         return kernel
 

@@ -2,7 +2,7 @@
 
 Version: 1
 
-This is the textual form of the IL in `src/krn/_internals/il/`, the language every kernel passes through between the user's krn source and the printer that spells LLVM IR. `format_kernel(kernel)` in `il/text.py` prints a kernel, a `Dispatches` plan included, with no dependency beyond krn, and `explain()` shows the planned text this way. `parse_kernel(text)` in `il/parse.py` reads it back through the Lark grammar `il/parse.lark`; Lark is a development dependency, so only round-trip tools and tests import `il.parse`. Its version is its own and moves with the productions below, apart from the grammar version of the capture IR in part two (`IR_GRAMMAR_VERSION`, grammar 27), which describes the language that came before the IL and stays until the IL replaces it.
+This is the textual form of the IL in `src/krn/_internals/il/`, the language every kernel passes through between the user's krn source and the printer that spells LLVM IR. `format_kernel(kernel)` in `il/text.py` prints a kernel, a `Dispatches` plan included, with no dependency beyond krn, and `explain()` shows the planned text this way. `parse_kernel(text)` in `il/parse.py` reads it back through the Lark grammar `il/parse.lark`; Lark is a development dependency, so only round-trip tools and tests import `il.parse`. Its version is its own and moves with the productions below, apart from the grammar version of the capture IR in part two (`IR_GRAMMAR_VERSION`, grammar 28), which describes the language that came before the IL and stays until the IL replaces it.
 
 A kernel in this form reads as one program run by many threads. Each constant names the reason it holds, each loop names who runs its iterations, and a barrier stands where it is meant to stand. The text is verbose on purpose: the user's source stays short, and this is what it means.
 
@@ -201,9 +201,9 @@ A source span of an operation is not printed: it is outside the equality of the 
 
 The reader names the line and column where it stopped. A syntax error says what it met (`unexpected token`); a meaning error says what is wrong and what instead: an unknown operation head lists the nearest heads, an undefined name lists the names defined so far, a spelling defined twice asks for another name, a constant without a provenance shows the four forms, an operand count that does not match the class says which fields the class has. The printer refuses a value that is read where nothing defines it (a pass left it undefined), a region on an operation other than `for`, `if` and `while`, and a `load` or `store` through something that is not a pointer.
 
-# Part two: the capture IR text, grammar 27
+# Part two: the capture IR text, grammar 28
 
-Version: 27
+Version: 28
 
 
 This is the textual form of the typed IR (the capture IR, which the IL's bridge reads) in `src/krn/compiler/ir.py`, `IR_GRAMMAR_VERSION` in that module names the same version. The round-trip printer and parser read and write this form, and the validation passes in `src/krn/compiler/wellformed.py` and `src/krn/compiler/async_order.py` check the IR it describes. A change to any production bumps the version and the constant together.
@@ -303,7 +303,6 @@ Block       ::= { Statement }
 
 ```
 Statement    ::= Assign | Store | TileAssign | TileStore | Accumulate | For | While | If | Sync | Effect
-               | CopyIssue | CopyComplete | Consume | Release
                | Breakpoint | Print | Raise | Try | Reraise
 Assign       ::= Var "=" Expr Span
 Store        ::= TensorRef "[" Expr { "," Expr } "]" "=" Expr Span
@@ -316,12 +315,6 @@ While        ::= "while" Expr [ "items" Name ] "{" Block "}" Span
 If           ::= "if" Expr "{" Block "}" [ "else" "{" Block "}" ] Span
 Sync         ::= "sync" Span
 Effect       ::= "effect" Expr Span
-CopyIssue    ::= "copy_issue" TensorRef "from" TileLoad Stage Span
-CopyComplete ::= "copy_complete" TensorRef Stage Span
-Consume      ::= "consume" TensorRef Stage Span
-Release      ::= "release" TensorRef Stage Span
-Stage        ::= "at" "(" "stage" "=" Int "," "gen" "=" Expr "," "scope" "=" Scope ")"
-Scope        ::= "thread" | "block" | "cluster" | "device"
 Breakpoint   ::= "breakpoint" "(" ")" Span
 Print        ::= "print" "(" ( String | Expr ) { "," ( String | Expr ) } ")" Span
 Raise        ::= "raise" String [ "when" Expr ] "(" [ Expr { "," Expr } ] ")" [ "from" ( "none" | "handler" Int ) ] [ "generated" ] Span
@@ -333,13 +326,13 @@ Class        ::= Path
 
 `For` steps through a signed constant range, and its bounds are evaluated once before the first pass. `While` tests its condition before each pass and is admitted only with a proven execution bound; the proof rules belong to the iteration-bounds task and are not encoded in the text. `Sync` is the block barrier that source spells `block.sync()`, and `Effect` runs an intrinsic or atomic for its side effect alone. `Try` runs its body, then `else` when the body raised nothing, and `finally` on every path out; a `Handler` matches the classes it names, a `Class` being a builtin exception class, the only kind the text names (the printer refuses a class the module defines, since the text cannot resolve it), and an unmatched error goes on outward. `Reraise` re-raises, unchanged, the error of the handler `depth` levels out, where `depth` is the `Int`. A `Raise` without `from` takes the handled error as its context, `from none` takes none, and `from handler d` names the handled error of the handler at depth `d` as its cause. A `Raise` with `when` is masked: its condition is a bool tile, and each element where it holds fails with its own values (a scalar value applies to every element). Each lane records the failing elements it owns, one record each, and keeps running in the failed state; a masked raise is always generated, and no handler catches it.
 
-The four copy statements are the typed effects of an asynchronous copy. `copy_issue` starts the copy of the tile load `source` into stage `stage` of the ring `buffer`, as generation `gen`; `copy_complete` waits for that copy; `consume` is a consumer's declared read of the completed stage; `release` gives the stage back to the ring. Each carries its `scope`, the participants that complete and use it. `async_order` states the order these must keep. A copy does not complete any other memory, and `Sync` does not complete a copy. A `ring_read` is the tile of a load that a staged loop reads from the ring: it names the copy by its buffer, stage and generation, and its elements and validity are those of the load it replaces, recomputed from its coordinates. It reads a stage only after that copy completes.
+A staged loop carries only its stage count (`pipelined(stages=n)`): grammar 28 removed the four copy statements and `ring_read`, since the IL's matrix pass builds the ring of a product's operand stages and its asynchronous copies from the count.
 
 ### Expressions
 
 ```
 Expr       ::= Const | Var | Param | Dim | Load | Intrinsic | Atomic | Unary | Math | Binary | Cast | Truncate
-             | Select | Transpose | Scan | Reverse | Arange | TileLoad | RingRead | Fill | Reduce | SliceExpr | Local
+             | Select | Transpose | Scan | Reverse | Arange | TileLoad | Fill | Reduce | SliceExpr | Local
              | Blocked | Pad | Reshape | Unfold | Repeat | Conv | FragmentRead | FromFragment | Relayout
 Const      ::= [ "-" ] Number | Bool
 Var        ::= Name
@@ -362,7 +355,6 @@ Local      ::= "local" "(" Name "," Expr "," Expr ")"
 Arange     ::= "arange" "(" "axis" "=" Int "," "start" "=" Expr ")"
 SliceExpr  ::= "slice" "(" "start" "=" Expr [ "," "stop" "=" Expr ] [ "," "squeeze" ] [ "," "inside" ] ")"
 TileLoad   ::= TensorRef "[" SliceExpr { "," SliceExpr } "]"
-RingRead   ::= "ring_read" TensorRef "at" "(" "stage" "=" Int "," "gen" "=" Expr ")" TensorRef "[" SliceExpr { "," SliceExpr } "]"
 Fill       ::= "zeros" "(" [ Space ] ")" | "full" "(" Const [ "," Space ] ")"
 Reduce     ::= "reduce." Reduction Requirements "(" Expr "," "axis" "=" Int "," "keepdims" "=" Bool ")"
 Blocked    ::= "blocked." Name "[" "block" "=" Ints "," "step" "=" Ints "," "dilation" "=" Ints "]" "(" Expr ")"
@@ -407,4 +399,4 @@ A program is the header followed by its kernels, and each kernel carries its own
 
 ### Coverage
 
-Every concrete expression and statement class of `ir.py` has a production above under its class name: `Const`, `Var`, `Param`, `Dim`, `Load`, `Intrinsic`, `Atomic`, `Unary`, `Math`, `Binary`, `Cast`, `Select`, `Transpose`, `Scan`, `Reverse`, `Arange`, `SliceExpr`, `TileLoad`, `RingRead`, `Fill`, `Reduce`, `Local`, `Blocked`, `Pad`, `Reshape`, `Unfold`, `Repeat`, `Conv`, `FragmentRead`, `FromFragment`, `Relayout`, `Assign`, `Store`, `TileAssign`, `TileStore`, `Accumulate`, `For`, `While`, `If`, `Sync`, `Effect`, `CopyIssue`, `CopyComplete`, `Consume`, `Release`, `Breakpoint`, `Print`, `Raise`, `Try`, `Handler`, `Reraise`. `Kernel`, `TensorRef` and `Axis` have productions too. `tests/compiler/test_ir_grammar.py` checks both the version and this coverage.
+Every concrete expression and statement class of `ir.py` has a production above under its class name: `Const`, `Var`, `Param`, `Dim`, `Load`, `Intrinsic`, `Atomic`, `Unary`, `Math`, `Binary`, `Cast`, `Select`, `Transpose`, `Scan`, `Reverse`, `Arange`, `SliceExpr`, `TileLoad`, `Fill`, `Reduce`, `Local`, `Blocked`, `Pad`, `Reshape`, `Unfold`, `Repeat`, `Conv`, `FragmentRead`, `FromFragment`, `Relayout`, `Assign`, `Store`, `TileAssign`, `TileStore`, `Accumulate`, `For`, `While`, `If`, `Sync`, `Effect`, `Breakpoint`, `Print`, `Raise`, `Try`, `Handler`, `Reraise`. `Kernel`, `TensorRef` and `Axis` have productions too. `tests/compiler/test_ir_grammar.py` checks both the version and this coverage.

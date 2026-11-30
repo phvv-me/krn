@@ -837,7 +837,10 @@ class Lowering(Rewriter):
             width = self.vector_width(op, dist, loads) if loads else 1
             if width > 1:
                 assert loads is not None
-                self.vector_store(op, dist, width, loads)
+                if dict(op.attrs).get("async", False) and len(loads) == 1 and op.value in loads[0].results:
+                    self.async_store(op, dist, width, loads[0])
+                else:
+                    self.vector_store(op, dist, width, loads)
             else:
                 self.elements(dist, write)
 
@@ -902,6 +905,53 @@ class Lowering(Rewriter):
 
             with self.when(self.first_copy(dist)):
                 self.choose(whole, vector, single, ())
+
+        self.elements(runs, run)
+
+    def async_store(self, op: ops.TileStore, dist: Distribution, width: int, load: ops.TileLoad) -> None:
+        """The store of a tile of device memory into a stage as asynchronous copies: each whole run of `width`
+        elements moves from global to shared memory in pieces of 16, 8 or 4 bytes with no register between, and
+        arrives later (the pass that asked for it waits for the group and synchronizes). A run at an edge of the
+        tensor takes the guarded load and store of any stage, which zero what lies outside."""
+        b, tile = self.builder, _tile(op.value)
+        runs = Distribution((*tile.shape[:-1], tile.shape[-1] // width), dist.lanes, tile.layout)
+        target, source = self.plan.made(op.view), self.plan.made(load.view)
+        size = element(source.ptr.type).storage_bytes
+
+        def run(frame: Frame) -> None:
+            *lead, last = frame.coords
+            starts = self.arith(Arith.MUL, last, self.const(width, INDEX))
+            each: list[tuple[Value, ...]] = [
+                (*lead, self.arith(Arith.ADD, starts, self.const(k, INDEX))) for k in range(width)
+            ]
+            whole = self.conjoin(self.whole_run(op, each), self.whole_run(load, each))
+
+            def copies() -> tuple[Value, ...]:
+                to, _ = self.cells(target, op, each[0])
+                at, _ = self.cells(source, load, each[0])
+                moved = 0
+                for piece in (16, 8, 4):
+                    while width * size - moved >= piece:
+                        skip = self.const(moved // size, I64)
+                        ends = (
+                            b.ptr_add(ptr, self.arith(Arith.ADD, self.index64(where), skip))
+                            for ptr, where in ((target.ptr, to), (source.ptr, at))
+                        )
+                        nbytes = self.const(piece, I32)
+                        b.emit(ops.Intrinsic("nv.cp_async", (*ends, nbytes, nbytes)))
+                        moved += piece
+                return ()
+
+            def single() -> tuple[Value, ...]:
+                for coords in each:
+                    where, inside = self.cells(target, op, coords)
+                    stored, valid = self.stored(op, self.element(op.value, coords))
+                    with self.when(self.conjoin(valid, *inside)):
+                        b.store(target.ptr, where, stored)
+                return ()
+
+            with self.when(self.first_copy(dist)):
+                self.choose(whole, copies, single, ())
 
         self.elements(runs, run)
 

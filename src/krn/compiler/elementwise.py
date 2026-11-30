@@ -18,7 +18,6 @@ from .ir import (
     Local,
     Param,
     Raise,
-    RingRead,
     Stmt,
     TileAssign,
     TileLoad,
@@ -229,5 +228,5 @@ def _is_leaf(expr: Expr) -> bool:
         case Fill(space=space):
             return space is not Space.SHARED
         case TileLoad():
-            return not isinstance(expr, RingRead) and expr.tensor.space is Space.GLOBAL
+            return expr.tensor.space is Space.GLOBAL
     return False

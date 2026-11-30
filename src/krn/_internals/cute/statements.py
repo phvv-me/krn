@@ -2,15 +2,11 @@ from ...compiler.ir import (
     Accumulate,
     Assign,
     Breakpoint,
-    Consume,
-    CopyComplete,
-    CopyIssue,
     Effect,
     Expr,
     For,
     If,
     Raise,
-    Release,
     Reraise,
     Stmt,
     Store,
@@ -73,8 +69,6 @@ class CuTeStatements(Statements):
             case If(cond=cond, then=then, orelse=orelse) if not cond.shape:
                 lines = [f"{pad}if {expressions.render(cond, ())}:", *self.block(then, depth + 1)]
                 return lines + ([f"{pad}else:", *self.block(orelse, depth + 1)] if orelse else [])
-            case CopyIssue() | CopyComplete() | Consume() | Release():
-                return []
             case _:
                 raise self.refuse(stmt)
 
