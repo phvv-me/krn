@@ -10,6 +10,7 @@ from ..errors import CaptureError
 from ..facts.targets import Condition, Level, Vendor
 from ..frontend.tensor import Tensor
 from ..runtime.api import Device, current_stream, place
+from ..runtime.settings import current_settings
 from .candidates import Declined
 
 log = logging.getLogger(__name__)
@@ -257,3 +258,9 @@ class General[**P, R]:
 
 def _named[**P, R](body: Callable[P, R]) -> str:
     return f"{body.__module__}.{getattr(body, '__qualname__', type(body).__name__)}"
+
+
+def mode_pin() -> str | None:
+    """The body `lib.mode` pins a host function to, or None to let the fastest take it."""
+    mode = current_settings().lib.mode
+    return None if mode == "auto" else mode

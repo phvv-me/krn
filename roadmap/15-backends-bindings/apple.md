@@ -39,6 +39,72 @@ Owner, 2026-11-08: f64 on the Apple GPU is refused with krn's explained error, n
 ### [~] Apple CPU backend {#apple-cpu}
 **Do.** An llvmlite in-process JIT of the same LLVM IR with a host triple, Accelerate for libraries. Reduction reordering only through a `krn.configure` mode. **Check.** The working examples run on the M4 Pro CPU against NumPy.
 
+### [~] Apple's devices as general tools {#apple-general-tools}
+Owner, 2026-11-30: "yes, we need to make them bodies of general and built them flexibly into the framework so end users
+can use the neural engine and mps tools easily. We should make a general graph tool and maybe a system to call tensor
+cores, neural engine and such generally"; "ok to call the private apis, lets just create a simple and clear interface for
+it". Built the same day on the M4 Pro; what a user writes, what each device runs, and what is refused by name:
+
+**One private module, one public surface.** Every call of the Neural Engine's private classes (`_ANEInMemoryModel`,
+`_ANERequest`, `_ANEIOSurfaceObject`) and of IOSurface is in `krn._internals.apple.ane` and typed by
+`src/stubs/objc.pyi`; no other module reaches them. `krn.lang.apple.npu` is the public surface: `unavailable()` says why
+the engine cannot run on a machine, `program(key, mil)` compiles and loads a MIL program once for a key, `LOADED` is the
+cap (100 of the daemon's 128, the oldest unloaded past it), `Program.evaluate(inputs, outputs)` runs it on krn tensors in
+place and returns when it has finished, `unload_all()` gives the programs back, and `matmul` is the float16 product with
+the GPU's share (`rows_of`). Whatever the engine does not take raises `Declined` with the reason.
+
+**Plain functions of tensors.** `krn.lang.apple.mps.matmul` (float16, float32, or float16 into float32, a transposed view
+read by a flag, `first=` for the rows another device leaves), `mpsgraph.matmul` (float32, float16, bfloat16),
+`mpsgraph.convolve`, `reduce` and `scan`, and `npu.matmul` each multiply or run in place in the tensors' buffers on the
+current stream with no copy, raise `Declined` naming the reason for what they do not take, and have a `prepare` that
+builds once what a call builds every time (the MPS kernel and matrices, the compiled graph and its tensor data, the
+engine's program and surfaces) and returns what runs it.
+
+**The host `@` is one `General`.** `krn.lib.lib.multiplied` has krn's own kernel and the library's dispatcher as its
+portable body and, on an Apple GPU, the bodies `npu`, `mps` and `mpsgraph` (`@multiplied.on(Apple, label=...)`), none a
+`Candidate` any more. The first call of a problem class times each body that takes it, in steady state and with the
+first calls of a library left out (MPSGraph takes about 40 to settle), keeps the fastest (the first within 5% of it in
+the order the bodies were written), and later calls of the class run it. `Lib(mode=...)` or `Lib(matmul=...)` pins a call
+to a body by label (`"vendor"` to the device's, `"ours"` to the portable one), a call under graph capture runs the
+portable body, and `explain_matmul(...).algorithm` names the body. A pin that the body cannot honor is refused by name,
+as a pin of a library the device lacks is.
+
+**A plan is a call made once.** `lib.plan_matmul(a, b)` returns a `MatmulPlan`: the fastest body is chosen by timing each
+body's prepared run, what the body builds every call is built once, and `plan()` queues the product and returns `out`.
+Making the plan runs the product once. `General.plan` is general: any host function with `prepare` functions on its
+bodies has plans. MPS now encodes into the device's open command buffer with the kernels around it (one commit for 64,
+where a vendor kernel took a command buffer and a commit of its own), and the empty bias of our product is made once for
+each device, in a tensor of 4,096 elements, since a launch passing a one element tensor cost 15 microseconds more.
+
+**The graph tool.** `krn.lib.graph.Graph` records the products, element-wise operations (`+ - * neg`, relu, gelu, silu,
+sigmoid, tanh, exp), a row bias, a softmax, the sum, mean and max of an axis, and a transpose of the values a user
+writes with, nothing running, the shape and type of each operation known as it is made; `compile()` freezes it and
+`compiled(*tensors)` returns a tuple of outputs, or `compiled.plan(*tensors)` a plan that runs it again. It is one
+`General` (`executed`): the portable body replays the operations as krn's own tensor operations and `lib.matmul`, on
+every device; on an Apple GPU `mpsgraph` lowers the whole graph to one compiled MPSGraph executable, and `npu` lowers it
+to one Neural Engine program where every operation (the product, `+ - *`, the bias, relu, sigmoid, tanh, exp, gelu, silu,
+softmax and the transpose, each probed against NumPy), every type (float16) and every shape (whole rows of 32 up to
+16,384) is one the engine takes and every input and output stands on a page. A body that does not take the graph says
+why, and the pin of one a device has no graph for is refused by name. On the M4 Pro at 2048 cubed `gelu(x @ w + r)` runs
+in 2.05 ms on the engine, 5.40 on MPSGraph and 5.96 as krn's operations, and `softmax(q @ k^T)` in 2.51, 6.13 and 4.49
+(`#apple-graph-measured`). Not built: a convolution (it lowers to `mpsgraph.convolve`, which exists, and to the engine's
+`conv`, which needs the weights as a program constant), a reduction on the engine (its result is a vector too small to
+stand on a page), a batched product, weights as constants, a graph with several element types, and a lowering of the
+graph on a card (cuDNN's graph API, or a CUDA graph of krn's operations).
+
+**A matrix engine asked for by name.** `krn.lib.engines.engines(device)` lists the units the target's facts say it has:
+the tensor cores of an NVIDIA GPU (`Target.tensor_core`, `matrix_instruction`), the simdgroup matrix of an Apple GPU and
+the Neural Engine where the library has it, each with the pairs of types it takes. `engines.matmul(a, b,
+engine="neural engine")` multiplies on the one named, `engines.explain(a, b, engine=...)` says what forms the product (the
+PTX `mma.sync` of the pair, the unit's 8x8x8 block, the MIL program), and a name the device lacks or types the unit does
+not multiply are refused with the names the device has. The M5's tensor units and a card's block-scaled forms join the
+list when their facts are in the target. The units a kernel's own `@` of tiles forms products on are the same ones, so
+this is the host call of what the matrix pass already does.
+
+**Open.** The engine as a body of `conv` (weights as constants, 14 TFLOP/s at 2048 cubed in the study), the graph's
+lowering on a card, a reduction on the engine, the engine's energy beside the GPU's (not measured), and a convolution in
+the graph tool.
+
 ### [~] NPU surface {#apple-npu}
 Built 2026-11-30 (`krn.lang.apple.npu`, [study](apple-study.md#apple-npu-built)): float16 products compiled to MIL
 (`matmul` of two run-time inputs), loaded through the private in-memory compiler, at most 100 programs at once (the

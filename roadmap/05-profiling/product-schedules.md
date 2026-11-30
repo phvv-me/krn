@@ -258,6 +258,38 @@ What the table says, honestly.
   of the machine (its MPS 28,484 against 24,786 now, where float16's MPS did not move: 22,644 and 23,291), so a table
   compares the routes of one run, and the absolute microseconds of two runs can differ by 15%.
 
+### The same table after the General bodies and plans (2026-11-30) {#apple-matmul-plans}
+The same script and protocol (`apple_table.py`, evidence `krn/krn.py/evidence/apple-matmul/2026-11-30-plans/`) with a
+new route, **krn_plan**: `lib.plan_matmul(a, b)`, the body chosen by timing each body's prepared run and what a body
+builds on every call built once (`apple-study.md#apple-host-cost`). `krn_library` is `lib.matmul(a, b)` as a call, which
+is now the General of `apple.md#apple-general-tools`. Microseconds, krn's best route, the best competitor and the second
+over the first:
+
+| shape (m, k, n) | float16 | bfloat16 | float32 |
+|---|---|---|---|
+| 256 x 256 x 256 | 16 (written, tuned); 24 (MLX); 1.56x | 16 (written, tuned); 23 (MLX); 1.47x | 14 (written, tuned); 24 (MLX); 1.79x |
+| 512 x 512 x 512 | 53 (plan, MPS); 52 (MPS); 0.98x | 52 (plan, MPSGraph); 52 (MPSGraph); 1.00x | 59 (plan, MPS); 59 (MPSGraph); 1.00x |
+| 1024 x 1024 x 1024 | 299 (plan, engine); 368 (MPS); 1.23x | 368 (plan); 368 (MPSGraph); 1.00x | 402 (plan, MPS); 407 (MPS); 1.01x |
+| 2048 x 2048 x 2048 | 1,300 (engine and MPS); 2,837 (MPS); 2.18x | 2,839 (plan); 2,841 (MPSGraph); 1.00x | 3,236 (call); 3,317 (MPS); 1.03x |
+| 4096 x 4096 x 4096 | 10,305 (plan); 22,541 (MLX); 2.19x | 23,081 (call); 22,572 (MLX); 0.98x | 27,775 (plan); 27,900 (MPS); 1.00x |
+| 8192 x 8192 x 8192 | 109,339 (call); 187,134 (torch); 1.71x | 193,897 (call); 185,285 (MLX); 0.96x | 217,807 (MPS); 216,791 (MPS); 1.00x |
+| 4096 x 4096 x 256 | 1,103 (plan); 1,462 (MPS); 1.33x | 1,462 (plan); 1,461 (MPSGraph); 1.00x | 1,614 (plan); 1,618 (MPS); 1.00x |
+| 256 x 4096 x 4096 | 932 (plan); 1,462 (MPS); 1.57x | 1,464 (call); 1,462 (MPSGraph); 1.00x | 1,585 (plan); 1,586 (MPSGraph); 1.00x |
+| 8192 x 1024 x 1024 | 1,297 (engine and MPS); 2,828 (MPS); 2.18x | 2,827 (plan); 2,827 (MPSGraph); 1.00x | 3,124 (plan); 3,124 (MPS); 1.00x |
+
+- **The 512 cubed loss of the first table is closed**: 0.71 to 0.98 in float16 (MPS 52, the plan 53), 0.71 to 1.00 in
+  bfloat16 and 0.91 to 1.00 in float32. The plan is the vendor's own call with nothing else done, so it can tie it and
+  not pass it; the written kernel, 3.8 TFLOP/s there against MPS's 5.2, cannot.
+- **At 256 cubed the best krn route is the kernel launched directly** (14 to 16 microseconds, 1.5 to 1.8 times the best
+  competitor), and the plan of the product is that kernel's launch: 21 in this run, 15 to 18 when the machine was quiet.
+  A call of `@` takes 54 to 56.
+- **1024 cubed float16 is 1.23 times MPS** (the plan on the engine, 299 against 368), where the first table's `@` was 1.06.
+- **The bfloat16 cells at 4096 and 8192 cubed are 2 and 4% behind MLX**: krn calls MPSGraph there, which MLX's kernel beats
+  by that much, and no krn body is faster. float32 ties MPS in every cell from 512 cubed.
+- fp8 as a call, with the two widening copies inside the time, is 1.9 to 4.4 milliseconds at the skinny shapes and
+  varies by run (2.0 and 4.4 at 4096 by 4096 by 256 in two runs); the large cells are 3.1 (2048³), 23.7 (4096³) and 188.7
+  (8192³) milliseconds, as before. A plan refuses fp8, which needs a conversion.
+
 ### The schedules of the product on the M4 Pro (2026-11-30) {#apple-schedules}
 `sweep.py` on the Apple GPU: 7 tiles (32 by 32 to 128 by 128), K steps of 16 and 32, two thread counts of 64 to 256, the
 plain loop (the ring is slower, [study](../15-backends-bindings/apple-study.md#apple-ring-measured)), the cells of the

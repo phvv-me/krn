@@ -89,7 +89,8 @@ def _stored(x: np.ndarray, stored: str) -> np.ndarray:
 
 
 class KrnWritten(Contestant):
-    """The leaderboard's written kernel: 64 by 64 tiles, 16 of K a step, what the compiler takes for the rest."""
+    """The leaderboard's written kernel: 64 by 64 tiles, 16 of K a step (32 for a byte type), what the compiler takes
+    for the rest."""
 
     name = "krn"
 
@@ -98,15 +99,16 @@ class KrnWritten(Contestant):
         left, right = (krn.tensor(_stored(x, stored), device=device) for x in (a, b))
         out = krn.empty((a.shape[0], b.shape[1]), dtype=module._output_type(_stored(a[:1, :1], stored), left.dtype), device=device)
         launch = krn.Tiles(out.shape, (module.ROWS, module.COLS))
+        step = 32 if _stored(a[:1, :1], stored).dtype.itemsize == 1 else 16
 
         def call() -> None:
-            module.matmul[device](left, right, out, launch=launch)
+            module.matmul[device](left, right, out, step, launch=launch)
 
         return Prepared(call, device.sync, lambda: out.numpy().astype(np.float32))
 
 
 class KrnAutotune(Contestant):
-    """The leaderboard's measured schedule: nine candidates timed on the operands, the fastest kept."""
+    """The leaderboard's measured schedule: its candidates timed on the operands, the fastest kept."""
 
     name = "krn_autotune"
 
@@ -147,6 +149,20 @@ class KrnLibrary(Contestant):
         with configure(lib=Lib(mode=self.mode)):
             route = lib.explain_matmul(left, right).algorithm
         return Prepared(call, device.sync, lambda: out.numpy().astype(np.float32), route)
+
+
+class KrnPlan(KrnLibrary):
+    """A plan of the product (`lib.plan_matmul`): the body chosen by timing each body's prepared run, and what a body
+    builds on every call built once. It reads the tensors it was made on, as a kernel launched again does."""
+
+    name = "krn_plan"
+
+    def prepare(self, a: np.ndarray, b: np.ndarray, stored: str) -> Prepared:
+        module, device = _load("_krn"), _gpu()
+        left, right = (krn.tensor(_stored(x, stored), device=device) for x in (a, b))
+        out = krn.empty((a.shape[0], b.shape[1]), dtype=module._output_type(_stored(a[:1, :1], stored), left.dtype), device=device)
+        plan = lib.plan_matmul(left, right, out=out)
+        return Prepared(plan, device.sync, lambda: out.numpy().astype(np.float32), plan.algorithm)
 
 
 class KrnMps(KrnLibrary):
@@ -344,7 +360,7 @@ class MpsGraph(Contestant):
 
 ROUTES: dict[str, Contestant] = {
     c.name: c
-    for c in (KrnWritten(), KrnAutotune(), KrnLibrary(), KrnMps(), KrnNpu(), Mlx(), Mps(), MpsGraph(), Torch())
+    for c in (KrnWritten(), KrnAutotune(), KrnLibrary(), KrnPlan(), KrnMps(), KrnNpu(), Mlx(), Mps(), MpsGraph(), Torch())
 }
 
 

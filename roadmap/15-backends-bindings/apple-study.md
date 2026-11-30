@@ -239,21 +239,98 @@ after, bfloat16 out 29,692 before and 26,571 after (step 32: 35,129 before and 2
 no longer enters the shared bytes at all). The change applies to the simdgroup unit only; the cards' `ldmatrix` route
 has the same tile and the same finding, and a card round enables it by dropping one condition of `_direct_consumer`.
 
-## What the host `@` costs below 1024³ (2026-11-30) {#apple-host-cost}
+## What the host `@` costs below 1024³, and the plan that removes it (2026-11-30) {#apple-host-cost}
 
 At 256³ a product takes the GPU 10 microseconds, and a call of `lib.matmul` took 88 before this day (the host time of
-300 calls, route MPS; `cProfile` of it is `probe_overhead`). The `MPSMatrixMultiplication` kernel was built again for
-each call; it is now made once for each shape, type, transposition and thread (MPS kernels are not made to encode on two
-at once, and the library's contest thread encodes beside the caller), which took the call to 66 microseconds of host
-time (`probe_overhead 256`, final code; the table below has 74 at 256³ because it times the product too). The rest is
-the Python of the dispatcher (resolving the problem, choosing, refusing streams) and of encoding, with no single item
-above a third of it (the MPS encode is 37%). 74 is 2.7 times the 27 of MLX or torch at 256³ and 21 above the raw MPS
-call at 512³ (52 against 73), and the same 66 to 70 microseconds hold when the call is pinned to krn's own kernel
-(`lib.matmul` in the `ours` mode: 70 at 256³ for float16, bfloat16 and float32), so the cost is the call and not the
-route. The written kernel, which a launch costs 24 microseconds, and `krn_autotune` with its block of 32 by 32 (15
-microseconds at 256³, 1.7 times the best other) are the krn routes for the smallest products, and `@` is 1.4 times
-the raw MPS call at 512³. The next step is a prepared product: a plan that holds the dispatcher's answer for one shape
-and its tensors, called like a kernel.
+300 calls, route MPS; `probe_overhead`). What was measured and changed, in the order of its effect on the float16
+product at 256³ (microseconds a call, best mean of five batches, `krn/krn.py/evidence/apple-matmul/2026-11-30-plans/`):
+
+- **The MPS kernel was built again for each call**: 88 to 69. It is made once for each shape, type, transposition and
+  thread (MPS kernels are not made to encode on two at once).
+- **The host `@` is one `General`** (`#apple-general-tools`): its first call of a problem class measures the bodies,
+  and a call after it, on the body that won, takes 51 to 54.
+- **A tensor of one element costs a launch 15 microseconds.** The epilogue kernel of our product takes a bias, and a
+  product with none passed a new tensor of one element each call: the same kernel launched with such a tensor takes 32
+  to 44 microseconds at 256³, and 16 with one of 4,096 elements. The empty bias is made once for each device and type,
+  in a tensor of 4,096. The cause is not found: the one element tensor has no offset into a shared buffer (it has a buffer
+  of its own, 2 bytes) and the launch binds it as it binds any other.
+- **MPS encodes into the device's open command buffer** with the kernels around it, one commit for 64 kernels, where a
+  vendor kernel took a command buffer and a commit of its own: a plan of the MPS product at 256³ from 35 to 25.
+- **A plan holds what a call builds**: the MPS kernel and the three matrices over the buffers, the compiled graph and
+  its tensor data, the engine's program and surfaces, our kernel's tiling and launch geometry. `lib.plan_matmul(a, b)`
+  chooses the body by timing each body's prepared run.
+
+| float16, microseconds a product | raw MPS | MLX | torch | `@` before | `@` call | plan |
+|---|---:|---:|---:|---:|---:|---:|
+| 256 cubed | 35 | 24 | 25 | 74 | 54 | 21 (15 to 18 when quiet), our kernel |
+| 512 cubed | 52 | 75 | 65 | 74 | 69 | 53, MPS |
+| 1024 cubed | 368 | 380 | 380 | 351 | 358 | 299, the engine |
+
+The plan of the 256³ product is our kernel with a 32 by 32 block, which a launch costs 15 microseconds and which no
+vendor call reaches (MPS 35, torch 25, MLX 24). At 512³ the plan is MPS itself, 53 against 52: the kernel is 3.8
+TFLOP/s there and MPS 5.2, so the cell ties MPS and beats MLX and torch by 1.2 to 1.4 times. A call of the same product
+costs 51 to 54 against the plan's 15 to 21 at 256³: the difference is the work a call does each time and a plan does once (the
+problem made, resolved and keyed, the stream and operands looked up, the General's table), which was not itemized.
+
+The timing a `General` does for the first call of a problem class is a steady-state one, since a first estimate of 5
+to 10 microseconds a call is mostly the wait that ends it: one run with a wait sizes the batch (256 calls for a body
+under a millisecond), the first 48 calls are not counted (MPSGraph's take about 40 to settle: 281, 265, 260, 264, 239
+then 111 microseconds a call at 512³ in batches of eight), and a batch of 256 and one of 1,024 calls give the time of a
+call as their difference over the 768 extra, which leaves out the wait. A body that comes first in the order of the
+bodies wins unless a later one is 5% faster.
+
+## The graph tool, measured (2026-11-30) {#apple-graph-measured}
+
+`krn.lib.graph` (`#apple-general-tools`) on the M4 Pro, float16, microseconds a run of the compiled graph as a plan
+(`krn/krn.py/evidence/apple-matmul/2026-11-30-plans/graph-*.log`). The pins `ours`, `mpsgraph` and `npu` run one body
+each; with `ours` pinned the replay's product is our kernel too, and unpinned the replay takes the fastest product
+(`lib.matmul`), which is why the unpinned portable body can beat both pins.
+
+| graph | size | krn's operations (pinned) | MPSGraph | Neural Engine | the body a call keeps |
+|---|---|---:|---:|---:|---|
+| `gelu(x @ w + r)` | 1024³ | 1,155 | 379 | 388 | MPSGraph |
+| `gelu(x @ w + r)` | 2048³ | 5,985 | 5,339 | 2,001 | the engine |
+| `softmax(x @ k^T)` | 1024³ | 887 | 926 | 535 | the engine |
+| `softmax(x @ k^T)` | 2048³ | 4,517 | 6,134 | 2,526 | the engine |
+| `gelu((x @ w).bias(b))` | 1024³ | 1,035 | 377 | refused: the bias is 2 KB, off a page | MPSGraph |
+| `gelu((x @ w).bias(b))` | 2048³ | 5,670 | 5,341 | refused: the same | the portable body, 3,738 (MPS's product, then krn's two kernels) |
+
+The engine takes the residual block and the scores whole and runs them 2.7 and 2.4 times as fast as MPSGraph at 2048³:
+the elementwise work stays on chip beside the product, where MPSGraph's add and gelu (an erf composed of five operations) cost
+2.5 milliseconds of its 5.3, over the product's 2.8. Its results are float16 end to end, twice the error of MPSGraph's (2.7e-3 against
+1.2e-3 of the largest entry at 2048³), which is what a `General` of float16 graphs does not hide: the pin names the
+body, and the graph makes no bit guarantee. A reduction leaves a vector too small to stand on a page, and so does a
+bias, which the engine cannot read: the body that refuses says so, and the next takes the graph.
+
+## What the 13 to 19% of the written kernel is not (2026-11-30) {#apple-trace}
+
+The written kernel runs 5.24 TFLOP/s at 4096³ in float16 against MLX's and MPS's 6.05 (14% longer, `#apple-matmul-table`).
+The native code was not read: `applegpu-nt` (the AIR native translator, `-S` emits assembly) refused krn's metallib ("cannot
+parse"), so the comparison is of the AIR of MLX's
+`steel_gemm_fused_nn_float16_float16_bm64_bn64_bk16_wm2_wn2` (`metal-objdump --disassemble` of `mlx.metallib` prints every
+module as LLVM IR) against krn's, and of the pipelines the GPU's compiler made of both. The same block, 64 by 64, 16 of
+K, 128 threads, as ours. What MLX's kernel does, read from its AIR:
+- its fragments are float32: the tile is staged as float16 in threadgroup memory, each lane loads its two elements of a
+  fragment as scalar halves, extends them (`fpext`) and inserts them into a `<64 x float>`, and the multiply is
+  `simdgroup_matrix_8x8_multiply_accumulate.v64f32.v64f32.v64f32.v64f32`. No `simdgroup_matrix_8x8_load` is called;
+- it walks the fragments of a row in a serpentine order (`select(row is even, j, 3 - j)`);
+- it declares `air.max_work_group_size` 128, so the pipeline's `maxTotalThreadsPerThreadgroup` is 128 and its static
+  threadgroup memory 5,376 bytes; ours are 1,024 and 5,120.
+
+Each, tried on the written kernel at 4096³ (the pipeline of the product, one change a run, best mean of five batches,
+microseconds):
+- **the pipeline's indirect command buffer support** (krn sets it so that a graph can encode a kernel): 26,242 with it
+  and 26,205 without;
+- **the thread bound declared** (`air.max_work_group_size` 128, so the compiler may allocate registers for 128 threads):
+  26,246 and 26,232 against 26,240 unbounded;
+- **the serpentine order of the multiplies**: 26,210 and 26,204 against 26,240;
+- the earlier ones (`#apple-ring-measured`): the stage rows' padding, the optimizer, the load alignment, the memory
+  traffic, the schedule, float32 fragments.
+
+None moves it. The remaining differences are the loader's (MLX's `BlockLoader` loads and stores its tiles with the
+thread layout of its own) and what the native compiler does with scalar loads and `fpext` against the matrix load
+intrinsic. The next measurement is the native code itself, which needs the translator's build script or Xcode's GPU
+capture, neither of which a command line here reaches.
 
 ## Items {#apple-study-items}
 

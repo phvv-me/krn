@@ -26,7 +26,9 @@ from ..._internals.apple.ane import LOADED, Compilation, Program, Surface, progr
 from ..._internals.metal_guards import metal_stream
 from ...facts.targets import Apple
 from ...frontend.memory import Matrix
+from ...frontend.tensor import Tensor
 from ...lib.candidates import Declined
+from ...lib.graph_ir import Net
 from ...runtime.api import Stream, current_stream
 from ...types.numbers.floating import f16
 from . import mps
@@ -181,5 +183,124 @@ def prepare(
         stream.produced((result,))
         stream.keep(a, b, result)
         return result
+
+    return run
+
+
+# what the engine takes of a graph (krn.lib.graph_ir): its products, element-wise operations and activations, a softmax
+# and a transpose, probed one by one against NumPy on the M4 Pro (2026-11-30): a reduction leaves a vector too small to
+# stand on a page, which the engine cannot read, and a division was not verified
+GRAPH_OPERATIONS = frozenset(
+    {
+        "input",
+        "matmul",
+        "add",
+        "sub",
+        "mul",
+        "bias",
+        "relu",
+        "sigmoid",
+        "tanh",
+        "exp",
+        "gelu",
+        "silu",
+        "softmax",
+        "transpose",
+    }
+)
+
+
+def _graph_type(shape: tuple[int, ...]) -> str:
+    """The MIL tensor type of a vector or a matrix of float16, which the engine reads with a leading axis of 1."""
+    return f"tensor<fp16, {[1, *([1] if len(shape) == 1 else []), *shape]}>".replace("'", "")
+
+
+def graph_mil(program: Net) -> str:
+    """The MIL of `program` as one function whose arguments are its inputs and whose results are its outputs, or
+    `Declined` naming the first operation, type or shape the engine does not take."""
+    lines: list[str] = []
+    for op in program.ops:
+        name, own = f"v{op.id}", _graph_type(op.shape)
+        operands = [f"v{each}" for each in op.inputs]
+        if op.name not in GRAPH_OPERATIONS:
+            raise Declined(f"the engine has no program for the operation {op.name} of a graph")
+        if op.dtype is not f16:
+            raise Declined(f"the engine multiplies in float16, and this graph is {op.dtype.__name__}")
+        if any(extent % LANE or extent > EXTENT for extent in op.shape):
+            raise Declined(f"the engine takes extents up to {EXTENT} in whole rows of {LANE}, and this is {op.shape}")
+        label = f'[name=string("{name}")]'
+        match op.name:
+            case "input":
+                continue
+            case "matmul":
+                lines += [
+                    f'        bool tx{op.id} = const()[name=string("tx{op.id}"), val=bool(false)];',
+                    f'        bool ty{op.id} = const()[name=string("ty{op.id}"), val=bool(false)];',
+                    f"        {own} {name} = matmul(transpose_x=tx{op.id}, transpose_y=ty{op.id}, "
+                    f"x={operands[0]}, y={operands[1]}){label};",
+                ]
+            case "add" | "sub" | "mul" | "bias":
+                call = "add" if op.name == "bias" else op.name
+                lines.append(f"        {own} {name} = {call}(x={operands[0]}, y={operands[1]}){label};")
+            case "relu" | "sigmoid" | "tanh" | "exp":
+                lines.append(f"        {own} {name} = {op.name}(x={operands[0]}){label};")
+            case "gelu":
+                lines.append(f'        {own} {name} = gelu(x={operands[0]}, mode=string("EXACT")){label};')
+            case "silu":
+                lines += [
+                    f'        {own} s{op.id} = sigmoid(x={operands[0]})[name=string("s{op.id}")];',
+                    f"        {own} {name} = mul(x={operands[0]}, y=s{op.id}){label};",
+                ]
+            case "softmax":
+                lines += [
+                    f'        int32 ax{op.id} = const()[name=string("ax{op.id}"), val=int32({(op.axis or 0) + 1})];',
+                    f"        {own} {name} = softmax(x={operands[0]}, axis=ax{op.id}){label};",
+                ]
+            case "transpose":
+                lines += [
+                    f'        tensor<int32, [3]> pm{op.id} = const()[name=string("pm{op.id}"), '
+                    "val=tensor<int32, [3]>([0, 2, 1])];",
+                    f"        {own} {name} = transpose(x={operands[0]}, perm=pm{op.id}){label};",
+                ]
+    arguments = ", ".join(f"{_graph_type(program.ops[id].shape)} v{id}" for id in program.inputs)
+    results = ", ".join(f"v{id}" for id in program.outputs)
+    return (
+        ane.MIL_HEADER
+        + f"    func main<ios18>({arguments}) {{\n"
+        + "\n".join(lines)
+        + f"\n    }} -> ({results});\n}}\n"
+    )
+
+
+def prepare_graph(program: Net, *tensors: Tensor) -> Callable[[], None]:
+    """What running `program` on `tensors` (its inputs, then its outputs) does on the engine, with the program compiled
+    and loaded once and the surfaces made: the call it returns runs the whole graph in one evaluation. It raises
+    `Declined`, naming the reason, for an operation, type, shape or tensor the engine does not take."""
+    stream = current_stream.get() or tensors[0].device.default_stream
+    if metal_stream(stream) is None:
+        raise Declined(f"the engine shares a graph with a Metal queue, and a {type(stream).__name__} has none")
+    if not isinstance(tensors[0].device.target, Apple):
+        raise Declined(f"the NPU is Apple's, and {tensors[0].device.target.arch} is not")
+    if reason := unavailable():
+        raise Declined(reason)
+    if any(id in program.inputs for id in program.outputs):
+        raise Declined("the engine returns what it computes, not an input")
+    mil = graph_mil(program)
+    surfaces = [surface_of(each) for each in tensors]
+    try:
+        loaded = programs.get(("graph", program.key), lambda: mil)
+    except Compilation as refused:
+        raise Declined(f"the daemon refused the graph: {refused}") from None
+    count = len(program.inputs)
+    outputs = tensors[count:]
+
+    def run() -> None:
+        stream.record().wait()
+        try:
+            loaded.evaluate(surfaces[:count], surfaces[count:])
+        except Compilation as refused:
+            raise Declined(f"the daemon refused the graph: {refused}") from None
+        stream.produced(outputs)
+        stream.keep(*tensors)
 
     return run
