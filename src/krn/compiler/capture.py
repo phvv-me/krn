@@ -608,6 +608,10 @@ MOST_AHEAD = 32
 # shared memory and so the blocks a multiprocessor holds: a float16 product of 4096 cubed in 128 by 128 tiles on the
 # RTX 5080 takes 2,849 us with no stages, 1,617 at 2, 2,497 at 3 and 2,414 at 4 (2026-11-30).
 MOST_STAGES = 2
+# The stages of a product on a target with no asynchronous copy: the ring of registers holds two. A loop that leaves
+# `stages` out never takes it: it measured 15 to 45% slower than the plain loop on the M4 Pro
+# (roadmap/15-backends-bindings/apple-study.md#apple-ring-measured).
+REGISTER_STAGES = 2
 
 COMPOSED_COLLECTIVES = {
     "block.sum": "block_sum",
@@ -10056,16 +10060,17 @@ class Builder:
     def _product_stages(self, depth: Const | Auto, span: Span | None) -> int:
         """The stages of a product's operands, which asynchronous copies fill.
 
-        A target with none refuses a written count by name and takes none when it is left out."""
+        A target with none holds two when the kernel writes them, which plain loads into registers fill, takes none when
+        `stages` is left out, and refuses a written count above two by name."""
         if isinstance(depth, Const):
             stages = int(depth.value)
-            if stages > 1 and not self.target.has(Feature.ASYNC_COPY):
+            if stages > REGISTER_STAGES and not self.target.has(Feature.ASYNC_COPY):
                 raise TargetError(
                     f"pipelined(..., stages={stages}) over a matrix product",
                     self.target.arch,
-                    f"the stages of a product's operands are filled by asynchronous copies (ASYNC_COPY), "
-                    f"which {self.target.arch} lacks",
-                    "leave stages out, which takes none there, or write stages=1",
+                    f"the stages of a product's operands are filled by asynchronous copies (ASYNC_COPY), which "
+                    f"{self.target.arch} lacks, and plain loads into registers fill {REGISTER_STAGES}",
+                    f"leave stages out, or write stages={REGISTER_STAGES} or 1",
                     span=span,
                 )
             return stages

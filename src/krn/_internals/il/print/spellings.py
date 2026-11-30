@@ -209,7 +209,7 @@ def _simdgroup_barrier(function: SsaFunction, attrs: Mapping[str, Attr], operand
 @spells("apple.simdgroup_load")
 def _matrix_load(function: SsaFunction, attrs: Mapping[str, Attr], operands: tuple[Operand, ...]) -> str:
     source, stride = operands
-    element, vector, symbol, _ = BLOCKS[F16 if attrs["elem"] == "f16" else F32]
+    element, vector, symbol, _ = BLOCKS[{"f16": F16, "bf16": BF16, "f32": F32}[str(attrs["elem"])]]
     return function.invoke(
         symbol.replace(".p3", f".p{source.space}"),
         vector,
@@ -220,7 +220,7 @@ def _matrix_load(function: SsaFunction, attrs: Mapping[str, Attr], operands: tup
 @spells("apple.simdgroup_multiply_accumulate")
 def _matrix_mul_acc(function: SsaFunction, attrs: Mapping[str, Attr], operands: tuple[Operand, ...]) -> str:
     left, right, accumulator = operands
-    suffix = BLOCKS[F16 if left.type == BLOCKS[F16][1] else F32][3]
+    suffix = next(block[3] for block in BLOCKS.values() if left.type == block[1])
     return function.invoke(
         f"air.simdgroup_matrix_8x8_multiply_accumulate.{suffix}",
         "<64 x float>",

@@ -5,8 +5,9 @@ automatic schedule lets the compiler choose the depth and the schedule from the 
 asks for the plain every-warp-loads form. The example runs the same GEMM body at two depths, including a depth larger
 than the number of K tiles, which must still drain every tile. The tiny case is A = [[1, 2], [3, 4]] times
 B = [[2, 1], [1, 2]], which is [[4, 5], [10, 11]]; the second case is a ragged float32 product checked against NumPy.
-Where the target lacks asynchronous copies (no ASYNC_COPY, as on Apple and the CPU), only depth one runs and depth two
-is refused by name.
+Where the target lacks asynchronous copies (no ASYNC_COPY, as on Apple), depth two is a ring of two stages that plain
+loads fill through registers (each step loads the next step's tiles while the product reads this step's), and a depth
+above two is refused by name.
 The producer and consumer schedule `WarpSpecialized` needs bulk copies, and krn has no lowering for it on any target
 yet, so every device refuses it before launch with a TargetError that names it, and the example checks that refusal.
 
@@ -80,7 +81,7 @@ def main() -> None:
     tiny_a = np.array([[1, 2], [3, 4]], np.float32)
     tiny_b = np.array([[2, 1], [1, 2]], np.float32)
     asynchronous = device.target.has(Feature.ASYNC_COPY)
-    depths = (2, 3) if asynchronous else (1,)  # an explicit depth above one needs asynchronous copies
+    depths = (2, 3) if asynchronous else (1, 2)  # a depth above two needs asynchronous copies
     for stages in depths:  # three stages over two K tiles: the pipeline is deeper than the loop
         c = multiply(tiny_a, tiny_b, Matmul(bm=2, bn=2, bk=1, stages=stages))
         np.testing.assert_array_equal(c, [[4, 5], [10, 11]])
@@ -99,12 +100,12 @@ def main() -> None:
         log.info("%s stages %d, %dx%dx%d: max abs error %.2e <= %.2e", level, stages, m, n, k, error, tolerance)
     if not asynchronous:
         try:
-            gemm(Matmul(bm=16, bn=16, bk=8, stages=2), a_host, b_host)
+            gemm(Matmul(bm=16, bn=16, bk=8, stages=3), a_host, b_host)
         except TargetError as error:
             assert "ASYNC_COPY" in str(error), str(error)
-            log.info("%s explicit stages 2 refused by name: %s", level, str(error).splitlines()[0])
+            log.info("%s explicit stages 3 refused by name: %s", level, str(error).splitlines()[0])
         else:
-            raise AssertionError("expected TargetError for stages=2 without ASYNC_COPY")
+            raise AssertionError("expected TargetError for stages=3 without ASYNC_COPY")
 
     try:
         gemm_warp_specialized(Matmul(bm=2, bn=2, bk=1, stages=3), tiny_a, tiny_b)

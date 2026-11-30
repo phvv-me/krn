@@ -22,7 +22,7 @@ from .table import Site, row
 SM80 = NV[80]
 UNIT = (Feature.TENSOR_CORE,)
 OPERANDS = (F16, BF16)
-BLOCKS = (F16, F32)
+BLOCKS = (F16, BF16, F32)
 APPLE_BLOCK = (8, 8)
 
 

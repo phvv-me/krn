@@ -39,8 +39,8 @@ def test_a_staged_product_matches_its_definition_at_every_stage_count(
 ) -> None:
     """A tiled product whose K loop is staged gives the product of its stored operands at 2 and 3 stages and with the
     count left to the compiler: over whole tiles, ragged edges on every axis, a loop shorter than its stages, and a K
-    that is no multiple of the step. A device with no asynchronous copy refuses a written count by name and runs the
-    loop left to the compiler as the plain loop."""
+    that is no multiple of the step. A device with no asynchronous copy takes 2 stages as a ring that plain loads fill
+    through registers, and refuses a larger written count by name."""
     dtype, host = TYPES[name]
     rng = np.random.default_rng(m + k + n)
     a_host = rng.uniform(-1, 1, (m, k)).astype(host)
@@ -54,11 +54,13 @@ def test_a_staged_product_matches_its_definition_at_every_stage_count(
         np.testing.assert_allclose(c.numpy(), want, rtol=2e-3, atol=2e-3, err_msg=f"stages left out on {device}")
         for stages in (2, 3):
             c = krn.zeros((m, n), dtype=T.f32, device=device)
-            if not device.target.has(Feature.ASYNC_COPY):
+            if stages > 2 and not device.target.has(Feature.ASYNC_COPY):
                 with pytest.raises(TargetError, match="ASYNC_COPY"):
                     staged[device](a, b, c, stages, tile, step, launch=launch)
                 continue
-            staged[device](a, b, c, stages, tile, step, launch=launch)
+            # a ring of registers holds two slots of each operand: 32 KB has no room for float32 ones at a step of 32
+            ahead = step if device.target.has(Feature.ASYNC_COPY) else min(step, 16)
+            staged[device](a, b, c, stages, tile, ahead, launch=launch)
             np.testing.assert_allclose(c.numpy(), want, rtol=2e-3, atol=2e-3, err_msg=f"stages={stages} on {device}")
 
 
@@ -123,9 +125,7 @@ def test_a_staged_product_of_converted_operands_matches_its_definition(
         c = krn.zeros((m, n), dtype=T.f32, device=device)
         in_half_automatic[device](a, b, c, tile, step, launch=launch)
         np.testing.assert_allclose(c.numpy(), want, rtol=2e-3, atol=2e-3, err_msg=f"stages left out on {device}")
-        if not device.target.has(Feature.ASYNC_COPY):
-            continue
-        for stages in (2, 3):
+        for stages in (2, 3) if device.target.has(Feature.ASYNC_COPY) else (2,):
             c = krn.zeros((m, n), dtype=T.f32, device=device)
             in_half[device](a, b, c, stages, tile, step, launch=launch)
             np.testing.assert_allclose(c.numpy(), want, rtol=2e-3, atol=2e-3, err_msg=f"stages={stages} on {device}")
@@ -168,6 +168,40 @@ def test_a_product_written_in_a_narrow_float_is_the_product_of_its_values(
         if device.target.has(Feature.ASYNC_COPY) and m % tile == 0:
             said = automatic[device].explain(a, b, ahead, tile, step, launch=launch)
             assert any(what.startswith("type of the dot") and "f16" in why for _, what, why in said.decisions), device
+
+
+@kernel
+def narrowed(a, b, c, tile: int, step: int) -> None:
+    rows, cols = block.tile(tile, tile)
+    acc = zeros(T.f32, tile, tile)
+    for ks in pipelined(a.shape[1], step):
+        acc += a[rows, ks] @ b[ks, cols]
+    c[rows, cols] = acc
+
+
+@pytest.mark.parametrize("name", ["f16", "bf16"])
+@pytest.mark.parametrize(
+    ("m", "k", "n", "tile", "step"),
+    [(128, 256, 128, 64, 32), (70, 50, 38, 32, 16), (100, 200, 90, 64, 32)],
+    ids=["whole", "ragged", "ragged-steps"],
+)
+def test_a_product_stored_in_a_narrower_float_is_the_product_rounded_to_it(
+    name: str, m: int, k: int, n: int, tile: int, step: int
+) -> None:
+    """Float32 accumulators stored into a float16 or bfloat16 tensor are the product of the stored operands rounded to
+    the tensor's type, over whole tiles and ragged edges, wherever the accumulators leave the block."""
+    dtype, host = TYPES[name]
+    rng = np.random.default_rng(m + k + n + len(name))
+    a_host = rng.uniform(-1, 1, (m, k)).astype(host)
+    b_host = rng.uniform(-1, 1, (k, n)).astype(host)
+    want = a_host.astype(np.float64) @ b_host.astype(np.float64)
+    launch = Tiles((m, n), (tile, tile))
+    for device in krn.devices():
+        a, b = krn.tensor(a_host, dtype=dtype, device=device), krn.tensor(b_host, dtype=dtype, device=device)
+        c = krn.zeros((m, n), dtype=dtype, device=device)
+        narrowed[device](a, b, c, tile, step, launch=launch)
+        rounded = want.astype(host).astype(np.float64)
+        np.testing.assert_allclose(c.numpy().astype(np.float64), rounded, rtol=0, atol=8e-3 * np.abs(want).max())
 
 
 def test_a_staged_product_reads_operands_at_an_offset_and_refuses_stages_that_do_not_fit() -> None:
