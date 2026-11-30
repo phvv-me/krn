@@ -170,7 +170,7 @@ times, this page) and fp8, the layer norm, the convolutions and attention
 tile loop pays, so they reach those cells too.
 
 ### The RTX 5080, float16 and fp8 (2026-11-30) {#triton-profile-5080}
-The same two tools on silo (`triton-profile/`: `ncu_compare.py` for the counters, `ncu_source.sh` and `ncu_triton.sh` for
+This section is the first reading of the gap; [the one after it](#triton-profile-5080-found) records what the same day found behind it (for fp8, the instruction's own rate). The same two tools on silo (`triton-profile/`: `ncu_compare.py` for the counters, `ncu_source.sh` and `ncu_triton.sh` for
 the source page, `dyn_mix.py` for the table below), the same product at 4096 cubed, krn at the best schedule of the sweep
 and Triton at its tutorial tile of the same shape. Durations are Nsight Compute's, taken at its locked clocks, 5 to 7%
 longer than the steady times of the same kernels (krn_time.py and triton_time.py measure both the same way, the best mean
@@ -251,6 +251,46 @@ kernel's name shows an sm_120 card runs; krn has no form of it, and [the list](#
 32 of K, 3 stages and 255 registers: the same `m16n8k32` instruction in 1.7 times the time, and the library row's 577 is
 436 for the kernel and 121 for `copy_matrix`.
 
+### What the same day's measurements found behind the gap (2026-11-30, later) {#triton-profile-5080-found}
+The RTX 5080 fp8 gap above was mostly the instruction's own rate. A loop of nothing but the instruction (raw PTX, 4 warps
+a block, 3 blocks a multiprocessor, 16 independent accumulators in place, no loads: `product-schedules/probes/qmma_rate.py`)
+runs at, in TFLOPS:
+
+| Instruction (RTX 5080) | 16 or 32 or 64 of k | TFLOPS |
+|---|---|---|
+| `mma.sync m16n8k16`, float16 into float32 | 16 | 122 |
+| `m16n8k32 kind::f8f6f4`, any of the 25 pairings | 32 | 244 |
+| `kind::mxf8f6f4.block_scale.scale_vec::1X ue8m0`, any pairing with an e4m3 or e5m2 operand | 32 | 485 |
+| the same, both operands e3m2, e2m3 or e2m1 | 32 | 244 |
+| `m16n8k64 kind::mxf4 ... scale_vec::2X ue8m0`, e2m1 | 64 | 970 |
+| `m16n8k64 kind::mxf4nvf4 ... scale_vec::4X ue4m3`, e2m1 | 64 | 971 |
+
+cuBLASLt's fp8 kernel reaches 380 and its float16 kernel 114 (93% of 122); Triton's fp8 212, which is 87% of the 244 it
+can reach (it has only the plain form), and its float16 112. krn's plain `kind::f8f6f4` loop was at 169 (69% of 244) and
+its float16 loop at 98.6 (81% of 122). **A product of unscaled codes with an e4m3 or e5m2 operand now takes the
+block-scaled instruction with both scales 1** (ue8m0 127; `Target.matrix_instruction`): the same exact products at twice the
+instruction rate, 849 to 749 us at 128x64 tiles and 889 to 674 at 128x128 (-24%), and the best of five schedules 788 to 674
+us (205 TFLOPS), level with Triton's 648 to 678 on its own tiles. krn's loop is now at 42% of the 485 the instruction can do,
+where cuBLASLt's is at 78%. Pairs of 6 and 4-bit codes run at 244 in either form and keep the plain one (787 and 760 us,
+unchanged).
+
+What each suspect measured (silo, 4096 cubed, two rounds each, steady us; "faked" is a copy of the code that does the
+thing wrongly where the result is not read, patches in `triton-profile/`):
+
+| Suspect | Measured | Verdict |
+|---|---|---|
+| The `MOV` pair before every fp8 `QMMA` (ldmatrix returns a B fragment's two registers apart) | faked adjacent: plain rate -3.3% and -4.5%; scaled rate 673 to 697 and 750 to 750 | no gain at the rate that matters, not built (item 49) |
+| The accumulator tied to the result in the inline asm; the order of the 4 by 4 `QMMA`s | same SASS, same time (673 and 673) | nothing to build |
+| 3 stages, or a K step of 64, in the ring | 671 to 677 and 690 | the copy's `long_scoreboard` wait goes away at 3 stages and the time does not move: the loop waits on its instruction chains (`wait` 26%, `short_scoreboard` 14% of the stall samples) |
+| 64-bit index arithmetic in the tile copies | faked `i32`: fp8 674 to 658 (-2.3%) at 128x128 and 750 to 692 (-7.8%) at 128x64, float16 1,394 to 1,387 (-0.5%) | worth building for the small fp8 tiles; the size class has to key the compiled kernel (item 44) |
+| A swizzled shared layout | at most 3% (float16, B read through an XOR), 6% at 16 of K | open (item 43) |
+| A ring for the block-scaled product | 975 us with no ring at 128x128 and 128 of K, 1,152 with 2 stages (the stages double the block's shared memory, so a multiprocessor holds one block, not two); a 64 of K step cannot take it (2 scale bytes a row is under a `cp.async`) | not built (`scaled_ring.patch` keeps it) |
+| Tensor-map copies | not measured; cuBLASLt's kernel runs 38 M instructions against krn's 154 M | open (item 51) |
+
+The block-scaled MXFP8 product itself is 975 us (141 TFLOPS) at 128x128 tiles, 128 of K and 128 threads (256 threads take
+1,458 and a K step of 64 takes 1,410; the 1,807 of the earlier note was another schedule). Two codes to a byte doubles the rate again (970 against 485), which a tile of
+packed bytes would reach for NVFP4 and packed MXFP4: not built.
+
 ## The list
 
 | # | Feature | From | krn today | Cells it reaches | Effort |
@@ -266,7 +306,7 @@ kernel's name shows an sm_120 card runs; krn has no form of it, and [the list](#
 | 9 | Split-K and Stream-K | CUTLASS | absent; cuBLASLt does it inside the library | the tall product, small M with large K | M |
 | 10 | `stmatrix` and an epilogue through shared memory | PTX ISA | absent | accumulator stores of products and convolutions | S |
 | 11 | `wgmma` fed by tensor-map copies | PTX ISA | absent; not on our cards (sm_120, sm_89) | none today | L, deferred |
-| 12 | Block-scaled matrix instruction for fp8 and fp4 on sm_120 | PTX ISA | built 2026-11-30 for codes one to a byte (`Tile.scaled`, `kind::mxf8f6f4`, exact on the RTX 5080); the packed forms (`kind::mxf4`, `kind::mxf4nvf4`: NVFP4) are measured on raw PTX and wait for a tile of packed bytes; no ring for a scaled product yet ([product-schedules.md](product-schedules.md#product-scaled)) | fp8 and fp4 products | M left |
+| 12 | Block-scaled matrix instruction for fp8 and fp4 on sm_120 | PTX ISA | built 2026-11-30 for codes one to a byte (`Tile.scaled`, `kind::mxf8f6f4`, exact on the RTX 5080); the packed forms (`kind::mxf4`, `kind::mxf4nvf4`: NVFP4) are measured on raw PTX (970 TFLOPS, twice the byte form) and wait for a tile of packed bytes; a ring for a scaled product was built and is slower than the plain loop (1,152 against 975 us) ([product-schedules.md](product-schedules.md#product-scaled)) | fp8 and fp4 products | M left |
 | 13 | Warp roles with `setmaxnreg` | PTX ISA, FlashAttention-3 | producer and consumer order only; sm_90 and later | attention | L, deferred |
 | 14 | Launch bounds: minimum blocks a multiprocessor and a register cap | CUDA `__launch_bounds__` | *read*: only `maxntid` is emitted | register-heavy kernels: attention, convolution, fp4 layer norm | S |
 | 15 | Programmatic dependent launch | CUDA 12 launch attributes, `griddepcontrol` | absent | chains of small kernels: phased plans, scans | S |
@@ -298,14 +338,17 @@ kernel's name shows an sm_120 card runs; krn has no form of it, and [the list](#
 | 41 | Stall reasons and achieved occupancy in krn's own reports | Nsight Compute, CUPTI | CUPTI bindings in `profile/providers/nv`; ncu was used by hand today | every cell: naming what bounds a kernel | M |
 | 42 | SASS beside a competitor's for one shape | `nvdisasm`, Nsight Compute's source page | scripts only (2026-11-30, `triton-profile/`: both kernels' executed warp instructions by opcode, from `ncu --page source`); not a krn tool | convolution and cross entropy cells | S left |
 | 43 | An XOR-swizzled shared layout: a view the tile store, the `cp.async` copy and the `ldmatrix` rows all address, so a row is not padded | Triton, CUTLASS | absent; `ldmatrix` reads 5 times its ideal shared wavefronts from a row of 32 or 256 bytes, and padding the row measured 20 to 41% slower ([above](#triton-profile)); an XOR read upper bound is worth 3% at the RTX 5080's best float16 schedule and 6% at 16 of K ([RTX 5080](#triton-profile-5080)) | every staged product and convolution | M |
-| 44 | 32-bit index arithmetic where a launch's tensors have fewer than 2^31 elements, and constant divisible strides | Triton | absent; indices count in `i64`, strides are launch values: about 70 instructions a step for 4 `cp.async` of a product | every tile loop | M |
+| 44 | 32-bit index arithmetic where a launch's tensors have fewer than 2^31 elements, and constant divisible strides | Triton | absent; indices count in `i64`, strides are launch values: about 70 instructions a step for 4 `cp.async` of a product. Measured with the tile copies computing in `i32` (2026-11-30, results right below 2^31): fp8 on the RTX 5080 674 to 658 us (-2.3%) at 128x128 and 750 to 692 (-7.8%) at 128x64, float16 1,394 to 1,387 (-0.5%); the size class is not yet a key of the compiled kernel | every tile loop | M |
 | 45 | One `ldmatrix.x4.trans` for two 8-column blocks of B | Triton | absent; one `x2` a block (12.6 M `LDSM` against 8.4 M) | float16 and bfloat16 products, 2% of their instructions | S |
 | 46 | B staged transposed in registers (4 rows of bytes through `prmt`, a 4-byte store) | CUTLASS | absent; fp8 on sm_89 reads B a byte at a time, and a transposed stage written by bytes measured 14% slower | fp8 products on sm_89, sm_90a and sm_100a | M |
 | 47 | A ring for a block-scaled product | cuBLASLt, CUTLASS | absent; each step stages its codes and scales between two barriers (1,807 us against 811 unscaled at 4096 cubed) | MXFP8 products | M |
 | 48 | A tile of packed bytes read as pairs, and `kind::mxf4` and `kind::mxf4nvf4` | PTX ISA | the instructions and their layouts are measured on raw PTX ([product-schedules.md](product-schedules.md#product-scaled)); no tile | NVFP4 and packed MXFP4 products | M |
-| 49 | A B stage of bytes whose 16-byte rows pair the low and high halves of K of 8 columns, so `ldmatrix.m16n16.trans.b8` returns the two registers of a B fragment adjacent | Triton reads bytes and permutes them (`PRMT`) | absent; ptxas copies a pair before every `QMMA` (5.24 `MOV` a matrix instruction, 40% of the instructions) and the copies cost 3 to 5% with the pair faked ([RTX 5080](#triton-profile-5080)) | fp8, fp6 and fp4 products on sm_120a | M |
-| 50 | A transposing copy through shared memory: loads along the source's contiguous axis, stores along the result's | torch's `transpose_copy_tiled_kernel`, CUTLASS | absent; `copy_matrix` (`lib/tensor_copy.py`) takes 16x16 tiles with one distribution for both sides: 161 us for 4096 by 4096 bytes against torch's 21, and 108 at the best plain tile (32x128) | the fp8 library row of the RTX 5080 (534 us: cuBLASLt's own kernel takes 362, the same as torch's, and `b.T.copy()` 172), every `.T.copy()` | S |
+| 49 | A B stage of bytes whose 16-byte rows pair the low and high halves of K of 8 columns, so `ldmatrix.m16n16.trans.b8` returns the two registers of a B fragment adjacent | Triton reads bytes and permutes them (`PRMT`) | absent; ptxas copies a pair before every `QMMA` (5.24 `MOV` a matrix instruction at the plain rate). Measured with the pair faked: 3 to 5% at `kind::f8f6f4`, and none at the doubled rate (697 against 673 us at 128x128; 750 against 750 at 128x64), so it was not built | fp8, fp6 and fp4 products on sm_120a | M, measured no gain |
+| 50 | A transposing copy through shared memory: loads along the source's contiguous axis, stores along the result's | torch's `transpose_copy_tiled_kernel`, CUTLASS | built 2026-11-30 (`Context.units`, the tiles pass `Plan.transposed`): 4,096 square bytes 113 (cold 172) to 29 us, float16 133 to 41, float32 216 to 166 (the memory's rate); torch's takes 21 | the fp8 library row of the RTX 5080 (534 to 453 us), every `.T.copy()` | S, built |
 | 51 | Tensor-map (TMA) copies feeding `mma.sync` on sm_120 | cuBLASLt's `nvjet_sm120_..._tmaAB` kernels | absent (item 11 pairs the copy with `wgmma`); the RTX 5080 runs them in cuBLASLt's own fp8 kernel, 362 us for 4096 cubed with 38 M instructions against krn's 222 M and Triton's 100 to 119 M | fp8 and float16 products on the RTX 5080 | L |
+| 52 | The block-scaled matrix instruction for a product of unscaled codes (both scales 1), twice the rate of `kind::f8f6f4` | found by a raw rate probe, `qmma_rate.py` (485 against 244 TFLOPS on the RTX 5080); cuBLASLt's fp8 kernels | built 2026-11-30 (`Target.matrix_instruction`): fp8 pairs with a byte of e4m3 or e5m2, 889 to 674 us at 128x128; pairs of 6 and 4-bit codes run at 244 in either and keep the plain form | fp8 products on sm_120a and sm_121a | S, built |
+| 53 | Stores of the accumulator fragments that convert to float16 or bfloat16 (an epilogue with no tile in shared memory) | CUTLASS epilogues, Triton's `tl.store` of a converted tile | built 2026-11-30 (`nv.mma_store_c`, `_direct_consumer` through the cast): the half-type board cells 1,761 to 1,429 us (RTX 5080) and 1,198 to 948 (RTX 4090) | half-type products | S, built |
+| 54 | A mixed pair of narrow floats on the float16 matrix route | CUTLASS converters | built 2026-11-30 (`capture.accumulate`): e5m2 by e2m1 on the RTX 4090 took the register route | mixed narrow products on cards without the pair | S, built |
 
 ## Order
 

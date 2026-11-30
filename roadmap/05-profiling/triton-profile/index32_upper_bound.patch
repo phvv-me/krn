@@ -1,0 +1,83 @@
+--- a/src/krn/_internals/il/passes/tiles.py
++++ b/src/krn/_internals/il/passes/tiles.py
+@@ -996,9 +996,9 @@
+                 moved = 0
+                 for piece in (16, 8, 4):
+                     while width * size - moved >= piece:
+-                        skip = self.const(moved // size, I64)
++                        skip = self.const(moved // size, I32)
+                         ends = (
+-                            b.ptr_add(ptr, self.arith(Arith.ADD, self.index64(where), skip))
++                            b.ptr_add(ptr, self.arith(Arith.ADD, where, skip))
+                             for ptr, where in ((target.ptr, to), (source.ptr, at))
+                         )
+                         nbytes = self.const(piece, I32)
+@@ -1039,13 +1039,13 @@
+         axes = [axis for axis, squeezed in enumerate(op.squeezed) if not squeezed]
+         first, inside = self.cells(made, op, tuple(self.const(0, INDEX) for _ in tile.shape))
+         _, end = self.cells(made, op, tuple(self.const(extent - 1, INDEX) for extent in tile.shape))
+-        zero, step = self.const(0, I64), self.const(width, I64)
+-        last = self.index64(made.strides[axes[-1]])
++        zero, step = self.const(0, I32), self.const(width, I32)
++        last = self.index32(made.strides[axes[-1]])
+         unit = (
+-            None if self.known.get(made.strides[axes[-1]].id) == 1 else self.arith(Arith.EQ, last, self.const(1, I64))
++            None if self.known.get(made.strides[axes[-1]].id) == 1 else self.arith(Arith.EQ, last, self.const(1, I32))
+         )
+         rows = [
+-            self.arith(Arith.EQ, self.arith(Arith.MOD, self.index64(made.strides[axis]), step), zero)
++            self.arith(Arith.EQ, self.arith(Arith.MOD, self.index32(made.strides[axis]), step), zero)
+             for axis in axes[:-1]
+         ]
+         aligned = self.arith(Arith.EQ, self.arith(Arith.MOD, first, step), zero)
+@@ -1076,9 +1076,9 @@
+         axis = max(a for a, squeezed in enumerate(op.squeezed) if not squeezed)
+         first, inside = self.cells(made, op, each[0])
+         _, end = self.cells(made, op, each[-1])
+-        stride = self.index64(made.strides[axis])
+-        unit = None if self.known.get(made.strides[axis].id) == 1 else self.arith(Arith.EQ, stride, self.const(1, I64))
+-        aligned = self.arith(Arith.EQ, self.arith(Arith.MOD, first, self.const(len(each), I64)), self.const(0, I64))
++        stride = self.index32(made.strides[axis])
++        unit = None if self.known.get(made.strides[axis].id) == 1 else self.arith(Arith.EQ, stride, self.const(1, I32))
++        aligned = self.arith(Arith.EQ, self.arith(Arith.MOD, first, self.const(len(each), I32)), self.const(0, I32))
+         return self.conjoin(unit, aligned, *inside, *end)
+ 
+     def preload(self, load: ops.TileLoad, each: list[tuple[Value, ...]], whole: Value | None) -> None:
+@@ -1663,20 +1663,20 @@
+         """The linear element index of the tile's element at `coords`, and the conditions under which it lies inside the
+         tensor: every cell below its extent, and below the stop of a bounded slice."""
+         extents = iter(range(len(coords)))
+-        where = self.index64(made.offset)
++        where = self.index32(made.offset)
+         inside: list[Value] = []
+         for axis, start in enumerate(op.starts):
+-            first = self.index64(start)
+-            cell = first if op.squeezed[axis] else self.arith(Arith.ADD, first, self.cast(coords[next(extents)], I64))
++            first = self.index32(start)
++            cell = first if op.squeezed[axis] else self.arith(Arith.ADD, first, self.cast(coords[next(extents)], I32))
+             if axis != skip and not self.known_inside(
+                 start, 1 if op.squeezed[axis] else op.extents[axis], made.extents[axis]
+             ):
+-                inside.append(self.arith(Arith.LT, cell, self.index64(made.extents[axis])))
++                inside.append(self.arith(Arith.LT, cell, self.index32(made.extents[axis])))
+                 if not self.nonnegative(start):
+-                    inside.append(self.arith(Arith.GE, cell, self.const(0, I64)))
++                    inside.append(self.arith(Arith.GE, cell, self.const(0, I32)))
+             if axis != skip and (stop := op.bounds[axis]) is not None:
+-                inside.append(self.arith(Arith.LT, cell, self.index64(stop)))
+-            where = self.arith(Arith.ADD, where, self.arith(Arith.MUL, cell, self.index64(made.strides[axis])))
++                inside.append(self.arith(Arith.LT, cell, self.index32(stop)))
++            where = self.arith(Arith.ADD, where, self.arith(Arith.MUL, cell, self.index32(made.strides[axis])))
+         return where, inside
+ 
+     def known_inside(self, start: Value, extent: int, whole: Value) -> bool:
+@@ -2229,6 +2229,9 @@
+         self.made[-1][key] = made = self.builder.cast(value, dtype)
+         return made
+ 
++    def index32(self, value: Value) -> Value:
++        return self.typed_cast(self.lookup(value), I32)
++
+     def index64(self, value: Value) -> Value:
+         return self.typed_cast(self.lookup(value), I64)
+ 
