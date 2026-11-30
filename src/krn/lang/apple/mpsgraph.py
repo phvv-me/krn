@@ -13,7 +13,7 @@ from ..._internals.metal_guards import metal_stream, metal_tensor
 from ...frontend.tensor import Tensor
 from ...layout import layout_of
 from ...runtime.api import Stream
-from ...types.numbers.floating import FloatingPoint, f16, f32
+from ...types.numbers.floating import FloatingPoint, bf16, f16, f32
 from ...types.numbers.scalar import Scalar
 
 if TYPE_CHECKING:
@@ -23,14 +23,15 @@ if TYPE_CHECKING:
     from ...lib.convolution.problem import Problem
 
 TYPES: tuple[type[FloatingPoint], ...] = (f32, f16)
+PRODUCT_TYPES: tuple[type[FloatingPoint], ...] = (*TYPES, bf16)
 
 
-def takes(*tensors: Tensor) -> bool:
+def takes(*tensors: Tensor, types: tuple[type[FloatingPoint], ...] = TYPES) -> bool:
     """Whether MPSGraph reads and writes these tensors: an Apple GPU, the binding in the environment, and each tensor
-    float32 or float16, dense, and at the start of its buffer, since a graph's data names a buffer and no offset."""
+    of one of `types`, dense, and at the start of its buffer, since a graph's data names a buffer and no offset."""
     return find_spec("MetalPerformanceShadersGraph") is not None and all(
         metal_tensor(tensor) is not None
-        and tensor.dtype in TYPES
+        and tensor.dtype in types
         and tensor.view.byte_offset == 0
         and (layout := layout_of(tensor)).contiguous
         and layout.row_major
@@ -54,8 +55,60 @@ _lock = threading.Lock()
 def _code(dtype: type[Scalar]) -> int:
     import MetalPerformanceShaders as mps
 
-    codes: dict[type[Scalar], int] = {f32: mps.MPSDataTypeFloat32, f16: mps.MPSDataTypeFloat16}
+    codes: dict[type[Scalar], int] = {
+        f32: mps.MPSDataTypeFloat32,
+        f16: mps.MPSDataTypeFloat16,
+        bf16: mps.MPSDataTypeBFloat16,
+    }
     return codes[dtype]
+
+
+_products: BoundedMap[Hashable, mpsg.MPSGraphExecutable] = BoundedMap()
+
+
+def multiply(a: Tensor, b: Tensor, out: Tensor, stream: Stream) -> None:
+    """Queue `out = a @ b` on `stream` as one compiled graph, made once for the type and the shapes: the matrices share
+    one type, float32, float16 or bfloat16, and the graph accumulates as the device does for it."""
+    import MetalPerformanceShaders as mps
+    import MetalPerformanceShadersGraph as mpsg
+
+    if (queue := metal_stream(stream)) is None:
+        raise TypeError(f"MPSGraph encodes on a Metal command queue, and a {type(stream).__name__} has none")
+    left_held, right_held, out_held = (metal_tensor(matrix) for matrix in (a, b, out))
+    assert left_held and right_held and out_held, "a product reads and writes Metal tensors"
+    (m, k), n, code = a.shape, b.shape[1], _code(a.dtype)
+    key = (a.dtype, m, k, n)
+    with _lock:
+        if key not in _products:
+            graph = mpsg.MPSGraph.new()
+            left, right = (
+                graph.placeholderWithShape_dataType_name_(list(shape), code, None) for shape in ((m, k), (k, n))
+            )
+            result = graph.matrixMultiplicationWithPrimaryTensor_secondaryTensor_name_(left, right, None)
+            shaped = {
+                left: mpsg.MPSGraphShapedType.alloc().initWithShape_dataType_([m, k], code),
+                right: mpsg.MPSGraphShapedType.alloc().initWithShape_dataType_([k, n], code),
+            }
+            device = mpsg.MPSGraphDevice.deviceWithMTLDevice_(left_held.buffer.device())
+            _products[key] = graph.compileWithDevice_feeds_targetTensors_targetOperations_compilationDescriptor_(
+                device, shaped, [result], None, None
+            )
+        executable = _products[key]
+    data = [
+        mpsg.MPSGraphTensorData.alloc().initWithMTLBuffer_shape_dataType_(each.buffer, list(matrix.shape), code)
+        for each, matrix in zip((left_held, right_held, out_held), (a, b, out), strict=True)
+    ]
+
+    def encode(command: Metal.MTLCommandBuffer) -> Metal.MTLCommandBuffer:
+        wrapped = mps.MPSCommandBuffer.commandBufferWithCommandBuffer_(command)
+        executable.encodeToCommandBuffer_inputsArray_resultsArray_executionDescriptor_(
+            wrapped, data[:2], data[2:], None
+        )
+        return wrapped.commandBuffer()
+
+    queue.encode(encode)
+    stream.produced((out,))
+    stream.keep(a, b, out)
 
 
 def _run(key: Hashable, build: Callable[[], Built], operands: Sequence[Tensor], out: Tensor, stream: Stream) -> None:

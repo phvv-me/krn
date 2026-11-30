@@ -424,7 +424,7 @@ _MMA_PAIRS: tuple[tuple[Dtype, Dtype, Dtype, int], ...] = (
 )
 
 
-_APPLE_TENSOR_CORE = frozenset({(_F.F16, _F.F16, _F.F32), (_F.F32, _F.F32, _F.F32)})
+_APPLE_TENSOR_CORE = frozenset({(_F.F16, _F.F16, _F.F32), (_F.BF16, _F.BF16, _F.F32), (_F.F32, _F.F32, _F.F32)})
 
 
 def _tensor_core(arch: str) -> frozenset[tuple[Dtype, Dtype, Dtype]]:
@@ -596,9 +596,9 @@ class Apple(Target):
     _printed_matrix_unit: ClassVar[MatrixUnit] = MatrixUnit.SIMDGROUP_8X8
     _wide_store_bytes: ClassVar[int] = 16
     _resident_blocks: ClassVar[int] = 64
-    libraries: ClassVar[frozenset[str]] = frozenset({"mps"})
+    libraries: ClassVar[frozenset[str]] = frozenset({"mps", "mpsgraph", "npu"})
     library_preference: ClassVar[Mapping[str, tuple[str, ...]]] = MappingProxyType(
-        {"matmul": ("mps", "ours"), "cholesky": ("ours",)}
+        {"matmul": ("npu", "mps", "mpsgraph", "ours"), "cholesky": ("ours",)}
     )
     prints_fast_form: ClassVar[bool] = True
     atomic_native: ClassVar[Mapping[str, frozenset[str]]] = MappingProxyType(

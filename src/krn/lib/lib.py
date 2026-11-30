@@ -20,7 +20,7 @@ from ..compiler.envelope import Envelope
 from ..compiler.performance import warn_once
 from ..compiler.resolve import OperationRequirement, Realized, resolve
 from ..errors import PerformanceWarning, PrecisionWarning, Span, TargetError
-from ..facts.targets import NV, Target, all_targets
+from ..facts.targets import NV, Apple, Target, all_targets
 from ..frontend.memory import Matrix, Tensor, Vector
 from ..hw.system import System
 from ..runtime.api import Device, Event, Stream, current_stream, default_device, place
@@ -30,6 +30,11 @@ from ..types.numbers.floating import (
     f4e2m1,
     f6e2m3,
     f6e3m2,
+    f8e3m4,
+    f8e4m3fn,
+    f8e4m3fnuz,
+    f8e5m2,
+    f8e5m2fnuz,
     f16,
     f32,
     f64,
@@ -41,7 +46,7 @@ from ..types.numbers.floating import (
 if TYPE_CHECKING:
     from ..la.sparse import N2M4, NM, Coo, Rows
 
-from ..lang.apple import mps
+from ..lang.apple import mps, npu
 from ..lang.nv import cublas, cublaslt, cusparse
 from . import lib_kernels, lib_ours
 from .candidates import (
@@ -72,6 +77,7 @@ from .general import General
 
 log = logging.getLogger(__name__)
 NARROW = frozenset({f4e2m1, f6e2m3, f6e3m2})  # floats of fewer than 8 bits, each value exact in f16
+EIGHT = frozenset({f8e5m2, f8e4m3fn, f8e4m3fnuz, f8e5m2fnuz, f8e3m4})  # floats of 8 bits, each value exact in f16
 TUNE_MILLISECONDS = 20.0
 FAR = 2.0  # a candidate this many times slower than the fastest is timed no further
 WARM_MILLISECONDS = 50.0  # what a candidate's first call is always given to finish
@@ -81,7 +87,7 @@ CONTEST_MILLISECONDS = 5.0
 TUNE_WINDOWS = 4
 
 
-VENDOR_LIBRARIES = frozenset({"cublaslt", "cusparse", "hipblaslt", "mps", "mkl", "onednn"})
+VENDOR_LIBRARIES = frozenset({"cublaslt", "cusparse", "hipblaslt", "mps", "mpsgraph", "npu", "mkl", "onednn"})
 
 
 @node
@@ -150,7 +156,7 @@ class Dispatcher:
     ) -> None:
         while True:
             candidate = self.choose(kind, problem, capturing=stream.capturing, operands=operands)
-            streams = len(self.streams | {stream})
+            streams = len(self.streams) + (stream not in self.streams)
             self._refuse_streams(candidate, problem, streams)
             if problem.arithmetic is not None:
                 self._effective(candidate, problem)
@@ -247,8 +253,8 @@ class Dispatcher:
         """Capability check, the user's filter, the measured winner, then the static preference of the target.
 
         kind: the class of candidates that run the operation (`MatmulCandidate`, `SpmvCandidate`, `SpmmCandidate`).
+        problem: as `resolved` gives it, which both callers have done.
         """
-        problem = self.resolved(problem)
         order = self.target.library_preference.get(problem.op, ())
         choice = self.choices.get((kind, problem))
         if choice is None or choice.candidates is not self.candidates or choice.order != order:
@@ -480,6 +486,7 @@ def _dispatcher(key: str, target: Target) -> Dispatcher:
     listed: list[Candidate] = [*lib_ours.CANDIDATES]
     if "MetalPerformanceShaders" in machine.libraries:
         listed += mps.CANDIDATES
+        listed += npu.CANDIDATES
     if "cublaslt" in target.libraries:
         listed += cublaslt.CANDIDATES
     if "cusparse" in target.libraries:
@@ -523,19 +530,20 @@ def _warn_reduced_accumulation(precision: Compute, arch: str, caller: Span) -> N
     )
 
 
-def _matmul_problem[A: fp, B: fp](
-    a: Matrix[A],
-    b: Matrix[B],
-    dtype: type[FloatingPoint],
+def _matmul_problem(
+    a: Matrix,
+    b: Matrix,
+    dtypes: tuple[type[FloatingPoint], type[FloatingPoint], type[FloatingPoint]],
     target: Target,
     precision: Compute,
     epilogue: Epilogue,
     options: LibOptions | None,
     requirement: OperationRequirement | None,
 ) -> Problem:
+    """The product of `a` and `b` read and held in `dtypes`, the types of its two operands and of its result."""
     problem = Problem(
         Op.MATMUL,
-        (a.dtype, b.dtype, dtype),
+        dtypes,
         (a.shape[0], b.shape[1], a.shape[1]),
         options or LibOptions.of(target, precision),
         epilogue,
@@ -629,13 +637,14 @@ def matmul(
     stream = current_stream.get() or device.default_stream
     require_stream_owner(stream.device, device)
     precision = Compute(precision)
+    held = _read_types(a, b, device.target)[2]
     left, right = _multiplied(a, device), _multiplied(b, device)
-    held = f32 if left is not a or right is not b else product_type(a.dtype, b.dtype)
     result = out if out is not None else device._empty(held, a.shape[0], b.shape[1])
     if precision.reduced:
         caller = sys._getframe(2)
         _warn_reduced_accumulation(precision, device.target.arch, Span(caller.f_code.co_filename, caller.f_lineno, 1))
-    problem = _matmul_problem(left, right, result.dtype, device.target, precision, epilogue, options, requirement)
+    dtypes = (left.dtype, right.dtype, result.dtype)
+    problem = _matmul_problem(left, right, dtypes, device.target, precision, epilogue, options, requirement)
     dispatcher(device.target).launch(MatmulCandidate, problem, Operands(left, right, result, bias), stream)
     return result
 
@@ -681,16 +690,28 @@ def cublas_batch(a: Tensor, b: Tensor, out: Tensor) -> None:
     cublas.multiply(a, b, out, a.device.launch_stream())
 
 
+def _widened(dtype: type[FloatingPoint], target: Target) -> bool:
+    """Whether a product on `target` reads an operand of `dtype` after widening it: no library and no matrix unit
+    multiplies an element of fewer than 8 bits, nor of 8 bits on an Apple GPU, and each value of one is exact in f16."""
+    return dtype in NARROW or (isinstance(target, Apple) and dtype in EIGHT)
+
+
+def _read_types(a: Matrix, b: Matrix, target: Target) -> tuple[type[fp], type[fp], type[fp]]:
+    """The types a product of `a` and `b` reads its operands in and holds its result in: a widened operand is read as
+    f16, and the product is then held in f32."""
+    left, right = (f16 if _widened(x.dtype, target) else x.dtype for x in (a, b))
+    held = product_type(a.dtype, b.dtype) if (left, right) == (a.dtype, b.dtype) else f32
+    return left, right, held
+
+
 def _multiplied(x: Matrix, device: Device) -> Matrix:
-    """`x` as a product reads it. No library and no matrix unit multiplies an element of fewer than 8 bits, and every
-    value of one is exact in f16, so such an operand is widened into a new f16 matrix on the device first, and the
-    product is then held in f32."""
-    if x.dtype not in NARROW:
+    """`x` as a product reads it: widened into a new f16 matrix on the device where `_widened` says so."""
+    if not _widened(x.dtype, device.target):
         return x
     rows, columns = x.shape
     warnings.warn(
         f"matmul widens {rows * columns} {name_of(x.dtype)} elements into a new f16 matrix of {2 * rows * columns} "
-        "bytes: no library and no matrix unit multiplies an element of fewer than 8 bits as it is stored",
+        f"bytes: no library and no matrix unit on {device.target.arch} multiplies one as it is stored",
         PerformanceWarning,
         stacklevel=4,
     )
@@ -713,7 +734,7 @@ def explain_matmul[A: fp, B: fp](
     out: choosing a candidate never reads it, and explaining builds no plan."""
     device = _call_device(a, b)
     problem = _matmul_problem(
-        a, b, product_type(a.dtype, b.dtype), device.target, Compute(precision), epilogue, options, requirement
+        a, b, _read_types(a, b, device.target), device.target, Compute(precision), epilogue, options, requirement
     )
     return dispatcher(device.target).realized(MatmulCandidate, problem)
 

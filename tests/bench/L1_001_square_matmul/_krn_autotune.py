@@ -3,8 +3,9 @@ stage counts and block sizes, the fastest one chosen for the shape, the type and
 the autotuned Triton and Helion versions choose theirs. The operands multiply in the type they are stored in: the
 compiler takes a float narrower than 16 bits through the matrix unit in float16, which holds each of its values.
 
-The set is the schedules that came first for some card, type and shape in the sweep of 2026-11-30
-(roadmap/05-profiling/product-schedules.md), with the plain loops a device with no asynchronous copy takes.
+The set is the schedules that came first for some card, type and shape in the sweeps of 2026-11-30
+(roadmap/05-profiling/product-schedules.md), with the plain loops a device with no asynchronous copy takes: on the M4
+Pro the 32 by 32 block for the smallest product and the 64 by 32 block of 64 threads for the rest.
 """
 
 import logging
@@ -19,6 +20,8 @@ from krn.errors import CaptureError
 
 logger = logging.getLogger(__name__)
 SCHEDULES = (
+    (32, 32, 32, 1, 128),
+    (64, 32, 16, 1, 64),
     (64, 64, 16, 1, None),
     (64, 128, 16, 1, 128),
     (128, 128, 16, 1, 256),

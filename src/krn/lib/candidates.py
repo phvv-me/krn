@@ -40,6 +40,8 @@ class Mode(StrEnum):
     CUSPARSE = auto()
     HIPBLASLT = auto()
     MPS = auto()
+    MPSGRAPH = auto()
+    NPU = auto()
     MKL = auto()
     ONEDNN = auto()
 

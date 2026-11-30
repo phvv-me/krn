@@ -1,10 +1,11 @@
+from dataclasses import replace
 from functools import cache
 from hashlib import sha256
 from pathlib import Path
 
 from ..compiler.contract import Reproducibility
-from ..facts.targets import Feature, Target
-from ..frontend.geometry import Items
+from ..facts.targets import Apple, Feature, Target
+from ..frontend.geometry import Items, Tiles
 from ..la.sparse import NM, Coo, clear, spmm, spmv, spmv_coo, spmv_vector
 from ..lang.nv import loaded, nm_matmul, sparse_unit_refusal
 from ..runtime.api import Stream, default_device
@@ -60,10 +61,12 @@ class Ours(_KernelVersion, MatmulCandidate):
     guarantees = frozenset({Reproducibility.NATIVE, Reproducibility.REPEATABLE})
 
     def refusal(self, problem: Problem, target: Target) -> str | None:
-        if len(set(problem.dtypes)) != 1 or problem.dtypes[0] not in (f16, f32, f64):
+        taken = (f16, *((bf16,) if isinstance(target, Apple) else ()), f32, f64)
+        if len(set(problem.dtypes)) != 1 or problem.dtypes[0] not in taken:
+            names = [name_of(d) for d in taken]
             return (
                 "our matmul_epilogue kernel takes one F for a, b, bias and out: "
-                "all dtypes must be the same f16, f32 or f64; "
+                f"all dtypes must be the same {', '.join(names[:-1])} or {names[-1]}; "
                 f"got {', '.join(name_of(d) for d in problem.dtypes)}"
             )
         if problem.dtypes[0] == f64 and Feature.FLOAT64 not in target.features:
@@ -76,9 +79,31 @@ class Ours(_KernelVersion, MatmulCandidate):
     def run(self, problem: Problem, operands: Operands, stream: Stream) -> None:
         a, b, out = operands.a, operands.b, operands.out
         bias = operands.bias or stream.device._empty(a.dtype, 1)
-        tiling = MatmulTiling(**FLAGS[problem.epilogue])
+        flags = FLAGS[problem.epilogue]
         with stream:
-            matmul_epilogue[tiling](a, b, bias, out)
+            if (schedule := schedule_of(stream.device.target, problem)) is None:
+                matmul_epilogue[MatmulTiling(**flags)](a, b, bias, out)
+            else:
+                rows, cols, step, threads = schedule
+                launch = replace(Tiles(out.shape, (rows, cols)).blocks, threads=threads)
+                matmul_epilogue[MatmulTiling(bm=rows, bn=cols, bk=step, **flags)](a, b, bias, out, launch=launch)
+
+
+# The schedules of the product on an Apple GPU, as (rows, columns, K step, threads) of one block: the sweeps of
+# 2026-11-30 (roadmap/05-profiling/product-schedules.md#apple-schedules) put the fastest block within 2% of 64 by 64
+# with a K step of 16 and 128 threads at every size from 512 cubed up and at every type, and 1.5 to 2 times faster
+# with 32 by 32 below it. Another target takes the kernel's own 16 by 16 by 8 tile.
+APPLE_SMALL = (32, 32, 32, 128)
+APPLE_LARGE = (64, 64, 16, 128)
+APPLE_SMALL_ELEMENTS = 256 * 256
+
+
+def schedule_of(target: Target, problem: Problem) -> tuple[int, int, int, int] | None:
+    """The block of the library's own product for `problem` on `target`, or None where the kernel's default stands."""
+    if not isinstance(target, Apple):
+        return None
+    m, n, _ = problem.shape
+    return APPLE_SMALL if m * n <= APPLE_SMALL_ELEMENTS else APPLE_LARGE
 
 
 def sparse_refusal(problem: Problem, target: Target) -> str | None:

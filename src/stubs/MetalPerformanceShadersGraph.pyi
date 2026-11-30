@@ -22,6 +22,24 @@ class MPSGraphTensorData:
         self, buffer: Metal.MTLBuffer, shape: Sequence[int], data_type: int
     ) -> MPSGraphTensorData: ...
 
+class MPSGraphShapedType:
+    @classmethod
+    def alloc(cls) -> MPSGraphShapedType: ...
+    def initWithShape_dataType_(self, shape: Sequence[int], data_type: int) -> MPSGraphShapedType: ...
+
+class MPSGraphDevice:
+    @classmethod
+    def deviceWithMTLDevice_(cls, device: Metal.MTLDevice) -> MPSGraphDevice: ...
+
+class MPSGraphExecutable:
+    def encodeToCommandBuffer_inputsArray_resultsArray_executionDescriptor_(
+        self,
+        command: MetalPerformanceShaders.MPSCommandBuffer,
+        inputs: Sequence[MPSGraphTensorData],
+        results: Sequence[MPSGraphTensorData],
+        descriptor: MPSGraphExecutionDescriptor | None,
+    ) -> Sequence[MPSGraphTensorData]: ...
+
 class MPSGraphConvolution2DOpDescriptor:
     @classmethod
     def descriptorWithStrideInX_strideInY_dilationRateInX_dilationRateInY_groups_paddingLeft_paddingRight_paddingTop_paddingBottom_paddingStyle_dataLayout_weightsLayout_(
@@ -98,6 +116,17 @@ class MPSGraph:
         descriptor: MPSGraphConvolution3DOpDescriptor,
         name: str | None,
     ) -> MPSGraphTensor: ...
+    def matrixMultiplicationWithPrimaryTensor_secondaryTensor_name_(
+        self, primary: MPSGraphTensor, secondary: MPSGraphTensor, name: str | None
+    ) -> MPSGraphTensor: ...
+    def compileWithDevice_feeds_targetTensors_targetOperations_compilationDescriptor_(
+        self,
+        device: MPSGraphDevice,
+        feeds: Mapping[MPSGraphTensor, MPSGraphShapedType],
+        targets: Sequence[MPSGraphTensor],
+        operations: Sequence[MPSGraphOperation] | None,
+        descriptor: None,
+    ) -> MPSGraphExecutable: ...
     def castTensor_toType_name_(self, tensor: MPSGraphTensor, data_type: int, name: str | None) -> MPSGraphTensor: ...
     def reductionSumWithTensor_axis_name_(
         self, tensor: MPSGraphTensor, axis: int, name: str | None

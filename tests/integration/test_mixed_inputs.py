@@ -5,6 +5,7 @@ import krn
 from krn import Matrix, items, kernel, lib
 from krn import types as T
 from krn.errors import CaptureError
+from krn.facts.targets import Apple
 from krn.lib.candidates import NoCandidate
 
 
@@ -47,7 +48,8 @@ def test_a_matmul_of_f16_by_f32_is_refused_by_name_and_names_the_dtypes_on_every
     a = np.ones((4, 5), np.float16)
     b = np.ones((5, 3), np.float32)
     for device in krn.devices():
-        with pytest.raises(NoCandidate, match=r"all dtypes must be the same f16, f32 or f64; got f16, f32, f32"):
+        taken = "f16, bf16, f32 or f64" if isinstance(device.target, Apple) else "f16, f32 or f64"
+        with pytest.raises(NoCandidate, match=rf"all dtypes must be the same {taken}; got f16, f32, f32"):
             lib.matmul(krn.tensor(a, device=device), krn.tensor(b, device=device))
 
 
