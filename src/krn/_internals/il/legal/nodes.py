@@ -86,6 +86,7 @@ class RoundedOp(StrEnum):
 
 class MatrixElement(StrEnum):
     F16 = auto()
+    BF16 = auto()
     F32 = auto()
 
 

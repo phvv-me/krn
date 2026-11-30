@@ -10,10 +10,12 @@ from typing import TYPE_CHECKING
 from ..._internals.budget import BoundedMap
 from ..._internals.dataclass import value
 from ..._internals.metal_guards import metal_stream, metal_tensor
+from ...facts.targets import Apple
 from ...frontend.tensor import Tensor
 from ...layout import layout_of
-from ...runtime.api import Stream
-from ...types.numbers.floating import FloatingPoint, f16, f32
+from ...lib.candidates import Declined
+from ...runtime.api import Stream, current_stream
+from ...types.numbers.floating import FloatingPoint, bf16, f16, f32
 from ...types.numbers.scalar import Scalar
 
 if TYPE_CHECKING:
@@ -21,16 +23,18 @@ if TYPE_CHECKING:
     import MetalPerformanceShadersGraph as mpsg
 
     from ...lib.convolution.problem import Problem
+    from ...lib.graph_ir import Net
 
 TYPES: tuple[type[FloatingPoint], ...] = (f32, f16)
+PRODUCT_TYPES: tuple[type[FloatingPoint], ...] = (*TYPES, bf16)
 
 
-def takes(*tensors: Tensor) -> bool:
+def takes(*tensors: Tensor, types: tuple[type[FloatingPoint], ...] = TYPES) -> bool:
     """Whether MPSGraph reads and writes these tensors: an Apple GPU, the binding in the environment, and each tensor
-    float32 or float16, dense, and at the start of its buffer, since a graph's data names a buffer and no offset."""
+    of one of `types`, dense, and at the start of its buffer, since a graph's data names a buffer and no offset."""
     return find_spec("MetalPerformanceShadersGraph") is not None and all(
         metal_tensor(tensor) is not None
-        and tensor.dtype in TYPES
+        and tensor.dtype in types
         and tensor.view.byte_offset == 0
         and (layout := layout_of(tensor)).contiguous
         and layout.row_major
@@ -54,8 +58,90 @@ _lock = threading.Lock()
 def _code(dtype: type[Scalar]) -> int:
     import MetalPerformanceShaders as mps
 
-    codes: dict[type[Scalar], int] = {f32: mps.MPSDataTypeFloat32, f16: mps.MPSDataTypeFloat16}
+    codes: dict[type[Scalar], int] = {
+        f32: mps.MPSDataTypeFloat32,
+        f16: mps.MPSDataTypeFloat16,
+        bf16: mps.MPSDataTypeBFloat16,
+    }
     return codes[dtype]
+
+
+_products: BoundedMap[Hashable, mpsg.MPSGraphExecutable] = BoundedMap()
+
+
+def refusal(a: Tensor, b: Tensor, out: Tensor) -> str | None:
+    """Why MPSGraph cannot multiply `a` by `b` into `out`, or None where it can."""
+    if not isinstance(a.device.target, Apple):
+        return f"MPSGraph multiplies Metal buffers, and {a.device.target.arch} tensors are not"
+    if len({a.dtype, b.dtype, out.dtype}) != 1 or a.dtype not in PRODUCT_TYPES:
+        names = ", ".join(each.dtype.__name__ for each in (a, b, out))
+        return f"MPSGraph takes the product of matrices of one type, float32, float16 or bfloat16, not {names}"
+    if not takes(a, b, out, types=PRODUCT_TYPES):
+        return "MPSGraph reads dense matrices from the start of their buffers"
+    return None
+
+
+def matmul(a: Tensor, b: Tensor, out: Tensor | None = None, *, stream: Stream | None = None) -> Tensor:
+    """`out = a @ b` as one compiled graph, made once for the type and the shapes and queued on `stream` (the current
+    one) without a wait, and `out`, made in the type of `a` when none is given. The matrices share one type, float32,
+    float16 or bfloat16, which MPSGraph accumulates as the device does for it; it is the route of bfloat16, which
+    `krn.lang.apple.mps` has no type for. It raises `Declined` for anything else, naming the reason."""
+    return prepare(a, b, out, stream=stream)()
+
+
+def prepare(a: Tensor, b: Tensor, out: Tensor | None = None, *, stream: Stream | None = None) -> Callable[[], Tensor]:
+    """What `matmul` does for these matrices with the graph compiled and the buffers' tensor data made once: the call it
+    returns takes no argument, queues the product and returns `out`."""
+    import MetalPerformanceShaders as mps
+    import MetalPerformanceShadersGraph as mpsg
+
+    stream = stream or current_stream.get() or a.device.default_stream
+    if (queue := metal_stream(stream)) is None:
+        raise Declined(f"MPSGraph encodes on a Metal command queue, and a {type(stream).__name__} has none")
+    if out is None:
+        out = a.device._empty(a.dtype, a.shape[0], b.shape[1])
+    if reason := refusal(a, b, out):
+        raise Declined(reason)
+    left_held, right_held, out_held = (metal_tensor(matrix) for matrix in (a, b, out))
+    assert left_held and right_held and out_held, "a product reads and writes Metal tensors"
+    (m, k), n, code = a.shape, b.shape[1], _code(a.dtype)
+    key = (a.dtype, m, k, n)
+    with _lock:
+        if key not in _products:
+            graph = mpsg.MPSGraph.new()
+            left, right = (
+                graph.placeholderWithShape_dataType_name_(list(shape), code, None) for shape in ((m, k), (k, n))
+            )
+            result = graph.matrixMultiplicationWithPrimaryTensor_secondaryTensor_name_(left, right, None)
+            shaped = {
+                left: mpsg.MPSGraphShapedType.alloc().initWithShape_dataType_([m, k], code),
+                right: mpsg.MPSGraphShapedType.alloc().initWithShape_dataType_([k, n], code),
+            }
+            device = mpsg.MPSGraphDevice.deviceWithMTLDevice_(left_held.buffer.device())
+            _products[key] = graph.compileWithDevice_feeds_targetTensors_targetOperations_compilationDescriptor_(
+                device, shaped, [result], None, None
+            )
+        executable = _products[key]
+    data = [
+        mpsg.MPSGraphTensorData.alloc().initWithMTLBuffer_shape_dataType_(each.buffer, list(matrix.shape), code)
+        for each, matrix in zip((left_held, right_held, out_held), (a, b, out), strict=True)
+    ]
+    result_tensor = out
+
+    def encode(command: Metal.MTLCommandBuffer) -> Metal.MTLCommandBuffer:
+        wrapped = mps.MPSCommandBuffer.commandBufferWithCommandBuffer_(command)
+        executable.encodeToCommandBuffer_inputsArray_resultsArray_executionDescriptor_(
+            wrapped, data[:2], data[2:], None
+        )
+        return wrapped.commandBuffer()
+
+    def run() -> Tensor:
+        queue.encode(encode)
+        stream.produced((result_tensor,))
+        stream.keep(a, b, result_tensor)
+        return result_tensor
+
+    return run
 
 
 def _run(key: Hashable, build: Callable[[], Built], operands: Sequence[Tensor], out: Tensor, stream: Stream) -> None:
@@ -209,3 +295,131 @@ def scan(
     key = ("scan", source.dtype, tuple(source.shape), axis, product, exclusive, reverse)
     build = partial(_scanned, source, axis, product=product, exclusive=exclusive, reverse=reverse)
     _run(key, build, (source,), out, stream)
+
+
+_executables: BoundedMap[Hashable, tuple[mpsg.MPSGraphExecutable, tuple[int, ...], tuple[int, ...]]] = BoundedMap()
+_SQRT_HALF = 0.7071067811865476
+
+
+def _lowered(program: Net, device: Metal.MTLDevice) -> tuple[mpsg.MPSGraphExecutable, tuple[int, ...], tuple[int, ...]]:
+    """The whole `program` as one compiled executable for `device`, and, for each input and output of the program, its
+    position among the executable's feeds and results, which the executable orders as it likes."""
+    import MetalPerformanceShadersGraph as mpsg
+
+    graph = mpsg.MPSGraph.new()
+    code = _code(program.ops[program.inputs[0]].dtype)
+    values: dict[int, mpsg.MPSGraphTensor] = {}
+
+    def constant(number: float) -> mpsg.MPSGraphTensor:
+        return graph.constantWithScalar_dataType_(number, code)
+
+    def sigmoid(x: mpsg.MPSGraphTensor) -> mpsg.MPSGraphTensor:
+        return graph.sigmoidWithTensor_name_(x, None)
+
+    for op in program.ops:
+        if op.name == "input":
+            values[op.id] = graph.placeholderWithShape_dataType_name_(list(op.shape), code, None)
+            continue
+        x, y = values[op.inputs[0]], values[op.inputs[-1]]
+        match op.name:
+            case "matmul":
+                values[op.id] = graph.matrixMultiplicationWithPrimaryTensor_secondaryTensor_name_(x, y, None)
+            case "add" | "bias":
+                values[op.id] = graph.additionWithPrimaryTensor_secondaryTensor_name_(x, y, None)
+            case "sub":
+                values[op.id] = graph.subtractionWithPrimaryTensor_secondaryTensor_name_(x, y, None)
+            case "mul":
+                values[op.id] = graph.multiplicationWithPrimaryTensor_secondaryTensor_name_(x, y, None)
+            case "relu":
+                values[op.id] = graph.reLUWithTensor_name_(x, None)
+            case "sigmoid":
+                values[op.id] = sigmoid(x)
+            case "tanh":
+                values[op.id] = graph.tanhWithTensor_name_(x, None)
+            case "exp":
+                values[op.id] = graph.exponentWithTensor_name_(x, None)
+            case "neg":
+                values[op.id] = graph.negativeWithTensor_name_(x, None)
+            case "silu":
+                values[op.id] = graph.multiplicationWithPrimaryTensor_secondaryTensor_name_(x, sigmoid(x), None)
+            case "gelu":
+                scaled = graph.multiplicationWithPrimaryTensor_secondaryTensor_name_(x, constant(_SQRT_HALF), None)
+                erf = graph.erfWithTensor_name_(scaled, None)
+                one_plus = graph.additionWithPrimaryTensor_secondaryTensor_name_(erf, constant(1.0), None)
+                half = graph.multiplicationWithPrimaryTensor_secondaryTensor_name_(x, constant(0.5), None)
+                values[op.id] = graph.multiplicationWithPrimaryTensor_secondaryTensor_name_(half, one_plus, None)
+            case "softmax":
+                values[op.id] = graph.softMaxWithTensor_axis_name_(x, op.axis, None)
+            case "sum" | "mean" | "max":
+                if op.name == "sum":
+                    folded = graph.reductionSumWithTensor_axis_name_(x, op.axis, None)
+                elif op.name == "mean":
+                    folded = graph.meanOfTensor_axes_name_(x, [op.axis], None)
+                else:
+                    folded = graph.reductionMaximumPropagateNaNWithTensor_axis_name_(x, op.axis, None)
+                values[op.id] = graph.reshapeTensor_withShape_name_(folded, list(op.shape), None)
+            case "transpose":
+                values[op.id] = graph.transposeTensor_permutation_name_(x, list(op.perm), None)
+            case other:
+                raise Declined(f"MPSGraph has no lowering for the operation {other}")
+    feeds = {
+        values[id]: mpsg.MPSGraphShapedType.alloc().initWithShape_dataType_(list(program.ops[id].shape), code)
+        for id in program.inputs
+    }
+    targets = [values[id] for id in program.outputs]
+    compiled = graph.compileWithDevice_feeds_targetTensors_targetOperations_compilationDescriptor_(
+        mpsg.MPSGraphDevice.deviceWithMTLDevice_(device), feeds, targets, None, None
+    )
+    fed, made = list(compiled.feedTensors()), list(compiled.targetTensors())
+    return (
+        compiled,
+        tuple(fed.index(values[id]) for id in program.inputs),
+        tuple(made.index(values[id]) for id in program.outputs),
+    )
+
+
+def prepare_graph(program: Net, *tensors: Tensor) -> Callable[[], None]:
+    """What running `program` on `tensors` (its inputs, then its outputs) does, with the executable compiled once for the
+    graph and the buffers' tensor data made once: the call it returns queues the whole graph as one MPSGraph executable.
+    It raises `Declined` for a tensor MPSGraph cannot read, naming it."""
+    import MetalPerformanceShaders as mps
+    import MetalPerformanceShadersGraph as mpsg
+
+    stream = current_stream.get() or tensors[0].device.default_stream
+    if (queue := metal_stream(stream)) is None:
+        raise Declined(f"MPSGraph encodes on a Metal command queue, and a {type(stream).__name__} has none")
+    if not isinstance(tensors[0].device.target, Apple):
+        raise Declined(f"MPSGraph runs on Apple GPUs, and {tensors[0].device.target.arch} is not one")
+    if not takes(*tensors, types=PRODUCT_TYPES):
+        raise Declined("MPSGraph reads dense float32, float16 or bfloat16 tensors from the start of their buffers")
+    held = [metal_tensor(each) for each in tensors]
+    assert all(held), "a graph reads and writes Metal tensors"
+    device = next(each for each in held if each is not None).buffer.device()
+    key = (program.key, device.registryID())
+    with _lock:
+        if key not in _executables:
+            _executables[key] = _lowered(program, device)
+        executable, feed_order, result_order = _executables[key]
+    count = len(program.inputs)
+    data = [
+        mpsg.MPSGraphTensorData.alloc().initWithMTLBuffer_shape_dataType_(
+            each.buffer, list(tensor.shape), _code(tensor.dtype)
+        )
+        for each, tensor in zip(held, tensors, strict=True)
+        if each is not None
+    ]
+    inputs = [data[feed_order.index(slot)] for slot in range(count)]
+    results = [data[count + result_order.index(slot)] for slot in range(len(program.outputs))]
+    outputs = tensors[count:]
+
+    def encode(command: Metal.MTLCommandBuffer) -> Metal.MTLCommandBuffer:
+        wrapped = mps.MPSCommandBuffer.commandBufferWithCommandBuffer_(command)
+        executable.encodeToCommandBuffer_inputsArray_resultsArray_executionDescriptor_(wrapped, inputs, results, None)
+        return wrapped.commandBuffer()
+
+    def run() -> None:
+        queue.encode(encode)
+        stream.produced(outputs)
+        stream.keep(*tensors)
+
+    return run

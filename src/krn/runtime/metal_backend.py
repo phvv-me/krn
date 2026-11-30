@@ -126,10 +126,36 @@ class CommandBatch:
 
     def _open(self) -> tuple[MTLCommandBuffer, MTLComputeCommandEncoder]:
         """The open command buffer and its encoder, made when none is open. The caller holds the lock."""
-        if (command := self._command) is None or (encoder := self._encoder) is None:
+        if (command := self._command) is None:
             command = self._command = self._queue.commandBuffer()
+        if (encoder := self._encoder) is None:
             encoder = self._encoder = command.computeCommandEncoder()
         return command, encoder
+
+    def encode(self, work: Callable[[MTLCommandBuffer], None]) -> MTLCommandBuffer:
+        """Encode a vendor kernel into the open command buffer, between the dispatches before it and those after, which
+        take a new encoder: the vendor encodes its own, so the open one ends first. It saves the command buffer a
+        vendor kernel would take, and its commit."""
+        with self._lock:
+            if (command := self._command) is None:
+                command = self._command = self._queue.commandBuffer()
+            if (encoder := self._encoder) is not None:
+                encoder.endEncoding()
+                self._encoder = self._pipeline = None
+                self._bound = {}
+            work(command)
+            self._count += 1
+            if self._count >= BATCH:
+                self._commit_open(command)
+            return command
+
+    def _commit_open(self, command: MTLCommandBuffer) -> None:
+        """Commit the open buffer, whose encoder may have ended. The caller holds the lock."""
+        if (encoder := self._encoder) is not None:
+            encoder.endEncoding()
+        command.commit()
+        self._command = self._encoder = self._pipeline = None
+        self._bound, self._count = {}, 0
 
     def append(self, dispatch: Dispatch) -> MTLCommandBuffer:
         """Encode `dispatch` into the open command buffer and return that buffer."""
@@ -147,8 +173,7 @@ class CommandBatch:
         with self._lock:
             if (open_command := self._command) is None or (command is not None and command is not open_command):
                 return None
-            assert self._encoder is not None
-            self._commit(open_command, self._encoder)
+            self._commit_open(open_command)
             return open_command
 
 
@@ -343,6 +368,17 @@ class AppleStream(Stream, MetalStream):
         command.commit()
         observe(command, dispatch.name, dispatch.grid, dispatch.threads, dispatch.shared_bytes)
         return command
+
+    def flush(self) -> None:
+        """Commit the device's open command buffer, so the work in it starts now and not at the next wait."""
+        self._device.commands.commit()
+
+    def encode_open(self, work: Callable[[MTLCommandBuffer], None]) -> MTLCommandBuffer:
+        """Encode a vendor kernel into the device's open command buffer, which the kernels before and after share with
+        it, and return that buffer; it is committed with them. A vendor kernel that commits and continues its buffer
+        (MPSGraph's) takes `encode`."""
+        self._refuse_capture("a vendor kernel")
+        return self._device.commands.encode(work)
 
     def encode(self, work: Callable[[MTLCommandBuffer], MTLCommandBuffer | None]) -> MTLCommandBuffer:
         self._refuse_capture("a vendor kernel")

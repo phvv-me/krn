@@ -28,7 +28,7 @@ SM89 = NV[89]
 UNIT = (Feature.TENSOR_CORE,)
 OPERANDS = (F16, BF16)
 NARROW = (fp(4, 3), fp(5, 2), fp(3, 2), fp(2, 3), F4E2M1)
-BLOCKS = (F16, F32)
+BLOCKS = (F16, BF16, F32)
 APPLE_BLOCK = (8, 8)
 LDMATRIX_BYTES = ("sm_120a", "sm_121a")
 

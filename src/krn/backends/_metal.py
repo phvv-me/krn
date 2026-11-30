@@ -168,6 +168,16 @@ class MetalStream(ABC):
         the vendor committed the given one and went on in another (an MPSGraph does), else None."""
 
     @abstractmethod
+    def encode_open(self, work: Callable[[MTLCommandBuffer], None]) -> MTLCommandBuffer:
+        """Encode `work` into the device's open command buffer, which the launches before and after share, and return
+        it; it is committed with them. For a vendor kernel that encodes on the buffer it is given and does not commit it
+        (MPS's matrix multiplication); one that goes on in another buffer takes `encode`."""
+
+    @abstractmethod
+    def flush(self) -> None:
+        """Commit the device's open command buffer, so the work in it starts now and not at the next wait."""
+
+    @abstractmethod
     def defer_print(self, flush: Callable[[], None]) -> None:
         """Queue the flush of a launch's printed lines, which runs when a marker after the launch settles."""
 

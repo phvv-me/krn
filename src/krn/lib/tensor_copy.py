@@ -34,20 +34,21 @@ def contiguous[E: T.Scalar](source: Tensor[E]) -> Tensor[E]:
     """A device tensor of the same shape and element type, in contiguous storage the device allocates for it, for a
     rank-one to rank-three source. A matrix is copied in tiles of 4 to 16 KiB (`COPY_TILE`, by whether its element is
     wider than 2 bytes): whole lines of memory a row, and for a transposed source a stage in shared memory."""
+    out = source.device._empty(source.dtype, *source.shape)
+    copy_into(source, out)
+    return out
+
+
+def copy_into[E: T.Scalar](source: Tensor[E], out: Tensor[E]) -> None:
+    """`source` into `out`, a tensor of its shape and element type, for a rank-one to rank-three source."""
     match source.shape:
         case (_,):
-            launch = copy_vector
+            copy_vector(source, out)
         case (_, _):
-            launch = copy_matrix
+            copy_matrix(source, out, *COPY_TILE[from_sketch(source.dtype).storage_bytes > 2])
         case (_, _, _):
-            launch = copy_cube
+            copy_cube(source, out)
         case _:
             raise TypeError(
                 f"a contiguous copy takes a tensor of rank 1 to 3, and this tensor has rank {len(source.shape)}"
             )
-    out = source.device._empty(source.dtype, *source.shape)
-    if len(source.shape) == 2:
-        launch(source, out, *COPY_TILE[from_sketch(source.dtype).storage_bytes > 2])
-    else:
-        launch(source, out)
-    return out

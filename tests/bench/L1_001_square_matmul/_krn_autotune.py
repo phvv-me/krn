@@ -5,7 +5,8 @@ compiler takes the matrix instruction that multiplies a float of 8 bits or fewer
 step of 32 or more) where the target has one, and otherwise runs it in float16, which holds each of its values.
 
 The set is the schedules that came first for some card, type and shape in the sweeps of 2026-11-30
-(roadmap/05-profiling/product-schedules.md), with the plain loops a device with no asynchronous copy takes.
+(roadmap/05-profiling/product-schedules.md), with the plain loops a device with no asynchronous copy takes: on the M4
+Pro the 32 by 32 block for the smallest product and the 64 by 32 block of 64 threads for the rest.
 """
 
 import logging
@@ -20,6 +21,8 @@ from krn.errors import CaptureError
 
 logger = logging.getLogger(__name__)
 SCHEDULES = (
+    (32, 32, 32, 1, 128),
+    (64, 32, 16, 1, 64),
     (64, 64, 16, 1, None),
     (64, 128, 16, 1, 128),
     (128, 128, 16, 1, 256),

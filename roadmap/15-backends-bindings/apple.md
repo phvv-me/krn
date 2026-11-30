@@ -39,31 +39,123 @@ Owner, 2026-11-08: f64 on the Apple GPU is refused with krn's explained error, n
 ### [~] Apple CPU backend {#apple-cpu}
 **Do.** An llvmlite in-process JIT of the same LLVM IR with a host triple, Accelerate for libraries. Reduction reordering only through a `krn.configure` mode. **Check.** The working examples run on the M4 Pro CPU against NumPy.
 
-### [ ] NPU surface {#apple-npu}
-**Do.** An open, experimental surface in `krn.lang.apple.npu`: MIL programs through the private in-memory compiler, IOSurface buffers shared with the GPU, shared events, and precisions beyond fp16 where they exist. Known limits: fp16 only today, at most 127 programs per process. **Check.** The GPU and NPU split matmul (17.8 TFLOP/s at 2048³) as an example, with energy measured.
+### [~] Apple's devices as general tools {#apple-general-tools}
+Owner, 2026-11-30: "yes, we need to make them bodies of general and built them flexibly into the framework so end users
+can use the neural engine and mps tools easily. We should make a general graph tool and maybe a system to call tensor
+cores, neural engine and such generally"; "ok to call the private apis, lets just create a simple and clear interface for
+it". Built the same day on the M4 Pro; what a user writes, what each device runs, and what is refused by name:
 
-### [ ] Shared allocation across Apple devices {#apple-shared-alloc}
+**One private module, one public surface.** Every call of the Neural Engine's private classes (`_ANEInMemoryModel`,
+`_ANERequest`, `_ANEIOSurfaceObject`) and of IOSurface is in `krn._internals.apple.ane` and typed by
+`src/stubs/objc.pyi`; no other module reaches them. `krn.lang.apple.npu` is the public surface: `unavailable()` says why
+the engine cannot run on a machine, `program(key, mil)` compiles and loads a MIL program once for a key, `LOADED` is the
+cap (100 of the daemon's 128, the oldest unloaded past it), `Program.evaluate(inputs, outputs)` runs it on krn tensors in
+place and returns when it has finished, `unload_all()` gives the programs back, and `matmul` is the float16 product with
+the GPU's share (`rows_of`). Whatever the engine does not take raises `Declined` with the reason.
+
+**Plain functions of tensors.** `krn.lang.apple.mps.matmul` (float16, float32, or float16 into float32, a transposed view
+read by a flag, `first=` for the rows another device leaves), `mpsgraph.matmul` (float32, float16, bfloat16),
+`mpsgraph.convolve`, `reduce` and `scan`, and `npu.matmul` each multiply or run in place in the tensors' buffers on the
+current stream with no copy, raise `Declined` naming the reason for what they do not take, and have a `prepare` that
+builds once what a call builds every time (the MPS kernel and matrices, the compiled graph and its tensor data, the
+engine's program and surfaces) and returns what runs it.
+
+**The host `@` is one `General`.** `krn.lib.lib.multiplied` has krn's own kernel and the library's dispatcher as its
+portable body and, on an Apple GPU, the bodies `npu`, `mps` and `mpsgraph` (`@multiplied.on(Apple, label=...)`), none a
+`Candidate` any more. The first call of a problem class times each body that takes it, in steady state and with the
+first calls of a library left out (MPSGraph takes about 40 to settle), keeps the fastest (the first within 5% of it in
+the order the bodies were written), and later calls of the class run it. `Lib(mode=...)` or `Lib(matmul=...)` pins a call
+to a body by label (`"vendor"` to the device's, `"ours"` to the portable one), a call under graph capture runs the
+portable body, and `explain_matmul(...).algorithm` names the body. A pin that the body cannot honor is refused by name,
+as a pin of a library the device lacks is.
+
+**A plan is a call made once.** `lib.plan_matmul(a, b)` returns a `MatmulPlan`: the fastest body is chosen by timing each
+body's prepared run, what the body builds every call is built once, and `plan()` queues the product and returns `out`.
+Making the plan runs the product once. `General.plan` is general: any host function with `prepare` functions on its
+bodies has plans. MPS now encodes into the device's open command buffer with the kernels around it (one commit for 64,
+where a vendor kernel took a command buffer and a commit of its own), and the empty bias of our product is made once for
+each device, in a tensor of 4,096 elements, since a launch passing a one element tensor cost 15 microseconds more.
+
+**The graph tool.** `krn.lib.graph.Graph` records the products, element-wise operations (`+ - * neg`, relu, gelu, silu,
+sigmoid, tanh, exp), a row bias, a softmax, the sum, mean and max of an axis, and a transpose of the values a user
+writes with, nothing running, the shape and type of each operation known as it is made; `compile()` freezes it and
+`compiled(*tensors)` returns a tuple of outputs, or `compiled.plan(*tensors)` a plan that runs it again. It is one
+`General` (`executed`): the portable body replays the operations as krn's own tensor operations and `lib.matmul`, on
+every device; on an Apple GPU `mpsgraph` lowers the whole graph to one compiled MPSGraph executable, and `npu` lowers it
+to one Neural Engine program where every operation (the product, `+ - *`, the bias, relu, sigmoid, tanh, exp, gelu, silu,
+softmax and the transpose, each probed against NumPy), every type (float16) and every shape (whole rows of 32 up to
+16,384) is one the engine takes and every input and output stands on a page. A body that does not take the graph says
+why, and the pin of one a device has no graph for is refused by name. On the M4 Pro at 2048 cubed `gelu(x @ w + r)` runs
+in 2.05 ms on the engine, 5.40 on MPSGraph and 5.96 as krn's operations, and `softmax(q @ k^T)` in 2.51, 6.13 and 4.49
+(`#apple-graph-measured`). Not built: a convolution (it lowers to `mpsgraph.convolve`, which exists, and to the engine's
+`conv`, which needs the weights as a program constant), a reduction on the engine (its result is a vector too small to
+stand on a page), a batched product, weights as constants, a graph with several element types, and a lowering of the
+graph on a card (cuDNN's graph API, or a CUDA graph of krn's operations).
+
+**A matrix engine asked for by name.** `krn.lib.engines.engines(device)` lists the units the target's facts say it has:
+the tensor cores of an NVIDIA GPU (`Target.tensor_core`, `matrix_instruction`), the simdgroup matrix of an Apple GPU and
+the Neural Engine where the library has it, each with the pairs of types it takes. `engines.matmul(a, b,
+engine="neural engine")` multiplies on the one named, `engines.explain(a, b, engine=...)` says what forms the product (the
+PTX `mma.sync` of the pair, the unit's 8x8x8 block, the MIL program), and a name the device lacks or types the unit does
+not multiply are refused with the names the device has. The M5's tensor units and a card's block-scaled forms join the
+list when their facts are in the target. The units a kernel's own `@` of tiles forms products on are the same ones, so
+this is the host call of what the matrix pass already does.
+
+**Open.** The engine as a body of `conv` (weights as constants, 14 TFLOP/s at 2048 cubed in the study), the graph's
+lowering on a card, a reduction on the engine, the engine's energy beside the GPU's (not measured), and a convolution in
+the graph tool.
+
+### [~] NPU surface {#apple-npu}
+Built 2026-11-30 (`krn.lang.apple.npu`, [study](apple-study.md#apple-npu-built)): float16 products compiled to MIL
+(`matmul` of two run-time inputs), loaded through the private in-memory compiler, at most 100 programs at once (the
+oldest is unloaded past that; the process holds about 128), and evaluated on IOSurfaces that wrap the pages of Metal
+buffers, so the engine reads and writes a krn tensor in place. Open: shared events, precisions beyond fp16, the
+convolution that bakes a constant weight into the program (14.0 TFLOP/s at 2048³ against 9.9 for run-time operands,
+unbuilt since a product of two tensors has no constant), and the energy of a product. **Do.** The remaining pieces.
+**Check.** The split matmul as an example, with energy measured against the GPU alone.
+
+### [~] Shared allocation across Apple devices {#apple-shared-alloc}
 Depends: #allocator-contract
-**Do.** `krn.memory.shared(shape, dtype, devices=(...))` allocates one IOSurface-backed buffer and aliases it on each named device with no copy: the GPU through a no-copy Metal buffer over the surface, the CPU through its base address, the NPU through the surface itself. It replaces the deferred memory-unified decision (D5). A device that cannot alias it raises `NotImplementedError` naming the device. **Check.** An example writes on the CPU, reads on the GPU and the NPU, and agrees with NumPy with zero copies (the host and device addresses match).
+Found 2026-11-30: an IOSurface created with the `IOSurfaceAddress` property wraps the pages of a Metal buffer, so a krn
+tensor is readable by the NPU in place with no allocation API at all (`npu.surface_of`, one surface for a buffer's
+life); the Metal buffers `newBufferWithLength` makes start on a page. A matrix that is a view, strided, transposed or
+in a buffer off a page is refused by name and the next route takes it. **Do.** `krn.memory.shared(shape, dtype,
+devices=(...))` still waits for #allocator-contract: it would allocate one IOSurface-backed buffer and alias it on each
+named device, which the wrapping already does for an existing one. It replaces the deferred memory-unified decision
+(D5). **Check.** An example writes on the CPU, reads on the GPU and the NPU, and agrees with NumPy with zero copies (the
+host and device addresses match).
 
-### [ ] NPU library route for matmul {#apple-npu-route}
+### [x] NPU library route for matmul {#apple-npu-route}
 Depends: #apple-npu #apple-shared-alloc
-Measured on the M4 Pro (2026-11-30, [study](apple-study.md#apple-study-npu)): a float16 product with a constant
-operand runs 1.70, 10.11, 14.03 and 8.26 TFLOP/s on the NPU at 512³, 1024³, 2048³ and 4096³, against 0.67, 4.11, 5.62
-and 6.02 for MPS on the GPU. It is a route of the host `@`, admitted only for float16 operands and result.
-**Do.** `krn.lang.apple.npu` compiles matmul and 1x1 convolution to MIL (fp16, channels-first), caches the compiled program by shape, and counts loaded programs against the 127 limit. Admitted only where it measures better than the GPU in time or energy (owner, 2026-11-08). **Check.** Matmul on the NPU agrees with an fp32 NumPy reference within the fp16 bound, and the refusal for an unsupported operation names the feature and the NPU.
+Done 2026-11-30: `npu.Npu` is a candidate of `lib.matmul` (the host `@`), admitted for float16 operands and a float16
+result whose extents are multiples of 32 up to 16,384, and only where the model of `rows_of` says it beats the GPU by
+8% (from 1024³, which measured 347 microseconds against 368, 1.06 times; 2048³ 2.2 times, 4096³ 2.2 times). It is the
+first of the static order of an Apple target (`npu`, `mps`, `mpsgraph`, `ours`) and `lib.explain_matmul` names it; the eighth call's
+contest of the library still runs where the product takes under 5 ms. A wider type is refused by name (`float16`), a
+program the daemon refuses declines to the next route, and a graph capture never takes it. The study's convolution form
+with a constant weight is not built. Measured table: [product-schedules](../05-profiling/product-schedules.md#apple-matmul-table).
+**Do.** Nothing open on the route. **Check.** `tests/integration/test_matmul_float16_routes.py` runs sizes that take
+MPS, the engine alone and a split, and the pinned route, against NumPy within the float16 bound.
 
-### [ ] Split dispatch across devices {#apple-split}
+### [x] Split dispatch across devices {#apple-split}
 Depends: #apple-npu-route
-**Do.** `krn.split(op, out, {gpu: 0.25, npu: 0.75})` partitions the output rows by the given fraction and launches each part on its device, ordered with events (shared events on the NPU side), returning one completion. The fraction is given or measured, never hidden. **Check.** The split matmul example reproduces the 17.8 TFLOP/s result at 2048³ (research/backend-study/ane/) and agrees with NumPy, with energy measured against GPU alone.
+Done 2026-11-30 inside the route, not as a public `krn.split`: the engine takes the first `rows_of(m, n, k)` rows of
+the output and MPS the rest, MPS's command buffer committed first and the engine's evaluation, which blocks the host,
+running while it works (the ten shapes of the [study](apple-study.md#apple-npu-built) at 1.3 to 2.25 times MPS). The
+fraction is measured per shape and carried by a model of the two devices. **Do.** A public `krn.split(op, out,
+{gpu: 0.25, npu: 0.75})` waits for a second consumer of the idea; the events of the NPU side are not built, the host
+blocks. **Check.** The 2048³ product splits 0.61 and runs 13.1 TFLOP/s (1,315 microseconds, `final-f16.jsonl`; the study measured 13.6 at 0.625 and 17.8 with a
+constant weight), and agrees with NumPy.
 
-### [ ] A product's ring filled by plain loads {#apple-register-ring}
-**Do.** On a target with no asynchronous copy, a product's operand stages are two threadgroup slots: each step loads the
-next tile into registers, multiplies from the current slot, then stores the registers into the other slot, with one
-barrier a step (the double-buffered GEMM of yaroslavvb/m5-gemm, 3.2 times single-buffered at 1024² on an M5 Max and
-even at 4096², [study](apple-study.md#apple-study-instead)). **Check.** The product sweep of
-`05-profiling/product-schedules.md` on the M4 Pro with and without it; it becomes what a loop that leaves `stages` out
-takes on Apple only where it measures faster.
+### [~] A product's ring filled by plain loads {#apple-register-ring}
+Built and measured 2026-11-30 ([study](apple-study.md#apple-ring-measured)): correct, and 15 to 45% slower than the
+plain loop at every schedule of the sweep on the M4 Pro (float16 1024³: 548 against 448 microseconds at 64 by 64 tiles
+and a K step of 32; 4096³: 34,113 against 26,259). A loop that leaves `stages` out therefore stays the plain loop on
+Apple, and a written `stages=2` runs the ring (a larger count is refused by name). The cause of the slowness is not
+found: the stage rows' bank conflicts, the optimizer, the load alignment, the memory traffic and the schedule were each
+ruled out by a measurement, and the plain loop itself is 15% under MPS and MLX. **Do.** Find what bounds the plain
+loop with the GPU's instruction trace; the ring is worth another measurement on an M5, whose scheduler may differ.
+**Check.** The product sweep of `05-profiling/product-schedules.md` on the M4 Pro, ring against plain: done.
 
 ### [ ] Probe the hidden asynchronous copy {#apple-async-probe}
 **Do.** One kernel that calls `air.simdgroup_async_copy_2d` from krn's printed AIR, compiled on the M4 Pro under macOS 26,

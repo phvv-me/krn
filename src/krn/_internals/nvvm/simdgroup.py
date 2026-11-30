@@ -1,4 +1,4 @@
-from ...compiler.dtypes import F16, F32, Dtype
+from ...compiler.dtypes import BF16, F16, F32, Dtype
 from ...compiler.matrix import MMA_COLS, MMA_ROWS
 from ...errors import Span
 from .address import SHARED_SPACE, TileAddress
@@ -11,6 +11,12 @@ STORE = "air.simdgroup_matrix_8x8_store.v64f32.p3f32"
 DEVICE_STORE = "air.simdgroup_matrix_8x8_store.v64f32.p1f32"
 BLOCKS = {
     F16: ("half", "<64 x half>", "air.simdgroup_matrix_8x8_load.v64f16.p3f16", "v64f32.v64f16.v64f16.v64f32"),
+    BF16: (
+        "bfloat",
+        "<64 x bfloat>",
+        "air.simdgroup_matrix_8x8_load.v64bf16.p3bf16",
+        "v64f32.v64bf16.v64bf16.v64f32",
+    ),
     F32: ("float", "<64 x float>", "air.simdgroup_matrix_8x8_load.v64f32.p3f32", "v64f32.v64f32.v64f32.v64f32"),
 }
 

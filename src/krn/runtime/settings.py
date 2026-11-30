@@ -139,6 +139,8 @@ LIB_MODES = frozenset(
         "cusparse",
         "hipblaslt",
         "mps",
+        "mpsgraph",
+        "npu",
         "mkl",
         "onednn",
     )

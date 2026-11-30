@@ -5,9 +5,11 @@ says whether it can run the problem, and the survivors are ordered: the user's f
 measured winner on disk, the static preference per vendor, and a lazy measurement on the eighth call of a key. A
 refusal carries its reason and never falls back silently, and `lib.explain_matmul` names the candidate and the
 guarantee without enqueuing anything. Plan-time options live in one frozen dataclass whose result-changing fields are
-part of every key. On the Apple GPU the preference is ours first and MPS second, so the fused epilogue runs in our
-kernel there; on NVIDIA the vendor library goes first. The example checks the block against NumPy whichever candidate
-ran, and the second multiply runs under a REPEATABLE scope, so only its call pays for bit repeatability.
+part of every key. On the Apple GPU the preference is the Neural Engine, MPS, MPSGraph and our kernel, and the first
+that takes the problem runs it: a large float16 product runs on the Neural Engine beside the GPU's MPS, a bfloat16 one
+in MPSGraph, and the fused epilogue, which no library there fuses, in our kernel; on NVIDIA the vendor library goes
+first. The example checks the block against NumPy whichever candidate ran, and the second multiply runs under a
+REPEATABLE scope, so only its call pays for bit repeatability.
 
 Milestone: 6
 Topics: vendor libraries, dispatch, lib.matmul, explain, measured selection

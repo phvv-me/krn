@@ -5,8 +5,8 @@ import pytest
 import krn
 from krn import lib
 from krn import types as T
-from krn.errors import TargetError
-from krn.facts.targets import NV, Feature
+from krn.errors import PerformanceWarning, TargetError
+from krn.facts.targets import NV, Apple, Feature
 from krn.lang.nv.cublaslt import version
 from krn.lib.candidates import NoCandidate
 from krn.runtime.host import Device
@@ -116,7 +116,7 @@ def test_emulated_float64_names_its_library_routine_and_mode_in_the_receipt() ->
 
 
 @pytest.mark.parametrize("shape", FP8_SHAPES)
-def test_fp8_product_runs_in_the_tn_layout_from_sm_89_and_is_refused_by_name_elsewhere(
+def test_fp8_product_runs_in_the_tn_layout_from_sm_89_widens_on_apple_and_is_refused_by_name_elsewhere(
     shape: tuple[int, int, int],
 ) -> None:
     left, right = (part.astype(ml_dtypes.float8_e4m3fn) for part in _operands(shape, "normal"))
@@ -125,6 +125,17 @@ def test_fp8_product_runs_in_the_tn_layout_from_sm_89_and_is_refused_by_name_els
         fp8_sm89 = isinstance(device.target, NV) and device.target.sm >= 89
         for out_type, rtol in ((T.bf16, RTOL_BF16), (T.f32, RTOL_FP8_F32)):
             out = krn.empty((shape[0], shape[2]), dtype=out_type, device=device)
+            if isinstance(device.target, Apple):
+                # the operands widen to f16, which MPS multiplies into f32 and into f16, and into no bf16
+                if out_type is T.bf16:
+                    with pytest.raises(NoCandidate, match="got f16, f16, bf16"):
+                        lib.matmul(x, y, out=out)
+                    continue
+                with pytest.warns(PerformanceWarning, match="widens"):
+                    lib.matmul(x, y, out=out)
+                _assert_normwise(out.numpy(), left.astype(np.float64) @ right.astype(np.float64), rtol)
+                assert lib.explain_matmul(x, y).algorithm == "mps"
+                continue
             if not fp8_sm89:
                 with pytest.raises(NoCandidate, match="f8e4m3fn"):
                     lib.matmul(x, y, out=out)

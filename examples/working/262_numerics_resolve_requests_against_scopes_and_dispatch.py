@@ -21,7 +21,6 @@ import krn
 from krn import Reproducibility, configure, lib
 from krn.compiler.resolve import OperationRequirement
 from krn.errors import SettingError
-from krn.lang.apple.mps import CANDIDATES as MPS
 from krn.lang.nv.cublaslt import CANDIDATES as CUBLASLT
 from krn.lib.candidates import MatmulCandidate, NoCandidate
 
@@ -29,8 +28,8 @@ log = logging.getLogger("262_numerics_resolve_requests_against_scopes_and_dispat
 
 
 def vendor_candidate(device: krn.host.Device) -> MatmulCandidate | None:
-    """The vendor matmul that the device's target names: MPS on Apple, cuBLASLt on NVIDIA, none on a CPU here."""
-    return next((c for c in (*MPS, *CUBLASLT) if c.name in device.target.libraries), None)
+    """The vendor matmul candidate that the device's target names: cuBLASLt on NVIDIA, none on a CPU or an Apple GPU."""
+    return next((c for c in CUBLASLT if c.name in device.target.libraries), None)
 
 
 def main() -> None:
