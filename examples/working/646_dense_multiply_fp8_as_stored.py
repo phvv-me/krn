@@ -65,9 +65,19 @@ def main() -> None:
         np.testing.assert_array_equal(multiply[device](Product(), x, y).numpy(), want)
         instruction = device.target.matrix_instruction(TYPES[left][1], TYPES[right][1])
         said = [why for _, what, why in multiply.explain(Product(), x, y).decisions if what.startswith("instruction")]
-        assert (instruction is None) == (not said) and all(why.startswith(instruction or "") for why in said)
+        if instruction:
+            assert len(said) == 1 and said[0].startswith(instruction), said
+        else:  # the pair has no instruction here: the operands convert to float16 and take its, or the register route
+            assert all(".f16.f16." in why.split(":")[0] for why in said), said
         log.info(
-            "%s %s by %s, %dx%dx%d exact: %s", level, left, right, m, k, n, said[0].split(":")[0] if said else "float16"
+            "%s %s by %s, %dx%dx%d exact: %s",
+            level,
+            left,
+            right,
+            m,
+            k,
+            n,
+            said[0].split(":")[0] if said else "no instruction of its own for the pair",
         )
 
 
