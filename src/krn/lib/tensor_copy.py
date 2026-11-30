@@ -1,5 +1,8 @@
 from .. import Matrix, Tensor, Vector, block, items, kernel
 from .. import types as T
+from ..compiler.dtypes import from_sketch
+
+COPY_TILE = {False: (64, 64), True: (32, 64)}
 
 
 @kernel
@@ -9,8 +12,8 @@ def copy_vector[E: T.Scalar](x: Vector[E], out: Vector[E]) -> None:
 
 
 @kernel
-def copy_matrix[E: T.Scalar](x: Matrix[E], out: Matrix[E]) -> None:
-    rows, cols = block.tile(16, 16)
+def copy_matrix[E: T.Scalar](x: Matrix[E], out: Matrix[E], height: int, width: int) -> None:
+    rows, cols = block.tile(height, width)
     out[rows, cols] = x[rows, cols]
 
 
@@ -29,7 +32,8 @@ def dense_copy[E: T.Scalar](source: Tensor[E]) -> Tensor[E]:
 
 def contiguous[E: T.Scalar](source: Tensor[E]) -> Tensor[E]:
     """A device tensor of the same shape and element type, in contiguous storage the device allocates for it, for a
-    rank-one to rank-three source."""
+    rank-one to rank-three source. A matrix is copied in tiles of 4 to 16 KiB (`COPY_TILE`, by whether its element is
+    wider than 2 bytes): whole lines of memory a row, and for a transposed source a stage in shared memory."""
     match source.shape:
         case (_,):
             launch = copy_vector
@@ -42,5 +46,8 @@ def contiguous[E: T.Scalar](source: Tensor[E]) -> Tensor[E]:
                 f"a contiguous copy takes a tensor of rank 1 to 3, and this tensor has rank {len(source.shape)}"
             )
     out = source.device._empty(source.dtype, *source.shape)
-    launch(source, out)
+    if len(source.shape) == 2:
+        launch(source, out, *COPY_TILE[from_sketch(source.dtype).storage_bytes > 2])
+    else:
+        launch(source, out)
     return out
