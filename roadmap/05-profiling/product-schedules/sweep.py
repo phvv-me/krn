@@ -2,7 +2,8 @@
 and thread count, the steady time a call, whether the result is right, and the route the compiler took. One JSON
 line a point, written as it is measured, so a stopped run keeps what it has.
 
-python sweep.py <out.jsonl> [--quick] [type ...]
+python sweep.py <out.jsonl> [--quick] [--shapes MxKxN,...] [--tiles RxC,...] [--steps 16,32] [--stages 1,2]
+                [--threads 128,256] [type ...]
 """
 
 import json
@@ -29,6 +30,7 @@ STEPS = (16, 32)
 STAGES = (1, 2, 3, 4)
 THREADS = (128, 256, 512)
 SLOW = 2**33  # multiply-adds past which a float32 product, which no matrix unit takes on a card, is left out
+# (an Apple GPU's matrix unit takes float32, so no product is left out there)
 
 
 @kernel
@@ -68,7 +70,15 @@ def chosen(decisions) -> dict[str, str]:
         if what.startswith("accumulator"):
             found["route"] = "unit" if "matrix unit" in why else "registers"
         if what == "stages of the k loop":
-            found["ring"] = "converted" if "converts" in why else "direct" if "asynchronous" in why else "none"
+            found["ring"] = (
+                "converted"
+                if "converts" in why
+                else "direct"
+                if "asynchronous" in why
+                else "registers"
+                if "plain loads" in why
+                else "none"
+            )
         if what.startswith("type of the dot"):
             found["through"] = why.split(" is a value of ")[1].split(",")[0]
     return found
@@ -87,15 +97,29 @@ def point(device, a, b, c, want: np.ndarray, schedule: tuple[int, int, int, int]
     return {"error": error, "us": steady(call, device.sync), **chosen(decisions)}
 
 
+def option(name: str, default: tuple, parse: Callable[[str], object] = int) -> tuple:
+    """The comma separated values of `--name` on the command line, each read by `parse`, or `default`."""
+    if name not in sys.argv:
+        return default
+    return tuple(parse(each) for each in sys.argv[sys.argv.index(name) + 1].split(","))
+
+
 def sweep(path: str, names: tuple[str, ...], quick: bool) -> None:
     device = next(d for d in krn.devices() if d.kind == "gpu")
     rng = np.random.default_rng(0)
+    tiles = option("--tiles", TILES[::3] if quick else TILES, lambda each: tuple(map(int, each.split("x"))))
+    shapes = option("--shapes", SHAPES[:1] if quick else SHAPES, lambda each: tuple(map(int, each.split("x"))))
     grid = list(
-        product(TILES[::3], STEPS[1:], STAGES[:2], THREADS[:1]) if quick else product(TILES, STEPS, STAGES, THREADS)
+        product(
+            tiles,
+            option("--steps", STEPS[1:] if quick else STEPS),
+            option("--stages", STAGES[:2] if quick else STAGES),
+            option("--threads", THREADS[:1] if quick else THREADS),
+        )
     )
     with open(path, "a") as out:
-        for name, (m, k, n) in product(names, SHAPES[:1] if quick else SHAPES):
-            if name == "f32" and m * k * n > SLOW:
+        for name, (m, k, n) in product(names, shapes):
+            if name == "f32" and m * k * n > SLOW and device.target.vendor != "apple":
                 continue
             a, b = (
                 krn.tensor(rng.uniform(-1, 1, shape).astype(np.float32), dtype=getattr(T, name), device=device)
@@ -114,5 +138,5 @@ def sweep(path: str, names: tuple[str, ...], quick: bool) -> None:
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(message)s")
-    asked = tuple(name for name in sys.argv[2:] if not name.startswith("--"))
+    asked = tuple(name for name in sys.argv[2:] if name in TYPES)
     sweep(sys.argv[1], asked or TYPES, "--quick" in sys.argv)
