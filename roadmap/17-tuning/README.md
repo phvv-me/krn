@@ -6,5 +6,7 @@
 
 1. [Learned scheduling](learned-tuning.md)
 2. [Examples](examples-learned-tuning.md)
-3. [Milestone review](review-m-tuning.md)
+3. [Milestone review](#review-m-tuning)
 4. [Tuning from first principles: prune, predict, measure, remember](tuning-from-first-principles.md)
+
+## [ ] Milestone review {#review-m-tuning .review}

@@ -1,6 +1,6 @@
 ## [ ] Classes and Python features in kernels: one method rule {#object-model .research}
 Depends: #type-system #python-next #ir-operation-functions
-Refs: 393, 551, 552, 565, 566, 567, callable-kernels.md, type-system.md, python-3-15-16-and-typing-tools.md, ../03-compiler/ir-levels.md
+Refs: callable-kernels.md, type-system.md, python-3-15-16-and-typing-tools.md, ../03-compiler/ir-levels.md
 
 ### What exists {#object-model-today}
 - **Reading.** Source through `inspect` and `ast` with names resolved in the caller's namespace (`compiler/source.py`, 806 lines), and annotations through `annotationlib` (`_internals/annotations.py`).

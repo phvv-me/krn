@@ -9,7 +9,6 @@ Do: a user-level masked raise over a tile condition: each element that fails rai
 
 ### [ ] LU and solves {#la-lu}
 Depends: #la-basic-lu #precision-update #precision-pivot
-Refs: 124, 126, 128
 
 ### [ ] Iterative refinement {#la-refine}
 
@@ -17,11 +16,9 @@ Specify low-precision factorization, higher-precision residuals, convergence cri
 
 #### [ ] Classical correction {#refine-classical}
 Depends: #la-basic-trsm #la-reuse #precision-stages #precision-error #precision-failure-contract
-Refs: 125, 126, 128, 132, 133
 
 #### [ ] GMRES correction {#refine-gmres}
 Depends: #la-basic-trsm #la-reuse #sparse-gmres #sparse-operator #precision-stages #precision-error #precision-failure-contract
-Refs: 125, 126, 128, 132, 133, 226
 
 ### [ ] Solver building blocks {#la-extend}
 
@@ -29,30 +26,22 @@ Expose small reusable solver contracts before implementing advanced algorithms. 
 
 #### [ ] Cholesky {#la-cholesky}
 Depends: #la-basic-cholesky #precision-update #precision-spd
-Refs: 95
 
 #### [ ] Pivoted QR {#la-qr}
 Depends: #qr-portable
-Refs: 97
 
 #### [ ] SVD {#la-svd}
 Depends: #la-basic-gemm
-Refs: 98
 
 #### [ ] Small eigensystems {#la-eigen}
 Depends: #la-basic-gemm
-Refs: 99
 
 ### [ ] Other math libraries {#la-dispatch}
-Refs: 219
 
 ### [ ] Decomposition reproducibility {#decomposition-reproducibility}
-Refs: 229, 231, 232
 
 ### [ ] La small hermitian {#la-small-hermitian}
 Depends: #la-basic-gemm #la-basic-cholesky #la-shapes #decomposition-reproducibility
-Refs: 228
 
 ### [ ] Calibration algebra and conditioning {#la-calibration-gram}
 Depends: #la-basic-gemm #la-cholesky
-Refs: 535, 536, 538

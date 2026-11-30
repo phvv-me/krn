@@ -1,6 +1,6 @@
 ## [ ] A new vendor or dialect: what it is made of and what to look for {#vendor-kit .contract}
 Depends: #ir-levels #backend-contracts #vendor-modules
-Refs: 551, 556, 557, route.md, ir-levels.md, vendor-modules.md, ../15-backends-bindings/hardware.md
+Refs: route.md, ir-levels.md, vendor-modules.md, ../15-backends-bindings/hardware.md
 
 ### What a vendor is today {#vendor-kit-today}
 The host CPU is the newest and the smallest: a `CPU` class of facts in `facts/targets.py`, the `HOST` dialect (178 lines of `_internals/nvvm/dialect.py`), `backends/_cpu.py` (325), `runtime/cpu_backend.py` (446) and `_internals/jit.py` (166), about 1,100 lines. NVIDIA is 149 lines of dialect, 791 of backend and 844 of runtime, with `_internals/cuda`; Apple is 287, 557 and 862, with `_internals/air`.

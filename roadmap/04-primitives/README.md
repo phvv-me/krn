@@ -1,5 +1,5 @@
 # [~] Portable primitives {#m-primitives}
-Gate: Atomics, groups, reductions, scans and selection work on the emulator and on CUDA through the cuda-python backend from one body each; the Apple GPU joins with the Mojo backend (route.md).
+Gate: Atomics, groups, reductions, scans and selection work on CUDA through the cuda-python backend, on the Apple GPU through Metal and on the CPU from one body each (route.md; the emulator was deleted on 2026-11-07).
 
 ## Features
 
@@ -17,4 +17,7 @@ Gate: Atomics, groups, reductions, scans and selection work on the emulator and 
 12. [Block maps](block-maps.md)
 13. [Portable atomics, warp and SIMD](portable-intrinsics.md)
 14. [Examples](examples-2.md)
-15. [Milestone review](review-m-primitives.md)
+15. [Milestone review](#review-m-primitives)
+
+## [ ] Milestone review {#review-m-primitives .review}
+Gate: Verify correctness and compilation first; optional basic timing is not profiler-backed optimization evidence, which is qualified separately in M3.

@@ -104,9 +104,9 @@ The short reference for what has been decided, and by whom and when. AGENTS.md c
 
 34. No commits, tags, pushes or releases without the owner's explicit instruction (owner, standing).
 35. Owned runners only; paid jobs, rentals and GPU credits need an owner-approved campaign and cap. crimson's GPU 0 serves AIZK and is never used (owner, standing).
-36. No `evidence/` or `scratchpad/` folders: results go to the lake through `mb data lake ingest`, and the lake keeps table data only (owner, 2026-11-06 and 2026-11-07). Enforcement is a Mainboard task; the sections below that still name `evidence/` paths change with it.
+36. Results go to the lake: they are written under `evidence/`, enter the lake through `mb data lake ingest` and leave the tree at once with `mb data lake evict`, and the lake keeps table data only (owner, 2026-11-06 and 2026-11-07). krn has no `tmp` or `scratchpad` folder: scratch lives in the system's temporary directory (owner, 2026-11-29).
 37. Findings, decisions and dev logs go to AIZK, not to report files for the owner (owner, 2026-11-08).
-38. The roadmap in `roadmap/` owns contracts and state, and only the manager edits it (2026-11-05).
+38. The roadmap in `roadmap/` owns contracts and state, and only the manager edits it (2026-11-05). What the owner says about krn's plans, state or direction is written there the day it is said, never in an agent's memory (owner, 2026-11-30: "you should not be writing things in memory, delete memory and use the roadmap").
 39. Python 3.14 through Mainboard; a newer minor enters only after its lanes pass (standing).
 40. Acronyms stay uppercase in class names (`CUDADevice`, `GPU`, `NPU`); brands keep normal capitalization (`Nvidia`, `Apple`) (standing).
 41. No print, `typing.Any`, `object` annotations or type ignores; a cast only where a checker cannot follow correct code, with its reason at the site (standing).

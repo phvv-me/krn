@@ -9,5 +9,7 @@
 3. [Block transforms](block-transforms.md)
 4. [Translated references](science-translations.md)
 5. [Examples](examples-quantization.md)
-6. [Milestone review](review-m-numeric-formats.md)
+6. [Milestone review](#review-m-numeric-formats)
 7. [Dot precision modes](dot-precision.md)
+
+## [ ] Milestone review {#review-m-numeric-formats .review}

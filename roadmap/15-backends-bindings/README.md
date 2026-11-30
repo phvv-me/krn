@@ -10,5 +10,7 @@
 4. [Language bindings](bindings.md)
 5. [Apple: GPU, CPU and Neural Engine](apple.md)
 6. [Examples](examples-12.md)
-7. [Milestone review](review-m-backends-bindings.md)
+7. [Milestone review](#review-m-backends-bindings)
 8. [CUDA 13.4 and 13.5: features, sparsity, narrow formats and the krn plan](cuda-13-4-5.md)
+
+## [ ] Milestone review {#review-m-backends-bindings .review}

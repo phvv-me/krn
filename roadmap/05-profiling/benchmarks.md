@@ -2,55 +2,41 @@
 Gate: Correctness contract and working timer; deep counters are not required for initial timing.
 
 ### [ ] Register the workload {#bench-workload}
-Refs: 35, 37, 38
 
 ### [ ] Comparison lanes {#bench-lanes .contract}
 Depends: #bench-workload
-Refs: 189, 190, 411, 410, 414
 
 ### [ ] Equivalent work {#bench-semantic-admission .verify}
 Depends: #bench-workload #bench-lanes
-Refs: 194, 193
 
 ### [ ] Separate the clocks {#bench-clocks}
-Refs: 35
 
 #### [ ] Async timing {#bench-sync}
-Refs: 35, 190, 193, 194, 195, 191
 
 #### [ ] Warmup {#bench-warm}
-Refs: 35, 192, 194
 
 #### [ ] Clean build {#bench-build-clean}
 Depends: #bench-workload
-Refs: 35, 189, 190
 
 #### [ ] First result {#bench-first-result}
 Depends: #bench-workload
-Refs: 35, 194, 192
 
 #### [ ] Incremental build {#bench-build-incremental}
 Depends: #bench-competitor-cache
-Refs: 35, 189
 
 #### [ ] Queued throughput {#bench-throughput}
 Depends: #bench-semantic-admission #bench-sync #bench-warm
-Refs: 35, 193, 190
 
 #### [ ] Paired trials {#bench-pairs}
 Depends: #bench-sync #bench-warm #bench-qualified-envelope
-Refs: 35, 191, 190, 194
 
 #### [ ] Timing evidence {#bench-distributions}
 Depends: #bench-pairs
-Refs: 35, 191, 192
 
 #### [ ] Memory reuse {#bench-memory-regimes}
 Depends: #bench-workload
-Refs: 35
 
 #### [ ] Fair baseline {#bench-fair}
-Refs: 35
 
 #### [ ] The krn CPU line {#bench-krn-cpu-line}
 Depends: #bench-fair
@@ -90,19 +76,15 @@ Depends: #bench-krn-window
 
 #### [ ] Library costs {#bench-vendor-costs}
 Depends: #bench-semantic-admission #bench-fair
-Refs: 35
 
 #### [ ] Source size {#bench-source-size .contract}
 Depends: #bench-lanes
-Refs: 35, 373, 355, 382
 
 #### [ ] Build footprint {#bench-artifact-size}
 Depends: #bench-build-clean #bench-first-result
-Refs: 35, 196
 
 #### [ ] Maintenance trial {#bench-maintenance .research}
 Depends: #bench-semantic-admission #bench-source-size
-Refs: 35
 
 ### [ ] Regression decisions {#bench-gates}
 
@@ -110,96 +92,72 @@ Use a predeclared material slowdown threshold and uncertainty. A noisy result is
 
 #### [ ] Shape families {#bench-families}
 Depends: #bench-pairs #bench-fair
-Refs: 35, 37, 38
 
 #### [ ] Historical comparisons {#bench-history}
 Depends: #bench-pairs #bench-fair
-Refs: 35, 37, 38
 
 #### [ ] Durable results {#bench-storage}
 Depends: #bench-pairs #bench-fair
-Refs: 35, 37, 38
 
 ### [ ] Continuous optimization loop {#bench-iterate}
 
 Profile → choose a cause → change lowering/schedule → correctness gate → paired measurement → integrate or reject.
 
 #### [ ] Bound tuning {#bench-tuning}
-Refs: 35, 37, 38, 422, 421, 423
 
 #### [ ] Cache identity {#bench-cache}
-Refs: 35, 37, 38
 
 #### [ ] Competitor caches {#bench-competitor-cache}
 Depends: #bench-cache
-Refs: 189, 410, 411, 414
 
 #### [ ] Measurement adapters {#bench-adapters}
 Depends: #quality-export #bench-workload #bench-sync
-Refs: 192, 190, 193, 194, 195, 191
 
 #### [ ] Three kernel pilot {#bench-pilot .verify}
 Depends: #bench-semantic-admission #bench-build-clean #bench-first-result #bench-build-incremental #bench-throughput #bench-pairs #bench-distributions #bench-memory-regimes #bench-vendor-costs #bench-source-size #bench-artifact-size #bench-adapters
-Refs: 35, 37, 38
 
 #### [ ] Small-model usability {#bench-agent}
-Refs: 35, 37, 38
 
 ### [ ] Alternative baseline {#mod-baseline-trial .verify}
-Refs: 183, 179, 182
 
 #### [ ] Trial contract {#mod-baseline-scope .contract}
 Depends: #bench-workload
-Refs: 183, 179, 182
 
 #### [ ] Cold compilation {#mod-baseline-cold .verify}
 Depends: #bench-semantic-admission #bench-first-result #mod-baseline-scope
-Refs: 183, 179, 182
 
 #### [ ] Cached startup {#mod-baseline-replay .verify}
 Depends: #bench-semantic-admission #bench-build-incremental #mod-baseline-scope
-Refs: 183, 179, 182
 
 #### [ ] Steady execution {#mod-baseline-steady .verify}
 Depends: #bench-semantic-admission #bench-pairs #bench-distributions #mod-baseline-scope
-Refs: 183, 179, 182
 
 ### [ ] Test the advantage {#bench-moat .research}
-Refs: 248, 249, 184, 247, 183, 179
 
 ### [ ] Installation footprint {#bench-install-footprint}
-Refs: 250, 203, 251
 
 ### [ ] Reference source licenses {#bench-license-boundary}
-Refs: 248, 249, 184, 247, 183, 179
 
 ### [ ] Candidate roles {#bench-backend-roles .research}
 Depends: #architecture-route-inventory #bench-pilot
-Refs: 409, 410, 411, 416, 414
 
 ### [ ] Boundary cases {#bench-backend-features}
 Depends: #backend-admission #bench-pilot
-Refs: 413, 411, 410, 418
 
 ### [ ] Startup breakdown {#bench-backend-startup}
 Depends: #backend-route-identity #bench-sync #bench-warm #bench-build-clean #bench-first-result #bench-build-incremental #bench-throughput #bench-pairs #bench-distributions #bench-memory-regimes #bench-fair #bench-vendor-costs #bench-source-size #bench-artifact-size #bench-maintenance
-Refs: 415, 411, 410, 414
 
 ### [ ] Tuning budgets {#bench-backend-tuning}
 Depends: #bench-workload #bench-lanes
-Refs: 414, 411, 421, 431
 
 ### [ ] Mixed compiler pipeline {#bench-backend-handoff}
 Depends: #backend-scope-snapshot #backend-buffer-bridge #bench-sync
-Refs: 40, 410, 411
 
 ### [ ] Maintenance trial {#bench-backend-maintenance}
 Depends: #backend-tooling-contract #bench-backend-features
-Refs: 413, 412, 418, 414
 
 ### [ ] Admission decision {#bench-backend-decision}
 Depends: #bench-backend-roles #bench-backend-startup #bench-backend-tuning #bench-backend-maintenance
-Refs: 409, 411, 414
 
 ### [ ] KernelBench references {#bench-kernelbench}
 Depends: #bench-harness #bench-semantic-admission

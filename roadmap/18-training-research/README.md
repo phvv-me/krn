@@ -11,4 +11,6 @@
 5. [Training contracts](training-recipe-contract.md)
 6. [Heterogeneous storage](training-mixed-storage.md)
 7. [Examples](examples-14.md)
-8. [Milestone review](review-m-training-research.md)
+8. [Milestone review](#review-m-training-research)
+
+## [ ] Milestone review {#review-m-training-research .review}

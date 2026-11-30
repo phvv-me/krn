@@ -1,6 +1,5 @@
 ## [~] Foundation kernels {#foundation-kernels}
 Depends: #perf-gemm #attention-algorithms #translation-jagged-attention #tune-first-principles
-Refs: 547, 548, 549, 550, 320, 321, 322, 323
 
 ### [ ] Measurement protocol for the six {#found-measure .contract}
 Depends: #bench-fair #bench-memory-regimes #metrics
@@ -12,7 +11,6 @@ Depends: #bench-fair #bench-memory-regimes #metrics
 
 ### [~] Matmul at cuBLAS level {#found-matmul}
 Depends: #found-measure #acc-mapping
-Refs: 547, 548
 State, 2026-11-14: the Apple f32 rung is built and measured on the M4 Pro, f32 GEMM at 4096 cubed. Same process, median of five launches: 209 ms at the start of the day, 29.7 ms at its end with 64 by 64 tiles (46 ms with 32 by 32, 34 ms with 128 by 64, 60 ms with 128 by 128). Under the bench protocol the row of L1_001 went from 561.7 ms (record of 2026-11-12) to 29.6 ms, 0.85x of torch MPS (25.1 ms in that record). The six changes are the items below (#found-product-box, #found-kept-accumulators, #found-stage-values, #found-wide-loads, #found-stage-barriers, #found-direct-store), in the order they were measured: 209, 150, 105, 44.5, 41.6, 29.7 ms. With the operand loads removed the matrix unit alone takes 23 ms. The fma fold (repeatable order) went from 400 ms to 215 ms. One idea measured and dropped: the unit loading its operand blocks straight from the tensors, with no stage, is slower (48.8 ms against 41.6 ms at 64 by 64, 87.7 against 46 at 32 by 32), since every simdgroup of a block then reads the same rows of A. Not done: every NVIDIA rung (no card round since the lake drive failed), f16 and bf16 timing, split-K, epilogues, and nine kernelbench matmul folders still carry 128 by 128 tiles (#found-retile).
 
 ### [~] Product validity from its box {#found-product-box}
@@ -71,27 +69,22 @@ Depends: #found-span-schedule
 
 ### [ ] FA1 {#found-fa1}
 Depends: #attention-state-contract #found-matmul
-Refs: 320
 **Do.** The original tiling: an outer loop over K and V blocks, an inner loop over Q rows, with running maxima and normalizers rescaled per block and the score matrix never allocated. **Check.** Rectangular Q and K, ragged tails, causal and non-causal, scale zero and extreme finite scores match a float64 reference, and peak memory is linear in the sequence length.
 
 ### [ ] FA2 {#found-fa2}
 Depends: #found-fa1
-Refs: 323
 **Do.** FA2's work partitioning: Q rows in the outer loop so each block owns its output, fewer non-matmul operations, warps split over Q instead of K. **Check.** As FA1, plus the measured shared-memory traffic and occupancy against FA1 selecting the tile and warp partition (#attention-fa12), and within 1.3x of the vendor path on each owned card (#perf-targets).
 
 ### [ ] FA3 {#found-fa3}
 Depends: #found-fa2 #attention-hopper
-Refs: 321, 323
 **Do.** The Hopper schedule: TMA loads, warpgroup mma, producer and consumer warps, and the softmax overlapped with the matmul, with the fp8 variant. It is admitted only after the lowering and barrier proofs of #attention-hopper. **Check.** The schedule compiles with ptxas for sm_90a on the machine we have, and runs on an H100 only in an owner-approved rented campaign (a spend cap, mainboard cancels at settle); until then the item stays [~] with "compiled, not executed on Hopper" in its receipt, and the portable FA2 path runs on every owned card. Missing hardware is recorded as unverified, never as passed.
 
 ### [ ] FA4 {#found-fa4}
 Depends: #found-fa3 #attention-blackwell
-Refs: 322, 323, 324
 **Do.** The Blackwell pipeline from the FA4 paper: tensor memory and tcgen05, the softmax pipeline with the polynomial exponential, and conditional rescaling. SM100 assumptions are not generalized to SM120: the 5080 runs the SM120 schedule (an SM80-style mma path in the reference source) and is validated separately. **Check.** As FA3: compiled for sm_100a, executed on a B200 only in an approved rented campaign, and the 5080 schedule measured against the reference on the card we own, with exponential error, rescaling and compile cost in each receipt.
 
 ### [ ] Jagged attention {#found-jagged}
 Depends: #translation-jagged-attention #found-fa2
-Refs: 549, 550
 **Do.** Jagged attention (the kernel behind Meta's generative ads model) with its offsets contract and independent fixture (#translation-jagged-attention), on the FA2 schedule first, then the Blackwell schedule that the TLX post reaches in about 3.2K lines against about 10K for the CuTe DSL FA4. Documents never read across a boundary, and an empty document yields no rows. **Check.** The fixture and ragged batches of 1 to 4096 documents agree with a per-document dense reference, zero-length documents included, with the same measurement columns, and the line count against the 3.2K and 10K references.
 
 ### [ ] Compile time and memory work {#found-optimize}

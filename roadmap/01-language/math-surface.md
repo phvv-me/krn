@@ -82,3 +82,28 @@ Each step ends with its cells in the math table and the whole gate (`krn-fast`, 
 **Answered by the owner, 2026-11-17 (last):** "Numpy short names, scipy first names. Integer casts may fail if they are outside the cast range. If input is half, we use the devices own half functions. The internals should not cast up silently." So:
 - *Names (S5).* NumPy's short names stay (`acos`, `asin`, `atan2`) and the long ones leave (`arccos`). Of a pair of SciPy's names the first stays: read here as `legendre`, `chebyt`, `gammaln`, with `eval_legendre` and the like leaving; the owner is asked to confirm that reading before any name is removed.
 - *Integers (rule 5, S4).* An integer operand of a float function converts to the float type, and the conversion is checked: a value the float does not hold exactly raises, as `checked_cast` does, instead of rounding with a warning.
+
+### The owner's rules of 2026-11-18 for krn.math {#math-rules-2026-11-18}
+
+After reading how `cos` worked ("This is all very wrong"). These come before every item of the order above that
+touches `krn.math`, and they replace the half tables and the table rule of the narrow floats described under State.
+
+1. **One function a file.** "We need one function defined per file. Init is only for importing and exporting stuff."
+   Each math function is `krn/math/core/<name>.py`; `krn/math/__init__.py` imports and lists.
+2. **A native definition for each type on each hardware.** "It has to be native definitions. Stop using tables."
+   NVIDIA's half functions are those of the CUDA Math API (`hcos`, `hexp`, ...). They are inline C++ of
+   `cuda_fp16.hpp`, not libdevice functions: the half is converted to `f32`, the `f32` approx instruction runs, the
+   result is converted back and a few listed inputs are patched. krn prints that same sequence. Metal has real half
+   functions (`air.cos.f16`).
+3. **No native function: build it from first principles in the type**, from operations that exist, for the halves
+   and for the floats of 4, 6 and 8 bits, and compare the speed with a table. A type emulated on some hardware warns
+   at compile time. No compile error for a half or a narrow operand: `exp` and `log` in every precision come first.
+4. **`mulhi` runs in the precision of its operands or raises**; it widens today.
+5. **One oracle for all precisions** in the tests (mpmath, with python-flint as a second), the conversion applied to
+   its value; then each failing operation is studied and its error reduced.
+6. **Names**: NVIDIA's first, then NumPy, SciPy's short ones, each unique (the 33 aliases leave). `rat` becomes
+   `frac`, with unsigned parts for the `uq` types and an unsigned denominator. Short names for the narrow floats
+   (proposed `f4`, `f6p`, `f6r`, `f8p`, `f8r`, not confirmed).
+7. **Wanted**: `zip(x, sigma, gamma).map(voigt)` and `x.map(voigt, zip=[sigma, gamma])` in place of the loop.
+8. **Working rules**: no commit without a fresh yes; no whole-suite or whole-gate run unless asked; questions are
+   answered before work continues; one Haiku agent at xhigh effort rechecks each Apple report before it is filed.

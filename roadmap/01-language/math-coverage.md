@@ -1,5 +1,8 @@
 ## [~] Math coverage: every libdevice function, and Metal's {#math-coverage}
 
+The table of every entry of NVIDIA's CUDA Math API with its krn spelling, or the reason it has none, is
+[docs/cuda-math-api.md](../../docs/cuda-math-api.md) (generated on 2026-11-16; moved out of the roadmap on 2026-11-30).
+
 Owner, 2026-11-09 (CONTRIBUTING rule 7): krn supports at least every libdevice function, each with a proper docstring. A fast form exists only where the hardware has the instruction; precise forms take software fallbacks where a target lacks them, as on Apple. Useful helpers (hashing, RNG) are welcome. Research: AIZK "krn math coverage research R3", with tables in /tmp/krn/research/R3/ (libdevice.tsv, metal.tsv).
 
 ### [~] Expose the catalog-only libm functions {#math-catalog-wrappers}

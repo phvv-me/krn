@@ -3,4 +3,3 @@ Gate: Code is a proposed contract; independent fixture checks do not establish c
 
 ### [ ] Asynchronous matrix multiplication {#translation-pipeline-gemm}
 Depends: #specialization-budget #pipeline-matrix-completion #pipeline-error-drain #pipeline-scheduling
-Refs: 355, 375, 376

@@ -4,12 +4,9 @@ Goal: port widely used numerical operations directly to krn. Use existing semant
 
 ### [ ] Inventory upstream operations and semantics {#science-port-inventory}
 Depends: #la-ledger
-Refs: 539, 540, 541, 542
 
 ### [ ] Statistics and streaming reductions {#science-stats}
 Depends: #science-port-inventory
-Refs: 539, 540
 
 ### [ ] Integer lattices and orthogonalization {#science-integer-lattices}
 Depends: #la-qr
-Refs: 546, 536

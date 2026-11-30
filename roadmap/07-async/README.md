@@ -13,4 +13,6 @@
 7. [Device pipelines](launch-5.md)
 8. [Device async model](async-language-model.md)
 9. [Examples](examples-5.md)
-10. [Milestone review](review-m-async.md)
+10. [Milestone review](#review-m-async)
+
+## [ ] Milestone review {#review-m-async .review}

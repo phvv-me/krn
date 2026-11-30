@@ -25,4 +25,4 @@ Refs: math-semantics.md, math-coverage.md, ../03-compiler/op-definitions.md, ../
 
 ### [ ] Fast forms of composed functions and of kernels {#fast-composed}
 Depends: #math-fast-split #schedule-agreement
-Refs: 555, 561, 562, 563, 564, ../03-compiler/ir-levels.md, ../20-foundation-kernels/schedule-and-launch.md
+Refs: ../03-compiler/ir-levels.md, ../20-foundation-kernels/schedule-and-launch.md

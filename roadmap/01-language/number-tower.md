@@ -1,6 +1,6 @@
 ## [ ] The number tower: every function over ℕ, ℤ, ℝ and ℂ, up to 128 bits {#number-tower .research}
 Depends: #scalar-number-sets #math-fast-split #fast-composed #math-semantics #ir-operation-functions
-Refs: 570, 571, 572, 573, 574, 575, 576, 577, 578, type-system.md, math-fast-lang-split.md, math-semantics.md, ../00-baseline/dev-tooling.md
+Refs: type-system.md, math-fast-lang-split.md, math-semantics.md, ../00-baseline/dev-tooling.md
 
 ### How often the type set differs by hardware {#tower-census}
 Measured 2026-11-16 by capturing a probe call for each of 312 operations of `krn.math` on 15 number types and 3 targets (`apple_m4`, `neon`, `sm_89`): 4,680 cells (`domains.py` and `hardware_differs.py` in the session study).

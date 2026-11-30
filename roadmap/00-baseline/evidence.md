@@ -4,118 +4,88 @@ Files: `src/krn/_internals/compat/` (model.py, measured.py, analyze.py, new rece
 
 ### [~] Separate status dimensions {#quality-status .contract}
 Depends: #tooling-green-suite
-Refs: 7, 8
 
 ### [~] Scope each cell {#quality-scope}
 Depends: #quality-status #test-mark-contract
-Refs: 7, 8
 
 ### [~] Make coverage honest {#quality-coverage}
-Refs: 7, 8, 252
 
 #### [~] Coverage report {#quality-coverage-report}
 Depends: #test-mark-contract #quality-status
-Refs: 252
 
 #### [~] Conformance totals {#quality-coverage-conformance}
-Refs: 252
 
 ### [!] Reconcile existing reports {#quality-reconcile}
 Depends: #quality-export #test-mark-isa #tooling-hosts
-Refs: 7, 8
 
 ### [x] Export evidence {#quality-export}
 Depends: #quality-scope
-Refs: 7, 8
 
 #### [~] Receipt schema {#quality-export-schema}
 Depends: #quality-scope
-Refs: 7, 8
 
 #### [~] Publish receipts {#quality-export-publish}
 Depends: #quality-export-schema
-Refs: 7, 8
 
 ### [~] Capability-based marks {#test-requirements}
-Refs: 67, 15
 
 #### [~] Define categories {#test-mark-contract .contract}
 Depends: #tooling-green-suite
-Refs: 67, 15, 205
 
 #### [~] Resolve eligibility {#test-mark-admission}
 Depends: #test-mark-contract
-Refs: 67, 15, 205
 
 #### [-] Remove accidental x86 assumptions {#test-mark-isa}
 Depends: #test-mark-admission
-Refs: 67, 15, 205
 
 #### [-] Assign lanes {#test-mark-lanes}
 Depends: #test-mark-admission #test-mark-isa #quality-export-publish #quality-coverage-report #tooling-hosts
-Refs: 67, 15
 
 ### [-] Executable documentation {#test-docs}
-Refs: 93, 94
 
 #### [-] Case identity {#docs-case-id}
 Depends: #quality-export-schema #test-mark-contract
-Refs: 93, 94
 
 #### [-] Collector trial {#docs-collector}
 Depends: #test-mark-contract #test-mark-admission #quality-coverage-report #docs-case-id
-Refs: 93, 94
 
 #### [-] Claim validation {#docs-claims}
 Depends: #quality-export #docs-collector
-Refs: 93, 94
 
 ### [x] Public surface and data {#done-docs}
-Refs: 7, 8, 253
 
 ### [x] Example acceptance contract {#example-case-contract .contract}
 Depends: #tooling-green-suite #tooling-example-folders
-Refs: 7, 8, 253
 
 ### [~] Label the observed level {#example-label-harness}
 Depends: #example-case-contract #quality-status #test-mark-admission #test-mark-isa #tooling-example-folders
-Refs: 253
 
 ### [x] Give the unasserted examples real assertions {#example-assert-set}
 Depends: #example-case-contract #tooling-example-folders
-Refs: 253
 
 #### [~] Settings and compile flags {#example-assert-settings}
 Depends: #example-case-contract #tooling-example-folders
-Refs: 253
 
 #### [x] Refusals and captured source {#example-assert-capture}
 Depends: #example-case-contract #tooling-example-folders
-Refs: 253
 
 #### [~] Catalog and selectors {#example-assert-tables}
 Depends: #example-case-contract #tooling-example-folders
-Refs: 253
 
 #### [~] Variants and ladders {#example-assert-families}
 Depends: #example-case-contract #tooling-example-folders
-Refs: 253
 
 #### [-] Emulator barriers and bounds {#example-assert-emulator}
 Depends: #example-case-contract #tooling-example-folders
-Refs: 253
 
 #### [-] Breakpoints {#example-assert-breakpoints}
 Depends: #example-case-contract #tooling-example-folders
-Refs: 253
 
 #### [~] CPU atomics and streams {#example-assert-cpu}
 Depends: #example-case-contract #tooling-example-folders
-Refs: 253
 
 #### [~] Close the debt {#example-assert-close}
 Depends: #example-assert-settings #example-assert-capture #example-assert-tables #example-assert-families #example-assert-emulator #example-assert-breakpoints #example-assert-cpu
-Refs: 253
 
 ### [x] Decided: Rate {#quality-decision-rate .decision}
 

@@ -1,6 +1,6 @@
 ## [~] IR levels: one IR in three legal stages {#ir-levels}
 Depends: #semantic-ir #routes-plan #schedule-stage
-Refs: 61, 393, 551, 552, 553, 554, 555, 556, 557, 558, 559, 560, route.md, routes-simplification.md, ../20-foundation-kernels/schedule-and-launch.md
+Refs: route.md, routes-simplification.md, ../20-foundation-kernels/schedule-and-launch.md
 
 ### What krn has today, measured {#ir-levels-today}
 - **Levels.** Python source read as `ast` (capture, `compiler/capture.py`, 8,445 lines). The typed IR of `compiler/ir.py` (74 classes, grammar version 25, a tree of expressions and statements). Two passes (`CheckWellFormed`, `CheckCollectives`). The LLVM text printer of `_internals/nvvm` (11,432 lines) with a `Dialect` class a target (`nvvm`, `air`, `host`). Then the vendor compiler (libNVVM to PTX to a cubin, `metal-as` to a metallib, the llvmlite JIT).

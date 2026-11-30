@@ -3,7 +3,6 @@ Gate: Implementers and reviewers can run every check they are told to run, on ev
 Files: `src/krn/_internals/spec/build.py`, `src/krn/_internals/spec/schema.json`, `tests/spec/test_spec.py`, `tests/facts/test_dependencies.py`, `tests/facts/test_legacy_omit.py`, `tests/_internals/lease.py` (new), `tests/_internals/test_lease.py` (new), `tests/conftest.py` (one `pytest_plugins` entry), `tests/examples/test_examples.py`, `tests/data/test_sparse.py`, `tests/legacy/test_cutok.py`, `tests/frontend/test_tile_ops.py`, `tests/kernels/designs/gemm_epilogues.py`, `tests/kernels/designs/serving_engine.py`, `examples/` (topic folders, 24 `Milestone:` headers, every `Needs:`), `examples/README.md`, `examples/TRANSLATIONS.md`, `pyproject.toml` (`[tool.ruff.lint.per-file-ignores]` path, new `[tool.mcmr]`), `.github/workflows/ci.yml` (one path), `CONTRIBUTING.md` (rules paragraph, new "Run a hardware round" section), `tests/hardware/cuda.toml` (new), root `mb.toml` (`krn-rules` task, `mainboard` in `[envs.krn.python.deps]`), `../krn.dev` (4 example pages, `data/spec/krn-spec-0.0.1.json`)
 
 ### [~] Green device-free suite {#tooling-green-suite}
-Refs: 9
 
 ### [~] Example folders without milestone numbers {#tooling-example-folders}
 Depends: #tooling-green-suite
@@ -27,7 +26,6 @@ Accepted 2026-11-06 by the manager. The defects were Mainboard's, so they were f
 
 ### [~] One GPU, one job {#tooling-gpu-lease}
 Depends: #tooling-hosts
-Refs: 9
 
 ### [x] krn notes in AIZK {#tooling-aizk}
 

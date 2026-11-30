@@ -21,3 +21,6 @@
 15. [Execution plans](serving-plans.md)
 16. [Sampling](serving-sampling.md)
 17. [Translated references](decode-translations.md)
+18. [Examples](examples-attention.md)
+
+## [ ] Milestone review {#review-m-attention-decoding .review}

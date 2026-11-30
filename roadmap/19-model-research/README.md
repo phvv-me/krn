@@ -11,4 +11,6 @@
 5. [Architecture experiments](recurrent-evaluation.md)
 6. [Hybrid recurrence](recurrent-hybrid-models.md)
 7. [Examples](examples-16.md)
-8. [Milestone review](review-m-model-research.md)
+8. [Milestone review](#review-m-model-research)
+
+## [ ] Milestone review {#review-m-model-research .review}

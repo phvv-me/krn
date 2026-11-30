@@ -3,4 +3,3 @@ Gate: Approximate retrieval and low-bit exhaustive scoring are distinct from den
 
 ### [ ] Candidate quality {#head-approximate-quality .research}
 Depends: #topk-oracle #ann-exact #ann-graph
-Refs: 238, 239, 240, 457

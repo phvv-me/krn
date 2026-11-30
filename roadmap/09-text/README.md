@@ -8,4 +8,6 @@
 2. [String manipulation](string-helpers.md)
 3. [Pattern primitives](text-patterns.md)
 4. [Examples](examples-6.md)
-5. [Milestone review](review-m-text.md)
+5. [Milestone review](#review-m-text)
+
+## [ ] Milestone review {#review-m-text .review}

@@ -11,4 +11,6 @@
 5. [Translated references](translations-8.md)
 6. [krn.la.contour — Sakurai–Sugiura](contour-solvers.md)
 7. [Examples](examples-8.md)
-8. [Milestone review](review-m-solvers.md)
+8. [Milestone review](#review-m-solvers)
+
+## [ ] Milestone review {#review-m-solvers .review}

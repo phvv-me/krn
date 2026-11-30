@@ -3,19 +3,15 @@ Gate: on crimson GPU 1 (RTX 3090, sm_86), pedro-cvlab (RTX 4090, sm_89) and silo
 
 ### [~] Source stepping on the device {#debug-source}
 Depends: #debug-lineinfo #debug-artifacts
-Refs: 35, 37, 38
 
 ### [ ] Device debugger on cuda-gdb {#debug-gdb}
 Depends: #debug-source
 
 ### [ ] Replay {#debug-replay}
-Refs: 120
 
 ### [ ] Unsupported inspection {#debug-refusal}
-Refs: 35, 37, 38
 
 ### [ ] Diagnostic rules {#debug-rule-records}
-Refs: 35, 37, 38
 
 ### [~] NVVM line info {#debug-lineinfo}
 Depends: #cuda-python-backend

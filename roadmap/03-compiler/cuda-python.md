@@ -2,16 +2,12 @@
 Gate: krn's examples run unchanged through `krn.configure(backend="cuda-python")` on crimson GPU 1 (RTX 3090) and pedro-cvlab (RTX 4090), with no C or C++ written or emitted anywhere (route.md, owner 2026-11-06).
 
 ### [~] NVVM trial {#cuda-python-trial}
-Refs: 1
 
 ### [~] CuTe DSL trial {#cuda-python-cute-trial}
-Refs: 1
 
 ### [~] cuTile trial {#cuda-python-cutile-trial}
-Refs: 1
 
 ### [~] Triton trial {#cuda-python-triton-trial}
-Refs: 1
 
 ### [~] Backend contract {#backend-abc}
 Depends: #backend-scope-snapshot

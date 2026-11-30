@@ -103,12 +103,9 @@ kernel[device].explain(x).trees      # (the reduction, where it is written, its 
 The study's measurements, kept as diagnostics other items depend on; they read receipts once those exist.
 
 #### [ ] Repeated runs {#repro-runs}
-Refs: 35, 37, 38
 
 #### [ ] Input families {#repro-inputs}
 Change batch, tile, alignment, streams, library choice and target one factor at a time. Report bit mismatches,
 absolute, relative and ULP differences, and downstream changes such as an argmax or a solver residual.
-Refs: 35, 37, 38
 
 #### [ ] Report uncertainty {#repro-interpretation}
-Refs: 35, 37, 38

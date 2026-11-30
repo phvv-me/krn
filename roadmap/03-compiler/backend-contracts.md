@@ -3,55 +3,42 @@ Gate: Compiler selection is independent of runtime device selection; a provider 
 
 ### [x] Separate layers {#backend-layers}
 Depends: #arch-contract
-Refs: 400, 41
 
 ### [~] Capability admission {#backend-admission}
 Depends: #ir-validation #backend-layers
-Refs: 390, 384
 
 ### [!] Physical identity {#backend-device-identity}
 Depends: #device-aliases #device-dedup #device-selection
-Refs: 400, 41
 
 ### [x] Artifact identity {#backend-artifact}
 Depends: #backend-admission #backend-device-identity
-Refs: 41, 399
 
 ### [x] Explicit selection {#backend-selection}
 Depends: #backend-admission
-Refs: 384, 179, 411, 414
 
 ### [x] IR boundaries {#backend-ir-boundary}
 Depends: #ir-validation #backend-layers
-Refs: 390, 400
 
 ### [~] Adapter conformance {#backend-conformance}
 Depends: #backend-artifact #backend-ir-boundary
-Refs: 397, 384
 
 ### [~] Upstream issues {#backend-upstream-issues}
 Depends: #backend-conformance
-Refs: 394, 393
 
 ### [x] Route identity {#backend-route-identity}
 Depends: #backend-layers #backend-artifact
-Refs: 411, 414, 409
 
 ### [~] Tooling capabilities {#backend-tooling-contract}
 Depends: #backend-admission
-Refs: 417, 418, 412, 414
 
 ### [x] Scoped selection {#backend-scope-snapshot}
 Depends: #backend-artifact #backend-selection
-Refs: 419, 410, 411
 
 ### [x] Buffer bridge {#backend-buffer-bridge}
 Depends: #backend-layers #backend-device-identity
-Refs: 40, 410, 411
 
 ### [x] Device code boundary {#backend-mixed-code .research}
 Depends: #backend-ir-boundary #backend-buffer-bridge
-Refs: 409, 411, 40
 
 ### [ ] Tile-level rows and several routes {#backend-tile-rows .research}
 Owner, 2026-11-11. Study: [Haiku read-only study 2026-11-11, AIZK "krn tile IR routes"]. The IR stays tile-level through every pass (`PASSES` holds two verifiers, `passes.py:12-33`) and each printer scalarizes (`_internals/nvvm/tiles.py:609-714`, `_internals/cute/expressions.py:84-115`); cuTile prints tile calls without scalarizing (`_internals/cutile/expressions.py:80-109`). So the IR is the right contract for several lowering levels and routes. What stops a row from claiming a whole tile operation for one backend: `Services` has no tile load, store or product (`operation.py:321-377`); the only matrix product is the `Accumulate` statement (`ir.py:518`), not an expression; and the row `Key` has no backend (`operation.py:196`), so cuda-python, cuTile and CuTe all resolve to `nvvm`. cuTile and CuTe refuse `Local`, `Reduce`, `Math` and libm calls (`_internals/cutile/expressions.py:153-156`), so a matmul with a GELU epilogue reaches only NVVM (probed on sm_89, no launch).

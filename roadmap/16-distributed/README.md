@@ -10,4 +10,6 @@
 4. [krn.distributed](device-graphs.md)
 5. [Sharded selection](distributed-selection.md)
 6. [Examples](examples-distributed-basics.md)
-7. [Milestone review](review-m-distributed.md)
+7. [Milestone review](#review-m-distributed)
+
+## [ ] Milestone review {#review-m-distributed .review}

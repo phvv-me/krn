@@ -36,7 +36,6 @@ A call with NumPy arguments alone runs on `krn.device()`. Lane T1. Mixed devices
 **Do.** A kernel returns a `u1` array, stored one per byte. **Check.** A mask example against NumPy `bool_`.
 
 ### [~] Public testing helpers {#api-testing-helpers}
-Refs: 7, 8
 
 ### [~] Use the vector and matrix aliases {#api-alias-adoption}
 `krn.types` already defines `T.vf32`, `T.mf32` and the rest (`type vf32 = Vector[f32]`), used in one example, while 214 lines still write `Vector[T.f32]` and 126 `Matrix[T.f32]`. **Do.** Convert the examples and the docs to the aliases, mechanically, with the example contract and every assertion unchanged. **Check.** `rg -c "Vector\[T\.[a-z0-9]+\]" krn/krn.py/examples` prints nothing, and the sweep passes on both Mac devices.

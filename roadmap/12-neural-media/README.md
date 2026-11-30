@@ -12,4 +12,6 @@
 6. [Async head blocks](streamed-heads.md)
 7. [Media operations](media-operations.md)
 8. [Examples](examples-neural-layers.md)
-9. [Milestone review](review-m-neural-media.md)
+9. [Milestone review](#review-m-neural-media)
+
+## [ ] Milestone review {#review-m-neural-media .review}

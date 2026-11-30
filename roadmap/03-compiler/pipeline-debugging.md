@@ -62,10 +62,11 @@ compiler, cuTile, CuTe DSL, Mojo, Halide, Tiramisu.
 4. [ ] **Bisect**: a limit on the number of pass invocations run (`KRN_DEBUG_BISECT=N`), and
    `krn.debug.bisect(kernel, good=...)` that searches it for a predicate (the result is right, or the time is under a
    bound) and prints the pass.
-5. [ ] **One place for a lowering decision**: a placement attribute on the op (registers, table, shared, recompute;
+5. [~] **One place for a lowering decision**: a placement attribute on the op (registers, table, shared, recompute;
    route copy-async, load-store, direct; stages) that one pass writes, later passes only read, and the verifier
    checks. `tiles.py` splits along its existing seam into a placement pass (`Plan`) and a lowering pass (`Lowering`).
-   Capture then says "this loop wants 3 stages" and builds no ring. Start with staging.
+   Done for staging (`2828988`, 2026-11-30): capture says "this loop wants 3 stages" and builds no ring; the matrix
+   pass builds it and the capture's ring statements are deleted. Open: the placement of tiles.
 6. [ ] **IR-text tests a pass**: the IL has a parser and a printer already (`il/parse.py`, `il/text.py`; no test uses
    the parser today). One small `.il` file a behavior, run through one pass and compared.
 7. [ ] **A fuzzer of small kernels** with the CPU as the oracle, once 2 and 4 exist, so a failure names its pass.

@@ -4,20 +4,15 @@ Scope is an extensible catalogue of group families and homogeneous spaces. Each 
 
 ### [ ] Orthogonal relations and matrix groups {#la-group-relations}
 Depends: #la-basic-gemm #la-qr
-Refs: 540, 543, 545
 
 ### [ ] Lie maps and Jacobians {#la-lie-maps}
 Depends: #la-group-relations
-Refs: 540, 545
 
 ### [ ] Stiefel and Grassmann {#la-frames-subspaces}
 Depends: #la-group-relations #full-svd
-Refs: 543
 
 ### [ ] Partial and full flags {#la-flags}
 Depends: #la-frames-subspaces
-Refs: 544
 
 ### [ ] Sparse and mixed-precision geometry {#la-geometry-precision}
 Depends: #la-frames-subspaces #sparse-ops #la-refine
-Refs: 540, 543, 544, 545

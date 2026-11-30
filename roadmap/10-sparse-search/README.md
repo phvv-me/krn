@@ -10,4 +10,6 @@
 4. [Vector indexes](retrieval.md)
 5. [Approximate heads](approximate-heads.md)
 6. [Examples](examples-7.md)
-7. [Milestone review](review-m-sparse-search.md)
+7. [Milestone review](#review-m-sparse-search)
+
+## [ ] Milestone review {#review-m-sparse-search .review}

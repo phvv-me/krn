@@ -6,4 +6,6 @@
 
 1. [State space kernels](state-space.md)
 2. [Examples](examples-state-space.md)
-3. [Milestone review](review-m-state-space.md)
+3. [Milestone review](#review-m-state-space)
+
+## [ ] Milestone review {#review-m-state-space .review}
