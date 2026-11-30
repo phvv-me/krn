@@ -4,6 +4,7 @@ import pytest
 import krn
 from krn import Matrix, Tiles, block, kernel, pipelined, zeros
 from krn import types as T
+from krn.errors import CaptureError
 
 ROWS = 64
 
@@ -39,7 +40,9 @@ def test_a_staged_tile_loop_with_no_product_sums_as_the_plain_loop_at_every_stag
         out = krn.zeros((ROWS, 8), dtype=T.i32, device=device)
         row_sums_auto[device](a, out, launch=launch)
         np.testing.assert_array_equal(out.numpy(), want, err_msg=f"stages left out on {device}")
-        for stages in (1, 2, 3, 4, 8):
+        for stages in (1, 2, 3, 4, 8, 32):
             out = krn.zeros((ROWS, 8), dtype=T.i32, device=device)
             row_sums[device](a, out, stages, launch=launch)
             np.testing.assert_array_equal(out.numpy(), want, err_msg=f"stages={stages} on {device}")
+        with pytest.raises(CaptureError, match="write at most 32"):
+            row_sums[device](a, out, 33, launch=launch)

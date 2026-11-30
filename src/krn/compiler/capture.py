@@ -601,6 +601,9 @@ VENDORS = {"krn.lang.apple": "apple", "krn.lang.nv.instructions": "nv"}
 # in flight (measured: roadmap/05-profiling/product-schedules.md#stages-by-elements).
 IN_FLIGHT = {"nv": (8, 32 * 1024), "apple": (4, 16 * 1024)}
 IN_FLIGHT_ELSEWHERE = (8, 32 * 1024)
+# The most steps a written count may read ahead with no product: past it the copies of the body cost seconds of compile
+# (256 steps of an 8 by 8 tile take 2.5 s on the M4 Pro) and 1024 overflow the compiler's recursion (2026-11-30).
+MOST_AHEAD = 32
 # The stages an AUTO ring of a product takes: 2, one copy in flight beside one product. Each stage costs the block
 # shared memory and so the blocks a multiprocessor holds: a float16 product of 4096 cubed in 128 by 128 tiles on the
 # RTX 5080 takes 2,849 us with no stages, 1,617 at 2, 2,497 at 3 and 2,414 at 4 (2026-11-30).
@@ -9977,7 +9980,7 @@ class Builder:
         if not (loads := self._streamed_loads(loop)):
             return (loop,)
         product = any(isinstance(s, Accumulate) for s in walk(loop.body))
-        stages = self._product_stages(depth, loop.span) if product else self._ahead(depth, loads)
+        stages = self._product_stages(depth, loop.span) if product else self._ahead(depth, loads, loop.span)
         if stages < 2:
             return (loop,)
         if product:
@@ -10030,13 +10033,20 @@ class Builder:
             replace(loop, var=rest, lo=whole, body=tuple(substitute_statements(loop.body, start.name, rest))),
         )
 
-    def _ahead(self, depth: Const | Auto, loads: Sequence[TileLoad]) -> int:
+    def _ahead(self, depth: Const | Auto, loads: Sequence[TileLoad], span: Span | None) -> int:
         """The steps a loop with no product reads ahead in its registers, which every target has.
 
-        A written count is taken as it is. Left out, it is the most steps `IN_FLIGHT` allows the target for the bytes
-        a step loads, and none on a CPU."""
+        A written count is taken up to `MOST_AHEAD`. Left out, it is the most steps `IN_FLIGHT` allows the target for
+        the bytes a step loads, and none on a CPU."""
         if isinstance(depth, Const):
-            return int(depth.value)
+            if (count := int(depth.value)) > MOST_AHEAD:
+                raise CaptureError(
+                    span,
+                    f"pipelined(..., stages={count}) reads {count} steps ahead, past the {MOST_AHEAD} a loop with no "
+                    "matrix product may: each step ahead is another copy of the loop's body in the kernel, and every "
+                    f"tile it loads is held in registers; leave stages out, or write at most {MOST_AHEAD}",
+                )
+            return count
         if isinstance(self.target, CPU):
             return 0
         most, budget = IN_FLIGHT.get(self.target.vendor, IN_FLIGHT_ELSEWHERE)
