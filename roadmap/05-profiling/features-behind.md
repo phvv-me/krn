@@ -285,6 +285,7 @@ thing wrongly where the result is not read, patches in `triton-profile/`):
 | 64-bit index arithmetic in the tile copies | faked `i32`: fp8 674 to 658 (-2.3%) at 128x128 and 750 to 692 (-7.8%) at 128x64, float16 1,394 to 1,387 (-0.5%) | worth building for the small fp8 tiles; the size class has to key the compiled kernel (item 44) |
 | A swizzled shared layout | at most 3% (float16, B read through an XOR), 6% at 16 of K | open (item 43) |
 | A ring for the block-scaled product | 975 us with no ring at 128x128 and 128 of K, 1,152 with 2 stages (the stages double the block's shared memory, so a multiprocessor holds one block, not two); a 64 of K step cannot take it (2 scale bytes a row is under a `cp.async`) | not built (`scaled_ring.patch` keeps it) |
+| The block barrier of each step (it orders the next stage's copies before the reads and this step's reads before the copies that overwrite its slot) | faked away: fp8 672 to 591 us (-12%), float16 1,391 to 1,375 (-1.1%); the copy's `wait_group` alone: fp8 672 to 651 (-3%), float16 -0.1% | the largest single cost found at the doubled rate; a stage barrier of its own (an `mbarrier` arrive and wait a slot) would let warps run ahead; not built (item 55) |
 | Tensor-map copies | not measured; cuBLASLt's kernel runs 38 M instructions against krn's 154 M | open (item 51) |
 
 The block-scaled MXFP8 product itself is 975 us (141 TFLOPS) at 128x128 tiles, 128 of K and 128 threads (256 threads take
@@ -349,6 +350,7 @@ packed bytes would reach for NVFP4 and packed MXFP4: not built.
 | 52 | The block-scaled matrix instruction for a product of unscaled codes (both scales 1), twice the rate of `kind::f8f6f4` | found by a raw rate probe, `qmma_rate.py` (485 against 244 TFLOPS on the RTX 5080); cuBLASLt's fp8 kernels | built 2026-11-30 (`Target.matrix_instruction`): fp8 pairs with a byte of e4m3 or e5m2, 889 to 674 us at 128x128; pairs of 6 and 4-bit codes run at 244 in either and keep the plain form | fp8 products on sm_120a and sm_121a | S, built |
 | 53 | Stores of the accumulator fragments that convert to float16 or bfloat16 (an epilogue with no tile in shared memory) | CUTLASS epilogues, Triton's `tl.store` of a converted tile | built 2026-11-30 (`nv.mma_store_c`, `_direct_consumer` through the cast): the half-type board cells 1,761 to 1,429 us (RTX 5080) and 1,198 to 948 (RTX 4090) | half-type products | S, built |
 | 54 | A mixed pair of narrow floats on the float16 matrix route | CUTLASS converters | built 2026-11-30 (`capture.accumulate`): e5m2 by e2m1 on the RTX 4090 took the register route | mixed narrow products on cards without the pair | S, built |
+| 55 | Stage barriers of their own: each slot a full and an empty `mbarrier` (`cp.async.mbarrier.arrive`, `try_wait`) in place of one block barrier a step | CUTLASS pipelines, cuBLASLt's kernels | absent; the step's barrier faked away gains 12% of fp8 and 1% of float16 ([above](#triton-profile-5080-found)); `krn.lang.nv` has mbarriers for bulk copies | fp8 products on sm_120a, the staged loops generally | M |
 
 ## Order
 
