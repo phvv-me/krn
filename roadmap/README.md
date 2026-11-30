@@ -132,7 +132,15 @@ any timing explained without a counter.
    easily"; "a general graph tool and maybe a system to call tensor cores, neural engine and such generally"; the
    private APIs are allowed ("ok to call the private apis, lets just create a simple and clear interface for it"); and
    a prepared product, a plan held for one shape and its tensors and called like a kernel, which removes the host
-   call that loses 512 cubed ([apple-study.md](15-backends-bindings/apple-study.md)).
+   call that loses 512 cubed ([apple-study.md](15-backends-bindings/apple-study.md)). Built (merge `347c08a`): the
+   three routes as `General` bodies and public functions under `krn.lang.apple`, the private engine calls behind
+   `krn.lang.apple.npu`, `lib/graph.py` (MPSGraph, the Neural Engine, krn kernels), matrix engines named by
+   `explain()`, and `lib.plan_matmul`. On the M4 Pro krn wins 10 of 27 floating product cells (float16 8 of 9, by the
+   Neural Engine and a split with MPS: 13.2 TFLOP/s at 4096 cubed against MLX's 6.1), ties 14 where it calls the
+   vendor's own kernel, and loses 512 cubed in every type. Left: the 13 to 19% between krn's written kernel and MLX's
+   from 1024 cubed (a native-code capture of MLX's kernel), the engine as a convolution body with constant weights,
+   the graph lowerings on the cards, energy, and the M5 route
+   ([product-schedules.md](05-profiling/product-schedules.md#apple-matmul-table)).
 6. **The forms that wait for the IL** (21 planned examples stop on them, and the leaderboard versions removed on
    2026-11-28): `tile.reshape`,
    `tile.pad` and block templates first; then exception regions, cache hints, an element packed below a byte, a
