@@ -232,3 +232,18 @@ def test_narrow_floats_in_every_pairing_multiply_exactly_and_name_the_instructio
                 right,
                 named,
             )
+
+
+def test_a_consumer_blackwell_multiplies_a_pair_with_a_byte_of_e4m3_or_e5m2_in_its_faster_block_scaled_form() -> None:
+    """On the RTX 5080 `kind::mxf8f6f4` with both scales 1 runs at twice the rate of `kind::f8f6f4` for every pairing with
+    a byte of e4m3 or e5m2 (485 against 244 TFLOPS of raw instructions) and at the same rate for 6 and 4-bit pairs, which
+    keep the plain form; the products are the same exact ones, which the test above checks on the device."""
+    for device in krn.devices():
+        target = device.target
+        if not isinstance(target, NV) or not target.f8f6f4:
+            continue
+        for left, right in PAIRS:
+            text = target.matrix_instruction(TOKENS[left], TOKENS[right])
+            assert text is not None
+            assert (".block_scale" in text) == (left in ("e4m3", "e5m2") or right in ("e4m3", "e5m2")), (left, right)
+            assert (".kind::f8f6f4." in text) == (".block_scale" not in text), (left, right, text)
