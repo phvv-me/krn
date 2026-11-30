@@ -13,5 +13,6 @@
 7. [Milestone review](#review-m-backends-bindings)
 8. [CUDA 13.4 and 13.5: features, sparsity, narrow formats and the krn plan](cuda-13-4-5.md)
 9. [Apple: memory latency without an asynchronous copy, the M5 matrix units and the Neural Engine (study)](apple-study.md)
+10. [Hopper (sm_90a): warpgroup products, tensor copies and specialized warps](hopper.md)
 
 ## [ ] Milestone review {#review-m-backends-bindings .review}

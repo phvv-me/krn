@@ -533,8 +533,8 @@ class NV(Target):
     def matrix_instruction(self, lhs: Dtype, rhs: Dtype) -> str | None:
         """The PTX `mma.sync` of the pair. A Blackwell consumer multiplies a pair with a byte of e4m3 or e5m2 in the
         block-scaled form at twice the rate of `kind::f8f6f4` (485 and 244 TFLOPS of raw instructions on the RTX 5080,
-        every such pairing), so a product of unscaled codes takes it with both scales 1 (ue8m0 127), which gives the same
-        exact products; a pair of 6 and 4-bit codes runs at 244 in either, and takes the plain form."""
+        every such pairing), so a product of unscaled codes takes it with both scales 1 (ue8m0 127), which gives the
+        same exact products; a pair of 6 and 4-bit codes runs at 244 in either, and takes the plain form."""
         if (depth := self.matrix_depth(lhs, rhs)) is None:
             return None
         if depth == _FP8_DEPTH and self.f8f6f4 and (lhs in _FP8 or rhs in _FP8):

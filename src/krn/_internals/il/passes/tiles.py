@@ -552,7 +552,7 @@ class Plan:
         ):
             return ()
         self.staged_bytes += size
-        return tuple(axis for axis in range(last + 1) if axis != unit) + (unit,)
+        return (*(axis for axis in range(last + 1) if axis != unit), unit)
 
     def vector_loads(self, value: Value) -> tuple[ops.TileLoad, ...] | None:
         """The loads a stored `value` is computed from, or None where a vector run cannot hold it: every node of it
@@ -1495,7 +1495,8 @@ class Lowering(Rewriter):
                     b.load(values, frame.register), None if valids is None else b.load(valids, frame.register)
                 )
             case Table(values=values, valids=valids, shape=shape) | Shared(values=values, valids=valids, shape=shape):
-                where = self.ravel(coords, shape, *((home.order, home.pad) if isinstance(home, Shared) else ()))
+                staged = isinstance(home, Shared)
+                where = self.ravel(coords, shape, home.order if staged else (), home.pad if staged else 0)
                 held = self.typed_cast(b.load(values, where), _tile(value).dtype)
                 return Element(held, None if valids is None else b.load(valids, where))
         raise AssertionError(home)

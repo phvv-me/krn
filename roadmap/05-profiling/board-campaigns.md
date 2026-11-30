@@ -5,6 +5,16 @@ on all devices." This page records every campaign that feeds the leaderboard: wh
 where its records are, and what is left. The leaderboard is BEST (`python -m kbench.report best`, `leaderboard.md`)
 and the pages `krn-report` writes in `docs/benchmarks/`. The manager updates this file as each campaign moves.
 
+## The oracle of a product {#board-product-oracle}
+The owner, 2026-11-30: "for matmul and mat-vec mul cases, our reference oracle should be cublas / nvmath. It is likely
+very hard to beat it, but if we can match it should be enough, so we should not even need triton or torch in these
+cases if it is indeed faster, maybe just serve as comparison for number of tokens." So a cell of a matrix product or a
+matrix-vector product on an NVIDIA card is judged against the vendor library alone: the `nvmath` row (nvmath-python,
+cuBLAS and cuBLASLt underneath), and krn holds the cell when its best correct row is level with that row by the board's
+rule. Triton's and torch's rows stay in those folders as the comparison of how many tokens a version takes, not as the
+time to beat. Where another row is faster than the library (a fused kernel the library lacks), the library still sets
+the cell and the faster row is named beside it. Not yet in BEST or `krn-report`, which still take the fastest other.
+
 ## The axes {#board-axes}
 - **Types.** fp32 is the inputs' own float32; fp16 is float16 and bfloat16; fp8 is float8_e4m3fn; fp4 is
   float4_e2m1fn. A folder runs at a type when the `[types]` table of its `common.toml` names it, and a language runs

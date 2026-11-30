@@ -20,9 +20,9 @@ from ..context import Context, Pass, Refusal
 from ..ops import (
     AllocShared,
     BarrierScope,
-    CastKind,
     Binary,
     Cast,
+    CastKind,
     Const,
     Dot,
     Fill,
