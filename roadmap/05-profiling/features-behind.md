@@ -101,6 +101,156 @@ What the profiler says (`nsight.counters`, RTX 5080, 4096 cubed, one launch):
 - **Every element load is guarded by a branch** on its bounds, in the loop too, although the loop's tiles are inside
   the tensor for every step but the last. The whole-run proof of the tiles pass does not reach these loads.
 
+## Against Triton, profiled (2026-11-30) {#triton-profile}
+
+Asked by the owner on 2026-11-30: "Can we use the profiler and compare things with triton again to see if we aren't
+missing any feature?" Both kernels profiled with the same tool (`krn/krn.py/roadmap/05-profiling/triton-profile/`):
+Nsight Compute's counters through `krn.profile.providers.nv.nsight.counters`, and its source page, which lists the warp
+instructions each SASS line executed (`ncu --page source --print-source sass --csv`, with `--import-source yes`; the report
+is a `.ncu-repz`). The static SASS of the two kernels says little (krn's holds the fast path and the guarded one of every
+copy, 1.3 MB against Triton's 75 KB); the executed counts say what each step pays. The pair is the tutorial product of
+float16 tiles, 4096 cubed, a float32 result, both at 128x128 tiles and 128 threads, 4 stages.
+
+| RTX 4090, float16, 4096 cubed | krn, before | krn, now | Triton | cuBLAS (torch) |
+|---|---|---|---|---|
+| steady time, us | 925 | 913 (899 at 32 of K, 2 stages) | 842 | 822 |
+| warp instructions executed | 194.5 M | 143.2 M | 101.3 M | |
+| per matrix instruction | 5.8 | 4.3 | 3.0 | |
+| registers a thread, blocks a multiprocessor | 255, 2 | 255, 2 | 249, 2 | |
+| warps stalled a cycle on the matrix pipe | 5.67 | | 14.95 | |
+| L1 and shared-memory throughput | 65% | | 25% | |
+
+Triton is bound by the matrix pipe (15 warps a cycle wait on it); krn waits on a mix (matrix pipe 5.7, `wait` 2.4,
+shared-memory pipe 1.0, barrier 0.7) and issues 1.9 times the instructions. By the source page, per matrix instruction
+(33.55 M of them in both): `LDSM` 0.38 against 0.25, `LDS` 0.37 against 0.05, `IMAD` and `IADD3` 1.66 against 0.38,
+`ISETP` 0.80 against 0.10, `LEA`, `LOP3` and `SEL` 0.62 against 0.10, branches and their reconvergence (`BRA`, `BSSY`,
+`BSYNC`) 0.49 against 0, local-memory spills (`STL`, `LDL`) 0.12 against 0, and `LDGSTS` 0.12 against 0.13.
+
+What Triton's code has that krn's lacks, each with what it measured:
+
+1. **One bounds proof for a tile, not one for each run of a copy** (cheap, built). The asynchronous copy of a step
+   checked, for each 16-byte run, both ends against both tensors (two 64-bit compares each, a branch and its
+   reconvergence): about 110 instructions a step for 4 `cp.async`. `async_store` and `vector_store` now check the tile's first
+   and last element once and copy every run with no check of its own where it lies whole, and keep the per-run check for
+   a tile at an edge. 194.5 M to 143.2 M instructions (-26%), 925 to 913 us at 16 of K and 973 to 899 at 32 of K and 2
+   stages (-8%), nothing at tiles of 64: the kernel is not bound by the issue of instructions at these schedules, so a
+   quarter fewer buys a few per cent.
+2. **A shared layout that does not conflict** (swizzle; open). `ldmatrix` read 134 M shared wavefronts above its ideal
+   33.5 M (5 times the ideal) from krn's rows of 32 bytes (A) and 256 (B), where Triton's read none, and its `cp.async`
+   writes 25 M above 17 M (Triton 8.4 M above 17 M). Padding the stage rows until the 8 rows of a block fall in 8
+   bank groups (48-byte and 272-byte rows) removed the `ldmatrix` excess and made the kernel slower: 925 to 1,114 us at
+   128x128, 16 of K, 4 stages, 1,037 to 1,415 at 64x128 and 2 stages, 1,446 to 2,038 at 64x64 and 4 stages (+20 to
+   +41%), because a row that is not a power of two costs a multiply for every address (+16 M `IMAD`) and the padded
+   `cp.async` writes conflict in their turn. The form that avoids both is an XOR of the 16-byte chunk index with the row
+   (Triton's), which needs a view the tiles pass, the `cp.async` copies and the fragment loads all address through; it is
+   the largest open item and was not built. The padding was removed again.
+3. **32-bit address arithmetic** (open). The fill path that remains is 45 instructions a step for 4 `cp.async`, almost all
+   64-bit adds with carry (`IADD3.X`, `IMAD.X`, `IMAD.WIDE.U32`) of a start that krn counts in `i64` and a stride read
+   from the launch. Triton's offsets are `i32` and its divisible strides are constants. A tensor of fewer than 2^31
+   elements is a launch fact a specialization could key.
+4. **Register pressure** (open). 255 registers and 2.2 M local stores and reloads (`STL`, `LDL`, 1.5% of the instructions)
+   against Triton's 249 and none; the accumulators are 128 of them for 128x128 tiles of 4 warps in both, so the rest is
+   addresses and predicates (item 3).
+5. **A B fragment of four 8x8 blocks in one load** (`ldmatrix.x4.trans`; open, cheap): Triton issues 8.4 M `LDSM`, krn 12.6 M,
+   since krn loads B with `x2` for each 8 columns. About 2% of the instructions.
+6. **The uniform datapath** (Triton: `UIADD3`, `UISETP`, `USEL`, 8.4 M instructions that run once for the warp). krn
+   computes the loop counter and the stage index per lane. Small, and the loop counter is the part that varies least.
+7. **A grouped tile order for the L2** (Triton's `GROUP_M = 8`): no gap at this shape, both at 97.6% L2 hit rate.
+   It matters when the tiles of a row of C do not fit the L2.
+
+**fp8 on the RTX 4090 (native instruction), krn's 713 us against torch's 474 and Triton's 515 autotuned:** B is read a
+byte at a time (item above, [product-schedules.md](product-schedules.md#product-native)), and the shared-memory pipe is
+the stall (`mio_throttle` 3.4 warps a cycle); `ldmatrix.trans` has no 8-bit form before sm_120a, and a transposed stage
+written by bytes measured 14% slower than the loads it replaced. What would pay is the transposition in registers, 4
+bytes of 4 rows at a time through `prmt`, before a 4-byte store: not built.
+
+**The leaderboard's cells where Triton's written kernel beats krn's** are the products at the half types (1.3 to 1.5
+times, this page) and fp8, the layer norm, the convolutions and attention
+([board-campaigns.md](board-campaigns.md)); the product is the one profiled here, and items 1 to 3 are what it says every
+tile loop pays, so they reach those cells too.
+
+### The RTX 5080, float16 and fp8 (2026-11-30) {#triton-profile-5080}
+The same two tools on silo (`triton-profile/`: `ncu_compare.py` for the counters, `ncu_source.sh` and `ncu_triton.sh` for
+the source page, `dyn_mix.py` for the table below), the same product at 4096 cubed, krn at the best schedule of the sweep
+and Triton at its tutorial tile of the same shape. Durations are Nsight Compute's, taken at its locked clocks, 5 to 7%
+longer than the steady times of the same kernels (krn_time.py and triton_time.py measure both the same way, the best mean
+of 5 batches), and the ratio between the two kernels is the same under either. The counters, the source-page tables and
+the upper-bound timings are in `krn/krn.py/evidence/profile/triton-2026-11-30/`; the copies of the code that fake a
+feature (`swizzle_read_upper_bound.patch`, `pair_upper_bound.patch`, `vector_hoist_off.patch`) are beside the scripts, and
+their results are wrong by construction.
+
+| RTX 5080, float16, 4096 cubed | krn, 128x128, 32 of K, 2 stages | Triton, 128x128x32, 4 stages |
+|---|---|---|
+| duration under ncu, us (steady, us, TFLOPS) | 1,488.8 (1,393.8, 98.6) | 1,308.2 (1,225.4, 112.2) |
+| warp instructions executed | 157.0 M | 75.4 M |
+| per matrix instruction (33.55 M of them in both) | 4.68 | 2.25 |
+| registers a thread, blocks a multiprocessor | 192, 2 | 216, 2 |
+| compute throughput, matrix pipe the largest part | 81.9% | 92.1% |
+| L1 and shared-memory throughput | 71.6% | 24.5% |
+| warps stalled a cycle on the matrix pipe, `wait`, shared-memory pipe, barrier | 7.66, 3.01, 1.45, 0.29 | 19.9, 4.77, 0.53, 0.84 |
+| `LDSM` executed, shared wavefronts ideal, above ideal | 12.58 M, 33.55 M, 167.8 M | 8.39 M, 33.55 M, none |
+
+The issue slots are not the bound: krn's 157 M instructions on 336 schedulers over 1.49 ms leave 13% of them busy. As on
+the RTX 4090, Triton's warps wait on the matrix pipe (19.9 a cycle) and krn's spend their stalls on a mix (the matrix
+pipe 7.7), with L1 and shared-memory throughput at 72% against 25%. Per matrix instruction krn
+issues `IADD` 0.70, `IMAD` 0.69, `LEA` 0.27 and `MOV` 0.21 where Triton issues `IADD` 0.18, `ISETP` 0.10, `SEL` 0.10 and
+`IMAD` 0.03: the same 64-bit address arithmetic of items 3 and 4 above. What each missing feature is worth here was
+measured by timing a copy of the code with the feature faked (results wrong, the timing is what is read, silo, 4096
+cubed, two rounds each, every round within 0.3%):
+
+- **The whole-tile bounds proof of item 1 for the vector store** (`vector_store`, a schedule with no ring, so the tile
+  goes through registers): 2,839, 2,524 and 2,806 us become 2,116, 1,703 and 2,281 (-25%, -33%, -19%) at 128x128 and 16
+  of K, 64x128 and 32, 64x64 and 32, all with one stage. This is the largest effect of the two hoists on this card, and
+  it reaches every tile copy that is not a ring, not only products.
+- **A swizzled shared layout (item 2) is worth at most 3% at the best schedule.** `ldmatrix` rows read through an XOR of
+  the chunk with the row: B alone 1,394 to 1,351 us (-3.1%) at 128x128, 32 of K, 2 stages; A and B together 1,496 to 1,401
+  (-6.4%) at 128x128, 16 of K, 4 stages, and nothing more than B alone at 32 of K. The shared wavefronts above the ideal
+  are 5 times it, and removing most of them buys a few per cent, not the 14% to Triton: the kernel's loss is spread over
+  the loop's whole instruction stream and not in one pipe.
+
+fp8, the native instruction (`kind::f8f6f4`, `QMMA.16832.F32.E4M3.E4M3`), krn at 128x64 tiles, 32 of K, 2 stages, 128
+threads against Triton's `tl.dot` of `float8_e4m3fn` tiles (3 stages, 4 warps):
+
+| RTX 5080, fp8 e4m3, 4096 cubed | krn | Triton 128x64x64 | Triton 128x128x64 |
+|---|---|---|---|
+| duration under ncu, us (steady, us, TFLOPS) | 892.6 (848.5, 162.0) | 692.4 (648.5, 211.9) | 729.4 (687.3, 200.0) |
+| warp instructions executed | 222.0 M | 118.7 M | 100.0 M |
+| registers a thread, blocks a multiprocessor | 146, 3 | 166, 3 | 240, 2 |
+| compute throughput | 71.6% | 89.5% | 83.6% |
+| warps stalled on the matrix pipe, `long_scoreboard`, barrier | 2.75, 1.32, 0.93 | 7.65, none, 1.24 | 6.01, none, 0.77 |
+
+Per matrix instruction (16.78 M of them) krn issues `MOV` 5.24 (40% of its instructions), `IADD` 1.90, `IMAD` 1.84 and
+`LDS`, `LDGSTS`, `LDSM` 0.38 each; Triton issues `LDS` 2.10, `PRMT` 1.50 (it reads B as bytes and permutes them in
+registers, no `ldmatrix.trans`), `ISETP` 0.43, `IADD` 0.43, `SEL` 0.35 and `LDSM` 0.25.
+
+- **The `MOV`s are register pairs that do not exist.** `ldmatrix.m16n16.x2.trans.b8` returns four registers, the 8
+  columns of one block in registers 0 and 2 and the next 8 in 1 and 3, and the matrix instruction takes its two B
+  registers as an adjacent pair, so ptxas copies a pair before every instruction (2 `MOV`s a `QMMA`) and parks the
+  accumulators in other registers around them (the SASS of the loop is 16 `QMMA` among 85 `MOV`s). With the pair taken
+  as registers 0 and 1 (wrong results, timing only) the kernel takes 849 to 821 us at 128x64 tiles (-3.3%) and 889 to
+  849 at 128x128 (-4.5%), so the copies cost that and not the 40% their share of the instructions suggests. What would remove them is a B stage
+  whose 16-byte rows hold the low and high halves of K of 8 columns side by side (an 8-byte `cp.async` run each, so no
+  copy costs more), which no affine view of a (k, n) tile gives: a split view of the stage, with the swizzle of item 43.
+- **The rest of the 24 to 31% is not located.** The matrix pipe is idle more often in krn (waited on 2.75 warps a cycle
+  against 6 to 8, compute throughput 72% against 84 to 90%), and krn has stalls Triton lacks: `long_scoreboard` 1.32 and
+  barrier 0.93. A deeper ring is not the answer by itself: the sweep measured 3 and 4 stages at 32 and 64 of K slower than
+  2 ([product-schedules.md](product-schedules.md#product-native)). Candidates not yet measured: a step of 16 `QMMA` a
+  warp between two barriers (Triton's step is 32 at 64 of K), and the 64-bit address arithmetic that is 3.7 of krn's
+  instructions a `QMMA` against Triton's 0.55.
+
+Against cuBLASLt (torch's `_scaled_mm` and krn's `lib.matmul`) at fp8, 4096 cubed: the kernel is
+`nvjet_sm120_qqsss_mma_128x160x128_2_64x40x128_tmaAB` in torch and `..._160x128x128_2_80x32x128_tmaAB` in krn's library,
+the same code at 362 us under ncu, 37.7 M and 38.3 M instructions (a sixth of krn's written kernel's 222 M), 255
+registers, 256 threads, compute throughput 87 to 89%, tiles of 128 deep in K loaded by tensor-map copies (TMA, which the
+kernel's name shows an sm_120 card runs; krn has no form of it, and [the list](#the-list) item 11 pairs it with
+`wgmma`). The leaderboard's row of each includes the transposition of B that
+`_scaled_mm` and cuBLASLt's TN layout ask for: torch's `transpose_copy_tiled_kernel` takes 21 us, krn's `copy_matrix` 172
+(item 50), which is the whole difference between torch's 386 and the library's 534. On the RTX 4090 both run
+`sm89_xmma_gemm_e4m3f32_..._tilesize128x64x64_stage4_warpsize2x2x1_tensor16x8x32` (434 us under ncu, 97.2 M instructions,
+224 registers, 128 threads, matrix pipe the largest stall at 7.6 warps a cycle) against krn's 752 us and 167 M at 128x128,
+32 of K, 3 stages and 255 registers: the same `m16n8k32` instruction in 1.7 times the time, and the library row's 577 is
+436 for the kernel and 121 for `copy_matrix`.
+
 ## The list
 
 | # | Feature | From | krn today | Cells it reaches | Effort |
@@ -116,7 +266,7 @@ What the profiler says (`nsight.counters`, RTX 5080, 4096 cubed, one launch):
 | 9 | Split-K and Stream-K | CUTLASS | absent; cuBLASLt does it inside the library | the tall product, small M with large K | M |
 | 10 | `stmatrix` and an epilogue through shared memory | PTX ISA | absent | accumulator stores of products and convolutions | S |
 | 11 | `wgmma` fed by tensor-map copies | PTX ISA | absent; not on our cards (sm_120, sm_89) | none today | L, deferred |
-| 12 | Block-scaled matrix instruction for fp8 and fp4 on sm_120 | PTX ISA | partial (`frontend/block_scaling.py`); whether products take it is *unread* | fp8 and fp4 products | M |
+| 12 | Block-scaled matrix instruction for fp8 and fp4 on sm_120 | PTX ISA | built 2026-11-30 for codes one to a byte (`Tile.scaled`, `kind::mxf8f6f4`, exact on the RTX 5080); the packed forms (`kind::mxf4`, `kind::mxf4nvf4`: NVFP4) are measured on raw PTX and wait for a tile of packed bytes; no ring for a scaled product yet ([product-schedules.md](product-schedules.md#product-scaled)) | fp8 and fp4 products | M left |
 | 13 | Warp roles with `setmaxnreg` | PTX ISA, FlashAttention-3 | producer and consumer order only; sm_90 and later | attention | L, deferred |
 | 14 | Launch bounds: minimum blocks a multiprocessor and a register cap | CUDA `__launch_bounds__` | *read*: only `maxntid` is emitted | register-heavy kernels: attention, convolution, fp4 layer norm | S |
 | 15 | Programmatic dependent launch | CUDA 12 launch attributes, `griddepcontrol` | absent | chains of small kernels: phased plans, scans | S |
@@ -146,7 +296,16 @@ What the profiler says (`nsight.counters`, RTX 5080, 4096 cubed, one launch):
 | 39 | Residency sets and argument buffers | Apple Metal | absent | per-dispatch cost of small kernels | M |
 | 40 | Shared events and parallel encoders | Apple Metal (*unread*) | absent | multi-stream cases on the Mac | S |
 | 41 | Stall reasons and achieved occupancy in krn's own reports | Nsight Compute, CUPTI | CUPTI bindings in `profile/providers/nv`; ncu was used by hand today | every cell: naming what bounds a kernel | M |
-| 42 | SASS beside a competitor's for one shape | `nvdisasm` | absent as a tool | convolution and cross entropy cells | S |
+| 42 | SASS beside a competitor's for one shape | `nvdisasm`, Nsight Compute's source page | scripts only (2026-11-30, `triton-profile/`: both kernels' executed warp instructions by opcode, from `ncu --page source`); not a krn tool | convolution and cross entropy cells | S left |
+| 43 | An XOR-swizzled shared layout: a view the tile store, the `cp.async` copy and the `ldmatrix` rows all address, so a row is not padded | Triton, CUTLASS | absent; `ldmatrix` reads 5 times its ideal shared wavefronts from a row of 32 or 256 bytes, and padding the row measured 20 to 41% slower ([above](#triton-profile)); an XOR read upper bound is worth 3% at the RTX 5080's best float16 schedule and 6% at 16 of K ([RTX 5080](#triton-profile-5080)) | every staged product and convolution | M |
+| 44 | 32-bit index arithmetic where a launch's tensors have fewer than 2^31 elements, and constant divisible strides | Triton | absent; indices count in `i64`, strides are launch values: about 70 instructions a step for 4 `cp.async` of a product | every tile loop | M |
+| 45 | One `ldmatrix.x4.trans` for two 8-column blocks of B | Triton | absent; one `x2` a block (12.6 M `LDSM` against 8.4 M) | float16 and bfloat16 products, 2% of their instructions | S |
+| 46 | B staged transposed in registers (4 rows of bytes through `prmt`, a 4-byte store) | CUTLASS | absent; fp8 on sm_89 reads B a byte at a time, and a transposed stage written by bytes measured 14% slower | fp8 products on sm_89, sm_90a and sm_100a | M |
+| 47 | A ring for a block-scaled product | cuBLASLt, CUTLASS | absent; each step stages its codes and scales between two barriers (1,807 us against 811 unscaled at 4096 cubed) | MXFP8 products | M |
+| 48 | A tile of packed bytes read as pairs, and `kind::mxf4` and `kind::mxf4nvf4` | PTX ISA | the instructions and their layouts are measured on raw PTX ([product-schedules.md](product-schedules.md#product-scaled)); no tile | NVFP4 and packed MXFP4 products | M |
+| 49 | A B stage of bytes whose 16-byte rows pair the low and high halves of K of 8 columns, so `ldmatrix.m16n16.trans.b8` returns the two registers of a B fragment adjacent | Triton reads bytes and permutes them (`PRMT`) | absent; ptxas copies a pair before every `QMMA` (5.24 `MOV` a matrix instruction, 40% of the instructions) and the copies cost 3 to 5% with the pair faked ([RTX 5080](#triton-profile-5080)) | fp8, fp6 and fp4 products on sm_120a | M |
+| 50 | A transposing copy through shared memory: loads along the source's contiguous axis, stores along the result's | torch's `transpose_copy_tiled_kernel`, CUTLASS | absent; `copy_matrix` (`lib/tensor_copy.py`) takes 16x16 tiles with one distribution for both sides: 161 us for 4096 by 4096 bytes against torch's 21, and 108 at the best plain tile (32x128) | the fp8 library row of the RTX 5080 (534 us: cuBLASLt's own kernel takes 362, the same as torch's, and `b.T.copy()` 172), every `.T.copy()` | S |
+| 51 | Tensor-map (TMA) copies feeding `mma.sync` on sm_120 | cuBLASLt's `nvjet_sm120_..._tmaAB` kernels | absent (item 11 pairs the copy with `wgmma`); the RTX 5080 runs them in cuBLASLt's own fp8 kernel, 362 us for 4096 cubed with 38 M instructions against krn's 222 M and Triton's 100 to 119 M | fp8 and float16 products on the RTX 5080 | L |
 
 ## Order
 

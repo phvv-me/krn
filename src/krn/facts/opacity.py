@@ -46,6 +46,18 @@ OPAQUE: tuple[OpaqueBehavior, ...] = (
         recovered="a fused total of about 13 significant bits between promotions to f32 on Hopper",
     ),
     OpaqueBehavior(
+        name="mma.sync fp8 on Ada",
+        operation="accumulate.fp8.mma",
+        compute=Opaque.MMA_FP8,
+        provenance=Provenance.RECOVERED,
+        documented="PTX ISA gives the m16n8k32 shape and the f32 accumulator for e4m3 and e5m2 inputs, not how far the "
+        "partial sums are fused",
+        source="PTX ISA, mma.sync",
+        recovered="RTX 4090, 2026-11-30: 1 * 1 plus 2^-j through one instruction, or onto an accumulator of 1, is "
+        "exact to j = 13 and loses the small term from j = 14, so a sum keeps 13 bits below its largest addend; the "
+        "RTX 5080 (sm_120a) keeps every bit it was tried to (j = 18)",
+    ),
+    OpaqueBehavior(
         name="mma.sync f16 and bf16",
         operation="accumulate",
         compute=Opaque.MMA_SYNC,

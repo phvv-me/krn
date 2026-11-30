@@ -510,6 +510,8 @@ class Bridge:
                 return self._define(ops.Arange(axis, self._value(start)), e.type, e.span)
             case ir.Transpose(operand=operand) if len(e.shape) == 2:
                 return self._define(ops.Transpose(self._value(operand), (1, 0)), e.type, e.span)
+            case ir.ScaledTile(codes=codes, scales=scales):
+                return self._define(ops.Scaled(self._value(codes), self._value(scales)), e.type, e.span)
             case ir.Reduce():
                 return self._reduce(e)
             case ir.Blocked():

@@ -44,11 +44,17 @@ class TileLayout(StrEnum):
 
 
 class FragRole(StrEnum):
-    """Which operand of a matrix product a fragment is: the left, the right or the accumulator."""
+    """Which operand of a matrix product a fragment is: the left, the right or the accumulator. `BT` is the right
+    operand read from a stage that holds it transposed (n rows of k), so its element (r, c) is at `c * stride + r`. `SA`
+    and `SB` are the block scales of the left and right operands: one row of A, or one column of B, a block of k a
+    column."""
 
     A = auto()
     B = auto()
+    BT = auto()
     C = auto()
+    SA = auto()
+    SB = auto()
 
 
 @node

@@ -1,0 +1,11 @@
+--- a/src/krn/_internals/il/legal/matrix.py
++++ b/src/krn/_internals/il/legal/matrix.py
+@@ -109,7 +109,7 @@
+     source = b.ptr_add(op.ptr, _index(b, b.sub(op.offset, second), op.stride, lane, const(0)))
+     words = emit(b, NVLdMatrixBytes, VecType(4, I32), 2, source)
+     odd = b.binary(Arith.NE, second, const(0))
+-    return (b.pack([b.select(odd, b.extract(words, 1 + 2 * half), b.extract(words, 2 * half)) for half in (0, 1)]),)
++    return (b.pack([b.select(odd, b.extract(words, 2 + half), b.extract(words, half)) for half in (0, 1)]),)
+ 
+ 
+ @row(ops.FragLoad, "nv.lds.bytes", NV, minimum=SM89, requires=UNIT, variants={"b"}, dtypes=NARROW[:2])
