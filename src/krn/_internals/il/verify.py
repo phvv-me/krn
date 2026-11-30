@@ -946,8 +946,11 @@ class _Checker:
             return
         if not (isinstance(a, FragType) and isinstance(b, FragType) and isinstance(c, FragType)):
             return
-        if (a.role, b.role, c.role) != (FragRole.A, FragRole.B, FragRole.C):
+        if (a.role, c.role) != (FragRole.A, FragRole.C) or b.role not in (FragRole.B, FragRole.BT):
             self.problem(op.head, f"operand roles are {a.role}, {b.role}, {c.role}; expected a, b, c", op.span)
+        for scales, role in ((op.sa, FragRole.SA), (op.sb, FragRole.SB)):
+            if scales is not None and not (isinstance(scales.type, FragType) and scales.type.role is role):
+                self.problem(op.head, f"the scales {scales} are {scales.type}, not a {role} fragment", op.span)
         if not (a.rows == c.rows and b.cols == c.cols and a.cols == b.rows):
             self.problem(
                 op.head,
@@ -1175,6 +1178,18 @@ class _Checker:
         tile = self.tile(op, op.x)
         if tile and sorted(op.perm) != list(range(len(tile.shape))):
             self.problem(op.head, f"{list(op.perm)} is not a permutation of the {len(tile.shape)} axes", op.span)
+
+    def op_Scaled(self, op: ops.Scaled) -> None:
+        codes, scales = self.tile(op, op.codes), self.tile(op, op.scales)
+        if not (codes and scales and self.one_result(op)):
+            return
+        result = op.results[0].type
+        if result != codes:
+            self.problem(op.head, f"yields {result} from {codes}: the codes' own tile", op.span)
+        if len(codes.shape) != 2 or len(scales.shape) != 2 or scales.shape[0] != codes.shape[0]:
+            self.problem(op.head, f"scales {list(scales.shape)} for codes {list(codes.shape)}: one row each", op.span)
+        elif scales.shape[1] == 0 or codes.shape[1] % scales.shape[1]:
+            self.problem(op.head, f"{scales.shape[1]} scale columns do not divide {codes.shape[1]} of k", op.span)
 
     def op_Broadcast(self, op: ops.Broadcast) -> None:
         tile = self.tile(op, op.x)

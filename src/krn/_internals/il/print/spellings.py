@@ -24,6 +24,7 @@ type Attr = str | int | bool
 type Spell = Callable[[SsaFunction, Mapping[str, Attr], tuple[Operand, ...]], str]
 
 SPELLINGS: dict[str, Spell] = {}
+NARROW_TYPES = ("e4m3", "e5m2", "e3m2", "e2m3", "e2m1")
 SIMD_SHUFFLES = {
     "idx": "air.simd_shuffle.i32",
     "up": "air.simd_shuffle_up.i32",
@@ -187,21 +188,34 @@ def _container(function: SsaFunction, word: str, shift: int) -> str:
     return function.compute(f"and i32 {moved}, {0x3C3C3C3C}")
 
 
-def _mma_instruction(function: SsaFunction, instruction: str, operands: tuple[Operand, ...]) -> str:
-    """The product of 8-bit containers of the PTX `instruction`, which names its operand types last: the A words, the B
-    words and the f32 accumulators in, the four f32 accumulators out."""
+def _mma_instruction(
+    function: SsaFunction, instruction: str, operands: tuple[Operand, ...], scales: tuple[Operand, ...] = ()
+) -> str:
+    """The product of 8-bit containers of the PTX `instruction`: the A words, the B words and the f32 accumulators in,
+    the four f32 accumulators out. A block-scaled form takes the two scale registers of the lane after them, read from
+    their first byte."""
     a, b, c = operands
-    left, right = instruction.split(".")[-3:-1]
+    left, right = (part for part in instruction.split(".") if part in NARROW_TYPES)
     shifts = (2 if left == "e2m1" else 0, 2 if right == "e2m1" else 0)
     words = tuple(
         _container(function, word, shift)
         for shift, side in zip(shifts, (a, b), strict=True)
         for word in lanes(function, side)
     )
-    ptx = f"{instruction} {{$0, $1, $2, $3}}, {{$4, $5, $6, $7}}, {{$8, $9}}, {{$10, $11, $12, $13}};"
-    arguments = ", ".join([*(f"i32 {word}" for word in words), *(f"float {lane}" for lane in lanes(function, c))])
-    result = function.compute(f'call {F32_STRUCT} asm "{ptx}", "=f,=f,=f,=f,r,r,r,r,r,r,f,f,f,f"({arguments})')
+    tail = ", $14, {0, 0}, $15, {0, 0}" if scales else ""
+    ptx = f"{instruction} {{$0, $1, $2, $3}}, {{$4, $5, $6, $7}}, {{$8, $9}}, {{$10, $11, $12, $13}}{tail};"
+    arguments = [*(f"i32 {word}" for word in words), *(f"float {lane}" for lane in lanes(function, c))]
+    arguments += [f"i32 {register.text}" for register in scales]
+    constraints = "=f,=f,=f,=f,r,r,r,r,r,r,f,f,f,f" + ",r,r" * bool(scales)
+    result = function.compute(f'call {F32_STRUCT} asm "{ptx}", "{constraints}"({", ".join(arguments)})')
     return build(function, "float", _fields(function, F32_STRUCT, result, 4))
+
+
+@spells("nv.mma_scaled")
+def _mma_scaled(function: SsaFunction, attrs: Mapping[str, Attr], operands: tuple[Operand, ...]) -> str:
+    """The block-scaled product of 8-bit containers, `(a * sa) @ (b * sb) + c`, as the PTX its instruction names."""
+    a, b, c, sa, sb = operands
+    return _mma_instruction(function, str(attrs["instruction"]), (a, b, c), (sa, sb))
 
 
 @spells("nv.mma_sync")

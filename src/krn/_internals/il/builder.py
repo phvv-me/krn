@@ -362,8 +362,10 @@ class Builder:
     def frag_store(self, frag: Value, ptr: Value, offset: Value, stride: Value) -> None:
         self.emit(ops.FragStore(frag, ptr, offset, stride))
 
-    def mma(self, a: Value, b: Value, c: Value, *, name: str | None = None) -> Value:
-        return self._one(ops.Mma, c.type, a, b, c, name=name)
+    def mma(
+        self, a: Value, b: Value, c: Value, sa: Value | None = None, sb: Value | None = None, *, name: str | None = None
+    ) -> Value:
+        return self._one(ops.Mma, c.type, a, b, c, sa, sb, name=name)
 
     def call(self, callee: str, args: Sequence[Value], result_types: Sequence[Type] = ()) -> tuple[Value, ...]:
         results = tuple(self.value(t) for t in result_types)
@@ -527,6 +529,9 @@ class Builder:
         return self._one(
             ops.Transpose, TileType(tile.dtype, tuple(tile.shape[a] for a in perm)), x, tuple(perm), name=name
         )
+
+    def scaled(self, codes: Value, scales: Value, *, name: str | None = None) -> Value:
+        return self._one(ops.Scaled, codes.type, codes, scales, name=name)
 
     def broadcast(self, x: Value, shape: Sequence[int], *, name: str | None = None) -> Value:
         return self._one(ops.Broadcast, TileType(element(x.type), tuple(shape)), x, name=name)

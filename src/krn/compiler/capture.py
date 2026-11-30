@@ -172,6 +172,7 @@ from .ir import (
     Reshape,
     Reverse,
     Route,
+    ScaledTile,
     Scan,
     ScanOp,
     Select,
@@ -213,7 +214,7 @@ from .lanes import Layout, LayoutKind, OwnershipError, exchange_layout, lane_map
 from .layout import SwizzleError
 from .lifetime import check_shared_lifetime
 from .matrix import FP8
-from .narrow import PRODUCT_REFUSED, is_narrow, refuse_product
+from .narrow import INSTRUCTED, PRODUCT_REFUSED, SCALE, is_narrow, refuse_product
 from .numerics import (
     denormal_message,
     float64_refusal,
@@ -5925,6 +5926,23 @@ class Builder:
         rows, cols = base.type.shape
         return Transpose(TileType(base.dtype, (cols, rows)), base, span=self.module.span(node))
 
+    def method_scaled(self, base: Expr, node: ast.Call) -> Expr:
+        """`codes.scaled(scales)` is a matrix tile of narrow float codes with a scale of type e8m0 for each run of its
+        columns, one per row: the operand of a product the matrix unit multiplies in block-scaled form."""
+        scales = self.expr(self.arguments(node, ("scales",))["scales"])
+        span = self.module.span(node)
+        if not (isinstance(base.type, TileType) and len(base.type.shape) == 2 and base.dtype in INSTRUCTED):
+            raise self.error(node, f"`scaled` takes a rank-2 tile of fp8, fp6 or fp4 codes, got {base.type}")
+        if not (isinstance(scales.type, TileType) and len(scales.type.shape) == 2 and scales.dtype == SCALE):
+            raise self.error(node, f"the scales are a rank-2 tile of e8m0, one per run of columns, got {scales.type}")
+        (rows, cols), (scale_rows, runs) = base.type.shape, scales.type.shape
+        if scale_rows != rows or runs == 0 or cols % runs:
+            raise self.error(
+                node, f"the scales {scales.type.shape} are one row of whole runs for each of the {rows}x{cols} codes"
+            )
+        self.tiled = True
+        return ScaledTile(TileType(base.dtype, base.type.shape), base, scales, span=span)
+
     def method_fragment(self, base: Expr, node: ast.Call) -> Seq:
         """`x.fragment()`: the elements of tile `x` that the warp's lanes hold, one per register in register order. Each
         item reads the element at the evaluating lane's own (lane, register), so thread code works on those elements."""
@@ -8677,9 +8695,18 @@ class Builder:
         (m, k), (k2, n) = lhs.type.shape, rhs.type.shape
         operands = (lhs.type.dtype, rhs.type.dtype)
         fp8 = all(d in FP8 for d in operands)
+        scaled = isinstance(lhs, ScaledTile) and isinstance(rhs, Transpose) and isinstance(rhs.operand, ScaledTile)
+        carries = isinstance(lhs, ScaledTile) or isinstance(rhs, ScaledTile)
+        carries = carries or (isinstance(rhs, Transpose) and isinstance(rhs.operand, ScaledTile))
+        if carries and not scaled:
+            raise self.error(
+                product,
+                "a block-scaled product is `a.scaled(sa) @ w.scaled(sw).transpose()`: both operands carry scales along "
+                "k, and the right one is the (n, k) tile of the weights, transposed",
+            )
         if refused := next((d for d in operands if d in PRODUCT_REFUSED), None):
             refuse_product(refused, self.target, self.module.span(product))
-        if fp8 and not (isinstance(lhs, TileLoad) and isinstance(rhs, TileLoad)):
+        if fp8 and not scaled and not (isinstance(lhs, TileLoad) and isinstance(rhs, TileLoad)):
             raise TargetError(
                 "fp8 matrix product",
                 self.target.arch,
@@ -8720,7 +8747,7 @@ class Builder:
                 "integer products accumulate in int32, and float products in float32",
             )
         taken = (str(operands[0]), str(operands[1])) in {(str(a), str(b)) for a, b, _ in self.target.tensor_core}
-        if not (fp8 or taken) and operands[0] != operands[1]:
+        if not (fp8 or taken or scaled) and operands[0] != operands[1]:
             lhs, rhs = self.convert(product_dtype, lhs, product), self.convert(product_dtype, rhs, product)
         self.out.append(Accumulate(acc, lhs, rhs, span=self.module.span(node)))
 

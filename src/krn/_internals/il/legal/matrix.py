@@ -1,5 +1,6 @@
 from ....compiler.dtypes import BF16, F4E2M1, F16, F32, I32, I64, U8, U32, Dtype, fp
 from ....compiler.ir import Op as Arith
+from ....compiler.narrow import SCALE
 from ....facts.targets import NV, Apple, Feature, Target
 from ....facts.targets import Dtype as Token
 from .. import ops
@@ -16,6 +17,7 @@ from .nodes import (
     MmaShape,
     NVLdMatrix,
     NVLdMatrixBytes,
+    NVMmaScaled,
     NVMmaSync,
 )
 from .shared import convert, emit, emit_void
@@ -40,10 +42,12 @@ def fragment_type(frag: Type, target: Target) -> Type:
     match frag.role:
         case FragRole.A:
             return VecType(4, I32)
-        case FragRole.B:
+        case FragRole.B | FragRole.BT:
             return VecType(2, I32)
         case FragRole.C:
             return VecType(4, frag.dtype)
+        case FragRole.SA | FragRole.SB:
+            return I32
 
 
 @row(ops.FragZero, "frag.zero", NV, Apple, requires=UNIT)
@@ -134,6 +138,49 @@ def _bytes_b(b: Builder, op: ops.FragLoad, site: Site) -> tuple[Value, ...]:
     return (b.pack(words),)
 
 
+@row(ops.FragLoad, "nv.ldmatrix.bt", NV, minimum=SM89, requires=UNIT, variants={"bt"}, dtypes=NARROW)
+def _ldmatrix_bt(b: Builder, op: ops.FragLoad, site: Site) -> tuple[Value, ...]:
+    """The 32x8 B block of bytes from a stage of 8 columns of n, each a row of 32 k, by `ldmatrix.x2`: lane `l` names
+    the 16-byte row of column `l & 7` at the byte `16 * ((l >> 3) & 1)`, and gets the 4 consecutive k of its column
+    `l >> 2` at rows `4 * (l & 3)` (register 0) and 16 more (register 1), as the B registers are."""
+    lane = b.cast(b.index(IndexKind.LANE_ID), op.offset.type)
+
+    def const(number: int) -> Value:
+        return b.const(number, op.offset.type)
+
+    column = b.binary(Arith.AND, lane, const(7))
+    half = b.mul(const(16), b.binary(Arith.AND, b.binary(Arith.SHR, lane, const(3)), const(1)))
+    source = b.ptr_add(op.ptr, _index(b, op.offset, op.stride, column, half))
+    return (emit(b, NVLdMatrix, VecType(2, I32), 2, False, source),)
+
+
+def _scale_register(b: Builder, op: ops.FragLoad, row: Value) -> Value:
+    """The scale byte at `row` of a stage of scale bytes, in the low byte of a 32-bit register."""
+    index = _index(b, op.offset, op.stride, row, b.const(0, op.offset.type))
+    byte = b.cast(b.cast(b.load(op.ptr, index), U8, CastKind.BITCAST), U32, CastKind.CONVERT)
+    return b.cast(byte, I32, CastKind.BITCAST)
+
+
+@row(ops.FragLoad, "nv.scale.a", NV, minimum=SM80, requires=UNIT, variants={"sa"}, dtypes=(SCALE,))
+def _scale_a(b: Builder, op: ops.FragLoad, site: Site) -> tuple[Value, ...]:
+    """The scales of the 16 rows of A for a block-scaled `mma.sync`: lane `l` supplies the row `(l >> 2) + 8 * (l & 1)`,
+    the first scale of which is the byte of its register the instruction reads."""
+    lane = b.cast(b.index(IndexKind.LANE_ID), op.offset.type)
+
+    def const(number: int) -> Value:
+        return b.const(number, op.offset.type)
+
+    row_of = b.add(b.binary(Arith.SHR, lane, const(2)), b.mul(const(8), b.binary(Arith.AND, lane, const(1))))
+    return (_scale_register(b, op, row_of),)
+
+
+@row(ops.FragLoad, "nv.scale.b", NV, minimum=SM80, requires=UNIT, variants={"sb"}, dtypes=(SCALE,))
+def _scale_b(b: Builder, op: ops.FragLoad, site: Site) -> tuple[Value, ...]:
+    """The scales of the 8 columns of B for a block-scaled `mma.sync`: lane `l` supplies the column `l >> 2`."""
+    lane = b.cast(b.index(IndexKind.LANE_ID), op.offset.type)
+    return (_scale_register(b, op, b.binary(Arith.SHR, lane, b.const(2, op.offset.type))),)
+
+
 @row(ops.Mma, "nv.mma_sync", NV, minimum=SM80, requires=UNIT, dtypes=OPERANDS)
 def _mma_sync(b: Builder, op: ops.Mma, site: Site) -> tuple[Value, ...]:
     """`mma.sync.aligned.m16n8k16` of the A and B registers into the f32 accumulator registers."""
@@ -200,3 +247,18 @@ def _simdgroup_mul_acc(b: Builder, op: ops.Mma, site: Site) -> tuple[Value, ...]
 def _simdgroup_store(b: Builder, op: ops.FragStore, site: Site) -> tuple[Value, ...]:
     emit_void(b, AppleSimdgroupStore, op.frag, b.ptr_add(op.ptr, op.offset), convert(b, op.stride, I64))
     return ()
+
+
+def _scaled(op: ops.Mma, site: Site) -> bool:
+    return op.sa is not None
+
+
+@row(ops.Mma, "nv.mma_scaled", NV, archs=LDMATRIX_BYTES, requires=UNIT, dtypes=NARROW, guard=_scaled)
+def _mma_scaled(b: Builder, op: ops.Mma, site: Site) -> tuple[Value, ...]:
+    """`mma.sync.aligned.kind::mxf8f6f4.block_scale.scale_vec::1X` of the A and B registers, with a scale of e8m0 for
+    each row of A and column of B, into the f32 accumulator registers."""
+    assert site.source is not None and isinstance(site.source, ops.Mma) and op.sa is not None and op.sb is not None
+    lhs, rhs = (_frag_dtype(operand) for operand in (site.source.a, site.source.b))
+    instruction = site.target.matrix_scaled_instruction(Token(str(lhs)), Token(str(rhs)))
+    assert instruction is not None, f"{site.target.arch} has no block-scaled instruction for {lhs} by {rhs}"
+    return (emit(b, NVMmaScaled, op.c.type, instruction, op.a, op.b, op.c, op.sa, op.sb),)

@@ -296,6 +296,11 @@ class Target(metaclass=Vendor):
         writes none of its own or the unit takes no such pair."""
         return None
 
+    def matrix_scaled_instruction(self, lhs: Dtype, rhs: Dtype) -> str | None:
+        """The instruction that multiplies `lhs` by `rhs` with an e8m0 scale for each run of 32 of k into float32, as
+        its vendor writes it; None where the unit has none for the pair."""
+        return None
+
     @property
     def bytes_ldmatrix(self) -> bool:
         """Whether the unit's right operand of bytes is loaded transposed from shared memory, 16 columns at a time."""
@@ -531,6 +536,14 @@ class NV(Target):
             return None
         kind = ".kind::f8f6f4" if depth == _FP8_DEPTH and self.f8f6f4 else ""
         return f"mma.sync.aligned.m16n8k{depth}.row.col{kind}.f32.{_PTX_TYPES[lhs]}.{_PTX_TYPES[rhs]}.f32"
+
+    def matrix_scaled_instruction(self, lhs: Dtype, rhs: Dtype) -> str | None:
+        """The consumer Blackwells scale any pairing of the narrow floats by an e8m0 for each run of 32 of k in the same
+        instruction (`kind::mxf8f6f4`, `scale_vec::1X`)."""
+        if not self.f8f6f4 or lhs not in _F8F6F4 or rhs not in _F8F6F4:
+            return None
+        head = "mma.sync.aligned.m16n8k32.row.col.kind::mxf8f6f4.block_scale.scale_vec::1X.f32"
+        return f"{head}.{_PTX_TYPES[lhs]}.{_PTX_TYPES[rhs]}.f32.ue8m0"
 
     @property
     def library_workspace_bytes(self) -> int:
