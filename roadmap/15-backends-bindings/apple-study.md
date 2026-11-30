@@ -236,8 +236,12 @@ scratch block and converts the elements it holds as it stores them (`_leave` wit
 the capture writes as a tile cast before the store is absorbed into the store. 4096³, 64 by 64 tiles, K step 16, in
 microseconds (`.../probe_out`, best mean of five batches): float32 out 26,511, float16 out 29,679 before and 26,575
 after, bfloat16 out 29,692 before and 26,571 after (step 32: 35,129 before and 26,317 after, since the tile of that step
-no longer enters the shared bytes at all). The change applies to the simdgroup unit only; the cards' `ldmatrix` route
-has the same tile and the same finding, and a card round enables it by dropping one condition of `_direct_consumer`.
+no longer enters the shared bytes at all). The cards' `ldmatrix` route had the same tile and the same finding, and the
+card round of the same day solved it its own way: the fragment store converts as it stores (`nv.mma_store_c`). The two
+stores coexist in the matrix pass: the fact `converting_store` is true for both vendors (the cast folds into the store
+and the tile of float32 leaves the shared bytes), and `fragment_converts` is true for the cards only (the fragment store
+takes a float16 or bfloat16 pointer; on the Apple GPU a fragment store takes float32, so each group converts through
+its scratch block).
 
 ## What the host `@` costs below 1024³, and the plan that removes it (2026-11-30) {#apple-host-cost}
 
