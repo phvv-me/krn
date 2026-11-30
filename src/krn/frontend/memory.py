@@ -292,8 +292,9 @@ def bounded(start: int | Integer, stop: int | Integer, capacity: int) -> slice:
 
 
 def pipelined(
-    extent: int, tile: int, *, stages: int | Auto = AUTO, schedule: Schedule | Auto = AUTO
+    extent: int, tile: int, *, stages: int | None = None, schedule: Schedule | Auto = AUTO
 ) -> Iterator[slice]:
     """Software-pipeline a loop over the tiles of an axis, yielding each tile as a slice: `for ks in pipelined(K,
-    bk)`."""
+    bk)`. `stages` is how many tiles are in flight: left out, the compiler picks it for the target and the loop, and
+    1 reads each tile as its step runs."""
     intercepted_by_capture("pipelined")

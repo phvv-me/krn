@@ -1,5 +1,5 @@
-# Correctness folder M1 (async copy pipeline): the tiles of a row-sum loop over k, written as `pipelined(K, 8)` with no
-# stage count, with `stages=2`, with `stages=3` and with `stages=AUTO`. Every variant must reproduce the same sums, so the
+# Correctness folder M1 (async copy pipeline): the tiles of a row-sum loop over k, written as `pipelined(K, 8)` with the
+# stage count left to the compiler, with `stages=1`, with `stages=2` and with `stages=3`. Every variant must reproduce the same sums, so the
 # stage count never changes a result. Inputs are float32 values in [0, 1024); the host passes their integer parts as
 # int32, and every sum stays below 2^31, so the check is exact.
 title = "Pipelined tile loop with copy stages: the stage count leaves the tiles and their sums exact"

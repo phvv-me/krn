@@ -131,6 +131,9 @@ LANGUAGES: dict[str, Language] = {
     "helion_autotune": Language(
         kind=Kind.KERNEL, clock=Clock.TORCH, probe=TORCH, variant_of="helion"
     ),  # Helion's autotuner on
+    "krn_autotune": Language(
+        kind=Kind.KERNEL, clock=Clock.KRN, variant_of="krn"
+    ),  # krn's kernel at the fastest of a set of schedules, measured before the timed call
 }
 # Records written under an old name still read: `krn_kernel` was the written kernel, now `krn`.
 RENAMED = {"krn_kernel": "krn"}

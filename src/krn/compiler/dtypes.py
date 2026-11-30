@@ -157,6 +157,20 @@ class Dtype:
             special = Special.IEEE
         return _largest(self.bits - self.man - int(self.signed), self.man, special)
 
+    @property
+    def finest(self) -> int:
+        """The exponent of two of a float's smallest positive value, its lowest subnormal: every value of the type is a
+        multiple of it."""
+        exponent_bits = self.bits - self.man - int(self.signed)
+        return 2 - 2 ** (exponent_bits - 1) - int(self.fnuz) - self.man
+
+    def holds(self, other: Dtype) -> bool:
+        """Whether every finite value of the float `other` is a value of this float, so that a conversion of `other`
+        to this type changes nothing: no more mantissa bits, a lowest value no finer and a largest no larger."""
+        if not (self.is_float and other.is_float) or other.man > self.man:
+            return False
+        return other.finest >= self.finest and other.max_finite <= self.max_finite
+
     def literal_error(self, value: int | float) -> str | None:
         """Why a Python literal of `value` cannot be a value of this type, or None when it can: an integer type takes no
         float, and a literal must fit the type. The kernel literal rule, which a default's fill obeys too."""

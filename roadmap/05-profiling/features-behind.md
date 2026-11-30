@@ -68,10 +68,12 @@ What the profiler says (`nsight.counters`, RTX 5080, 4096 cubed, one launch):
   the RTX 5080, from 3.76) and the kernel is now bound by shared memory (3.76 stalled warps a cycle on both
   cards): the conversion reads one byte and writes one float16 at a time, 409 M instructions against 173 M for
   stored float16.
-  Next lever: convert while loading the unit's fragments from the slot, which removes the second stage and one
-  barrier a step, or convert 4 elements a load.
-- A stored type packed below a byte (fp4) is still compiled by the old printer, which runs a staged product as the
-  plain loop: right, with no gain (57.7 against 56.6 us at 512 cubed).
+  **Corrected the same day by the sweep** ([product-schedules.md](product-schedules.md)): those were one schedule
+  (128x128 tiles, 32 of K, 128 threads). Over the grid a converted type's ring is slower than no stages at the best
+  schedule in 10 of 12 cells, so AUTO takes no ring for a converted operand. The lever is the matrix instruction
+  that takes fp8, fp6 and fp4 as they are on sm_120a (`kind::f8f6f4`), first item of that page.
+- fp4, packed or one a byte, takes the same path as fp8 (a load widens it); an earlier line of this page said the
+  old printer ran it, which was wrong (read from `explain()` on 2026-11-30).
 - Double stored and computed in float16 needs 147,456 shared bytes at 2 stages of 128 by 32 tiles, so an explicit
   count is refused by name and AUTO runs the plain loop.
 - A float32 product in tiles this large takes the fold route, which keeps no operand stage, so it has no ring

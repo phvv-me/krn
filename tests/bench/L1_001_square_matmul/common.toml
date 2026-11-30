@@ -209,6 +209,11 @@ adapted = "the untuned matmul kernel with @triton.autotune over the tutorial's 1
 strictness = "input_precision ieee for the dots; fp32 accumulator; no fast-math switch; the tile sizes change the fp32 summation order of the dot, within the folder's tolerance"
 tuning = "16 configs: the tutorial's 8 tiles and its 8 marked for fp8, num_stages 2 to 5 and num_warps 2 to 8, keyed by M, N and K; tuned once per shape in the first call, outside timing; a config the card cannot fit is dropped by Triton"
 
+[provenance.krn_autotune]
+source = "the written kernel of _krn.py with its tile, K step, stage count and block size as arguments"
+adapted = "9 schedules, the ones that came first for some card, type and shape in the sweep of 2026-11-30; each is compiled and timed over three calls on the problem's own operands before the timed call, and the fastest runs"
+strictness = "strict by default; operands multiply in their stored type, a float under 16 bits through the matrix unit in float16, which holds each of its values; the tile sizes change the fp32 summation order of the dot, within the folder's tolerance"
+
 [provenance.helion_autotune]
 source = "https://github.com/pytorch/helion"
 path = "examples/matmul.py"
@@ -237,4 +242,4 @@ n = [1024, 4096]
 # once for every one of them.
 [types]
 names = ["float16", "bfloat16", "float8_e4m3fn", "float4_e2m1fn"]
-languages = ["krn", "krn_library", "torch", "torch_compile", "triton", "triton_autotune"]
+languages = ["krn", "krn_library", "krn_autotune", "torch", "torch_compile", "triton", "triton_autotune"]

@@ -22,8 +22,6 @@ from pathlib import Path
 
 import krn
 from krn import (
-    AUTO,
-    Auto,
     Const,
     Kernel,
     Matrix,
@@ -91,7 +89,7 @@ class GemmTiling:
     bm: Const[int] = 128
     bn: Const[int] = 128
     bk: Const[int] = 32
-    stages: Const[int | Auto] = AUTO
+    stages: Const[int | None] = None
 
 
 @kernel
@@ -153,7 +151,7 @@ def main() -> None:
     tiled = {arch.arch: admission(gemm, arch, tiling) for arch in (RTX_4090, RTX_5080, APPLE)}
     for name, found in tiled.items():
         log.info("[capture]   %-9s %s", name, found or "captures")
-        assert found is not None and "stages=AUTO" in found, found
+        assert found is not None and "leave stages out" in found, found
     assert tiled["sm_89"] is not None and tiled["sm_120a"] is not None and tiled["apple_m4"] is not None, tiled
     assert "131072" in tiled["sm_89"] and "131072" in tiled["sm_120a"], tiled
     assert "101376" in tiled["sm_89"] and "101376" in tiled["sm_120a"], tiled

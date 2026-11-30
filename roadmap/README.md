@@ -50,6 +50,17 @@ project are the numbered list of [CONTRIBUTING.md](../CONTRIBUTING.md); this fol
   - software pipelining: a product's operand stages are a ring filled by asynchronous copies, in the stored type,
     and a loop with no product reads ahead in registers on every device (float16 at 4096 cubed: 2,849 to 1,617 us on
     the RTX 5080, 1,820 to 970 on the RTX 4090; [features-behind.md](05-profiling/features-behind.md));
+  - a sweep of a product's schedules on the three machines (4,639 points) and what it changed: a product written in
+    fp8, fp6 or fp4 goes through the matrix unit in float16 (431 to 97 us at 1024 cubed on the RTX 5080), AUTO takes
+    no ring for a converted operand, and the leaderboard's square product has a `krn_autotune` row
+    ([product-schedules.md](05-profiling/product-schedules.md));
+  - `pipelined`'s `stages` is a positive count or left out, and left out the compiler chooses (owner, 2026-11-30: "if
+    we leave stages as none, it should be auto by default, no? Where stages is positive int or None"); a loop with no
+    product reads ahead as many steps as keep 32 KiB in flight on an NVIDIA card and 16 KiB on an Apple GPU, measured
+    on the library's softmax and cumsum ([#stages-by-elements](05-profiling/product-schedules.md#stages-by-elements));
+  - a study of the Apple GPU without an asynchronous copy, the M5's matrix units and the Neural Engine, which runs a
+    float16 product 2.5 times faster than the M4 Pro's GPU at 1024 and 2048 cubed
+    ([apple-study.md](15-backends-bindings/apple-study.md));
   - the tools to read the compiler and the card: the IL after each pass (`KRN_DEBUG_KEEP=steps`) and Nsight
     Compute's counters as data, with the stall reasons (`nsight.counters`; [pipeline-debugging.md](03-compiler/pipeline-debugging.md));
   - vendor libraries under `krn.lang.<vendor>.<library>` and one general host function that times its bodies
@@ -80,10 +91,11 @@ any timing explained without a counter.
 1. **Read the pipeline before changing it** ([pipeline-debugging.md](03-compiler/pipeline-debugging.md), steps 2
    to 5): raise on a verifier problem after each pass; remarks with names in place of free text; bisect by pass; one
    place for a lowering decision (done for staging on 2026-11-30, the placement of tiles is next).
-2. **The scheduling features**, in the order of [features-behind.md](05-profiling/features-behind.md). Next: a
-   conversion while the matrix unit's fragments load (fp8 and fp4 products); the strided tile read and the
+2. **The scheduling features**, in the order of [features-behind.md](05-profiling/features-behind.md). Next: the
+   matrix instruction that takes fp8, fp6 and fp4 as they are on sm_120a, and a converting direct store
+   ([product-schedules.md](05-profiling/product-schedules.md#product-next)); the strided tile read and the
    convolution as an implicit product (8 convolution cells on the cards); several reductions of a row in one pass
-   (the layer norm, the cross entropy); the float32 fold route and loops of more than one product in the ring.
+   (the layer norm, the cross entropy); loops of more than one product in the ring.
 3. **The forms that wait for the IL** (21 planned examples stop on them, and the leaderboard versions removed on
    2026-11-28): `tile.reshape`,
    `tile.pad` and block templates first; then exception regions, cache hints, an element packed below a byte, a
@@ -125,18 +137,18 @@ and [schedule-and-launch.md](20-foundation-kernels/schedule-and-launch.md).
 ## Waiting on the owner
 
 *2026-11-30.*
-1. **`pipelined` with no `stages`**: whether it means AUTO. AUTO won at 6 of 7 tile shapes for products and on both
-   GPUs for element loops; the library's scans that use `pipelined` are not measured with it.
-2. **The next release**: its deliverable, and the version (0.0.2 in the tree, 0.0.1 released). The push waits on it.
-3. **The agent's memory notes about krn** (about 45): moved into this roadmap and CONTRIBUTING and deleted, or kept.
+1. **The next release**: its deliverable, and the version (0.0.2 in the tree, 0.0.1 released). The push waits on it.
+2. **The agent's memory notes about krn** (about 45): moved into this roadmap and CONTRIBUTING and deleted, or kept.
    The note of 2026-11-30 is deleted and the rule is in "How this roadmap is kept".
-4. **The special functions' place**: kept in `krn.math`, moved to a package of their own, or pruned to what the
+3. **The special functions' place**: kept in `krn.math`, moved to a package of their own, or pruned to what the
    leaderboard and the examples call (about 85k to 120k tokens).
-5. **The public names nothing calls** (such as `krn.cg.reduce`, `inclusive_scan` and `exclusive_scan`, which mirror
+4. **The public names nothing calls** (such as `krn.cg.reduce`, `inclusive_scan` and `exclusive_scan`, which mirror
    CUDA's `cg::reduce`): kept or removed.
-6. **`krn._internals.round` and `krn._internals.compat`** (41k tokens inside the package, unused since work is done
+5. **`krn._internals.round` and `krn._internals.compat`** (41k tokens inside the package, unused since work is done
    by one session): removed or kept; rules of CONTRIBUTING name them.
-7. **The vendor reports to file** with the owner's accounts ([upstream-bugs.md](upstream-bugs.md)).
+6. **The vendor reports to file** with the owner's accounts ([upstream-bugs.md](upstream-bugs.md)).
+7. **Apple's Metal 4 tensors**: an M5 for the fleet, and a one-line wrapper of `mpp::tensor_ops::matmul2d` read back for
+   its AIR, as `header_link.py` does for NVIDIA ([apple-study.md](15-backends-bindings/apple-study.md#apple-study-m5)).
 8. **Outside krn**: the rules engine against krn's private tree (PY-IMPO0002; `packages/mainboard/ISSUES.md`),
    crimson's root-owned cache (22 GB) and the lake drive.
 

@@ -48,11 +48,31 @@ Depends: #allocator-contract
 
 ### [ ] NPU library route for matmul {#apple-npu-route}
 Depends: #apple-npu #apple-shared-alloc
+Measured on the M4 Pro (2026-11-30, [study](apple-study.md#apple-study-npu)): a float16 product with a constant
+operand runs 1.70, 10.11, 14.03 and 8.26 TFLOP/s on the NPU at 512³, 1024³, 2048³ and 4096³, against 0.67, 4.11, 5.62
+and 6.02 for MPS on the GPU. It is a route of the host `@`, admitted only for float16 operands and result.
 **Do.** `krn.lang.apple.npu` compiles matmul and 1x1 convolution to MIL (fp16, channels-first), caches the compiled program by shape, and counts loaded programs against the 127 limit. Admitted only where it measures better than the GPU in time or energy (owner, 2026-11-08). **Check.** Matmul on the NPU agrees with an fp32 NumPy reference within the fp16 bound, and the refusal for an unsupported operation names the feature and the NPU.
 
 ### [ ] Split dispatch across devices {#apple-split}
 Depends: #apple-npu-route
 **Do.** `krn.split(op, out, {gpu: 0.25, npu: 0.75})` partitions the output rows by the given fraction and launches each part on its device, ordered with events (shared events on the NPU side), returning one completion. The fraction is given or measured, never hidden. **Check.** The split matmul example reproduces the 17.8 TFLOP/s result at 2048³ (research/backend-study/ane/) and agrees with NumPy, with energy measured against GPU alone.
+
+### [ ] A product's ring filled by plain loads {#apple-register-ring}
+**Do.** On a target with no asynchronous copy, a product's operand stages are two threadgroup slots: each step loads the
+next tile into registers, multiplies from the current slot, then stores the registers into the other slot, with one
+barrier a step (the double-buffered GEMM of yaroslavvb/m5-gemm, 3.2 times single-buffered at 1024² on an M5 Max and
+even at 4096², [study](apple-study.md#apple-study-instead)). **Check.** The product sweep of
+`05-profiling/product-schedules.md` on the M4 Pro with and without it; it becomes what a loop that leaves `stages` out
+takes on Apple only where it measures faster.
+
+### [ ] Probe the hidden asynchronous copy {#apple-async-probe}
+**Do.** One kernel that calls `air.simdgroup_async_copy_2d` from krn's printed AIR, compiled on the M4 Pro under macOS 26,
+recording whether the backend accepts it and what it costs. The Metal 4 frontend refuses the intrinsic and the m5-gemm
+port reports backend crashes on IR workarounds; an unread copy hung M1 GPUs. No route is built on it whatever the result.
+
+### [ ] Metal 4 tensors on the M5 {#apple-m5-tensor}
+Waits on an M5 in the fleet and on the owner's word about a one-line wrapper of `mpp::tensor_ops::matmul2d`, read back
+for the AIR it lowers to, as `header_link.py` does for NVIDIA's headers ([study](apple-study.md#apple-study-m5)).
 
 ### [ ] Xcode-free route {#apple-no-xcode}
 Deferred (rule 23): an LLVM bitcode downgrader plus our own metallib writer, only if the Xcode toolchain causes problems.

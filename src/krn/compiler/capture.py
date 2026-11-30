@@ -597,10 +597,10 @@ class IntrinsicSpec:
 
 
 VENDORS = {"krn.lang.apple": "apple", "krn.lang.nv.instructions": "nv"}
-# The steps a staged loop with no matrix product loads before it reads any, where the loop leaves the count to the
-# compiler: on the RTX 5080, 128 steps of an 8 by 8 tile take 10.1 us one by one, 6.5 at 2, 8.4 at 3, 6.6 at 4 and 4.5
-# at 8 (2026-11-29).
-IN_FLIGHT = 8
+# Per vendor, the most steps a loop with no product reads ahead when it leaves the count out, and the bytes it may have
+# in flight (measured: roadmap/05-profiling/product-schedules.md#stages-by-elements).
+IN_FLIGHT = {"nv": (8, 32 * 1024), "apple": (4, 16 * 1024)}
+IN_FLIGHT_ELSEWHERE = (8, 32 * 1024)
 # The stages an AUTO ring of a product takes: 2, one copy in flight beside one product. Each stage costs the block
 # shared memory and so the blocks a multiprocessor holds: a float16 product of 4096 cubed in 128 by 128 tiles on the
 # RTX 5080 takes 2,849 us with no stages, 1,617 at 2, 2,497 at 3 and 2,414 at 4 (2026-11-30).
@@ -1863,7 +1863,7 @@ class Builder:
                 arg,
                 f"missing Const `{definition.name}.{field.name}` (declared at {field.span}, no default); pass {hint}",
             )
-        if value is AUTO:
+        if value is AUTO or value is None:
             return AUTO_VALUE
         if isinstance(value, Uniform | WarpSpecialized | PingPong):
             return ScheduleVal(value)
@@ -9956,8 +9956,7 @@ class Builder:
                 call,
                 f"`pipelined` needs an integer extent and a positive tile, got {extent.type} and {size}",
             )
-        self.check_pipeline(args.get("stages"), args.get("schedule"))
-        depth = self.binding(args["stages"]) if "stages" in args else None
+        depth = self.check_pipeline(args.get("stages"), args.get("schedule"))
         start = Var(dtype, self.fresh(f"{node.target.id}_start"), span=span)
         self.env[node.target.id] = SliceExpr(SliceType(size), start, span=span)
         self.maybe_unbound.pop(node.target.id, None)
@@ -9966,35 +9965,37 @@ class Builder:
         del self.env[node.target.id]
         low, high = self.coerce(Const(PY_INT, 0, span=span), dtype, node), self.coerce(extent, dtype, node)
         loop = For(start, low, high, size, body, pipelined=not chunked, span=span)
-        self.out.extend(self.staged(loop, depth if isinstance(depth, Const | Auto) else None))
+        self.out.extend(self.staged(loop, depth) if not chunked else (loop,))
 
-    def staged(self, loop: For, depth: Const | Auto | None) -> tuple[For, ...]:
-        """A `pipelined` loop as it runs. With `stages=n` its tiles are read ahead. Where they feed a matrix product
-        the loop only carries the count: the product's operand stages are the ring, which the matrix pass fills that
-        many steps ahead, and `fit` lets it lower an AUTO count to what the block's shared memory holds. Where they
-        feed none, each thread reads ahead in its registers (`in_flight`). `depth` is the count the loop asks for,
-        or AUTO."""
-        start, body = loop.var, loop.body
-        loads: list[TileLoad] = []
-        for s in walk(body):
-            for e in expressions(s):
-                for found in nested(e):
-                    if (
-                        isinstance(found, TileLoad)
-                        and found.tensor.space is Space.GLOBAL
-                        and found not in loads
-                        and any(mentions(sl.start, start.name) for sl in found.slices)
-                    ):
-                        loads.append(found)
-        if depth is None or not loads:
+    def staged(self, loop: For, depth: Const | Auto) -> tuple[For, ...]:
+        """A `pipelined` loop as it runs, with its tiles read ahead.
+
+        Where they feed a matrix product the loop only carries the count: the product's operand stages are the ring,
+        which the matrix pass fills that many steps ahead, and `fit` lets it lower a count the compiler chose to what
+        the block's shared memory holds. Where they feed none, each thread reads ahead in its registers
+        (`in_flight`). `depth` is the count the loop asks for, or AUTO when it left `stages` out."""
+        if not (loads := self._streamed_loads(loop)):
             return (loop,)
-        product = any(isinstance(s, Accumulate) for s in walk(body))
-        stages = self._stage_count(depth, loop.span, product=product)
+        product = any(isinstance(s, Accumulate) for s in walk(loop.body))
+        stages = self._product_stages(depth, loop.span) if product else self._ahead(depth, loads)
         if stages < 2:
             return (loop,)
         if product:
             return (replace(loop, stages=stages, fit=isinstance(depth, Auto)),)
         return self.in_flight(loop, loads, stages)
+
+    @staticmethod
+    def _streamed_loads(loop: For) -> list[TileLoad]:
+        """The distinct tile reads of device memory in the loop's body whose slices move with its variable."""
+        parts = (e for s in walk(loop.body) for e in expressions(s))
+        found = (
+            each
+            for e in parts
+            for each in nested(e)
+            if isinstance(each, TileLoad) and each.tensor.space is Space.GLOBAL
+        )
+        moving = (load for load in found if any(mentions(sl.start, loop.var.name) for sl in load.slices))
+        return list(dict.fromkeys(moving))
 
     def in_flight(self, loop: For, loads: Sequence[TileLoad], ahead: int) -> tuple[For, For]:
         """A staged loop whose tiles feed no matrix product: each thread keeps its own elements, so the ring is its
@@ -10029,13 +10030,23 @@ class Builder:
             replace(loop, var=rest, lo=whole, body=tuple(substitute_statements(loop.body, start.name, rest))),
         )
 
-    def _stage_count(self, depth: Const | Auto, span: Span | None, *, product: bool) -> int:
-        """The steps a staged loop reads ahead. With no product it reads ahead in registers, which every target has:
-        the count it asks for, and for AUTO `IN_FLIGHT` on a GPU and none on a CPU, where reading ahead measured slower
-        at small sizes and faster at large ones (M4 Pro, 2026-11-30). With a product its stages are filled by
-        asynchronous copies: a target with none refuses an explicit count by name and takes none for AUTO."""
-        if not product:
-            return int(depth.value) if isinstance(depth, Const) else 0 if isinstance(self.target, CPU) else IN_FLIGHT
+    def _ahead(self, depth: Const | Auto, loads: Sequence[TileLoad]) -> int:
+        """The steps a loop with no product reads ahead in its registers, which every target has.
+
+        A written count is taken as it is. Left out, it is the most steps `IN_FLIGHT` allows the target for the bytes
+        a step loads, and none on a CPU."""
+        if isinstance(depth, Const):
+            return int(depth.value)
+        if isinstance(self.target, CPU):
+            return 0
+        most, budget = IN_FLIGHT.get(self.target.vendor, IN_FLIGHT_ELSEWHERE)
+        step = sum(math.prod(tile_shape(load.slices)) * load.tensor.type.dtype.storage_bytes for load in loads)
+        return min(most, budget // max(step, 1))
+
+    def _product_stages(self, depth: Const | Auto, span: Span | None) -> int:
+        """The stages of a product's operands, which asynchronous copies fill.
+
+        A target with none refuses a written count by name and takes none when it is left out."""
         if isinstance(depth, Const):
             stages = int(depth.value)
             if stages > 1 and not self.target.has(Feature.ASYNC_COPY):
@@ -10044,7 +10055,7 @@ class Builder:
                     self.target.arch,
                     f"the stages of a product's operands are filled by asynchronous copies (ASYNC_COPY), "
                     f"which {self.target.arch} lacks",
-                    "use stages=AUTO, which takes none there, or no stages",
+                    "leave stages out, which takes none there, or write stages=1",
                     span=span,
                 )
             return stages
@@ -10061,18 +10072,28 @@ class Builder:
                 return type(schedule).__name__
         return None
 
-    def check_pipeline(self, stages: ast.expr | None, schedule: ast.expr | None) -> None:
-        """`stages` is AUTO or a positive constant. `schedule` is AUTO or a schedule, spelled or held by a config field.
-        A schedule the target cannot run is an error, not a hint."""
-        if stages is not None:
-            depth = self.binding(stages)
-            positive = isinstance(depth, Const) and isinstance(depth.value, int) and depth.value > 0
-            if not (isinstance(depth, Auto) or positive):
-                refusal = self.error(stages, f"stages must be AUTO or a positive constant, got `{ast.unparse(stages)}`")
-                entries = entry_params(depth) if isinstance(depth, Expr) else ()
-                raise NeedsConstant(refusal, entries) if entries else refusal
-        if schedule is None:
-            return
+    def check_pipeline(self, stages: ast.expr | None, schedule: ast.expr | None) -> Const | Auto:
+        """The stage count a loop asks for, after checking its `stages` and `schedule`.
+
+        AUTO where `stages` is left out, None, or a config field holding None; a written count is a positive constant.
+        `schedule` is AUTO or a schedule, spelled or held by a config field."""
+        if schedule is not None:
+            self._check_schedule(schedule)
+        if stages is None or (isinstance(stages, ast.Constant) and stages.value is None):
+            return AUTO_VALUE
+        match depth := self.binding(stages):
+            case Auto():
+                return AUTO_VALUE
+            case Const(value=int() as count) if not isinstance(count, bool) and count > 0:
+                return depth
+        refusal = self.error(
+            stages, f"stages is a positive count, or left out for the compiler to pick, got `{ast.unparse(stages)}`"
+        )
+        entries = entry_params(depth) if isinstance(depth, Expr) else ()
+        raise NeedsConstant(refusal, entries) if entries else refusal
+
+    def _check_schedule(self, schedule: ast.expr) -> None:
+        """A schedule the target cannot run is refused by name."""
         name = self.schedule_name(schedule)
         if name not in ("AUTO", "Uniform", "WarpSpecialized", "PingPong"):
             raise self.error(

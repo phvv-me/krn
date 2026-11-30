@@ -34,5 +34,6 @@
 28. [Family template: scans](families/scans.md)
 29. [Hardware coverage campaign and automatic hardware tracking](hardware-campaign.md)
 30. [Mainboard and lake: performance and reliability](mainboard-lake-performance.md)
+31. [The schedules of a product, measured](product-schedules.md)
 
 ## [ ] Milestone review {#review-m-profiling .review}

@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 import krn
-from krn import AUTO, Matrix, Tiles, block, kernel, pipelined, zeros
+from krn import Matrix, Tiles, block, kernel, pipelined, zeros
 from krn import types as T
 
 ROWS = 64
@@ -21,7 +21,7 @@ def row_sums(a: Matrix[T.i32], out: Matrix[T.i32], stages: int) -> None:
 def row_sums_auto(a: Matrix[T.i32], out: Matrix[T.i32]) -> None:
     rows, cols = block.tile(8, 8)
     acc = zeros(T.i32, 8, 8)
-    for ks in pipelined(a.shape[1], 8, stages=AUTO):
+    for ks in pipelined(a.shape[1], 8):
         acc += a[rows, ks]
     out[rows, cols] = acc
 
@@ -38,8 +38,8 @@ def test_a_staged_tile_loop_with_no_product_sums_as_the_plain_loop_at_every_stag
         a = krn.tensor(values, device=device)
         out = krn.zeros((ROWS, 8), dtype=T.i32, device=device)
         row_sums_auto[device](a, out, launch=launch)
-        np.testing.assert_array_equal(out.numpy(), want, err_msg=f"stages=AUTO on {device}")
-        for stages in (2, 3, 4, 8):
+        np.testing.assert_array_equal(out.numpy(), want, err_msg=f"stages left out on {device}")
+        for stages in (1, 2, 3, 4, 8):
             out = krn.zeros((ROWS, 8), dtype=T.i32, device=device)
             row_sums[device](a, out, stages, launch=launch)
             np.testing.assert_array_equal(out.numpy(), want, err_msg=f"stages={stages} on {device}")

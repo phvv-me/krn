@@ -4,6 +4,7 @@ import numpy as np
 import krn
 from krn import Const, block, empty, kernel, pipelined, struct, zeros
 from krn import types as T
+from krn.compiler.dtypes import as_dtype
 from krn.errors import CaptureError
 from krn.facts.targets import NV, Dtype
 from krn.runtime.host import Device
@@ -77,9 +78,12 @@ def integers(seed: int, shape: tuple[int, int], dtype: type) -> np.ndarray:
 
 
 def takes_the_unit(device: Device, dtype: Dtype) -> bool:
-    """Whether the printer forms this pair's blocks on the device: a declared pair, on NVIDIA from sm_80 on."""
+    """Whether the printer forms this product's blocks on the device, on NVIDIA from sm_80 on: a declared pair, or else
+    the first declared float that holds every value of the operands, to which they convert unchanged."""
     target = device.target
-    if (dtype, dtype, Dtype.F32) not in target.tensor_core:
+    declared = [unit for unit in REALIZED if (unit, unit, Dtype.F32) in target.tensor_core]
+    holds = any(as_dtype(getattr(T, unit)).holds(as_dtype(getattr(T, dtype))) for unit in declared)
+    if (dtype, dtype, Dtype.F32) not in target.tensor_core and not holds:
         return False
     return not isinstance(target, NV) or target.sm >= 80
 
@@ -110,19 +114,17 @@ def test_the_route_reads_the_unit_where_the_target_declares_it_and_the_fold_else
                 assert route == "fma" and reason, (device.target.arch, dtype, route)
 
 
-def test_operands_with_an_exact_fold_take_the_fold_and_multiply_exactly_on_every_device() -> None:
+def test_narrow_float_operands_multiply_exactly_on_the_unit_through_a_type_that_holds_them() -> None:
     for device in krn.devices():
         for dtype, host in FOLDED.items():
-            a = integers(7, (33, 47), host)
-            b = integers(107, (47, 17), host)
+            a, b = integers(7, (33, 47), host), integers(107, (47, 17), host)
             want = (a.astype(np.int64) @ b.astype(np.int64)).astype(np.float32)
             x, y = krn.tensor(a, device=device), krn.tensor(b, device=device)
-            rows = [row for row in operator_product.explain(Tiling(), x, y).decisions if row[0].startswith("dot")]
-            assert len(rows) == 1, rows
-            _, route, reason = rows[0]
-            assert route == ("mma" if takes_the_unit(device, dtype) else "fma"), (device.target.arch, dtype, reason)
-            if route == "fma":
-                assert reason, (device.target.arch, dtype)
+            (_, route, reason), *rest = [
+                row for row in operator_product.explain(Tiling(), x, y).decisions if row[0].startswith("dot")
+            ]
+            assert not rest and route == ("mma" if takes_the_unit(device, dtype) else "fma"), (dtype, route, rest)
+            assert route == "mma" or reason, (device.target.arch, dtype)
             out = operator_product[device](Tiling(), x, y).numpy()
             np.testing.assert_array_equal(out, want, err_msg=f"{dtype} on {device}")
 

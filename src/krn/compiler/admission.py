@@ -60,12 +60,12 @@ def target_refusal(kernel: Kernel, target: Target) -> Refusal | None:
 def shared_refusal(kernel: Kernel, target: Target) -> Refusal | None:
     """The block-shared arrays of the kernel refused when they exceed the target's shared memory, None when they fit.
     Every backend admits through it, so a tile a device cannot hold fails on every backend."""
-    if (shared := shared_array_bytes(kernel.shared)) > (limit := target.shared_bytes):
+    if (shared := _shared_array_bytes(kernel.shared)) > (limit := target.shared_bytes):
         return Refusal(
             feature="shared memory",
             target=target.arch,
             reason=f"the block-shared arrays need {shared} bytes, and {target.arch} admits {limit} bytes",
-            instead="use stages=AUTO, which picks the most stages that fit, or smaller tiles",
+            instead="leave stages out, and the compiler takes the most stages that fit, or use smaller tiles",
             span=next((ref.span for ref in kernel.shared if ref.span is not None), kernel.span),
         )
     return None
@@ -95,6 +95,6 @@ def _unavailable(entry: catalog.Entry, target: Target) -> str:
     return f"has no lowering for target {target.arch}: {entry.note or 'no instruction'}"
 
 
-def shared_array_bytes(refs: Iterable[TensorRef]) -> int:
+def _shared_array_bytes(refs: Iterable[TensorRef]) -> int:
     """The bytes of the block-shared arrays, unaligned."""
     return sum(ref.extent * ref.type.dtype.storage_bytes for ref in refs)

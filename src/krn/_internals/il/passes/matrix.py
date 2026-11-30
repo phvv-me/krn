@@ -269,8 +269,9 @@ class _Ring:
     in the tile's stored type. Each step queues the asynchronous copies of the step `stages - 1` ahead into the slot
     the step before it read, multiplies from its own slot while they travel, then waits for the next step's copies
     and synchronizes the block once. `made` is what a step ahead computes from its counter (scalar arithmetic and the
-    loads); `late` is what happens to the loaded tiles before the product (conversions), which a step does from its
-    slot into the product's ordinary operand stage."""
+    loads); `late` is what happens to the loaded tiles before the product (conversions). `direct` names, for each
+    operand, the load whose slot the product reads as it is, or None for an operand that is converted first: a step
+    converts that one from its slot into the product's ordinary operand stage."""
 
     loop: For
     stages: int
@@ -282,6 +283,7 @@ class _Ring:
     loads: tuple[TileLoad, ...]
     slots: tuple[_Stage, ...]
     counts: tuple[int, ...]
+    direct: tuple[int | None, int | None]
 
 
 @node
@@ -405,6 +407,11 @@ class _Lowering(Rewriter):
             )
         product = Product(m=m, n=n, k=k, lhs=lhs.dtype, rhs=rhs.dtype, acc=acc.dtype)
         route = route_of(product, self.facts)
+        through = None if route.kind is RouteKind.MMA else self._unit_type(product)
+        if through is not None:
+            widened = replace(product, lhs=through, rhs=through)
+            if (taken := route_of(widened, self.facts)).kind is RouteKind.MMA:
+                product, route = widened, taken
         if route.kind is RouteKind.FMA and id(op) in self._from_zero:
             registers = registers_of(product, self.facts)
             if registers is not None and self._fits(product, RouteKind.REGISTERS, self._as_tile(op, registers.kind)):
@@ -430,6 +437,13 @@ class _Lowering(Rewriter):
         line = op.span.line if op.span is not None else 0
         what = f"dot ({m}, {n}) at line {line}"
         self.decisions.append(Decision("matrix", what, route.why, op.span, value=route.kind.arithmetic))
+        if product.lhs != lhs.dtype:
+            why = (
+                f"every value of {lhs.dtype} is a value of {product.lhs}, which the unit multiplies, so the operands "
+                "convert as they are staged and the product is the same"
+            )
+            name = f"type of the dot at line {line}"
+            self.decisions.append(Decision("matrix", name, why, op.span, value=str(product.lhs)))
         if route.shape is not None:
             unit = "x".join(map(str, self.facts.shape))
             why = f"{m}x{n} over k={k} against the unit's {unit} block"
@@ -437,7 +451,7 @@ class _Lowering(Rewriter):
                 Decision("matrix", f"size class of the dot at line {line}", why, op.span, value=route.shape.value)
             )
         if route.kind is RouteKind.MMA and self.facts.direct_global:
-            reads = "device" if self._direct_parts(op) is not None else "stage"
+            reads = "device" if self._direct_parts(op, product) is not None else "stage"
             why = (
                 "both operands are whole unit-stride tiles of device memory when they stand inside their tensors, "
                 "and the unit loads them there; any other tile is staged"
@@ -447,6 +461,14 @@ class _Lowering(Rewriter):
             self.decisions.append(Decision("matrix", f"operands of the dot at line {line}", why, op.span, value=reads))
         self._plans[id(op)] = product, route
         return product, route
+
+    def _unit_type(self, product: Product) -> Dtype | None:
+        """The type the matrix unit multiplies that holds every value of the product's operands, when both are one
+        float type and the accumulator is float32: a conversion to it changes no value, so the unit computes the same
+        product. None where no such type exists."""
+        if product.lhs != product.rhs or product.acc != F32:
+            return None
+        return next((unit for unit in (F16, BF16, F32) if unit in self.facts.dtypes and unit.holds(product.lhs)), None)
 
     def _as_tile(self, op: Dot, kind: RouteKind) -> bool:
         """Whether the result of `op` on the route `kind` is read as a tile, and not stored straight into a tensor."""
@@ -499,11 +521,14 @@ class _Lowering(Rewriter):
         return stages
 
     def _stage_one(self, product: Product, side: int, tile: Value) -> _Stage:
-        """Stores the operand tile of one side of a product (0 the left) in its stage."""
+        """Stores the operand tile of one side of a product (0 the left) in its stage, converted to the type the
+        product computes in where it is stored in another."""
         b = self.builder
         role, dtype, rows, cols = (
             ("lhs", product.lhs, product.m, product.k) if side == 0 else ("rhs", product.rhs, product.k, product.n)
         )
+        if isinstance(held := tile.type, TileType) and held.dtype != dtype:
+            tile = b.cast(tile, replace(held, dtype=dtype))
         stride, count = stage_layout(rows, cols, dtype)
         pointer = self._shared((role, dtype, count), dtype, count)
         view = b.make_view(pointer, (self._c(rows), self._c(cols)), (self._c(stride), self._c(1)), self._c(0))
@@ -537,15 +562,24 @@ class _Lowering(Rewriter):
             stage_layout(load.extents[0], load.extents[1], dtype) for load, dtype in zip(loads, stored, strict=True)
         ]
         sizes = [count * dtype.storage_bytes for (_, count), dtype in zip(layouts, stored, strict=True)]
-        replaced = sum(
-            size for load, size in zip(loads, sizes, strict=True) if load.results[0] in (dots[0].lhs, dots[0].rhs)
+        product, operands = self._plan(dots[0])[0], (dots[0].lhs, dots[0].rhs)
+        results = [load.results[0] for load in loads]
+        left, right = (
+            results.index(operand) if operand in results and stored[results.index(operand)] == computed else None
+            for operand, computed in zip(operands, (product.lhs, product.rhs), strict=True)
         )
+        if (left is None or right is None) and dict(op.attrs).get("fit", False):
+            return without(
+                "an operand converts on the way, and a ring of its stored tiles with a conversion a step measured "
+                "slower than staging each step; a written stage count takes the ring"
+            )
+        replaced = sum(sizes[index] for index in {left, right} if index is not None)
         stages = self._stages_that_fit(op, asked, sum(sizes), replaced)
         if stages < 2:
             return without(f"two stages of the operands do not fit the block's {self.facts.shared_bytes} shared bytes")
         self._spent += stages * sum(sizes) - replaced
         why = f"asynchronous copies fill the operand stages {stages - 1} steps ahead of the product, one barrier a step"
-        if late:
+        if left is None or right is None:
             why = (
                 f"asynchronous copies fill stages of the stored tiles {stages - 1} steps ahead, and each step converts "
                 "its own from shared memory"
@@ -555,8 +589,9 @@ class _Lowering(Rewriter):
             loop=op,
             stages=stages,
             step=step,
-            product=self._plan(dots[0])[0],
-            operands=(dots[0].lhs, dots[0].rhs),
+            product=product,
+            operands=operands,
+            direct=(left, right),
             made=made,
             late=late,
             loads=loads,
@@ -580,7 +615,7 @@ class _Lowering(Rewriter):
                 self.facts.arch,
                 f"{asked} stages of the product's operands need {self._spent + asked * one - replaced} block-shared "
                 f"bytes, and the block has {self.facts.shared_bytes}",
-                "use stages=AUTO, which takes the most stages that fit, or smaller tiles",
+                "leave stages out, and the compiler takes the most stages that fit, or use smaller tiles",
                 span=op.span,
             )
         return stages
@@ -662,31 +697,28 @@ class _Lowering(Rewriter):
         later = b.mod(b.add(step, b.const(ring.stages - 1, wide)), b.const(ring.stages, wide))
         self._fill(ring, ahead, self._as(later, INDEX))
         slot = self._as(b.mod(step, b.const(ring.stages, wide)), INDEX)
-        converted = self._converted(ring, slot) if ring.late else {}
-        stored = {load.results[0]: index for index, load in enumerate(ring.loads)}
+        tiles = self._slot_tiles(ring, slot) if None in ring.direct else {}
         sources = []
-        for side, operand in enumerate(ring.operands):
-            if operand in converted:
-                stage, place = self._stage_one(ring.product, side, converted[operand]), self._c(0)
+        for side, (operand, index) in enumerate(zip(ring.operands, ring.direct, strict=True)):
+            if index is None:
+                stage, place = self._stage_one(ring.product, side, tiles[operand]), self._c(0)
             else:
-                index = stored[operand]
                 stage, place = ring.slots[index], b.mul(slot, self._c(ring.counts[index]))
             sources.append(_Source(stage.ptr, self._c(stage.stride), place, INDEX))
-        if converted:
+        if tiles:
             b.barrier(BarrierScope.BLOCK)
         return sources[0], sources[1]
 
-    def _converted(self, ring: _Ring, slot: Value) -> dict[Value, Value]:
-        """What the ring's `late` operations make of the tiles in `slot`, by the values of the loop's body they stand
-        for: the operands that are converted before the product."""
+    def _slot_tiles(self, ring: _Ring, slot: Value) -> dict[Value, Value]:
+        """The tiles a step reads back from `slot` and what the ring's `late` operations make of them, by the values
+        of the loop's body they stand for."""
         b, zero = self.builder, self._c(0)
         remade = {
             load.results[0]: b.tile_load(self._slot(ring, index, slot), (zero, zero), load.extents)
             for index, load in enumerate(ring.loads)
         }
-        loaded = set(remade)
         self._again(ring.late, remade)
-        return {old: new for old, new in remade.items() if old not in loaded}
+        return remade
 
     def _settle(self, ring: _Ring) -> None:
         """Wait until the copies of the next step have arrived, then order them before its reads and this step's reads
@@ -753,7 +785,7 @@ class _Lowering(Rewriter):
         if held.kind is RouteKind.REGISTERS:
             stages = self._stage(product, *operands)
             return self._scalar_products(product, self._sources(stages), held)
-        if (parts := self._direct_parts(op)) is None:
+        if (parts := self._direct_parts(op, product)) is None:
             stages = self._stage(product, *operands)
             return self._products(product, self._sources(stages), grid, origin, frags)
         sources, conditions = [], []
@@ -772,10 +804,12 @@ class _Lowering(Rewriter):
                 branch.yield_(*self._products(product, self._sources(stages), grid, origin, frags))
         return branch.results
 
-    def _direct_parts(self, op: Dot) -> list[tuple[TileLoad, MakeView]] | None:
+    def _direct_parts(self, op: Dot, product: Product) -> list[tuple[TileLoad, MakeView]] | None:
         """The tile loads and their views that `op`'s operands are, when the unit reads them from device memory: each a
-        whole load of a two-axis view in global memory, with starts that are never negative. None otherwise."""
-        if not self.facts.direct_global:
+        whole load of a two-axis view in global memory, in the type the product computes in, with starts that are
+        never negative. None otherwise."""
+        stored = (_matrix(op.lhs, op).dtype, _matrix(op.rhs, op).dtype)
+        if not self.facts.direct_global or stored != (product.lhs, product.rhs):
             return None
         parts = []
         for operand in (op.lhs, op.rhs):

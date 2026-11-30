@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 
 import krn
-from krn import AUTO, Feature, Tiles, block, kernel, pipelined, zeros
+from krn import Feature, Tiles, block, kernel, pipelined, zeros
 from krn import types as T
 from krn.errors import TargetError
 
@@ -23,7 +23,7 @@ def staged(a, b, c, stages: int, tile: int, step: int) -> None:
 def automatic(a, b, c, tile: int, step: int) -> None:
     rows, cols = block.tile(tile, tile)
     acc = zeros(T.f32, tile, tile)
-    for ks in pipelined(a.shape[1], step, stages=AUTO):
+    for ks in pipelined(a.shape[1], step):
         acc += a[rows, ks] @ b[ks, cols]
     c[rows, cols] = acc
 
@@ -37,9 +37,10 @@ def automatic(a, b, c, tile: int, step: int) -> None:
 def test_a_staged_product_matches_its_definition_at_every_stage_count(
     name: str, m: int, k: int, n: int, tile: int, step: int
 ) -> None:
-    """A tiled product whose K loop is staged gives the product of its stored operands at 2, 3 and AUTO stages: over
-    whole tiles, ragged edges on every axis, a loop shorter than its stages, and a K that is no multiple of the step.
-    A device with no asynchronous copy refuses an explicit count by name and runs AUTO as the plain loop."""
+    """A tiled product whose K loop is staged gives the product of its stored operands at 2 and 3 stages and with the
+    count left to the compiler: over whole tiles, ragged edges on every axis, a loop shorter than its stages, and a K
+    that is no multiple of the step. A device with no asynchronous copy refuses a written count by name and runs the
+    loop left to the compiler as the plain loop."""
     dtype, host = TYPES[name]
     rng = np.random.default_rng(m + k + n)
     a_host = rng.uniform(-1, 1, (m, k)).astype(host)
@@ -50,7 +51,7 @@ def test_a_staged_product_matches_its_definition_at_every_stage_count(
         a, b = krn.tensor(a_host, dtype=dtype, device=device), krn.tensor(b_host, dtype=dtype, device=device)
         c = krn.zeros((m, n), dtype=T.f32, device=device)
         automatic[device](a, b, c, tile, step, launch=launch)
-        np.testing.assert_allclose(c.numpy(), want, rtol=2e-3, atol=2e-3, err_msg=f"stages=AUTO on {device}")
+        np.testing.assert_allclose(c.numpy(), want, rtol=2e-3, atol=2e-3, err_msg=f"stages left out on {device}")
         for stages in (2, 3):
             c = krn.zeros((m, n), dtype=T.f32, device=device)
             if not device.target.has(Feature.ASYNC_COPY):
@@ -74,7 +75,7 @@ def in_half(a, b, c, stages: int, tile: int, step: int) -> None:
 def in_half_automatic(a, b, c, tile: int, step: int) -> None:
     rows, cols = block.tile(tile, tile)
     acc = zeros(T.f32, tile, tile)
-    for ks in pipelined(a.shape[1], step, stages=AUTO):
+    for ks in pipelined(a.shape[1], step):
         acc += a[rows, ks].to(T.f16) @ b[ks, cols].to(T.f16)
     c[rows, cols] = acc
 
@@ -105,8 +106,9 @@ STORED = {
 def test_a_staged_product_of_converted_operands_matches_its_definition(
     name: str, m: int, k: int, n: int, tile: int, step: int
 ) -> None:
-    """Operands stored in one type and multiplied in float16 give the product of the converted values at 2, 3 and AUTO
-    stages, with both operands converted and with only the left one (its right operand is stored in float16)."""
+    """Operands stored in one type and multiplied in float16 give the product of the converted values at 2 and 3 stages
+    and with the count left to the compiler, with both operands converted and with only the left one (its right
+    operand is stored in float16)."""
     dtype, host = STORED[name]
     rng = np.random.default_rng(m + k + n + len(name))
     a_host = rng.uniform(-1, 1, (m, k)).astype(np.float32).astype(host)
@@ -120,7 +122,7 @@ def test_a_staged_product_of_converted_operands_matches_its_definition(
         b_stored_half = krn.tensor(b_half.astype(np.float16), device=device)
         c = krn.zeros((m, n), dtype=T.f32, device=device)
         in_half_automatic[device](a, b, c, tile, step, launch=launch)
-        np.testing.assert_allclose(c.numpy(), want, rtol=2e-3, atol=2e-3, err_msg=f"stages=AUTO on {device}")
+        np.testing.assert_allclose(c.numpy(), want, rtol=2e-3, atol=2e-3, err_msg=f"stages left out on {device}")
         if not device.target.has(Feature.ASYNC_COPY):
             continue
         for stages in (2, 3):
@@ -132,9 +134,46 @@ def test_a_staged_product_of_converted_operands_matches_its_definition(
             np.testing.assert_allclose(c.numpy(), want, rtol=2e-3, atol=2e-3, err_msg=f"left, {stages} on {device}")
 
 
+NARROW = {
+    "fp8-e4m3": T.f8e4m3fn,
+    "fp8-e5m2": T.f8e5m2,
+    "fp8-e3m4": T.f8e3m4,
+    "fp6": T.f6e2m3,
+    "fp4": T.f4e2m1,
+    "fp4-packed": T.f4e2m1x2,
+}
+
+
+@pytest.mark.parametrize("name", NARROW)
+@pytest.mark.parametrize(("m", "k", "n", "tile", "step"), [(128, 256, 128, 64, 32), (100, 80, 70, 32, 16)])
+def test_a_product_written_in_a_narrow_float_is_the_product_of_its_values(
+    name: str, m: int, k: int, n: int, tile: int, step: int
+) -> None:
+    """A tiled product of operands stored in a float of 4, 6 or 8 bits, with no conversion written, gives the product
+    of the stored values at one stage and with the count left to the compiler on every device. A device whose matrix
+    unit multiplies float16 computes it there, since float16 holds every value of those types, and its explanation
+    says so."""
+    dtype = NARROW[name]
+    rng = np.random.default_rng(m + k + len(name))
+    launch = Tiles((m, n), (tile, tile))
+    for device in krn.devices():
+        a = krn.tensor(rng.uniform(-1, 1, (m, k)).astype(np.float32), dtype=dtype, device=device)
+        b = krn.tensor(rng.uniform(-1, 1, (k, n)).astype(np.float32), dtype=dtype, device=device)
+        want = a.numpy().astype(np.float64) @ b.numpy().astype(np.float64)
+        plain, ahead = (krn.zeros((m, n), dtype=T.f32, device=device) for _ in range(2))
+        staged[device](a, b, plain, 1, tile, step, launch=launch)
+        automatic[device](a, b, ahead, tile, step, launch=launch)
+        np.testing.assert_allclose(plain.numpy(), want, rtol=2e-3, atol=2e-3, err_msg=f"one stage on {device}")
+        np.testing.assert_allclose(ahead.numpy(), want, rtol=2e-3, atol=2e-3, err_msg=f"stages left out on {device}")
+        if device.target.has(Feature.ASYNC_COPY) and m % tile == 0:
+            said = automatic[device].explain(a, b, ahead, tile, step, launch=launch)
+            assert any(what.startswith("type of the dot") and "f16" in why for _, what, why in said.decisions), device
+
+
 def test_a_staged_product_reads_operands_at_an_offset_and_refuses_stages_that_do_not_fit() -> None:
     """The operands may be views that start anywhere (a run that is not on a 16-byte boundary takes the guarded copy),
-    and an explicit count whose stages exceed the block's shared memory is refused by name where AUTO takes fewer."""
+    and a written count whose stages exceed the block's shared memory is refused by name where the compiler's own
+    choice takes fewer."""
     rng = np.random.default_rng(7)
     whole_a = rng.uniform(-1, 1, (131, 100)).astype(np.float16)
     whole_b = rng.uniform(-1, 1, (99, 133)).astype(np.float16)
