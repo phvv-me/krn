@@ -155,6 +155,25 @@ The rule (`IN_FLIGHT` in `compiler/capture.py`): as many steps as keep the bytes
 NVIDIA card, at most 8, and within 16 KiB on an Apple GPU, at most 4; none on a CPU. It takes the best count in every
 card cell above, and the cumsum on the RTX 4090 runs 2.2 to 3.1 times faster than one step at a time.
 
+### The first rows on a GH200 (2026-11-30) {#product-gh200}
+Miyabi-G, sm_90a, `L1_001_square_matmul` with `krn,krn_library` only (the `bench` environment is declared for
+linux-64, so no competitor runs on the aarch64 host yet), PBS job 4336927 on `debug-g`, rows under
+`krn/krn.py/evidence/bench/miyabi1/gh200-krn/` in the lake. Medians in microseconds:
+
+| type | krn, kb | library, kb | krn, small | library, small |
+|---|---:|---:|---:|---:|
+| float16 | 1,793 | 341 | 16.4 | 102 |
+| bfloat16 | 1,803 | 316 | 16.3 | 100 |
+| float32 | 6,603 | 2,798 | 20.8 | 106 |
+| fp8 e4m3 | 2,212 | 312 (loose) | 18.7 | no cuBLASLt algorithm |
+| fp4 e2m1 | 2,630 | 380 | 19.7 | 218 |
+
+At the large size krn's written kernel is 5 to 7 times behind cuBLAS, which runs float16 at about 400 TFLOP/s on
+Hopper's warpgroup instructions (`wgmma`) fed by the bulk tensor copy (TMA). krn's NVIDIA product is `mma.sync` fed by
+`cp.async`, the Ampere form, so on sm_90a the route that matters is a `wgmma` product with TMA staging (the
+`BULK_COPY` feature that `WarpSpecialized` already names). Not profiled yet. The library has no fp8 algorithm at the
+small size, and krn's own library kernel takes no fp8, so that cell fails.
+
 ### Next, in order {#product-next}
 1. **The matrix instruction that takes fp8, fp6 and fp4 as they are** on sm_120a (PTX ISA 9.5, read 2026-11-30):
    `mma.sync.aligned.m16n8k32.row.col.kind::f8f6f4.f32.<type>.<type>.f32` for e4m3, e5m2, e3m2, e2m3 and e2m1, 32 of
