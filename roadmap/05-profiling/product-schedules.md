@@ -222,10 +222,13 @@ from 1024 cubed (the engine alone at 1024 cubed, a split above it); bfloat16 MPS
 every cell; fp8 MPS in every cell, on the widened operands.
 
 What the table says, honestly.
-- **It is not the fastest at every size.** Of the 27 floating cells krn is ahead by more than 1% in 11 (float16 in 8,
-  and 256 cubed in bfloat16 and float32), level to within 1% in 13, and behind in 3: 512 cubed in every type (0.71
-  times in float16 and bfloat16, 0.91 in float32). The ties are the cells where the library's route is the vendor's own
-  call (MPS, MPSGraph), which cannot be faster than itself. The loss at 512 cubed is two things: the host call (74
+- **It is not the fastest at every size.** Of the 27 floating cells krn wins (its best correct row is the fastest) 10
+  (float16 in 8, and 256 cubed in bfloat16 and float32), ties 14 and loses 3: 512 cubed in every type (0.71 times in
+  float16 and bfloat16, 0.91 in float32). A tie is a best row equal to the best competitor within 2%, which is above
+  the run-to-run noise measured on this table: the competitors' own rows, whose code did not change, differ between
+  the baseline session and the final one by a median 1.2% (75th percentile 5.8%, 90th 9.9%, largest 15.2%, 99 rows).
+  The counts are the same at every bound from 2% to 5.8% and 11, 13 and 3 at 1.2%. The ties are the cells where the
+  library's route is the vendor's own call (MPS, MPSGraph), which cannot be faster than itself. The loss at 512 cubed is two things: the host call (74
   microseconds of `lib.matmul` against 52 for the raw MPS call; 66 of host time in
   [the study](../15-backends-bindings/apple-study.md#apple-host-cost)) and krn's own kernel, which runs 3.8 TFLOP/s
   there against MPS's 5.2.
@@ -241,7 +244,7 @@ What the table says, honestly.
   with the measured schedule, 5.28 TFLOP/s, against 22,561, 6.09; float32: 29,244 against 24,786; float16 1024
   cubed: 452 against 368). The ring, the schedule, the output store, the alignment and the optimizer were each ruled
   out ([study](../15-backends-bindings/apple-study.md#apple-ring-measured)); the cause is not found.
-- **bfloat16 and float32 tie MPSGraph, MLX, MPS and torch to within 1%** from 1024 cubed. The library calls the same
+- **bfloat16 and float32 tie MPSGraph, MLX, MPS and torch** (equal within 2% in all 12 cells from 1024 cubed). The library calls the same
   MPS kernels, so the table measures what the call costs: nothing from 1024 cubed up, 12 microseconds at 512 cubed in
   float32 and 23 in bfloat16.
 - **fp8 has no rival on this machine, and the library beats the written kernel from 1024 cubed**: `lib.matmul`
