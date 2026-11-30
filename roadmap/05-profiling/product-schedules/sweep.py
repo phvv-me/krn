@@ -1,10 +1,10 @@
-"""The schedules of a tiled product on the first GPU, measured: for each stored type, route, shape, tile, K step, stage
-count and thread count, the steady time a call, whether the result is right, and the route the compiler took. One JSON
-line a point, written as it is measured, so a stopped run keeps what it has.
+"""The schedules of a tiled product on the first GPU, measured: for each stored type, written form, shape, tile, K
+step, stage count and thread count, the steady time a call, whether the result is right, and the route the compiler
+took. One JSON line a point, written as it is measured, so a stopped run keeps what it has.
 
-The route is `native`, the product as written in its stored type (the compiler takes the instruction that multiplies
-the type as stored where the target has one), or `half`, the same product with both operands converted to float16 where
-they are loaded, which is the matrix unit's float16 instruction on every card.
+The written form is `native`, the product as written in its stored type (the compiler takes the instruction that
+multiplies the type as stored where the target has one), or `half`, the same product with both operands converted to
+float16 where they are loaded, which is the matrix unit's float16 instruction on every card.
 
 python sweep.py <out.jsonl> [--quick] [--narrow] [type ...]
 """
@@ -130,7 +130,7 @@ def sweep(path: str, names: tuple[str, ...], quick: bool, narrow: bool) -> None:
             c = krn.zeros((m, n), dtype=T.f32, device=device)
             for route in KERNELS if narrow and name not in ("f16", "bf16", "f32") else ("native",):
                 for (tile_m, tile_n), step, count, threads in grid:
-                    where = dict(arch=device.target.arch, stored=name, route=route, m=m, k=k, n=n, threads=threads)
+                    where = dict(arch=device.target.arch, stored=name, written=route, m=m, k=k, n=n, threads=threads)
                     schedule = dict(tile_m=tile_m, tile_n=tile_n, step=step, stages=count)
                     measured = point(device, KERNELS[route], a, b, c, want, (tile_m, tile_n, step, count), threads)
                     out.write(json.dumps(where | schedule | measured) + "\n")
