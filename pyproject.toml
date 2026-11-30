@@ -46,7 +46,7 @@ nvidia = [
 ]
 nvidia-libs = [
   "nvmath-python[cu13]>=1.0,<2; sys_platform == 'linux'",
-  "nvidia-cudnn-cu13>=9.27.0.42,<9.28; sys_platform == 'linux'",
+  "nvidia-cudnn-cu13>=9.28.1.4,<9.29; sys_platform == 'linux'",
 ]
 nvidia-dx = [
   "nvmath-python[cu13-dx]>=1.0,<2; sys_platform == 'linux'",

@@ -171,8 +171,18 @@ any timing explained without a counter.
 Later, not started: **strings** (owner, 2026-11-30: "we do plan for string support later on, so we can migrate some
 of cutok basic string operations to here"; `krn.data.strings` and `krn.data.columns` are the start, and Velox's
 `StringView` and cuDF's string columns are the references for the layout; [text.md](09-text/text.md)); a second
-NVIDIA backend that writes CUDA-Python source; types read from a checker where the compiler needs casts; Python 3.15
-in January 2027; the milestones marked later below.
+NVIDIA backend that writes CUDA-Python source; types read from a checker where the compiler needs casts; **Python
+3.15** (released 2026-10-09; PEP 810's explicit lazy imports would cut `import krn`'s 3.4 s), where the workspace stays
+on 3.14 for now (owner, 2026-11-30). The 2026-11-30 check of every declared package against PyPI found 3.15 wheels for
+torch 2.15, numpy 2.5, numba 0.68 (llvmlite), scipy, triton, cuda-bindings, cuda-core, mlx and pyarrow, abi3 wheels for
+duckdb, tokenizers and tilelang, and these blockers: `nvmath-python` (NVIDIA/nvmath-python#72, "working on it") and
+`cuda-cccl` (NVIDIA/cccl#11001, blockers cleared), which krn's NVIDIA extra needs; `cupy-cuda13x` (merged in
+cupy/cupy#10259, next release); `numba-cuda`, in maintenance mode with no 3.15 ever (NVIDIA/numba-cuda#902), whose
+successor Numba-CUDA-MLIR ships 3.15 wheels and whose removal also lifts the hold of numpy below 2.5; `h5py`
+(h5py/h5py#2993), `ray` (ray-project/ray#61200), `onnxruntime` (no 3.15 wheel and no sdist), `nutpie` (filed,
+pymc-devs/nutpie#380), `rustbpe` (filed, karpathy/rustbpe#9), and conda-forge's `libsass`, whose Python binding is
+archived. The path: krn's own code moves from numba-cuda to Numba-CUDA-MLIR (8 files), the Mac's environments move
+first, and the cards follow NVIDIA's nvmath and cccl releases; the milestones marked later below.
 
 The earlier orders (the family batches of 2026-11-27, the IL steps of 2026-11-26, the lanes W0 to W7 of 2026-11-22)
 are in [history.md](history.md); what they left open is in the items above and on the pages
