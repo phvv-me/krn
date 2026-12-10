@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 
 import krn
+from krn import T
 
 SHAPES = [(70, 67), (3, 70, 67)]
 
@@ -142,3 +143,29 @@ def test_scans_reject_out_of_range_axes_and_misshapen_masks_before_dispatch() ->
         for axis in (0, 1):
             with pytest.raises(ValueError, match="mask shape"):
                 x.cumsum(axis, where=mask)
+
+
+def test_cumsum_of_each_form_of_call_matches_numpy_on_every_device() -> None:
+    """The plain call of a vector or a matrix, at the default or a negative axis, goes to the held scan; a result type
+    other than the operand's, or a mask, to a scan of its own. An integer sum wraps in the operand's type, which a
+    result type changes as `D=` does, the result only; a mask that is not boolean is refused by name."""
+    rng = np.random.default_rng(11)
+    ints = rng.integers(-100, 100, (6, 40), dtype=np.int8)
+    keep = rng.random((6, 40)) < 0.5
+    rows = np.cumsum(ints, 1, dtype=np.int8)
+    for device in krn.devices():
+        x, row, mask = (krn.tensor(each, device=device) for each in (ints, ints[0], keep))
+        forms = {
+            "a vector": (row.cumsum(), rows[0]),
+            "a vector at axis -1": (row.cumsum(-1), rows[0]),
+            "a matrix at axis -2": (x.cumsum(-2), np.cumsum(ints, 0, dtype=np.int8)),
+            "a matrix into int32": (x.cumsum(1, dtype=T.i32), rows.astype(np.int32)),
+            "a matrix into its own type": (x.cumsum(1, dtype=T.i8), rows),
+            "a masked matrix": (x.cumsum(-1, where=mask), np.cumsum(np.where(keep, ints, 0), 1, dtype=np.int8)),
+        }
+        for name, (got, want) in forms.items():
+            answer = got.numpy()
+            assert answer.dtype == want.dtype, f"{name} on {device}: {answer.dtype}"
+            np.testing.assert_array_equal(answer, want, err_msg=f"{name} on {device}")
+        with pytest.raises(TypeError, match="boolean mask"):
+            x.cumsum(1, where=x)

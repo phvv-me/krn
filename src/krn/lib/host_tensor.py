@@ -78,15 +78,15 @@ class HostTensor[E: T.Scalar, R: Rank = Rank, S: TensorStorage = TensorStorage](
         """Along the rows of a matrix or along a vector, one scan takes every option. Along another axis each option is
         a scan of its own, so the options are not combined there."""
         axis = axis_index(axis, len(self.shape))
-        if where is not None and where.shape != self.shape:
+        if where is None:
+            if dtype is None or dtype == self.dtype:  # the held scan, positionally: a held call matches keywords apart
+                return _held_scan(self, axis, False, exclusive, reverse)
+            return own_scan(self, axis, dtype, exclusive=exclusive, reverse=reverse)
+        if where.shape != self.shape:
             raise ValueError(f"cumsum mask shape {where.shape} differs from input shape {self.shape}")
-        if where is not None and where.dtype is not u1:
+        if where.dtype is not u1:
             raise TypeError(f"cumsum needs a boolean mask, got {where.dtype}")
         result = self.dtype if dtype is None else dtype
-        if where is None and result == self.dtype:
-            return _held_scan(self, axis, product=False, exclusive=exclusive, reverse=reverse)
-        if where is None:
-            return own_scan(self, axis, result, exclusive=exclusive, reverse=reverse)
         if along_rows(self, axis):
             return row_scan(self, result, exclusive=exclusive, reverse=reverse, keep=where)
         if exclusive or reverse:
