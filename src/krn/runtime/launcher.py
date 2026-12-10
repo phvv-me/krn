@@ -10,7 +10,7 @@ from dataclasses import dataclass, is_dataclass, replace
 from fractions import Fraction
 from hashlib import sha256
 from math import prod
-from operator import is_
+from operator import itemgetter
 from pathlib import Path
 from typing import TYPE_CHECKING, TypeGuard, cast
 
@@ -102,9 +102,22 @@ type Recorder = Callable[[Bound], Event]
 _recorder: ContextVar[Recorder | None] = ContextVar("krn_launch_recorder", default=None)
 
 
+class _Count:
+    """A thread's last launch device and count of launches."""
+
+    __slots__ = ("count", "device")
+
+    def __init__(self) -> None:
+        self.device: Device | None = None
+        self.count = 0
+
+
 class _Launched(threading.local):
-    device: Device | None = None
-    count = 0
+    """Each thread's `_Count`, read once a launch: a thread-local read costs what three attribute reads of a plain
+    object do (86 against 194 ns a launch on loki's Zen 2)."""
+
+    def __init__(self) -> None:
+        self.mine = _Count()
 
 
 _launched = _Launched()
@@ -116,19 +129,21 @@ def record_launch_device(device: Device) -> None:
     A compiled launch and a native library launch count alike, and a held call's recording compares the count with its
     held launches (`launches`).
     """
-    _launched.device = device
-    _launched.count += 1
+    mine = _launched.mine
+    mine.device = device
+    mine.count += 1
 
 
 def launches() -> int:
     """The launches the calling thread has queued, compiled or native, held or not."""
-    return _launched.count
+    return _launched.mine.count
 
 
 def take_launch_device() -> Device | None:
     """The device the calling thread's last launch ran on, cleared on read so a later read sees only a launch made after
     it. None when the thread has launched nothing since it last read."""
-    device, _launched.device = _launched.device, None
+    mine = _launched.mine
+    device, mine.device = mine.device, None
     return device
 
 
@@ -239,7 +254,10 @@ class Hot:
     the same launch stream, device scope and settings, the same discovery generation and operation tables, and no graph
     recording. A tensor may be another of the same view on the same device, storage shared alike, as the result a
     library call makes for each call is: the pinned launch is then held to the call's tensors (`Pinned.hold`), which
-    the hot launch holds from then on. A failure of a kernel that can fail names the call that queued the launch."""
+    the hot launch holds from then on. A failure of a kernel that can fail names the call that queued the launch.
+
+    A call is matched and queued by plain loops over tuples made when the launch is held: on a host whose interpreter
+    builds an iterator slowly, `all(map(...))` over five values took 0.63 us where the loops take 0.2 (loki's Zen 2)."""
 
     __slots__ = (
         "_bound",
@@ -248,17 +266,15 @@ class Hot:
         "_device",
         "_failing",
         "_generation",
-        "_kept",
-        "_kept_at",
+        "_held",
         "_keys",
         "_launch",
         "_lock",
         "_name",
         "_operations",
         "_others",
+        "_picks",
         "_pinned",
-        "_referred",
-        "_refs",
         "_replay",
         "_sharing",
         "_spent",
@@ -290,14 +306,22 @@ class Hot:
         self._bound = tuple((at, Binding(value)) for at, value in enumerate(values) if tensors_partial(value))
         kept = {at for at, *_ in (*self._tensors, *self._structs, *self._bound)}
         self._others = tuple((at, value) for at, value in enumerate(values) if at not in kept)
-        self._kept_at, self._kept = tuple(at for at, _ in self._others), tuple(value for _, value in self._others)
-        self._refer()
+        self._held = self._referred()
         self._spent = (
             tuple((at, _gone, view, seen) for at, _, view, seen in self._tensors),
-            (_gone,) * len(self._refs),
+            tuple((at, _gone) for at, *_ in self._tensors),
         )
         self._count, self._launch, self._keys, self._sharing = len(values), launch, tuple(kwargs), sharing(values)
         self._replay = None if not kwargs and replay.order == tuple(range(len(args))) else replay
+        # the operands, where each is a value of the call, picked in C: a number type at a place is the same type at
+        # every call this launch takes, so it is no operand there either (`Replay.operands`)
+        plain = [place for place in replay.order if isinstance(place, int)] if not replay.defaults else []
+        picks = [at for at in plain if not isinstance(values[at], type)]
+        self._picks = (
+            itemgetter(*picks)
+            if self._replay is not None and len(plain) == len(replay.order) and len(picks) > 1
+            else None
+        )
         self._context = (current_stream.get(), current_device.get(), current_settings())
         self._generation = launcher.device.generation
         # every table change counts once, so one number stands for the stamp's versions; a stale stamp never matches
@@ -308,34 +332,53 @@ class Hot:
     def _hold(self, values: Sequence[Keyword]) -> None:
         """Hold a call's own tensors and other values in place of the held call's, which they match.
 
-        The next call of the same objects is then known by them alone (`_same`). A number kept from the held call is
-        an equal one of another object, and would send every later call through the comparisons of `_match`.
+        The next call of the same objects is then known by them alone (`_match`). A number kept from the held call is
+        an equal one of another object, and would send every later call through the comparisons of `_near`.
         """
         self._tensors = tuple(
             (at, weakref.ref(value), view, value.view)
             for at, _, view, _ in self._tensors
             if isinstance(value := values[at], Tensor)
         )
-        self._kept = tuple(values[at] for at in self._kept_at)
-        self._others = tuple(zip(self._kept_at, self._kept, strict=True))
-        self._refer()
+        self._others = tuple((at, values[at]) for at, _ in self._others)
+        self._held = self._referred()
 
     def _match(self, values: Sequence[Keyword]) -> Match | None:
-        """How `values` match the held call's (`_tensors_match`), None for a call that does not.
+        """How `values` match the held call's, None for a call that does not.
 
-        Each struct of tensors is the same object, each partial that binds tensors one of the same kernel over the same
-        tensors and numbers, and each other value the same (`matches_kept`).
+        EXACT at once when every held tensor, struct and other value is the very object of `values` and each partial
+        binds what it bound, else by comparing (`_near`).
         """
-        if self._same(values):
-            bound = not self._bound or all(binding.binds(values[at]) for at, binding in self._bound)
-            return Match.EXACT if bound else None
+        for at, ref in self._held:
+            if values[at] is not ref():
+                return self._near(values)
+        for at, kept in self._others:
+            if values[at] is not kept:
+                return self._near(values)
+        return Match.EXACT if not self._bound or self._binds(values) else None
+
+    def _binds(self, values: Sequence[Keyword]) -> bool:
+        """Whether each partial that binds tensors is one of the same kernel over the same tensors and numbers."""
+        return all(binding.binds(values[at]) for at, binding in self._bound)
+
+    def _near(self, values: Sequence[Keyword]) -> Match | None:
+        """How `values` that are not the held call's very objects match it (`_tensors_match`): each struct of tensors
+        is the same object, each partial binds what it bound, and each other value is the same (`matches_kept`)."""
         if (
             any(struct() is not values[at] for at, struct in self._structs)
-            or not all(binding.binds(values[at]) for at, binding in self._bound)
+            or not self._binds(values)
             or (self._others and not all(matches_kept(held, values[at]) for at, held in self._others))
         ):
             return None
         return self._tensors_match(values)
+
+    def _operands(self, args: tuple[HostArgument, ...], values: Sequence[Keyword]) -> tuple[HostArgument, ...]:
+        """The operands the pinned launch takes from a call that matched the held one."""
+        if self._replay is None:
+            return args
+        if (picks := self._picks) is None:
+            return self._replay.operands(values)
+        return picks(values)
 
     def _queue(self, operands: tuple[HostArgument, ...], known: int) -> None:
         """Queue the pinned launch of `operands` on the held stream.
@@ -354,27 +397,10 @@ class Hot:
         finally:
             _origin.reset(token)
 
-    def _refer(self) -> None:
-        """The weak references to the held tensors and structs, and the places among a call's values of those and then
-        of the other values, that `_same` compares."""
-        held = (*self._tensors, *self._structs)
-        self._refs = tuple(ref for _, ref, *_ in held)
-        self._referred = (*(at for at, *_ in held), *self._kept_at)
-
-    def _same(self, values: Sequence[Keyword]) -> bool:
-        """Whether every tensor, struct and other value of the held call is the very object of `values`, which matches
-        it exactly: the comparisons run over the kept tuples in C, so a repeat of the same call pays no frame a
-        value."""
-        kept = (*[ref() for ref in self._refs], *self._kept)
-        return all(map(is_, kept, [values[at] for at in self._referred], strict=True))
-
-    def _shaped(self, values: Sequence[Keyword], launch: Launch | None, kwargs: Mapping[str, Keyword]) -> bool:
-        """Whether a call passes as many values as the held one, under the same keywords and geometry."""
-        return not (
-            len(values) != self._count
-            or ((kwargs or self._keys) and tuple(kwargs) != self._keys)
-            or (launch is not self._launch and launch != self._launch)
-        )
+    def _referred(self) -> tuple[tuple[int, Callable[[], Keyword | None]], ...]:
+        """The place among a call's values and the weak reference of each held tensor and struct, which `_match`
+        compares."""
+        return tuple((at, ref) for at, ref, *_ in (*self._tensors, *self._structs))
 
     def _tensors_match(self, values: Sequence[Keyword]) -> Match | None:
         """EXACT when each tensor of `values` is the held one, SIMILAR or None when some are others.
@@ -403,19 +429,19 @@ class Hot:
         )
 
     def operands(self, args: tuple[HostArgument, ...], kwargs: Mapping[str, Keyword]) -> tuple[HostArgument, ...]:
-        """The operands the pinned launch takes for a call of `args` and `kwargs` (`take` builds them inline)."""
-        return args if self._replay is None else self._replay.operands((*args, *kwargs.values()))
+        """The operands the pinned launch takes for a call of `args` and `kwargs`."""
+        return self._operands(args, (*args, *kwargs.values()))
 
     def replay(self, operands: tuple[HostArgument, ...]) -> None:
         """Queue the pinned launch held to `operands`, as a held library call does (`krn.lib.held`).
 
         `operands` are tensors of the views of the launch's own, in the order its operands take them. The launch holds
-        them from then on, while the references `_same` compares keep no tensor, so a later call of the kernel is
+        them from then on, while the references `_match` compares keep no tensor, so a later call of the kernel is
         matched by its views.
         """
         with self._lock:
             self._pinned.hold(operands)
-            self._tensors, self._refs = self._spent
+            self._tensors, self._held = self._spent
             self._queue(operands, known=2)  # this method and the held call's
 
     def take(
@@ -423,14 +449,20 @@ class Hot:
     ) -> Match | None:
         """Queue the pinned launch when this call matches the held one in its context, and say how it matched.
 
-        None for a call it does not take. SIMILAR is a call of other tensors, which it holds from then on."""
+        None for a call it does not take: other keywords, geometry or context, or values the held call's do not match.
+        SIMILAR is a call of other tensors, which it holds from then on."""
         values = (*args, *kwargs.values()) if kwargs else args
-        if not self._shaped(values, launch, kwargs):
+        if (
+            len(values) != self._count
+            or (launch is not self._launch and launch != self._launch)
+            or ((kwargs or self._keys) and tuple(kwargs) != self._keys)
+            or not self.current()
+        ):
             return None
         with self._lock:
-            if (match := self._match(values)) is None or not self.current():
+            if (match := self._match(values)) is None:
                 return None
-            operands = args if self._replay is None else self._replay.operands(values)
+            operands = self._operands(args, values)
             if match is Match.SIMILAR:
                 if not self._pinned.takes(operands):
                     return None

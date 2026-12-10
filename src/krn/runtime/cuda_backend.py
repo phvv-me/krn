@@ -241,10 +241,11 @@ class CUDAStream(Stream):
         self.core.wait(event.core)
 
     def produced[A](self, arguments: Iterable[A]) -> None:
-        """Make this stream the producer of every tensor the arguments pass, since a launch may write them."""
+        """Make this stream the producer of every tensor the arguments pass, since a launch may write them. Every launch
+        passes here, so a tensor's storage is written without the frame of its property."""
         for argument in arguments:
             if isinstance(argument, CUDATensor):
-                argument.producer = self
+                argument._storage.producer = self
             else:
                 for tensor in _tensors_of(argument):
                     tensor.producer = self
