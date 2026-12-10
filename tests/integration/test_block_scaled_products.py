@@ -1,14 +1,18 @@
+import re
+
 import ml_dtypes
 import numpy as np
 import pytest
 
 import krn
-from krn import Items, block, empty, kernel, pipelined, struct, zeros
+from krn import Items, Tensor, block, empty, kernel, pipelined, struct, zeros
 from krn import types as T
 from krn.errors import TargetError
 from krn.facts.targets import Dtype
 from krn.frontend.block_scaling import dequantize, dequantize_nvfp4
 from krn.quantization import E8M0
+from tests.bench.common.py.block_products import SUMMED, ScaledPlan, product_plan, scaled_product
+from tests.bench.common.py.product_panels import prepare
 
 M, K, N = 32, 64, 32
 MX_BLOCK = 32
@@ -22,6 +26,8 @@ MX_ELEMENTS = {
     "e4m3": (ml_dtypes.float8_e4m3fn, Dtype.F8E4M3FN),
     "e5m2": (ml_dtypes.float8_e5m2, Dtype.F8E5M2),
 }
+# the element of each MX format the bench packs, at one e8m0 scale for each 32 of k
+MX_FORMATS = {"mxfp4": Dtype.F4E2M1, "mxfp6": Dtype.F6E2M3, "mxfp8": Dtype.F8E4M3FN}
 
 
 @struct
@@ -40,17 +46,6 @@ def product(t: Tiling, a, b):
         acc += a[rows, ks] @ b[ks, cols]
     c[rows, cols] = acc
     return c
-
-
-@kernel
-def scaled_product(a, a_scales, w, w_scales, out, bm=32, bn=32):
-    rows, cols = block.tile(bm, bn)
-    acc = zeros(T.f32, bm, bn)
-    for step in range(a.shape[1] // MX_BLOCK):
-        first = T.u32(step)
-        ks, runs = first.tile(MX_BLOCK), first.tile(1)
-        acc += a[rows, ks].scaled(a_scales[rows, runs]) @ w[cols, ks].scaled(w_scales[cols, runs]).transpose()
-    out[rows, cols] = acc
 
 
 def e2m1_value(code: int) -> float:
@@ -165,18 +160,35 @@ def test_the_composed_nvfp4_product_matches_the_closed_form_exactly_on_every_dev
             )
 
 
+def refusal(arch: str) -> str:
+    """The head of the error that refuses a block-scaled product on a target whose unit has no scaled instruction."""
+    return re.escape(f"a block-scaled product is not available on {arch}: the matrix unit of {arch} has no")
+
+
+def instructions(*arguments: Tensor) -> list[str]:
+    """The instructions `explain` names for the dots of the bench's `scaled_product` on these arguments."""
+    said = scaled_product.explain(*arguments).decisions
+    return [why for _, what, why in said if what.startswith("instruction of the dot")]
+
+
+def assert_within(out: np.ndarray, want: np.ndarray, bound: np.ndarray, where: str) -> None:
+    error = np.abs(out.astype(np.float64) - want)
+    worst = np.unravel_index(np.argmax(error - bound), error.shape)
+    assert np.all(error <= bound), f"{where}: {error[worst]:.3g} past {bound[worst]:.3g}"
+
+
 @pytest.mark.parametrize("name", MX_ELEMENTS)
-def test_the_native_mx_product_matches_the_decoded_product_where_the_unit_scales_it_and_is_refused_elsewhere(
+def test_the_bench_mx_product_matches_the_decoded_product_through_the_unit_where_it_scales_it_and_is_refused_elsewhere(
     name: str,
 ) -> None:
     element, dtype = MX_ELEMENTS[name]
     rng = np.random.default_rng(4)
-    rows, depth, cols = 2 * M, 2 * K, 2 * N
+    # two tiles of rows, and a group of `SUMMED` runs of k followed by a ragged group of two
+    rows, depth, cols = 128, (SUMMED + 2) * MX_BLOCK, 64
     a, w = (finite_codes(rng, element, (extent, depth)) for extent in (rows, cols))
     a_exponents, w_exponents = (rng.integers(-8, 9, size=(extent, depth // MX_BLOCK)) for extent in (rows, cols))
     a_values = a.astype(np.float64) * np.exp2(np.repeat(a_exponents, MX_BLOCK, axis=1))
     w_values = w.astype(np.float64) * np.exp2(np.repeat(w_exponents, MX_BLOCK, axis=1))
-    want = a_values @ w_values.T
     # every product is exact in f32, so a sum of `depth` of them in any order and either rounding is off by at most
     # `depth` steps of 2^-23 of the sum of their magnitudes
     bound = depth * 2.0**-23 * (np.abs(a_values) @ np.abs(w_values).T)
@@ -185,11 +197,59 @@ def test_the_native_mx_product_matches_the_decoded_product_where_the_unit_scales
             operands = (a, as_e8m0(a_exponents), w, as_e8m0(w_exponents))
             args = [krn.tensor(x, device=device) for x in operands]
             out = krn.empty((rows, cols), dtype=T.f32, device=device)
-            if device.target.matrix_scaled(dtype, dtype, E8M0, MX_BLOCK) is None:
-                with pytest.raises(TargetError, match="a block-scaled product"):
+            arch = device.target.arch
+            if (form := device.target.matrix_scaled(dtype, dtype, E8M0, MX_BLOCK)) is None:
+                with pytest.raises(TargetError, match=refusal(arch)):
+                    scaled_product(*args, out)
+                continue
+            scaled_product(*args, out)
+            assert_within(out.numpy(), a_values @ w_values.T, bound, f"{name} on {arch}")
+            named = instructions(*args, out)
+            assert len(named) == 1 and named[0].startswith(form.text), (arch, named)
+
+
+@pytest.mark.parametrize("fmt", MX_FORMATS)
+def test_the_bench_plan_unpacks_packed_mx_panels_for_the_unit_where_it_scales_them_and_decodes_them_elsewhere(
+    fmt: str,
+) -> None:
+    rng = np.random.default_rng(5)
+    # a partial tile on each side and a partial last block of k
+    a, b = rng.standard_normal((96, 200), np.float32), rng.standard_normal((200, 72), np.float32)
+    (left, right), operands, _ = prepare(fmt, (a, b))
+    left, right = left.astype(np.float64), right.astype(np.float64)
+    bound = a.shape[1] * 2.0**-23 * (np.abs(left) @ np.abs(right))
+    for device in krn.devices():
+        with device:
+            _, plan, _ = product_plan(operands, a.shape, b.shape, device)
+            arch = device.target.arch
+            assert_within(plan().numpy(), left @ right, bound, f"{fmt} on {arch}")
+            if (form := device.target.matrix_scaled(MX_FORMATS[fmt], MX_FORMATS[fmt], E8M0, MX_BLOCK)) is None:
+                assert not isinstance(plan, ScaledPlan), arch
+                continue
+            assert isinstance(plan, ScaledPlan), arch
+            named = instructions(plan.panels[0], plan.scales[0], plan.panels[1], plan.scales[1], plan.out)
+            assert len(named) == 1 and named[0].startswith(form.text), (arch, named)
+
+
+def test_a_long_bench_mx_product_keeps_terms_below_the_last_bit_of_its_total_where_the_unit_sums_toward_zero() -> None:
+    """The first run of k puts 2^10 in every total, and each later run adds 0.75 of the total's last bit. A unit that
+    rounds its sum toward zero, as the RTX 5080's does, drops each such term from a running total; partial sums of
+    `SUMMED` runs drop at most the `SUMMED - 1` terms that share the first run's group."""
+    steps, extent = 256, 64
+    a, w = (np.zeros((extent, steps * MX_BLOCK), E2M1) for _ in range(2))
+    a[:, ::MX_BLOCK], a[:, 0], w[:, ::MX_BLOCK] = 1.5, 1.0, 1.0
+    exponents = np.full((extent, steps), -7)
+    exponents[:, 0] = 5
+    term = 1.5 * 2.0**-14
+    want = 2.0**10 + (steps - 1) * term
+    for device in krn.devices():
+        with device:
+            args = [krn.tensor(x, device=device) for x in (a, as_e8m0(exponents), w, as_e8m0(exponents))]
+            out = krn.empty((extent, extent), dtype=T.f32, device=device)
+            if device.target.matrix_scaled(Dtype.F4E2M1, Dtype.F4E2M1, E8M0, MX_BLOCK) is None:
+                with pytest.raises(TargetError, match=refusal(device.target.arch)):
                     scaled_product(*args, out)
                 continue
             scaled_product(*args, out)
             error = np.abs(out.numpy().astype(np.float64) - want)
-            worst = np.unravel_index(np.argmax(error - bound), error.shape)
-            assert np.all(error <= bound), f"{name} on {device.target.arch}: {error[worst]:.3g} past {bound[worst]:.3g}"
+            assert np.all(error <= (SUMMED - 1) * term), (device.target.arch, error.max() / term)

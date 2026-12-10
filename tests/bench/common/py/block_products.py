@@ -1,3 +1,4 @@
+from dataclasses import replace
 from functools import partial
 
 import krn
@@ -5,6 +6,7 @@ from krn import T, block, items, kernel, lib, zeros
 from krn.facts.targets import Dtype
 from krn.quantization import E8M0
 from tests.bench.common.py.block_operands import measure, read_code, scaled_value
+from tests.bench.common.py.product_panels import traffic
 
 RUN = 32  # the k an e8m0 scale covers in `kind::mxf8f6f4.block_scale.scale_vec::1X`
 # the runs the matrix unit sums before its partial sum is added to the total in f32: the RTX 5080's block-scaled mma
@@ -47,7 +49,7 @@ def scaled_product(a, a_scales, w, w_scales, out, bm=64, bn=64):
 
 class ScaledPlan:
     """The product of two MX panels in the matrix unit's block-scaled form, `out` as `lib.plan_matmul`'s plan holds
-    it: the codes are unpacked to one a byte, the instruction's form, and multiplied with their e8m0 scales."""
+    it: the codes are unpacked to one byte a code, the instruction's form, and multiplied with their e8m0 scales."""
 
     def __init__(self, panels, scales, out) -> None:
         self.panels, self.scales, self.out = panels, scales, out
@@ -66,7 +68,7 @@ def _native(operands, device, transpose_a: bool, symmetric: bool) -> bool:
     return a.tensor_scale == 1 and device.target.matrix_scaled(code, code, E8M0, RUN) is not None
 
 
-def native_plan(operands, left_shape, right_shape, device):
+def _native_plan(operands, left_shape, right_shape, device):
     """The unpackers of both panels, run on every timed call, and the block-scaled product."""
     a, b, _ = operands
     element = CODES[a.bits][0]
@@ -85,8 +87,12 @@ def native_plan(operands, left_shape, right_shape, device):
 
 
 def product_plan(operands, left_shape, right_shape, device, *, transpose_a=False, symmetric=False):
-    if _native(operands, device, transpose_a, symmetric):
-        return native_plan(operands, left_shape, right_shape, device)
+    """The unpackers to run on every timed call, the product, and the bytes a call moves on the route the device takes:
+    the block-scaled product where its matrix unit scales these panels, else the decoded panels through `lib`."""
+    native = _native(operands, device, transpose_a, symmetric)
+    moved = traffic(operands, left_shape[::-1] if transpose_a else left_shape, right_shape, native=native)
+    if native:
+        return *_native_plan(operands, left_shape, right_shape, device), moved
     a, b, narrow = operands
     scratch = [
         krn.empty(shape, dtype=T.bf16 if narrow else T.f32, device=device) for shape in (left_shape, right_shape)
@@ -114,10 +120,11 @@ def product_plan(operands, left_shape, right_shape, device, *, transpose_a=False
         decoders.append(unpack)
     left = left.T if transpose_a else left
     result = krn.empty((left.shape[0], right.shape[1]), dtype=T.f32, device=device)
-    return decoders, lib.plan_matmul(left, right, out=result)
+    return decoders, lib.plan_matmul(left, right, out=result), moved
 
 
 def check_product(data, bench, device, transpose_a=False):
     left, right = data.inputs
-    decoders, plan = product_plan(data.encoded, left.shape, right.shape, device, transpose_a=transpose_a)
+    decoders, plan, moved = product_plan(data.encoded, left.shape, right.shape, device, transpose_a=transpose_a)
+    data.work = replace(data.work, bytes=moved)
     data.check(measure(bench, decoders, plan).numpy())
