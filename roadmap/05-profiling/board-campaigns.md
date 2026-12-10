@@ -2036,7 +2036,8 @@ convention (Apple's float-to-half conversion saturates, krn's fp8 saturates as N
   at 256 (at equal batch Lane B's call is 6% faster). On those two the manager took Lane B's commits past the
   23:00 train off the candidate; the candidate that holds them (`train/0500` at `0449ba11`) then read clean on
   Thor and the RTX 3090 from an empty store at 06:04 (no row slower, the floor row and nine call rows faster),
-  past the last train's time, and is the first candidate of the next train. `train/0500b` failed no test of
+  past the last train's time, and reads about 6% slower on the RTX 4090's `cumsum 1048576` (11 of 12 rounds,
+  BEST undecided), so it is the next train's first candidate once that cell is read. `train/0500b` failed no test of
   its own on the five timing devices and shows no other slower cell. **Cells closed: none**, since a train runs
   no BEST campaign, and none can move: the board's code is the 23:00 train's. What the board would gain from
   `train/0500b`: the 12 nvfp4 cells a size of the encoded
