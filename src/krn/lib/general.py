@@ -30,6 +30,10 @@ WARM = 48  # the calls made before the timing, which a library's first calls do 
 SETTLED = 0.97  # a batch not this much faster than the best counts as settled
 BUDGET = 0.08  # seconds past which a body is timed no further: a large product's one run is its measure
 TIE = 1.05  # a body that comes earlier in the order of the bodies wins over a later one that is not this much faster
+# The bytes of results a round may keep queued. Batches of 256 and 1,024 calls of the 16M cumsum, each keeping its
+# 64 MiB result, put 80 GiB of Thor's unified memory in the driver's pool, and every memory-bound kernel then ran 1.44
+# times slower for about 0.1 s after the contest, where the panel times the call (546 us, 780 in 25 of 28 processes).
+QUEUED = 1 << 32
 
 
 def size_classes[**P](*values: P.args, **named: P.kwargs) -> Hashable:
@@ -53,13 +57,16 @@ def _alone[R: Returned](repeats: Held[R], args: tuple, kwargs: dict) -> R:
 class _Steady[R]:
     """The seconds a call of a body takes in steady state, timed a round at a time.
 
-    The seconds of one call waited for size a batch of calls that lasts `BATCH`. A library's first calls are slow
-    (MPSGraph's take 40 calls to settle), so `WARM` calls are made first unless they would take longer than `BUDGET`.
-    Rounds (`_round`) are then timed until two in a row are no faster than the best."""
+    The seconds of one call waited for size a batch of calls that lasts `BATCH`, and the `made` bytes of the result a
+    call returns bound it: each queued call keeps its result until it runs, and a round queues four batches at once
+    (`QUEUED`). A library's first calls are slow (MPSGraph's take 40 calls to settle), so `WARM` calls are made first
+    unless they would take longer than `BUDGET`. Rounds (`_round`) are then timed until two in a row are no faster than
+    the best."""
 
-    def __init__(self, run: Callable[[], R], wait: Callable[[], None], first: float) -> None:
+    def __init__(self, run: Callable[[], R], wait: Callable[[], None], first: float, made: int) -> None:
         self.timed = partial(_timed, run, wait)
-        self.calls = LONG if first < SHORT else max(1, min(LONG, int(BATCH / first)))
+        paced = LONG if first < SHORT else int(BATCH / first)
+        self.calls = max(1, min(LONG, paced, QUEUED // (4 * made) if made else LONG))
         for _ in range(min(-(-WARM // self.calls), int(BUDGET / (self.calls * first)))):
             self.timed(self.calls)
         self.best, self.spent, self.settled = float("inf"), 0.0, 0
@@ -86,19 +93,30 @@ def _raced[B, R](runs: Mapping[B, Callable[[], R]], wait: Callable[[], None]) ->
     steady: dict[B, _Steady[R]] = {}
     fastest = float("inf")
     for body, run in runs.items():
-        run()
+        made = _made(run())
         wait()
         first = _timed(run, wait, 1)
         if first > max(FAR * fastest, CONTEST_MILLISECONDS / MILLISECONDS_PER_SECOND):
             lost[body] = first
         else:
-            steady[body] = _Steady(run, wait, first)
+            steady[body] = _Steady(run, wait, first, made)
         fastest = min(fastest, first)
     for _ in range(ROUNDS):
         for timing in steady.values():
             if not timing.done:
                 timing.round()
     return {body: lost[body] if body in lost else steady[body].best for body in runs}
+
+
+def _made[R](result: R) -> int:
+    """The bytes of the tensors `result` holds."""
+    match result:
+        case Tensor():
+            return result.view.span_bytes
+        case tuple():
+            return sum(_made(part) for part in result)
+        case _:
+            return 0
 
 
 def _round(timed: Callable[[int], float], calls: int) -> float:
@@ -264,9 +282,10 @@ class General[**P, R: Returned]:
             return {}
         repeats = {body: Held(body) for body in results} if active.get() is not None else {}
 
-        def run(body: Callable[P, R]) -> None:
+        def run(body: Callable[P, R]) -> R:
             del results[body]
-            results[body] = _alone(repeats[body], args, kwargs) if repeats else body(*args, **kwargs)
+            results[body] = made = _alone(repeats[body], args, kwargs) if repeats else body(*args, **kwargs)
+            return made
 
         return _raced({body: partial(run, body) for body in results}, wait)
 
