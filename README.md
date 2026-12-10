@@ -34,8 +34,29 @@ mb run pytest krn/krn.py/tests/bench/P1_philox4x32_10_blocks \
 ```
 
 Add `--bench-json=krn/krn.py/evidence/bench/local/ --bench-resume` to restart a KRN run on the grid,
-a named size such as `small`, or explicit dimensions from `--bench-set`. Reuse the output directory,
-seed and `--bench-session` value. To run one case from the workspace, use
+a named size such as `small`, or explicit dimensions from `--bench-set`. Reuse the output directory
+and `--bench-session` value. Under a `--bench-seed`, a restart keeps only the rows drawn with that seed.
+
+A run draws two to four input sets from the session's seed, fewer where memory holds fewer, and `input_sets`
+records the count. It takes its timed calls over the sets in turn and, after the series, checks the last call on
+every set. A version fails when it adds into an output it does not reset or returns the same result whatever its
+input. Two kinds of version still pass. A cache keyed on an input's identity, or a returned view, passes as
+`correct`, timed at the call's floor, unless the call moves more than roughly 25 to 40 MB on an M4 Pro; above that
+the `impossible` rule below catches it. Work shared across the calls of one batch on one input set is not caught.
+
+The seed is `--bench-seed` when given. Without it, a `--bench-session campaign:environment:replicate:order` takes
+its campaign replicate's seed, shared by every environment and resume pass of that replicate, so the BEST report can
+match retries and held-out rounds. A session outside a campaign draws its own. Every row records it. A comparison
+of two trees whose kbench predates the campaign seed passes one `--bench-seed` to both.
+
+`prepared` says the timed call runs a plan built before it, such as a matmul plan or a captured graph. The planning
+is outside the timed call, the plan's work inside it.
+
+`light` is the row's share of its device's speed of light. A row past 1.05 is `impossible`, which no ranking counts.
+A prepared row's share is judged like any other. The compute share is off for every convolution folder (`direct`),
+so there only the memory share can call a row `impossible`.
+
+To run one case from the workspace, use
 `mb run --env bench-metal pytest krn/krn.py/tests/bench/flash_attention --bench-problem=flash_decode -m native_dtype`
 on the Mac. Running the attention folder selects references for each device and input dtype.
 Use `_krn.py` in place of the folder for a KRN-only run. Upstream CUDA comparisons start with FA2.
