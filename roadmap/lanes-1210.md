@@ -606,6 +606,65 @@ base `9c5dd30` against `990e80d0`, 63 files (the trunk's 36 and the 27 the diff 
   ran a commit hook and a compile inside the Mac's window at 19:01 and 19:06, which overlapped an unread warm
   round and three call-time rounds of Lane B's request 1717 (`results/1908-c6-mac-incident.md`).
 
+**The 23:00 train's gate, final at 01:00 Friday, and the merge into main at 00:45**
+(`results/2050-mgr-gate-2300.md`). The trunk (side a, the 18:00 train's tree) against `int/1210` at `0cb10c52`
+(side b3), 53 files. The train is four merges, each after the five checks in the `int` worktree: `35b677ab`
+(Lane B's held calls through `f7a8be60`), `7fdfa845` (Lane A's fair board at `f36460ba` with fair-sol's join),
+`e06c5a6a` (Lane B's `f50dfe60`) and `0cb10c52` (Lane B's `5f7f4317`).
+
+| device | correctness of b3: passed, failed, skipped, xfailed | A/B, a against b3: faster, slower, equivalent, undecided |
+|---|---|---|
+| RTX 5080 (sm_120a) | 648, 0, 15, 4 | 14, 0, 9, 1 (5 rounds) |
+| RTX 4090 (sm_89) | 648, 0, 15, 4 | 13, 0, 1, 10 (5 rounds) |
+| RTX 3090 (sm_86, loki) | 647, 1, 15, 4 | 13, 0, 7, 1 (5 rounds) |
+| Thor (sm_110a) | 648, 0, 15, 4 | 10, 0, 3, 11 (10 rounds) |
+| M4 Pro (apple_m4 and neon) | 659, 0, 6, 4 | 6, 0, 0, 10 (7 rounds) |
+
+- Correctness: no test's outcome differs from side a on any device, and no xfail on b3 that a passes. The RTX
+  3090's one failure is the base's (`test_tensor_core_shapes ... [e4m3-e5m2]`, still unowned). 17 tests exist only
+  on b3.
+- One BEST fit over the five devices reads "verdict: no device slower". The corpus (13,860 texts, six targets) has
+  no text that differs, so the device code is the trunk's and every gain is the call's: each call-time row is
+  faster on b3 on every device (`conv 2x4x64` 47.18 to 9.47 us on the RTX 5080, 72.62 to 18.91 on Thor, 103.24 to
+  22.79 on the RTX 3090, 143.70 to 35.45 on the M4 Pro, 0.26 of a on the RTX 4090; the other rows 0.62 to 0.75 on
+  the cards). No General took another body between b2 and b3 on the four CUDA devices.
+- Sent back before this gate and returned fixed: side b's `conv 2x4x64` on the M4 Pro (1.44 of a; `f50dfe60`) and
+  side b2's Thor `cumsum 16777216` (30% slower in 9 of 10 processes; `5f7f4317`: 562.35 us on a, 552.68 on b3, no
+  b3 process slow). Sent back by this gate: nothing. Kept: all of it.
+- The panel times and checks no output, so the runner compared its three products and three plans with float64
+  in fresh processes: 0 outside the bound in 6,000 calls a probe and side on the RTX 5080 and 3,200 on the RTX
+  4090, the worst error equal on both sides to every printed digit.
+- `main` is `5f006013`, a merge after the five checks on the merged tree. Not pushed.
+- Cells: a train closes no board cell, since only a BEST campaign decides one and none ran. What exists now that
+  did not: every board row records its input sets (1, 2 or 4), whether its call runs a prepared plan and its
+  share of the device's speed of light (median 0.001 to 0.10, maximum 0.47 to 0.92 across the sessions), measured
+  peaks stay under the published ones on five devices, and a held call costs 0.20 to 0.75 of what it did.
+- The harness on the candidate (Lane A's three review folders and the convolution folders, krn only, statuses
+  against side a's): no `impossible` row, and every `unsupported` row is a named refusal. Left, by cause:
+  - `GM_02_prefix_sum` mid float32 and mxfp8 read `loose` on every CPU place (`correct` on a): the row's bound is
+    32 float32 spacings, fitted on one input set (a: 31.93 and 30.00), and the fair board checks four (39.23 and
+    41.32). The answer did not change; the bound has to come from the algorithm, not from one set. Lane A's.
+  - One float16 convolution row a device sits at the example's `rtol 0.001, atol 0.0001` (0.0315 over):
+    `L1_056` mid on the RTX 3090 on both sides and on Thor on b3 alone (input set 3 of 4), `L1_068` mid on the RTX
+    5080 on both sides. Read as the same cause, more input sets against a bound of about one float16 spacing; the
+    two sides' outputs on Thor were not compared, so it is a reading.
+  - **Thor's side a computes 12 loss rows wrongly** (`L1_098 kl_div_loss`, `L1_099 triplet_margin_loss`,
+    `L1_095 cross_entropy_loss` mxfp8; errors 0.046 to 1.02) where b3 is right to 1e-6, twice, to every digit;
+    a is right on the same rows on the RTX 5080 and the RTX 3090. The device code is the same, so the difference
+    is on the host. The commit that makes them right is not known; a bisect on Thor is asked
+    (`requests/0046-mgr-thor-loss-bisect.md`). Until it answers this is a fix nobody can name.
+  - The one-card wrong product of 22:52:46 (Lane B's `matmul 64`, recorded and called with no scope) was not
+    reproduced and stays unexplained. The two-card defect is the base's and rides the last train (Lane B).
+  - The GH200's lost cells: untouched, and this gate has no GH200 part (the Miyabi login has been down since
+    about 18:37).
+- Not run by this gate: a GH200, gold, the Mac's convolution folders and side a of its review folders (dropped,
+  no window). Landing after the final and amended into the result file: the RTX 4090's review folders, 89 of the
+  RTX 5080's 490 convolution rows on b3, and the RTX 4090's convolution folders (about 03:40).
+- Slips inside the gate: the IL reviewer ran light probes on the Mac during rounds 1 to 3 of the Mac's panel (the
+  fit on rounds 4 to 7 alone reads 3 faster, 0 slower); the runner's window script overwrote its own loop variable
+  and was rerun fixed; the runner's first RTX 4090 harness session waited on the host's kbench lock until its
+  bound and wrote no row.
+
 ### Found on the way {#together-found}
 
 What the lanes found outside their own files, each measured by the lane named and none fixed today unless it says so.
@@ -895,3 +954,329 @@ What the lanes found outside their own files, each measured by the lane named an
   skipped). Lane B's `b9266381` and `412bf351` (unreviewed), G1a (re-review open) and Lane C (`92acbf8e`, review
   open) ride 05:00. Gate request: `requests/2050-mgr-gate-2300.md`; kbench rows of the two sides are not compared
   with each other, since side b's harness rotates input sets.
+- **A cell sent back before the gate, and its fix on the train (21:01 to 21:29).** The forerunner A/B of Lane B
+  (`results/1717-b-ab-f7a8be6.md`, one session, not a BEST verdict) read the call `conv 2x4x64` on the M4 Pro 1.47
+  times slower at `f7a8be60` (143.6 against 210.9 us a call in its two clear rounds; 0.43 on the RTX 3090 and 0.35
+  on the RTX 4090). Lane B's diagnosis, by the body chosen and a host profile (`handins/b-conv-fix.md`): since
+  `f6ad06fa` a held convolution never replayed when called outside a device scope (1,254 Python calls a call
+  against the base's 795), and the contest timed krn's own body recorded at every run, so MPSGraph's body could win
+  a near tie. Fix `f50dfe60`, one commit: a held call checks its caller's recorded context, and the convolution's
+  General takes x and w apart from the call (284 calls a call; 300 of 300 replays). Merged on `int/1210` as
+  `e06c5a6a`, the gate's side b2. Open on it: review, the NVIDIA cards, and a probe that a replay outside the body's
+  scope queues on the stream the body used.
+- **The gate's first part (21:17):** correctness on the RTX 5080, RTX 4090, RTX 3090 and Thor, 53 files a side: side
+  b (`7fdfa845`) has no failure and no xfail that side a lacks (the RTX 3090's `e4m3-e5m2` case fails on both); the
+  corpus shows no differing device text on six targets.
+- **Lane C's review, first blocking finding (21:15):** the conversion table (`facts/targets.py`) lists the fp4 and fp6
+  conversions for sm_100a, sm_110a and sm_120a only, and `92acbf8e` turned that gap from a warning into a wrong
+  refusal on sm_121a (gold's GB10) and sm_103a, where ptxas 13.5 assembles the instruction. Back to Lane C with the
+  evidence; its corpus gains both targets. Lane C's head since: `9ff1c20e` (the merge of `int/1210`, the math cells
+  that pass after asserting the refusal, the decoded MXFP8 product by bands of its scales, `unpack_panel`'s k bound,
+  the review's fixes 1, 2, 3, 5).
+- **c-unit (21:22):** every MX product was NaN where the last step of k is ragged (a stage wrote 0.0 past k, which is
+  NaN as an e8m0 scale); fixed at `f584b793`. MXFP4 can take `kind::mxf4nvf4.scale_vec::2X.ue8m0`, 916 against 244
+  TFLOPS of raw instructions on the RTX 5080: the table row is Lane C's. Granted: an IL view op (a tensor's bytes
+  as words of another whole-byte type) for packed codes, general, its own commit, with a note for Lanes E and F.
+- **G1a's second review (21:30 by its clock):** no blocking finding at `6148cdea`; both blocking findings closed
+  (`4e6ef2bc`, `5434b38c`), the transposes back to the base's IR (`6148cdea`). Conditions of the merge: the CPU
+  targets get back the 4-wide accesses `dba4d428` took (36 kernels on avx2); for the prefill's commits, the two
+  attention ids that xfail on apple_m4 with a refusal the base did not have. The bfloat16 softmax cell: cause not
+  found.
+- **The gate's timing part on the four CUDA devices (21:30), a (`f0df188a`) against b (`7fdfa845`):** BEST over the
+  panel's 24 probes: RTX 5080 13 faster, 0 slower; RTX 4090 14 faster, 0 slower; RTX 3090 13 faster, 0 slower;
+  Thor 11 faster, **1 slower**: `cumsum 16777216`, a 567.9 us, b 764.5 us, 25.7% slower, interval [-37.5%, -14.3%].
+  b read 825 to 836 us in four of its five processes and 554 us in one; the contest names the CCCL scan (547 us) in
+  every process, and b's slow processes take the time of krn's own body in b's contest (839 to 843 us). Cause not
+  known. Back to Lane B with the cell at 21:38, ahead of its other work: the body taken at the measured calls by
+  count, then a fix, or the commits that hold the scan named by 23:15 so that an inverse commit takes them off the
+  train. The twelve call-time rows are faster on b on all four devices (`conv 2x4x64` 0.37 to 0.43 of a).
+- **Two harness rows changed status on Thor's CPU place** (`GM_02_prefix_sum` mid, float32 and mxfp8, `neon`:
+  `correct` on a, `loose` on b). The prefix sum of fixed inputs is the same bytes on a and b on the Mac's two places
+  (2^21 and 1,000 values, two seeds), so the answer did not change: the new harness times and checks several input
+  sets, and the agreement bound was fitted on one. Lane A's to settle (the bound over every set a session draws).
+- **G1a's review is final (21:51): PASS WITH FIXES at `6148cdea`.** The stack `dba4d428..6148cdea` rides as one unit,
+  no commit alone, once the CPU targets print the base's text again in the planned launch: the base's rule was 4
+  elements for a one-row tile on every target (`REGISTER_RUN`, in elements), which `dba4d428` replaced by
+  `Target.wide_store_bytes`, 1 on every CPU; one table value does not restore it (`copy_row_bf16` and `copy_8x8`
+  change the other way). Open, not conditions: two einsum kernels' vector stage copies in the planned launch; the
+  bfloat16 softmax cell on the GH200 (+12% in the author's A/B, nothing on the RTX 3090's counters predicts it).
+  For the prefill's commits: the two attention ids refused on apple_m4. Not run by the reviewer: the RTX 4090 after
+  `5434b38c`, every GH200 time.
+- **pedro-cvlab's cards are scheduled by a file** (`DESK/results/cvlab-schedule.md`, the runner's, from 21:48):
+  the gate held the host without a gap from 21:11, so the NVFP4 review ran nothing on a card for an hour. After the
+  gate's A/B of a against b2: a 30-minute correctness window for Lane C's reviewer, Lane C and c-unit, then c-unit's
+  exclusive 25 minutes on the RTX 5080.
+- **c-unit (21:50):** the IL word view is its own commit, `0e71b5d5` (`ops.Words`, the surface `bitcast(t, dtype)`
+  on a launch tensor; corpus of 2,312 kernels on six targets: no kernel's text changes). Granted at 21:51: two hunks
+  in `capture.py` so that a tile of packed `f4e2m1x2` is admitted as the codes of `.scaled(...)`, by the rule's one
+  place (`compiler/narrow.py`), refused by name where the target has no scaled instruction.
+- **Thor `cumsum 16777216`, cause measured (Lane B, `handins/b-scan-thor.md`, by 22:20).** b2 (`e06c5a6a`) does not fix
+  the cell: BEST a 553.1 us, b2 792.5 us, 30.2% slower [-35.4%, -25.0%], 9 of 10 processes slow. It is not the held
+  call, the body taken, a buffer, the source or the clocks (each ruled out by a probe: 36 of 36 measured calls replay
+  the CCCL scan in both modes; six live buffers time alike within a process; clocks pinned at every reading). **The
+  cause is the General's contest:** a body whose first run takes under 1 ms is timed in batches of 256 and then 1,024
+  queued calls, and each queued call keeps its 64 MiB result until it runs, so the first call of the 16M scan asks
+  the driver for about 87 GiB of Thor's unified memory (1,397 allocations of 64 MiB; 69,247 kernel page allocations,
+  1.1 s). For about 0.1 s after it every memory-bound kernel on the GPU runs 1.44 times slower (the CCCL scan, krn's
+  own, the panel's `vector_add`). The base makes the same allocations; there the bodies are timed one after the
+  other and the window lands inside the contest, on krn's own rounds (its 1,095 to 1,253 us against 804 to 823
+  measured clean). `4471e213` (bodies timed in turn) ends the contest while the window is open, so it lands on the
+  caller's next calls. The RTX cards do not show it (not measured why: their pools cannot hold 80 GiB, so the
+  out-of-memory path synchronizes and bounds the queue). The fix, general: a round's batch is bounded by the bytes of
+  the results it keeps queued. Probe on Thor with it: 6 of 6 processes fast, 533 to 537 us. The verdict is the
+  gate's A/B. Open: the same window on the GH200, whose 96 GB of device memory can hold the queue (unmeasured); the
+  M4 Pro's two-valued `cumsum 1048576` is not this mechanism.
+- **Side b3 (22:24):** Lane B's `5f7f4317` (a contest's round queues at most 4 GiB of results; `lib/general.py` only)
+  is merged on `int/1210` as `0cb10c52` after the five checks, and replaces b2 as the gate's candidate: Thor's A/B of
+  a against b3 first, then every device, with each General's choice compared between b2 and b3. Put to Lane B for
+  the 05:00 train: the bound counts only the bytes a body returns, not what it allocates and keeps queued, and 4 GiB
+  is absolute where a share of the device's memory is the general bound; the same window on the GH200 is to be
+  probed when the login returns.
+- **Lane C's table fix, `5e34a60d` (22:27), under review:** sm_103a, sm_107a and sm_121a take the fp4 and fp6
+  conversions, the set read from ptxas of CUDA 13.5 over all 11 NVIDIA rows (231 modules: the conversions assemble
+  on sm_100a, sm_103a, sm_107a, sm_110a, sm_120a and sm_121a and on no earlier row; assembled, not run, since none of
+  the three is in the fleet); refusals now name the block-scaled `mma.sync` (the datacenter Blackwells have `tcgen05`
+  block-scaled kinds krn does not route to); a device-free test pins which rows convert and which refuse. Cards,
+  base `7fdfa845` to head, correctness only: RTX 4090 changed set 241 to 304 passed; RTX 5080 241 to 302 passed and
+  2 failed. **The 2 are an open regression and a condition of the merge:** `test_staged_product[*-fp4-packed]`, a
+  product of packed fp4 tiles, which the base ran with one code a byte and capture now refuses; it closes through
+  c-unit's word view. Not committed: MXFP4 on `kind::mxf4nvf4.scale_vec::2X.ue8m0`, which gave NaN in every element
+  on Lane C's tree and error 0 on c-unit's; the two are told to find the difference before the row is believed.
+  Found by the reviewer on the RTX 4090, a defect of the base: a plain f32 product with m = 0 dies with SIGFPE in
+  cuBLASLt's heuristic inside the tuning contest; Lane C's to close.
+- **G6 handed in and stopped (22:28), `lane-g6/1210` at `b71c783f`.** Two commits, separable. The clip `7935eb09`
+  (a tile axis cut to what a store can reach in any call of the plan): `gelu` at 1 to 100 x 100 values compiles to
+  1 load and 1 `ex2` a thread on sm_90a where it was 48 and 64; a plan built at 10 columns serves 100 and 256 and
+  257 builds a new one (90 of 90 calls right on Metal, the RTX 3090 and the RTX 4090); corpus on 6 targets and 4
+  launch modes: no kernel from a text to a refusal; under review (`reviews/g6-clip.md`, due 00:30). **The split
+  `cf9a07c6` is out of the last train:** after a raise in a copy that does not store, the failed element's sum is
+  stored where it should be held back (4 cases on the RTX 4090 in 1 of 2 runs, 1 on the RTX 3090 in 2 of 6, never
+  on the Mac); cause read in the emitted text, not fixed (the failure printer skips the failing copy's writes into
+  the join's stage). No device time of either commit is measured anywhere: the GH200 login is down, the RTX 4090
+  counters are queued. `KEYED_THREADS` in the clip and the launcher's widths are two literals that agree today; one
+  shared constant is the fix.
+- **Lane C handed in C5c (22:33), `lane-c/1210` at `5e34a60d`; the review's version 7 (22:30):** parts 1 to 4 and 6
+  TAKE (the root once rerun on `5e34a60d`; packed operands refused by name on every device; the unit is the only
+  body of codes under 8 bits and every product at the review's shapes is within 2 units; first and second call of a
+  scaled product on the RTX 5080 give the same bits and body), part 5 HOLD for one defect of the base: a plain f32
+  product with a zero extent dies on the RTX 4090 (SIGFPE in cuBLASLt's heuristic inside the tuning contest, from an
+  empty cache). Lane C is resumed for it at 22:36: a product with a zero extent is settled before any body or
+  contest, on every device, with a case a process. Counts, base `7fdfa845` to head: Mac and RTX 4090 changed set 241
+  to 304 passed; RTX 5080 302 passed, 2 failed (the packed staged product, c-unit's). The corpus: 7 kernels go from
+  a text to the refusal on sm_89, sm_90a, apple_m4 and neon, none on the six Blackwell rows.
+- **Thor on b3 (22:38): the cell is closed.** a against b3 (`0cb10c52`), ten recorded rounds: `cumsum 16777216`
+  a 562.4 us, b3 552.7 us (medians over ten processes; b3 535 to 573, a 555 to 590), no b3 process slow where b2
+  had 9 of 10; BEST for Thor alone: 10 faster, 0 slower, 3 equivalent, 11 undecided. krn's own scan times 790 to
+  824 us in b3's contest, as the diagnosis predicted (1,174 to 1,240 on a, inside the window). The call-time rows
+  are all faster on b3 (`conv 2x4x64` 0.26 of a). Still to come for the train: a against b3 on the three RTX cards,
+  the Mac's window, the harness sessions.
+- **22:49, the NVFP4 half by the review's version 8:** parts 1 to 4 and 6 of Lane C's C5c are TAKE at `5e34a60d`
+  (the table's blocking finding closed; the rerun of the head on both cards is in the 22:50 window); open are the
+  two packed staged-product cases on the RTX 5080 and the f32 product with a zero extent on sm_89 (Lane C, due
+  00:30). c-unit takes the packed staged product: codes split one a byte into `kind::f8f6f4`, the instruction the
+  base used, since a word of the right operand holds eight columns of one k and the unit's registers run along k;
+  granted with its capture hunk, on condition that a packed tensor of odd last extent, refused by the byte check
+  where the base ran, is run, tested by its text and sent to Lane C as a layout note (rows padded to whole bytes).
+  The Miyabi login was still down at 22:48.
+- **Lane B, for the 05:00 train (`c8213167` on `lane-b/1210`, 22:41):** the contest's bound now counts what a body
+  makes on its device (`Device.made_bytes()`), not only what it returns; on the M4 Pro every convolution body
+  writes into its caller's `out` and returns nothing, so `5f7f4317` bounded none of them (krn's own `convolved`
+  makes 9.4 MB a call at 1x512x8x8 by 512x512x3x3 and returns 0). A GH200 probe of the same window is written
+  submit-ready (`requests/2240-b-gh200-transient.md`).
+- **Both fixes on the train passed their independent review (`reviews/b-conv.md`, 22:55).** `f50dfe60`: a function
+  held in each of four contexts (no scope, a device scope, two streams) and called in each, with a long kernel
+  queued first on the other stream: 0 launches off the caller's stream and 0 wrong answers in 19,361 checks on the
+  M4 Pro GPU, 19,760 on its CPU place and 19,361 on the RTX 3090; the same matrix with the stream check removed
+  counts 2,737 launches off the stream and 1,605 wrong answers on the RTX 3090, so the probe sees looseness and the
+  lane's own tests do not (the probe becomes a test at 05:00). A replay works with no CUDA context current on its
+  thread; with another card's context current is not run yet (it needs two cards). `5f7f4317`: the arithmetic is as
+  claimed (a round queues at most 4 GiB; a 64 MiB result gives batches of 16 and 64 where it gave 256 and 1,024);
+  the cap acts only on the two Generals that return a new tensor each call (the scan and the reduction along an
+  axis); no body choice moves that the cap can be blamed for (12 processes a side on the M4 Pro; the choice between
+  two bodies is two-valued by process on both trees). Not covered, for 05:00: memory a body makes and does not
+  return (Lane B's `c8213167` counts it), and 4 GiB as an absolute bound on a device with less free.
+- **The gate on b3, part 23:00:** correctness of b3 (53 files, 667 tests a device) is clean on the RTX 5080, RTX
+  4090 and Thor (648 passed, 15 skipped, 4 xfailed, 0 failed) and on the RTX 3090 (647 passed and the known
+  `[e4m3-e5m2]` failure of every side); no outcome differs from a, b or b2. Corpus b2 against b3: 0 of 13,860 texts
+  differ on six targets. A/B of a against b3 by BEST: Thor 10 faster, 0 slower (ten rounds); RTX 3090 13 faster,
+  0 slower (five rounds; `cumsum 16777216` +1.80% [+1.49%, +2.08%]); no General took another body between b2 and
+  b3. Still to run: the RTX 5080 and RTX 4090 A/B, the Mac's window, the harness sessions.
+- **Found by Lane B's two-card probe (22:50 window), a defect of the base on any host with two CUDA cards visible in
+  one process:** `lang/nv/cublaslt.py` keeps one cuBLASLt session a thread, not one a device, and its plan key has
+  no device, so a product on the second card can run with the first card's handle and plan. Seen on pedro-cvlab:
+  `CUDA_ERROR_ILLEGAL_ADDRESS` then `CUBLAS_STATUS_INTERNAL_ERROR` on the RTX 5080's products, `Xid 31` (MMU fault)
+  twice on the RTX 4090 for that process, and one wrong product on the RTX 4090; intermittent, because it needs
+  cuBLASLt to win the contest of a tiny product. The cause is read in the code and not yet proven by a run. A held
+  replay with the other card's context current is right (6 of 6). The fix is granted to Lane B (a vendor session is
+  per thread and device, by the session contract; a case over every ordered pair of CUDA devices). **Open and first
+  for the train:** one row with the RTX 5080 alone at b3 read a wrong product 5 of 6, 11 seconds after the faulting
+  process, not reproduced in 24 later processes; Lane B repeats it at a and b3 in the 23:20 window.
+- **Lane C's `df89a472` (23:00), the zero-extent product, then stopped:** reproduced at the base first (f32 (0, 64)
+  by (64, 5) from an empty cache: RTX 4090 exit 136, RTX 5080 `CUBLAS_STATUS_EXECUTION_FAILED`); a product whose m
+  or n is 0 has no element and one whose k is 0 is zeros or the activation of the bias, settled in `_matmul`,
+  `plan_matmul`, the stacks and the block-scaled call before any widening, body, vendor heuristic or contest;
+  `explain_matmul` says "none: ..."; 21 new cases a device from an empty cache, a process each (Mac, RTX 4090 and
+  RTX 5080: 21 passed). Read by the manager; with the reviewer for part 5 (one hunk to prove: the problem is now
+  built from the operands before widening). `lang/nv/cublaslt.py` is Lane B's from 23:00.
+- **The review of Lanes E and F is resumed (23:02)** to end its provisional verdicts by 03:00, against the current
+  train tree, so the AMD and Intel backends can ride the last train or be left on their branches by a stated cause.
+- **The two-card finding, corrected by its own lane (23:12):** the cause first proposed (one cuBLASLt session a
+  thread serving both cards) is not shown: `cublaslt.multiply` on the RTX 4090 and then the RTX 5080 in one thread,
+  both orders, at a and b3, gave 20 right products and no Xid. The two `Xid 31` faults on the RTX 4090 (22:50:23 and
+  22:52:35) stay unexplained; both were in the first process after an empty cache with both cards visible, so in
+  processes that ran the product's tuning contest (a lead put to Lane B, not measured: the contest's own thread and
+  the context current on it). The per-device vendor session is still built, as a correctness rule (cuBLASLt binds
+  a handle to its device). **The one-card row did not reproduce:** the RTX 5080 alone, 30 processes at a and 30 at
+  b3 with a warm cache, 20 and 20 from an empty cache (each ran the contest), 9 more at b3 after a two-card probe:
+  109 processes, 0 wrong against NumPy. The original probe compared held calls with the unheld body's own first
+  answers, so its "wrong 5 of 6" cannot say which answer was wrong, and that row's state is gone. The train is not
+  stopped for it; it is recorded as unexplained. Found on the way: `cache/tuning.py` rewrites the whole tuning file
+  from one process's dictionary, so two processes drop each other's winners (it costs contests, not answers);
+  granted to Lane B (merge on write under the lock).
+- **The clip's review (`reviews/g6-clip.md`, 23:10): FAIL on one finding, with a fix tested by the reviewer.** After
+  a raise, where the raising kernel also stores a second, independent tile, the clip holds back the wrong element:
+  the raising tile's family stays whole and the other is cut, so one lane holds different elements of the two (on
+  Metal 98 of 264 calls differ from the base, which is exact; deterministic). The fix: the pass returns the kernel
+  whole where it holds a raise (0 of 264 afterwards; none of the 193 cut kernels of the corpus holds one, so no text
+  moves). Passed: separable from the split (the five checks on the clip alone and on `lane-g1/1210`'s head with the
+  clip applied), the plan-key premise in 852 calls (Metal, neon, RTX 3090, avx2), every axis the pass must not cut,
+  the corpus on five targets in seven launch modes (no text to a refusal; 191 or 192 kernels change at one value,
+  none at 100 or 4,096). Smaller: no test asserts a cut happens; `KEYED_THREADS` and the launcher's widths as one
+  constant; branches the corpus never takes. Not run: any card for the raise finding. G6 is stopped and every slot
+  is in use, so the fix waits for the first free slot (the reviewer of Lane C ends at 01:00); the clip rides the
+  last train only with the fix, its test and the reviewer's recheck.
+- **c-unit, 22:50 to 23:05 (on `lane-c6/1210`, the carrier of Lane C and its own commits for the last train):**
+  - **MXFP4 on `kind::mxf4nvf4.scale_vec::2X.ue8m0` settled, `791f1b70`.** The NaN on Lane C's tree was e8m0 having
+    no zero: a 0.0 written or read past the scale tensor's edge converts to 255, e8m0's NaN, and a 2X instruction
+    reads two scales a row, so wherever ceil(k / 32) is odd the last step's second scale was NaN and with it every
+    element. The all-zero code past an edge (`tiles.py` `zero()`: e8m0's least scale, a zero code) clears it without
+    the ring: the review's float64 probe on the RTX 5080 gives 22 BAD of 46 shapes and 19 of 27 scales on Lane C's
+    tree with the row, and 0 BAD on the same tree with the zero rule alone and on c-unit's.
+  - **The packed staged product, `e3c0a358` (capture) and `876c916a` (bridge):** a tile of packed fp4 codes with no
+    scales is read through a byte view and handed to the unit one code a byte, into `kind::f8f6f4`, the instruction
+    the base used; the two `fp4-packed` cases pass on the RTX 5080 against the float64 product and assert the
+    refusal by name on the RTX 4090 and the Mac. Corpus, 2,319 kernels on six targets: no text differs.
+  - **A named refusal the base did not have, kept for today:** a packed tensor pads only its end, so a row of an odd
+    count of fp4 codes shares its last byte with the next row and a tile of it is refused at launch by name (the
+    codes one a byte in `f4e2m1` run those shapes). What removes it: rows padded to whole bytes in
+    `layout/packed.py` (it changes the stored bytes, the NumPy round trip and the kept-launch key; not tonight).
+  - Not yet reported: the ring's counters from its timing slot (22:25 to 22:49) at nvfp4 4,096 cubed.
+- **NVFP4 at 4,096 cubed on the RTX 5080 is under the yardstick (c-unit's timing slot, 22:25 to 22:49; one launch
+  each under Nsight Compute, SM clock 2.66 GHz, not a BEST verdict):**
+
+  | tree | duration | TFLOPS | of cuBLAS bf16's 1.62 ms | first stall | registers | occupancy |
+  |---|---|---|---|---|---|---|
+  | Lane C `9ff1c20e` | 3,811.6 us | 36.1 | 2.35 | long_scoreboard 8.30 | 162 | 24.8% |
+  | c-unit, the ring (codes one a byte, as the bench passes them) | 1,371.9 us | 100.2 | 0.85 | short_scoreboard 0.96 | 238 | 8.3% |
+  | c-unit, packed codes (`f4e2m1x2`, words of eight) | 824.8 us | 166.6 | 0.51 | short_scoreboard 3.19 | 156 | 16.5% |
+
+  The ring copies each step's codes and scales ahead asynchronously, which took the first stall off global memory
+  (8.30 cycles a warp instruction to 0.39): 2.78 times Lane C's head. What bounds it now: 238 registers hold one
+  block a unit; at a step of 128 of k, 222 registers and two blocks, 1,124.6 us. The unit's raw rate is 914 TFLOPS,
+  so the kernel is at 11% (18% packed). The board's kb cell agrees (L1_001 kb 1,453.4 us against 3,813.3 us, the
+  harness's medians). The twelve problems at small, mid and kb against Lane C's head are the runner's
+  (`requests/2120-c6-timing.md`).
+- **The gate on b3, the four CUDA devices (23:20): no device slower.** One BEST fit of a against b3 over Thor, the
+  RTX 3090, the RTX 5080 and the RTX 4090:
+
+  | device | rounds | faster | slower | equivalent | undecided |
+  |---|---|---|---|---|---|
+  | Thor | 10 | 10 | 0 | 3 | 11 |
+  | RTX 3090 (loki) | 5 | 13 | 0 | 7 | 1 |
+  | RTX 5080 | 5 | 14 | 0 | 9 | 1 |
+  | RTX 4090 | 5 | 13 | 0 | 1 | 10 |
+
+  `cumsum 16777216` on the two cards of pedro-cvlab is inside the 1% band (RTX 5080 a 165.7 to 166.1 us, b3 164.4 to
+  164.8; RTX 4090 a 152.1 to 154.1, b3 150.2 to 151.6). Every call-time row is faster on b3 (`conv 2x4x64` 0.20 of
+  a on the RTX 5080, 0.26 on Thor and the RTX 4090; the other ten rows 0.62 to 0.75). Between b2 and b3 no probe
+  took another body on any of the four. The panel times and does not check its outputs, so the runner wrote a
+  separate check of the panel's products against float64. None of the gate's own processes logged an error or an
+  Xid at the two fault times; the kernel log names Lane B's two processes alone. Left for the train: the M4 Pro's
+  window (23:15 to 00:15), the harness sessions on b3, the convolution folders.
+- **The two-card faults' cause, proven (Lane B, 23:22; a defect of the base, `9c5dd30` has it):** the library's
+  tuning contest runs on its own thread (`krn-lib-contest`), and `Dispatcher._atime_all` times every candidate on
+  `default_device().stream()`, the session's default card, while the operands stay on the call's card. So the first
+  product on a second card that runs the contest launches its candidates on CUDA 0 with the other card's addresses:
+  `CUDA_ERROR_ILLEGAL_ADDRESS` and an `Xid 31` on whichever card is CUDA 0, in both orders (2 of 2 processes each,
+  from an empty cache), and with the fix (the contest times on the operands' device) 12 of 12 products right and no
+  Xid. The fix is granted to Lane B in `lib/lib.py` (`_atime_all`), `lib/candidates.py` (`private`) and the SpMV
+  bodies of `lib/lib_ours.py`, with a case over every ordered pair of GPUs of one backend, and an audit of every
+  `default_device()` read that operands can reach and every thread krn starts. It needs two cards visible in one
+  process, so it is not the one-card row of 22:52:46, which stays unreproduced.
+- **The gate's product check (23:18 to 23:23), since the A/B panel times and does not check:** the panel's three
+  products and three plans rebuilt and compared with float64, 200 calls a probe, one card visible a process: RTX
+  5080 15 processes a side (6,000 calls a probe), RTX 4090 8 a side (3,200): 0 outside the bound on a and on b3, and
+  the worst error of each probe equal on the two sides to every printed digit. The harness rerun on Thor (L1_097,
+  L1_loss) is done; the convolution folders run on the three hosts (the RTX 3090's side is cut at 2,100 s and
+  compared on the examples both sides reached).
+- **The review of the NVFP4 lane is final (`reviews/c-c5c.md`, version 10, 23:36): every part TAKE.**
+  1. The root rule (`92acbf8e`) with the table fix (`5e34a60d`): nine paths give the same outcome on the RTX 5080,
+     RTX 4090, avx2, apple_m4 and neon, every refusal has its four parts, and the corpus sends no kernel from a text
+     to a refusal on the six Blackwell rows. Never run on hardware: sm_103a, sm_107a, sm_110a (Thor was not used by
+     the review), sm_121a.
+  2. Packed operands, 3. the library path (`explain_matmul` names `kind::mxf4nvf4 ... scale_vec::4X ... ue4m3` for
+     NVFP4 and `kind::mxf8f6f4 ... 1X ... ue8m0` for the MX formats; 44 of 44 shapes for each of the four formats on
+     the RTX 5080: nvfp4 0.00, mxfp4 1.98, mxfp6 1.76, mxfp8 3.47 units), 4. the code rules and five checks.
+  5. The review's own C5 findings, all closed; the zero-extent SIGFPE by `df89a472` (its test fails on the old
+     source with SIGFPE on the RTX 4090 and exit 1 on the RTX 5080; the problem a product hangs its choice on is
+     identical at `5e34a60d` and `df89a472` in 124 printed lines on the Mac and 60 on each card).
+  6. The merge of `general.py`: five calls of a scaled product give the same bits (60 of 60), the instruction named.
+  7. c-unit's answers: **take `b17bc89c`** (c-unit's merge of `df89a472`; `876c916a` alone lacks the k = 0 fix).
+     Both packed staged cases are right on the RTX 5080 (8 of 8 products at 0.00 units); the step-32 case carries
+     `kind::f8f6f4` and no conversion to a float; `791f1b70` clears the 2X NaN and the extreme e8m0 scales hold.
+  Left open by the review, none blocking: the step-16 packed case converts e2m1 to f16 by the card's own `cvt` and
+  runs an f16 `mma`, as the trunk does (**ruled to stand today, named by `explain()`, and put to the owner**:
+  whether "never decoded" also forbids the card's own conversion inside a product); the odd-row refusal arrives as
+  a launch failure of 257 errors at `sync` and is to be one `TargetError` when the launch is made (c-unit); the
+  MXFP4 2X row is in no head yet (c-unit adds it with its test); an MXFP8 product recorded in a device graph takes
+  its scales as one band, so extreme e8m0 scales come out non-finite there (three rows on every device; no test, no
+  refusal; Lane C's file, not fixed today); a bias epilogue called with `bias=None` is accepted, as at the base;
+  README lines 191, 203, 212 and 220 still state what the root removed (the manager's, at the merge).
+- **G6 is resumed (23:37) for the clip's fix** on a branch cut from `7935eb09`, hand-in 01:45, recheck by 03:00.
+- **The gate's M4 Pro part is in (window opened 23:15):** the panel of a against b3, 7 recorded rounds: 6 cells
+  faster, 0 slower, 10 undecided (124 processes left out under 90% of their cell's top clock); the fit over all
+  five timing devices reads "no device slower". A reviewer's probes ran on the Mac in rounds 1 to 3 (a slip, told
+  to it); the fit on rounds 4 to 7 alone gives 3 faster, 0 slower. Call time on the Mac: `conv 2x4x64` a 143.70 us,
+  b 207.50, b3 35.45. Correctness of b3 on the Mac's two places: 659 passed, 0 failed, no outcome differs from a.
+- **Found by the gate on Thor, not the train's:** side a (the trunk before this train) returns 12 wrong loss rows
+  on sm_110a (`L1_098 kl_div_loss`, `L1_099 triplet_margin_loss`, `L1_095 cross_entropy_loss` in mxfp8: errors of
+  0.05 to 1.0), where b3 returns 1e-7 to 1e-6 as every side does on the RTX 5080 and RTX 3090. The runner repeats
+  the session once with side a first; which commit closes it is not looked for yet.
+- **The AMD and Intel lanes' review, interim (`reviews/ef-backends.md`):** Lane E (R9700) PASS WITH FIXES: 153 of
+  235 trunk cases pass, 81 named refusals (74 math rows with no AMD row, 7 kernels that can raise), no wrong answer
+  or crash. Lane F (Arc B70) PASS WITH FIXES: 221 of 235, 13 named refusals (9 bf16, 4 SPIR-V backend stops). Both
+  on the last train: yes, on four conditions, ruled: (1) the NVFP4 carrier merges first, since without the root
+  rule the two devices would decode f4 and f6; (2) the short fix lists, which the manager applies on the two
+  branches (class names `COMGR`, `IPVersion`, `PCIAddress`, `PCISpeed`, `PCIProperties`; the reason of one cast in
+  each backend; the hardware report reads the HIP binding; `_build_device` turns a device class's `TypeError` into
+  an unlaunched device and its stale message is made true); (3) the reviewer's merge resolutions (four additive
+  conflicts); (4) a refusal whose list of targets gains `gfx1201` or `xe2_hpg` is not a changed text. Each lane
+  merges last, as its own merge commit. **Left, not tonight:** every `pyproject.toml` edit (the `amd` extra becomes
+  llvmlite alone, `intel` gains llvmlite; neither backend needs hip-python, amdsmi, pyzes or openvino) with the
+  remedy texts that follow it, since no lock moves while a train's gate runs; the R9700's raise path (`nvvm/
+  record.py` takes a flat `ptr` where AMD passes `ptr addrspace(5)`; with it and E's error-buffer path 88 pass);
+  ocml's link (74 math refusals); the B70 probe in a child process (the Intel driver segfaults `zeInit` under a
+  `ZE_AFFINITY_MASK` that names no device, a vendor bug to file).
+- **Lane B's audit (23:30):** every default-device read reachable with operands now takes the operands' device
+  (`_atime_all`, `OperationOperands.private`, the SpMV bodies), and a vendor session is keyed by device. Left and
+  named: `data/columns.py` `new_column` and `math/core/jnjnp_zeros.py` read the default device inside a
+  `with device:`; the contest thread runs outside the caller's `configure(...)` scope (a copied context would also
+  carry the caller's stream, so it waits for a form that carries settings alone).
+- **The AMD and Intel branches carry the review's BEFORE fixes (00:17 Friday):** `lane-e/1210` at `d093dc1c`,
+  `lane-f/1210` at `01ace23c`, each after the five checks in its worktree and through the hook. The reviewer's
+  final (03:00) judges these heads on the R9700, the B70, the RTX 3090 and the CPU, and their merge.
+- **Lane B's review, Part 3 (final 00:30 Friday, `reviews/b-b1-fixes.md` and `reviews/b-conv.md`):** `b9266381`,
+  `412bf351`, `c063faee`, `f50dfe60` and `5f7f4317` PASS. Measured: 0 wrong in 1,000,000 allocating calls against
+  NumPy on the RTX 3090, 303,750 threaded checks, the context matrix of 19,361 checks on the Mac and loki; the
+  corpus (13,812 texts) moves only in three test kernels' line numbers. Findings, all sent to the lane for 02:30:
+  no test pins `Context.current` (four mutants pass the committed file); `_kept_own` reads "kept own" from a log
+  window that a remembered contest leaves empty; the spares have no committed test; `_free_spares` raises
+  `dictionary changed size during iteration` under threads and memory pressure (0.07 to 0.14% of calls, older
+  than the lane); and a half-type `Conv(padding=1)` first call holds 19.3 GB of a 24 GB RTX 3090 at a 64 MiB output
+  during its contest (0.84 GB at 4 MiB, 10.8 at 16, about 5 at 128), which `c8213167` is meant to bound and has to
+  show. The reviewer goes on with Part 4 (`c820a52e`, `c8213167`, the two-card fix, sessions by device, the
+  tuning file, the merge's conflicts), final 03:45.
+- **c-unit's `14043b79` (00:23):** the MXFP4 row at NVFP4's rate (`kind::mxf4nvf4 scale_vec::2X`, e8m0 scales), an
+  odd row of packed codes refused once when the launch is planned (a `TargetError` of four parts; two lines in
+  `runtime/launcher.py`, granted after the fact), the IL review's two fixes (the ring reserves the block-scaled
+  scratch; `ops.Words` is pure), the step-16 route named by `explain()`, and the README's three sentences made true.

@@ -2004,6 +2004,25 @@ convention (Apple's float-to-half conversion saturates, krn's fp8 saturates as N
   times its MXFP4 row); a sub-8-bit row exists only under a native list, and a kbench session on the RTX 4090
   refuses all 45 before setup; the GH200's 193 lost cells are unchanged by this train and stay with their owners
   in the cause table above ("The board as a tree").
+- [x] **Train 23:00, December 10** {#train-1210-2300}: Lane A's fair board (one seed a session and a campaign
+  replicate, input sets checked after the timed series and rotated between batches, plan rows marked, each GPU
+  row's share of its device's speed of light, the `impossible` status) and Lane B's held calls (a held launch and
+  library call and their replays, the CCCL scan and cuDNN convolution held, a contest's round bounded by the bytes
+  it keeps queued), merged into `main` as `5f006013` at 00:45 on December 11 after its gate
+  ([lanes-1210.md](../lanes-1210.md#together-trains): five devices, 0 failed of the train's own, no outcome
+  differing from the trunk, device code identical in 13,860 texts, one BEST fit of the A/B panel over the RTX
+  5080, RTX 4090, RTX 3090, Thor and the M4 Pro with no cell slower, every call-time row 0.20 to 0.75 of the
+  trunk's). **Cells closed: none**, since a train runs no BEST campaign; what the board gains is its own
+  honesty: every row now records its input sets, whether its call is a prepared plan and its share of the
+  device's speed of light. **Cells left, by cause:** two `GM_02_prefix_sum` mid rows (float32, mxfp8) read
+  `loose` on every CPU place because their bound of 32 float32 spacings was fitted on one input set and four are
+  checked now (39.23 and 41.32); one float16 convolution row a card sits 0.0315 over the example's `rtol 0.001,
+  atol 0.0001` on some input sets (`L1_056` mid on the RTX 3090 and Thor, `L1_068` mid on the RTX 5080); both go
+  to Lane A as bounds that have to come from the algorithm and the type's spacing. Thor's trunk computed 12 loss
+  rows wrongly (`L1_095`, `L1_098`, `L1_099`; errors 0.046 to 1.02) that the train computes right, by a commit
+  nobody has named yet (a bisect is asked). The GH200's lost cells are unchanged and this gate ran no GH200 part
+  (the Miyabi login has been down since about 18:37); the two-card defect of the base and the NVFP4 unit ride the
+  last train.
 
 ## Results so far {#board-results}
 A DuckDB summary of the recorded rows (`/tmp/krn/il/manager/board_r1.sql`, `board_r2.sql`): per folder, type and arch,
