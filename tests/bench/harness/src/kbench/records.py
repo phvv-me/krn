@@ -95,6 +95,11 @@ class Row:
     series each set's call runs once more and its body checks that output, so `max_error` and `max_ulp` are the largest
     over the sets, and a version that returns an earlier call's output, or shares work across calls, fails.
 
+    `prepared` says the timed call runs a plan the body built before it, so the planning (an algorithm chosen, a
+    cuBLASLt heuristic queried, a graph recorded) is outside the time: the benched callable or its arguments hold an
+    instance of a class `kbench.languages.PLANS` names (krn's `plan_matmul`, nvmath's `Matmul`, a krn or CUDA graph).
+    None for a version timed in a child process, whose objects this process cannot read.
+
     `first_call_ns` is the host time of the call the body benched, the first call of the first set, synchronized before
     and after, and `first_call_cold` says it was the first call of that version file in the session: a cold call
     compiles, so its time less the median is what the first use of a kernel costs. A later size class of the same
@@ -172,6 +177,7 @@ class Row:
     empty_shape: tuple[int, ...] | None = None
     oracle_status: str | None = None  # a completed, correctly placed check of every set, after the timed series
     input_sets: int | None = None  # the input sets whose bodies or runs started (`kbench.data.input_sets`)
+    prepared: bool | None = None  # the timed call runs a plan built before it (`kbench.languages.prepared`)
     status: str
     tokens_lexical: int
     vendor: str
@@ -217,7 +223,7 @@ class Row:
     rejected: bool | None = None
     samples_effective: float | None = None  # the series' effective sample count (`kbench.protocol._effective`)
     samples_ns: tuple[int, ...] | None = None
-    seed: int | None = None  # the seed the inputs were drawn from: the folder's, or `--bench-seed`'s
+    seed: int | None = None  # the session's, `--bench-seed` or drawn once, of the input sets and the sampled rows
     session: Session | None = None  # the timed series in run order
     stable: bool | None = None
     steady_batch_calls: int | None = None

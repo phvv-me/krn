@@ -144,7 +144,8 @@ class Common:
     machine vendor to the devices this example declares its languages run on there, over the registry's defaults.
     `types` names the number types the example also runs at, beside its inputs' own, and `typed` the languages
     whose version is written for every one of them. `grid` maps axes of the sizes to the extents a scaling grid takes
-    them through, every combination over the sizes of `kb`.
+    them through, every combination over the sizes of `kb`. `seed` is the folder's, which a board session replaces with
+    its own (`--bench-seed`, or one drawn a session), so no version knows its inputs from common.toml.
 
     A folder may hold a family: `problems` names its `[problems.<name>]` tables, each of which overrides the folder's
     facts for one problem and gives the `params` its versions and its reference read. `problem` is the one loaded."""

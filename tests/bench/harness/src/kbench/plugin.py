@@ -200,8 +200,9 @@ class Bench:
     and returns that output, so every body checks what its set's calls compute after the timed series, never the first
     call alone: a cache or work shared across calls fails there. A body times one call.
 
-    `ran_on` is the placement the probe read from the framework right after the first set's first call, and
-    `first_call_ns` the host time of that call between two calls of `synchronize`. `derive` is the transform of a
+    `ran_on` is the placement the probe read from the framework right after the first set's first call, `prepared`
+    whether that call runs a plan built before it (`kbench.languages.prepared`), and `first_call_ns` the host time of
+    that call between two calls of `synchronize`. `derive` is the transform of a
     derived language (`kbench.derive`), applied to `fn` before it runs, None for a file's own. `compiling` bounds a
     first call, the one that compiles, by the protocol's `compile_seconds`. `bodies` counts the sets' bodies started,
     the first by pytest."""
@@ -220,6 +221,7 @@ class Bench:
         self.compiling = compiling
         self.descend = descend
         self.ran_on = RanOn.UNKNOWN
+        self.prepared: bool | None = None
         self.calls: list[Callable[[], None]] = []
         self.bodies = 1
         self.first_call_ns: int | None = None
@@ -228,13 +230,14 @@ class Bench:
         """Forget the calls the sets' bodies benched, and with them the arguments they hold, device memory included."""
         self.calls = []
 
-    def __call__[**P, R](self, fn: Callable[P, R]) -> Callable[P, R]:
-        if self.derive is not None:
-            fn = self.derive(fn)
+    def __call__[**P, R](self, benched: Callable[P, R]) -> Callable[P, R]:
+        fn = benched if self.derive is None else self.derive(benched)
 
         def proxy(*args: P.args, **kwargs: P.kwargs) -> R:
             if (index := len(self.calls)) == self.bodies:
                 raise RuntimeError("a test times one call, and this test already benched one")
+            if not index:
+                self.prepared = languages.prepared((benched, args, kwargs))
 
             def run() -> None:
                 fn(*args, **kwargs)
@@ -656,7 +659,8 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption(
         "--bench-seed",
         type=int,
-        help="draw the inputs from this seed in place of the example's, which every row records",
+        help="draw the input sets and the rows a check samples from this seed; without it each session draws its own, "
+        "so neither is known from common.toml. Every row records it",
     )
 
 
@@ -666,6 +670,8 @@ def pytest_configure(config: pytest.Config) -> None:
             raise pytest.UsageError("--leaderboard selects its own size sweep")
         if config.getoption("bench_languages") is None:
             config.option.bench_languages = "krn"
+    if config.getoption("bench_seed") is None:  # one seed a session, which no version can read from common.toml
+        config.option.bench_seed = int.from_bytes(os.urandom(4))
     # A version whose import raises (Tilus on Python 3.14) fails its own file, reported and exiting 1, not the board
     config.option.continue_on_collection_errors = True
     os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
@@ -745,7 +751,8 @@ def pytest_collection_finish(session: pytest.Session) -> None:
 def _pin_resume_keys(session: pytest.Session) -> dict[Path, tuple[str, str]]:
     """Bind each cell of a placed version, in any language, to the runtime loaded before the machine lock: its version
     source, the environment's installed packages (`revision`) and the device. A board on a queue of short jobs (the
-    GH200's 30 minutes) continues every language's folder this way, not krn's alone."""
+    GH200's 30 minutes) continues every language's folder this way, not krn's alone. The seed is not bound: each
+    session draws its own, and a kept row records the one it was measured on."""
     config = session.config
     sources = {path: (entry, workload) for path, (entry, workload, _) in config.stash.get(COLLECTED_SOURCE, {}).items()}
     inventory = tuple(
@@ -762,13 +769,11 @@ def _pin_resume_keys(session: pytest.Session) -> dict[Path, tuple[str, str]]:
         if item.path not in sources:
             sources[item.path] = version_source(item.path)
         machine = place.host.machine
-        common = _common(item)
         item.stash[RESUME_KEY] = resume.digest(
             sources[item.path],
             item.path.parent.name,
             item.path.name,
             item.name,
-            common.seed,
             settings,
             revision,
             place.label,
@@ -1294,6 +1299,7 @@ def _row(item: pytest.Item, status: str, error: str | None = None) -> Row:
         max_error=None if case is None else case.max_error,
         max_ulp=None if case is None else case.max_ulp,
         input_sets=None if case is None else len(case.drawn),
+        prepared=None if case is None else case.bench.prepared,
         measured_at=datetime.now(UTC).isoformat(timespec="seconds"),
         peak_device_bytes=_peak_device_bytes(item, placed),
         ran_on=placed.ran_on,
@@ -1326,10 +1332,8 @@ def _row(item: pytest.Item, status: str, error: str | None = None) -> Row:
 
 
 def _common(item: pytest.Item) -> Common:
-    """The facts of the item's example, with the seed `--bench-seed` names in place of its own."""
-    common = Common.load(item.path.parent, _cell(item).problem)
-    seed = item.config.getoption("bench_seed")
-    return common if seed is None else replace(common, seed=seed)
+    """The facts of the item's example, with the session's seed (`--bench-seed`) in place of its own."""
+    return replace(Common.load(item.path.parent, _cell(item).problem), seed=item.config.getoption("bench_seed"))
 
 
 def _with_steady(row: Row, measurement: Measurement) -> Row:
@@ -1454,6 +1458,7 @@ def _cleanup_failure(item: pytest.Item, failure: Row) -> Row:
         max_error=previous.max_error,
         max_ulp=previous.max_ulp,
         input_sets=previous.input_sets,
+        prepared=previous.prepared,
         peak_device_bytes=previous.peak_device_bytes,
     )
 

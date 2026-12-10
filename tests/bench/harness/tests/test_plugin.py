@@ -2,12 +2,10 @@ import json
 import sys
 from pathlib import Path
 
-import numpy as np
 import pytest
 
 import kbench
-from kbench.common import Common
-from kbench.data import SETS, Data
+from kbench.data import SETS
 
 pytest_plugins = ["pytester"]
 
@@ -95,11 +93,13 @@ def check(data, bench):
 
 
 def session(pytester: pytest.Pytester, version: str, *options: str) -> tuple[pytest.RunResult, list[dict]]:
-    folder = pytester.mkdir("X_001_twice")
+    root = pytester.mkdir(f"session{len(list(pytester.path.glob('session*')))}")
+    folder = root / "X_001_twice"
+    folder.mkdir()
     (folder / "common.toml").write_text(COMMON)
     (folder / "common.py").write_text(REFERENCE)
     (folder / "_numpy.py").write_text(f"import numpy as np\nfrom kbench import setup\n{version}")
-    rows = pytester.path / "rows.json"
+    rows = root / "rows.json"
     result = pytester.run(
         *("env", f"PYTHONPATH={Path(kbench.__file__).parents[1]}", sys.executable, "-m", "pytest", folder),
         *("--bench-size=small", "--bench-no-lock", "--bench-run-seconds=30", f"--bench-json={rows}", *options),
@@ -125,10 +125,6 @@ def test_a_version_that_returns_an_earlier_output_or_shares_work_across_calls_fa
     assert [row["status"] for row in rows] == ["failed"]
 
 
-def test_input_sets_are_drawn_apart_from_the_seed(tmp_path: Path):
-    (tmp_path / "common.toml").write_text(COMMON)
-    (tmp_path / "common.py").write_text(REFERENCE)
-    common = Common.load(tmp_path)
-    drawn = [Data(common, "small", index=index).inputs[0] for index in range(SETS)]
-    assert all(not np.array_equal(drawn[a], drawn[b]) for a in range(SETS) for b in range(a))
-    assert np.array_equal(drawn[0], Data(common, "small").inputs[0])
+def test_each_session_draws_its_own_seed_unless_one_is_named(pytester: pytest.Pytester):
+    seeds = [session(pytester, HONEST, *named)[1][0]["seed"] for named in ((), (), ("--bench-seed=11",))]
+    assert seeds[0] != seeds[1] and 7 not in seeds and seeds[2] == 11
