@@ -7,10 +7,10 @@ import sys
 from functools import partial
 
 import numpy as np
-from krn.lib.held import Held
 
 import krn
 from krn import la, lib
+from krn.lib.held import Held
 
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 rng = np.random.default_rng(0)

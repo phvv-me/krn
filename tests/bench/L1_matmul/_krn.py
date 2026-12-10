@@ -1,3 +1,4 @@
+from dataclasses import replace
 from functools import partial
 
 import numpy as np
@@ -67,19 +68,22 @@ def check(data, bench, device):
             out = krn.empty((*a.shape[:-1], b.shape[-1]), dtype=T.f32, device=device)
             data.check(bench(lib.matmul)(left, right, out=out).numpy())
             return
-        plans, unpack = [], []
+        plans, unpack, moved = [], [], 0
         for encoded in data.encoded:
-            decode, plan = product_plan(encoded, a.shape[1:], b.shape[1:], device)
+            decode, plan, bytes_moved = product_plan(encoded, a.shape[1:], b.shape[1:], device)
             unpack.extend(decode)
             plans.append(plan)
+            moved += bytes_moved
+        data.work = replace(data.work, bytes=moved)
         measure(bench, unpack, batch, plans)
         data.check(np.stack([plan.out.numpy() for plan in plans]))
         return
     left_shape, right_shape, out_shape = matrix_shapes(a.shape, b.shape)
     if data.encoded:
-        unpack, plan = product_plan(
+        unpack, plan, moved = product_plan(
             data.encoded, left_shape, right_shape, device, symmetric=data.params.get("symmetric", False)
         )
+        data.work = replace(data.work, bytes=moved)
     else:
         unpack, plan = (), plan_for(a.reshape(left_shape), b.reshape(right_shape), device)
     side = TRIANGLES.get(data.params.get("triangle", ""))

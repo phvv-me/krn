@@ -11,13 +11,13 @@ from collections import Counter
 from pathlib import Path
 
 import pytest
-from krn.runtime.fan_out import FanOut, fan_out
 
 from krn.backends import _cpu
 from krn.compiler import plan as planning
 from krn.compiler.ir import Kernel
 from krn.facts.targets import Target
 from krn.frontend.geometry import Geometry
+from krn.runtime.fan_out import FanOut, fan_out
 
 REAL = fan_out()
 PLAN = _cpu.plan

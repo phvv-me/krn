@@ -19,7 +19,7 @@ from functools import Placeholder, cache, partial
 from itertools import chain
 from pathlib import Path
 from types import FunctionType, UnionType
-from typing import NoReturn, TypeIs, get_args, get_origin
+from typing import NoReturn, TypeAliasType, TypeIs, get_args, get_origin
 
 from .. import catalog
 from .._internals import delegation, half, operation, operation_source
@@ -162,6 +162,7 @@ from .ir import (
     Pad,
     Param,
     ParamType,
+    Part,
     Print,
     Raise,
     Reduce,
@@ -214,7 +215,7 @@ from .lanes import Layout, LayoutKind, OwnershipError, exchange_layout, lane_map
 from .layout import SwizzleError
 from .lifetime import check_shared_lifetime
 from .matrix import FP8
-from .narrow import INSTRUCTED, PRODUCT_REFUSED, SCALE, is_narrow, refuse_product
+from .narrow import INSTRUCTED, PRODUCT_REFUSED, SCALES, is_narrow, refuse_product
 from .numerics import (
     denormal_message,
     float64_refusal,
@@ -845,6 +846,14 @@ def _wrap(dtype: Dtype, value: Number) -> Number:
 def zero_const(dtype: Dtype, span: Span) -> Const:
     """The zero of an element type: 0.0 for a float, 0 otherwise."""
     return Const(dtype, 0.0 if dtype.is_float else 0, span=span)
+
+
+def registers(kind: Sketch | None) -> tuple[Sketch, ...] | None:
+    """The number types of a register tuple, `tuple[u32, u32]` or a `type` alias of one, else None."""
+    if isinstance(kind, TypeAliasType):
+        kind = kind.__value__
+    items = get_args(kind)
+    return items if get_origin(kind) is tuple and items and all(is_sketch_type(item) for item in items) else None
 
 
 def impure(node: Expr) -> bool:
@@ -4363,10 +4372,11 @@ class Builder:
             return self.call_function(found, node)
         raise self.unsupported_call(node)
 
-    def vendor_call(self, vendor: str, callee: FunctionType, node: ast.Call) -> Intrinsic:
+    def vendor_call(self, vendor: str, callee: FunctionType, node: ast.Call) -> Intrinsic | Seq:
         """A call of a `krn.lang.<vendor>` function is that instruction: `Intrinsic("<vendor>.<function>", args)`, the
-        arguments in the order of its public signature and the result of its return type, or an effect where it has
-        none."""
+        arguments in the order of its public signature, a register tuple's items one operand each, and the result of
+        its return type, or an effect where it has none. A function that returns a register tuple gives a tuple of its
+        results, each held in a local in order, so the instruction runs once."""
         name, signature = f"{vendor}.{callee.__name__}", inspect.signature(callee)
         parameters = signature.parameters.values()
         given = self.arguments(
@@ -4375,8 +4385,11 @@ class Builder:
             tuple(p.name for p in parameters if p.default is not p.empty),
         )
         values = tuple(
-            self.vendor_argument(callee, name, p, given.get(p.name) or ast.Constant(p.default)) for p in parameters
+            value
+            for p in parameters
+            for value in self.vendor_argument(callee, name, p, given.get(p.name) or ast.Constant(p.default))
         )
+        span = self.module.span(node)
         match result := signature.return_annotation:
             case None:
                 dtype = U32
@@ -4384,27 +4397,45 @@ class Builder:
                 dtype = values[0].type
             case _ if is_sketch_type(result):
                 dtype = from_sketch(result)
+            case _ if (items := registers(result)) is not None:
+                call = Intrinsic(from_sketch(items[0]), name, values, span=span)
+                parts = [Part(call.type, call, index, len(items), span=span) for index in range(len(items))]
+                held = [self.fresh("_element") for _ in parts]
+                for local, part in zip(held, parts, strict=True):
+                    self.assign_name(local, part, node, span)
+                return Seq(tuple(self.env[local] for local in held), "tuple")
             case _:
                 raise self.vendor_refusal(name, result, node)
-        return Intrinsic(dtype, name, values, span=self.module.span(node))
+        return Intrinsic(dtype, name, values, span=span)
 
-    def vendor_argument(self, callee: FunctionType, name: str, parameter: inspect.Parameter, node: ast.expr) -> Expr:
-        """One argument of a vendor function. A parameter of `int` or `bool` is part of the instruction's opcode, so a
-        constant; a number type takes the argument exactly; a type parameter or a union keeps its own type."""
+    def vendor_argument(
+        self, callee: FunctionType, name: str, parameter: inspect.Parameter, node: ast.expr
+    ) -> tuple[Expr, ...]:
+        """The operands of one argument of a vendor function. A parameter of `int` or `bool` is part of the
+        instruction's opcode, so a constant; a number type takes the argument exactly, and a register tuple a tuple of
+        as many, each exactly; a type parameter or a union keeps its own type."""
         want, label = parameter.annotation, f"argument `{parameter.name}`"
         if want is int or want is bool:
-            return Const(PY_INT if want is int else U1, self.const_value(node, label), span=self.module.span(node))
+            return (Const(PY_INT if want is int else U1, self.const_value(node, label), span=self.module.span(node)),)
         if is_sketch_type(want):
-            return self.exact(self.expr(node), from_sketch(want), node, label)
+            return (self.exact(self.expr(node), from_sketch(want), node, label),)
+        if (items := registers(want)) is not None:
+            given = self.binding(node)
+            if not (isinstance(given, Seq) and len(given.items) == len(items)):
+                raise self.error(node, f"{label} of `{name}` is a tuple of {len(items)} registers")
+            return tuple(
+                self.exact(self.require_expr(item, node), from_sketch(kind), node, label)
+                for item, kind in zip(given.items, items, strict=True)
+            )
         if want in callee.__type_params__ or get_origin(want) is UnionType:
-            return self.expr(node)
+            return (self.expr(node),)
         raise self.vendor_refusal(name, want, node)
 
     def vendor_refusal(self, name: str, kind: Sketch | None, node: ast.AST) -> CaptureError:
         return self.error(
             node,
-            f"`{name}` takes or returns `{kind}`, which a captured kernel cannot hold yet: pointers, register tuples "
-            "and matrix blocks wait on the IR's types. Instead: write the portable operation, which the target "
+            f"`{name}` takes or returns `{kind}`, which a captured kernel cannot hold yet: pointers and matrix "
+            "blocks wait on the IR's types. Instead: write the portable operation, which the target "
             "lowers to the same instruction where it has one",
         )
 
@@ -6146,14 +6177,16 @@ class Builder:
         return Transpose(TileType(base.dtype, (cols, rows)), base, span=self.module.span(node))
 
     def method_scaled(self, base: Expr, node: ast.Call) -> Expr:
-        """`codes.scaled(scales)` is a matrix tile of narrow float codes with a scale of type e8m0 for each run of its
-        columns, one per row: the operand of a product the matrix unit multiplies in block-scaled form."""
+        """`codes.scaled(scales)` is a matrix tile of narrow float codes with a scale of type e8m0 or e4m3 for each run
+        of its columns, one per row: the operand of a product the matrix unit multiplies in block-scaled form."""
         scales = self.expr(self.arguments(node, ("scales",))["scales"])
         span = self.module.span(node)
         if not (isinstance(base.type, TileType) and len(base.type.shape) == 2 and base.dtype in INSTRUCTED):
             raise self.error(node, f"`scaled` takes a rank-2 tile of fp8, fp6 or fp4 codes, got {base.type}")
-        if not (isinstance(scales.type, TileType) and len(scales.type.shape) == 2 and scales.dtype == SCALE):
-            raise self.error(node, f"the scales are a rank-2 tile of e8m0, one per run of columns, got {scales.type}")
+        if not (isinstance(scales.type, TileType) and len(scales.type.shape) == 2 and scales.dtype in SCALES):
+            raise self.error(
+                node, f"the scales are a rank-2 tile of e8m0 or f8e4m3fn, one per run of columns, got {scales.type}"
+            )
         (rows, cols), (scale_rows, runs) = base.type.shape, scales.type.shape
         if scale_rows != rows or runs == 0 or cols % runs:
             raise self.error(

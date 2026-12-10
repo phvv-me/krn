@@ -16,6 +16,8 @@ names = ["float16", "bfloat16"]
 languages = ["krn", "nvmath", "mlx"]
 encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
 by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+native.krn.sm_120a = ["mxfp4", "mxfp6", "mxfp8"]
+native.krn.sm_121a = ["mxfp4", "mxfp6", "mxfp8"]
 
 [work]
 unit = "FLOP"
@@ -661,3 +663,15 @@ triangle = "lower"
     "../../../src/krn/lang/nv/cublaslt.py",
 ]
 
+
+[problems.L1_005_matrix_scalar.types.native.krn]
+sm_120a = []
+sm_121a = []
+
+[problems.L1_012_matmul_with_diagonal.types.native.krn]
+sm_120a = []
+sm_121a = []
+
+[problems.L1_013_matmul_symmetric.types.native.krn]
+sm_120a = []
+sm_121a = []

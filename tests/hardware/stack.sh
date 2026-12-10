@@ -12,7 +12,8 @@ if [ "$through" != all ]; then
 fi
 rm -rf "$dest"
 mkdir -p "$dest"
-tar -C . --exclude=./evidence --exclude=./.git -cf - . | tar -C "$dest" -xf -
+tar -C . --exclude=./evidence --exclude=./.git --exclude=./.mb --exclude=./.jj --exclude=.hypothesis \
+    --exclude=.pytest_cache --exclude=.ruff_cache --exclude=__pycache__ --exclude=./.coverage -cf - . | tar -C "$dest" -xf -
 for name in $names "$@"; do
     (cd "$dest" && patch -p1 -s < "$here/$name.diff") || { echo "stack.sh: $name does not apply" >&2; exit 1; }
 done

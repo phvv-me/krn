@@ -16,7 +16,6 @@ from collections.abc import Callable
 from functools import partial
 
 import numpy as np
-from krn.runtime.fan_out import OPENMP, Teamed, fan_out
 from team_sizes import CHUNK, doubled, each, tasks
 
 import krn
@@ -24,6 +23,7 @@ from krn import T
 from krn._internals import jit
 from krn.backends import _cpu
 from krn.compiler.plan import CPU_WORKERS
+from krn.runtime.fan_out import OPENMP, Teamed, fan_out
 
 log = logging.getLogger("widths")
 LADDER = (4, 8, 13, 16, 32, 128)

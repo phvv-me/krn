@@ -14,11 +14,11 @@ import time
 from collections.abc import Callable
 
 import numpy as np
-from krn.runtime.fan_out import FanOut, fan_out
 
 import krn
 from krn import T, Vector, items, kernel
 from krn.backends import _cpu
+from krn.runtime.fan_out import FanOut, fan_out
 from tests.bench.L1_reduction._krn import argument
 
 log = logging.getLogger("fail_blocks")

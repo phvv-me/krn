@@ -10,10 +10,10 @@ from krn.compiler.dtypes import BF16, F4E2M1, F16, F32, Dtype, fp
 from krn.compiler.ir import Fn
 from krn.compiler.ir import Op as Arith
 from krn.compiler.matrix import plane
-from krn.compiler.narrow import SCALE
+from krn.compiler.narrow import FORMATS, NAMES
 from krn.errors import TargetError
 from krn.facts.targets import Dtype as Token
-from krn.facts.targets import Feature, MatrixUnit, Target
+from krn.facts.targets import Feature, MatrixUnit, ScaledMatrix, Target, all_targets
 
 from ..builder import Builder, Rewriter
 from ..context import Context, Pass, Refusal
@@ -45,7 +45,6 @@ from ..values import Value
 
 DIRECT_GLOBAL = False
 REGISTERS = 64  # the accumulators one thread keeps across a k loop, at most
-SCALE_RUN = 32  # the run of k that one scale covers in the block-scaled instruction
 UNIT_TYPES = (F16, BF16, F32)
 NARROW_FLOATS = (fp(4, 3), fp(5, 2), fp(3, 2), fp(2, 3), F4E2M1)  # e4m3, e5m2, e3m2, e2m3 and e2m1
 TOKENS = {Token(str(dtype)): dtype for dtype in (*UNIT_TYPES, *NARROW_FLOATS)}
@@ -90,7 +89,7 @@ class MatrixFacts:
     dtypes: frozenset[Dtype]
     depths: frozenset[tuple[Dtype, Dtype, int]]
     instructions: frozenset[tuple[Dtype, Dtype, str]]
-    scaled: frozenset[tuple[Dtype, Dtype, str]]
+    scaled: frozenset[tuple[Dtype, Dtype, ScaledMatrix]]
     group_width: int
     threads: int
     shared_bytes: int
@@ -117,9 +116,7 @@ class MatrixFacts:
                 (a, b, target.matrix_instruction(Token(str(a)), Token(str(b))) or "") for a, b in found
             ),
             scaled=frozenset(
-                (a, b, text)
-                for a, b in found
-                if (text := target.matrix_scaled_instruction(Token(str(a)), Token(str(b))))
+                (a, b, form) for a, b in found for form in target.matrix_scalings(Token(str(a)), Token(str(b)))
             ),
             group_width=target.warp_size,
             threads=threads,
@@ -141,10 +138,31 @@ class MatrixFacts:
         """The depth of the one instruction that multiplies `lhs` by `rhs`, None where the unit takes no such pair."""
         return next((depth for a, b, depth in self.depths if (a, b) == (lhs, rhs)), None)
 
-    def instruction(self, lhs: Dtype, rhs: Dtype, *, scaled: bool = False) -> str:
-        """The instruction that multiplies `lhs` by `rhs` as its vendor writes it, with a scale for each run of k where
-        `scaled`; empty where the target names none."""
-        return next((text for a, b, text in (self.scaled if scaled else self.instructions) if (a, b) == (lhs, rhs)), "")
+    def instruction(self, lhs: Dtype, rhs: Dtype) -> str:
+        """The instruction that multiplies `lhs` by `rhs` as its vendor writes it; empty where the target names none."""
+        return next((text for a, b, text in self.instructions if (a, b) == (lhs, rhs)), "")
+
+    def scalings(self, lhs: Dtype, rhs: Dtype) -> list[ScaledMatrix]:
+        """The block-scaled instructions that multiply `lhs` by `rhs`, by the run of k a scale covers, then by depth."""
+        forms = (form for a, b, form in self.scaled if (a, b) == (lhs, rhs))
+        return sorted(forms, key=lambda form: (form.run, form.depth))
+
+    def scaled_form(self, product: Product) -> ScaledMatrix | None:
+        """The instruction that multiplies a product with its scales: of those that take scales of its type over runs
+        of that length, the deepest that divides its k, or the shallowest where none does (its block is then what the
+        refusal names). None where the product has no scales or the unit no such instruction."""
+        if product.scale is None or product.k % product.runs:
+            return None
+        wanted = (FORMATS.get(product.scale), product.k // product.runs)
+        forms = [form for form in self.scalings(product.lhs, product.rhs) if (form.scale, form.run) == wanted]
+        whole = [form for form in forms if not product.k % form.depth]
+        return whole[-1] if whole else next(iter(forms), None)
+
+    def depth_of(self, product: Product) -> int | None:
+        """The depth of the one instruction that multiplies a product: the block-scaled one's where it has scales the
+        unit takes, else the depth of its pair of types, None where the unit takes no such pair."""
+        form = self.scaled_form(product)
+        return self.depth(product.lhs, product.rhs) if form is None else form.depth
 
     @property
     def direct_global(self) -> bool:
@@ -167,8 +185,9 @@ class MatrixFacts:
 
 @value
 class Product:
-    """The shape of `acc += lhs @ rhs` and the dtypes of its three tiles. A block-scaled product has `runs` scales a row
-    of its left operand and a column of its right, which it reads as the (n, k) tile of the weights."""
+    """The shape of `acc += lhs @ rhs` and the dtypes of its three tiles. A block-scaled product has `runs` scales of
+    the type `scale` a row of its left operand and a column of its right, which it reads as the (n, k) tile of the
+    weights."""
 
     m: int
     n: int
@@ -177,6 +196,7 @@ class Product:
     rhs: Dtype
     acc: Dtype
     runs: int = 0
+    scale: Dtype | None = None
 
 
 @node
@@ -214,7 +234,7 @@ def route_of(product: Product, facts: MatrixFacts) -> Route:
     p = product
     if facts.order is not ReductionOrder.ROUTINE:
         return Route(fold, f"the reduction order is {facts.order}, and the unit sums in its own order")
-    if (uk := facts.depth(p.lhs, p.rhs)) is None:
+    if (uk := facts.depth_of(p)) is None:
         takes = " or ".join(sorted({str(a) for a, b, _ in facts.depths if a == b}))
         return Route(fold, f"the operands are {p.lhs} and {p.rhs}, and this target's unit takes {takes}")
     if p.acc != F32:
@@ -380,7 +400,6 @@ class _Scaling:
     a_scales: Value
     w_codes: Value
     w_scales: Value
-    runs: int
 
 
 class MatrixPass(Pass):
@@ -468,8 +487,9 @@ class _Lowering(Rewriter):
 
     def _depth(self, product: Product) -> Value:
         """The depth of the instruction that multiplies the product's operands, as a target fact: `matrix_k` for the
-        unit's own types and `matrix_k32` for the narrow floats that take 32 of k an instruction."""
-        depth = self.facts.depth(product.lhs, product.rhs) or self.facts.shape[2]
+        unit's own types, and `matrix_k32` or `matrix_k64` for the narrow floats that take 32 or 64 of k an
+        instruction."""
+        depth = self.facts.depth_of(product) or self.facts.shape[2]
         if depth == self.facts.shape[2]:
             return self._fact("matrix_k")
         if (name := f"matrix_k{depth}") not in self._fact_values:
@@ -507,8 +527,10 @@ class _Lowering(Rewriter):
                 "tile.dot", f"the operands {lhs.shape} and {rhs.shape} are not a product into {acc.shape}", op.span
             )
         scaling = self._scaled.get(id(op))
-        runs = 0 if scaling is None else _matrix(scaling.a_scales, op).shape[1]
-        product = Product(m=m, n=n, k=k, lhs=lhs.dtype, rhs=rhs.dtype, acc=acc.dtype, runs=runs)
+        scales = None if scaling is None else _matrix(scaling.a_scales, op)
+        product = Product(m=m, n=n, k=k, lhs=lhs.dtype, rhs=rhs.dtype, acc=acc.dtype)
+        if scales is not None:
+            product = replace(product, runs=scales.shape[1], scale=scales.dtype)
         route = route_of(product, self.facts)
         if scaling is not None:
             self._admit_scaled(op, product, route)
@@ -550,17 +572,16 @@ class _Lowering(Rewriter):
             name = f"type of the dot at line {line}"
             self.decisions.append(Decision("matrix", name, why, op.span, value=str(product.lhs)))
         if route.shape is not None:
-            unit = "x".join(map(str, (*self.facts.shape[:2], self.facts.depth(product.lhs, product.rhs) or "")))
+            unit = "x".join(map(str, (*self.facts.shape[:2], self.facts.depth_of(product) or "")))
             why = f"{m}x{n} over k={k} against the unit's {unit} block"
             self.decisions.append(
                 Decision("matrix", f"size class of the dot at line {line}", why, op.span, value=route.shape.value)
             )
-        scaled = product.runs > 0
-        if route.kind is RouteKind.MMA and (
-            instruction := self.facts.instruction(product.lhs, product.rhs, scaled=scaled)
-        ):
-            depth = self.facts.depth(product.lhs, product.rhs)
-            runs = f", a scale for each run of {k // product.runs} of k" if scaled else ""
+        form = self.facts.scaled_form(product)
+        instruction = self.facts.instruction(product.lhs, product.rhs) if form is None else form.text
+        if route.kind is RouteKind.MMA and instruction:
+            depth = self.facts.depth_of(product)
+            runs = "" if form is None else f", a scale of {product.scale} for each run of {form.run} of k"
             why = f"{instruction}: the unit multiplies {product.lhs} by {product.rhs}{runs}, {depth} of k, into float32"
             name = f"instruction of the dot at line {line}"
             self.decisions.append(Decision("matrix", name, why, op.span, value=instruction))
@@ -594,15 +615,15 @@ class _Lowering(Rewriter):
     def _need(self, product: Product, kind: RouteKind, tile: bool) -> tuple[int, list[_StageKey]]:
         """The new block-shared bytes a product takes, and its stages among them: the operand stages the earlier dots
         do not share, and a product tile of float32 where it runs on the unit and its result is read as a tile."""
-        weights = (product.n, product.k) if product.runs else (product.k, product.n)
+        weights = (product.k, product.n) if product.scale is None else (product.n, product.k)
         keys = [
             ("lhs", product.lhs, stage_layout(product.m, product.k, product.lhs)[1]),
             ("rhs", product.rhs, stage_layout(*weights, product.rhs)[1]),
         ]
-        if product.runs:
+        if (scale := product.scale) is not None:
             keys += [
-                ("lhs scales", SCALE, stage_layout(product.m, product.runs, SCALE)[1]),
-                ("rhs scales", SCALE, stage_layout(product.n, product.runs, SCALE)[1]),
+                ("lhs scales", scale, stage_layout(product.m, product.runs, scale)[1]),
+                ("rhs scales", scale, stage_layout(product.n, product.runs, scale)[1]),
             ]
         new = [key for key in keys if key not in self._reserved]
         need = sum(count * dtype.storage_bytes for _, dtype, count in new)
@@ -713,8 +734,17 @@ class _Lowering(Rewriter):
         left, right = self._defs.get(op.lhs), self._defs.get(op.rhs)
         weights = self._defs.get(right.x) if isinstance(right, Transpose) else None
         if isinstance(left, Scaled) and isinstance(weights, Scaled):
-            runs = _matrix(left.scales, op).shape[1]
-            return _Scaling(left.codes, left.scales, weights.codes, weights.scales, runs)
+            ours, theirs = _matrix(left.scales, op), _matrix(weights.scales, op)
+            if (ours.dtype, ours.shape[1]) != (theirs.dtype, theirs.shape[1]):
+                raise TargetError(
+                    "a block-scaled product",
+                    self.facts.arch,
+                    f"the left operand has {ours.shape[1]} scales of {ours.dtype} a row and the right "
+                    f"{theirs.shape[1]} of {theirs.dtype}, and one instruction scales both over the same runs of k",
+                    "give both operands scales of one type, one for each run of the same length",
+                    span=op.span,
+                )
+            return _Scaling(left.codes, left.scales, weights.codes, weights.scales)
         if isinstance(left, Scaled) or isinstance(weights, Scaled) or isinstance(right, Scaled):
             raise TargetError(
                 "a block-scaled product",
@@ -727,24 +757,25 @@ class _Lowering(Rewriter):
 
     def _admit_scaled(self, op: Dot, product: Product, route: Route) -> None:
         """Refuses by name a block-scaled product the target's matrix unit does not multiply as it stands: a pair of
-        types it has no scaled instruction for, runs of k other than the 32 its scale covers, or a shape it does not
-        tile."""
+        types it has no scaled instruction for, scales of a type or over runs of k that none of its instructions takes,
+        or a shape it does not tile."""
         arch = self.facts.arch
-        if not self.facts.instruction(product.lhs, product.rhs, scaled=True):
+        if not (forms := self.facts.scalings(product.lhs, product.rhs)):
             raise TargetError(
                 "a block-scaled product",
                 arch,
                 f"the matrix unit of {arch} has no block-scaled instruction for {product.lhs} by {product.rhs}",
-                "run it on a card with `kind::mxf8f6f4` (sm_120a), or dequantize the operands and multiply plain tiles",
+                f"{self._scaled_elsewhere(product)}dequantize the operands and multiply plain tiles",
                 span=op.span,
             )
-        if product.k % product.runs or product.k // product.runs != SCALE_RUN:
+        if (form := self.facts.scaled_form(product)) is None:
+            takes = " or ".join(f"one {NAMES[each.scale]} for each {each.run} of k" for each in forms)
             raise TargetError(
                 "a block-scaled product",
                 arch,
-                f"the instruction scales each run of {SCALE_RUN} of k, and these {product.runs} scales cover "
-                f"{product.k / product.runs:g}",
-                f"give one scale for each {SCALE_RUN} columns of the codes",
+                f"the unit scales {product.lhs} by {product.rhs} with {takes}, and these {product.runs} scales of "
+                f"{product.scale} cover {product.k / product.runs:g} of k each",
+                f"give {takes}",
                 span=op.span,
             )
         if route.kind is not RouteKind.MMA:
@@ -752,21 +783,43 @@ class _Lowering(Rewriter):
                 "a block-scaled product",
                 arch,
                 f"it takes no matrix unit here: {route.why}",
-                "use whole blocks of the unit (16 by 8, and 32 of k) and the routine reduction order",
+                f"use whole blocks of the unit (16 by 8, and {form.depth} of k) and the routine reduction order",
                 span=op.span,
             )
+
+    @staticmethod
+    def _scaled_elsewhere(product: Product) -> str:
+        """Where else a block-scaled product runs, as the opening of what to do instead: the instructions that take
+        its scales and the cards that have each, or, where no unit takes them, the scales the units that multiply its
+        pair of types take. Empty where no unit scales the pair."""
+        pair = Token(str(product.lhs)), Token(str(product.rhs))
+        cards: dict[ScaledMatrix, list[str]] = {}
+        for card in all_targets():
+            for form in card.matrix_scalings(*pair) if (*pair, Token.F32) in card.tensor_core else ():
+                cards.setdefault(form, []).append(card.arch)
+        if not cards:
+            return ""
+        assert product.scale is not None, "a block-scaled product has scales"
+        wanted = (FORMATS.get(product.scale), product.k // product.runs)
+        if taking := [form for form in cards if (form.scale, form.run) == wanted]:
+            named = " or ".join(f"`{form.text}` ({', '.join(cards[form])})" for form in taking)
+            return f"run it on a card with {named}, or "
+        takes = " or ".join(sorted({f"one {NAMES[form.scale]} for each {form.run} of k" for form in cards}))
+        archs = ", ".join(sorted({arch for found in cards.values() for arch in found}))
+        return f"give {takes} on a card whose unit scales the pair ({archs}), or "
 
     def _stage_scaled(self, product: Product, parts: _Scaling) -> tuple[_Source, ...]:
         """Stores the codes of both operands, the weights as the (n, k) tile they are, and their scales in stages
         between two barriers, and returns where each is read: the left codes, the weights, the left scales and the
         right scales."""
-        b = self.builder
+        b, scale = self.builder, product.scale
+        assert scale is not None, "a block-scaled product has a scale type"
         b.barrier(BarrierScope.BLOCK)
         shapes = (
             ("lhs", parts.a_codes, product.lhs, product.m, product.k),
             ("rhs", parts.w_codes, product.rhs, product.n, product.k),
-            ("lhs scales", parts.a_scales, SCALE, product.m, product.runs),
-            ("rhs scales", parts.w_scales, SCALE, product.n, product.runs),
+            ("lhs scales", parts.a_scales, scale, product.m, product.runs),
+            ("rhs scales", parts.w_scales, scale, product.n, product.runs),
         )
         stages = [
             self._stage_tile(role, self.lookup(tile), dtype, rows, cols) for role, tile, dtype, rows, cols in shapes
@@ -777,12 +830,14 @@ class _Lowering(Rewriter):
 
     def _scaled_products(self, op: Dot, product: Product, held: _Held) -> tuple[Value, ...]:
         """The k loop of one group of a block-scaled product: each step loads, once, the blocks of the codes its
-        fragments read, the weights' blocks, and the scales of the run of 32 of k it covers, and multiplies them into
-        the fragments, which the loop carries. The weights stand as (n, k), so each block loads straight, as the left
-        operand's does."""
+        fragments read, the weights' blocks, and the scales of the runs of k its instruction covers (one, two or
+        four), and multiplies them into the fragments, which the loop carries. The weights stand as (n, k), so each
+        block loads straight, as the left operand's does."""
         b, (um, un, _) = self.builder, self.facts.shape
         grid, origin = held.grid, held.origin
-        depth = self.facts.depth(product.lhs, product.rhs) or SCALE_RUN
+        form = self.facts.scaled_form(product)
+        assert form is not None, "an admitted block-scaled product has an instruction"
+        depth = form.depth
         lhs, weights, lhs_scales, rhs_scales = self._stage_scaled(product, self._scaled[id(op)])
         rows = [origin.row if i == 0 else b.add(origin.row, self._c(i * um)) for i in range(grid.tile_rows)]
         cols = [origin.col if j == 0 else b.add(origin.col, self._c(j * un)) for j in range(grid.tile_cols)]
@@ -793,7 +848,7 @@ class _Lowering(Rewriter):
         with b.for_(
             Level.SERIAL, self._c(0), self._c(product.k), self._depth(product), inits=held.frags, name="k"
         ) as loop:
-            run = b.div(loop.index, self._c(depth))
+            run = b.div(loop.index, self._c(form.run))
             a_blocks = [
                 b.frag_load(lhs.ptr, b.add(base, loop.index), lhs.stride, FragRole.A, um, depth) for base in a_base
             ]
@@ -802,10 +857,12 @@ class _Lowering(Rewriter):
                 for base in w_base
             ]
             sa = [
-                b.frag_load(lhs_scales.ptr, b.add(base, run), lhs_scales.stride, FragRole.SA, um, 1) for base in sa_base
+                b.frag_load(lhs_scales.ptr, b.add(base, run), lhs_scales.stride, FragRole.SA, um, form.scales)
+                for base in sa_base
             ]
             sb = [
-                b.frag_load(rhs_scales.ptr, b.add(base, run), rhs_scales.stride, FragRole.SB, 1, un) for base in sb_base
+                b.frag_load(rhs_scales.ptr, b.add(base, run), rhs_scales.stride, FragRole.SB, form.scales, un)
+                for base in sb_base
             ]
             loop.yield_(
                 *(

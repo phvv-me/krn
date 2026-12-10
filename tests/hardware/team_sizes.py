@@ -16,12 +16,12 @@ from functools import partial
 from pathlib import Path
 
 import numpy as np
-from krn.runtime.fan_out import ENTRY, FanOut, Teamed, fan_out
 
 import krn
 from krn import T, Vector, items, kernel
 from krn.backends import _cpu
 from krn.compiler.plan import CPU_WORKERS
+from krn.runtime.fan_out import ENTRY, FanOut, Teamed, fan_out
 
 log = logging.getLogger("teams")
 CHUNK, LADDER = 1 << 13, (2, 4, 8, 16, 32, 128)

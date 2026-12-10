@@ -9,7 +9,7 @@ from types import MappingProxyType, UnionType
 from typing import ClassVar, Self, get_args
 
 from .._internals.dataclass import node, value
-from ..quantization import FloatFormat, Format, IntFormat, ScalePlacement, Special
+from ..quantization import E4M3FN, E8M0, FloatFormat, Format, IntFormat, ScalePlacement, Special
 
 
 class Flush(Flag):
@@ -266,6 +266,33 @@ type Fact = (
 )
 
 
+@value
+class ScaledMatrix:
+    """A block-scaled matrix instruction, as its vendor writes it.
+
+    text: the instruction up to its operands.
+    depth: the k one instruction multiplies.
+    scale: the format of a scale.
+    scales: the scales one instruction reads for each row of the left operand and each column of the right.
+    """
+
+    text: str
+    depth: int
+    scale: FloatFormat
+    scales: int
+
+    @property
+    def run(self) -> int:
+        """The k one scale covers."""
+        return self.depth // self.scales
+
+    @property
+    def code_bits(self) -> int:
+        """The bits a code takes in a register: the eight 32-bit registers of a row of the left block hold the depth,
+        so a code is a byte at 32 of k and one of two in a byte at 64."""
+        return 256 // self.depth
+
+
 @node
 class Target(metaclass=Vendor):
     """What a kernel is compiled for."""
@@ -322,11 +349,17 @@ class Target(metaclass=Vendor):
         None where the target writes none of its own or the unit takes no such pair."""
         return None
 
-    def matrix_scaled_instruction(self, lhs: Dtype, rhs: Dtype) -> str | None:
-        """The instruction that multiplies `lhs` by `rhs` into float32 with a scale for each run of 32 of k.
+    def matrix_scalings(self, lhs: Dtype, rhs: Dtype) -> tuple[ScaledMatrix, ...]:
+        """Every block-scaled instruction that multiplies `lhs` by `rhs` into float32."""
+        return ()
 
-        The scale is an e8m0, and the instruction is written as its vendor writes it; None where the unit has none."""
-        return None
+    def matrix_scaled(self, lhs: Dtype, rhs: Dtype, scale: FloatFormat, run: int) -> ScaledMatrix | None:
+        """The instruction that multiplies `lhs` by `rhs` into float32 with a `scale` for each run of `run` of k: the
+        deepest where several depths take that scale and run, which a product takes when that depth divides its k.
+
+        None where the unit has none for that scale format and run."""
+        forms = (form for form in self.matrix_scalings(lhs, rhs) if (form.scale, form.run) == (scale, run))
+        return max(forms, key=lambda form: form.depth, default=None)
 
     @property
     def bytes_ldmatrix(self) -> bool:
@@ -527,7 +560,7 @@ _FP8 = (_F.F8E4M3FN, _F.F8E5M2)
 _F8F6F4 = (*_FP8, _F.F6E3M2, _F.F6E2M3, _F.F4E2M1)
 _F8F6F4_ARCHS = frozenset({"sm_120a", "sm_121a"})
 _FP8_DEPTH = 32
-_MXF8F6F4_HEAD = "mma.sync.aligned.m16n8k32.row.col.kind::mxf8f6f4.block_scale.scale_vec::1X.f32"
+_PTX_SCALES = {E8M0: "ue8m0", E4M3FN: "ue4m3"}
 _FP8_OPAQUE = {"sm_89": frozenset({Opaque.MMA_FP8}), "sm_90a": frozenset({Opaque.WGMMA_FP8})}
 _PTX_TYPES = {
     _F.F16: "f16",
@@ -624,17 +657,31 @@ class NV(Target):
         if (depth := self.matrix_depth(lhs, rhs)) is None:
             return None
         if depth == _FP8_DEPTH and self.f8f6f4 and (lhs in _FP8 or rhs in _FP8):
-            return self.matrix_scaled_instruction(lhs, rhs)
+            return self._block_scaled("mxf8f6f4", depth, lhs, rhs, E8M0, 1).text
         kind = ".kind::f8f6f4" if depth == _FP8_DEPTH and self.f8f6f4 else ""
         return f"mma.sync.aligned.m16n8k{depth}.row.col{kind}.f32.{_PTX_TYPES[lhs]}.{_PTX_TYPES[rhs]}.f32"
 
-    def matrix_scaled_instruction(self, lhs: Dtype, rhs: Dtype) -> str | None:
-        """The consumer Blackwells scale any pairing of the narrow floats in the same instruction.
+    def matrix_scalings(self, lhs: Dtype, rhs: Dtype) -> tuple[ScaledMatrix, ...]:
+        """The consumer Blackwells scale any pairing of the narrow floats inside `mma.sync`.
 
-        One e8m0 scales each run of 32 of k (`kind::mxf8f6f4`, `scale_vec::1X`)."""
+        One e8m0 scales each run of 32 of k of codes held one a byte (`kind::mxf8f6f4`, `scale_vec::1X`). A pair of
+        e2m1 also takes one e4m3 for each run of 16, which is NVFP4: four scales an instruction of 64 of k, whose
+        registers hold the codes eight a word (`kind::mxf4nvf4`, `scale_vec::4X`)."""
         if not self.f8f6f4 or lhs not in _F8F6F4 or rhs not in _F8F6F4:
-            return None
-        return f"{_MXF8F6F4_HEAD}.{_PTX_TYPES[lhs]}.{_PTX_TYPES[rhs]}.f32.ue8m0"
+            return ()
+        forms = [self._block_scaled("mxf8f6f4", _FP8_DEPTH, lhs, rhs, E8M0, 1)]
+        if lhs == rhs == _F.F4E2M1:
+            forms.append(self._block_scaled("mxf4nvf4", 2 * _FP8_DEPTH, lhs, rhs, E4M3FN, 4))
+        return tuple(forms)
+
+    @staticmethod
+    def _block_scaled(kind: str, depth: int, lhs: Dtype, rhs: Dtype, scale: FloatFormat, scales: int) -> ScaledMatrix:
+        """`mma.sync ... kind::<kind>.block_scale.scale_vec::<scales>X` of `depth` of k, with scales of `scale`."""
+        text = (
+            f"mma.sync.aligned.m16n8k{depth}.row.col.kind::{kind}.block_scale.scale_vec::{scales}X.f32."
+            f"{_PTX_TYPES[lhs]}.{_PTX_TYPES[rhs]}.f32.{_PTX_SCALES[scale]}"
+        )
+        return ScaledMatrix(text=text, depth=depth, scale=scale, scales=scales)
 
     @property
     def library_workspace_bytes(self) -> int:
@@ -654,6 +701,7 @@ class NV(Target):
         datacenter = ampere | {Feature.BULK_COPY, Feature.CLUSTERS, Feature.TENSOR_MEMORY, Feature.FLOAT128}
         consumer = ampere | {Feature.BULK_COPY, Feature.BLOCK_SCALED_MMA, Feature.FLOAT128, Feature.CLUSTERS}
         mx = frozenset({"nvfp4", "mxfp4", "mxfp8"})
+        consumer_mx = mx | {"mxfp6"}  # `kind::mxf8f6f4` scales e2m3 and e3m2 codes as it does e2m1 and the bytes
         rows = {
             "sm_75": (64, turing, _TURING, frozenset(), frozenset()),
             "sm_80": (163, ampere, _AMPERE, frozenset(), frozenset()),
@@ -663,8 +711,8 @@ class NV(Target):
             "sm_100a": (227, datacenter, _BLACKWELL, mx, _NARROW_FP8 | _NARROW_FP4),
             "sm_103a": (227, datacenter, _BLACKWELL, mx, _NARROW_FP8),
             "sm_110a": (227, datacenter, _BLACKWELL, mx, _NARROW_FP8 | _NARROW_FP4),
-            "sm_120a": (99, consumer, _BLACKWELL, mx, _NARROW_FP8 | _NARROW_FP4),
-            "sm_121a": (99, consumer, _BLACKWELL, mx, _NARROW_FP8),
+            "sm_120a": (99, consumer, _BLACKWELL, consumer_mx, _NARROW_FP8 | _NARROW_FP4),
+            "sm_121a": (99, consumer, _BLACKWELL, consumer_mx, _NARROW_FP8),
             "sm_107a": (327, datacenter, _RUBIN, mx, _NARROW_FP8),
         }
         opaque = frozenset({Opaque.MMA_SYNC, Opaque.CUBLAS_TF32, Opaque.CUBLAS_BF16X9, Opaque.CUBLAS_FP8_FAST})
