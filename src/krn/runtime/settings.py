@@ -378,10 +378,11 @@ def current_settings() -> Settings:
     """The snapshot for work beginning in this thread/task.
 
     Every launch reads it, and with nothing published a raised `IndexError` was most of its cost (0.16 us on loki's Zen
-    2), so the empty list is tested first."""
+    2), so it reads the last published snapshot as a slice, one step that another thread's `configure` cannot split
+    between a test of the list and its index on free-threaded Python."""
     if (scoped := _scoped.get()) is not None:
         return scoped
-    return _published[-1] if _published else _defaults
+    return tail[0] if (tail := _published[-1:]) else _defaults
 
 
 @contextmanager
