@@ -291,6 +291,22 @@ How the tree is worked:
    | others | 6 | crc32 at 10² to 10⁴, the block hand-off at 10⁵ and 10⁶, a matrix by a scalar |
 
    None is a leaf's. The list, a cell a row, is in the lake under `evidence/bench/lanes-1210/g/`.
+
+   Causes as they stood at 17:30 on December 10, each marked measured on the card or read from the code and the
+   stored rows, with what it waits for. A cause read from code is a lead, not yet a cause by this page's own rule.
+
+   | Node | Cells | Cause | Measured? | Waits for |
+   | --- | --- | --- | --- | --- |
+   | 0.1, leaders at 10 to 18 µs (torch 29, Triton 17, torch_compile 7, nvmath 5) | 58 | krn's call runs several launches, allocations and the General dispatch where the leader runs one: 18.5 µs against torch's 10.6 at the median, 44.2 against Triton's 18.0 | the times are the board's; the split of a call is not measured on Grace | held calls (Lane B, in review), then the profile of six calls on Grace (`requests/1723-b-gh200-floor.md`) |
+   | 0.1, leaders at a native launch (Mojo 18, Julia 3) | 21 | krn's Python around one launch: 5.8 to 6.5 µs against 1.7 to 2.4; both leaders launch the whole kernel every call (read by Lane A) | times measured; the path's parts not | a shorter launch path, designed from that profile; the bars are 3.35 and 2.66 µs |
+   | 2, the prefills (flash_prefill 11, attention_block 18) | 29 | the fused prefill's tiling: one 32-thread block a 16 by 16 output tile, Q Kᵀ recomputed once a 16 columns of V, one stage, operands staged through shared memory behind barriers (33 barriers, 8 `mma` sites in the sm_90a module); 360 ms against torch's 1.37 at 10,000 tokens | read (g-pipe); the Nsight probe is queued | a blocked flash kernel with `mma.sync` and the existing stage: 64 query rows a block, V's columns in the block. Not `wgmma` |
+   | 2, the decode | 13 | one thread a 64-key chunk (under one warp an SM) with uncoalesced reads, and a serial merge over 1,563 parts | read (g-pipe) | a warp a chunk with lanes over keys, chunks sized to the card, the merge as a fold |
+   | 1.6, M1 | 12 | the board's row is the 8 by 8 tile that raises through a checked conversion: issue-bound by the checks an element and the 8-column step against Triton's 128; the copy does not bound it | measured (Nsight on a quarter slice: `results/1615-g1-m1-base.md`, `1640-g1-loads`) | register runs a 16-byte access moves (built, `lane-g1`), then loop coarsening |
+   | 1.5, pooling (five more of its cells are floor-bound, counted above) | 8 | (1) the window is a run-time argument, so the tap loop cannot unroll: 788 µs against 419 with a literal window; (2) an items loop over two counts divides its index in 64 bits, in software: 0.78 to 0.94 of the time in 32; (3) 64-bit index math and three compares a tap's bound check: 2.1 times inductor's instructions | measured (Nsight on a quarter slice, `results/1640-g2-pool-base.md`) | window ints keyed by value (built, uncommitted), 32-bit item division (built), 32-bit index math where extents fit |
+   | 1.5, convolution | 9 | not diagnosed | no | pooling's three first |
+   | 1.5 and 2, no correct row | 6 | not read yet (`L1_070`, `L1_072`, `L1_073`, `L1_077`, `L1_076` at batch 100, one projected prefill in float16) | no | the stored rows' errors, before any tuning |
+   | 2, `L1_097` | 1 | not diagnosed | no | the prefill and decode kernels first |
+   | 1.2, 1.2.1, 1.3, 1.4, 1.7 | 36 | not diagnosed; (2) above moves every items loop over two counts, so norms over rows and scans by row may move with it | no | today's re-time (`requests/1703-mgr-g-lost-today.md`), then an owner |
 4. **A gate follows the tree.** A train's device run is the trunk, one or a few integration files a node of levels 0
    to 2 (36 of the 332 files), plus the files of the nodes its diff reaches. The leaves' files, the 49 `test_math_*`
    function tables among them, run only for a diff in their own sources (`src/krn/math`, a function's legal row). A

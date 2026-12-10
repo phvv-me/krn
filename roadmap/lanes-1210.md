@@ -294,6 +294,27 @@ measured before it is stated; Miyabi is reached through `debug-g` and `debug-mig
 
 **Done when** the goal's second half above holds.
 
+**As re-planned at 17:30** (the causes, measured or read, a node a line, are in
+[board-campaigns.md#board-tree](05-profiling/board-campaigns.md#board-tree)):
+
+- **Whole-card time is the constraint.** `debug-g` jobs queued at 17:16 carried estimated starts of 22:02 to 22:09
+  (the pool at 40 of 48), while `ai-interact-g` stood at 12 of 1,023 nodes. The brief allows the debug queues only,
+  and the manager put the interactive line to the owner at 17:36. Until an answer, a cell is judged as a pair in one
+  job on one quarter slice: krn's row and the leader's row, the ratio read inside the job.
+- **G1, pipelines:** M1's register runs are built (`lane-g1`: `66c15f24`, `5cf159b5`, `776ecaca`) and wait for
+  their GH200 numbers; the asynchronous copy is dropped, measured not to bound M1.
+- **G1c is not `wgmma` tonight.** The prefills' 7.7 to 249 times are the fused kernel's tiling, so g-pipe writes the
+  blocked flash prefill with `mma.sync` and the existing stage (29 cells), and the warpgroup product's design waits
+  for what that leaves.
+- **G3 is the decode** (13 cells), given at 17:28 to the agent that wrote `krn.la.cholesky`'s kernels, in worktree
+  `g3` on `lane-g3/1210` from `990e80d0`: a warp a key chunk, the merge as a fold. It and g-pipe share
+  `lib/attention.py` by function.
+- **G2:** pooling's three constructs are measured; window ints keyed by value and the 32-bit item division are
+  built and go to review as two commits, each with a comparison of every test kernel's text on six targets, since
+  both change passes every kernel goes through.
+- **Not staffed:** the 36 cells of nodes 1.2 to 1.4 and 1.7 and the nine convolution cells, until the day's
+  re-time says which are still lost.
+
 ## Later {#lanes-later}
 
 QR, Ozaki II f64 products (GEMMul8 as the competitor), NVFP4 GEMM, element and row code, the primitives and the sort
