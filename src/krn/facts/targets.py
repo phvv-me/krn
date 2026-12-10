@@ -654,6 +654,7 @@ class NV(Target):
         datacenter = ampere | {Feature.BULK_COPY, Feature.CLUSTERS, Feature.TENSOR_MEMORY, Feature.FLOAT128}
         consumer = ampere | {Feature.BULK_COPY, Feature.BLOCK_SCALED_MMA, Feature.FLOAT128, Feature.CLUSTERS}
         mx = frozenset({"nvfp4", "mxfp4", "mxfp8"})
+        consumer_mx = mx | {"mxfp6"}  # `kind::mxf8f6f4` scales e2m3 and e3m2 codes as it does e2m1 and the bytes
         rows = {
             "sm_75": (64, turing, _TURING, frozenset(), frozenset()),
             "sm_80": (163, ampere, _AMPERE, frozenset(), frozenset()),
@@ -663,8 +664,8 @@ class NV(Target):
             "sm_100a": (227, datacenter, _BLACKWELL, mx, _NARROW_FP8 | _NARROW_FP4),
             "sm_103a": (227, datacenter, _BLACKWELL, mx, _NARROW_FP8),
             "sm_110a": (227, datacenter, _BLACKWELL, mx, _NARROW_FP8 | _NARROW_FP4),
-            "sm_120a": (99, consumer, _BLACKWELL, mx, _NARROW_FP8 | _NARROW_FP4),
-            "sm_121a": (99, consumer, _BLACKWELL, mx, _NARROW_FP8),
+            "sm_120a": (99, consumer, _BLACKWELL, consumer_mx, _NARROW_FP8 | _NARROW_FP4),
+            "sm_121a": (99, consumer, _BLACKWELL, consumer_mx, _NARROW_FP8),
             "sm_107a": (327, datacenter, _RUBIN, mx, _NARROW_FP8),
         }
         opaque = frozenset({Opaque.MMA_SYNC, Opaque.CUBLAS_TF32, Opaque.CUBLAS_BF16X9, Opaque.CUBLAS_FP8_FAST})

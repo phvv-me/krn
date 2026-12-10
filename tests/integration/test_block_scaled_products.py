@@ -1,14 +1,26 @@
 import ml_dtypes
 import numpy as np
+import pytest
 
 import krn
 from krn import Items, block, empty, kernel, pipelined, struct, zeros
 from krn import types as T
+from krn.errors import TargetError
+from krn.facts.targets import Dtype
 from krn.frontend.block_scaling import dequantize, dequantize_nvfp4
 
 M, K, N = 32, 64, 32
-MX_BLOCK, NV_BLOCK = 32, 16
+MX_BLOCK = 32
+NV_BLOCK = 16
 E2M1 = ml_dtypes.float4_e2m1fn
+# the elements of MXFP4, MXFP6 and MXFP8 that `kind::mxf8f6f4` multiplies with one e8m0 scale for each 32 of k
+MX_ELEMENTS = {
+    "e2m1": (E2M1, Dtype.F4E2M1),
+    "e2m3": (ml_dtypes.float6_e2m3fn, Dtype.F6E2M3),
+    "e3m2": (ml_dtypes.float6_e3m2fn, Dtype.F6E3M2),
+    "e4m3": (ml_dtypes.float8_e4m3fn, Dtype.F8E4M3FN),
+    "e5m2": (ml_dtypes.float8_e5m2, Dtype.F8E5M2),
+}
 
 
 @struct
@@ -27,6 +39,17 @@ def product(t: Tiling, a, b):
         acc += a[rows, ks] @ b[ks, cols]
     c[rows, cols] = acc
     return c
+
+
+@kernel
+def scaled_product(a, a_scales, w, w_scales, out, bm=32, bn=32):
+    rows, cols = block.tile(bm, bn)
+    acc = zeros(T.f32, bm, bn)
+    for step in range(a.shape[1] // MX_BLOCK):
+        first = T.u32(step)
+        ks, runs = first.tile(MX_BLOCK), first.tile(1)
+        acc += a[rows, ks].scaled(a_scales[rows, runs]) @ w[cols, ks].scaled(w_scales[cols, runs]).transpose()
+    out[rows, cols] = acc
 
 
 def e2m1_value(code: int) -> float:
@@ -60,6 +83,12 @@ def as_e8m0(exponents: np.ndarray) -> np.ndarray:
 
 def as_e4m3(exponents: np.ndarray) -> np.ndarray:
     return np.exp2(exponents.astype(np.float64)).astype(np.float32).astype(ml_dtypes.float8_e4m3fn)
+
+
+def finite_codes(rng: np.random.Generator, element: type[np.generic], shape: tuple[int, int]) -> np.ndarray:
+    """Codes drawn evenly from every finite code of `element`, one to a byte."""
+    codes = np.arange(1 << ml_dtypes.finfo(element).bits, dtype=np.uint8).view(element)
+    return rng.choice(codes[np.isfinite(codes.astype(np.float64))], size=shape)
 
 
 def test_a_plain_product_of_element_tiles_multiplies_their_unscaled_values_on_every_device() -> None:
@@ -133,3 +162,33 @@ def test_the_composed_nvfp4_product_matches_the_closed_form_exactly_on_every_dev
             np.testing.assert_array_equal(
                 out, want.astype(np.float32), err_msg=f"NVFP4 product on {device.target.arch}"
             )
+
+
+@pytest.mark.parametrize("name", MX_ELEMENTS)
+def test_the_native_mx_product_matches_the_decoded_product_where_the_unit_scales_it_and_is_refused_elsewhere(
+    name: str,
+) -> None:
+    element, dtype = MX_ELEMENTS[name]
+    rng = np.random.default_rng(4)
+    rows, depth, cols = 2 * M, 2 * K, 2 * N
+    a, w = (finite_codes(rng, element, (extent, depth)) for extent in (rows, cols))
+    a_exponents, w_exponents = (rng.integers(-8, 9, size=(extent, depth // MX_BLOCK)) for extent in (rows, cols))
+    a_values = a.astype(np.float64) * np.exp2(np.repeat(a_exponents, MX_BLOCK, axis=1))
+    w_values = w.astype(np.float64) * np.exp2(np.repeat(w_exponents, MX_BLOCK, axis=1))
+    want = a_values @ w_values.T
+    # every product is exact in f32, so a sum of `depth` of them in any order and either rounding is off by at most
+    # `depth` steps of 2^-23 of the sum of their magnitudes
+    bound = depth * 2.0**-23 * (np.abs(a_values) @ np.abs(w_values).T)
+    for device in krn.devices():
+        with device:
+            operands = (a, as_e8m0(a_exponents), w, as_e8m0(w_exponents))
+            args = [krn.tensor(x, device=device) for x in operands]
+            out = krn.empty((rows, cols), dtype=T.f32, device=device)
+            if device.target.matrix_scaled_instruction(dtype, dtype) is None:
+                with pytest.raises(TargetError, match="a block-scaled product"):
+                    scaled_product(*args, out)
+                continue
+            scaled_product(*args, out)
+            error = np.abs(out.numpy().astype(np.float64) - want)
+            worst = np.unravel_index(np.argmax(error - bound), error.shape)
+            assert np.all(error <= bound), f"{name} on {device.target.arch}: {error[worst]:.3g} past {bound[worst]:.3g}"
