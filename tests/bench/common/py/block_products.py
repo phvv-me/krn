@@ -1,9 +1,11 @@
 from dataclasses import replace
 from functools import partial
+from typing import NoReturn
 
 import krn
 from krn import T, block, items, kernel, lib, zeros
-from krn.facts.targets import Dtype
+from krn.errors import TargetError
+from krn.facts.targets import Dtype, all_targets
 from krn.quantization import E8M0
 from tests.bench.common.py.block_operands import measure, read_code, scaled_value
 from tests.bench.common.py.product_panels import traffic
@@ -68,6 +70,49 @@ def _native(operands, device, transpose_a: bool, symmetric: bool) -> bool:
     return a.tensor_scale == 1 and device.target.matrix_scaled(code, code, E8M0, RUN) is not None
 
 
+def _refuse_decoded(operands, device, transpose_a: bool, symmetric: bool) -> NoReturn:
+    """Codes under 8 bits that the bench's block-scaled kernel does not take on this device, refused by why: a matrix
+    unit with no block-scaled instruction for them, or a form of the product the kernel does not take yet. A type under
+    8 bits runs on its target's own instruction or not at all, never decoded."""
+    a, b, _ = operands
+    arch, code = device.target.arch, CODES[min(a.bits, b.bits)][1]
+    feature = f"the bench's block-scaled product of {a.bits}-bit by {b.bits}-bit codes"
+    never = "and a type under 8 bits runs on its target's own instruction, never decoded"
+    if device.target.matrix_scaled(code, code, E8M0, RUN) is None:
+        taking = ", ".join(t.arch for t in all_targets() if t.matrix_scaled(code, code, E8M0, RUN) is not None)
+        raise TargetError(
+            feature,
+            arch,
+            f"the matrix unit of {arch} has no block-scaled instruction for {code} codes, {never}",
+            f"run it on {taking}, or hold the operands in an 8-bit format (MXFP8)",
+        )
+    if a.bits != b.bits:
+        form, instead = "codes of two formats", "hold both operands in one format"
+    elif a.block != RUN or a.tensor_scale != 1:
+        form, instead = (
+            "NVFP4's e4m3 scales over runs of 16 with a tensor scale",
+            "hold 4-bit codes in MXFP4 (e8m0 scales over runs of 32), or the operands in an 8-bit format (MXFP8)",
+        )
+    elif transpose_a:
+        form, instead = (
+            "a transposed left panel",
+            "store the left operand's codes as rows of k, transposed once before the timed call, and plan the product "
+            "without `transpose_a`",
+        )
+    else:
+        form, instead = (
+            "a symmetric panel read from one triangle",
+            "store both triangles of the symmetric operand's codes and plan the product without `symmetric`",
+        )
+    raise TargetError(
+        feature,
+        arch,
+        f"the matrix unit of {arch} multiplies {code} codes with their block scales, but the bench's kernel of it does "
+        f"not take {form} yet, {never}",
+        instead,
+    )
+
+
 def _native_plan(operands, left_shape, right_shape, device):
     """The unpackers of both panels, run on every timed call, and the block-scaled product."""
     a, b, _ = operands
@@ -88,12 +133,15 @@ def _native_plan(operands, left_shape, right_shape, device):
 
 def product_plan(operands, left_shape, right_shape, device, *, transpose_a=False, symmetric=False):
     """The unpackers to run on every timed call, the product, and the bytes a call moves on the route the device takes:
-    the block-scaled product where its matrix unit scales these panels, else the decoded panels through `lib`."""
+    the block-scaled product where its matrix unit scales these panels, else the decoded panels through `lib`, which
+    only 8-bit codes take: codes under 8 bits run on the matrix unit's instruction or are refused by name."""
     native = _native(operands, device, transpose_a, symmetric)
     moved = traffic(operands, left_shape[::-1] if transpose_a else left_shape, right_shape, native=native)
     if native:
         return *_native_plan(operands, left_shape, right_shape, device), moved
     a, b, narrow = operands
+    if min(a.bits, b.bits) < 8:
+        _refuse_decoded(operands, device, transpose_a, symmetric)
     scratch = [
         krn.empty(shape, dtype=T.bf16 if narrow else T.f32, device=device) for shape in (left_shape, right_shape)
     ]

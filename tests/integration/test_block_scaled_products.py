@@ -209,9 +209,12 @@ def test_the_bench_mx_product_matches_the_decoded_product_through_the_unit_where
 
 
 @pytest.mark.parametrize("fmt", MX_FORMATS)
-def test_the_bench_plan_unpacks_packed_mx_panels_for_the_unit_where_it_scales_them_and_decodes_them_elsewhere(
+def test_the_bench_plan_takes_the_unit_where_it_scales_mx_panels_and_refuses_codes_under_8_bits_elsewhere(
     fmt: str,
 ) -> None:
+    """Elsewhere 8-bit codes are decoded; codes under 8 bits run on the instruction or are refused by why, never
+    decoded: a card without the instruction names the cards with it, and a card with it names the form its kernel does
+    not take yet (a symmetric panel read from one triangle) and what to plan instead."""
     rng = np.random.default_rng(5)
     # a partial tile on each side and a partial last block of k
     a, b = rng.standard_normal((96, 200), np.float32), rng.standard_normal((200, 72), np.float32)
@@ -220,10 +223,22 @@ def test_the_bench_plan_unpacks_packed_mx_panels_for_the_unit_where_it_scales_th
     bound = a.shape[1] * 2.0**-23 * (np.abs(left) @ np.abs(right))
     for device in krn.devices():
         with device:
-            _, plan, _ = product_plan(operands, a.shape, b.shape, device)
             arch = device.target.arch
+            form = device.target.matrix_scaled(MX_FORMATS[fmt], MX_FORMATS[fmt], E8M0, MX_BLOCK)
+            if form is None and fmt != "mxfp8":
+                refused = rf"is not available on {arch}: the matrix unit of {arch} has no block-scaled instruction"
+                with pytest.raises(TargetError, match=rf"{refused}.* never decoded\. Instead: run it on .*sm_120a"):
+                    product_plan(operands, a.shape, b.shape, device)
+                continue
+            if fmt != "mxfp8":
+                taken = rf"is not available on {arch}: the matrix unit of {arch} multiplies .* codes with their block "
+                untaken = r"scales, but the bench's kernel of it does not take a symmetric panel read from one triangle"
+                instead = r" yet, .* never decoded\. Instead: store both triangles"
+                with pytest.raises(TargetError, match=taken + untaken + instead):
+                    product_plan(operands, a.shape, b.shape, device, symmetric=True)
+            _, plan, _ = product_plan(operands, a.shape, b.shape, device)
             assert_within(plan().numpy(), left @ right, bound, f"{fmt} on {arch}")
-            if (form := device.target.matrix_scaled(MX_FORMATS[fmt], MX_FORMATS[fmt], E8M0, MX_BLOCK)) is None:
+            if form is None:
                 assert not isinstance(plan, ScaledPlan), arch
                 continue
             assert isinstance(plan, ScaledPlan), arch
