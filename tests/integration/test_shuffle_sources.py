@@ -1,3 +1,4 @@
+import ml_dtypes
 import numpy as np
 import pytest
 
@@ -112,3 +113,29 @@ def test_a_shuffle_source_is_taken_modulo_the_warp_width_on_every_device(name: s
             base = np.arange(threads) - lanes
             want = x[base + source(lanes, width)]
             np.testing.assert_array_equal(out, want, err_msg=f"{name} on {device}")
+
+
+NARROW = {"f4e2m1": (T.f4e2m1, ml_dtypes.float4_e2m1fn, 16), "f6e2m3": (T.f6e2m3, ml_dtypes.float6_e2m3fn, 64)}
+
+
+@kernel
+def shuffle_codes_lane_xor_1(x, out) -> None:
+    i = grid.thread_rank()
+    out[i] = warp.shfl(x[i], warp.lane() ^ 1)
+
+
+@pytest.mark.parametrize("name", list(NARROW))
+def test_a_shuffle_moves_a_float_narrower_than_a_byte_as_its_code_on_every_device(name: str) -> None:
+    dtype, host, codes = NARROW[name]
+    for device in krn.devices():
+        with device:
+            width = device.target.warp_size
+            threads = 2 * width
+            stored = (np.arange(threads) * 5 % codes).astype(np.uint8)
+            out = krn.empty((threads,), dtype=dtype, device=device)
+            shuffle_codes_lane_xor_1(
+                krn.tensor(stored.view(host), device=device), out, launch=Blocks(1, threads=threads)
+            )
+            lanes = np.arange(threads) % width
+            want = stored[np.arange(threads) - lanes + (lanes ^ 1) % width]
+            np.testing.assert_array_equal(np.asarray(out.numpy()).view(np.uint8), want, err_msg=f"{name} on {device}")

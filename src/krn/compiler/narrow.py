@@ -18,6 +18,8 @@ FORMATS: Final[dict[Dtype, FloatFormat]] = {
 }  # fmt: skip
 FNUZ_DTYPES: Final = (fp(4, 3, fnuz=True), fp(5, 2, fnuz=True))
 SCALE: Final = fp(8, 0, signed=False)
+# the types of a block scale: e8m0, a power of two (the MX formats), and e4m3, the scale of NVFP4
+SCALES: Final = (SCALE, fp(4, 3))
 PRODUCT_REFUSED: Final = (*FNUZ_DTYPES, SCALE)
 NAMES: Final[dict[FloatFormat, str]] = {fmt: str(dtype) for dtype, fmt in FORMATS.items()}
 

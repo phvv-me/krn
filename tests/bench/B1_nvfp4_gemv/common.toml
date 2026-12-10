@@ -1,0 +1,159 @@
+operation = "Matrix-vector products"
+case_label = "NVFP4 · GEMV, E4M3 scales per 16 values, fp16 out"
+native_only = true
+fixed_size = "kb"
+# GPU MODE's nvfp4_gemv (gpu-mode/reference-kernels, problems/nvidia/nvfp4_gemv at baaabf45, MIT at that revision): for
+# each of l batches, out = (a * sa) @ (b * sb) with a an m x k matrix and b a k vector of E2M1 codes, two a byte along k
+# (K-major, the even k in the low nibble), and one E4M3 scale for each run of 16 values of k; out is float16, (l, m).
+# The three problems are GPU MODE's three benchmark shapes, m x k x l, as their kb size; mid and small keep k a multiple
+# of 64 and m of 128, which every library's NVFP4 product asks. GPU MODE draws the codes 0 to 3 in every byte, so every
+# odd k is 0 and every value nonnegative: here every byte of a and b is drawn (all 16 codes in both nibbles, both
+# signs), and each scale is a float32 drawn in [1/4, 4] and rounded to E4M3 (common.e4m3) for the reference and for
+# every version before its timed call. GPU MODE draws each scale with randint(0, 3), so 0, 1 or 2, and about five ninths
+# of a row's products vanish; no scale here is zero, so one scale one E4M3 step off moves 61 to 93% of the outputs past
+# the tolerance, against 0.65 to 47% under GPU MODE's draw, over every problem and size of this folder. As in GPU MODE,
+# a version may read the scales in the plain (rows, k / 16) layout or in cuBLAS's 128 x 4 block-scaling layout
+# (common.blocked), and b padded with zero rows to the columns its library's product takes (held.py): those layouts are
+# inputs made before the timed call, and every call computes all l batches.
+title = "NVFP4 matrix-vector product"
+kernelbench_level = 0
+topics = ["matrix-vector product", "NVFP4", "block scaling", "fp4", "memory bound"]
+seed = 20261210
+
+[inputs.a]
+dtype = "uint8"
+shape = ["l", "m", "half"]
+distribution = "bits"
+
+[inputs.b]
+dtype = "uint8"
+shape = ["l", "half"]
+distribution = "bits"
+
+[inputs.sa]
+dtype = "float32"
+shape = ["l", "m", "runs"]
+distribution = "uniform"
+low = 0.25
+high = 4.0
+
+[inputs.sb]
+dtype = "float32"
+shape = ["l", "runs"]
+distribution = "uniform"
+low = 0.25
+high = 4.0
+
+# GPU MODE's bounds. On these signed inputs torch, nvmath, QuACK and krn's decoded product all land within half a
+# float16 spacing of the float64 reference at every size (RTX 5080, 2026-12-10), so the float16 rounding of the output
+# is the whole error and rtol 1e-3 is twice it.
+[tolerance]
+rtol = 0.001
+atol = 0.001
+
+# The bytes a GEMV must move: the codes and scales of a and b once, and the float16 output.
+[work]
+unit = "FLOP"
+ops = "2 * l * m * k"
+bytes = "l * (m + 1) * (half + runs) + 2 * l * m"
+
+[provenance.krn]
+source = "written for krn: the decoded product, an output a thread, each byte decoded through the table of the 16 E2M1 values; a stand-in until krn's NVFP4 product (`mma.sync ... kind::mxf4nvf4.block_scale.scale_vec::4X`, lane C) lands, so its time is not that product's"
+strictness = "float32 arithmetic in k order, one rounding to float16"
+
+[provenance.torch]
+source = "https://github.com/gpu-mode/reference-kernels"
+path = "problems/nvidia/nvfp4_gemv/reference.py"
+revision = "baaabf45731387fae769db4f726d3c3f7051c561"
+license = "MIT (the repository's license at this revision; since 2026-06-09 it is the June 9 Researcher Reciprocity License)"
+copyright = "Copyright (c) 2025 GPU MODE"
+adapted = "ref_kernel's call: torch._scaled_mm per batch on float4_e2m1fn_x2 operands with float8_e4m3fn scales in the blocked layout (its to_blocked, common.blocked here), float16 out, the first column kept; the vector padded to 16 rows, the fewest torch 2.15 takes (GPU MODE pads to 128); the batch loop stays in the call"
+strictness = "cuBLASLt's NVFP4 product, float32 accumulation, float16 out"
+
+[provenance.nvmath]
+source = "https://github.com/NVIDIA/nvmath-python"
+path = "examples/linalg/advanced/matmul/example36_nvfp4_batched.py (batched NVFP4 with block_scaling) and example30_torch_inplace.py (c as the inplace output)"
+revision = "7aadd557d32789736968fe40c60d3ddfc945e83f"
+license = "Apache-2.0"
+adapted = "Matmul(a, b, c) on the batch with quantization_scales a and b in the blocked layout, block_scaling and inplace, beta 0.0, planned once before the timed call, execute timed; the vector padded to 128 columns, the fewest cuBLASLt's NVFP4 mode takes (nvmath 1.0.1: N=1 must be divisible by 128)"
+strictness = "cuBLASLt's NVFP4 product with COMPUTE_32F, float16 out"
+
+[provenance.quack]
+source = "https://github.com/Dao-AILab/quack"
+path = "quack/gemm_interface.py (gemm), quack/gemm_sm120.py (GemmSm120, sf_vec_size 16), tests/test_gemm_blockscaled_interface.py (BlockScaledOperand.from_parts and the B.mT view)"
+revision = "10ce505a7ecf68e46753009bd08dcf9bd6c059ee"
+license = "Apache-2.0"
+adapted = "gemm on two BlockScaledOperand containers built from the codes and the blocked scales, the vector's operand as its .mT view, out into a kept float16 buffer, tuned=False (its default configuration, no autotuning); the vector padded to 8 columns, since an output of one column has rows of 2 bytes, which its epilogue's store refuses"
+strictness = "kind::mxf4nvf4 block-scaled mma.sync with E4M3 scales, float32 accumulation, float16 out"
+
+[problems.B1_gemv_7168x16384x1]
+title = "NVFP4 matrix-vector product, 7168 x 16384, one batch"
+
+[problems.B1_gemv_7168x16384x1.sizes.kb]
+m = 7168
+k = 16384
+l = 1
+half = 8192
+runs = 1024
+
+[problems.B1_gemv_7168x16384x1.sizes.mid]
+m = 2048
+k = 4096
+l = 1
+half = 2048
+runs = 256
+
+[problems.B1_gemv_7168x16384x1.sizes.small]
+m = 128
+k = 1024
+l = 1
+half = 512
+runs = 64
+
+[problems.B1_gemv_4096x7168x8]
+title = "NVFP4 matrix-vector product, 4096 x 7168, eight batches"
+
+[problems.B1_gemv_4096x7168x8.sizes.kb]
+m = 4096
+k = 7168
+l = 8
+half = 3584
+runs = 448
+
+[problems.B1_gemv_4096x7168x8.sizes.mid]
+m = 1024
+k = 1792
+l = 8
+half = 896
+runs = 112
+
+[problems.B1_gemv_4096x7168x8.sizes.small]
+m = 128
+k = 448
+l = 2
+half = 224
+runs = 28
+
+[problems.B1_gemv_7168x2048x4]
+title = "NVFP4 matrix-vector product, 7168 x 2048, four batches"
+
+[problems.B1_gemv_7168x2048x4.sizes.kb]
+m = 7168
+k = 2048
+l = 4
+half = 1024
+runs = 128
+
+[problems.B1_gemv_7168x2048x4.sizes.mid]
+m = 1792
+k = 512
+l = 4
+half = 256
+runs = 32
+
+[problems.B1_gemv_7168x2048x4.sizes.small]
+m = 128
+k = 128
+l = 2
+half = 64
+runs = 8

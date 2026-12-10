@@ -103,6 +103,11 @@ class Dtype:
         return max(self.bits, 8) // 8
 
     @property
+    def held_bits(self) -> int:
+        """The bits a value takes in a register: a float narrower than a byte is its code in a byte."""
+        return max(self.bits, 8) if self.is_float else self.bits
+
+    @property
     def is_float(self) -> bool:
         return self.kind is Kind.FLOAT
 

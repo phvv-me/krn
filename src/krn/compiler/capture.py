@@ -214,7 +214,7 @@ from .lanes import Layout, LayoutKind, OwnershipError, exchange_layout, lane_map
 from .layout import SwizzleError
 from .lifetime import check_shared_lifetime
 from .matrix import FP8
-from .narrow import INSTRUCTED, PRODUCT_REFUSED, SCALE, is_narrow, refuse_product
+from .narrow import INSTRUCTED, PRODUCT_REFUSED, SCALES, is_narrow, refuse_product
 from .numerics import (
     denormal_message,
     float64_refusal,
@@ -6146,14 +6146,16 @@ class Builder:
         return Transpose(TileType(base.dtype, (cols, rows)), base, span=self.module.span(node))
 
     def method_scaled(self, base: Expr, node: ast.Call) -> Expr:
-        """`codes.scaled(scales)` is a matrix tile of narrow float codes with a scale of type e8m0 for each run of its
-        columns, one per row: the operand of a product the matrix unit multiplies in block-scaled form."""
+        """`codes.scaled(scales)` is a matrix tile of narrow float codes with a scale of type e8m0 or e4m3 for each run
+        of its columns, one per row: the operand of a product the matrix unit multiplies in block-scaled form."""
         scales = self.expr(self.arguments(node, ("scales",))["scales"])
         span = self.module.span(node)
         if not (isinstance(base.type, TileType) and len(base.type.shape) == 2 and base.dtype in INSTRUCTED):
             raise self.error(node, f"`scaled` takes a rank-2 tile of fp8, fp6 or fp4 codes, got {base.type}")
-        if not (isinstance(scales.type, TileType) and len(scales.type.shape) == 2 and scales.dtype == SCALE):
-            raise self.error(node, f"the scales are a rank-2 tile of e8m0, one per run of columns, got {scales.type}")
+        if not (isinstance(scales.type, TileType) and len(scales.type.shape) == 2 and scales.dtype in SCALES):
+            raise self.error(
+                node, f"the scales are a rank-2 tile of e8m0 or f8e4m3fn, one per run of columns, got {scales.type}"
+            )
         (rows, cols), (scale_rows, runs) = base.type.shape, scales.type.shape
         if scale_rows != rows or runs == 0 or cols % runs:
             raise self.error(
