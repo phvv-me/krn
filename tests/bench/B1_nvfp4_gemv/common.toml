@@ -9,9 +9,12 @@ fixed_size = "kb"
 # of 64 and m of 128, which every library's NVFP4 product asks. GPU MODE draws the codes 0 to 3 in every byte, so every
 # odd k is 0 and every value nonnegative: here every byte of a and b is drawn (all 16 codes in both nibbles, both
 # signs), and each scale is a float32 drawn in [1/4, 4] and rounded to E4M3 (common.e4m3) for the reference and for
-# every version before its timed call. As in GPU MODE, a version may read the scales in the plain (rows, k / 16) layout
-# or in cuBLAS's 128 x 4 block-scaling layout (common.blocked), and b padded with zero rows to the columns its library's
-# product takes (held.py): those layouts are inputs made before the timed call, and every call computes all l batches.
+# every version before its timed call. GPU MODE draws each scale with randint(0, 3), so 0, 1 or 2, and about five ninths
+# of a row's products vanish; no scale here is zero, so one scale one E4M3 step off moves 61 to 93% of the outputs past
+# the tolerance, against 0.65 to 47% under GPU MODE's draw, over every problem and size of this folder. As in GPU MODE,
+# a version may read the scales in the plain (rows, k / 16) layout or in cuBLAS's 128 x 4 block-scaling layout
+# (common.blocked), and b padded with zero rows to the columns its library's product takes (held.py): those layouts are
+# inputs made before the timed call, and every call computes all l batches.
 title = "NVFP4 matrix-vector product"
 kernelbench_level = 0
 topics = ["matrix-vector product", "NVFP4", "block scaling", "fp4", "memory bound"]
