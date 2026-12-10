@@ -16,6 +16,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from ._values import value
+from .light import IMPOSSIBLE
 from .records import Session, publish, verified_empty
 
 
@@ -136,7 +137,7 @@ def history(folder: Path, *, archived: Iterable[Path] = (), session: Session | N
                 cases[case] = max(cases.get(case, stamp), stamp)
             median = row.get("median_ns")
             measurement = (
-                row.get("status") == "correct"
+                row.get("status") in {"correct", IMPOSSIBLE}
                 and row.get("ran_on") == row.get("requested_kind")
                 and row.get("rejected") is False
                 and (row.get("conditions") or {}).get("thermal_ok") is not False

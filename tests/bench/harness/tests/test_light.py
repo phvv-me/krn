@@ -40,13 +40,13 @@ def judged(
     *,
     moved: float = 0.0,
     flop: float = 0.0,
-    warm: float | None = None,
+    steady: float | None = None,
     dtype: str = "float32",
     clock: float | None = None,
     direct: bool = False,
 ) -> Light:
     found = light(
-        peak, bytes_moved=moved, flop=flop, cold_ns=ns, warm_ns=warm, dtype=dtype, clock_mhz=clock, direct=direct
+        peak, bytes_moved=moved, flop=flop, cold_ns=ns, steady_ns=steady, dtype=dtype, clock_mhz=clock, direct=direct
     )
     assert found is not None
     return found
@@ -87,10 +87,10 @@ def test_a_lower_clock_raises_the_compute_share_and_leaves_the_memory_share(peak
 
 
 @given(peaks, dtypes, fractions, times)
-def test_the_warm_time_lowers_the_compute_share_only(peak, dtype, fraction, ns):
-    arithmetic = judged(peak, ns, flop=flop_at(peak, dtype, fraction, ns), warm=ns / 4, dtype=dtype)
+def test_the_steady_time_lowers_the_compute_share_only(peak, dtype, fraction, ns):
+    arithmetic = judged(peak, ns, flop=flop_at(peak, dtype, fraction, ns), steady=ns / 4, dtype=dtype)
     assert arithmetic.share == pytest.approx(4 * fraction, rel=1e-9)
-    traffic = judged(peak, ns, moved=bytes_at(peak, fraction, ns), warm=ns / 4, dtype=dtype)
+    traffic = judged(peak, ns, moved=bytes_at(peak, fraction, ns), steady=ns / 4, dtype=dtype)
     assert traffic.share == pytest.approx(fraction, rel=1e-9)
 
 
@@ -117,21 +117,21 @@ def test_a_direct_row_is_impossible_by_its_memory_share_alone(peak, dtype, ns, f
     assert (strict.share, strict.impossible) == (arithmetic.share, True)
 
 
-def test_a_row_with_no_work_or_no_peak_has_no_share():
-    peak = Peak(gb_s=100.0, tflop_s={"float32": 10.0})
-    assert (
-        light(peak, bytes_moved=0, flop=0, cold_ns=5.0, warm_ns=None, dtype="float32", clock_mhz=None, direct=False)
-        is None
+KNOWN = Peak(gb_s=100.0, tflop_s={"float32": 10.0})
+
+
+@pytest.mark.parametrize(
+    ("peak", "moved", "flop", "ns"),
+    [(KNOWN, 0, 0, 5.0), (Peak(), 1e9, 1e9, 5.0), (KNOWN, 1e9, 1e9, 0.0)],
+    ids=["no work", "no peak", "no time"],
+)
+def test_a_row_with_no_work_or_no_peak_or_no_time_has_no_share(peak, moved, flop, ns):
+    found = light(
+        peak, bytes_moved=moved, flop=flop, cold_ns=ns, steady_ns=None, dtype="float32", clock_mhz=None, direct=False
     )
-    assert (
-        light(
-            Peak(), bytes_moved=1e9, flop=1e9, cold_ns=5.0, warm_ns=None, dtype="float32", clock_mhz=None, direct=False
-        )
-        is None
-    )
-    assert (
-        light(peak, bytes_moved=1e9, flop=1e9, cold_ns=0.0, warm_ns=None, dtype="float32", clock_mhz=None, direct=False)
-        is None
-    )
-    unrated = judged(peak, 5.0, moved=1e9, flop=1e9, dtype="uint8")
-    assert (unrated.bound, unrated.tflop_s) == ("memory", None)
+    assert found is None
+
+
+def test_a_dtype_with_no_rate_is_judged_on_its_memory_share_alone():
+    unrated = judged(KNOWN, 5.0, moved=1e9, flop=1e9, dtype="uint8")
+    assert (unrated.bound, unrated.tflop_s, unrated.compute) == ("memory", None, None)

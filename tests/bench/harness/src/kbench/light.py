@@ -67,7 +67,7 @@ def light(
     bytes_moved: float,
     flop: float,
     cold_ns: float,
-    warm_ns: float | None,
+    steady_ns: float | None,
     dtype: str,
     clock_mhz: float | None,
     direct: bool,
@@ -75,13 +75,14 @@ def light(
     """The share of speed of light of a row, None where the row has no work or the peak no rate to divide it by.
 
     The memory share reads the cold time, the call after a flush, since a warm repeat of a call that fits the last
-    cache level moves its bytes faster than the memory can. The compute share reads the faster of the two times, since
-    no cache lifts a rate of the arithmetic pipes. `direct` is the folder's `[work] direct`."""
+    cache level moves its bytes faster than the memory can. The compute share reads the faster of that and the steady
+    time (`steady_ns`, None where the row has none), since no cache lifts a rate of the arithmetic pipes. `direct` is
+    the folder's `[work] direct`."""
     if cold_ns <= 0:
         return None
     rate = peak.rate(dtype, clock_mhz)
     memory = bytes_moved / cold_ns / peak.gb_s if peak.gb_s is not None and bytes_moved > 0 else None
-    compute = flop / min(cold_ns, warm_ns or cold_ns) / 1e3 / rate if rate is not None and flop > 0 else None
+    compute = flop / min(cold_ns, steady_ns or cold_ns) / 1e3 / rate if rate is not None and flop > 0 else None
     shares = {bound: share for bound, share in (("memory", memory), ("compute", compute)) if share is not None}
     if not shares:
         return None
