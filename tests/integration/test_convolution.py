@@ -121,7 +121,7 @@ def test_every_convolution_body_that_takes_a_call_matches_its_definition(dtype) 
             for body in (*bodies, convolved.portable):
                 out = krn.empty(expected.shape, dtype=call.x.dtype, device=device)
                 try:
-                    body(call, out)
+                    body(call.x, call.w, out, call)
                 except Declined:
                     continue
                 label = f"{name} on {device.target.arch} by {convolved.labels.get(body, convolved.own)}"

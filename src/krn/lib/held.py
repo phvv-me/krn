@@ -20,7 +20,7 @@ from ..frontend.kernel import Keyword, View, holds_device_values, sharing, tenso
 from ..frontend.memory import Tensor
 from ..profile import launches as profiling
 from ..runtime.held_calls import Recorder, active
-from ..runtime.launcher import HeldLaunch, launches, same_view
+from ..runtime.launcher import Context, HeldLaunch, launches, same_view
 
 if TYPE_CHECKING:
     from .._internals.layout import ViewDescriptor
@@ -170,6 +170,7 @@ class Recording(Recorder):
     and a tensor compares by value (and an allocation hashes its fields), where a slot is one object.
     """
 
+    context: Context
     inputs: tuple[int, ...]
     made: list[Made]
     others: tuple[tuple[int, Keyword], ...]
@@ -182,7 +183,7 @@ class Recording(Recorder):
     _storages: dict[int, tuple[int, type[Scalar]]]
 
     def __init__(self, values: tuple[Keyword, ...], keys: tuple[str, ...]) -> None:
-        self.values, self.keys, self.count, self.spoiled = values, keys, len(values), False
+        self.values, self.keys, self.count, self.spoiled, self.context = values, keys, len(values), False, Context.now()
         self.told, self.made, self.queued, self._slots, self._storages = [], [], [], {}, {}
 
     def _part(self, value: Returned) -> Part | None:
@@ -300,7 +301,7 @@ class Recording(Recorder):
 
 @dataclass(frozen=True, slots=True)
 class Split:
-    """A replay in its parts: `match` places the call's tensors among the recording's, `current` checks each launch's
+    """A replay in its parts: `match` places the call's tensors among the recording's, `current` checks the call's
     context, `allocate` makes the call's tensors, `queue` builds each launch's operands of such tensors, checks and
     queues them, and `launches` holds each launch to one such set."""
 
@@ -316,8 +317,8 @@ class HeldCall:
     tensors, then queues each launch held to them once every launch takes them (`HeldLaunch.takes`)."""
 
     __slots__ = (
+        "_context",
         "_count",
-        "_hots",
         "_inputs",
         "_keys",
         "_lean",
@@ -339,9 +340,9 @@ class HeldCall:
 
     def __init__(self, recording: Recording) -> None:
         self._count, self._keys, self._inputs = recording.count, recording.keys, recording.inputs
+        self._context = recording.context
         self._places, self._others, self._sharing = recording.tensors, recording.others, recording.sharing
         self._made, self._queued, self._result = tuple(recording.made), tuple(recording.queued), recording.result
-        self._hots = tuple(dict.fromkeys(queued.hot for queued in recording.queued))  # each once, for the context check
         self._lean = self._unviewed(recording)
 
     def _allocated(self, placed: Sequence[Tensor]) -> list[Tensor]:
@@ -372,8 +373,10 @@ class HeldCall:
         )
 
     def _current(self) -> bool:
-        """Whether every launch's context is the one it was held in (`HeldLaunch.current`)."""
-        return all(map(HeldLaunch.current, self._hots))
+        """Whether the call's context is the recorded call's (`Context`): each launch held then was current in the
+        context the body made of it, in a device scope or stream it opened, which the replay, run outside the body, does
+        not open."""
+        return self._context.current()
 
     def _queue(self, tensors: Sequence[Tensor]) -> bool:
         """Queue each launch held to its operands among `tensors`, False when a launch does not take them, before any

@@ -82,7 +82,7 @@ from .arguments import dtypes_of, number_type, struct_fields, tensor_extents
 from .completion import Joined
 from .cuda_launch import flatten
 from .held_calls import active as held_call
-from .settings import current_settings, snapshot_scope
+from .settings import Settings, current_settings, snapshot_scope
 from .validate import check_aliases, check_extents, refuse_host_fields, stores_as
 
 if TYPE_CHECKING:
@@ -250,6 +250,37 @@ type HeldTensor = tuple[int, Callable[[], Tensor | None], tuple[View, Device], V
 # a tensor's buffer address and its view's offset in bytes, whose sum is its first element's: what a vendor library's
 # held launch reads of each operand, a tensor of the view it was made for, so without a check of its type
 located = attrgetter("pointer", "view.byte_offset")
+
+
+@dataclass(frozen=True, slots=True)
+class Context:
+    """The context a held call's body ran in, which its replay asks of a later call: the launch stream, device scope and
+    settings, the discovery generation and the generation of the operation tables. Each launch the body held was current
+    in the context the body made of it, whatever scope or stream the body opened, so a later call in the same context
+    queues them as the body would (`krn.lib.held`)."""
+
+    stream: Stream | None
+    scope: Device | None
+    settings: Settings
+    generation: int
+    operations: int
+
+    @classmethod
+    def now(cls) -> Context:
+        return cls(
+            current_stream.get(), current_device.get(), current_settings(), current_generation(), operation.generation()
+        )
+
+    def current(self) -> bool:
+        """Whether the calling context is this one and no graph records."""
+        return (
+            current_stream.get() is self.stream
+            and current_device.get() is self.scope
+            and current_settings() is self.settings
+            and _recorder.get() is None
+            and current_generation() == self.generation
+            and operation.generation() == self.operations
+        )
 
 
 class HeldLaunch:
