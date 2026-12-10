@@ -242,6 +242,61 @@ decides more than half of the losses ([anatomy, the host floor by module](anatom
 examples losing most are E1's four functions (21 of 21 cells each, floor-bound in all), L1_023 softmax (15 of 15),
 five of the L1 products against nvmath (11 to 15 cells each, mostly floor-bound) and L1_040 layer norm (9 of 9).
 
+## The board as a tree {#board-tree}
+
+The owner, 2026-12-10: "we dont need to be running everything to find out the issues, try mapping out the leaderboard
+like a tree of priorities from more general problems into more specific ones. For examples, we dont want to be checking
+airy and bessel right now."
+
+The folders of `tests/bench` hang from the mechanism each one exercises. A node's mechanism is used by every node under
+it, so a cause found at a node closes cells in all of them, and a cell is not diagnosed at a leaf while one of its
+ancestors still loses. The count beside a folder is its problems where it holds more than one.
+
+| Node | Mechanism | Folders | Probe |
+| --- | --- | --- | --- |
+| **0.1** the call | the launch floor, held launches, the library's dispatch: every folder's cells at 1 to 1,000 values, four of the seven sizes | all | `GM_01_vector_add` at 1 and 100 values, the call probes of `tests/hardware/ab/` |
+| **0.2** memory traffic | how a tile is loaded and stored (one vector access and one check a tile), the copy, the cache hint: the memory-bound cells at 10⁵ and 10⁶ | all | `GM_01_vector_add` and `GM_07_transpose` at 10⁶ |
+| **1.1** maps | one output element from one input element | `GM_01`, `GM_04_grayscale`, `L1_activations` (11), `L1_026_gelu`, `L1_088`, `E_functions` (29) | `L1_activations` |
+| **1.2** reductions | a row or a tensor folded to one value | `GM_05`, `L1_047`, `L1_reduction` (20), `axis_operations` (11), `N3` | `L1_047_sum_over_a_dimension` |
+| **1.2.1** normalized rows | a reduction, then a map by its result | `L1_023_softmax`, `L1_024_log_softmax`, `L1_040_layernorm`, `L1_normalization` (7), `L1_loss` (60) | `L1_023_softmax` |
+| **1.3** scans | a carry along a row and across blocks | `GM_02`, `L1_089_cumsum`, `L1_scan` (21), `R1`, `C2_block_handoff` | `GM_02_prefix_sum` |
+| **1.4** products | the matrix unit and its operand layouts | `L1_001`, `L1_016`, `L1_matmul` (127), `M1_matmul_f64`, `S3_matmul_2_4`, `B1_nvfp4_gemv`, `LA1` | `L1_001_square_matmul` |
+| **1.5** windows | a stencil over neighbours | `GM_06_conv1d`, `L1_087`, `L1_086`, `L1_convolution` (117), `L1_pooling` (42) | `GM_06_conv1d`, then `L1_087_conv_pointwise2d` |
+| **1.6** staged copies | an asynchronous copy, its ring and its barrier | `M1_async_copy_pipeline`, `M2`, `M3`, `C3`, `C4` | `M1_async_copy_pipeline` |
+| **1.7** scatter | atomics and contention | `GM_03_histogram`, `A1`, `H2_hash` (7) | `GM_03_histogram` |
+| **2** compositions | attention: 1.6, 1.4 and 1.2.1 together | `L1_097`, `flash_attention` (2), `attention_block` (2) | `L1_097_scaled_dot_product_attention` |
+| **3** leaves | one function or one rule, shared with nothing below it | each function of `E_functions` (airy, bessel, gamma and the rest), the `F` folders (conversions, NaN, signed zero, subnormals, integer rules, packed words, the fp8, fp6 and fp4 codes), `N2`, `N4`, `N5`, `P1`, `U1`, `H1`, `G2`, `C1` | none: not run until its parent holds |
+
+How the tree is worked:
+
+1. **Top down.** A node is opened when its parent holds on that device or has an owner working it. A leaf is not
+   measured, profiled or re-run to look for causes: airy and bessel wait for 1.1.
+2. **One probe a node.** A node is measured through its probe at three sizes (10, 1,000 and 10⁶ values: the floor, the
+   turn, the device's work) and two types, not through its family. The family runs once the probe closes, to count.
+3. **Reach decides the order.** Among open nodes the next is the one with the most lost cells under it on the device.
+   The GH200's GPU line read again from the lake on December 10 (boards 19 to 9, `board_share.py` and the same rule
+   in SQL, agreeing to the cell): 1,433 of 1,626 cells held within 1.43 times the fastest other (88.1%), **193 lost**,
+   and 1,171 (72.0%) where krn is the fastest with no band, which is the aim's own rule (80% is 1,301). The 175 this
+   roadmap carried on December 9 was the sum of its family table, which left 18 cells unnamed. Every krn row behind
+   the line is of December 6 to 8, older than the base of December 10. The 193 by node:
+
+   | Node | Lost | What the rows show |
+   | --- | --- | --- |
+   | 0.1 the call | 79 | floor-bound: krn's time within 1.25 times its own time at the smallest size. Log softmax, softmax, the layer norm, the sums, the cumsums, the gelus, the small products: krn's float32 call reads 5.8 to 6.2 us where Julia's and Mojo's read 1.7 to 2.1 |
+   | 0.2, 1.6 and 2, pipelines and attention | 56 | the gap widens with size: M1 2.0 to 2.2 times up to 10³ and 5.5 to 11.1 from 10⁴; flash decode 1.1 to 14.6; the prefills 7.7 to 249 |
+   | 1.5 windows | 22 | a constant factor: 1-D and 2-D pooling 3.5 to 4.9 times at every size that ran; six cells have no correct krn row (four transposed 3-D convolutions, a dilated 1-D one, one projected prefill) |
+   | 1.2.1 normalized rows | 15 | the L1 and L2 norms only at 10⁴ (4.0 and 3.6 times), softmax's three, N3 at 10⁵ and 10⁶ |
+   | 1.3 scans | 10 | GM_02 at 10⁵ and 10⁶, where a scan crosses blocks (3.5 and 3.8 times); the masked, reversed and exclusive cumsums |
+   | 1.4 products | 5 | 2:4 sparse at 10⁴ (28.6 times torch), small k, the diagonal |
+   | others | 6 | crc32 at 10² to 10⁴, the block hand-off at 10⁵ and 10⁶, a matrix by a scalar |
+
+   None is a leaf's. The list, a cell a row, is in the lake under `evidence/bench/lanes-1210/g/`.
+4. **A gate follows the tree.** A train's device run is the trunk, one or a few integration files a node of levels 0
+   to 2 (36 of the 332 files), plus the files of the nodes its diff reaches. The leaves' files, the 49 `test_math_*`
+   function tables among them, run only for a diff in their own sources (`src/krn/math`, a function's legal row). A
+   diff of a path under every map (the call, the elementwise launch) takes one table, `test_math_functions`, as the
+   leaves' probe. What a train did not run is said in its record.
+
 ## What torch does that krn does not {#board-torch}
 Four studies of December 9 read PyTorch 2.15.0 (commit d0f2af8b, the bench environment's) family by family against
 the board's lost cells (GH200 boards 10 to 19 at seven sizes, board 6 on the RTX cards at three, boards 7 and 8 on the

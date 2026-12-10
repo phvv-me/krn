@@ -66,10 +66,10 @@ The route is NVVM to PTX to cubin. libNVVM 13.2.86 takes the typed-pointer diale
 | Triton with TLX | triton | tile-only kernels on NVIDIA, later AMD and Intel | waits for an installable release carrying TLX (none in triton 3.7.1 to 3.9.0, 2026-11-06) |
 | CuTe DSL | nvidia-cutlass-dsl | NVIDIA tile kernels | trial now (#cuda-python-cute-trial); a backend if the trial holds |
 | CPU | llvmlite in-process JIT of the same LLVM IR, Accelerate on Apple | macOS arm64 first, then Linux x86-64 and aarch64 | next backend; no CPU device until it exists; reordering allowed only by a `krn.configure` mode |
-| AMD | Mojo, or LLVM IR to COMGR through hip-python; FlyDSL for MFMA tiles | MI and RDNA GPUs | deferred until we have access |
+| AMD | Mojo, or LLVM IR to COMGR through hip-python; FlyDSL for MFMA tiles | MI and RDNA GPUs | started 2026-12-10 on loki's R9700 (#lane-amd); MI cards when we have access |
 | Mojo | Mojo source compiled by Mojo; MAX for graphs | AMD first; Apple GPU no longer (AIR is built) | with AMD; read the MAX license first |
 | Julia | Metal.jl and CUDA.jl through juliacall | none as a backend | deferred (owner, 2026-11-08); a benchmark baseline only |
-| Intel | SPIR-V written through llvmlite, loaded by Level Zero (ctypes) or dpctl; pyzes for device facts | UHD 770 and other Intel GPUs | deferred |
+| Intel | SPIR-V written through llvmlite, loaded by Level Zero (ctypes) or dpctl; pyzes for device facts | UHD 770 and other Intel GPUs | started 2026-12-10 on loki's Arc Pro B70 (#lane-intel) |
 | TileLang, WGSL/Vulkan, MLIR | their Python stacks | as each allows | later backends, deferred; Vulkan as a fallback |
 | Tilus | tilus | NVIDIA | unsupported until a release runs on Python 3.14 |
 | numba-cuda-mlir | numba-cuda-mlir 0.6 | NVIDIA | a benchmark version (`_cuda.py`), not a backend |

@@ -1,9 +1,11 @@
 ## [ ] Additional hardware {#hardware}
 Gate: Admission probes and capability schema exist.
 
-### [ ] AMD execution {#hw-amd}
+### [~] AMD execution {#hw-amd}
 
-DEFERRED (owner, 2026-11-06): returns with the AMD backend (hip-python and FlyDSL)
+Deferred on 2026-11-06 until we had a card; taken up on 2026-12-10 on loki's Radeon AI PRO R9700 (owner: "We should
+also try to start integrating the AMD and intel GPUs, probably each needs its own agent to look into that and
+specialize krn for them"). The work and its state are Lane E of #lanes-1210 (#lane-amd).
 
 ### [ ] Apple generations {#hw-apple}
 

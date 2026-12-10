@@ -30,8 +30,48 @@ Read on December 10 (gpumode.com, `gpu-mode/reference-kernels`):
 - **Ended in April:** AMD's MI355X problems (`amd-mxfp4-mm`, `amd-moe-mxfp4`, `amd-mixed-mla`), for when the AMD card
   arrives.
 
-What the winning code can be to us: the submissions (`GPUMODE/kernelbot-data`) carry the license "other" and
-`reference-kernels` none, so we link them and learn from them but copy none into krn.s tree. The licensed ones can
+What the winning code can be to us (the owner asked on December 10 whether the hackathon and the competition carry the
+same license and whether our use is allowed; the texts were read that day). GPU MODE's own materials all carry one
+license since June 9, 2026, the "June 9 Researcher Reciprocity License" 1.0: `reference-kernels` (problems, reference
+code, evaluators; an Open RAIL-S adaptation; MIT, "Copyright (c) 2025 GPU MODE", before that day), `kernelbot` (the
+platform) and the dataset of every submission, `GPUMODE/kernelbot-data` (an Open RAIL-D adaptation; Hugging Face lists
+it as "other"). It grants copying, changing and redistributing with attribution, a link to the license and a notice of
+changes, and has one restriction: using the materials to train or improve an AI model that is then offered under terms
+that keep GPU MODE's researchers from generating, evaluating, benchmarking or publishing with it. NVIDIA's terms for
+the Blackwell NVFP4 hackathon (November 3, 2025 to February 13, 2026) are contest rules about eligibility, prizes and
+liability, with no clause on who may reuse the problems or the entries. So timing krn on their problems is allowed
+twice over: `B1_nvfp4_gemv` takes the three shapes, the tolerance and the idea of the torch row (one
+`torch._scaled_mm` a batch, blocked scales) from the MIT revision `baaabf45` of November 11, 2025, its files written
+anew, and the new license would allow the same with attribution. `LA1_cholesky` is the other case: GPU MODE's
+Cholesky problem (`problems/linalg/cholesky_py`, leaderboard 776) was added on July 13, 2026, so it was never MIT; the
+folder takes its benchmark grid and the definitions of two input families, in its own NumPy code, and names the
+source, the revision and the June 9 license in its `common.toml` (asked of Lane D at 15:40). The rule for krn's tree stays: pin a revision and
+name its license beside the source, take nothing from the head without its license and notices, and copy no entry out
+of `kernelbot-data` (other people's code, licensed only as far as GPU MODE can grant); the training clause matters only
+if we ever train a model on their problems or entries.
+
+**Participants' own repositories** (owner, December 10: "In the hackathons, users have put their code in github repos
+that use fully free licenses, we need to look for those actually", then "we can use them anyway as inspiration and
+reference"). Every entry starts with the line `#!POPCORN leaderboard <name>`, so a GitHub code search for that line
+finds them: 119 repositories over 40 leaderboards that day, each one's license read with `gh api repos/<name>`. The
+rule: any of them is reading for ideas, cited where a design follows it; code is adapted only from a repository with
+a free license, with its copyright line, from a pinned commit; a copy of someone else's entry inside a third
+repository carries its author's terms, not the repository's. The ones that matter to the board:
+
+| Problem | Free license (may be a competitor version or adapted) | No license (reference only) |
+|---|---|---|
+| NVFP4 GEMV, GEMM, dual and grouped GEMM | `cfregly/ai-performance-engineering` (Apache-2.0; labs of all four and a `tcgen05` and NVFP4 guide; its GEMV is `torch._scaled_mm` with caches by input, so not a fair row), `arseniivanov/nvidia_nvfp4_fp8_competition` (MIT; grouped GEMM in CuTe DSL, third on dual GEMM), `cybernetic-physics/ttt_discover` (MIT; grouped GEMM), `mit-han-lab/KernelWiki` (MIT; pages on each problem and the write-ups) | `gau-nernst/gpu-mode-kernels` (first or second on all four; 27 GEMV versions), `jIab-b/mlsys` and `jIab-b/nvfp4_gemv-kernel` (GEMV in PTX), `tomasruizt/flashinfer-competition-codebase`; write-ups by Simon Veitner (two posts), Amandeep Singh ("Twelve Attempts at an FP4 Kernel") and Yue Zhang |
+| Cholesky, QR | `ravi03071991/cholesky-gpu-mode` (MIT; fifth on 776 at 265.2 us, every submission, `ARCHITECTURE.md`, `experiments.md`) | `binga/gpumode_cholesky` (85 files), `johnzfitch/qr-contest`, `gau-nernst/gpu-mode-kernels` (QR) |
+| PMPP (vector add, prefix sum, histogram, grayscale, vector sum, conv2d, sort, matmul) | `andrewhinh/gpu-mode` (MIT; all eight), `Utkarsh736/Cuda` (MIT), `holtwood-arena/gpumode-vectorsum` (MIT) | `cperkinscperkins/crisp` (sort, matmul, conv2d; a Lisp for kernels), `AryenP/gpu-mode-kernels` |
+| AMD MI355X (for when the card arrives) | `RadeonFlow/RadeonFlow_Kernels` (MIT; the 2025 winners: fp8 mm, MoE, MLA), `THINNGO2511/AMD-GPU-MODE` (MIT; about 96 files for each of the three 2026 problems; its two NVFP4 files are copies of gau.nernst's and so not MIT), `ihamzazam/amd-mi355x-kernels` (MIT) | `shlokgpu/100-days-cuda`, `Snektron/gpumode-amd-fp8-mm`, `arseniivanov/amd_mxfp4_gemm` (Triton) |
+| TriMul, Helion | `arseniivanov/trimul` (MIT), `apexin-ai/Apex-Tune-results` (Apache-2.0), `InServiceOfX/InServiceOfX` (MIT; gated delta net) | `DESU-CLUB/helion-hackathon`, `kitrakrev/helion_optimizations` |
+
+No freely licensed NVFP4 GEMV kernel on the matrix unit was found: the fast ones are unlicensed, and all target the
+B200's `tcgen05`, which none of our cards has. Lane D got the Cholesky repository as a source for D3 and as a
+candidate competitor version; Lane C got the GEMV references. The search's files are in the session scratch, not
+kept: rerun the code search to refresh the list.
+
+The licensed libraries can
 be competitor versions: `Dao-AILab/quack` (Apache-2.0, has `gemm_sm120.py`), `RIKEN-RCCS/GEMMul8` (MIT, Ozaki II),
 `cuda.cccl` (a package we already carry). Most winning entries target sm_100 (`tcgen05`), which none of our cards has:
 the RTX 5080 and GB10 are sm_120 and sm_121 (`mma.sync` only), the GH200 is sm_90, and whether Thor (sm_110) runs them
@@ -150,6 +190,102 @@ One factorization done properly, since every entry that won GPU MODE's broke on 
 
 **Done when** every device is correct on D1's search, and the GH200 and Thor rows exist for every size.
 
+### Lane E: the AMD card {#lane-amd}
+
+Added at 16:10 on the day (owner, 2026-12-10: "We should also try to start integrating the AMD and intel GPUs,
+probably each needs its own agent to look into that and specialize krn for them"), so the ROCm and Intel environments
+for loki leave the Later list. The card is loki's Radeon AI PRO R9700 (Navi 48, RDNA 4, PCI 1002:7551, 32 GB, driver
+`amdgpu` on kernel 7.0, `/dev/kfd` open to the `render` group). Read at 15:50: no ROCm user space is installed
+(`libamdhip64`, `libamd_comgr` and `libhsa-runtime64` do not load); Ubuntu 26.04's archive carries ROCm 7.1 (ten
+packages behind `libamdhip64-dev libamd-comgr-dev rocminfo`), which is the owner's root step; the `krn` environment's
+llvmlite 0.50 (LLVM 22.1) has the target `amdgcn-amd-amdhsa`; krn's `amd` extra (`hip-python`, `amdsmi`) is declared
+but not installed on Linux; `AMD` in `facts/targets.py` knows `gfx942` and `gfx950` only.
+
+- **E1.** The look: the stack that runs the card without root beyond the package install, the binding by a stated
+  rule (hip-python against ctypes on the runtime and COMGR), the compile path with no C (krn's LLVM IR for
+  `amdgcn-amd-amdhsa` to the code object the runtime loads), the kernel's ABI, and the card's facts row.
+- **E2.** The proof of the route outside krn: llvmlite prints a vector add, a block sum with shared memory and a
+  barrier, and an atomic; each loads, launches and equals NumPy bit for bit on the card.
+- **E3.** krn on the card: the `AMD` level, the `amdgpu` dialect of the shared printer as a table of legal operations
+  and intrinsics, a backend, discovery, memory and launch through the public API.
+
+**Done when** a vector add and one tiled kernel written as ordinary `@kernel` code run on the R9700 through krn's own
+pipeline and match NumPy, and the integration suite on the card is counted by cause (passes, refused by name, fails).
+
+### Lane F: the Intel card {#lane-intel}
+
+The same day and the same words of the owner; #intel-gpu was deferred on 2026-11-06 for the UHD 770 on silo and is
+taken up on loki's Arc Pro B70 (Battlemage G31, Xe2, PCI 8086:e223, driver `xe`). Read at 15:50: the Level Zero
+loader, Intel's compute runtime and its OpenCL ICD are installed and load from the `krn` environment through ctypes,
+and the environment's LLVM has the targets `spirv64-unknown-unknown` and `spirv64-intel-unknown`, so the route of
+`route.md` (SPIR-V written through llvmlite, loaded by Level Zero) needs no new package and no root to start. `Intel`
+in `facts/targets.py` knows `xe_lp` only.
+
+- **F1.** The look: what the driver reports for the card through Level Zero, the SPIR-V it takes and whether LLVM's
+  own SPIR-V backend emits it from krn's kind of IR, memory and launch, the binding by a stated rule (ctypes against
+  dpctl; pyzes for live readings), and the card's facts row, its matrix unit included.
+- **F2.** The proof of the route outside krn, with no OpenCL C: the same three kernels as E2, built and launched by
+  Level Zero on the card, equal to NumPy bit for bit.
+- **F3.** krn on the card: the `Intel` level, the `spirv` dialect of the shared printer, a backend, discovery, memory
+  and launch through the public API.
+
+**Done when** the same two kernels run on the B70 through krn's own pipeline and match NumPy, and the integration
+suite on the card is counted by cause.
+
+Both lanes share one rule for the printer: a change outside a vendor's own files is a small commit of its own
+(`shared:`), proven to leave the text of the NVIDIA, Apple and CPU routes as it was, written down before it is built
+so the other lane does not build it twice. Neither lane times today, installs anything or runs as root; both stay off
+loki while the runner's marker is there, since the RTX 3090 beside them is timed.
+
+### The goal set at 16:00 {#lanes-goal}
+
+The owner, 2026-12-10 at 16:00: "nvfp4 native operations work. Krn GH200 support fully optimized." What each half is
+held to here, so that "done" is read from a card and not from a hand-in:
+
+- **NVFP4's native operations work** when, on the RTX 5080 (sm_121a's GB10 is out today and is said so wherever it
+  was not run): the matrix-vector product of B1 is correct on its three shapes and within its bar (Lane C's C4, met
+  at 16:05: 79.95, 167.42 and 42.70 us against 86.0, 172.1 and 43.1); the matmul family's NVFP4 cells run through
+  `kind::mxf4nvf4` and are correct at every size (C5a: on the base `native.krn.sm_120a` lists the three MX types and
+  not NVFP4, so those cells decode); encoding to and decoding from the block-scaled types pass on the card (C5b: the
+  base's e8m0 encode test fails on sm_120a); and all of it is on `main` after review and the gate. The general `@`
+  of NVFP4 tensors (C5c: a packed device tensor, vector loads of packed codes, a ring) is the part that may outlast
+  the day.
+- **The GH200 is fully optimized** when the GPU line of `tests/hardware/board_share.py` holds every cell, or each cell
+  left carries its measured cause and the construct it waits for, and no cell of the gate's panel is slower on the
+  GH200 at any train. Read again from the lake at 16:20 (G0), the line holds 1,433 of 1,626 cells within the 1.43
+  band (88.1%), 193 lost, and krn is the fastest with no band in 1,171 (72.0%); the 175 of December 9 was the
+  family table's sum, 18 cells short. By the tree ([#board-tree](05-profiling/board-campaigns.md#board-tree)) 79
+  of the 193 are the call's floor, which is Lane B's work measured on this card, and 114 are device work. That is
+  Lane G.
+
+### Lane G: the GH200 {#lane-gh200}
+
+Started at 16:15 for the goal above. The lost cells are worked by cause, the largest family first, each cause
+measured before it is stated; Miyabi is reached through `debug-g` and `debug-mig` alone, by one agent (g-runner).
+
+- **G0.** The list: every lost GPU cell with krn's time, the leader's and the ratio, by family, by example, and
+  whether the loss grows with size; the same count without the 1.43 band; what Lanes B, C and D may already reach.
+- **G1.** Pipelines and attention (64 cells: M1_async_copy_pipeline 21, the flash decode 13, the flash prefill 11,
+  the projected prefill 19). M1's measured cause is the scalar guarded loads of a cyclically distributed tile, so
+  G1a is a tile's distribution as data (item 2 of #il-generality), G1b the asynchronous copy and its ring (item 1),
+  G1c attention, where sm_90a's warpgroup product has no printer yet.
+- **G2.** Windows (node 1.5; 36 cells, 22 of them device work), staffed at 16:45 once G0 showed where the work is:
+  pooling loses by a constant 3.5 to 4.9 times at every size, so G2a is pooling's cause, measured first; G2b the
+  six cells with no correct krn row and the convolutions.
+- **G3 to G5.** The device work of the normalized rows (15 cells: the L1 and L2 norms at 10⁴ alone, softmax, N3),
+  of the scans across blocks (10, item 5) and of the products (5: 2:4 sparse, small k), staffed as agents come free.
+  The 79 floor-bound cells are node 0.1 and are not Lane G's to diagnose: Lane B lowers krn's call and Lane A
+  reads whether the leaders' 1.7 to 2.1 us calls wait for the device.
+- **G6.** After each train the probes of the open nodes are timed again on the GH200, and a family is run only when
+  its probe closes. No pass over every lost folder and no whole device suite: the owner at 16:25, "we dont need to
+  be running everything to find out the issues, try mapping out the leaderboard like a tree of priorities from more
+  general problems into more specific ones. For examples, we dont want to be checking airy and bessel right now."
+  The tree, its probes and how a gate follows it are
+  [board-campaigns.md#board-tree](05-profiling/board-campaigns.md#board-tree); the day's trunk of 36 integration
+  files is the gate's device run on every card, with the files a train's diff reaches.
+
+**Done when** the goal's second half above holds.
+
 ## Later {#lanes-later}
 
 QR, Ozaki II f64 products (GEMMul8 as the competitor), NVFP4 GEMM, element and row code, the primitives and the sort
@@ -172,12 +308,27 @@ fuzz, none refused).
 
 ### One base {#together-base}
 
-The tree and the 128 stack diffs land as local commits on `main`, nothing pushed, and `stack.txt` keeps only its
-comments; this waits for the owner's word, and so do the lane branches and the merge commits on `int/1210` below.
+The owner gave the word on December 10 ("the owner authorized committing everything now, locally, no push"), and the
+base landed at 13:12 JST, nothing pushed:
+
+| Repository | Commit | Holds |
+|---|---|---|
+| `krn/krn.py`, `main` | `99bf478` | the tree of November 30 to December 10 as it stood (1,784 files); `krn-fast` green |
+| `krn/krn.py`, `main` | `9c5dd30`, **the base** | the 128 diffs of `stack.txt` applied by `stack.sh` (288 files, 19 with an offset, none refused); `stack.txt` keeps its comments; the two tests of `test_general_dispatch.py` return what `General`'s bound admits; `krn-fast` green |
+| the workspace, `main` | `a40813392` | 1,071 files, with eleven submodules committed first (mainboard `349aacf`, patos `74a1c10`, dotfiles `f186fe3`, llm `81da5ad`, llm-head `bcd005d` and six small ones) |
+
+Kept out of git: the root `scratchpad/` (3.5 GB, now in `.gitignore`), the PhD thesis PDF (91 MB, ignored by path),
+and the data, which went to the lake and left the tree (`_cee_stepbench/inputs`, 397 MB, and
+`research/backend-study/results`: 949 files, 13 of them new to the lake). The scan found no secret. One Parquet file
+(`research/thoughtlens/data/videoufo_brief.parquet`) stays untracked where it is.
+
 The 26 diffs outside the stack stay files in `tests/hardware/`, and each is named under the lane whose files it
-touches. Each lane is one agent in a worktree `krn/lanes-1210/<a|b|c|d>` (beside `krn/krn.py`, inside the
-workspace so `mb run` reaches it) on a branch `lane-<a|b|c|d>/1210` from the base. Agents commit on their own branch
-only; they do not touch `main` or `int/1210`, push, or edit a file the table below gives another owner.
+touches. Each implementer works in a worktree `krn/lanes-1210/<dir>` (beside `krn/krn.py`, inside the workspace so
+`mb run` reaches it) on its own branch from the base: `a` (`lane-a/1210`), `a-sol` (`lane-a-sol/1210`), `b`
+(`lane-b/1210`), `c` (`lane-c/1210`), `c3` (`lane-c3/1210`, the manager's piece), `d1` (`lane-d1/1210`) and `d2`
+(`lane-d2/1210`). Agents commit on their own branch only; they do not touch `main` or `int/1210`, push, or edit a file
+the table below gives another owner. The commit hook runs `krn-fast` on the main checkout, not on a worktree, so a
+lane checks its own files before a commit and the manager runs the whole gate on `int/1210` at each train.
 
 ### Files {#together-files}
 
@@ -211,6 +362,19 @@ A kbench hook for property checks waits until Lane A has merged.
 | loki | RTX 3090, sm_86 | up and idle, no environment prefixes, pueued inactive, `perf_event_paranoid` 2 | none today: its `krn` environment is not installed |
 | this Mac | M4 Pro | 26 GB, 32 GiB free disk (the floor is 30) | B's timings and A's A/A, in quiet windows only |
 
+Rechecked at 13:08 to 13:15 by the day's manager, and what changed. pedro-cvlab: both cards answer and are idle (up
+10 minutes), so the RTX 4090 keeps Lane B's lines as written and the A/A. loki: its mirror is in place but no
+environment prefix exists; the runner's first jobs build `krn` and `bench` there, and its RTX 3090 becomes Lane B's
+own card, so B and C no longer share pedro-cvlab's lock. Lane B's lines for the RTX 3090 are the RTX 4090's scaled by
+R, the two hosts' base times of `each cos` at 1,000 values (the floor is the host's, and loki's CPU is a Threadripper
+3960X): `each cos` at most 3.0 R µs and at most 1.27 times torch's on the same card, held softmax, layer norm, sum and
+cumsum at most 5 R µs. thor and loki run no `pueued` since their reboots; the runner starts it. gold (96% busy, two
+processes of another user) and purple (three cards busy) are out, crimson, macmini and silo do not answer. gold's
+stale jobs 549, 550 and 551 are cancelled; 548, the same survey's other job, was not named and stays queued on its
+paused pueue. Miyabi's `krn-product-family` has no PBS job, live or in nine days of history; Mainboard still lists the
+record as submitting and cannot cancel it (its ISSUES.md, December 6). Miyabi: `debug-g` 42 of 48, `debug-mig` 43 of
+48, `ai-interact-g` 8 of 1,023.
+
 crimson and macmini did not answer, and silo is out for now (owner, 2026-12-10: "There is no silo for now"), not only
 unreachable. pedro-cvlab holds three lanes' timing cards and two of the gate's required devices, and it stays as it is
 today (owner, 2026-12-10: "we will leave odin as is and work with it as is, no wipe for today"). Its two cards share one
@@ -239,18 +403,160 @@ train.
 
 ### Agents {#together-agents}
 
-Five at once: four Opus implementers, one a lane, and one Sonnet slot that takes, in turn, the device recheck before a
-train, the independent review of a lane that has handed in, and the A/A comparison. The reviewer has not seen the
-lane's reasoning: it reruns the lane's evidence and asks whether the change computes the answer on every call. A
-lane's brief forbids detached loops and `nohup`: every repeated run is a bounded foreground command. After a lane
-returns, the manager checks `ps` for orphans with parent pid 1 before the next timing.
+Eight agents and the manager (owner, 2026-12-10), started between 13:20 and 13:30 JST:
+
+| Agent | Model | Piece | Worktree and files |
+|---|---|---|---|
+| fair-harness | Opus | A1, A2, A3, A5 | `a`: `tests/bench/harness/`, `tests/bench/conftest.py` |
+| fair-sol | Sonnet | A4, then the planted-cheat test on top of A1 and A2 | `a-sol`: `src/krn/hw/peaks.py`, `src/krn/facts/peaks.py`, `src/krn/profile/bench/`, a new `kbench/light.py` |
+| call | Opus | `contest-in-turn.diff`, B1, B2, B3 as a stretch | `b`: Lane B's files |
+| nvfp4 | Opus | C1, C2, then C4 once C3 lands | `c`: the `consumer-mx.diff` files, `tests/bench/B1_nvfp4_gemv/`, `tests/integration/test_block_scaled_products.py`, example 640, the schedule's new module |
+| the manager | | C3: the block-scaled matrix instruction made general in its scale vector size and scale type | `c3`: `frontend/block_scaling.py`, the IL's matrix files, `lang/nv/instructions.py` |
+| chol-folder | Opus | D1: the folder, the property check and the search, then the competitor versions | `d1`: `tests/bench/LA1_cholesky/`, `tests/integration/test_cholesky.py`, `tests/properties/test_cholesky.py` |
+| chol-kernel | Opus | D2 (its question first), D3, D4 as a stretch | `d2`: `src/krn/la/factor/`, the `cholesky` export, example 627 |
+| runner | Sonnet | the only agent that times on a host; builds loki's environments; ingests and evicts evidence | writes no source: `evidence/bench/lanes-1210/<lane>/`, `tests/hardware/lanes-1210/*.diff` |
+| reviewer | Sonnet | a fresh one a hand-in: reruns the evidence from scratch and asks whether the change computes the answer on every call | read-only |
+| amd | Opus | E1, E2, E3 (from 16:10) | `e` on `lane-e/1210`, from `int/1210` at `44dcb20c`: the `AMD` class of `facts/targets.py`, the `amdgpu` dialect, a new backend and its `krn.lang.amd` and `krn.hw` readers |
+| intel | Opus | F1, F2, F3 (from 16:10) | `f` on `lane-f/1210`, from the same commit: the `Intel` class, the `spirv` dialect, a new backend and its `krn.lang.intel` and `krn.hw` readers |
+| g-runner | Sonnet | G0, G6 and every Lane G run on Miyabi (from 16:15) | no source; `debug-g` and `debug-mig` only, at most four jobs |
+| g-pipe | Opus | G1 (from 16:20) | `g1` on `lane-g1/1210`, from the same commit: `_internals/il/passes/tiles.py` and what reads a tile's distribution, then the asynchronous copy |
+| g-win | Opus | G2 (from 16:45) | `g2` on `lane-g2/1210`, from the same commit: the window kernels of pooling and convolution |
+
+The two agents of Lanes E and F are beyond the eight of the brief: the owner asked for one each at 15:50, and with
+the reviews running the count is ten for a while. Lane G's three, started for the goal of 16:00, make it twelve at
+16:45 with one review running; the count falls as Lane A and Lane D hand in, and no agent is added past that.
+
+The Miyabi record of the day: the first runner opened a held line on `ai-interact-g` at 14:30 (PBS 4454248, ending
+18:26) as this page's device table planned, although the owner's brief for the day reads "Use debug-g or debug-mig
+only". Found at 16:00; the line is not renewed, nothing new is queued on it, the owner was told at 16:20, and every
+job since goes to the two debug queues.
+
+Lane D's two agents build to one contract: `la.cholesky(a)` takes (n, n) or (batch, n, n), float32 everywhere and
+float64 where the device has it, reads the lower triangle, returns the lower factor with a zero strict upper triangle
+and a positive diagonal, leaves its input alone, and gives NaN from a failing pivot on. A lane runs correctness on
+its own card; timing goes to the runner as a request file and comes back as an answer file; while the runner times,
+a marker on the host (`/tmp/krn-1210-timing`) keeps the lanes off that card. A lane's brief forbids detached loops
+and `nohup`: every repeated run is a bounded foreground command. After an agent returns, the manager checks `ps` for
+orphans before the next timing.
 
 ### Trains {#together-trains}
 
-At about 15:00 and 21:00 JST the manager merges each reviewed branch onto `int/1210` with
-`git merge --no-ff --no-commit`, runs `krn-fast`, then commits; writes `int/1210` against the base as one diff in
-`tests/hardware/lanes-1210/`; and runs the A/B gate (`tests/hardware/ab/`, sides `all` and `all+lanes-1210/<train>`) on
-every device of `devices.toml` that answers. BEST decides; a change that slows a cell goes back to its lane with the
-cell. Rows go to `evidence/bench/lanes-1210/<lane>/`, ingested and evicted after each train, and each train's cells
-closed and left, by cause, are written here and in [board-campaigns.md](05-profiling/board-campaigns.md). Realistically
-the 15:00 train carries C1 and D1's folder at most; B2, C3, D2 and Lane A go to 21:00.
+The day started at 13:20, so the trains leave at about 18:00 and 23:00 JST and a last one before 06:00 on Friday.
+For each the manager merges every reviewed commit onto `int/1210` with `git merge --no-ff --no-commit`, runs the five
+checks of `krn-fast` inside the `int` worktree (the hook's own run checks the main checkout, see below), then commits;
+writes `int/1210` against the base as one diff; and asks the runner for the gate: the device suite of the combined
+tree on every card that answers, then the A/B panel of `tests/hardware/ab/`, the base against the train's head, on the
+RTX 5080, the RTX 4090, loki's RTX 3090, Thor, the GH200 and the M4 Pro (in one of its quiet windows). BEST decides; a
+change that slows a cell goes back to its lane with the cell. Rows go to `evidence/bench/lanes-1210/`, ingested and
+evicted after each train, and each train's cells closed and left, by cause, are written below and in
+[board-campaigns.md](05-profiling/board-campaigns.md). After the last train and its review `int/1210` merges into
+`main`, locally, with no push.
+
+What rides which train is decided by the reviews, not by the plan. As of 15:40: the 18:00 train carries Lane C's MX
+products and GEMV folder (C1, C2 and the follow-ups of their reviews), the manager's C3 and its review fixes, and Lane
+B's held calls at `57ea063` if its review and its A/B on the M4 Pro pass. D2 moved to 23:00 with D3 and D1 (its
+review passed with fixes: the `@held` on `krn.la.cholesky` never replays, and a launch of more than 2^32 matrices
+wraps its index), beside Lane A after its A/A, Lane B's CCCL and cuDNN launches, and C4 if its rows reach the bar.
+
+### Found on the way {#together-found}
+
+What the lanes found outside their own files, each measured by the lane named and none fixed today unless it says so.
+
+- **The block-scaled op was one form.** The IL's block-scaled product took `scale_vec::1X` and `ue8m0` only (the
+  spelling, a run of 32 in the pass, one scale byte a register, the printer's container shift). C3 made the target
+  answer with a `ScaledMatrix` for (pair of types, scale type, run of k), and the RTX 5080 now multiplies e2m1 codes
+  with an e4m3 scale for each 16 of k in `kind::mxf4nvf4 ... scale_vec::4X ... ue4m3`, bit-equal to the float64
+  product. The unit reads an e4m3 scale's magnitude: a scale byte with its sign set gives the product of magnitudes
+  (C3's probe, RTX 5080).
+- **The block-scaled `mma.sync` sums toward zero** on the RTX 5080, inside an instruction and into its accumulator
+  (Lane C: 256 rows over k = 2^20 in MXFP8 were 0.26 off with one f32 accumulator, 0.002 with partial sums of four
+  instructions). Today the bench kernel adds the partial sums; the general place is the matrix pass, which could
+  promote the accumulator every few steps on a unit that truncates.
+- **A reduced vector that a broadcast consumes leaves the registers.** A 32 x 32 tile carried through a loop stays in
+  registers, but each vector a step derives from it is kept as a table every lane holds and read at a lane-dependent
+  index, which LLVM cannot promote: 480 bytes of stack a thread and 152 local loads and stores a step on sm_110a
+  (Lane D, kept IL and SASS). The fix is in the tiles pass (keep the vector in its replicated register form, or
+  convert with shuffles); `tests/hardware/held-registers.diff` is about a different limit.
+- **Capture.** A tuple-unpacked module constant (`MX_BLOCK, NV_BLOCK = 32, 16`) reads as an undefined name, because
+  `compiler/source.py:_assigned` binds only plain names (Lane C). A register sequence over `range(n)` with `n` an int
+  argument is refused where a tile extent would key it: `compile_sequence` should raise `needs_constant` (Lane D). The
+  shared-memory race check tracks a buffer by name, so two disjoint regions of one `shared_array`, or a double buffer
+  chosen by `k % 2`, cost a second barrier a step (Lane D).
+- **Target table.** Plain `kind::f8f6f4` assembles for sm_100a, sm_103a and sm_110a, which the table does not list,
+  and sm_121a assembles the fp4 and fp6 conversions its row lacks; both want a correctness run before the row changes
+  (Lane C, compile only; gold was out).
+- **A base failure on the RTX 5080.** `test_every_float32_value_encodes_as_ml_dtypes_after_saturation_on_every_device`
+  fails at `9c5dd30` on sm_120a for e8m0: 9 values encode to 2^-127 where ml_dtypes gives 2^-126 (seen while checking
+  C3, reproduced in the base copy).
+- **Work counts.** A convolution's `[work]` is the direct count, and a library route that does fewer multiplications
+  (Winograd, FFT) can beat the compute bound honestly: `L1_055` on the M4 Pro read 1.08 of the f32 peak. Rule from
+  today: the memory share always decides `impossible`; the compute share decides only where the folder's count is a
+  lower bound for every correct algorithm, and a folder whose fastest route may do less says so in `[work]`.
+  `GM_03_histogram`'s bytes counted the bins once an element and are corrected in Lane A's branch.
+- **Hosts.** A plain ssh run reads the host's `~/.mb-jobs` mirror, which is stale until a sync (thor's was a December 8
+  tree and listed no GPU); every lane runs a copy of its own worktree instead. `pueued` was down on loki and thor.
+- **A base failure on the M4 Pro.** `GM_02_prefix_sum` in mxfp8 on apple_m4 returns the decoded inputs unscanned at
+  `small` and `mid` (max error 488 and 1.03e6), on the base as on Lane A's branch (seen in Lane A's functional
+  session); the row is `failed`, as it should be, and the scan's owner has it next.
+- **A staged load through shared memory is not expressible.** A thread that stores the rows of its matrix into one
+  shared tile in a loop is refused by the race check, which tracks a buffer by its name (Lane D, the third finding
+  about that check beside the two above).
+- **The physical matrix instructions were never callable.** Capture refuses a register tuple, so none of the four
+  `krn.lang.nv.mma_sync_*` functions could be called from a kernel on the base. Lane C builds the tuple parameters and
+  results (one `Part` node for the n-th result of a call) for the NVFP4 instruction; a function without a test of its
+  own keeps a refusal by name.
+- **No device tensor is packed.** `krn.tensor(x, dtype=T.f4e2m1x2)` holds one code a byte and a packed parameter
+  packs a host array at every launch, so two codes a byte cannot reach a kernel as a tensor; the printer loads one
+  code at a time from a sub-byte pointer; the scaled path stages every step of k between two barriers and has no
+  ring. These three are what the general `@` of NVFP4 operands needs (with the GEMM on the Later list).
+- **krn's f32 product reaches 28 to 42% of the FP32 FMA peak** on the RTX 3090, 4090, 5080 and Thor (Lane A's measured
+  loops), and its f16 and bf16 loop 9% of Thor's tensor entry, which is derived from the datasheet's `tcgen05` rate
+  and unmeasured. A GeForce tensor core runs f16 at the bf16 rate when it accumulates in f32, so the table's f16
+  entries were twice too high for `mma.sync` code and are corrected.
+- **`GM_03_histogram`.** Its `[work]` bytes counted bin updates that never reach DRAM (the one row of 5,056 above
+  1.05 on the RTX 4090's board 7), and krn's version fails the check over several input sets on the M4 Pro, which
+  reads like counts kept across calls (with Lane A).
+- **Old tree copies carried the rules gate's records.** Each stacked copy of the tree in an earlier session's scratch
+  folder held a 661 MiB copy of `krn/krn.py/.mb/refactor`: `stack.sh`'s copy should leave `.mb` and the caches out.
+- **`kind::mxf4` runs and is not listed.** The third block-scaled form of PTX,
+  `m16n8k64 ... kind::mxf4 ... scale_vec::2X ... ue8m0` (MXFP4 with two e8m0 an instruction), is one line of the
+  target table since the C3 fixes (a product takes the deepest form for its scale type and run that divides its k).
+  A mutant table with it ran exact on the RTX 5080 at 32, 64 and 96 of k a step. It is not added: it moves every
+  MXFP4 product at 64 of k onto the rows that pack one code at a time, so it waits for packed loads and an A/B.
+- **A scale's sign.** An e4m3 scale with its sign bit set was read as its magnitude by the RTX 5080's unit, where PTX
+  asks the bit to be zero and says nothing more. krn now clears it in the scale register, so `Tile.scaled` means
+  `abs(scale)` on every card (one `and` a scale register an instruction, not timed).
+- **Capture errors print a tile's type as a dataclass.** About twenty messages end in
+  `got TileType(dtype=Dtype(kind=<Kind.FLOAT: ...`: one `__str__` on the compiler's `TileType` fixes all of them and
+  changes their texts together.
+- **A lane exchange of a float narrower than a byte** failed (a backend compile failure on the base): the exchange
+  cast it to an integer of its value bits, not of the byte that holds it. Fixed with the C3 fixes, with a case in
+  `test_shuffle_sources.py`.
+- **The Mac was never quiet.** Nine agents testing on it kept its load at 20 to 30 and the runner's Mac timings
+  waited an hour. A day of lanes needs the Mac's timing windows in the plan from the start (below).
+
+### Decided on the day {#together-decisions}
+
+- **The bar of Lane C's GEMV row.** The row is judged on the cold kernel time, the call after the board's flush summed
+  over the call's kernels, since the warm steady clock is bound by the 64 MB L2 on the 66 MB and 33 MB problems
+  (1.0 to 2.2 TB/s). The denominator is the device's peak as Lane A defines speed of light, the larger of the table
+  and the measurement: 960.1 GB/s on the RTX 5080 (measured copy 818.2). 80% is 768.1 GB/s: at most 86.0, 172.1 and
+  43.1 us on 7168 x 16384 x 1, 4096 x 7168 x 8 and 7168 x 2048 x 4. The libraries, cold: torch 79.2 us, QuACK 85.3
+  and nvmath 99.1 on the first; nvmath 171.8, QuACK 176.3 and torch 191.4 on the second; QuACK 42.5, nvmath 47.3 and
+  torch 50.0 on the third (the runner, single sessions that set the bar and decide no cell).
+- **`impossible`.** The memory share always decides; the compute share decides only where a folder's operation count
+  is a lower bound for every correct algorithm (`[work] direct` marks the folders where it is not).
+- **Cholesky on a device that flushes subnormals.** The oracle judges such a device against the input it can read
+  (subnormal entries zeroed, as the target table records); the kernel takes no equilibration pass. The Apple GPU's
+  float64 refusal is the compiler's own and the tests match it as written.
+- **Nothing merges with failing tests of its own.** D1's cases above 64 rows ride the train that carries D3.
+- **Thor.** Its clocks read pinned without root (power mode MAXN, every CPU minimum at its maximum, both idle states
+  disabled, GPU and memory clocks at their maximum), so timing there went ahead; the runner reads the same values
+  before each session and refuses when they differ.
+- **The commit hook in a worktree.** `krn-fast`'s tasks run in `krn/krn.py`, so in a lane's worktree the hook checks
+  the main checkout, not the commit (Lane C). A lane runs the five checks inside its own tree, and the manager runs
+  them inside the integration tree at each train.
+- **The Mac's quiet windows** (15:05). The runner owns the Mac from 15:25 to 15:55, 18:15 to 19:15, 20:15 to 20:45
+  and 23:15 to 00:15, and whenever its marker file exists; nobody else starts anything on the Mac then.
+- **A physical instruction does what the instruction does.** `krn.lang.nv.mma_sync_m16n8k64_mxf4nvf4` passes the
+  registers it is given and states PTX's rule for a scale byte's top bit; the logical `Tile.scaled` masks it.
