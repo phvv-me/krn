@@ -23,7 +23,7 @@ from .rung import Rung
 if TYPE_CHECKING:
     from ..lib.held import Absent, Returned, Split
     from ..runtime.api import Device, HostArgument
-    from ..runtime.launcher import Hot
+    from ..runtime.launcher import HeldLaunch
 
 # the calls a ladder waits for an answer: a General's contest can rest a held function 64 calls (`krn.lib.held`)
 WARM = 160
@@ -32,7 +32,7 @@ WARM = 160
 HELD, HELD_CALL, HELD_LAUNCH = "Held.__call__", "HeldCall.__call__", "Hot.take"
 _TOOL_IDS = 6  # sys.monitoring's tool ids
 
-type Launches = tuple[tuple[Hot, tuple[HostArgument, ...]], ...]
+type Launches = tuple[tuple[HeldLaunch, tuple[HostArgument, ...]], ...]
 
 
 @value

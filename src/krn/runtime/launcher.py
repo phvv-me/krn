@@ -249,44 +249,125 @@ type Call = tuple[tuple[HostArgument, ...], Launch | None, Mapping[str, Keyword]
 type HeldTensor = tuple[int, Callable[[], Tensor | None], tuple[View, Device], ViewDescriptor]
 
 
-class Hot:
-    """A call that repeats the arguments of the call it was made from (`Launcher.hot`), in the context that call ran in:
-    the same launch stream, device scope and settings, the same discovery generation and operation tables, and no graph
-    recording. A tensor may be another of the same view on the same device, storage shared alike, as the result a
-    library call makes for each call is: the pinned launch is then held to the call's tensors (`Pinned.hold`), which
-    the hot launch holds from then on. A failure of a kernel that can fail names the call that queued the launch.
+class HeldLaunch:
+    """A pinned launch kept with the context it was made in: the same launch stream, device scope and settings, the
+    same discovery generation and operation tables, and no graph recording. A held call's recording keeps it and queues
+    it again on the tensors of each later call (`replay`, `krn.lib.held`).
+
+    It is a kernel's (`Hot`, which also takes the kernel's own calls that repeat it) or a vendor library's call of one
+    problem on one stream (`krn.lang.nv.cccl`), whose pinned call reads its operands' addresses at each call. A failure
+    of a kernel that can fail names the call that queued the launch."""
+
+    __slots__ = (
+        "_context",
+        "_device",
+        "_failing",
+        "_generation",
+        "_lock",
+        "_name",
+        "_operations",
+        "_pinned",
+        "_stream",
+    )
+
+    @property
+    def pinned(self) -> Pinned:
+        """The pinned launch it queues."""
+        return self._pinned
+
+    @property
+    def replayable(self) -> bool:
+        """Whether a held call may replay the launch from its operands."""
+        return True
+
+    def __call__(self, operands: tuple[HostArgument, ...]) -> None:
+        """Queue the launch held to `operands`, as a vendor library's call does at each call, and tell a held call's
+        recording, which may replay it."""
+        self.replay(operands)
+        if (recording := held_call.get()) is not None:
+            recording.launched(self, operands)
+
+    def __init__(
+        self,
+        pinned: Pinned,
+        stream: Stream,
+        device: Device,
+        name: str,
+        operations: int,
+        failing: tuple[str, str, str] | None = None,
+    ) -> None:
+        """`operations` is the generation of the operation tables the launch was made under, -1 for none it can match;
+        `failing` names a kernel that can fail, its target and its geometry (`_caller_origin`)."""
+        self._pinned, self._stream, self._device, self._name, self._failing = pinned, stream, device, name, failing
+        self._context = (current_stream.get(), current_device.get(), current_settings())
+        self._generation, self._operations, self._lock = device.generation, operations, threading.Lock()
+
+    def _queue(self, operands: tuple[HostArgument, ...], known: int) -> None:
+        """Queue the pinned launch of `operands` on the held stream.
+
+        `known` frames above the caller are krn's.
+        """
+        self._device.require_open()
+        self._stream.admit(self._name, operands)
+        mine = _launched.mine  # `record_launch_device`, without its frame
+        mine.device = self._device
+        mine.count += 1
+        if self._failing is None:
+            self._pinned(operands)
+            return
+        token = _origin.set(_caller_origin(*self._failing, known=known))
+        try:
+            self._pinned(operands)
+        finally:
+            _origin.reset(token)
+
+    def current(self) -> bool:
+        """Whether the context is the kept call's and no operation table changed since."""
+        stream, scope, settings = self._context
+        return (
+            current_stream.get() is stream
+            and current_device.get() is scope
+            and current_settings() is settings
+            and _recorder.get() is None
+            and current_generation() == self._generation
+            and operation.generation() == self._operations
+        )
+
+    def replay(self, operands: tuple[HostArgument, ...]) -> None:
+        """Queue the pinned launch held to `operands`, as a held library call does (`krn.lib.held`): tensors of the
+        views of the launch's own, in the order its operands take them."""
+        with self._lock:
+            self._pinned.hold(operands)
+            self._queue(operands, known=2)  # this method and the held call's
+
+    def takes(self, operands: tuple[HostArgument, ...]) -> bool:
+        """Whether the pinned launch takes `operands`, tensors of the views of its own (`Pinned.takes`)."""
+        return self._pinned.takes(operands)
+
+
+class Hot(HeldLaunch):
+    """A kernel's launch that repeats the arguments of the call it was made from (`Launcher.hot`), in that call's
+    context (`HeldLaunch`). A tensor may be another of the same view on the same device, storage shared alike, as the
+    result a library call makes for each call is: the pinned launch is then held to the call's tensors (`Pinned.hold`),
+    which the hot launch holds from then on.
 
     A call is matched and queued by plain loops over tuples made when the launch is held: on a host whose interpreter
     builds an iterator slowly, `all(map(...))` over five values took 0.63 us where the loops take 0.2 (loki's Zen 2)."""
 
     __slots__ = (
         "_bound",
-        "_context",
         "_count",
-        "_device",
-        "_failing",
-        "_generation",
         "_held",
         "_keys",
         "_launch",
-        "_lock",
-        "_name",
-        "_operations",
         "_others",
         "_picks",
-        "_pinned",
         "_replay",
         "_sharing",
         "_spent",
-        "_stream",
         "_structs",
         "_tensors",
     )
-
-    @property
-    def pinned(self) -> Pinned:
-        """The pinned launch this call queues."""
-        return self._pinned
 
     @property
     def replayable(self) -> bool:
@@ -294,9 +375,13 @@ class Hot:
         return not self._structs and not self._bound
 
     def __init__(self, pinned: Pinned, stream: Stream, launcher: Launcher, replay: Replay, call: Call) -> None:
+        # every table change counts once, so one number stands for the stamp's versions; a stale stamp never matches
+        operations = operation.generation() if operation.current(replay.stamp) else -1
+        name = launcher.kernel.name
+        failing = (name, launcher.device.target.arch, launcher.geometry) if replay.prepared.fails else None
+        super().__init__(pinned, stream, launcher.device, name, operations, failing)
         args, launch, kwargs = call
         values = (*args, *kwargs.values())
-        self._pinned, self._stream, self._device, self._name = pinned, stream, launcher.device, launcher.kernel.name
         self._tensors: tuple[HeldTensor, ...] = tuple(
             (at, weakref.ref(value), (view_key(value), value.device), value.view)
             for at, value in enumerate(values)
@@ -322,12 +407,6 @@ class Hot:
             if self._replay is not None and len(plain) == len(replay.order) and len(picks) > 1
             else None
         )
-        self._context = (current_stream.get(), current_device.get(), current_settings())
-        self._generation = launcher.device.generation
-        # every table change counts once, so one number stands for the stamp's versions; a stale stamp never matches
-        self._operations = operation.generation() if operation.current(replay.stamp) else -1
-        self._failing = (self._name, launcher.device.target.arch, launcher.geometry) if replay.prepared.fails else None
-        self._lock = threading.Lock()
 
     def _hold(self, values: Sequence[Keyword]) -> None:
         """Hold a call's own tensors and other values in place of the held call's, which they match.
@@ -382,25 +461,6 @@ class Hot:
             return self._replay.operands(values)
         return picks(values)
 
-    def _queue(self, operands: tuple[HostArgument, ...], known: int) -> None:
-        """Queue the pinned launch of `operands` on the held stream.
-
-        `known` frames above the caller are krn's.
-        """
-        self._device.require_open()
-        self._stream.admit(self._name, operands)
-        mine = _launched.mine  # `record_launch_device`, without its frame
-        mine.device = self._device
-        mine.count += 1
-        if self._failing is None:
-            self._pinned(operands)
-            return
-        token = _origin.set(_caller_origin(*self._failing, known=known))
-        try:
-            self._pinned(operands)
-        finally:
-            _origin.reset(token)
-
     def _referred(self) -> tuple[tuple[int, Callable[[], Keyword | None]], ...]:
         """The place among a call's values and the weak reference of each held tensor and struct, which `_match`
         compares."""
@@ -420,29 +480,13 @@ class Hot:
                 found = Match.SIMILAR
         return found if found is Match.EXACT or sharing(values) == self._sharing else None
 
-    def current(self) -> bool:
-        """Whether the context is the kept call's and no operation table changed since."""
-        stream, scope, settings = self._context
-        return (
-            current_stream.get() is stream
-            and current_device.get() is scope
-            and current_settings() is settings
-            and _recorder.get() is None
-            and current_generation() == self._generation
-            and operation.generation() == self._operations
-        )
-
     def operands(self, args: tuple[HostArgument, ...], kwargs: Mapping[str, Keyword]) -> tuple[HostArgument, ...]:
         """The operands the pinned launch takes for a call of `args` and `kwargs`."""
         return self._operands(args, (*args, *kwargs.values()))
 
     def replay(self, operands: tuple[HostArgument, ...]) -> None:
-        """Queue the pinned launch held to `operands`, as a held library call does (`krn.lib.held`).
-
-        `operands` are tensors of the views of the launch's own, in the order its operands take them. The launch holds
-        them from then on, while the references `_match` compares keep no tensor, so a later call of the kernel is
-        matched by its views.
-        """
+        """Queue the pinned launch held to `operands` (`HeldLaunch.replay`). The launch holds them from then on, while
+        the references `_match` compares keep no tensor, so a later call of the kernel is matched by its views."""
         with self._lock:
             self._pinned.hold(operands)
             self._tensors, self._held = self._spent
@@ -476,10 +520,6 @@ class Hot:
         if (recording := held_call.get()) is not None:
             recording.launched(self, operands)
         return match
-
-    def takes(self, operands: tuple[HostArgument, ...]) -> bool:
-        """Whether the pinned launch takes `operands`, tensors of the views of its own (`Pinned.takes`)."""
-        return self._pinned.takes(operands)
 
 
 def same_view(value: Keyword, held: tuple[View, Device], seen: ViewDescriptor) -> TypeGuard[Tensor]:

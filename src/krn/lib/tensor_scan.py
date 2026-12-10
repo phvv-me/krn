@@ -1,4 +1,5 @@
 from collections.abc import Callable
+from functools import partial
 
 from .. import Blocks, Matrix, Tensor, Tiles, block, cg, kernel, math, pipelined, struct, zeros
 from .. import types as T
@@ -11,7 +12,7 @@ from ..types.numbers.floating import fp
 from ..types.numbers.integer import u1
 from ..types.numbers.scalar import Ordered
 from .candidates import Declined
-from .general import General
+from .general import General, mode_pin
 from .tensor_reduce import axis_index
 
 ROW_LANES = 512  # the threads of a block of a GPU (`Target.block_lanes`)
@@ -304,10 +305,10 @@ def _written(out, row, c, running, value, scan: Scan):
 
 
 @kernel
-def cast_scan[A: T.Scalar, E: T.Scalar](partial: Tensor[A, T.L[3]], out: Tensor[E, T.L[3]]) -> None:
+def cast_scan[A: T.Scalar, E: T.Scalar](wide: Tensor[A, T.L[3]], out: Tensor[E, T.L[3]]) -> None:
     b, cols = block.index().y, block.tile(64)
     for r in pipelined(out.shape[1], 64):
-        out[b, r, cols] = partial[b, r, cols].to(out.dtype)
+        out[b, r, cols] = wide[b, r, cols].to(out.dtype)
 
 
 def softmax[E: T.Scalar](source: Tensor[E], axis: int) -> Tensor[E]:
@@ -407,9 +408,9 @@ def own_scan[R: T.Scalar](
     return running(source, axis, exclusive_cumsum_middle if exclusive else cumsum_middle, result)
 
 
-@General
+@partial(General, pin=mode_pin)
 def scanned(source: Tensor, axis: int, product: bool, exclusive: bool, reverse: bool) -> Tensor:
-    """The running sum, or product, of `source` along `axis` in its own type."""
+    """The running sum, or product, of `source` along `axis` in its own type: `lib.mode` pins a vendor's body."""
     return own_scan(source, axis, source.dtype, product=product, exclusive=exclusive, reverse=reverse)
 
 
@@ -458,13 +459,13 @@ def running(
     """`scan` over the rank-3 view of `source` along `axis`, then one cast to `result`."""
     x, order, launch = _scanned(source, axis)
     shape, work = tuple(source.shape[a] for a in order), _working(from_sketch(source.dtype))
-    partial = empty(shape, dtype=to_sketch(work), device=source.device)
+    wide = empty(shape, dtype=to_sketch(work), device=source.device)
     operands = (x,) if keep is None else (x, keep.transpose(*order)._reshape(x.shape))
-    scan(*operands, partial._reshape(x.shape), launch=launch)
+    scan(*operands, wide._reshape(x.shape), launch=launch)
     if work == from_sketch(result):
-        return _unpermute(partial, order)
+        return _unpermute(wide, order)
     out = empty(shape, dtype=result, device=source.device)
-    cast_scan(partial._reshape(x.shape), out._reshape(x.shape), launch=launch)
+    cast_scan(wide._reshape(x.shape), out._reshape(x.shape), launch=launch)
     return _unpermute(out, order)
 
 

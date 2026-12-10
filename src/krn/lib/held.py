@@ -1,10 +1,10 @@
 """Library calls held for their repeats (`held`). A call of a held function that does on its devices only what a replay
-repeats, allocations, views of what it allocated or was given, and kernels' held launches (`Hot`), is recorded. Once two
-calls in a row record the same work, which the log says, a later call of the same views, other values and context runs
-the recording in place of the body: it allocates, views and queues the launches held to its own tensors. Anything else
-a body does on a device spoils its recording (`krn.runtime.held_calls`), so such a call always runs its body, and after
-`MISSES` such calls in a row the next `REST` run it unrecorded: a body that calls a vendor library pays for its
-recording rarely."""
+repeats, allocations, views of what it allocated or was given, and held launches (`HeldLaunch`: a kernel's, or a vendor
+library's call of one problem on one stream), is recorded. Once two calls in a row record the same work, which the log
+says, a later call of the same views, other values and context runs the recording in place of the body: it allocates,
+views and queues the launches held to its own tensors. Anything else a body does on a device spoils its recording
+(`krn.runtime.held_calls`), so such a call always runs its body, and after `MISSES` such calls in a row the next `REST`
+run it unrecorded: a body that calls a vendor library through no held launch pays for its recording rarely."""
 
 import logging
 from collections.abc import Callable, Hashable, Sequence
@@ -18,7 +18,7 @@ from .._internals.launch.repeat import matches_kept
 from ..frontend.kernel import Keyword, View, holds_device_values, sharing, tensors_partial, view_key
 from ..frontend.memory import Tensor
 from ..runtime.held_calls import Recorder, active
-from ..runtime.launcher import Hot, launches, same_view
+from ..runtime.launcher import HeldLaunch, launches, same_view
 
 if TYPE_CHECKING:
     from .._internals.layout import ViewDescriptor
@@ -33,7 +33,7 @@ REST = 64  # the calls a rest runs unrecorded: a recording costs a few us, so tw
 log = logging.getLogger(__name__)
 
 type Returned = Tensor | tuple[Returned, ...] | int | float | complex | str | None
-type Told = tuple[Tensor, type[Scalar] | Selector, tuple[int, ...]] | tuple[Hot, tuple[HostArgument, ...]]
+type Told = tuple[Tensor, type[Scalar] | Selector, tuple[int, ...]] | tuple[HeldLaunch, tuple[HostArgument, ...]]
 
 
 class Absent(Enum):
@@ -84,7 +84,7 @@ type Made = Empty | Viewed
 class Queued:
     """A held launch: its operands with 0 where `fills` puts the tensor of a slot, (place, slot) each."""
 
-    hot: Hot
+    hot: HeldLaunch
     template: tuple[HostArgument, ...]
     fills: tuple[tuple[int, int], ...]
 
@@ -204,7 +204,7 @@ class Recording(Recorder):
         """Read each allocation and held launch in the order the runtime told them."""
         for told in self.told:
             match told:
-                case (Hot() as hot, operands):
+                case (HeldLaunch() as hot, operands):
                     fills = tuple(
                         (at, slot)
                         for at, operand in enumerate(operands)
@@ -244,7 +244,7 @@ class Recording(Recorder):
     def allocated(self, tensor: Tensor, dtype: type[Scalar] | Selector, shape: tuple[int, ...]) -> None:
         self.told.append((tensor, dtype, shape))
 
-    def launched(self, hot: Hot, operands: tuple[HostArgument, ...]) -> None:
+    def launched(self, hot: HeldLaunch, operands: tuple[HostArgument, ...]) -> None:
         self.spoiled |= not hot.replayable
         self.told.append((hot, operands))
 
@@ -253,7 +253,7 @@ class Recording(Recorder):
 
         `queued` counts the launches the call queued, held or not. The recording keeps none of the call's tensors after.
         """
-        held = sum(isinstance(told[0], Hot) for told in self.told)
+        held = sum(isinstance(told[0], HeldLaunch) for told in self.told)
         if self.spoiled or held == 0 or held != queued or not self._read_values():
             return False
         self._read_told()
@@ -295,12 +295,12 @@ class Split:
     current: Callable[[], bool]
     allocate: Callable[[], list[Tensor]]
     queue: Callable[[Sequence[Tensor]], bool]
-    launches: tuple[tuple[Hot, tuple[HostArgument, ...]], ...]
+    launches: tuple[tuple[HeldLaunch, tuple[HostArgument, ...]], ...]
 
 
 class HeldCall:
     """A recording that a later call of the same views, values and context replays: it allocates and views its
-    tensors, then queues each launch held to them once every launch takes them (`Hot.takes`)."""
+    tensors, then queues each launch held to them once every launch takes them (`HeldLaunch.takes`)."""
 
     __slots__ = (
         "_count",
@@ -337,12 +337,12 @@ class HeldCall:
         return tensors
 
     def _current(self) -> bool:
-        """Whether every launch's context is the one it was held in (`Hot.current`)."""
-        return all(map(Hot.current, self._hots))
+        """Whether every launch's context is the one it was held in (`HeldLaunch.current`)."""
+        return all(map(HeldLaunch.current, self._hots))
 
     def _queue(self, tensors: Sequence[Tensor]) -> bool:
         """Queue each launch held to its operands among `tensors`, False when a launch does not take them, before any
-        is held to them. Plain loops, as a held launch's own match (`Hot`)."""
+        is held to them. Plain loops, as a kernel's held launch's own match (`Hot`)."""
         held = [(queued.hot, queued.operands(tensors)) for queued in self._queued]
         for hot, operands in held:
             if not hot.takes(operands):
