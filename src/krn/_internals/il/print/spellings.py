@@ -301,17 +301,21 @@ def _container(function: SsaFunction, word: str, shift: int) -> str:
 
 
 def _mma_instruction(
-    function: SsaFunction, instruction: str, operands: tuple[Operand, ...], scales: tuple[Operand, ...] = ()
+    function: SsaFunction,
+    instruction: str,
+    operands: tuple[Operand, ...],
+    scales: tuple[Operand, ...] = (),
+    code_bits: int = 8,
 ) -> str:
     """The product of the PTX `instruction`: the A words, the B words and the f32 accumulators in, the four f32
     accumulators out. A block-scaled form takes the two scale registers of the lane after them, read from their first
     byte on (`{0, 0}`: one, two or four scales, as its `scale_vec` says, from the lower thread pair of each quad for A
     and its first thread for B); one given none (a product of unscaled codes, which the card multiplies at twice the
-    rate in this form) takes the scale 1 for both."""
+    rate in this form) takes the scale 1 for both. A code of `code_bits` under a byte fills its field, so only a code
+    in a byte has a container to be placed in."""
     a, b, c = operands
-    contained = "m16n8k64" not in instruction  # 64 of k reads 4-bit codes packed eight a word, with no container
     types = (part for part in instruction.split(".") if part in NARROW_TYPES)
-    shifts = tuple(2 if contained and side == "e2m1" else 0 for side in types)
+    shifts = tuple(2 if code_bits == 8 and side == "e2m1" else 0 for side in types)
     words = tuple(
         _container(function, word, shift)
         for shift, side in zip(shifts, (a, b), strict=True)
@@ -329,9 +333,9 @@ def _mma_instruction(
 
 @spells("nv.mma_scaled")
 def _mma_scaled(function: SsaFunction, attrs: Mapping[str, Attr], operands: tuple[Operand, ...]) -> str:
-    """The block-scaled product of 8-bit containers, `(a * sa) @ (b * sb) + c`, as the PTX its instruction names."""
+    """The block-scaled product `(a * sa) @ (b * sb) + c`, as the PTX its instruction names."""
     a, b, c, sa, sb = operands
-    return _mma_instruction(function, str(attrs["instruction"]), (a, b, c), (sa, sb))
+    return _mma_instruction(function, str(attrs["instruction"]), (a, b, c), (sa, sb), int(attrs["code_bits"]))
 
 
 @spells("nv.mma_sync")

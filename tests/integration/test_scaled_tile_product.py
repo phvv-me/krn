@@ -6,7 +6,7 @@ import krn
 from krn import block, kernel, struct, zeros
 from krn import types as T
 from krn.errors import CaptureError, TargetError
-from krn.facts.targets import Dtype
+from krn.facts.targets import Dtype, registry
 from krn.quantization import E4M3FN, E8M0, FloatFormat
 
 CODES = {
@@ -65,14 +65,15 @@ def half_scaled_product(t: Tiling, a, a_scales, w, w_scales):
 def operands(seed: int, rows: int, k: int, host: type, scale: str, run: int) -> tuple[np.ndarray, ...]:
     """Codes of either sign, the values of their scales and the scales as the type `scale` holds them: every product
     and sum is a multiple of 1/256 below 2**16, so exact in float32 however the unit rounds. An e8m0 holds powers of
-    two; an e4m3 also the other factors."""
+    two; an e4m3 also the other factors, stored with either sign, of which a scaled tile reads the magnitude."""
     rng = np.random.default_rng(seed)
     values = (rng.choice(VALUES, size=(rows, k)) * rng.choice((-1.0, 1.0), size=(rows, k))).astype(host)
     if scale == "e8m0":
         exponents = rng.integers(-2, 3, size=(rows, k // run))
         return values, np.exp2(exponents.astype(np.float64)), (exponents + 127).astype(np.uint8).view(SCALES[scale][1])
     factors = rng.choice(FACTORS, size=(rows, k // run))
-    return values, factors, factors.astype(np.float32).astype(SCALES[scale][1])
+    signed = factors * rng.choice((-1.0, 1.0), size=factors.shape)
+    return values, factors, signed.astype(np.float32).astype(SCALES[scale][1])
 
 
 def decoded(values: np.ndarray, factors: np.ndarray, run: int) -> np.ndarray:
@@ -86,18 +87,23 @@ def test_a_block_scaled_product_is_the_product_of_the_scaled_values_or_refused_b
     """`a.scaled(sa) @ w.scaled(sw).transpose()` gives the exact product of the codes times their scales on a device
     whose matrix unit multiplies the pair block-scaled with that type of scale over that run of k (an e8m0 for each 32,
     the MX formats, or an e4m3 for each 16 of e2m1 codes, NVFP4), and its explanation names the instruction; any other
-    device, scale type or run is refused by name."""
+    device, scale type or run is refused by name, and a device whose unit scales no such pair names the instruction
+    of the consumer Blackwell that takes the product, where one does."""
     m, k, n = 128, 192, 64
     a, a_factors, a_scales = operands(31, m, k, CODES[left][0], scale, run)
     w, w_factors, w_scales = operands(32, n, k, CODES[right][0], scale, run)
     want = (decoded(a, a_factors, run) @ decoded(w, w_factors, run).T).astype(np.float32)
+    pair = CODES[left][1], CODES[right][1]
+    elsewhere = registry()["sm_120a"].matrix_scaled(*pair, SCALES[scale][0], run)
     for device in krn.devices():
         with device:
             arguments = [krn.tensor(x, device=device) for x in (a, a_scales, w, w_scales)]
-            form = device.target.matrix_scaled(CODES[left][1], CODES[right][1], SCALES[scale][0], run)
+            form = device.target.matrix_scaled(*pair, SCALES[scale][0], run)
             if form is None:
-                with pytest.raises(TargetError, match="block-scaled product"):
+                with pytest.raises(TargetError, match="block-scaled product") as refused:
                     scaled_product(Tiling(run), *arguments)
+                if elsewhere is not None and not device.target.matrix_scalings(*pair):
+                    assert elsewhere.text in str(refused.value), (device.target.arch, str(refused.value))
                 continue
             out = scaled_product(Tiling(run), *arguments).numpy()
             np.testing.assert_array_equal(out, want, err_msg=f"{left} by {right} on {device.target.arch}")

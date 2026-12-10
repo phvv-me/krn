@@ -31,7 +31,6 @@ NARROW = (fp(4, 3), fp(5, 2), fp(3, 2), fp(2, 3), F4E2M1)
 BLOCKS = (F16, BF16, F32)
 APPLE_BLOCK = (8, 8)
 LDMATRIX_BYTES = ("sm_120a", "sm_121a")
-PACKED_DEPTH = 64  # the k of an instruction whose registers hold 4-bit codes packed eight a word
 
 
 def fragment_type(frag: Type, target: Target) -> Type:
@@ -171,8 +170,13 @@ def _word(b: Builder, ptr: Value, index: Value, count: int, bits: int) -> Value:
 
 def _scale_register(b: Builder, op: ops.FragLoad, row: Value, count: int) -> Value:
     """The `count` scales from `row` of a stage of scale bytes in the low bytes of a 32-bit register, the scale of the
-    first run of k in byte 0: one (`scale_vec::1X`), two (`2X`) or four (`4X`)."""
-    return _word(b, op.ptr, _index(b, op.offset, op.stride, row, b.const(0, op.offset.type)), count, 8)
+    first run of k in byte 0: one (`scale_vec::1X`), two (`2X`) or four (`4X`). The unit takes a scale without a sign
+    (`ue4m3`, whose top bit PTX asks to be zero), so the sign bit of a signed type is cleared and a scale is read as
+    its magnitude on every card."""
+    register = _word(b, op.ptr, _index(b, op.offset, op.stride, row, b.const(0, op.offset.type)), count, 8)
+    if not element(op.ptr.type).signed:
+        return register
+    return b.binary(Arith.AND, register, b.const(0x7F7F7F7F, I32))
 
 
 def _frag(op: ops.FragLoad) -> FragType:
@@ -202,8 +206,12 @@ def _scale_b(b: Builder, op: ops.FragLoad, site: Site) -> tuple[Value, ...]:
 
 
 def _packed(op: ops.FragLoad, site: Site) -> bool:
-    """Whether the fragment is 64 of k deep, which the unit reads as 4-bit codes packed eight a register."""
-    return PACKED_DEPTH in (_frag(op).rows, _frag(op).cols)
+    """Whether the fragment feeds an instruction that reads codes narrower than a byte, packed in its registers: one
+    of the target's block-scaled forms of that depth says so."""
+    frag = _frag(op)
+    code = Token(str(frag.dtype))
+    forms = site.target.matrix_scalings(code, code)
+    return any(form.code_bits < 8 and form.depth in (frag.rows, frag.cols) for form in forms)
 
 
 @row(
@@ -347,13 +355,14 @@ def _scaled(op: ops.Mma, site: Site) -> bool:
 @row(ops.Mma, "nv.mma_scaled", NV, archs=LDMATRIX_BYTES, requires=UNIT, dtypes=NARROW, guard=_scaled)
 def _mma_scaled(b: Builder, op: ops.Mma, site: Site) -> tuple[Value, ...]:
     """The block-scaled `mma.sync` of the A and B registers into the f32 accumulator registers, with the scales of
-    each row of A and column of B: the instruction the target names for the operands' types, the type of the scales
-    and the run of k one scale covers, which the planned fragments carry (the depth of A over its scales a row)."""
+    each row of A and column of B: the instruction the target names for the operands' types, the type of the scales,
+    the depth and the scales a row, which the planned fragments carry (the columns of A and of its scales)."""
     source = site.source
     assert isinstance(source, ops.Mma) and source.sa is not None and op.sa is not None and op.sb is not None
     a, scales = source.a.type, source.sa.type
     assert isinstance(a, FragType) and isinstance(scales, FragType), f"{a} and {scales} are not fragment types"
     lhs, rhs = (Token(str(_frag_dtype(operand))) for operand in (source.a, source.b))
-    form = site.target.matrix_scaled(lhs, rhs, FORMATS[scales.dtype], a.cols // scales.cols)
+    planned = (FORMATS[scales.dtype], a.cols, scales.cols)
+    form = next((f for f in site.target.matrix_scalings(lhs, rhs) if (f.scale, f.depth, f.scales) == planned), None)
     assert form is not None, f"{site.target.arch} has no instruction for {lhs} by {rhs} scaled by {scales.dtype}"
-    return (emit(b, NVMmaScaled, op.c.type, form.text, op.a, op.b, op.c, op.sa, op.sb),)
+    return (emit(b, NVMmaScaled, op.c.type, form.text, form.code_bits, op.a, op.b, op.c, op.sa, op.sb),)

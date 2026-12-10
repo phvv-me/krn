@@ -194,11 +194,13 @@ class NVMmaSync(VendorOp):
 @node
 class NVMmaScaled(VendorOp):
     """`mma.sync.aligned ... block_scale`: `(a * sa) @ (b * sb) + c` of one warp. `sa` and `sb` are the 32-bit scale
-    registers of the lane (byte 0 the scale of the first run of k), and `instruction` the PTX up to its operands."""
+    registers of the lane (byte 0 the scale of the first run of k), `instruction` the PTX up to its operands and
+    `code_bits` the bits a code takes in the registers of `a` and `b`."""
 
     mnemonic: ClassVar[str] = "nv.mma_scaled"
 
     instruction: str
+    code_bits: int
     a: Value
     b: Value
     c: Value

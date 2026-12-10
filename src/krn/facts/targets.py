@@ -286,6 +286,12 @@ class ScaledMatrix:
         """The k one scale covers."""
         return self.depth // self.scales
 
+    @property
+    def code_bits(self) -> int:
+        """The bits a code takes in a register: the eight 32-bit registers of a row of the left block hold the depth,
+        so a code is a byte at 32 of k and one of two in a byte at 64."""
+        return 256 // self.depth
+
 
 @node
 class Target(metaclass=Vendor):
@@ -344,15 +350,16 @@ class Target(metaclass=Vendor):
         return None
 
     def matrix_scalings(self, lhs: Dtype, rhs: Dtype) -> tuple[ScaledMatrix, ...]:
-        """Every block-scaled instruction that multiplies `lhs` by `rhs` into float32, the preferred one first."""
+        """Every block-scaled instruction that multiplies `lhs` by `rhs` into float32."""
         return ()
 
     def matrix_scaled(self, lhs: Dtype, rhs: Dtype, scale: FloatFormat, run: int) -> ScaledMatrix | None:
-        """The instruction that multiplies `lhs` by `rhs` into float32 with a `scale` for each run of `run` of k.
+        """The instruction that multiplies `lhs` by `rhs` into float32 with a `scale` for each run of `run` of k: the
+        deepest where several depths take that scale and run, which a product takes when that depth divides its k.
 
         None where the unit has none for that scale format and run."""
-        forms = self.matrix_scalings(lhs, rhs)
-        return next((form for form in forms if (form.scale, form.run) == (scale, run)), None)
+        forms = (form for form in self.matrix_scalings(lhs, rhs) if (form.scale, form.run) == (scale, run))
+        return max(forms, key=lambda form: form.depth, default=None)
 
     @property
     def bytes_ldmatrix(self) -> bool:

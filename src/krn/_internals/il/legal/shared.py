@@ -69,7 +69,7 @@ def _pattern(b: Builder, x: Value) -> Value:
     if dtype.kind is Kind.UINT:
         return x
     if dtype.kind in (Kind.SINT, Kind.FLOAT):
-        return b.cast(x, uint(dtype.bits), CastKind.BITCAST)
+        return b.cast(x, uint(dtype.held_bits), CastKind.BITCAST)
     raise Refusal(f"a {dtype.kind} scalar in a lane exchange", f"{dtype} has no 32-bit word form yet")
 
 
@@ -95,7 +95,7 @@ def join(b: Builder, pieces: tuple[Value, ...], type_: Type) -> Value:
     dtype = element(type_)
     if dtype == U1:
         return b.cast(pieces[0], U1, CastKind.WRAP)
-    unsigned = uint(dtype.bits)
+    unsigned = uint(dtype.held_bits)
     if dtype.bits < 32:
         narrow = b.cast(b.cast(pieces[0], U32, CastKind.BITCAST), unsigned, CastKind.WRAP)
         return narrow if dtype == unsigned else b.cast(narrow, dtype, CastKind.BITCAST)
