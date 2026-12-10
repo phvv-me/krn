@@ -89,7 +89,13 @@ class Row:
     whose median is the child process's own host time for each call, read over its pipe. `measured_at` is the UTC time
     the row was made, to the second.
 
-    `first_call_ns` is the host time of the call the body benched, the first call of the test, synchronized before
+    `input_sets` is how many input sets the run drew apart from its seed and took its timed calls over in turn, one
+    after another between batches and between isolated calls (`kbench.callee.Rotation`): up to four, two for a size
+    class that moves more than 256 MiB, fewer where memory holds fewer (`kbench.data.input_sets`). After the timed
+    series each set's call runs once more and its body checks that output, so `max_error` and `max_ulp` are the largest
+    over the sets, and a version that returns an earlier call's output, or shares work across calls, fails.
+
+    `first_call_ns` is the host time of the call the body benched, the first call of the first set, synchronized before
     and after, and `first_call_cold` says it was the first call of that version file in the session: a cold call
     compiles, so its time less the median is what the first use of a kernel costs. A later size class of the same
     file reuses what the session compiled. Cold means cold for the process, not for the machine: krn, CuPy and Triton
@@ -133,12 +139,12 @@ class Row:
     timed series: a device that sets its clock by its load runs a light row several times slower than its top clock,
     so a time is read with its clock. Each is None where the device gives no counter.
 
-    `peak_device_bytes` is the most device memory this process held during the case, its setup, timed series and check,
-    less what it held when the case began, so a CUDA context or a framework pool an earlier case left does not count. It
-    is sampled about every millisecond from the driver: NVML's used memory of this pid on NVIDIA, the card's device-wide
-    used memory where the driver gives no per-process figure, and `currentAllocatedSize` of the default Metal device on
-    Apple. None for a call placed on the CPU, and for a language timed in a child process, whose memory this process
-    cannot read.
+    `peak_device_bytes` is the most device memory this process held during the case, its setup and every input set's
+    placement and first call, up to the timed series, less what it held when the case began, so a CUDA context or a
+    framework pool an earlier case left does not count. It is sampled about every millisecond from the driver: NVML's
+    used memory of this pid on NVIDIA, the card's device-wide used memory where the driver gives no per-process figure,
+    and `currentAllocatedSize` of the default Metal device on Apple. None for a call placed on the CPU, and for a
+    language timed in a child process, whose memory this process cannot read.
     """
 
     arch: str
@@ -164,7 +170,8 @@ class Row:
     resume_sha256: str | None = None  # environment, placement, workload, protocol and replicate
     source_changed: bool = False
     empty_shape: tuple[int, ...] | None = None
-    oracle_status: str | None = None  # a completed, correctly placed check before repeated timing
+    oracle_status: str | None = None  # a completed, correctly placed check of every set, after the timed series
+    input_sets: int | None = None  # the input sets whose bodies or runs started (`kbench.data.input_sets`)
     status: str
     tokens_lexical: int
     vendor: str
