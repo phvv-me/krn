@@ -435,6 +435,7 @@ RECORDER = pytest.StashKey[Recorder]()
 DRAWN = pytest.StashKey[tuple[tuple[Path, str | None, int, str, str | None], Draws] | None]()
 RESUME_KEY = pytest.StashKey[str]()
 RESUMED = pytest.StashKey[int]()
+NAMED_SEED = pytest.StashKey[int | None]()  # `--bench-seed`, the one seed a resumed row must have been drawn with
 MATCHED_CASE = pytest.StashKey[bool]()
 CHECKPOINT = pytest.StashKey[resume.Checkpoint]()
 RESULT = pytest.StashKey[Path]()
@@ -673,7 +674,8 @@ def pytest_configure(config: pytest.Config) -> None:
             raise pytest.UsageError("--leaderboard selects its own size sweep")
         if config.getoption("bench_languages") is None:
             config.option.bench_languages = "krn"
-    if config.getoption("bench_seed") is None:  # one seed a campaign replicate, else a session, never common.toml's
+    named = config.stash[NAMED_SEED] = config.getoption("bench_seed")
+    if named is None:  # one seed a campaign replicate, else a session, never common.toml's
         campaign = config.getoption("bench_session")
         config.option.bench_seed = int.from_bytes(os.urandom(4)) if campaign is None else campaign.seed
     # A version whose import raises (Tilus on Python 3.14) fails its own file, reported and exiting 1, not the board
@@ -765,7 +767,8 @@ def _pin_resume_keys(session: pytest.Session) -> dict[Path, tuple[str, str]]:
     """Bind each cell of a placed version, in any language, to the runtime loaded before the machine lock: its version
     source, the environment's installed packages (`revision`) and the device. A board on a queue of short jobs (the
     GH200's 30 minutes) continues every language's folder this way, not krn's alone. The seed is not bound: it is
-    the campaign replicate's in every pass of a board, and a kept row records the one it was measured on."""
+    the campaign replicate's in every pass of a board, and a kept row records the one it was measured on; under a
+    named `--bench-seed` only a row drawn with it is kept (`resume.history`)."""
     config = session.config
     sources = {path: (entry, workload) for path, (entry, workload, _) in config.stash.get(COLLECTED_SOURCE, {}).items()}
     inventory = tuple(
@@ -808,7 +811,9 @@ def _resume_items(session: pytest.Session, sources: dict[Path, tuple[str, str]])
         if checkpoint and not config.option.collectonly:
             checkpoint.restore(folder)
         attempts = resume.history(
-            folder, archived=checkpoint.files() if checkpoint and config.option.collectonly else ()
+            folder,
+            archived=checkpoint.files() if checkpoint and config.option.collectonly else (),
+            seed=config.stash[NAMED_SEED],
         ).cells
     except (ValueError, OSError) as error:
         raise pytest.UsageError(f"could not read leaderboard receipts in {folder}: {error}") from error

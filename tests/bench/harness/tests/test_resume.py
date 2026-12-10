@@ -49,6 +49,15 @@ def test_resume_keeps_an_impossible_row_as_a_finished_measurement(tmp_path: Path
     assert completed(tmp_path) == {"this cell"}
 
 
+def test_resume_under_a_named_seed_keeps_only_the_rows_drawn_with_it(tmp_path: Path):
+    write(tmp_path / "row.json", seed=7)
+    assert {seed: history(tmp_path, seed=seed).cells["this cell"][1] for seed in (None, 7, 11)} == {
+        None: True,
+        7: True,
+        11: False,
+    }
+
+
 def test_resume_uses_latest_attempt_and_retries_a_tied_failure(tmp_path: Path):
     write(tmp_path / "a.json")
     write(tmp_path / "b.json", "failed")
