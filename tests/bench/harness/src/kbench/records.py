@@ -48,7 +48,7 @@ def exceeded(seconds: float) -> str:
 
 @value
 class Session:
-    """Where a row's process sits in a campaign: the campaign, whose name holds its seed, the
+    """Where a row's process sits in a campaign: the campaign, whose name and replicate give its `seed`, the
     environment the process ran in, the replicate, and the position of the process in the order that replicate drew. A
     process is one session, so rows of equal sessions share a process, and the statistics pool a language's processes,
     not its samples. One language timed in two environments is two versions, which the cross-environment A/A
@@ -71,6 +71,12 @@ class Session:
 
     def __str__(self) -> str:
         return f"{self.campaign}:{self.environment}:{self.replicate}:{self.order}"
+
+    @property
+    def seed(self) -> int:
+        """The seed every process of this campaign's replicate draws its inputs from, whatever its environment or resume
+        pass, so a report can match its versions and its retries; another replicate draws other inputs."""
+        return int.from_bytes(hashlib.sha256(f"{self.campaign}:{self.replicate}".encode()).digest()[:4])
 
 
 @value
@@ -234,7 +240,7 @@ class Row:
     rejected: bool | None = None
     samples_effective: float | None = None  # the series' effective sample count (`kbench.protocol._effective`)
     samples_ns: tuple[int, ...] | None = None
-    seed: int | None = None  # the session's, `--bench-seed` or drawn once, of the input sets and the sampled rows
+    seed: int | None = None  # of the input sets and the sampled rows: `--bench-seed`, the campaign's, or one drawn
     session: Session | None = None  # the timed series in run order
     stable: bool | None = None
     steady_batch_calls: int | None = None

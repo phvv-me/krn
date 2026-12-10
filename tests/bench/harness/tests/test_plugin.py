@@ -125,6 +125,8 @@ def test_a_version_that_returns_an_earlier_output_or_shares_work_across_calls_fa
     assert [row["status"] for row in rows] == ["failed"]
 
 
-def test_each_session_draws_its_own_seed_unless_one_is_named(pytester: pytest.Pytester):
-    seeds = [session(pytester, HONEST, *named)[1][0]["seed"] for named in ((), (), ("--bench-seed=11",))]
+def test_each_session_draws_its_own_seed_unless_a_campaign_or_one_is_named(pytester: pytest.Pytester):
+    named = ((), (), ("--bench-seed=11",), *(("--bench-session=c:" + where,) for where in ("x:1:0", "y:1:1", "x:2:0")))
+    seeds = [session(pytester, HONEST, *options)[1][0]["seed"] for options in named]
     assert seeds[0] != seeds[1] and 7 not in seeds and seeds[2] == 11
+    assert seeds[3] == seeds[4] != seeds[5]

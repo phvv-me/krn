@@ -661,8 +661,9 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption(
         "--bench-seed",
         type=int,
-        help="draw the input sets and the rows a check samples from this seed; without it each session draws its own, "
-        "so neither is known from common.toml. Every row records it",
+        help="draw the input sets and the rows a check samples from this seed; without it a --bench-session takes its "
+        "campaign replicate's and any other session draws its own, so neither is known from common.toml. Every row "
+        "records it",
     )
 
 
@@ -672,8 +673,9 @@ def pytest_configure(config: pytest.Config) -> None:
             raise pytest.UsageError("--leaderboard selects its own size sweep")
         if config.getoption("bench_languages") is None:
             config.option.bench_languages = "krn"
-    if config.getoption("bench_seed") is None:  # one seed a session, which no version can read from common.toml
-        config.option.bench_seed = int.from_bytes(os.urandom(4))
+    if config.getoption("bench_seed") is None:  # one seed a campaign replicate, else a session, never common.toml's
+        campaign = config.getoption("bench_session")
+        config.option.bench_seed = int.from_bytes(os.urandom(4)) if campaign is None else campaign.seed
     # A version whose import raises (Tilus on Python 3.14) fails its own file, reported and exiting 1, not the board
     config.option.continue_on_collection_errors = True
     os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
@@ -762,8 +764,8 @@ def _peaks(session: pytest.Session) -> dict[Host, Peak | None]:
 def _pin_resume_keys(session: pytest.Session) -> dict[Path, tuple[str, str]]:
     """Bind each cell of a placed version, in any language, to the runtime loaded before the machine lock: its version
     source, the environment's installed packages (`revision`) and the device. A board on a queue of short jobs (the
-    GH200's 30 minutes) continues every language's folder this way, not krn's alone. The seed is not bound: each
-    session draws its own, and a kept row records the one it was measured on."""
+    GH200's 30 minutes) continues every language's folder this way, not krn's alone. The seed is not bound: it is
+    the campaign replicate's in every pass of a board, and a kept row records the one it was measured on."""
     config = session.config
     sources = {path: (entry, workload) for path, (entry, workload, _) in config.stash.get(COLLECTED_SOURCE, {}).items()}
     inventory = tuple(
