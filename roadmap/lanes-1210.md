@@ -190,6 +190,19 @@ One factorization done properly, since every entry that won GPU MODE's broke on 
 
 **Done when** every device is correct on D1's search, and the GH200 and Thor rows exist for every size.
 
+**Frozen at 17:22, as handed in at 17:35; not done by its own line.** The lane is one branch, `lane-d1/1210` at
+`e0644be`, holding D1, D2 and D3 (`krn.la.cholesky` at `c21db07`: a row a thread in registers up to 64 rows,
+right-looking panels of 64 with a tile `@` trailing update above). At that head its two agents ran the Mac alone
+(`test_cholesky.py` 29 of 29 on the GPU and the CPU place, the property, the four product files 24 of 24); nothing ran
+on thor or the GH200 at the final code. What its done line still lacks: LA1 has one correct krn row of 15 on the GH200
+(4096 x 32 at 144 us; 1024 x 64 passed kbench's 10 s first-call bound, 13 sizes have no row) and no row of any
+language on thor; krn's planted search ran on the Mac alone (1,000 recipes, 0 failures at `f59bc98`); the batch of
+2^32 + 5,000 was not run at the final code on any device (the review reproduced the wrap on thor at `f59bc98`, and
+the index is 64-bit since `95420b5`); above 64 rows no held call replays, since a call launches each kernel once a
+panel with more argument lists than a kernel keeps. Found by its search in passing: CuPy returned a zero pivot
+without an error on 5 planted inputs on thor and 7 on the GH200. D4 was not started. The branch waits for a review of
+D3 before any train.
+
 ### Lane E: the AMD card {#lane-amd}
 
 Added at 16:10 on the day (owner, 2026-12-10: "We should also try to start integrating the AMD and intel GPUs,
@@ -211,6 +224,25 @@ but not installed on Linux; `AMD` in `facts/targets.py` knows `gfx942` and `gfx9
 
 **Done when** a vector add and one tiled kernel written as ordinary `@kernel` code run on the R9700 through krn's own
 pipeline and match NumPy, and the integration suite on the card is counted by cause (passes, refused by name, fails).
+
+**Handed in at 17:40 by its done line for three nodes; unreviewed, on no train yet.** `lane-e/1210` at `f67fc5ce`
+(five commits: the two shared seams, the gfx1201 level and the AMDGPU dialect, the HIP backend, stream and event
+teardown). `krn.devices()` on loki lists the R9700 as a `HIPDevice`; kernels compile through llvmlite, link through
+ROCm's COMGR and launch through the HIP runtime, both reached by ctypes with declared argument types: no hip-python,
+no amdsmi, no C. Examples 100 (saxpy, a checksum, a vector add) and 420 (a block sum with shared memory and barriers,
+the tiled kernels) match NumPy on the card. The trunk on the card, by node: the call 12 passed and 1 refused by name,
+memory 73 and 13, maps 68 and 67; no fault and no wrong answer. The 81 refusals are 74 math functions whose core
+lists no AMD family (`exp2` 36, `fma` 9, `erfc` 8, `log2` 6, `erf` 6, `pow` 5, `floor` 2, `trunc` 2) and 7 kernels
+that can raise. Not run: nodes 1.2 to 2, any math table, the matrix unit, any timing. Left for its next piece:
+
+- **A shared defect it found and did not change:** `_internals/nvvm/record.py` defines `_krn_report` with its record
+  as a flat `ptr` while the AMD call site passes `ptr addrspace(5)`; LLVM's verifier accepts it and the card faults
+  (HIP error 700), which breaks every later call of the process. Two lines through `dialect.stack_pointer`, with the
+  other routes' text unchanged by its own comparison; with it kernels that can raise run on the card.
+- **Precise math:** ROCm's device library (ocml) is not linked, so `exp`, `log` and their family are refused; either
+  link ROCm's device bitcode or print LLVM's own intrinsics.
+- **The `amd` extra** can drop hip-python and amdsmi (and their stubs): the backend needs llvmlite and ROCm's HIP
+  runtime and COMGR. `runtime/api.py:691` still says AMD waits for hip-python or FlyDSL.
 
 ### Lane F: the Intel card {#lane-intel}
 
@@ -312,8 +344,16 @@ measured before it is stated; Miyabi is reached through `debug-g` and `debug-mig
 - **G2:** pooling's three constructs are measured; window ints keyed by value and the 32-bit item division are
   built and go to review as two commits, each with a comparison of every test kernel's text on six targets, since
   both change passes every kernel goes through.
-- **Not staffed:** the 36 cells of nodes 1.2 to 1.4 and 1.7 and the nine convolution cells, until the day's
-  re-time says which are still lost.
+- **G4, staffed at 17:39 with the slot Lane E's hand-in freed:** 25 cells of nodes 1.2, 1.2.1 and 1.3 in worktree
+  `g4` on `lane-g4/1210` (the L1 and L2 norms at batch 10,000, N3, the large softmax in half types, the group norm,
+  GM_02 and the block hand-off at 10⁵ and 10⁶, the cumsum family). Its three leads, none yet a cause: the 64-bit
+  item division g-win measured, the scans' flat 35 us that points at the call, and a size-class boundary for the
+  norms that lose at one size only.
+- **G5, staffed at 17:41:** the nine product and hash cells (2:4 sparse at 10⁴, the f64 product, small k, the
+  diagonal, a matrix by a scalar, crc32), in worktree `g5` on `lane-g5/1210`
+  ([the decisions](#together-decisions)).
+- **Without an agent of their own:** the nine convolution cells, which are g-win's after pooling, and three softmax
+  and log-softmax cells at 1,000 by 1,000, which read as the call's cost and go to Lane B with the floor.
 
 ## Later {#lanes-later}
 
@@ -663,3 +703,15 @@ What the lanes found outside their own files, each measured by the lane named an
   - **The manager's clock labels.** Messages labelled 16:41 to 16:50 and again 17:22 to 17:35 were written 8 to 25
     minutes ahead of the Mac's clock. Deadlines in them stand as written; from here a message carries a deadline
     and no "now".
+- **Who solves and who runs (owner, 17:40):** "try using opus 5.5 xhigh subagents to solve these things well when
+  you can and you can put sonnet 5.5 for the other problems." From here an agent that diagnoses or writes code
+  starts on Opus 5.5 at xhigh effort, and device runs, evidence and reviews stay on Sonnet 5.5. Agents in the middle
+  of a piece keep running as they were started, since a restart drops what they hold; G4 had begun two minutes
+  before and was started again at xhigh.
+- **G5, staffed at 17:41 at xhigh:** the nine product and hash cells (worktree `g5`, `lane-g5/1210`): the 2:4
+  sparse product at 10⁴ (23 and 34 times torch), crc32 (flat at 1,085 us from 10³ to 10⁴ keys), the f64 product
+  (whose leader's 43.6 us for 2 x 10⁹ operations is first checked against the device's peak), and three maps and
+  small products at 1.56 to 1.68. With G4 every lost cell of the GH200 has an owner except nine convolution cells,
+  which are g-win's after pooling.
+- **The count of agents** stood at 13 after these two, against the brief's eight; the two reviewers end by 19:45
+  and Lanes A (fixes) and F by 21:30.
