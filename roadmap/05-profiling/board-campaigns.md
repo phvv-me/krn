@@ -2023,6 +2023,37 @@ convention (Apple's float-to-half conversion saturates, krn's fp8 saturates as N
   nobody has named yet (a bisect is asked). The GH200's lost cells are unchanged and this gate ran no GH200 part
   (the Miyabi login has been down since about 18:37); the two-card defect of the base and the NVFP4 unit ride the
   last train.
+- [x] **Train 05:00, December 11** {#train-1210-0500}: nothing merged, and `main` is still the 23:00 train
+  ([lanes-1210.md](../lanes-1210.md#together-trains)). The gate's A/B on Thor (sm_110a) refused four candidates,
+  each on a row of the panel that no lane's board had put beside the trunk there. Two refusals stand: the tile
+  lanes (G1's tile runs and blocked prefill, the clip) for `matmul 256 @ 256x1` at 15.25 to 18.69 us, and the
+  last candidate, `train/0500b` at `36c5e916` (the block-scaled product and NVFP4 in the library, the AMD
+  backend, the Intel backend), for a plain f32 `matmul 4 @ 4x1` at 9.83 to 10.06 us (+2.3% [+1.5%, +3.2%] by
+  BEST over 12 rounds), one wrapper frame of `lib.matmul`, measured. Two were the gate's own, found after the
+  verdict: `matmul plan 256` at 15.4 to 70.7 us was a stale entry of Thor's persisted tuning store (a winner one
+  candidate stored under a key the next shared; from an empty store every candidate runs cuBLASLt in 14.9 us),
+  and `softmax 6x2500` at 8.15 to 9.31 us was the call probe timing one side at 512 calls a batch and the other
+  at 256 (at equal batch Lane B's call is 6% faster). On those two the manager took Lane B's commits past the
+  23:00 train off the candidate; the candidate that holds them (`train/0500` at `0449ba11`) then read clean on
+  Thor and the RTX 3090 from an empty store at 06:04 (no row slower, the floor row and nine call rows faster),
+  past the last train's time, and is the first candidate of the next train. `train/0500b` failed no test of
+  its own on the five timing devices and shows no other slower cell. **Cells closed: none**, since a train runs
+  no BEST campaign, and none can move: the board's code is the 23:00 train's. What the board would gain from
+  `train/0500b`: the 12 nvfp4 cells a size of the encoded
+  matmul rows on the RTX 5080 (13.6 to 28.2 us at small; `L1_003_batched_matmul` at kb 6.47 ms), NVFP4 at 4,096
+  cubed in 1,371.9 us (0.85 of cuBLAS's bf16 time), and rows on an AMD and an Intel card for the first time.
+  **Cells left, by cause:** on that branch, on the RTX 5080, 32 of the 39 small MX cells of the encoded matmul
+  rows sit at 1.07 to 1.31 of the trunk's (+1.7 to +3.6 us a call; the trunk's rows ran a bench-local kernel
+  called directly, and a plan's call restarts its bound launch by the generic start, 36 Python calls against 22:
+  the launcher's), and `L1_008_matmul_irregular_shapes` at kb in mxfp6 and mxfp8 at 1.05 and 1.06 (96
+  instructions a tile against the trunk's 93 at k = 2,976, read and computed; the rest not accounted for); an
+  NVFP4 `@` call whose tensor scale changes a call costs 1,895 Python calls against 446, because a runtime float
+  is matched bit for bit as a key of the kept launch (measured; a plan does not pay it); `L1_007` at small k is
+  bound by its stores, not by the unit; Thor has no block-scaled instruction, so `.scaled` of NVFP4 raises there.
+  On main: the two `GM_02_prefix_sum` rows and the float16 convolution rows of the 23:00 train are unchanged, and
+  so is the two-card defect of the base (its fix is on Lane B's branch). The GH200's lost cells and its 31
+  attention cells are unmeasured and the work aimed at them (G1) is not on main: the Miyabi login has been down
+  since about 18:37 on December 10, so no GH200 job ran after it.
 
 ## Results so far {#board-results}
 A DuckDB summary of the recorded rows (`/tmp/krn/il/manager/board_r1.sql`, `board_r2.sql`): per folder, type and arch,

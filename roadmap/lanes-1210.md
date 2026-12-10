@@ -665,6 +665,265 @@ base `9c5dd30` against `990e80d0`, 63 files (the trunk's 36 and the 27 the diff 
   and was rerun fixed; the runner's first RTX 4090 harness session waited on the host's kbench lock until its
   bound and wrote no row.
 
+**The 05:00 train's gate, final at 05:40 Friday: nothing merged** (`results/0240-gate-0500.md`, the runner's
+log in `requests/0225-mgr-pregate-ab.md`, `results/0145-blockscaled-pregate.md`). The trunk (side a, the 23:00
+train's tree `5f006013`) against four candidates in turn, each built by merges through the five checks and the
+hook. The A/B on Thor (sm_110a) refused all four, each on a row of the gate's panel that no lane's own board and
+no review had put beside the trunk there, so `main` stays at `cab9e354` and holds nothing of this train. **Three
+of the rows that refused T3, Y and X were the gate's own and not the trees'**, found by the runner's diagnoses
+after the verdict (`results/0520-thor-causes.md`): every `matmul plan 256` row was a stale entry of Thor's
+persisted tuning store, and `softmax 6x2500` was the call probe's batch rule. X2's cell and T3's call row stand.
+
+| candidate | holds, over `0cb10c52` | refused by Thor's |
+|---|---|---|
+| T3, `int/1210` at `284d75be` | the carrier (Lane C6's block-scaled product in the library, `ae783043`), Lane B at `9f1cdd69`, G1 at `e2f9ecac`, the clip at `3d849441`, AMD at `2dbf7834`, Intel at `bf51283f` | `matmul 256 @ 256x1` 15.25 to 18.69 us (+22.6% [+21.5%, +23.7%]): stands, G1's block rule. `matmul plan 256` 15.50 to 24.15 us (+55.8%): its own kernel, kept by the plan's contest |
+| Y, `int/1210` at `30e775d7` | T3 and G1's fix `e470859f` | `matmul plan 256` 15.59 to 52.19 us: the stale store entry. `matmul 256 @ 256x1` 15.28 to 15.81 us (+3.4%, medians, no fit): stands as far as it was measured |
+| X, `train/0500` at `0449ba11` | the carrier, Lane B, AMD, Intel | `matmul plan 256` 15.42 to 70.71 us (+358.7% [+356.7%, +361.1%]): the stale store entry. `softmax 6x2500` 8.15 to 9.31 us (+14%, medians): the probe's batch rule. Neither stands |
+| X2, `train/0500b` at `36c5e916` | the carrier, AMD, Intel | `matmul 4 @ 4x1` 9.83 to 10.06 us, +2.3% [+1.5%, +3.2%] by BEST over 12 rounds: stands, one wrapper frame |
+
+X2 on the five timing devices (its own runs, nothing inherited from an earlier candidate):
+
+| device | correctness of X2: tests, passed, failed, skipped, xfailed | A/B, a against X2: faster, slower, equivalent, undecided, no estimate |
+|---|---|---|
+| RTX 5080 (sm_120a) | 905, 885, 0, 15, 5 | 0, 0, 10, 14, 0 (5 rounds) |
+| RTX 4090 (sm_89) | 905, 885, 0, 15, 5 | 0, 0, 3, 21, 0 (5 rounds; `cumsum 1048576` again at 12) |
+| RTX 3090 (sm_86, loki) | 874, 853, 1, 15, 5 | 1, 0, 9, 13, 1 (5 rounds) |
+| Thor (sm_110a) | 879, 859, 0, 15, 5 | 1, 1, 4, 18, 0 (6 rounds; the six matmul rows again at 12) |
+| M4 Pro (apple_m4 and neon) | 881, 870, 0, 6, 5 | 0, 0, 0, 21, 3 (5 rounds, the clean rerun) |
+| R9700 (gfx1201) alone | 271, 202, 64, 5, 0 | not timed |
+| Arc Pro B70 (xe2_hpg) alone | 271, 187, 79, 5, 0 | not timed |
+
+- **X2 passed everything but one cell, and it is ready for the owner**: `train/0500b` is three merges over
+  `0cb10c52` (`5838a743` the carrier, `ad33d176` AMD, `36c5e916` Intel) and merges into `main` with no conflict.
+  The cell is a plain f32 `lib.matmul` of 4x4 by 4x1 on Thor, +0.24 us a call, slower by BEST at 6 rounds
+  (+2.5% [+1.4%, +3.4%]) and again at 12. The cause is measured (cProfile on Thor, 3,000 calls, four fresh
+  processes, `trains/g0500/mm4prof/thor/`): X2 makes 100.9 function calls a call where the trunk makes 97.9, one
+  more frame (`lib/lib.py` `matmul`, the wrapper the carrier's `59ae7be9` put around the held `_matmul`) and its
+  two `isinstance` tests, and nothing else. The same row is undecided on the other four devices, each with an
+  estimate above zero (+1.3% on the M4 Pro and the RTX 3090, +2.0% on the RTX 4090, +3.5% on the RTX 5080), and
+  no other cell of the 120 is slower: Thor's `sum 4096x4096` (-4.2%) and the RTX 3090's `matmul 1024 @ 1024x1`
+  (-9.9%) are faster, the twelve call rows on Thor are within 1.4% either way. The manager set the rule before
+  the 12-round rerun (one rerun, its verdict stands, no fifth candidate) and sent the carrier back with the cell
+  at 05:26.
+- **The carrier's answer, measured and not merged** (`results/0540-floor-fix.md`): `2eb22b4f` on
+  `lane-c6/1210-floor`, one commit over X2 at 05:37: `matmul` is the held function again with the test for a
+  block-scaled operand first in its body, and `_scaled_matmul` spoils its recording. On Thor the cell is gone
+  (9.87 to 9.82 us, -0.5% [-1.4%, +0.3%] over 12 rounds, no matmul row slower), the Mac's function counts equal
+  the trunk's function by function, and the five block-scaled and held-call files pass on the RTX 5080 (165 of
+  165). It has a cost and a gap of its own: a block-scaled `lib.matmul` or `@` call on the RTX 5080 takes 1.5 to
+  2.2 us more on about 38 us (+3.8% to +6.0%), since it now passes through `Held.__call__` before it spoils; and
+  the lane's new test passes with the `spoil()` line removed, on the Mac and on the card (the runner reads a
+  second guard, `held.py` `_read_values` refusing a value that holds tensors, as the one that fires; the lane
+  reads that a `Scaled` passes it; not settled), so no committed test proves which guard keeps a block-scaled
+  call out of a recording. It had no review and no gate and
+  came after the last train's time, so it waits for the owner's next train beside X2: X2 alone costs every plain
+  product one frame, X2 with this fix costs every block-scaled call a pass through `Held`, and a form that costs
+  neither (a refusal `Held` reads before it records anything) is the lane's next step.
+- Correctness of X2, from X2's own files: 0 failed on Thor, the RTX 5080, the RTX 4090 and the M4 Pro; the RTX
+  3090's one failure is `test_tensor_core_shapes[e4m3-e5m2]` on sm_86, which fails the same way on the trunk's
+  own copy. The three files whose kernel texts a lane moved (`test_tile_ein`, `test_complex_forms`,
+  `test_complex_halves`: 27 tests a device, 26 passed, 1 xfailed) and the four block-scaled files (150 passed)
+  are clean on all five. `test_math_zeros.py` ran on the two pedro-cvlab cards only (27 passed on each) and
+  `test_leaderboard_products.py` not on the RTX 3090; side a was not rerun for these files.
+- The new cards, each alone on loki, 271 tests of 13 files from X2: the R9700 (gfx1201) fails 64, all AMD
+  coverage: 52 `exp is not available on gfx1201` (50 in `test_attention`, 2 in `test_held_calls`), 9
+  `NoCandidate` (our `matmul_epilogue` of two types, raised at `lib/lib.py:400` where a `LibraryTargetError` with
+  its four parts belongs), 2 `byte_words` (a kernel that can raise), 1 `ilogb`. The Arc Pro B70 (xe2_hpg) fails
+  79, all Intel coverage: 51 `a bf16 value ... is not available on xe2_hpg` (LLVM's SPIR-V backend lacks
+  SPV_KHR_bfloat16), 24 `the SPIR-V of kernel ... failed to build` (the SPIR-V backend stops its process), 2
+  `warp.shfl_up`, 1 `NoCandidate`, 1 `AssertionError` in `test_empty_products` (an extent-0 product from a cold
+  cache). `test_held_calls.py` there: the replay assertion is not the failing one on either card (`UNSTAGED`).
+- Corpus, device-free on eight targets, 18,584 texts of X2: of the trunk's 13,860 texts on its six targets 13,471
+  are the trunk's, 359 equal a lane tree's own text (the carrier's, AMD's or Intel's) and 24 more equal one but
+  for source line numbers; 6 are gone with a test kernel the carrier's test file no longer holds. The two new
+  targets carry 2,323 texts each, all texts T3 and X had produced, and 84 are new test kernels. No text is
+  outside these. No BEST campaign ran.
+- **Sent back by this gate, each with its cell.**
+  - **The carrier (`lane-c6/1210` at `ae783043`)**: Thor's `matmul 4 @ 4x1` above.
+  - **The tile lanes (G1 at `e2f9ecac`, the clip at `3d849441`)**: Thor's `matmul 256 @ 256x1`, 15.25 to 18.69
+    us (+22.6%), every T3 process above every trunk process. Read by the runner from the kept PTX and pass steps of
+    that call: `776ecaca`'s block of one group of lanes for a small tile gives the library's `matmul_epilogue` at
+    a product of 256 (one 16 by 16 tile) 32 threads and 2 by 4 accumulators a thread where the trunk has 128
+    threads and 1 by 2; the rule's premise, that a thread past the group only holds a copy of the tile, is false
+    for a tile a matrix product accumulates. The same row and the plan row are faster with it on the RTX 5080
+    (14.13 to 11.51 and 16.33 to 10.67 us), and the plan row on the RTX 3090. G1 answered in seven minutes with
+    `e470859f` (a kernel that holds a product keeps the tile default); with 128 threads again the call row stayed
+    3.4% over, every process above: G1's tile-run rules (`dba4d428`, `6148cdea`, `50f5b539`: "runs of 4 a lane
+    for tiles [16, 8]", four `banks` decisions) also reach that kernel, two kernels of 673 and 609 lines of PTX
+    where the trunk has one of 577. What G1 needs before it rides: a product's kernel left at the trunk's text by
+    the run rules and the block rule alike, or both chosen by a measurement on each device. Without the tile
+    lanes the call row is back (X: 15.26 to 15.00).
+  - **Lane B past the 23:00 train (`0cb10c52..9f1cdd69`)**: Thor's `softmax 6x2500`, 8.15 to 9.31 us in X and
+    8.08 to 9.36 in T3 (+14% and +15.8%, medians), and in Lane B's tree alone: bimodal by process (most at 9.3 to
+    9.4, some at 8.0). **Diagnosed after the verdict (`results/0520-thor-causes.md`): not a slower call, the probe's
+    batch.** The gate's call probe doubles its batch until one lasts 2 ms. Lane B's call is 6% faster than the
+    trunk's at every batch size (7.75 against 8.26 us at 256 calls, 9.57 against 10.17 at 512), so its 256 calls
+    fall under 2 ms in about half the processes and the probe then times 512 calls, where both trees cost 15% more
+    a call. The slow processes are exactly those that timed 512. So this row was no reason to send Lane B back,
+    and the call rows need a fixed batch before the next gate reads them.
+  - **`matmul plan 256` on Thor, which refused T3 (24.15 us), Y (52.19) and X (70.71) against the trunk's 15.4:
+    a stale entry of the persisted tuning store, not those trees' plan.** The 55 us are the device's, not the
+    host's (X's tree enqueues the call in 6.2 us against the trunk's 9.2; a call and a synchronize take 94 us
+    against 44): the plan ran krn's own `matmul_epilogue` where the trunk and X2 run cuBLASLt. The plan's contest
+    (`lib/lib.py` `Dispatcher._measure`) writes its winner to `~/.cache/krn/lib_tuning.json` under a fingerprint
+    of krn's own candidates, and Thor's file holds `ours` for `matmul f32 (256, 256, 256)` under `72a27706`, the
+    fingerprint T3, Y, X and `102a2a54` share, and `cublaslt` under the trunk's and X2's `a0e47b8b`. From a cache
+    copy without that file every one of these trees picks cuBLASLt and its plan loop reads 14.84 to 14.89 us, the
+    trunk's. The contest's own times name who stored it: T3's kernel (G1's block of one group) takes 0.0243 ms a
+    call and a synchronize against cuBLASLt's 0.0253 to 0.0299, so a T3 process in which cuBLASLt read 0.0270 or
+    more stored `ours` by the 10% rule, and Y and X, whose own kernels take 0.051 and 0.070 ms, then ran theirs
+    without a contest. Three defects, all the base's and on `main` too: the store's key does not follow the
+    kernel's source, so a winner stored by one tree is read by another; the contest ranks by one call and a
+    synchronize, where cuBLASLt reads 26 to 30 us, and a queued loop runs it in 15; and a gate that starts a new
+    tree on a host's used store measures the store. On loki and pedro-cvlab the store holds `ours` for this
+    product under every fingerprint, so X's 23.34 to 26.83 us on the RTX 3090 is not this and is not explained.
+  - **So X (the carrier, Lane B, AMD, Intel) was never shown slower by a cause of its own on Thor**, and it holds
+    Lane B's fixes and reads the floor row faster (-3.1%), where X2 reads it slower. The manager took Lane B's
+    later commits off at 04:52 on those two rows. What X still has against it: the RTX 3090 row above, the RTX
+    4090's `cumsum 1048576` at +7.5% [+3.9%, +11.1%] (the same cell read as noise in X2's 12-round rerun), and a
+    gate stopped at its refusal, with no correctness on Thor.
+  - **X from an empty store, measured at 06:04 for the next train and not merged** (`0520-thor-causes.md`, "X
+    from a cold store"): on Thor, both sides on a cache copy without the store file, 6 rounds, `matmul plan 256`
+    15.52 to 15.48 us (-0.2% [-1.3%, +1.0%]), `matmul 4 @ 4x1` 9.90 to 9.59 (-3.1% [-4.5%, -1.7%], faster), no
+    matmul row slower; of the twelve call rows none is slower and nine are faster by 2.6% to 5.4%, with
+    `softmax 6x2500` at a fixed 256 calls 8.24 to 7.80. On the RTX 3090, 12 rounds, the plan row is 26.86 to
+    26.87 (equivalent, `ours` on both sides): the earlier 23.34 to 26.83 was the card's clock (1,905 MHz on the
+    trunk's side, 1,695 on X's in that session). So the candidate the manager dropped at 04:52 reads clean on
+    Thor and the RTX 3090. It was found at 05:52, after the last train's time; a full gate of X (the RTX 5080,
+    the RTX 4090 and the M4 Pro from an empty store, the RTX 4090's cumsum cell at 12 rounds, X's own correctness
+    on five devices) did not fit before the manager's hour ended, so nothing was merged on half a gate.
+- **For the next train, in this order**: (1) gate X (`train/0500` at `0449ba11`: the carrier, Lane B at
+  `9f1cdd69`, AMD, Intel) on every device from an empty tuning store and with the call rows at a fixed batch; it
+  is ahead of X2 on every measured row and holds Lane B's fixes; (2) the tuning store's key and the contest's
+  latency ranking, the base's, before any gate trusts a plan row again; (3) the floor: a plain product's frames
+  without a pass through `Held` for a block-scaled call (`lane-c6/1210-floor` has half of it), needed only if X2
+  is taken instead of X; (4) G1, once a matrix product's kernel is left at the trunk's text or its block is
+  chosen by a measurement on each device, then the clip.
+  - Wrong readings on the way: at 04:16 the manager took the plan row for G1's too (the bisect had covered the
+    call row's launch shape only) and ordered a one-predicate fix that could not cure it; at 04:52 the manager
+    read the plan row as the carrier and Lane B acting on each other, because every tree that held both was slow
+    and each alone was not, when what those trees shared was a store key; nobody ran a candidate from an empty
+    store until 05:46; the
+    "carrier alone" trees of two bisects were not the trunk plus the carrier (the lane's tip is based on
+    `7fdfa845` and lacks `f50dfe60` and `5f7f4317`; the other was an earlier carrier version), so a `conv 2x4x64`
+    row at 1.66 was the missing 23:00 fix. A bisect by a lane's own tree names that tree's base first.
+- **What main does not have today, and where each piece is whole**: the block-scaled product and NVFP4 in the
+  library, the AMD backend and the Intel backend (`train/0500b`); M1's tile step (6.3 to 2.1 ms on the M4 Pro),
+  the blocked flash prefill (2.2 times on sm_86), the desktop cards' gain on the two 256 rows (`lane-g1/1210` at
+  `e470859f`) and the clip (`lane-g6-clip/1210` at `3d849441`, only after G1 at or after `4e6ef2bc`); Lane B's
+  two-card fix (a library contest timed on the operands' card, `a0100a3c`), a vendor library's session per thread
+  and device, the contest's bound by free memory and its out-of-memory handling (`957da91d`), the reentrant pool
+  locks, the spares fixes, the scope's device for `new_column` and `jnjnp_zeros`, and the contest under the
+  caller's settings (`lane-b/1210` at `9f1cdd69`). `int/1210` at `30e775d7` holds all of them merged (candidate
+  Y). The candidates are their own branches so that `main`'s history holds no merge and revert of a refused lane
+  and each merges later in the plain way; `train/0500b` departs from the brief's branch name `int/1210` only.
+- On `train/0500b`, sent back before this gate and returned fixed, each with its cell:
+  - the carrier's 35 small MX cells on the RTX 5080 at 2.4 to 3.0 of the trunk's (01:42; nobody had put the
+    carrier's rows beside the trunk's until then): a plan that holds its launches (`7d67932d`), 36 Python calls a
+    call where `lib.matmul` took 217;
+  - `L1_011_4d_tensor_matrix_matmul` mid mxfp4 at 1.07: a product whose k is one step runs one instruction a
+    step in one stage (`7b331020`), 0.96 on all three MX types after;
+  - nvfp4 `L1_003_batched_matmul` at 20 times its mxfp4 row (129 ms at kb): 6.47 ms after, against mxfp4's 6.49;
+  - a plain f32 `matmul 4 @ 4x1` at +14.9% on the M4 Pro (the early panel of 03:04; +6.6% on the RTX 3090, +7.4%
+    on Thor): the carrier's `lib/lib.py` had put a wrapper frame, a second `place`, a generator and five more
+    values for `held` to read on every plain product (690 and 620 Python calls on neon and apple_m4 against the
+    trunk's 537 and 525); `59ae7be9` returns 535 and 520 and the M4 Pro's cell, and leaves the one frame Thor
+    still sees;
+  - Thor's failure on the trial tree: the NVFP4 host test's guard (`ef300baa`; sm_110a converts fp4 by its own
+    `cvt` and has no block-scaled `mma.sync`, so `.scaled` raises the right `TargetError`);
+  - the unit review's three fixes (`e9635489`, `546374db`: the stream owner check ahead of the allocation; tests
+    that kill a halved span and the 2X row's run halved, two mutants that kept every value right), and a test
+    parameter shadowed by a loop variable (`ae783043`);
+  - on the new backends: `hipMalloc`'s and Level Zero's out-of-memory results as `MemoryError`, and the held-call
+    test naming the vendors with no staged launch (`UNSTAGED`).
+- **On `train/0500b`, kept slower knowingly by the manager** (the owner should read this before merging it; the
+  rule sends a change that slows a cell back, these were sent back twice and what is left is outside the
+  carrier's files): on the RTX 5080 against the trunk, 32 of the 39 small MX cells of the encoded matmul rows at
+  1.07 to 1.31 (+1.7 to +3.6 us a call), and `L1_008_matmul_irregular_shapes` at kb in mxfp6 (1.05) and mxfp8
+  (1.06). The trunk's rows ran a bench-local kernel called directly; the trunk's library has no block-scaled
+  product, so no library call a user had is slower. Mid: 0 cells slower, 6 faster. Measured at 02:30 on a trial
+  tree with the same carrier kernels (`results/0145-blockscaled-pregate.md`, Section 2), not rerun on X2.
+- **What `train/0500b` adds, measured**: NVFP4 products run natively on the RTX 5080
+  (`kind::mxf4nvf4 ... scale_vec::4X ... ue4m3`), by `a.scaled(sa) @ w.scaled(sw).transpose()`, `lib.matmul` and
+  `lib.plan_matmul`, matrices and stacks, checked against the float64 product of hand-decoded codes and scales
+  by an independent review at the carrier's head (312 of 312 early-return cases, 90 of 90 whole, ragged and odd-k
+  cases, plan equal to call bit for bit; worst error 1.01 units of 2^-23 of the sum of magnitudes for fp4, 3.78
+  for MXFP8). The 12 nvfp4 cells a size of the encoded matmul rows exist for the first time: 13.6 to 28.2 us at
+  small, 0.80 and 0.86 ms at mid on the two problems rerun, 4.45 to 6.75 ms at kb on the three rerun; NVFP4 at
+  4,096 cubed runs in 1,371.9 us (0.85 of cuBLAS's bf16 time, 11% of the unit's raw rate). A float under 8 bits
+  runs on the target's own instruction or raises `TargetError`; nothing decodes it (owner, 18:17). krn compiles
+  and runs kernels on an AMD card (gfx1201 through HIP) and an Intel card (xe2_hpg through SPIR-V and Level
+  Zero) for the first time.
+- Cells: a train closes no board cell, since only a BEST campaign decides one and none ran; with no merge the
+  board's code is the 23:00 train's.
+- Left, by cause (each measured on a device or read in the code, and marked which; the items on the block-scaled
+  product and the two new cards are about `train/0500b`, the rest about `main`):
+  - **A bound launch restarts by the generic start** (measured, cProfile on the RTX 5080): a plan's call of a
+    block-scaled product is 36 Python calls where the bare kernel's kept launch is 22; the 14 are
+    `Bound.__call__` and `Launcher.restart` (stream lookups, `require_current` twice, `CoreKernel.launch`,
+    `Encoded.start`, `_enqueue`, `record_launch_device`, `note_traps`) against `Hot.take` and `PinnedCall`. It is
+    what leaves 32 of the 39 small MX cells 1.07 to 1.31 of the trunk's bench-local kernel. The launcher's.
+  - **A runtime float is matched bit for bit as a key of the kept launch** (measured, six-case cProfile on the RTX
+    5080 at 512x1024x2048): a call whose float differs from every kept one searches every recent launcher
+    (`kernel.py` `Recent.match` and `_matched`, 1,620 calls a round) and builds its launch anew, about 1,500 Python
+    calls. An NVFP4 `@` call whose tensor scale changes a call pays it (1,895 calls and 726 us against 446 and 262
+    at one scale; MXFP4 given the same 16 scales pays 2,083 and 763), a plan does not. General: any kernel called
+    with a runtime float that changes. The launcher's (`runtime/launcher.py`, `frontend/kernel.py`).
+  - **`L1_008_matmul_irregular_shapes` at kb, mxfp6 and mxfp8, 1.05 and 1.06 of the trunk** (the ratio measured;
+    the cause read and computed, not timed): the bench pads k = 2,949 to 2,976; the trunk's kernel issues 93
+    instructions of 32 of k a tile, the library's span of 128 gives 24 steps of 4, so 96 a tile, 3 of them reading
+    zero codes past k (+3.2%), behind a two-stage ring; the rest of the 5 to 6% is not accounted for.
+  - **`L1_007` small-k**: the kernel is bound by its stores (Nsight, `results/1815-c6-nsight.md`), not by the unit.
+  - **The public `@` form on a card without the block-scaled instruction**: sm_110a (Thor) converts fp4 by its own
+    `cvt` and has no block-scaled `mma.sync`, so `.scaled` of NVFP4 raises `TargetError` there; whether a product
+    of sub-8-bit codes may run through the card's own `cvt` and the float16 unit is open with the owner.
+  - **The block-scaled unit's test gaps and wording** (unit review, final at `ae783043`): a z > 1 stack shared
+    between two plans of one shape survives every committed test (wrong only in concurrent use; the review's
+    two-thread probe catches it 1 time in 40) and so does a plan that does not re-enter its stream; an 8-bit plan
+    can differ in bits from the call when the call's contest chose the decoded body; two errors print a raw
+    dtype. On the trunk too: the reduced-precision warning names its caller by `sys._getframe`, which on a cold
+    call is krn's own line, so `warn_once` keys every call site alike; `epilogue=BIAS` with no bias on neon is not
+    refused and reads what it was never given; with both pedro-cvlab cards visible a plain f32 matmul on the RTX
+    5080 hits `CUDA_ERROR_ILLEGAL_ADDRESS` after cross-device refusals (one card alone is clean).
+  - **AMD (the R9700 alone)**: the 64 failures above; 133 math cases of 9 core functions have no AMD row (`exp2`
+    94, `fma` 9, `erfc` 8, `log2` 6, `erf` 6, `pow` 5, `trunc` 2, `floor` 2, `copysign` 1); no staged launch on
+    HIP, so a held call never replays there; `made_bytes()` and `free_bytes()` are not implemented.
+  - **Intel (the Arc Pro B70 alone)**: the 79 failures above; `spirv()`'s `subprocess.run` has no timeout; no
+    staged launch on Level Zero; `level_zero_backend._Storage.__del__` reads `self.address` after a constructor
+    that raised; Intel's merge moves two test kernels' texts on the six older targets
+    (`test_complex_forms.tiles`, `test_complex_halves.tiles`).
+  - **Both new backends lack their extras in `pyproject.toml`** (`amd = ["llvmlite>=0.50,<1"]`, `intel` plus
+    llvmlite): a lock change, the owner's decision. `rocm-device-libs-21` on loki needs root (`NEEDS-OWNER.md`
+    item 1). The Intel `zeInit` defect is not yet filed upstream.
+  - **The base's defects whose fixes are on Lane B's branch**: a library contest timed on the thread's default
+    device and not the operands' card (the wrong card's product, Xid 31 on the RTX 4090 with two cards); a vendor
+    library's session kept per thread, not per thread and device; a convolution contest that holds 19.3 GB of a
+    24 GB card at a 64 MiB output; the device pools' lock hanging under free-threaded Python; `new_column` and
+    `jnjnp_zeros` made on the default device, not the scope's.
+  - **Thor compiles `ai_zeros` in 378 s on the trunk** (`il/passes/constants.py` `_named` remapping regions; 152 s
+    on the Mac): a compile-time limit of the trunk, not a wrong answer.
+  - **The GH200**: none of its 31 attention cells and none of its 193 lost cells is measured by this train, and
+    the tile lanes' work for it is not on main. The Miyabi login has been down since about 18:37 Thursday; jobs
+    4456559, 4456562 and 4456588 hold evidence nobody has collected, and 4455866 was queued.
+  - Small and unowned: Lane A's agreement bounds (`GM_02` `ulp = 32`; the float16 convolution `rtol`); packed
+    layout rows padded to whole bytes; the stale docstring of `narrow.py` `refuse_product`; MXFP8 under
+    device-graph capture; the `refuse_unscaled` why-text on sm_120a; duplicate facts `fragment_lanes` and
+    `fragment_converts`. With the tile lanes: the raise beside a second tile's test of the scalar `Raise` half,
+    the infinity-in-V-as-NaN gap of attention in f16 and bf16, G1's plain prefill cell 9% unexplained and its 4 KB
+    staging margin, the G6 split's fix `cf9a07c6`.
+- Not run by this gate: gold, a GH200 (the Miyabi login), a board, side a of X2's correctness files,
+  `test_math_zeros.py` on Thor, the RTX 3090 and the M4 Pro, the small block-scaled section of `0145` on X2, and
+  Lane B's `test_two_device_calls.py` and `test_library_contest.py` (not in X2's tree). Y's gate was partial (the
+  matmul and call rows on three cards, no correctness) and X's was stopped at its refusal.
+- Slips inside the gate: the early panel showed Thor's slower rows at 03:49 and the manager acted on the floor
+  row only, so T3 was built with the tile lanes in it; the manager's two wrong readings above; the runner's
+  corpus differ ran on the Mac under its timing marker, so X2's first Mac A/B is void and was rerun clean; a
+  lane's own tip was timed as "the carrier alone"; the plan row's 70 us was first read as host time; a profile
+  script that had died printed exit 0 and was rerun a minute later; Thor's queue was rewritten four times between
+  04:41 and 04:50 after a correctness run started behind a timing session; two counts were corrected in the log
+  (the B70's causes, the first corpus classification); the unit reviewer ran one Mac pytest in the background of
+  a command and its card windows under the runner's marker without the runner's answer.
+
 ### Found on the way {#together-found}
 
 What the lanes found outside their own files, each measured by the lane named and none fixed today unless it says so.
