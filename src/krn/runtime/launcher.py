@@ -347,10 +347,11 @@ class Hot:
         """How `values` match the held call's, None for a call that does not.
 
         EXACT at once when every held tensor, struct and other value is the very object of `values` and each partial
-        binds what it bound, else by comparing (`_near`).
+        binds what it bound, else by comparing (`_near`). The reference of a tensor that died or that a held call
+        replayed returns None, so None is never the held object.
         """
         for at, ref in self._held:
-            if values[at] is not ref():
+            if (value := values[at]) is not ref() or value is None:
                 return self._near(values)
         for at, kept in self._others:
             if values[at] is not kept:
@@ -365,7 +366,8 @@ class Hot:
         """How `values` that are not the held call's very objects match it (`_tensors_match`): each struct of tensors
         is the same object, each partial binds what it bound, and each other value is the same (`matches_kept`)."""
         if (
-            any(struct() is not values[at] for at, struct in self._structs)
+            any(values[at] is None for at, _ in self._held)
+            or any(struct() is not values[at] for at, struct in self._structs)
             or not self._binds(values)
             or (self._others and not all(matches_kept(held, values[at]) for at, held in self._others))
         ):

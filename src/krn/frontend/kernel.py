@@ -404,6 +404,8 @@ class Recent:
     @staticmethod
     def _matched(held: Held, value: Keyword) -> Match | None:
         """How one value matches what holds it, or None."""
+        if value is None:  # what a dead reference returns, and no value a call is held by
+            return None
         if isinstance(binding := held[0], Binding):
             return Match.EXACT if binding.binds(value) else None
         if not isinstance(tensor := held[0], weakref.ref):
@@ -463,9 +465,10 @@ class Recent:
 
 
 def _is_held(held: Held, value: Keyword) -> bool:
-    """Whether `value` is the very object `held` holds: the same tensor, or the same number or type."""
+    """Whether `value` is the very object `held` holds: the same tensor, or the same number or type. Never None, what
+    the reference of a tensor that died returns, and the key of a struct's."""
     holder, key = held
-    return key is value or (type(holder) is weakref.ref and holder() is value)
+    return value is not None and (key is value or (type(holder) is weakref.ref and holder() is value))
 
 
 def sharing(values: Iterable[Keyword]) -> tuple[int, ...]:
