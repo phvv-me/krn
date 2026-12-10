@@ -58,10 +58,10 @@ def fold_all[E: T.Scalar](x: Vector[E], out: Vector[E], *, op) -> None:
 
 
 @kernel
-def fold_rows[E: T.Scalar](x: Matrix[E], out: Matrix[E], *, op) -> None:
+def fold_rows[E: T.Scalar](x: Matrix[E], out: Vector[E], *, op) -> None:
     """`op` of each row. A row is contiguous, so the compiler gives a long one a block, or cuts it into chunks."""
-    for r in items(out.shape[0]):
-        out[r, 0] = op(x[r, :])
+    for r in items(out):
+        out[r] = op(x[r, :])
 
 
 @kernel
@@ -154,12 +154,12 @@ def _along(source: Tensor, op: Reduction, axis: int, keepdims: bool, out: Dtype)
     rank = len(source.shape)
     kept = [a for a in range(rank) if a != axis]
     if op not in ARGUMENTS and axis == rank - 1 and _dense(source):
+        # a held call remakes every view at every call, so the rows of a matrix and the result of its rows are no view
         rows = prod(source.shape[:-1])
-        folded = source.device._empty(source.dtype, rows, 1)
-        lines = source if rank == 2 else source._reshape((rows, source.shape[-1]))  # a held call remakes each view
-        fold_rows(lines, folded, op=_WHOLE[op])
+        folded = source.device._empty(source.dtype, rows)
+        fold_rows(source if rank == 2 else source._reshape((rows, source.shape[-1])), folded, op=_WHOLE[op])
         shape = (*source.shape[:-1], 1) if keepdims else source.shape[:-1]
-        return folded._reshape(tuple(shape))
+        return folded if shape == (rows,) else folded._reshape(tuple(shape))
     order = [*kept[:1], axis, *kept[1:]]
     view = source.transpose(*order)
     lifted = {1: (1, *view.shape, 1), 2: (*view.shape, 1), 3: view.shape}[rank]
