@@ -1,11 +1,12 @@
 """NVFP4 GEMV in krn through the instruction itself, `mma.sync ... kind::mxf4nvf4.block_scale.scale_vec::4X`
 (`krn.lang.nv.mma_sync_m16n8k64_mxf4nvf4`): a block multiplies a 16-row tile of one batch entry, the matrix as the A
 operand and the vector as column 0 of B (the other seven columns repeat it and are dropped). Its `WARPS` warps take
-turns along k, `SUMMED` instructions at a time, so together they read each row in runs of 1 KiB. Each lane loads
-its registers straight from device memory as 32-bit words of eight codes, and its scales as words of four, with no
-stage. Each partial sum chains `SUMMED` instructions, whose unit adds toward zero, before an f32 total takes it; the
-warps' totals meet in shared memory and the tile is written as float16. The codes and the scales reach the kernel as
-u32 views of the bytes every library is given, the scales in the plain (rows, k / 16) layout."""
+turns along k, `SUMMED` instructions at a time, and meet at a barrier after each turn, so together they ask for each
+row in runs of 512 bytes at once. Each lane loads its registers straight from device memory as 32-bit words of eight
+codes, and its scales as words of four, with no stage. Each partial sum chains `SUMMED` instructions, whose unit adds
+toward zero, before an f32 total takes it; the warps' totals meet in shared memory and the tile is written as float16.
+The codes and the scales reach the kernel as u32 views of the bytes every library is given, the scales in the plain
+(rows, k / 16) layout."""
 
 import numpy as np
 from kbench import setup
@@ -19,7 +20,7 @@ from tests.bench.B1_nvfp4_gemv.common import e4m3
 
 SUMMED = 2  # the instructions of k each partial sum chains (the unit rounds each add into it toward zero)
 ROWS = 16  # the rows of A one instruction multiplies
-WARPS = 16  # the warps of a block, which share its tile's k: few rows in flight on an SM, in long runs
+WARPS = 8  # the warps of a block, which share its tile's k: few rows in flight on an SM, in long runs
 
 
 @kernel
@@ -35,19 +36,22 @@ def gemv(a, b, sa, sb, out) -> None:
     steps = a.shape[2] // 8
     whole = steps - steps % SUMMED
     low, high = T.f32(0), T.f32(0)
-    for group in range(SUMMED * w, whole, SUMMED * WARPS):
-        c0, c1, c2, c3 = T.f32(0), T.f32(0), T.f32(0), T.f32(0)
-        for step in range(group, group + SUMMED):
-            word = 8 * step + q
-            c0, c1, c2, c3 = nv.mma_sync_m16n8k64_mxf4nvf4(
-                (a[n, top, word], a[n, top + 8, word], a[n, top, word + 4], a[n, top + 8, word + 4]),
-                (b[n, word], b[n, word + 4]),
-                (c0, c1, c2, c3),
-                sa[n, scaled, step],
-                sb[n, step],
-            )
-        low += c0
-        high += c2
+    for turn in range(0, whole, SUMMED * WARPS):
+        group = turn + SUMMED * w
+        if group < whole:
+            c0, c1, c2, c3 = T.f32(0), T.f32(0), T.f32(0), T.f32(0)
+            for step in range(group, group + SUMMED):
+                word = 8 * step + q
+                c0, c1, c2, c3 = nv.mma_sync_m16n8k64_mxf4nvf4(
+                    (a[n, top, word], a[n, top + 8, word], a[n, top, word + 4], a[n, top + 8, word + 4]),
+                    (b[n, word], b[n, word + 4]),
+                    (c0, c1, c2, c3),
+                    sa[n, scaled, step],
+                    sb[n, step],
+                )
+            low += c0
+            high += c2
+        block.sync()  # the warps' next turn asks DRAM for each row's next 512 bytes at once
     for last in range(whole + w, steps, WARPS):  # the steps past the last whole group, one a warp
         at = 8 * last + q
         c0, c1, c2, c3 = nv.mma_sync_m16n8k64_mxf4nvf4(
