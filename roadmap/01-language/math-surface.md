@@ -100,6 +100,9 @@ touches `krn.math`, and they replace the half tables and the table rule of the n
 3. **No native function: build it from first principles in the type**, from operations that exist, for the halves
    and for the floats of 4, 6 and 8 bits, and compare the speed with a table. A type emulated on some hardware warns
    at compile time. No compile error for a half or a narrow operand: `exp` and `log` in every precision come first.
+   **Superseded on 2026-12-10 for floats under 8 bits** (owner: "we had already decided that emulated types under 8
+   bits raise error"): the floats of 4 and 6 bits run on a target's own instruction or raise by name, in a kernel
+   and in the library alike; a half and the 8-bit codes keep this line ([lanes-1210.md](../lanes-1210.md#lanes-goal)).
 4. **`mulhi` runs in the precision of its operands or raises**; it widens today.
 5. **One oracle for all precisions** in the tests (mpmath, with python-flint as a second), the conversion applied to
    its value; then each failing operation is studied and its error reduced.

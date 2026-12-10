@@ -308,6 +308,24 @@ held to here, so that "done" is read from a card and not from a hand-in:
   onto the library only if both are committed by 23:30. **This half is not done while the General decodes at the
   board's mid and kb sizes on the card that has the instruction**, or until each such class carries its measured
   cause.
+  **Corrected by the owner at 18:17:** "nvfp4 should never been enabled on mac... it should just raise an error, we
+  had already decided that emulated types under 8 bits raise error." The 17:20 line above ("the decoded route
+  elsewhere, named") and the 18:05 decision to let the General contest a decoded body were the manager's errors
+  against that standing decision. What the half is held to from here: **a type under 8 bits (the e2m1 codes of NVFP4
+  and MXFP4, the 6-bit MX codes, packed `f4e2m1x2`) runs on the target's own instruction or raises krn's compilation
+  error, naming the format, the target, why the hardware lacks it and what to do instead; nothing decodes it, on
+  any device.** So the scaled product of such codes has one body, the unit's: on sm_120a it runs the instruction
+  at every size (sm_121a by the target table, not run today), and on the Mac's two places, sm_86, sm_89, sm_90a,
+  Thor and any CPU place it raises, as do `quantize_nvfp4`, `dequantize_nvfp4`, `Tensor.scaled` over such codes, a
+  device tensor of the packed type and the tensor's `@`. MXFP8's 8-bit codes keep their decoded body and its
+  contest. The board lists NVFP4 and MXFP4 rows for sm_120a and sm_121a only. Lane C changed course at 18:20:
+  first an audit (`handins/c-emulated.md`, due 19:15) of what the train's tree `990e80d0` and its own branch let
+  run on a target without the instruction, and of what the base already emulated before today; then the fix. The
+  merge of `int/1210` into `main` is held until that audit is answered and fixed. With one body, C6's kernel is the
+  whole of the speed: the half is done when the path from an f32 tensor through `quantize_nvfp4`, the product and
+  `dequantize_nvfp4` is correct against float64 on the RTX 5080 on the instruction at every size of the board,
+  raises by name everywhere else, the rows call the library, and the unit's rate at each shape class is either
+  past bfloat16 through cuBLAS on the same operands (a yardstick, never a route) or carries its measured cause.
 - **The GH200 is fully optimized** when the GPU line of `tests/hardware/board_share.py` holds every cell, or each cell
   left carries its measured cause and the construct it waits for, and no cell of the gate's panel is slower on the
   GH200 at any train. Read again from the lake at 16:20 (G0), the line holds 1,433 of 1,626 cells within the 1.43
@@ -751,8 +769,67 @@ What the lanes found outside their own files, each measured by the lane named an
 - **The scaled product is never pinned to the instruction** (manager, 18:05, by the house rule for `@`): the
   General's contest keeps the faster correct body a class, `explain_matmul` names it, and a board row calls the
   library. A row that calls the instruction directly where the decoded route is faster is a slowed cell and is sent
-  back.
+  back. **Withdrawn at 18:17 for types under 8 bits** by the owner's correction ([#lanes-goal](#lanes-goal)): for
+  them there is no decoded body to contest, on any card, and the board had no decoded row to slow, since it refuses
+  a sub-byte cell that decodes. The contest stands for 8-bit codes only.
+- **No emulation of a type under 8 bits (owner, 18:17, restating a standing decision):** "nvfp4 should never been
+  enabled on mac... it should just raise an error, we had already decided that emulated types under 8 bits raise
+  error." The manager did not find that decision's text in CONTRIBUTING or the roadmap; it is written into
+  CONTRIBUTING and the agents' rules with this entry, and Lane C's audit says what the tree emulated before today.
 - **Step 4 of C5c** (B1's folder on the library) needs packed codes, stacks and a matrix-vector body in the
   operand's product. Order decided at 18:07: the evidence for the 23:00 candidate, packed codes, stacks, and the
   matrix-vector body only if the first two are committed by 23:30; otherwise B1 keeps its own kernel on the
   instruction and the step is named as left.
+- **How far the 18:17 rule reaches, from Lane C's audit** (`handins/c-emulated.md`, 18:23). The decision was
+  written only for the board: [leaderboard-pytest.md](05-profiling/leaderboard-pytest.md), "Sub-byte benchmark
+  cells require both native hardware and a native kernel for the operation", which kbench enforces ("sub-byte
+  emulation is disabled for benchmarks"). The library on main did the opposite before today: `quantize_nvfp4`,
+  `dequantize_nvfp4` and `dequantize` ran on every device (since 11-17), `lib.matmul` widened plain fp4 and fp6
+  tensors to f16 with a warning (README), packed parameters were packed on every device, and three tests asserted
+  emulated products. The train's tree `990e80d0` added no source path, but kept the bench's decode fallback
+  (`block_products.product_plan`) and added a test that asserts its decoded answer for MXFP4 and MXFP6 on the Mac
+  and the RTX 4090. Applied tonight: all of those raise by name on a target without the instruction; the train
+  takes a small diff for its two items before it merges into main. **Applied from 18:45 by the manager's reading, told to the owner:**
+  a conversion or an operation on a float under 8 bits inside a kernel computed in a wider type with a warning on
+  every device, by the owner's line of 11-18 ([math-surface.md](01-language/math-surface.md): "A type emulated on
+  some hardware warns at compile time. No compile error for a half or a narrow operand"). The two statements
+  disagree for floats under 8 bits; the newer one is categorical, so it governs: the conversion itself
+  (`_narrow_cast`) raises where the target has no instruction for it, which makes the quantizers, a plain `@` of
+  narrow tiles and `lib.matmul` raise through it, and the feature table reports the type as refused there. Half and
+  8-bit codes keep the warning. The independent review lists nine paths, every one already on main
+  (`reviews/c-c5.md`); Lane C closes them on its branch with the tests and example 218 that asserted the software
+  route.
+- **Lane B's review, final at 18:25** (`reviews/b-b1-fixes.md`): the four fixes PASS WITH FIXES (one, in the
+  test: `test_held_calls.py` asserts a hold that a vendor body winning the General's contest never gives, 2 of 7
+  runs under load on the Mac), the four later commits to `9e758449` and the test-only `f7a8be60` PASS (about 1.47
+  million comparisons against NumPy on the Mac and the RTX 3090, 0 bad; mutants show two invariants no test pins,
+  the elision's offset rule and CCCL's initial value reset). A behavior change it names: `Lib(mode="vendor")` now
+  refuses by name where cuDNN or CCCL cannot take a call, where krn's own body ran before. Lane B adds the three
+  test items and rides at 23:00.
+- **Lane F handed in at 18:22** at `56a03c52` (`handins/f-backend.md`), three hours early: the Arc Pro B70 is listed
+  and runs krn kernels through llvmlite's SPIR-V and Level Zero; nodes 0.1, 0.2 and 1.1 pass or refuse by name
+  (13, 73 and 13 refused, 135), five vendor bugs with repros (LLVM 22.1's SPIR-V backend corrupts later modules in
+  one process, worked around with a writer process a module). Unreviewed. One reviewer took Lanes E and F together
+  at 18:24 for the 05:00 train.
+- **Miyabi's login went away at about 18:37** (g-runner's last contact 18:35; `ssh -O check miyabi-g` finds no
+  socket at 18:46). Three jobs were running and keep their evidence on the cluster (4456559 the decode's pairs,
+  4456562 the prefill's pairs, 4456588 the leaders of the tiny cells); the whole-card job 4455866 stays queued.
+  Nothing can be submitted or collected until the owner logs in again, and nobody asks for a code (the brief).
+  Until then Lane G proves its changes device-free on `sm_90a` and on the RTX 3090 and RTX 4090, g-runner holds
+  every request as a submit-ready step in order, and no GH200 cell is called closed from another card's number.
+- **The 18:00 train's own fix, on `int/1210` at `f0df188a` (19:16).** Lane C's diff makes the bench's
+  `product_plan` raise by its reason for codes under 8 bits (no instruction on the target, naming the targets
+  that have one; or a form the bench's kernel does not take yet), MXFP8 still decodes, and the plan test asserts
+  both refusals. 24 of 24 on the RTX 5080, RTX 4090, RTX 3090 and the M4 Pro (request 1827); the five checks pass.
+  A kbench session on the RTX 4090 at `990e80d0` refuses all 45 sub-8-bit rows before setup (request 1900), and
+  the family file's overrides keep the symmetric, diagonal and scalar problems off the RTX 5080's native list, so
+  the board itself admitted no emulated row; the review's decoded rows were direct calls of the folders'
+  functions. The merge into main waits only for the gate's final.
+- **G1a's review found two blocking defects and three slower cells** (`reviews/g1-loads.md`, provisional at
+  19:08): `dba4d428` applies a tile shape's run to a complex tile of the same shape, which then refuses
+  (`vec<2, c64>`), and the suite hides it because `conftest.py` turns an IL refusal into an xfail; `776ecaca`'s
+  one warp a block does not see a scalar atomic, whose count is the block's thread count (128 to 32). Slower on
+  the GH200 slice at `dba4d428`: transpose at 1,000 by 1,000 float32 +26% and bfloat16 +15%, softmax bfloat16
+  +12%. All sent back to g-pipe ahead of the prefill. The rule added for every lane: a kernel that printed on the
+  base and refuses on the head is a regression even when pytest shows a skip; hand-ins compare the corpus and
+  report skipped and xfailed counts base against head.

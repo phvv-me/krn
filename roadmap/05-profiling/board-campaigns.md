@@ -322,6 +322,18 @@ How the tree is worked:
      version launches a 4 by 1,024 tile over a 10 by 10 input where Mojo's launches one block of 256 threads. Piece
      G6 measures it and builds the mapping by size class. Softmax and the layer norm also allocate their result each
      call (1.52 µs on Grace) where Mojo's version writes into a buffer it kept.
+     **Corrected at 18:40 by G6's measurement** (PBS 4456480, `nsys` over 20,400 calls a cell on a quarter slice,
+     `handins/g6-status.md`): the sentence above generalized two kernels to 30 cells and is wrong for most of them.
+     A block of 32 threads that copies takes 864 ns on the device, which is the floor; krn's kernels at the smallest
+     size take 0.96 to 1.5 µs (`runs`, `sum_over_dim1`, `cumsum_rows`, `matmul_epilogue`, `tile_softmax`,
+     `tile_lines`), the device idles 3.4 to 11.6 µs before each launch, and gelu at a 4 by 1,024 tile against a 4
+     by 16 one is 5.37 against 5.32 µs a call. So **the 21 cells are host-bound**: krn's call is 5.2 to 6.7 µs
+     (10.1 and 11.6 for softmax and the layer norm) against leaders at 1.7 to 2.9, and the path outside the driver
+     for a held launch of the same tensors is Lane B's, raised in its order. Only gelu also loses device time to its
+     launch shape (16,850 warp instructions in a 4 by 1,024 tile against 669 in 4 by 16; 2.4 to 2.9 µs against about
+     1.1), which G6's `clip` pass removes by cutting a tile axis no operation moves along to the extent's size
+     class, with no new specialization. M1's nine small cells are device-bound as written: 40 µs of 128 dependent k
+     steps in one warp, waiting for k split by the size class.
    - **The host bounds the calls that take a kernel's held launch with a new tensor.** Masked cumsum's call is 39.5
      µs for 2.0 µs of device time and about 5 of driver calls: `Hot.take`'s path for a similar call (`_near`,
      `sharing`, `matches_kept`, `_hold`) is 19.4 of 33.2 profiled seconds. Every library call that allocates its
