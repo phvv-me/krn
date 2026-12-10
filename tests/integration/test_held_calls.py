@@ -11,11 +11,20 @@ import pytest
 
 import krn
 from krn import Lib, Matrix, T, Tensor, Vector, configure, items, kernel, la, math
+from krn.lib.convolution import Conv
 
 # the calls within which a held function holds a call and replays it: its first calls time its bodies, which spoils
 # their recordings, and the calls after such two run unrecorded for 64 (`krn.lib.held`)
 CALLS = 200
 ROWS = 6
+IMAGES, CHANNELS, FILTERS, TAPS = 2, 4, 6, 3
+WEIGHTS = np.random.default_rng(3).uniform(-1, 1, (FILTERS, CHANNELS, TAPS)).astype(np.float32)
+
+
+@kernel
+def rescale_images(x: Tensor[T.f32, T.L[3]]) -> None:
+    for i, j, k in items(x):
+        x[i, j, k] = x[i, j, k] * 2.0 - 0.5
 
 
 @kernel
@@ -28,6 +37,9 @@ def rescale_rows(x: Matrix[T.f32]) -> None:
 def rescale_vector(x: Vector[T.f32]) -> None:
     for i in items(x):
         x[i] = x[i] * 2.0 - 0.5
+
+
+RESCALES = {1: rescale_vector, 2: rescale_rows, 3: rescale_images}
 
 
 def _softmax(x: np.ndarray) -> np.ndarray:
@@ -44,12 +56,22 @@ def _cumsum(x: Tensor) -> Tensor:
     return x.cumsum(axis=0)
 
 
+def _convolve(x: Tensor) -> Tensor:
+    """The convolution of `x` by `WEIGHTS`, padded by one, the filter uploaded anew at each call."""
+    return Conv(padding=1)(x, krn.tensor(WEIGHTS, device=x.device))
+
+
+def _convolution(x: np.ndarray) -> np.ndarray:
+    windows = np.lib.stride_tricks.sliding_window_view(np.pad(x, ((0, 0), (0, 0), (1, 1))), TAPS, axis=2)
+    return np.einsum("nclk,fck->nfl", windows.astype(np.float64), WEIGHTS)
+
+
 # each case's call, its NumPy reference, its shape and the library settings it runs under. A shape is the case's own,
 # so that its calls are held in its own loop and not answered by an earlier case's recording. The three after the
 # cumsums reduce a tensor a call made or a transposed view of one it was given, which a replay must view at the very
-# tensor the call made. `mode="vendor"` pins the vendor's body of a host function: CUDA-Python's device scan on an
-# NVIDIA GPU, whose call krn holds, and MPSGraph's on an Apple one, whose call spoils a recording, so that it is held
-# on an NVIDIA GPU alone
+# tensor the call made. `mode="vendor"` pins the vendor's body of a host function: CUDA-Python's device scan and cuDNN's
+# convolution on an NVIDIA GPU, whose calls krn holds, and MPSGraph's on an Apple one, whose calls spoil a recording, so
+# that they are held on an NVIDIA GPU alone; `mode="ours"` pins krn's own kernels
 CASES: dict[str, tuple[Callable[[Tensor], Tensor], Callable[[np.ndarray], np.ndarray], tuple[int, ...], Lib]] = {
     "softmax": (la.softmax, _softmax, (ROWS, 10), Lib()),
     "layer norm": (
@@ -79,6 +101,8 @@ CASES: dict[str, tuple[Callable[[Tensor], Tensor], Callable[[np.ndarray], np.nda
         (ROWS, 15),
         Lib(),
     ),
+    "convolution by krn's kernels": (_convolve, _convolution, (IMAGES, CHANNELS, 64), Lib(mode="ours")),
+    "convolution by the vendor's": (_convolve, _convolution, (IMAGES, CHANNELS, 65), Lib(mode="vendor")),
 }
 
 
@@ -88,7 +112,7 @@ def test_a_held_call_answers_from_its_inputs_as_they_are_at_each_call_on_every_d
 ) -> None:
     call, want, shape, settings = CASES[case]
     rng = np.random.default_rng(7)
-    rescale = rescale_rows if len(shape) == 2 else rescale_vector
+    rescale = RESCALES[len(shape)]
     with configure(lib=settings):  # one context for every call: a held launch replays in the context it was made in
         for device in krn.devices():
             first, other = (rng.uniform(-1, 1, shape).astype(np.float32) for _ in range(2))

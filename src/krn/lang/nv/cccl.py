@@ -3,7 +3,6 @@ import weakref
 from collections.abc import Callable, Sequence
 from functools import cache, partial
 from math import prod
-from operator import attrgetter
 from types import ModuleType
 
 import numpy as np
@@ -17,14 +16,13 @@ from ...frontend.memory import Tensor
 from ...layout import layout_of
 from ...runtime.api import HostArgument, Stream
 from ...runtime.arguments import numpy_dtype
-from ...runtime.launcher import HeldLaunch
+from ...runtime.launcher import HeldLaunch, located
 from ...types.numbers.floating import f32, f64
 from ...types.numbers.integer import i32, i64, u32, u64
 
 TYPES = (f32, f64, i32, i64, u32, u64)
 NAME = "cccl.cumsum"  # the launch's name in the stream's records
 
-_located = attrgetter("pointer", "view.byte_offset")  # a tensor at a held launch's place, whose views it was made for
 # `cuda.compute` keeps one scan object for each element type and kind, whose iterators a call binds before it scans
 _binding = threading.Lock()
 
@@ -102,8 +100,8 @@ class PinnedScan(Pinned):
 
     def __call__(self, arguments: tuple[HostArgument, ...]) -> None:
         x, out = arguments
-        source, offset = _located(x)
-        target, at = _located(out)
+        source, offset = located(x)
+        target, at = located(out)
         with _binding:
             self._inputs(source + offset, None)
             self._outputs(target + at, None)

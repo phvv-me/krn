@@ -10,7 +10,7 @@ from dataclasses import dataclass, is_dataclass, replace
 from fractions import Fraction
 from hashlib import sha256
 from math import prod
-from operator import itemgetter
+from operator import attrgetter, itemgetter
 from pathlib import Path
 from typing import TYPE_CHECKING, TypeGuard, cast
 
@@ -247,6 +247,9 @@ class Replay:
 type Call = tuple[tuple[HostArgument, ...], Launch | None, Mapping[str, Keyword]]
 # a held tensor's place among a call's values, its weak reference (`_gone` once a held call replayed it), view and view
 type HeldTensor = tuple[int, Callable[[], Tensor | None], tuple[View, Device], ViewDescriptor]
+# a tensor's buffer address and its view's offset in bytes, whose sum is its first element's: what a vendor library's
+# held launch reads of each operand, a tensor of the view it was made for, so without a check of its type
+located = attrgetter("pointer", "view.byte_offset")
 
 
 class HeldLaunch:

@@ -1,6 +1,7 @@
 import ctypes
 import threading
 import weakref
+from collections.abc import Sequence
 from contextlib import ExitStack
 from dataclasses import replace
 from functools import cache
@@ -9,19 +10,23 @@ from math import prod
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ..._internals import operation
 from ..._internals.budget import BoundedMap
 from ..._internals.cuda import libraries
+from ...backends.pinned import Pinned
 from ...facts.targets import NV
 from ...frontend.memory import Vector
 from ...frontend.tensor import Tensor
 from ...lib.candidates import Declined
-from ...runtime.api import Stream
+from ...runtime.api import Device, HostArgument, Stream
+from ...runtime.launcher import HeldLaunch, located
 from ...types.numbers.floating import FloatingPoint, bf16, f16, f32
 from ...types.numbers.integer import u8
 
 if TYPE_CHECKING:
     from ...lib.convolution.problem import Problem
 
+NAME = "cudnn.convolve"  # the launch's name in the stream's records
 LIBRARY = "libcudnn.so.9"
 DATA_TYPES: dict[type[FloatingPoint], int] = {f32: 0, f16: 2, bf16: 9}
 NCHW = 0
@@ -38,6 +43,14 @@ MOST_ELEMENTS = (1 << 31) - 1  # a descriptor counts a tensor's elements in a C 
 UNSUPPORTED_PLAN = frozenset((3000, 3001, 3002, 3003, 3004, 3010, 3011))
 # cuDNN 9 allocation failures, of host and of device memory: the device is full, which kbench counts as its capacity.
 ALLOCATION_FAILED = frozenset((4003, 4004))
+# `cudnnConvolutionForward` and `cudnnConvolutionBackwardData` typed, so a call passes plain ints for the addresses:
+# the handle, alpha, two operands' descriptors and addresses, the convolution, the algorithm, the workspace and its
+# size, beta, and the result's descriptor and address (2.7 of 24.1 us a call on loki built them as ctypes objects)
+RUN = ctypes.CFUNCTYPE(
+    ctypes.c_int, *(ctypes.c_void_p,) * 7, ctypes.c_int, ctypes.c_void_p, ctypes.c_size_t, *(ctypes.c_void_p,) * 3
+)
+SCALES = (ctypes.c_float(1.0), ctypes.c_float(0.0))  # alpha and beta: the result is the convolution alone
+ONE, ZERO = map(ctypes.addressof, SCALES)
 
 
 class Perf(ctypes.Structure):
@@ -166,6 +179,8 @@ class Plan:
         nbytes = ctypes.c_size_t()
         _check(measure(*order, self.algorithm, ctypes.byref(nbytes)), "the workspace size", planning=True)
         self.workspace = nbytes.value
+        name = "cudnnConvolutionBackwardData" if problem.transposed else "cudnnConvolutionForward"
+        self._run, self._operands = RUN((name, api)), order[1:3]
 
     @staticmethod
     def _tensor(code: int, shape: tuple[int, ...], resources: ExitStack) -> ctypes.c_void_p:
@@ -184,28 +199,54 @@ class Plan:
 
     def enqueue(self, handle: ctypes.c_void_p, x: int, w: int, out: int, workspace: int) -> None:
         """Queue the convolution on the stream the handle is set to."""
-        api = library()
-        assert api is not None
-        one, zero = ctypes.c_float(1.0), ctypes.c_float(0.0)
-        scratch = (ctypes.c_void_p(workspace), ctypes.c_size_t(self.workspace))
-        end = (ctypes.byref(zero), self.out, ctypes.c_void_p(out))
-        if self.problem.transposed:
-            operands = (self.w, ctypes.c_void_p(w), self.x, ctypes.c_void_p(x))
-            run = api.cudnnConvolutionBackwardData
-        else:
-            operands = (self.x, ctypes.c_void_p(x), self.w, ctypes.c_void_p(w))
-            run = api.cudnnConvolutionForward
-        _check(run(handle, ctypes.byref(one), *operands, self.conv, self.algorithm, *scratch, *end), "the convolution")
+        first, second = (w, x) if self.problem.transposed else (x, w)
+        lead, other = self._operands
+        operands = (lead, first, other, second, self.conv, self.algorithm, workspace, self.workspace)
+        _check(self._run(handle, ONE, *operands, ZERO, self.out, out), "the convolution")
+
+
+class PinnedConvolution(Pinned):
+    """The convolution of one problem on one stream with its workspace: a call sets the session's handle to the stream
+    unless it is set there already and queues the plan on its operands' addresses, under the session's lock, since a
+    held call may replay it on another thread and a handle takes one caller at a time. The stream keeps the operands and
+    the workspace until the convolution completes, and makes the output its own."""
+
+    __slots__ = ("_handle", "_plan", "_queue", "_scratch", "_session", "_stream", "_workspace")
+
+    def __init__(self, session: Session, plan: Plan, stream: Stream, workspace: Vector[u8]) -> None:
+        self._session, self._handle, self._plan = session, session.handle, plan
+        self._stream, self._queue = stream, libraries.handle(stream)
+        self._workspace, self._scratch = workspace, libraries.address(workspace)
+
+    def __call__(self, arguments: tuple[HostArgument, ...]) -> None:
+        x, w, out = (address + offset for address, offset in map(located, arguments))
+        session = self._session
+        with session.calling:
+            session.set_stream(self._queue)
+            self._plan.enqueue(self._handle, x, w, out, self._scratch)
+        self._stream.produced((arguments[2],))
+        self._stream.keep_launch(NAME, (*arguments, self._workspace))
+
+    def hold(self, arguments: Sequence[HostArgument]) -> None:
+        """Nothing: a call reads its operands' addresses itself."""
+
+    def takes(self, arguments: Sequence[HostArgument]) -> bool:
+        """Always: the plan reads dense memory of its element type at any address."""
+        return True
 
 
 class Session:
-    """The cuDNN handle of one thread and context, its plans and the workspace of each stream."""
+    """The cuDNN handle of one thread and context, its plans, the held launch of each stream and problem, and the
+    workspace of each stream, which its convolutions share in the stream's order."""
 
     def __init__(self) -> None:
         self.plans: BoundedMap[Problem, Plan] = BoundedMap()
+        self.launches: BoundedMap[tuple[Stream, Problem], HeldLaunch] = BoundedMap()
         self.scratch: weakref.WeakKeyDictionary[Stream, libraries.Scratch] = weakref.WeakKeyDictionary()
+        self.calling = threading.Lock()  # a handle's stream and the calls queued after it are one caller's
         self._handle: ctypes.c_void_p | None = None
         self._lock = threading.Lock()
+        self._stream = 0
 
     @property
     def handle(self) -> ctypes.c_void_p:
@@ -219,21 +260,30 @@ class Session:
                 self._handle = handle
             return self._handle
 
+    def launch(self, problem: Problem, stream: Stream, device: Device) -> HeldLaunch:
+        """The held launch of `problem` on `stream`, made anew once the context it was made in changed, so a held call
+        that records it can replay it."""
+        key = (stream, problem)
+        if (launch := self.launches.get(key)) is None or not launch.current():
+            plan = self.plan(problem)
+            pinned = PinnedConvolution(self, plan, stream, self.workspace(stream, plan.workspace))
+            launch = self.launches[key] = HeldLaunch(pinned, stream, device, NAME, operation.generation())
+        return launch
+
     def plan(self, problem: Problem) -> Plan:
         try:
             return self.plans[problem]
         except KeyError:
-            return self.plans.setdefault(problem, Plan(self.handle, problem))
+            with self.calling:  # the algorithm search runs on the handle, which a replay on another thread may hold
+                return self.plans.setdefault(problem, Plan(self.handle, problem))
 
-    def queue(self, problem: Problem, x: Tensor, w: Tensor, out: Tensor, stream: Stream) -> None:
-        """Queue the convolution of one run of images on `stream`, keeping its operands until it completes."""
-        api = library()
-        assert api is not None
-        plan = self.plan(problem)
-        workspace = self.workspace(stream, plan.workspace)
-        _check(api.cudnnSetStream(self.handle, ctypes.c_void_p(libraries.handle(stream))), "the stream")
-        plan.enqueue(self.handle, *(libraries.address(tensor) for tensor in (x, w, out, workspace)))
-        stream.keep(x, w, out, workspace)
+    def set_stream(self, queue: int) -> None:
+        """Set the handle to the CUstream `queue` unless it is set there: the caller holds `calling`."""
+        if queue != self._stream:
+            api = library()
+            assert api is not None
+            _check(api.cudnnSetStream(self.handle, ctypes.c_void_p(queue)), "the stream")
+            self._stream = queue
 
     def workspace(self, stream: Stream, nbytes: int) -> Vector[u8]:
         try:
@@ -255,15 +305,17 @@ def images_a_run(problem: Problem) -> int:
 
 
 def convolve(x: Tensor, w: Tensor, out: Tensor, problem: Problem, stream: Stream) -> None:
-    """Queue `out = conv(x, w)` on `stream` through cuDNN, keeping the operands until it completes.
+    """Queue `out = conv(x, w)` on `stream` through cuDNN, keeping the operands until it completes. A held call
+    replays it (`krn.lib.held`).
 
     A descriptor counts its elements in a C int, so a batch past it is queued as runs of whole images, each planned
     by its own shape, as an image's result depends on no other."""
     session, images, step = _sessions(), problem.x[0], images_a_run(problem)
     if step >= images:
-        session.queue(problem, x, w, out, stream)
+        session.launch(problem, stream, x.device)((x, w, out))
         return
     for first in range(0, images, step):
         count = min(step, images - first)
         part = replace(problem, x=(count, *problem.x[1:]), out=(count, *problem.out[1:]))
-        session.queue(part, libraries.span(x, first, count), w, libraries.span(out, first, count), stream)
+        operands = (libraries.span(x, first, count), w, libraries.span(out, first, count))
+        session.launch(part, stream, x.device)(operands)
