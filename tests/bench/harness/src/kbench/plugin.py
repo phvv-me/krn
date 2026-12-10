@@ -8,6 +8,7 @@ import ast
 import fcntl
 import gc
 import importlib.util
+import inspect
 import logging
 import os
 import pkgutil
@@ -17,7 +18,7 @@ import sys
 import threading
 import time
 import tomllib
-from collections.abc import Callable, Generator, Iterator
+from collections.abc import Callable, Generator, Iterator, Sequence
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import asdict, replace
 from datetime import UTC, datetime
@@ -33,14 +34,15 @@ from _pytest.outcomes import Failed
 
 from . import languages, resume, scaling
 from ._values import value
-from .callee import Callee
+from .callee import Callee, Rotation
 from .capacity import bound_host_memory, host_memory_budget
 from .common import MEMORY_SHARE, SET, Common, is_version
 from .constants import CACHE
-from .data import Data
+from .data import Data, input_sets
 from .foreign import Run
 from .harness import Harness
 from .host import FOREIGN, UNKNOWN_MACHINE, Host, Machine, default
+from .light import Light, Peak, light, verdict
 from .marker import BENCH
 from .memory import Watch
 from .placement import UNPLACED, Call, Placement, Probe, RanOn
@@ -192,11 +194,19 @@ def _end_if_cut(item: pytest.Item) -> None:
 
 
 class Bench:
-    """`bench(fn)` returns a proxy that runs `fn` and returns its result, and remembers the call so the plugin can time
-    it once the body passes. A test times one call. `ran_on` is the placement the probe read from the framework right
-    after that call, and `first_call_ns` the host time of that call between two calls of `synchronize`. `derive` is
-    the transform of a derived language (`kbench.derive`), applied to `fn` before it runs, None for a file's own.
-    `compiling` bounds the first call, the one that compiles, by the protocol's `compile_seconds`."""
+    """`bench(fn)` returns a proxy that runs `fn` and returns its result, and remembers the call so the plugin times it.
+    A test's body runs once for each input set of its case, each set's body inside the benched call of the set before
+    it (`Case.descend`), so a body waits at its call while the next set is placed. After the last set's first call the
+    protocol times every set's call in turn; then each proxy calls once more, the check call, on the same arguments,
+    and returns that output, so every body checks what its set's calls compute after the timed series, never the first
+    call alone: a cache or work shared across calls fails there. A body times one call.
+
+    `ran_on` is the placement the probe read from the framework right after the first set's first call, `prepared`
+    whether that call runs a plan built before it (`kbench.languages.prepared`), and `first_call_ns` the host time of
+    that call between two calls of `synchronize`. `derive` is the transform of a
+    derived language (`kbench.derive`), applied to `fn` before it runs, None for a file's own. `compiling` bounds a
+    first call, the one that compiles, by the protocol's `compile_seconds`. `bodies` counts the sets' bodies started,
+    the first by pytest."""
 
     def __init__(
         self,
@@ -204,88 +214,191 @@ class Bench:
         synchronize: Callable[[], None],
         derive: Callable[[Callable], Callable] | None,
         compiling: Callable[[], AbstractContextManager[None]],
+        descend: Callable[[int], bool],
     ) -> None:
         self.probe = probe
         self.synchronize = synchronize
         self.derive = derive
         self.compiling = compiling
+        self.descend = descend
         self.ran_on = RanOn.UNKNOWN
-        self.timed: Callable[[], None] | None = None
+        self.prepared: bool | None = None
+        self.calls: list[Callable[[], None]] = []
+        self.bodies = 1
         self.first_call_ns: int | None = None
 
     def release(self) -> None:
-        """Forget the call a test timed, and with it the arguments it holds, device memory included."""
-        self.timed = None
+        """Forget the calls the sets' bodies benched, and with them the arguments they hold, device memory included."""
+        self.calls = []
 
-    def __call__[**P, R](self, fn: Callable[P, R]) -> Callable[P, R]:
-        if self.derive is not None:
-            fn = self.derive(fn)
+    def __call__[**P, R](self, benched: Callable[P, R]) -> Callable[P, R]:
+        fn = benched if self.derive is None else self.derive(benched)
 
         def proxy(*args: P.args, **kwargs: P.kwargs) -> R:
-            if self.timed is not None:
+            if (index := len(self.calls)) == self.bodies:
                 raise RuntimeError("a test times one call, and this test already benched one")
+            if not index:
+                self.prepared = languages.prepared((benched, args, kwargs))
 
             def run() -> None:
                 fn(*args, **kwargs)
 
-            self.timed = run
+            self.calls.append(run)
             self.synchronize()
             start = time.perf_counter_ns()
             with self.compiling():
                 output = fn(*args, **kwargs)
                 self.synchronize()
-            self.first_call_ns = time.perf_counter_ns() - start
-            self.ran_on = self.probe.ran_on(Call(fn=fn, output=output))
+            if not index:
+                self.first_call_ns = time.perf_counter_ns() - start
+                self.ran_on = self.probe.ran_on(Call(fn=fn, output=output))
+            if self.descend(index):
+                output = fn(*args, **kwargs)
+                self.synchronize()
             return output
 
         return proxy
 
 
+class Draws:
+    """The input sets of one group of items, the one `pytest_collection_modifyitems` formed (a problem, size class and
+    type, every language and device of it): set `index` is drawn on first use, and the next item of the group takes
+    each drawn set, its findings cleared, while no version wrote into its inputs (`Data.reused`). So a family of 20
+    languages draws a set and computes its float64 reference once."""
+
+    def __init__(self, common: Common, size: str, kind: str | None, drawn: dict[int, Data] | None = None) -> None:
+        self._common, self._size, self._kind = common, size, kind
+        self._drawn = drawn or {}
+
+    def __getitem__(self, index: int) -> Data:
+        if index not in self._drawn:
+            self._drawn[index] = Data(self._common, self._size, self._kind, index)
+        return self._drawn[index]
+
+    def reused(self) -> Draws:
+        """These sets for the next item of the group, less any whose inputs a version wrote into, drawn again on use."""
+        kept = {index: data for index, drawn in self._drawn.items() if (data := drawn.reused()) is not None}
+        return Draws(self._common, self._size, self._kind, kept)
+
+
 class Case:
-    """One test run: the example's data at one size class, the host it runs on, the bench proxy whose call the plugin
-    times and probes, and for a version in another language, the run its host opened. `cold` says no earlier test of
-    the session ran this version file in this language, so its first call compiles."""
+    """One test run: the example's input sets at one size class, the host it runs on, the bench proxy whose calls the
+    plugin times and probes, and for a version in another language, the runs its host opened, one a set. `count` is the
+    sets the run takes (`kbench.data.input_sets`), `drawn` the sets whose bodies or runs started, `callees`,
+    `measurement` and `harness` the timed series once it ran. `cold` says no earlier test of the session ran this
+    version file in this language, so its first call compiles."""
 
     @staticmethod
-    def _drawn(item: pytest.Item, cell: Cell) -> Data:
-        """The data of `cell`, drawn by the first item of its group and reused by the others.
+    def _drawn(config: pytest.Config, common: Common, cell: Cell) -> Draws:
+        """The input sets of `cell`, drawn by the items of its group as they need them (`Draws`).
 
-        The group is the one `pytest_collection_modifyitems` formed. The others reuse it, findings cleared, while no
-        version wrote into its inputs. The last group's arrays go before a new draw, so a session holds one group's at
-        a time, as it held one item's."""
-        common = _common(item)
+        The last group's arrays go before a new draw, so a session holds one group's at a time, as it held one
+        item's."""
         key = (common.folder, common.problem, common.seed, cell.size, cell.kind)
-        held = item.config.stash.get(DRAWN, None)
-        if held is not None and held[0] == key and (data := held[1].reused()) is not None:
-            return data
-        item.config.stash[DRAWN] = None
-        data = Data(common, cell.size, cell.kind)
-        item.config.stash[DRAWN] = key, data
-        return data
+        held = config.stash.get(DRAWN, None)
+        if held is None or held[0] != key:
+            config.stash[DRAWN] = None
+            held = key, Draws(common, cell.size, cell.kind)
+        config.stash[DRAWN] = key, (draws := held[1].reused())
+        return draws
 
-    def __init__(self, *, item: pytest.Item, cell: Cell, host: Host, cold: bool) -> None:
+    def __init__(self, *, item: pytest.Function, cell: Cell, host: Host, cold: bool) -> None:
         self.version = item.path
         self.cold = cold
-        language = cell.language
-        derive = languages.get(language).derive
+        self.language = cell.language
+        self._item = item
+        derive = languages.get(self.language).derive
         protocol = item.config.stash[PROTOCOL]
         self.compiling = partial(_bounded, item, protocol.compile_seconds, "first call")  # its compile and run
         self.bench = Bench(
-            host.probe(language),
-            host.synchronizer(language),
+            host.probe(self.language),
+            host.synchronizer(self.language),
             None if derive is None else pkgutil.resolve_name(derive),
             self.compiling,
+            self.descend,
         )
-        self.data = self._drawn(item, cell)
+        common = _common(item)
+        self.count = input_sets(common, common.at(cell.size), host.machine.memory_bytes)
+        self.sets = self._drawn(item.config, common, cell)
+        self.drawn: list[Data] = []
+        self.data = self.take(0)
         self.host = host
-        self.run: Run | None = None
+        self.runs: list[Run] = []
+        self.callees: tuple[Callee, ...] = ()
+        self.measurement: Measurement | None = None
+        self.harness: Harness | None = None
+
+    @property
+    def checked(self) -> bool:
+        """Whether every set that ran checked its output."""
+        return all(data.checked for data in self.drawn)
+
+    @property
+    def loose(self) -> bool:
+        """Whether a set's checked output is outside the example's agreement bound."""
+        return any(data.loose for data in self.drawn)
+
+    @property
+    def max_error(self) -> float | None:
+        return max((data.last_error for data in self.drawn if data.last_error is not None), default=None)
+
+    @property
+    def max_ulp(self) -> float | None:
+        return max((data.last_ulp for data in self.drawn if data.last_ulp is not None), default=None)
+
+    def take(self, index: int) -> Data:
+        """Set `index`, kept among the sets this run ran."""
+        while len(self.drawn) <= index:
+            self.drawn.append(self.sets[len(self.drawn)])
+        return self.drawn[index]
+
+    def timable(self) -> bool:
+        """Whether the first set's call may be timed: no output empty by declaration and no call run where its
+        language does not run here, which `_measured` records untimed."""
+        return not self.data.empty_work and _misplaced(self._item, self) is None
+
+    def descend(self, index: int) -> bool:
+        """Go on after the first call of set `index`: run the next set's body, with that set as its `data` and its other
+        fixtures as pytest made them, or after the last set's time every set's call. Whether the calls were timed, so
+        each body checks a check call's output."""
+        if not index and not self.timable():
+            return False
+        if index + 1 < self.count:
+            self.bench.bodies += 1
+            item, data = self._item, self.take(index + 1)
+            names = inspect.signature(item.obj).parameters
+            item.obj(**{name: data if name == "data" else item.funcargs[name] for name in names})
+        else:
+            self.time([self.host.callee(self.language, call) for call in self.bench.calls])
+        return self.measurement is not None
+
+    def time[Out](self, callees: Sequence[Callee[Out]]) -> None:
+        """Time `callees`, one a set, in turn (`Rotation`) under the protocol, bounded by its `run_seconds` or by its
+        projection past them (`Unfinishable`). The device memory watch stops first: its thread reads the device every
+        millisecond, which no timed series may run beside."""
+        item = self._item
+        if (watch := item.stash.get(WATCH, None)) is not None:
+            watch.stop()
+        protocol = item.config.stash[PROTOCOL]
+        machine = self.host.machine
+        rotation = Rotation(callees, self.host.guard)
+        self.callees = rotation.callees
+        allocation = machine.cpu_allocation if _placed(self, machine).ran_on == RanOn.CPU else None
+        self.harness = Harness.of(protocol, rotation, cpu_allocation=allocation)
+        try:
+            with _bounded(item, protocol.run_seconds, "run"):
+                self.measurement = protocol.measure(rotation)
+        except Unfinishable as projected:
+            raise Overrun(protocol.run_seconds, "run", projected.reason) from projected
 
     def release(self) -> None:
-        """Forget the call the bench remembers, and close the run this case opened with the device memory it holds."""
+        """Forget the calls the bench remembers and the callees that timed them, and close the runs this case opened
+        with the device memory they hold."""
         self.bench.release()
-        if self.run is not None:
-            self.run.close()
-            self.run = None
+        self.callees = ()
+        for run in self.runs:
+            run.close()
+        self.runs = []
 
 
 @value
@@ -319,9 +432,10 @@ class Cell[D]:
 
 
 RECORDER = pytest.StashKey[Recorder]()
-DRAWN = pytest.StashKey[tuple[tuple[Path, str | None, int, str, str | None], Data] | None]()
+DRAWN = pytest.StashKey[tuple[tuple[Path, str | None, int, str, str | None], Draws] | None]()
 RESUME_KEY = pytest.StashKey[str]()
 RESUMED = pytest.StashKey[int]()
+NAMED_SEED = pytest.StashKey[int | None]()  # `--bench-seed`, the one seed a resumed row must have been drawn with
 MATCHED_CASE = pytest.StashKey[bool]()
 CHECKPOINT = pytest.StashKey[resume.Checkpoint]()
 RESULT = pytest.StashKey[Path]()
@@ -336,6 +450,7 @@ TIMEOUT = pytest.StashKey[float]()
 CUT = pytest.StashKey[str]()  # the reason of an overrun that cut the item's call short (`CUT_BOUNDS`)
 _ARMED: list[_Armed] = []  # the bounds in force, innermost last
 PROTOCOL = pytest.StashKey[Protocol]()
+PEAKS = pytest.StashKey[dict[Host, Peak | None]]()  # the speed of light of each host the session times on
 ROW = pytest.StashKey[Row]()
 WATCH = pytest.StashKey[Watch]()  # the device memory watch of an item that runs in this process
 
@@ -439,17 +554,26 @@ def _items(collector: pytest.Module, name: str, function: Callable[..., None]) -
 
 
 def _foreign(case: Case) -> None:
-    """The test of a version in another language: its host opens the run and checks its output, and the plugin times the
-    run's callee once the test passed."""
+    """The test of a version in another language: its host opens a run for each input set and makes its first call,
+    the plugin times the runs' callees in turn, and then each run's outputs, its last call's, are checked."""
     run = FOREIGN[case.version.suffix]
     with case.compiling():  # the version's build, a Mojo binary
         run.build(case.version)
-    # its inputs written and its child started, which loads them onto the device: gigabytes take longer than any
-    # compile, so they run under the item's timeout, not the compile bound
-    case.run = run.open(case.version, case.data, case.host)
-    with case.compiling():  # its first call, which JIT-compiles a Julia kernel
-        case.run.execute()
-    case.run.verify(case.data)
+
+    def opened(index: int) -> None:
+        # its inputs written and its child started, which loads them onto the device: gigabytes take longer than any
+        # compile, so they run under the item's timeout, not the compile bound
+        case.runs.append(each := run.open(case.version, case.take(index), case.host))
+        with case.compiling():  # its first call, which JIT-compiles a Julia kernel
+            each.execute()
+
+    opened(0)
+    if case.timable():
+        for index in range(1, case.count):
+            opened(index)
+        case.time([each.callee for each in case.runs])
+    for each, data in zip(case.runs, case.drawn, strict=True):
+        each.verify(data)
 
 
 NATIVE_PRECISION = pytest.StashKey[bool]()
@@ -538,7 +662,9 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption(
         "--bench-seed",
         type=int,
-        help="draw the inputs from this seed in place of the example's, which every row records",
+        help="draw the input sets and the rows a check samples from this seed; without it a --bench-session takes its "
+        "campaign replicate's and any other session draws its own, so neither is known from common.toml. Every row "
+        "records it",
     )
 
 
@@ -548,6 +674,10 @@ def pytest_configure(config: pytest.Config) -> None:
             raise pytest.UsageError("--leaderboard selects its own size sweep")
         if config.getoption("bench_languages") is None:
             config.option.bench_languages = "krn"
+    named = config.stash[NAMED_SEED] = config.getoption("bench_seed")
+    if named is None:  # one seed a campaign replicate, else a session, never common.toml's
+        campaign = config.getoption("bench_session")
+        config.option.bench_seed = int.from_bytes(os.urandom(4)) if campaign is None else campaign.seed
     # A version whose import raises (Tilus on Python 3.14) fails its own file, reported and exiting 1, not the board
     config.option.continue_on_collection_errors = True
     os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
@@ -622,12 +752,23 @@ def pytest_collection_finish(session: pytest.Session) -> None:
         config.stash[LOCK] = MachineLock(LOCK_PATH, report)
     if restart and sources:
         _resume_items(session, sources)
+    if not config.option.collectonly:
+        config.stash[PEAKS] = _peaks(session)
+
+
+def _peaks(session: pytest.Session) -> dict[Host, Peak | None]:
+    """The speed of light of each host the session's items time on, read once here, before the first timed series,
+    since a host that measures it runs kernels whose heat must not fall inside one."""
+    hosts = {_host(cell.place) for item in session.items if (cell := cell_of(item)) is not None}
+    return {host: host.peak for host in hosts}
 
 
 def _pin_resume_keys(session: pytest.Session) -> dict[Path, tuple[str, str]]:
     """Bind each cell of a placed version, in any language, to the runtime loaded before the machine lock: its version
     source, the environment's installed packages (`revision`) and the device. A board on a queue of short jobs (the
-    GH200's 30 minutes) continues every language's folder this way, not krn's alone."""
+    GH200's 30 minutes) continues every language's folder this way, not krn's alone. The seed is not bound: it is
+    the campaign replicate's in every pass of a board, and a kept row records the one it was measured on; under a
+    named `--bench-seed` only a row drawn with it is kept (`resume.history`)."""
     config = session.config
     sources = {path: (entry, workload) for path, (entry, workload, _) in config.stash.get(COLLECTED_SOURCE, {}).items()}
     inventory = tuple(
@@ -644,13 +785,11 @@ def _pin_resume_keys(session: pytest.Session) -> dict[Path, tuple[str, str]]:
         if item.path not in sources:
             sources[item.path] = version_source(item.path)
         machine = place.host.machine
-        common = _common(item)
         item.stash[RESUME_KEY] = resume.digest(
             sources[item.path],
             item.path.parent.name,
             item.path.name,
             item.name,
-            common.seed,
             settings,
             revision,
             place.label,
@@ -672,7 +811,9 @@ def _resume_items(session: pytest.Session, sources: dict[Path, tuple[str, str]])
         if checkpoint and not config.option.collectonly:
             checkpoint.restore(folder)
         attempts = resume.history(
-            folder, archived=checkpoint.files() if checkpoint and config.option.collectonly else ()
+            folder,
+            archived=checkpoint.files() if checkpoint and config.option.collectonly else (),
+            seed=config.stash[NAMED_SEED],
         ).cells
     except (ValueError, OSError) as error:
         raise pytest.UsageError(f"could not read leaderboard receipts in {folder}: {error}") from error
@@ -924,10 +1065,10 @@ def pytest_runtest_setup(item: pytest.Item) -> Generator[None]:
 
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_call(item: pytest.Item) -> Generator[None]:
-    """Bound a benchmark item's body by the timeout (its inputs placed and its output checked; the first call inside it
-    is bounded by the protocol's `compile_seconds`), then measure the call once the body passed, bounded by
-    `run_seconds`, or by its projection past them (`Unfinishable`). Either overrun fails the call, so pytest reports it
-    in the call's phase."""
+    """Bound a benchmark item's body by the timeout: each input set's inputs placed, the first call of each bounded by
+    the protocol's `compile_seconds`, the timed series bounded by `run_seconds` or by its projection past them
+    (`Case.time`), and each set's output checked. Then make the row of the passed body, a profile included, bounded by
+    `run_seconds`. An overrun fails the call, so pytest reports it in the call's phase."""
     if cell_of(item) is None:
         yield
         return
@@ -937,8 +1078,6 @@ def pytest_runtest_call(item: pytest.Item) -> Generator[None]:
             yield
         with _bounded(item, protocol.run_seconds, "run"):
             item.stash[ROW] = _measured(item)
-    except Unfinishable as projected:
-        raise Overrun(protocol.run_seconds, "run", projected.reason) from projected
     except MemoryError as error:
         if not item.config.getoption("leaderboard"):
             raise
@@ -1033,7 +1172,9 @@ def case(request: pytest.FixtureRequest, cell: Cell, machine: Machine, host: Hos
         _check_capacity(_common(request.node), cell, machine)
     ran = request.config.stash.setdefault(RAN, set())
     run = (request.path, cell.language, None if cell.place is None else cell.place.index)
-    built = Case(item=request.node, cell=cell, host=host, cold=run not in ran)
+    if not isinstance(item := request.node, pytest.Function):
+        raise TypeError(f"{item.nodeid} takes a case, which only a version's test has")
+    built = Case(item=item, cell=cell, host=host, cold=run not in ran)
     if not built.data.empty_work:
         ran.add(run)
     request.node.stash[CASE] = built
@@ -1173,8 +1314,10 @@ def _row(item: pytest.Item, status: str, error: str | None = None) -> Row:
         kind=languages.get(language).kind,
         language=language,
         machine=machine.name,
-        max_error=None if case is None else case.data.last_error,
-        max_ulp=None if case is None else case.data.last_ulp,
+        max_error=None if case is None else case.max_error,
+        max_ulp=None if case is None else case.max_ulp,
+        input_sets=None if case is None else len(case.drawn),
+        prepared=None if case is None else case.bench.prepared,
         measured_at=datetime.now(UTC).isoformat(timespec="seconds"),
         peak_device_bytes=_peak_device_bytes(item, placed),
         ran_on=placed.ran_on,
@@ -1207,10 +1350,8 @@ def _row(item: pytest.Item, status: str, error: str | None = None) -> Row:
 
 
 def _common(item: pytest.Item) -> Common:
-    """The facts of the item's example, with the seed `--bench-seed` names in place of its own."""
-    common = Common.load(item.path.parent, _cell(item).problem)
-    seed = item.config.getoption("bench_seed")
-    return common if seed is None else replace(common, seed=seed)
+    """The facts of the item's example, with the session's seed (`--bench-seed`) in place of its own."""
+    return replace(Common.load(item.path.parent, _cell(item).problem), seed=item.config.getoption("bench_seed"))
 
 
 def _with_steady(row: Row, measurement: Measurement) -> Row:
@@ -1227,37 +1368,50 @@ def _with_steady(row: Row, measurement: Measurement) -> Row:
     )
 
 
+def _light(item: pytest.Item, case: Case, row: Row) -> Light | None:
+    """The row's share of its device's speed of light, None for a call that did not run on a GPU or a host with no peak
+    (`kbench.light`). The time is the cold median and the steady median, the clock the series' mean clock."""
+    peak = item.config.stash.get(PEAKS, {}).get(case.host)
+    if peak is None or row.ran_on != RanOn.GPU or row.median_ns is None:
+        return None
+    return light(
+        peak,
+        bytes_moved=row.bytes,
+        flop=row.flop,
+        cold_ns=row.median_ns,
+        steady_ns=row.steady_median_ns,
+        dtype=row.dtype,
+        clock_mhz=row.clock_mhz,
+        direct=_common(item).work.direct,
+    )
+
+
 def _clock(item: pytest.Item) -> str:
     """The clock that reads a row's median: `child` for a language whose child process times each call, else `host`."""
     return "child" if languages.get(_language(item)).clock is languages.Clock.CHILD else "host"
 
 
 def _measured(item: pytest.Item) -> Row:
-    """The row of a passed run. Its status is `correct` when the size class checked the output, `loose` when the checked
-    output is outside the example's agreement bound, and `timed` when no oracle ran at that class; a run placed on a
-    device its language does not expect is `failed` and is not timed. The
-    protocol times the callee of the run, or the call the body benched when it benched one, on the host clock of every
-    language, so no row is ranked on a device counter another row lacks. The row keeps the conditions the device showed
-    and a verdict on the drift, the sample is never discarded. Under `--bench-profile` the row then takes the profile of
-    that callee, which runs once more after the timing and carries the device counters."""
+    """The row of a passed run, the one place, with `_row`, where a row's fields and status are assembled. Its status is
+    `correct` when the size class checked the output of every input set that ran, `loose` when a checked output is
+    outside the example's agreement bound, and `timed` when no oracle ran at that class; a run placed on a device its
+    language does not expect is `failed` and was not timed. The body timed the calls of its sets in turn (`Case.time`)
+    on the host clock of every language, so no row is ranked on a device counter another row lacks, and checked each
+    set's output after the timed series. The row keeps the conditions the device showed and a verdict on the drift, the
+    sample is never discarded. Under `--bench-profile` the row then takes the profile of the first set's callee, which
+    runs once more after the check and carries the device counters."""
     case = item.stash.get(CASE, None)
     if case is not None and case.data.empty_shape is not None:
         item.stash[ORACLE_STATUS] = "empty"
         return _row(item, "empty")
-    status = "timed" if case is None or not case.data.checked else "loose" if case.data.loose else "correct"
+    status = "timed" if case is None or not case.checked else "loose" if case.loose else "correct"
     if (refusal := _misplaced(item, case)) is not None:
         return _row(item, "failed", refusal)
-    if case is not None and case.data.checked:
+    if case is not None and case.checked:
         item.stash[ORACLE_STATUS] = status
-    if case is None or (callee := _callee(item, case)) is None:
+    if case is None or (measurement := case.measurement) is None or (harness := case.harness) is None:
         return _row(item, status)
-    if (watch := item.stash.get(WATCH, None)) is not None:
-        watch.stop()  # its thread reads the device every millisecond, which no timed series may run beside
     protocol = item.config.stash[PROTOCOL]
-    machine = _host(_cell(item).place).machine
-    allocation = machine.cpu_allocation if _placed(case, machine).ran_on == RanOn.CPU else None
-    harness = Harness.of(protocol, callee, cpu_allocation=allocation)
-    measurement = protocol.measure(callee)
     stats = measurement.host
     work = case.data.work
     row = replace(
@@ -1283,9 +1437,11 @@ def _measured(item: pytest.Item) -> Row:
         warm_ns=measurement.warm_ns,
     )
     row = _with_steady(row, measurement)
+    found = _light(item, case, row)
+    row = replace(row, light=found, status=verdict(status, found))
     if not item.config.getoption("bench_profile"):
         return row
-    return replace(row, **asdict(_profile(item, case, callee)))
+    return replace(row, **asdict(_profile(item, case, case.callees[0])))
 
 
 def _profile(item: pytest.Item, case: Case, callee: Callee[None]) -> ProfileFields:
@@ -1339,6 +1495,8 @@ def _cleanup_failure(item: pytest.Item, failure: Row) -> Row:
         oracle_status=previous.oracle_status or failure.oracle_status,
         max_error=previous.max_error,
         max_ulp=previous.max_ulp,
+        input_sets=previous.input_sets,
+        prepared=previous.prepared,
         peak_device_bytes=previous.peak_device_bytes,
     )
 
@@ -1378,15 +1536,6 @@ def _bound(item: pytest.Item, phase: str) -> AbstractContextManager[None]:
     return _bounded(item, item.stash[TIMEOUT], phase) if TIMEOUT in item.stash else nullcontext()
 
 
-def _callee(item: pytest.Item, case: Case) -> Callee | None:
-    """The callee the protocol times: the run's own, else the host's clock around the call the body benched."""
-    if case.run is not None:
-        return case.run.callee
-    if case.bench.timed is None:
-        return None
-    return case.host.callee(_language(item), case.bench.timed)
-
-
 def _misplaced(item: pytest.Item, case: Case | None) -> str | None:
     """Why a run is refused when its framework or driver says it ran on a device its language does not expect here: a
     silent CPU fallback is a failed row, not a slow one. A placement that no probe can read is no refusal."""
@@ -1406,12 +1555,12 @@ def _misplaced(item: pytest.Item, case: Case | None) -> str | None:
 
 
 def _placed(case: Case | None, machine: Machine) -> Placement:
-    """Where the measured call of `case` ran: the placement its foreign driver reported, else the probe's read of a
+    """Where the first set's call of `case` ran: the placement its foreign driver reported, else the probe's read of a
     Python call, named by the machine's device of that kind."""
     if case is None:
         return UNPLACED
-    if case.run is not None:
-        return case.run.placement
+    if case.runs:
+        return case.runs[0].placement
     return Placement(device=machine.device(case.bench.ran_on), ran_on=case.bench.ran_on)
 
 

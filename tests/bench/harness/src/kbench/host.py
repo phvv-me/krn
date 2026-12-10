@@ -22,6 +22,7 @@ from .foreign import Run
 from .host_julia import JuliaRun
 from .host_mojo import MojoRun
 from .languages import Clock, get
+from .light import Peak
 from .memory import DeviceMemory, MetalMemory, NvidiaMemory
 from .placement import UNKNOWN, Probe, RanOn
 from .profile import DeviceWindow, MainboardCapture, ProfileUnavailable, Window
@@ -126,6 +127,12 @@ class Host(ABC):
     @abstractmethod
     def timer(self) -> Timer:
         """The device timer of this host: the synchronize around each call and the flush before each sample."""
+
+    @property
+    def peak(self) -> Peak | None:
+        """The speed of light of this host's device (`kbench.light`), None where the host knows none: its rows carry no
+        share."""
+        return None
 
     @property
     def default_ran_on(self) -> RanOn:

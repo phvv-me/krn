@@ -42,8 +42,11 @@ high = 1.0
 rtol = 0.0001
 atol = 0.00001
 
+# `ops` counts the direct sum; an FFT route does fewer operations at a long k, so the compute share never makes a row
+# impossible.
 [work]
 unit = "FLOP"
+direct = true
 ops = "0 if n < k else 2 * (n - k + 1) * k"
 bytes = "0 if n < k else 4 * (2 * n + 1)"
 

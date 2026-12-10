@@ -1,7 +1,7 @@
 """What a protocol run times. `Synchronized` times a Python callable on the host clock, with the device's synchronize
 around the call. `Pipe` drives a child process that speaks JSON lines, so a language with its own runtime is timed by
 that runtime while Python keeps the stop rules. Both take the thermal guard of their device, so every language on one
-device waits on the same rule."""
+device waits on the same rule. `Rotation` takes the callees of one version's input sets in turn."""
 
 import json
 import os
@@ -209,6 +209,56 @@ class Synchronized(Callee[None]):
     def _run(self) -> None:
         self._fn()
         self._ran = True
+
+
+class Rotation[Out](Callee[Out]):
+    """The callees of one version's input sets, taken in turn: each warm call, batch and isolated call runs on the set
+    after the one before it, so a set's call comes back only after every other set's. The turn is taken between calls,
+    never inside a timed one, and the sets share the host's timer, so the flush and the clock are the first set's. The
+    protocol cools, observes and meters through the rotation's own guard."""
+
+    def __init__(self, callees: Sequence[Callee[Out]], guard: Guard | None = None) -> None:
+        super().__init__(guard)
+        self.callees = tuple(callees)
+        self._turn = 0
+
+    @property
+    def clock(self) -> tuple[Timer, Callable[[], None]] | None:
+        return self.callees[0].clock
+
+    @property
+    def device_timed(self) -> bool:
+        return self.callees[0].device_timed
+
+    @property
+    def flush_bytes(self) -> int | None:
+        return self.callees[0].flush_bytes
+
+    @property
+    def flush_kind(self) -> Flush:
+        return self.callees[0].flush_kind
+
+    def flush(self) -> None:
+        self.callees[self._turn].flush()
+
+    def batch(self, calls: int) -> int | None:
+        return self._next().batch(calls)
+
+    def call(self, *, device: bool) -> Timing:
+        return self._next().call(device=device)
+
+    def outputs(self) -> Out:
+        """What the set that ran last produced."""
+        return self.callees[self._turn - 1].outputs()
+
+    def close(self) -> None:
+        for callee in self.callees:
+            callee.close()
+
+    def _next(self) -> Callee[Out]:
+        callee = self.callees[self._turn]
+        self._turn = (self._turn + 1) % len(self.callees)
+        return callee
 
 
 class Pipe(Callee[JSON]):

@@ -3,12 +3,16 @@ where its calls ran, the device it is expected to run on and the hook that retur
 item. A kernel language writes the device code and is compared for size. A library language calls someone else's
 kernels, so it is a speed reference, never a size competitor."""
 
+import inspect
 import os
+import pkgutil
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import field
 from enum import StrEnum, auto
+from functools import partial
 from pathlib import Path
+from types import FunctionType, MethodType
 
 from ._values import value
 from .placement import CUDA_ARRAY, JAX, MLX, NO_PROBE, NUMPY, TAICHI, TORCH, WARP, Probe, RanOn
@@ -142,6 +146,16 @@ LANGUAGES: dict[str, Language] = {
         kind=Kind.KERNEL, clock=Clock.TORCH, probe=TORCH, variant_of="helion"
     ),  # Helion's autotuner on
 }
+# The classes of a plan a version builds before its timed call, which then runs the plan: a row whose call holds one is
+# `prepared` (`prepared`, `kbench.records.Row`). Prepared versions mark nothing: the registry names their classes.
+PLANS = (
+    "krn.lib.lib:MatmulPlan",  # `lib.plan_matmul`
+    "krn.lib.graph:GraphPlan",  # `Compiled.plan`
+    "krn.runtime.api:Graph",  # `device.graph`: launches recorded once and replayed
+    "nvmath.linalg.advanced:Matmul",  # a cuBLASLt product planned by `Matmul.plan`
+    "torch.cuda:CUDAGraph",  # launches captured once and replayed
+)
+PLAN_DEPTH = 3  # the levels of closures, methods, partials and containers `prepared` reads into
 # Records written under an old name still read: `krn_kernel` was the written kernel, now `krn`, and `krn_library` and
 # `krn_autotune` were second krn versions of a folder until each problem kept one krn version (owner, 2026-12-01).
 RENAMED = {"krn_kernel": "krn", "krn_library": "krn", "krn_autotune": "krn"}
@@ -173,3 +187,37 @@ def is_ours(name: str) -> bool:
 def language_of(version: Path) -> str:
     """The language a version file is written in: its name without the underscore that opens it."""
     return version.stem.removeprefix("_")
+
+
+def prepared[T](values: Iterable[T]) -> bool:
+    """Whether `values`, a benched callable and its arguments, hold a plan of a class `PLANS` names: as themselves, or
+    within a function's closure and the globals its code names, a bound method's instance, a partial's function and
+    arguments, or the items of a tuple, list or dict, `PLAN_DEPTH` levels down. A class is read only once its module
+    was imported, since no plan of it exists before."""
+    kinds = tuple(pkgutil.resolve_name(name) for name in PLANS if name.partition(":")[0] in sys.modules)
+    return any(_holds(value, kinds, PLAN_DEPTH) for value in values)
+
+
+def _holds[T](value: T, kinds: tuple[type, ...], depth: int) -> bool:
+    if isinstance(value, kinds):
+        return True
+    match value:
+        case _ if not depth:
+            return False
+        case FunctionType():
+            try:
+                names = inspect.getclosurevars(value)
+            except ValueError:  # a cell the enclosing function fills only after the call was benched
+                return False
+            inner = (*names.nonlocals.values(), *names.globals.values())
+        case MethodType():
+            inner = (value.__self__, value.__func__)
+        case partial():
+            inner = (value.func, *value.args, *value.keywords.values())
+        case tuple() | list():
+            inner = tuple(value)
+        case dict():
+            inner = tuple(value.values())
+        case _:
+            return False
+    return any(_holds(each, kinds, depth - 1) for each in inner)

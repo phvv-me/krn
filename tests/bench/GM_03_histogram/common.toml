@@ -34,10 +34,12 @@ high = 256.0
 rtol = 0.0
 atol = 0.5
 
+# The bytes that must move: the n float32 codes once in and the 256 int32 bins once out. The bin updates themselves stay
+# in cache and never reach DRAM, which the former `8 * n` counted (a share of speed of light above 1.05 on a 4090).
 [work]
 unit = "OP"
 ops = "n"
-bytes = "8 * n"
+bytes = "4 * n + 4 * 256"
 
 [provenance.triton]
 source = "https://github.com/triton-lang/triton"
