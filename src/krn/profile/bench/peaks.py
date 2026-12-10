@@ -1,9 +1,10 @@
-"""A krn device's speed of light for kbench's rows: the published peaks of `device.adapter.peak`, raised by what two krn
-kernels sustain on the device itself, a stream copy and a loop of matrix products.
+"""A krn device's speed of light for kbench's rows: the published peaks of `device.adapter.peak`, raised by what three
+krn kernels sustain on the device itself, a stream copy, a read-only stream and a loop of matrix products.
 
 `krn.hw.peaks` holds facts and cannot launch a kernel, so the kernels sit here, beside the timers that run them."""
 
 import logging
+import math
 from collections.abc import Callable, Iterable, Mapping
 
 from kbench.light import Peak
@@ -22,7 +23,8 @@ ELEMENTS: Mapping[str, type[FloatingPoint]] = {"f32": T.f32, "f16": T.f16, "bf16
 TILES = ((64, 64, 16), (128, 128, 32))  # rows, columns and depth of one block's product
 SIDE = 4096  # the output of the matrix loop, a side every tile divides, so a block count that fills any card
 COPY_ELEMENTS = 2**28  # 1 GiB each way, far past any cache
-VALUE = 0.5  # its square, 0.25, sums exactly in f32 over every round the loop makes
+VALUE = 0.5  # its square, 0.25, sums exactly in f32 over every round the loop makes, and 2**28 of it make 2**27
+SUM_RTOL = 1e-3  # the read stream's f32 total against its closed form: a reduction that read too little is far off
 BATCHES = 5
 SECONDS = 0.02  # the least a timed call lasts
 MAX_ROUNDS = 2**20
@@ -47,6 +49,11 @@ def stream_copy[E: T.fp](source: Vector[E], target: Vector[E]) -> None:
 
 
 @kernel
+def stream_read(source: Vector[T.f32], total: Vector[T.f32]) -> None:
+    total[0] = source[:].sum()
+
+
+@kernel
 def matrix_loop[E: T.fp](a: Matrix[E], b: Matrix[E], out: Matrix[T.f32], rounds: T.i64, bm=64, bn=64, bk=16) -> None:
     """Each block adds `rounds` products of one `bm` by `bk` tile of `a` and one `bk` by `bn` tile of `b`, loaded once,
     so the matrix unit's rate is all it measures."""
@@ -60,9 +67,10 @@ def matrix_loop[E: T.fp](a: Matrix[E], b: Matrix[E], out: Matrix[T.f32], rounds:
 
 
 class Sustained:
-    """What a krn device sustains:a copy of a large buffer in decimal GB/s of bytes read plus written, and for each
-    element type the best matrix loop over `TILES` in GFLOP/s, each the least of `BATCHES` timed calls on the device's
-    own timer. A loop the device refuses is left out, and a result a kernel did not compute raises."""
+    """What a krn device sustains: in decimal GB/s the larger of a copy of a large buffer (bytes read plus written) and
+    a read-only stream over it, since most rows read more than they write, and for each element type the best matrix
+    loop over `TILES` in GFLOP/s, each the least of `BATCHES` timed calls on the device's own timer. A loop the device
+    refuses is left out, and a result a kernel did not compute raises."""
 
     def __init__(self, device: Device, timer: Timer) -> None:
         self._device = device
@@ -72,7 +80,7 @@ class Sustained:
         """The measured rates, with the source `measured`."""
         flops = {name: best for name, element in ELEMENTS.items() if (best := self._best_product(element)) is not None}
         return PeakRates(
-            memory_bandwidth_gbs=self._copy(),
+            memory_bandwidth_gbs=self._memory(),
             memory_bandwidth_source=PeakSource.MEASURED,
             flops=flops,
             flops_sources=dict.fromkeys(flops, PeakSource.MEASURED),
@@ -84,13 +92,20 @@ class Sustained:
         callee.batch(1)
         return min(callee.batch(calls) for _ in range(batches)) / calls / 1e9
 
-    def _copy(self) -> float:
+    def _memory(self) -> float:
         source = full(COPY_ELEMENTS, VALUE, dtype=T.f32, device=self._device)
         target = empty(COPY_ELEMENTS, dtype=T.f32, device=self._device)
-        seconds = self._seconds(lambda: stream_copy(source, target), 8)
+        total = empty(1, dtype=T.f32, device=self._device)
+        copy_seconds = self._seconds(lambda: stream_copy(source, target), 8)
+        read_seconds = self._seconds(lambda: stream_read(source, total), 8)
         if not (target.numpy() == VALUE).all():
             raise ValueError("the stream copy of the peak probe did not copy its buffer")
-        return 2 * 4 * COPY_ELEMENTS / seconds / 1e9
+        if not math.isclose(float(total.numpy()[0]), VALUE * COPY_ELEMENTS, rel_tol=SUM_RTOL):
+            raise ValueError("the read stream of the peak probe did not sum its buffer")
+        copy = 2 * 4 * COPY_ELEMENTS / copy_seconds / 1e9
+        read = 4 * COPY_ELEMENTS / read_seconds / 1e9
+        log.info("%s: copy %.1f GB/s, read %.1f GB/s", self._device.adapter.name, copy, read)
+        return max(copy, read)
 
     def _best_product(self, element: type[FloatingPoint]) -> float | None:
         return max((rate for tile in TILES if (rate := self._product(element, *tile)) is not None), default=None)

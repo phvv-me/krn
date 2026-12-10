@@ -31,12 +31,16 @@ _GA100 = ArchitectureRates(
     operations_per_cycle={"f64": 128, "f32": 128, "tf32": 1024, "f16": 2048, "bf16": 2048, "int8": 4096},
     reference="https://developer.nvidia.com/blog/nvidia-ampere-architecture-in-depth/",
 )
+# On the GeForce parts (GA102, AD10x, GB20x) a tensor f16 product is listed at two rates, 1,024 a cycle a SM with an
+# f16 accumulator and 512 with an f32 one, which is bf16's only rate. f16 holds the f32-accumulator rate: that is what
+# a product with f32 accumulators reaches (krn's measured f16 loop equals its bf16 loop within 0.3% on the RTX 3090,
+# 4090 and 5080), what torch, Triton and cuBLAS run by default, and 1,024 would let a row go twice too fast unseen.
 _GA102 = ArchitectureRates(
-    operations_per_cycle={"f64": 4, "f32": 256, "f16": 1024, "int8": 2048},
+    operations_per_cycle={"f64": 4, "f32": 256, "f16": 512, "int8": 2048},
     reference="https://www.nvidia.com/content/PDF/nvidia-ampere-ga-102-gpu-architecture-whitepaper-v2.pdf",
 )
 _AD10X = ArchitectureRates(
-    operations_per_cycle={"f64": 4, "f32": 256, "tf32": 256, "f16": 1024, "bf16": 512, "fp8": 2048, "int8": 2048},
+    operations_per_cycle={"f64": 4, "f32": 256, "tf32": 256, "f16": 512, "bf16": 512, "fp8": 2048, "int8": 2048},
     reference="https://images.nvidia.com/aem-dam/Solutions/geforce/ada/nvidia-ada-gpu-architecture.pdf",
 )
 _GH100 = ArchitectureRates(
@@ -47,7 +51,7 @@ _GB20X = ArchitectureRates(
     operations_per_cycle={
         "f32": 256,
         "tf32": 256,
-        "f16": 1024,
+        "f16": 512,
         "bf16": 512,
         "fp8": 2048,
         "fp4": 4096,
@@ -130,7 +134,7 @@ MEMORY_BANDWIDTH_GBS: Mapping[str, MemoryRate] = MappingProxyType(
 DEVICE_RATES: Mapping[tuple[str, str], ArchitectureRates] = MappingProxyType(
     {
         ("sm_86", "RTX 3090"): ArchitectureRates(
-            operations_per_cycle={"f64": 4, "f32": 256, "tf32": 256, "f16": 1024, "bf16": 512, "int8": 2048},
+            operations_per_cycle={"f64": 4, "f32": 256, "tf32": 256, "f16": 512, "bf16": 512, "int8": 2048},
             reference=_GA102.reference,
         ),
     }
