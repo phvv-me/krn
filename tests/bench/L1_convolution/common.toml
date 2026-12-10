@@ -32,8 +32,11 @@ high = 1.0
 rtol = 0.001
 atol = 0.0001
 
+# Every problem's `ops` counts the direct algorithm: cuDNN and MPSGraph may route a forward convolution through a
+# Winograd or an FFT form that does fewer operations, so the compute share of a row never makes it impossible.
 [work]
 unit = "FLOP"
+direct = true
 
 [provenance.triton]
 source = "https://github.com/pytorch/pytorch, torch 2.15.0+cu132 as locked in the bench environment"

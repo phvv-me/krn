@@ -44,6 +44,11 @@ def test_resume_retries_unusable_measurements(tmp_path: Path, change):
     assert completed(tmp_path) == set()
 
 
+def test_resume_keeps_an_impossible_row_as_a_finished_measurement(tmp_path: Path):
+    write(tmp_path / "row.json", "impossible", oracle_status="correct")
+    assert completed(tmp_path) == {"this cell"}
+
+
 def test_resume_uses_latest_attempt_and_retries_a_tied_failure(tmp_path: Path):
     write(tmp_path / "a.json")
     write(tmp_path / "b.json", "failed")

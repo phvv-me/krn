@@ -12,6 +12,7 @@ from ._values import value
 from .capacity import CPUAllocation
 from .harness import Harness
 from .languages import Kind
+from .light import Light
 from .placement import RanOn
 from .protocol import Conditions
 
@@ -79,7 +80,8 @@ class Row:
     checked output is inside the tolerance and outside the example's agreement bound (`max_ulp` above the `ulp` of its
     `[tolerance]`: an approximate math function, or an evaluation order that loses more than the versions may differ
     by), which no ranking counts beside a `correct` row, `empty` for a checked empty result with zero declared work,
-    `timed` when it had no oracle, `failed` for an assertion, a
+    `timed` when it had no oracle, `impossible` for a run whose `light` is past the limit (it replaces `correct`,
+    `loose` or `timed`, and `oracle_status` keeps the check's own verdict), `failed` for an assertion, a
     mismatch, an exception or a placement the language does not expect,
     `unsupported` for a version the environment cannot run, `timeout` for a run that outlived the session's timeout in
     any phase and `skipped` otherwise. `error` holds the first 400 characters of the exception text of a failed or
@@ -110,6 +112,14 @@ class Row:
     `harness` is what timed the row besides its version (`kbench.harness`): the protocol, the flush, any guard and
     kbench's timing code. Two rows are compared only when their `harness_sha` is the same. `session` places the row's
     process in a campaign, None for a run outside one.
+
+    `light` is the row's share of its device's speed of light (`kbench.light`): the larger of the bytes the folder's
+    `[work]` says it moved over the cold median against the device's bandwidth, and the operations it says it did over
+    the faster of the cold and steady medians against the rate of the row's number type, at the clock the row ran at.
+    A row past 1.05 has the status `impossible`, which no ranking counts: it did not do the work it claims, or the
+    folder's `[work]` counts more than the device moves. Where the folder's `[work] direct` says its operation count is
+    that of the direct algorithm, only the memory share can make a row impossible. None for a call off a GPU and on a
+    host that knows no peak.
 
     `conditions` is what the device showed around the samples (`kbench.protocol.Conditions`). `rejected` is true when
     the series' drift is outside the protocol's [0.97, 1.03] bounds: the sample is kept and its verdict recorded, and no
@@ -195,6 +205,7 @@ class Row:
     harness_sha: str | None = None
     kernelbench_id: int | None = None
     kernelbench_level: int | None = None
+    light: Light | None = None
     max_error: float | None = None
     max_ulp: float | None = None
     measured_at: str | None = None

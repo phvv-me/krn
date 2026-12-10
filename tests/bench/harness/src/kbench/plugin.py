@@ -42,6 +42,7 @@ from .data import Data, input_sets
 from .foreign import Run
 from .harness import Harness
 from .host import FOREIGN, UNKNOWN_MACHINE, Host, Machine, default
+from .light import Light, Peak, light, verdict
 from .marker import BENCH
 from .memory import Watch
 from .placement import UNPLACED, Call, Placement, Probe, RanOn
@@ -448,6 +449,7 @@ TIMEOUT = pytest.StashKey[float]()
 CUT = pytest.StashKey[str]()  # the reason of an overrun that cut the item's call short (`CUT_BOUNDS`)
 _ARMED: list[_Armed] = []  # the bounds in force, innermost last
 PROTOCOL = pytest.StashKey[Protocol]()
+PEAKS = pytest.StashKey[dict[Host, Peak | None]]()  # the speed of light of each host the session times on
 ROW = pytest.StashKey[Row]()
 WATCH = pytest.StashKey[Watch]()  # the device memory watch of an item that runs in this process
 
@@ -746,6 +748,15 @@ def pytest_collection_finish(session: pytest.Session) -> None:
         config.stash[LOCK] = MachineLock(LOCK_PATH, report)
     if restart and sources:
         _resume_items(session, sources)
+    if not config.option.collectonly:
+        config.stash[PEAKS] = _peaks(session)
+
+
+def _peaks(session: pytest.Session) -> dict[Host, Peak | None]:
+    """The speed of light of each host the session's items time on, read once here, before the first timed series,
+    since a host that measures it runs kernels whose heat must not fall inside one."""
+    hosts = {_host(cell.place) for item in session.items if (cell := cell_of(item)) is not None}
+    return {host: host.peak for host in hosts}
 
 
 def _pin_resume_keys(session: pytest.Session) -> dict[Path, tuple[str, str]]:
@@ -1350,6 +1361,24 @@ def _with_steady(row: Row, measurement: Measurement) -> Row:
     )
 
 
+def _light(item: pytest.Item, case: Case, row: Row) -> Light | None:
+    """The row's share of its device's speed of light, None for a call that did not run on a GPU or a host with no peak
+    (`kbench.light`). The time is the cold median and the steady median, the clock the series' mean clock."""
+    peak = item.config.stash.get(PEAKS, {}).get(case.host)
+    if peak is None or row.ran_on != RanOn.GPU or row.median_ns is None:
+        return None
+    return light(
+        peak,
+        bytes_moved=row.bytes,
+        flop=row.flop,
+        cold_ns=row.median_ns,
+        steady_ns=row.steady_median_ns,
+        dtype=row.dtype,
+        clock_mhz=row.clock_mhz,
+        direct=_common(item).work.direct,
+    )
+
+
 def _clock(item: pytest.Item) -> str:
     """The clock that reads a row's median: `child` for a language whose child process times each call, else `host`."""
     return "child" if languages.get(_language(item)).clock is languages.Clock.CHILD else "host"
@@ -1401,6 +1430,8 @@ def _measured(item: pytest.Item) -> Row:
         warm_ns=measurement.warm_ns,
     )
     row = _with_steady(row, measurement)
+    found = _light(item, case, row)
+    row = replace(row, light=found, status=verdict(status, found))
     if not item.config.getoption("bench_profile"):
         return row
     return replace(row, **asdict(_profile(item, case, case.callees[0])))
