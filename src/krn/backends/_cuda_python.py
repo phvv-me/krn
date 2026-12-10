@@ -10,6 +10,7 @@ from dataclasses import fields, is_dataclass, replace
 from fractions import Fraction
 from functools import cache, lru_cache
 from importlib.metadata import PackageNotFoundError, version
+from operator import attrgetter
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, TypeGuard, runtime_checkable
 
@@ -76,6 +77,9 @@ CROWDED = "crowded"  # what marks the key and the cache identity of a kernel's l
 NV_EXTRA = ("cuda-core", "cuda-bindings", "cuda-pathfinder", "nvidia-nvjitlink", "nvidia-nvvm")
 _BUILDS: dict[str, Build] = {}
 _CUDA_TYPES: dict[type, bool] = {}
+# a tensor's pointer, read in C from an argument a pinned launch knows is a tensor: `isinstance` against the
+# `LaunchTensor` ABC ran a Python frame a slot at every held call
+_address = attrgetter("pointer")
 CTYPES: dict[str, Callable[..., Argument]] = {
     "?": ctypes.c_bool,
     "b": ctypes.c_int8,
@@ -298,18 +302,26 @@ class PinnedLaunch(Pinned):
         )
 
     @property
+    def addressed(self) -> bool:
+        """True: a launch reads each tensor's buffer address alone, at its slot, and its view from the launch it was
+        pinned from. A launch profiler's session queues it through the prepared start, which reads each view, and a
+        held call passes the views then."""
+        return True
+
+    @property
     def bare(self) -> Callable[[], None]:
         return self._launch
 
     def hold(self, arguments: Sequence[HostArgument]) -> None:
+        """The arguments at its slots are tensors of the views it was pinned for (`takes`), so each pointer is read
+        without a check of its type (`_address`)."""
         for place, slot in self._slots:
-            if isinstance(tensor := arguments[place], LaunchTensor):
-                slot.value = tensor.pointer
+            slot.value = _address(arguments[place])
 
     def takes(self, arguments: Sequence[HostArgument]) -> bool:
-        """Whether every tensor starts on ALIGNMENT bytes, as the pinned ones did (`_placed`): those at its slots, since
-        a launch takes a tensor at a tensor parameter alone."""
-        return _placed([arguments[place] for place, _ in self._slots])
+        """Whether every tensor at its slots starts on ALIGNMENT bytes, as the pinned ones did (`_placed`): a launch
+        takes a tensor at a tensor parameter alone, and a caller passes tensors of the views it was pinned for there."""
+        return not any([_address(arguments[place]) % ALIGNMENT for place, _ in self._slots])
 
 
 @lru_cache(maxsize=SPECIALIZATIONS)

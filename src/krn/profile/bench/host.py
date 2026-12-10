@@ -8,6 +8,7 @@ from kbench.callee import Callee
 from kbench.capacity import CPUAllocation, shared_memory_budget
 from kbench.host import NV, Host, Machine, gpu_name, local_cpu_name
 from kbench.languages import Clock, get
+from kbench.light import Peak
 from kbench.placement import Call, Probe, RanOn
 from kbench.profile import Capture, Kernel, Window
 
@@ -25,6 +26,7 @@ from .callee import InProcess
 from .cpu_timer import CPUTimer
 from .cuda_timer import CUDATimer
 from .metal_timer import MetalTimer
+from .peaks import Sustained, peak_of
 from .timers import Timer
 
 TIMERS: tuple[type[Timer], ...] = (CUDATimer, MetalTimer, CPUTimer)
@@ -64,6 +66,15 @@ class KrnHost(Host):
     @property
     def timer(self) -> Timer:
         return timer_of(self._device)
+
+    @cached_property
+    def peak(self) -> Peak | None:
+        """The speed of light of the GPU: the device's published peaks raised by what two krn kernels sustain on it,
+        measured once at the first call, which a session makes before it times a row. None on a CPU place, which no
+        peak table bounds."""
+        if self._device.kind is not DeviceKind.GPU:
+            return None
+        return peak_of(self._device.adapter.peak.raised_by(Sustained(self._device, self.timer).rates()))
 
     def callee(self, language: str, timed: Callable[[], None]) -> Callee[None]:
         if get(language).clock is Clock.KRN:

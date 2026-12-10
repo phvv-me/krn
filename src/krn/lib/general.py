@@ -30,6 +30,10 @@ WARM = 48  # the calls made before the timing, which a library's first calls do 
 SETTLED = 0.97  # a batch not this much faster than the best counts as settled
 BUDGET = 0.08  # seconds past which a body is timed no further: a large product's one run is its measure
 TIE = 1.05  # a body that comes earlier in the order of the bodies wins over a later one that is not this much faster
+# The bytes of results a round may keep queued. Batches of 256 and 1,024 calls of the 16M cumsum, each keeping its
+# 64 MiB result, put 80 GiB of Thor's unified memory in the driver's pool, and every memory-bound kernel then ran 1.44
+# times slower for about 0.1 s after the contest, where the panel times the call (546 us, 780 in 25 of 28 processes).
+QUEUED = 1 << 32
 
 
 def size_classes[**P](*values: P.args, **named: P.kwargs) -> Hashable:
@@ -50,39 +54,69 @@ def _alone[R: Returned](repeats: Held[R], args: tuple, kwargs: dict) -> R:
         active.reset(token)
 
 
-def _fastest[R](run: Callable[[], R], wait: Callable[[], None], first: float) -> float:
-    """The seconds a call of `run` takes in steady state.
+class _Steady[R]:
+    """The seconds a call of a body takes in steady state, timed a round at a time.
 
-    `first`, the seconds of one call waited for, sizes a batch of calls that lasts `BATCH`. A library's first calls are
-    slow (MPSGraph's take 40 calls to settle), so `WARM` calls are made next unless they would take longer than
-    `BUDGET`. Then rounds (`_round`) are timed until two in a row are no faster than the best."""
-    timed = partial(_timed, run, wait)
-    calls = LONG if first < SHORT else max(1, min(LONG, int(BATCH / first)))
-    for _ in range(min(-(-WARM // calls), int(BUDGET / (calls * first)))):
-        timed(calls)
-    best, spent, settled = float("inf"), 0.0, 0
-    for _ in range(ROUNDS):
-        seconds = _round(timed, calls)
-        settled = settled + 1 if seconds >= best * SETTLED else 0
-        best, spent = min(best, seconds), spent + seconds * 5 * calls
-        if settled >= 2 or spent > BUDGET:
-            break
-    return best
+    The seconds of one call waited for size a batch of calls that lasts `BATCH`, and the `made` bytes of the result a
+    call returns bound it: each queued call keeps its result until it runs, and a round queues four batches at once
+    (`QUEUED`). A library's first calls are slow (MPSGraph's take 40 calls to settle), so `WARM` calls are made first
+    unless they would take longer than `BUDGET`. Rounds (`_round`) are then timed until two in a row are no faster than
+    the best."""
+
+    def __init__(self, run: Callable[[], R], wait: Callable[[], None], first: float, made: int) -> None:
+        self.timed = partial(_timed, run, wait)
+        paced = LONG if first < SHORT else int(BATCH / first)
+        self.calls = max(1, min(LONG, paced, QUEUED // (4 * made) if made else LONG))
+        for _ in range(min(-(-WARM // self.calls), int(BUDGET / (self.calls * first)))):
+            self.timed(self.calls)
+        self.best, self.spent, self.settled = float("inf"), 0.0, 0
+
+    @property
+    def done(self) -> bool:
+        return self.settled >= 2 or self.spent > BUDGET
+
+    def round(self) -> None:
+        seconds = _round(self.timed, self.calls)
+        self.settled = self.settled + 1 if seconds >= self.best * SETTLED else 0
+        self.best, self.spent = min(self.best, seconds), self.spent + seconds * 5 * self.calls
 
 
 def _raced[B, R](runs: Mapping[B, Callable[[], R]], wait: Callable[[], None]) -> dict[B, float]:
-    """Each run's seconds a call in steady state, timed in the order of the bodies.
+    """Each run's seconds a call in steady state, the bodies' rounds timed in turn.
 
     A first run, which compiles what the body compiles, is not counted, and a body whose next run, timed, passes
-    `CONTEST_MILLISECONDS` and is `FAR` times the fastest before it has lost, with that run its time."""
-    seconds: dict[B, float] = {}
+    `CONTEST_MILLISECONDS` and is `FAR` times the fastest such run before it has lost, with that run its time. The
+    others are warmed, then timed a round each in turn, so that a device whose clock follows its load times every body
+    at one clock: timed one after the other, a contest that began after a compile timed the M4 Pro's first body at 338
+    MHz and the next at 1578 (anatomy.md#anatomy-ab)."""
+    lost: dict[B, float] = {}
+    steady: dict[B, _Steady[R]] = {}
+    fastest = float("inf")
     for body, run in runs.items():
-        run()
+        made = _made(run())
         wait()
         first = _timed(run, wait, 1)
-        cut = max(FAR * min(seconds.values(), default=float("inf")), CONTEST_MILLISECONDS / MILLISECONDS_PER_SECOND)
-        seconds[body] = first if first > cut else _fastest(run, wait, first)
-    return seconds
+        if first > max(FAR * fastest, CONTEST_MILLISECONDS / MILLISECONDS_PER_SECOND):
+            lost[body] = first
+        else:
+            steady[body] = _Steady(run, wait, first, made)
+        fastest = min(fastest, first)
+    for _ in range(ROUNDS):
+        for timing in steady.values():
+            if not timing.done:
+                timing.round()
+    return {body: lost[body] if body in lost else steady[body].best for body in runs}
+
+
+def _made[R](result: R) -> int:
+    """The bytes of the tensors `result` holds."""
+    match result:
+        case Tensor():
+            return result.view.span_bytes
+        case tuple():
+            return sum(_made(part) for part in result)
+        case _:
+            return 0
 
 
 def _round(timed: Callable[[int], float], calls: int) -> float:
@@ -239,7 +273,8 @@ class General[**P, R: Returned]:
     def _contest(
         self, results: dict[Callable[P, R], R], args: tuple, kwargs: dict, wait: Callable[[], None]
     ) -> dict[Callable[P, R], float]:
-        """Each body's steady seconds on these arguments, or none for one body; its last result stays.
+        """Each body's steady seconds on these arguments, or none for one body; its last result stays, and the body
+        that ran last is last in `results`, since the bodies' rounds run in turn and its writes are the ones that stand.
 
         In a held function's first call each body is timed held by itself, as the later calls run it: krn's own body
         replayed, and a body that calls a vendor library, which a replay cannot repeat, whole."""
@@ -247,8 +282,10 @@ class General[**P, R: Returned]:
             return {}
         repeats = {body: Held(body) for body in results} if active.get() is not None else {}
 
-        def run(body: Callable[P, R]) -> None:
-            results[body] = _alone(repeats[body], args, kwargs) if repeats else body(*args, **kwargs)
+        def run(body: Callable[P, R]) -> R:
+            del results[body]
+            results[body] = made = _alone(repeats[body], args, kwargs) if repeats else body(*args, **kwargs)
+            return made
 
         return _raced({body: partial(run, body) for body in results}, wait)
 

@@ -10,7 +10,7 @@ if TYPE_CHECKING:
     from ..types.numbers.floating import Selector
     from ..types.numbers.scalar import Scalar
     from .api import HostArgument
-    from .launcher import Hot
+    from .launcher import HeldLaunch
 
 
 class Recorder(ABC):
@@ -21,8 +21,8 @@ class Recorder(ABC):
         """A device made `tensor` for `_empty(dtype, *shape)`."""
 
     @abstractmethod
-    def launched(self, hot: Hot, operands: tuple[HostArgument, ...]) -> None:
-        """A kernel's held launch (`Hot.take`) queued `operands`."""
+    def launched(self, hot: HeldLaunch, operands: tuple[HostArgument, ...]) -> None:
+        """A held launch queued `operands`: a kernel's (`Hot.take`) or a vendor library's (`HeldLaunch.__call__`)."""
 
     @abstractmethod
     def spoil(self) -> None:

@@ -16,6 +16,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from ._values import value
+from .light import IMPOSSIBLE
 from .records import Session, publish, verified_empty
 
 
@@ -111,8 +112,11 @@ class History:
         return self.cases.get((folder, example), datetime.min.replace(tzinfo=UTC))
 
 
-def history(folder: Path, *, archived: Iterable[Path] = (), session: Session | None = None) -> History:
-    """Latest outcome per exact cell and latest activity per case in the requested campaign session."""
+def history(
+    folder: Path, *, archived: Iterable[Path] = (), session: Session | None = None, seed: int | None = None
+) -> History:
+    """Latest outcome per exact cell and latest activity per case in the requested campaign session. Under a named
+    `seed` (`--bench-seed`) a row drawn with another seed is not done."""
     latest: dict[str, tuple[datetime, bool]] = {}
     cases: dict[tuple[str, str], datetime] = {}
     campaign = asdict(session) if session is not None else None
@@ -136,7 +140,7 @@ def history(folder: Path, *, archived: Iterable[Path] = (), session: Session | N
                 cases[case] = max(cases.get(case, stamp), stamp)
             median = row.get("median_ns")
             measurement = (
-                row.get("status") == "correct"
+                row.get("status") in {"correct", IMPOSSIBLE}
                 and row.get("ran_on") == row.get("requested_kind")
                 and row.get("rejected") is False
                 and (row.get("conditions") or {}).get("thermal_ok") is not False
@@ -152,6 +156,7 @@ def history(folder: Path, *, archived: Iterable[Path] = (), session: Session | N
                 and row.get("native_precision") is not False
                 and row.get("source_changed") is False
                 and bool(row.get("workload_sha256"))
+                and (seed is None or row.get("seed") == seed)
                 and (measurement or verified_empty(row))
             )
             previous = latest.get(key)

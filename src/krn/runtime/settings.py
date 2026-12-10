@@ -375,14 +375,14 @@ _derivations: dict[tuple[int, tuple[tuple[str, Value], ...]], tuple[Settings, Se
 
 
 def current_settings() -> Settings:
-    """The snapshot for work beginning in this thread/task."""
-    scoped = _scoped.get()
-    if scoped is not None:
+    """The snapshot for work beginning in this thread/task.
+
+    Every launch reads it, and with nothing published a raised `IndexError` was most of its cost (0.16 us on loki's Zen
+    2), so it reads the last published snapshot as a slice, one step that another thread's `configure` cannot split
+    between a test of the list and its index on free-threaded Python."""
+    if (scoped := _scoped.get()) is not None:
         return scoped
-    try:
-        return _published[-1]
-    except IndexError:
-        return _defaults
+    return tail[0] if (tail := _published[-1:]) else _defaults
 
 
 @contextmanager

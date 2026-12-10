@@ -1,7 +1,7 @@
 """The run of a version written in a language other than Python, which the plugin checks and times. Its inputs wait in
-a `Work` folder and its driver runs as a `Child`. A version file in another language is one test per size class, like
-a Python version, so its host returns the same kind of callee that the protocol times. Each host registers its run by
-file suffix in `host.FOREIGN`."""
+a `Work` folder and its driver runs as a `Child`, one for each input set. A version file in another language is one
+test per size class, like a Python version, so its host returns the same kind of callee that the protocol times. Each
+host registers its run by file suffix in `host.FOREIGN`."""
 
 from abc import ABC, abstractmethod
 from pathlib import Path
@@ -57,5 +57,7 @@ class Run(ABC):
         self.placement = self._child.placement()
 
     def verify(self, data: Data) -> None:
-        """Read the output of the first call back and check it. Raises AssertionError when it is wrong."""
+        """Have the child write the outputs of its last call, read them back and check them. Raises AssertionError when
+        they are wrong."""
+        self._child.outputs()
         data.check(self.work.outputs(data.expected))

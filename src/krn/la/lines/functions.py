@@ -60,19 +60,19 @@ def normalize[E: T.Scalar](
             )
         case [True, False] | [False, True, False]:
             view = source.reshape(*([1] * (3 - len(runs))), *(extent for _, extent in runs))
-            out = empty(view.shape, dtype=view.dtype, device=view.device)
-            middle_lines(view, out, center, scale)
+            result = source.device._empty(source.dtype, *source.shape)
+            middle_lines(view, result._reshape(view.shape), center, scale)
         case [True, False, True]:
             (_, across), _, (_, span) = runs
             view = source.reshape(-1, span)
-            out = empty(view.shape, dtype=view.dtype, device=view.device)
-            chunks.affine(view, out, *chunk_forms(center, scale), across=across)
+            result = source.device._empty(source.dtype, *source.shape)
+            chunks.affine(view, result._reshape(view.shape), *chunk_forms(center, scale), across=across)
         case _:
             raise ValueError(
                 f"`normalize` takes lines along one run of axes, or along the two runs around one kept run, not along "
                 f"axes {sorted(chosen)} of {rank}: make the tensor with the axes of a line adjacent"
             )
-    return out.reshape(*source.shape)
+    return result  # the views of the source and the result only launches take, which a held call's replay does not make
 
 
 @held

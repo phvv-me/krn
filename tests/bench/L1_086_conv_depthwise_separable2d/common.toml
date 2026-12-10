@@ -72,9 +72,12 @@ high = 1.0
 rtol = 0.001
 atol = 0.0001
 
-# Two FLOP per multiply-add in each stage: the depthwise taps per channel, then the channel mix per output channel.
+# Two FLOP per multiply-add in each stage: the depthwise taps per channel, then the channel mix per output channel. The
+# depthwise stage is a convolution a library may route through Winograd, so the compute share never makes a row
+# impossible.
 [work]
 unit = "FLOP"
+direct = true
 ops = "2 * batch * height * width * (channels * kernel * kernel + out_channels * channels)"
 bytes = "4 * (3 * batch * channels * height * width + batch * out_channels * height * width + channels * kernel * kernel + out_channels * channels)"
 

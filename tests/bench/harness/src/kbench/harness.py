@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import ClassVar
 
 from ._values import value
-from .callee import Callee
+from .callee import Rotation
 from .capacity import CPUAllocation
 from .protocol import Flush, Protocol
 
@@ -26,6 +26,8 @@ class Harness:
     """What timed a row besides the version itself.
 
     protocol: the thresholds and caps of the run.
+    sets: the input sets whose calls the series took in turn (`kbench.callee.Rotation`); a set's call comes back to warm
+    caches only after the others ran, so rows timed over different counts are not compared.
     cpu_allocation: the affinity, quota and usable CPU count for a measured CPU call, when known.
     flush, flush_bytes: what the flush before each sample did, and over how many bytes; None for a child process,
     which flushes on its own.
@@ -33,7 +35,8 @@ class Harness:
     kbench: the digest of kbench's own source, which holds the protocol, the timers, the callees and the clock each
     language is waited on by.
     timer, synchronize: the timer's class and the call that waits for a language's work, None for a child process.
-    code: the digest of the source of the callee's and the timer's classes and their bases, a host's own included.
+    code: the digest of the source of the rotation's, its callees' and the timer's classes and their bases, a host's
+    own included.
 
     The last three differ by language by design, krn's timer subclassing kbench's and each runtime waiting on its own
     queue, so they are recorded and left out of the digest; the A/A comparison checks that they do not bias a
@@ -42,6 +45,7 @@ class Harness:
     AUDIT: ClassVar[tuple[str, ...]] = ("code", "synchronize", "timer")
 
     protocol: Protocol
+    sets: int
     flush: Flush
     flush_bytes: int | None
     guard: str | None
@@ -52,11 +56,13 @@ class Harness:
     cpu_allocation: CPUAllocation | None = None
 
     @classmethod
-    def of(cls, protocol: Protocol, callee: Callee, *, cpu_allocation: CPUAllocation | None = None) -> Harness:
+    def of(cls, protocol: Protocol, callee: Rotation, *, cpu_allocation: CPUAllocation | None = None) -> Harness:
         """The harness that `protocol` times `callee` under, in this process."""
         clock = callee.clock
+        kinds = (type(callee), *(type(each) for each in callee.callees), *(() if clock is None else (type(clock[0]),)))
         return cls(
             protocol=protocol,
+            sets=len(callee.callees),
             cpu_allocation=cpu_allocation,
             flush=callee.flush_kind,
             flush_bytes=callee.flush_bytes,
@@ -64,7 +70,7 @@ class Harness:
             kbench=source_digest(),
             timer=None if clock is None else _name(type(clock[0])),
             synchronize=None if clock is None else _name(clock[1]),
-            code=Harness._code(type(callee), *(() if clock is None else (type(clock[0]),))),
+            code=Harness._code(*kinds),
         )
 
     @staticmethod

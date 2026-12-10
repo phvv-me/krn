@@ -12,6 +12,7 @@ from ._values import value
 from .capacity import CPUAllocation
 from .harness import Harness
 from .languages import Kind
+from .light import Light
 from .placement import RanOn
 from .protocol import Conditions
 
@@ -47,7 +48,7 @@ def exceeded(seconds: float) -> str:
 
 @value
 class Session:
-    """Where a row's process sits in a campaign: the campaign, whose name holds its seed, the
+    """Where a row's process sits in a campaign: the campaign, whose name and replicate give its `seed`, the
     environment the process ran in, the replicate, and the position of the process in the order that replicate drew. A
     process is one session, so rows of equal sessions share a process, and the statistics pool a language's processes,
     not its samples. One language timed in two environments is two versions, which the cross-environment A/A
@@ -71,6 +72,12 @@ class Session:
     def __str__(self) -> str:
         return f"{self.campaign}:{self.environment}:{self.replicate}:{self.order}"
 
+    @property
+    def seed(self) -> int:
+        """The seed every process of this campaign's replicate draws its inputs from, whatever its environment or resume
+        pass, so a report can match its versions and its retries; another replicate draws other inputs."""
+        return int.from_bytes(hashlib.sha256(f"{self.campaign}:{self.replicate}".encode()).digest()[:4])
+
 
 @value
 class Row:
@@ -79,7 +86,8 @@ class Row:
     checked output is inside the tolerance and outside the example's agreement bound (`max_ulp` above the `ulp` of its
     `[tolerance]`: an approximate math function, or an evaluation order that loses more than the versions may differ
     by), which no ranking counts beside a `correct` row, `empty` for a checked empty result with zero declared work,
-    `timed` when it had no oracle, `failed` for an assertion, a
+    `timed` when it had no oracle, `impossible` for a run whose `light` is past the limit (it replaces `correct`,
+    `loose` or `timed`, and `oracle_status` keeps the check's own verdict), `failed` for an assertion, a
     mismatch, an exception or a placement the language does not expect,
     `unsupported` for a version the environment cannot run, `timeout` for a run that outlived the session's timeout in
     any phase and `skipped` otherwise. `error` holds the first 400 characters of the exception text of a failed or
@@ -89,7 +97,18 @@ class Row:
     whose median is the child process's own host time for each call, read over its pipe. `measured_at` is the UTC time
     the row was made, to the second.
 
-    `first_call_ns` is the host time of the call the body benched, the first call of the test, synchronized before
+    `input_sets` is how many input sets the run drew apart from its seed and took its timed calls over in turn, one
+    after another between batches and between isolated calls (`kbench.callee.Rotation`): up to four, two for a size
+    class that moves more than 256 MiB, fewer where memory holds fewer (`kbench.data.input_sets`). After the timed
+    series each set's call runs once more and its body checks that output, so `max_error` and `max_ulp` are the largest
+    over the sets, and a version that returns an earlier call's output, or shares work across calls, fails.
+
+    `prepared` says the timed call runs a plan the body built before it, so the planning (an algorithm chosen, a
+    cuBLASLt heuristic queried, a graph recorded) is outside the time: the benched callable or its arguments hold an
+    instance of a class `kbench.languages.PLANS` names (krn's `plan_matmul`, nvmath's `Matmul`, a krn or CUDA graph).
+    None for a version timed in a child process, whose objects this process cannot read.
+
+    `first_call_ns` is the host time of the call the body benched, the first call of the first set, synchronized before
     and after, and `first_call_cold` says it was the first call of that version file in the session: a cold call
     compiles, so its time less the median is what the first use of a kernel costs. A later size class of the same
     file reuses what the session compiled. Cold means cold for the process, not for the machine: krn, CuPy and Triton
@@ -99,6 +118,14 @@ class Row:
     `harness` is what timed the row besides its version (`kbench.harness`): the protocol, the flush, any guard and
     kbench's timing code. Two rows are compared only when their `harness_sha` is the same. `session` places the row's
     process in a campaign, None for a run outside one.
+
+    `light` is the row's share of its device's speed of light (`kbench.light`): the larger of the bytes the folder's
+    `[work]` says it moved over the cold median against the device's bandwidth, and the operations it says it did over
+    the faster of the cold and steady medians against the rate of the row's number type, at the clock the row ran at.
+    A row past 1.05 has the status `impossible`, which no ranking counts: it did not do the work it claims, or the
+    folder's `[work]` counts more than the device moves. Where the folder's `[work] direct` says its operation count is
+    that of the direct algorithm, only the memory share can make a row impossible. None for a call off a GPU and on a
+    host that knows no peak.
 
     `conditions` is what the device showed around the samples (`kbench.protocol.Conditions`). `rejected` is true when
     the series' drift is outside the protocol's [0.97, 1.03] bounds: the sample is kept and its verdict recorded, and no
@@ -133,12 +160,12 @@ class Row:
     timed series: a device that sets its clock by its load runs a light row several times slower than its top clock,
     so a time is read with its clock. Each is None where the device gives no counter.
 
-    `peak_device_bytes` is the most device memory this process held during the case, its setup, timed series and check,
-    less what it held when the case began, so a CUDA context or a framework pool an earlier case left does not count. It
-    is sampled about every millisecond from the driver: NVML's used memory of this pid on NVIDIA, the card's device-wide
-    used memory where the driver gives no per-process figure, and `currentAllocatedSize` of the default Metal device on
-    Apple. None for a call placed on the CPU, and for a language timed in a child process, whose memory this process
-    cannot read.
+    `peak_device_bytes` is the most device memory this process held during the case, its setup and every input set's
+    placement and first call, up to the timed series, less what it held when the case began, so a CUDA context or a
+    framework pool an earlier case left does not count. It is sampled about every millisecond from the driver: NVML's
+    used memory of this pid on NVIDIA, the card's device-wide used memory where the driver gives no per-process figure,
+    and `currentAllocatedSize` of the default Metal device on Apple. None for a call placed on the CPU, and for a
+    language timed in a child process, whose memory this process cannot read.
     """
 
     arch: str
@@ -164,7 +191,9 @@ class Row:
     resume_sha256: str | None = None  # environment, placement, workload, protocol and replicate
     source_changed: bool = False
     empty_shape: tuple[int, ...] | None = None
-    oracle_status: str | None = None  # a completed, correctly placed check before repeated timing
+    oracle_status: str | None = None  # a completed, correctly placed check of every set, after the timed series
+    input_sets: int | None = None  # the input sets whose bodies or runs started (`kbench.data.input_sets`)
+    prepared: bool | None = None  # the timed call runs a plan built before it (`kbench.languages.prepared`)
     status: str
     tokens_lexical: int
     vendor: str
@@ -182,6 +211,7 @@ class Row:
     harness_sha: str | None = None
     kernelbench_id: int | None = None
     kernelbench_level: int | None = None
+    light: Light | None = None
     max_error: float | None = None
     max_ulp: float | None = None
     measured_at: str | None = None
@@ -210,7 +240,7 @@ class Row:
     rejected: bool | None = None
     samples_effective: float | None = None  # the series' effective sample count (`kbench.protocol._effective`)
     samples_ns: tuple[int, ...] | None = None
-    seed: int | None = None  # the seed the inputs were drawn from: the folder's, or `--bench-seed`'s
+    seed: int | None = None  # of the input sets and the sampled rows: `--bench-seed`, the campaign's, or one drawn
     session: Session | None = None  # the timed series in run order
     stable: bool | None = None
     steady_batch_calls: int | None = None

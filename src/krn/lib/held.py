@@ -1,11 +1,14 @@
 """Library calls held for their repeats (`held`). A call of a held function that does on its devices only what a replay
-repeats, allocations, views of what it allocated or was given, and kernels' held launches (`Hot`), is recorded. Once two
-calls in a row record the same work, a later call of the same views, other values and context runs the recording in
-place of the body: it allocates, views and queues the launches held to its own tensors. Anything else a body does on a
-device spoils its recording (`krn.runtime.held_calls`), so such a call always runs its body, and after `MISSES` such
-calls in a row the next `REST` run it unrecorded: a body that calls a vendor library pays for its recording rarely."""
+repeats, allocations, views of what it allocated or was given, and held launches (`HeldLaunch`: a kernel's, or a vendor
+library's call of one problem on one stream), is recorded. Once two calls in a row record the same work, which the log
+says, a later call of the same views, other values and context runs the recording in place of the body: it allocates,
+views and queues the launches held to its own tensors, where a view that only launches reading storages take is the
+tensor it views from the same byte. Anything else a body does on a device spoils its recording
+(`krn.runtime.held_calls`), so such a call always runs its body, and after `MISSES` such calls in a row the next `REST`
+run it unrecorded: a body that calls a vendor library through no held launch pays for its recording rarely."""
 
-from collections.abc import Callable, Hashable, Sequence
+import logging
+from collections.abc import Callable, Hashable, Iterator, Sequence
 from dataclasses import dataclass
 from enum import Enum, auto
 from functools import partial, update_wrapper
@@ -13,10 +16,11 @@ from typing import TYPE_CHECKING, cast
 
 from .. import receipts
 from .._internals.launch.repeat import matches_kept
-from ..frontend.kernel import Keyword, View, holds_device_values, tensors_partial, view_key
+from ..frontend.kernel import Keyword, View, holds_device_values, sharing, tensors_partial, view_key
 from ..frontend.memory import Tensor
+from ..profile import launches as profiling
 from ..runtime.held_calls import Recorder, active
-from ..runtime.launcher import Hot, launches, same_view
+from ..runtime.launcher import Context, HeldLaunch, launches, same_view
 
 if TYPE_CHECKING:
     from .._internals.layout import ViewDescriptor
@@ -28,8 +32,10 @@ MISSES = 2  # the calls in a row no replay repeats that rest the recording, as t
 RECENT = 4  # the recordings a held function replays: calls that alternate a few problems each meet their own
 REST = 64  # the calls a rest runs unrecorded: a recording costs a few us, so two in 66 calls cost 0.3% of a 40 us call
 
+log = logging.getLogger(__name__)
+
 type Returned = Tensor | tuple[Returned, ...] | int | float | complex | str | None
-type Told = tuple[Tensor, type[Scalar] | Selector, tuple[int, ...]] | tuple[Hot, tuple[HostArgument, ...]]
+type Told = tuple[Tensor, type[Scalar] | Selector, tuple[int, ...]] | tuple[HeldLaunch, tuple[HostArgument, ...]]
 
 
 class Absent(Enum):
@@ -77,10 +83,21 @@ type Made = Empty | Viewed
 
 
 @dataclass(frozen=True, slots=True)
+class Alias:
+    """A view a replay does not make: only launches that read storages (`Pinned.addressed`) take it, and it starts
+    where the tensor at slot `base` does, so they take that tensor in its place."""
+
+    base: int
+
+    def made(self, tensors: Sequence[Tensor]) -> Tensor:
+        return tensors[self.base]
+
+
+@dataclass(frozen=True, slots=True)
 class Queued:
     """A held launch: its operands with 0 where `fills` puts the tensor of a slot, (place, slot) each."""
 
-    hot: Hot
+    hot: HeldLaunch
     template: tuple[HostArgument, ...]
     fills: tuple[tuple[int, int], ...]
 
@@ -153,6 +170,7 @@ class Recording(Recorder):
     and a tensor compares by value (and an allocation hashes its fields), where a slot is one object.
     """
 
+    context: Context
     inputs: tuple[int, ...]
     made: list[Made]
     others: tuple[tuple[int, Keyword], ...]
@@ -165,7 +183,7 @@ class Recording(Recorder):
     _storages: dict[int, tuple[int, type[Scalar]]]
 
     def __init__(self, values: tuple[Keyword, ...], keys: tuple[str, ...]) -> None:
-        self.values, self.keys, self.count, self.spoiled = values, keys, len(values), False
+        self.values, self.keys, self.count, self.spoiled, self.context = values, keys, len(values), False, Context.now()
         self.told, self.made, self.queued, self._slots, self._storages = [], [], [], {}, {}
 
     def _part(self, value: Returned) -> Part | None:
@@ -189,7 +207,7 @@ class Recording(Recorder):
         """
         if (slot := self._slots.get(id(tensor))) is not None:
             return slot
-        if (found := self._storages.get(id(tensor.allocation))) is None:
+        if (found := self._storages.get(tensor._storage_id)) is None:
             return None
         base, dtype = found
         self.spoiled |= tensor.dtype is not dtype  # `_alias` views a storage in its own type, not reinterpreted
@@ -200,7 +218,7 @@ class Recording(Recorder):
         """Read each allocation and held launch in the order the runtime told them."""
         for told in self.told:
             match told:
-                case (Hot() as hot, operands):
+                case (HeldLaunch() as hot, operands):
                     fills = tuple(
                         (at, slot)
                         for at, operand in enumerate(operands)
@@ -229,18 +247,18 @@ class Recording(Recorder):
             if id(tensor) not in self._slots:
                 inputs.append(at)
                 self._slot(tensor)
-        self.inputs, self.sharing = tuple(inputs), _sharing([tensor for _, tensor in found])
+        self.inputs, self.sharing = tuple(inputs), sharing(tensor for _, tensor in found)
         return True
 
     def _slot(self, tensor: Tensor) -> int:
         slot = self._slots[id(tensor)] = len(self._slots)
-        self._storages.setdefault(id(tensor.allocation), (slot, tensor.dtype))
+        self._storages.setdefault(tensor._storage_id, (slot, tensor.dtype))
         return slot
 
     def allocated(self, tensor: Tensor, dtype: type[Scalar] | Selector, shape: tuple[int, ...]) -> None:
         self.told.append((tensor, dtype, shape))
 
-    def launched(self, hot: Hot, operands: tuple[HostArgument, ...]) -> None:
+    def launched(self, hot: HeldLaunch, operands: tuple[HostArgument, ...]) -> None:
         self.spoiled |= not hot.replayable
         self.told.append((hot, operands))
 
@@ -249,7 +267,7 @@ class Recording(Recorder):
 
         `queued` counts the launches the call queued, held or not. The recording keeps none of the call's tensors after.
         """
-        held = sum(isinstance(told[0], Hot) for told in self.told)
+        held = sum(isinstance(told[0], HeldLaunch) for told in self.told)
         if self.spoiled or held == 0 or held != queued or not self._read_values():
             return False
         self._read_told()
@@ -283,7 +301,7 @@ class Recording(Recorder):
 
 @dataclass(frozen=True, slots=True)
 class Split:
-    """A replay in its parts: `match` places the call's tensors among the recording's, `current` checks each launch's
+    """A replay in its parts: `match` places the call's tensors among the recording's, `current` checks the call's
     context, `allocate` makes the call's tensors, `queue` builds each launch's operands of such tensors, checks and
     queues them, and `launches` holds each launch to one such set."""
 
@@ -291,19 +309,19 @@ class Split:
     current: Callable[[], bool]
     allocate: Callable[[], list[Tensor]]
     queue: Callable[[Sequence[Tensor]], bool]
-    launches: tuple[tuple[Hot, tuple[HostArgument, ...]], ...]
+    launches: tuple[tuple[HeldLaunch, tuple[HostArgument, ...]], ...]
 
 
 class HeldCall:
     """A recording that a later call of the same views, values and context replays: it allocates and views its
-    tensors, then queues each launch held to them once every launch takes them (`Hot.takes`)."""
+    tensors, then queues each launch held to them once every launch takes them (`HeldLaunch.takes`)."""
 
     __slots__ = (
+        "_context",
         "_count",
-        "_hots",
         "_inputs",
         "_keys",
-        "_launches",
+        "_lean",
         "_made",
         "_others",
         "_places",
@@ -322,51 +340,83 @@ class HeldCall:
 
     def __init__(self, recording: Recording) -> None:
         self._count, self._keys, self._inputs = recording.count, recording.keys, recording.inputs
+        self._context = recording.context
         self._places, self._others, self._sharing = recording.tensors, recording.others, recording.sharing
         self._made, self._queued, self._result = tuple(recording.made), tuple(recording.queued), recording.result
-        self._launches = tuple(queued.hot for queued in recording.queued)  # each launch's own, in order
-        self._hots = tuple(dict.fromkeys(self._launches))  # each once, for the context check
+        self._lean = self._unviewed(recording)
 
     def _allocated(self, placed: Sequence[Tensor]) -> list[Tensor]:
-        """The call's own tensors, then each tensor the recording allocates or views."""
+        """The call's own tensors, then each tensor the recording allocates or views, but a view only launches that read
+        storages take (`_unviewed`), unless a launch profiler's session runs: it queues a kernel's launch through the
+        prepared start, which reads each operand's view."""
         tensors = [placed[at] for at in self._inputs]
-        for made in self._made:
+        for made in self._made if profiling.session is not None else self._lean:
             tensors.append(made.made(tensors))
         return tensors
 
+    def _unviewed(self, recording: Recording) -> tuple[Made | Alias, ...]:
+        """The recording's allocations and views, each view an `Alias` of its base where only launches that read
+        storages take it and it starts at its base's first byte: the call's own tensors start where the recorded ones
+        did, and an allocation at its storage's first byte. A view the result or another view reads is made."""
+        starts = [recording.tensors[at][2].byte_offset for at in self._inputs]
+        starts += [made.view.byte_offset if isinstance(made, Viewed) else 0 for made in self._made]
+        read = {made.base for made in self._made if isinstance(made, Viewed)} | set(_slots(self._result))
+        for queued in self._queued:
+            if not queued.hot.pinned.addressed:
+                read.update(slot for _, slot in queued.fills)
+        first = len(self._inputs)
+        return tuple(
+            Alias(made.base)
+            if isinstance(made, Viewed) and first + at not in read and made.view.byte_offset == starts[made.base]
+            else made
+            for at, made in enumerate(self._made)
+        )
+
     def _current(self) -> bool:
-        """Whether every launch's context is the one it was held in (`Hot.current`)."""
-        return all(map(Hot.current, self._hots))
+        """Whether the call's context is the recorded call's (`Context`): each launch held then was current in the
+        context the body made of it, in a device scope or stream it opened, which the replay, run outside the body, does
+        not open."""
+        return self._context.current()
 
     def _queue(self, tensors: Sequence[Tensor]) -> bool:
-        """Queue each launch held to its operands among `tensors`, False when a launch does not take them."""
-        operands = [queued.operands(tensors) for queued in self._queued]
-        if not all(map(Hot.takes, self._launches, operands, strict=True)):
-            return False
-        for hot, each in zip(self._launches, operands, strict=True):
-            hot.replay(each)
+        """Queue each launch held to its operands among `tensors`, False when a launch does not take them, before any
+        is held to them. Plain loops, as a kernel's held launch's own match (`Hot`)."""
+        held = [(queued.hot, queued.operands(tensors)) for queued in self._queued]
+        for hot, operands in held:
+            if not hot.takes(operands):
+                return False
+        for hot, operands in held:
+            hot.replay(operands)
         return True
 
     def _known(self, values: Sequence[Keyword]) -> bool:
-        """Whether the call's values that are not tensors match the recorded call's.
-
-        Those that matched by comparison, a `partial` made again, then take the recorded ones' places: the next call
-        of the same objects matches by identity, as a hot launch holds the values of the call it took."""
-        fresh = [(held, values[at]) for at, held in self._others if values[at] is not held]
-        if not fresh:
-            return True
-        if not all(matches_kept(held, given) for held, given in fresh):
-            return False
-        self._others = tuple((at, values[at]) for at, _ in self._others)
+        """Whether the call's values that are not tensors match the recorded call's: at once when each is the very
+        object, else by comparing (`_rematched`)."""
+        for at, held in self._others:
+            if values[at] is not held:
+                return self._rematched(values)
         return True
 
     def _placed(self, values: Sequence[Keyword], keys: tuple[str, ...]) -> list[Tensor] | None:
         """The tensors of `values` when all values match the recorded call's, storage shared alike."""
         if len(values) != self._count or keys != self._keys or not self._known(values):
             return None
-        placed = [value for at, held, seen in self._places if same_view(value := values[at], held, seen)]
-        shared = len(placed) < 2 or _sharing(placed) == self._sharing
-        return placed if len(placed) == len(self._places) and shared else None
+        placed: list[Tensor] = []
+        for at, held, seen in self._places:
+            if not same_view(value := values[at], held, seen):
+                return None
+            placed.append(value)
+        return placed if len(placed) < 2 or sharing(placed) == self._sharing else None
+
+    def _rematched(self, values: Sequence[Keyword]) -> bool:
+        """Whether the call's values that are not tensors match the recorded call's by comparison.
+
+        Those that match, a `partial` made again, then take the recorded ones' places: the next call of the same
+        objects matches by identity, as a hot launch holds the values of the call it took."""
+        if not all(matches_kept(held, values[at]) for at, held in self._others):
+            return False
+        self._others = tuple((at, values[at]) for at, _ in self._others)
+        return True
 
     def split(self, values: Sequence[Keyword], keys: tuple[str, ...]) -> Split | None:
         """The replay of a call of `values` in its parts, which `krn.profile.ladder` times apart; None for a call it
@@ -392,7 +442,8 @@ class Held[R: Returned]:
         values, keys = (*args, *kwargs.values()) if kwargs else args, tuple(kwargs)
         for call in self._calls:
             if (result := call(values, keys)) is not Absent.ABSENT:
-                self._lead(call)
+                if call is not self._calls[0]:
+                    self._lead(call)
                 return cast("R", result)  # a replay builds anew what the recorded call returned, an R
         if self._rest:  # the calls before did work no replay repeats
             self._rest -= 1
@@ -400,7 +451,7 @@ class Held[R: Returned]:
         return self._recorded(values, keys, args, kwargs)
 
     def __init__(self, function: Callable[..., R]) -> None:
-        self._function = function
+        self._function, self._name = function, getattr(function, "__qualname__", function)
         self._calls: tuple[HeldCall, ...] = ()
         self._last: Recording | None = None
         self._misses = self._rest = 0
@@ -415,6 +466,7 @@ class Held[R: Returned]:
             self._misses, self._rest = 0, REST
         if recording is not None and (last := self._last) is not None and recording.same(last):
             self._calls, self._last = (HeldCall(recording), *self._calls)[:RECENT], None
+            log.info("%s holds a call: later calls of its views and context replay its work", self._name)
         else:
             self._last = recording
 
@@ -424,8 +476,7 @@ class Held[R: Returned]:
         A call asks the recordings in order, and each that refuses compared the call's values first: a cell whose
         tensors an older recording takes paid the newer ones' refusals at every call (layer norm of one float32
         value after the cells of three other types, 24.2 us against 12.5 on Grace)."""
-        if self._calls[0] is not call:
-            self._calls = (call, *(other for other in self._calls if other is not call))
+        self._calls = (call, *(other for other in self._calls if other is not call))
 
     def _recorded(
         self, values: tuple[Keyword, ...], keys: tuple[str, ...], args: tuple[Keyword, ...], kwargs: dict[str, Keyword]
@@ -446,10 +497,14 @@ def held[**P, R: Returned](function: Callable[P, R]) -> Callable[P, R]:
     return cast("Callable[P, R]", Held(function))  # a ParamSpec decorator's return: Held passes its arguments on
 
 
-def _sharing(tensors: Sequence[Tensor]) -> tuple[int, ...]:
-    """For each tensor, the first of `tensors` on its storage."""
-    storages = [id(tensor.allocation) for tensor in tensors]
-    return tuple(map(storages.index, storages))
+def _slots(part: Part) -> Iterator[int]:
+    """The slots a result is built from."""
+    match part:
+        case Slot(slot=slot):
+            yield slot
+        case Parts(parts=parts):
+            for each in parts:
+                yield from _slots(each)
 
 
 def _view_of(view: ViewDescriptor) -> Hashable:

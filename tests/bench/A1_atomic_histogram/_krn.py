@@ -26,17 +26,19 @@ def check(data, bench, device):
     with device:
         (codes,) = data.inputs
         source = krn.tensor(codes, device=device)
-        # atomic adds accumulate into the bins' contents, so the bins start at zero: `empty` leaves them uninitialized
-        counts, halves, brains = (
-            krn.zeros(256, dtype=T.u32, device=device),
-            krn.zeros(256, dtype=T.f16, device=device),
-            krn.zeros(256, dtype=T.bf16, device=device),
-        )
+
+        def counted(source):
+            """The bins zeroed inside each call, since the atomic adds accumulate into them (`empty` leaves them
+            uninitialized), so no call adds into an earlier call's."""
+            bins = tuple(krn.zeros(256, dtype=kind, device=device) for kind in (T.u32, T.f16, T.bf16))
+            histogram(source, *bins)
+            return bins
+
         try:
-            bench(histogram)(source, counts, halves, brains)
+            bins = bench(counted)(source)
         except TargetError as error:
             if "cpu backend" not in str(error) or "atomic" not in str(error):
                 raise
             pytest.skip(f"unsupported on {device.target.arch}: the CPU backend has no atomics yet")
-        columns = [np.asarray(column.numpy(), np.float64) for column in (counts, halves, brains)]
+        columns = [np.asarray(column.numpy(), np.float64) for column in bins]
         data.check(np.stack(columns, axis=1))

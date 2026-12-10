@@ -16,12 +16,15 @@ class PeakSource(StrEnum):
 
 @value
 class PeakRates:
-    """Decimal GB/s and GFLOP/s (integer dtypes: GOP/s), with no sparse multiplier."""
+    """Decimal GB/s and GFLOP/s (integer dtypes: GOP/s), with no sparse multiplier.
+
+    clock_mhz: the clock the FLOP rates hold at, which a rate at another clock scales with."""
 
     memory_bandwidth_gbs: float | None = None
     flops: Mapping[str, float] = field(default_factory=dict, hash=False)
     memory_bandwidth_source: PeakSource | None = None
     flops_sources: Mapping[str, PeakSource] = field(default_factory=dict, hash=False)
+    clock_mhz: float | None = None
 
     def __post_init__(self) -> None:
         if (self.memory_bandwidth_gbs is None) != (self.memory_bandwidth_source is None):
@@ -29,12 +32,28 @@ class PeakRates:
         if self.flops.keys() != self.flops_sources.keys():
             raise ValueError("each FLOP rate must have exactly one source")
         values = tuple(self.flops.values())
-        if self.memory_bandwidth_gbs is not None:
-            values += (self.memory_bandwidth_gbs,)
+        values += tuple(rate for rate in (self.memory_bandwidth_gbs, self.clock_mhz) if rate is not None)
         if any(not isfinite(value) or value <= 0 for value in values):
             raise ValueError("peak rates must be positive and finite")
         self.__dict__["flops"] = MappingProxyType(dict(self.flops))
         self.__dict__["flops_sources"] = MappingProxyType(dict(self.flops_sources))
+
+    def raised_by(self, measured: PeakRates) -> PeakRates:
+        """These rates, each replaced by the measured one where that is larger or these have none, with its source.
+
+        A measurement only raises a peak: a stack that reaches 80% of a published rate has not shown the device cannot
+        do the rest, and a lowered ceiling would call a faster library's row impossible."""
+        memory, memory_source = self.memory_bandwidth_gbs, self.memory_bandwidth_source
+        if measured.memory_bandwidth_gbs is not None and (memory is None or measured.memory_bandwidth_gbs > memory):
+            memory, memory_source = measured.memory_bandwidth_gbs, measured.memory_bandwidth_source
+        raised = {dtype: rate for dtype, rate in measured.flops.items() if rate > self.flops.get(dtype, 0.0)}
+        return PeakRates(
+            memory_bandwidth_gbs=memory,
+            memory_bandwidth_source=memory_source,
+            flops={**self.flops, **raised},
+            flops_sources={**self.flops_sources, **{dtype: measured.flops_sources[dtype] for dtype in raised}},
+            clock_mhz=self.clock_mhz,
+        )
 
 
 def positive(read: Callable[[], float | None]) -> float | None:
@@ -63,6 +82,7 @@ def resolve(arch: str, name: str, units: int | None, clock_mhz: float | None, li
     product = name.removeprefix("NVIDIA ").removeprefix("GeForce ")
     row = DEVICE_RATES.get((arch, product), RATES.get(arch))
     rates: dict[str, float] = {}
+    clock_mhz = clock_mhz or (row.clock_mhz if row is not None else None)
     if row is not None and units is not None and clock_mhz is not None and units > 0 and clock_mhz > 0:
         rates = {dtype: ops * units * clock_mhz / 1000 for dtype, ops in row.operations_per_cycle.items()}
     sources = dict.fromkeys(rates, PeakSource.TABLE)
@@ -70,9 +90,12 @@ def resolve(arch: str, name: str, units: int | None, clock_mhz: float | None, li
     sources.update(library.flops_sources)
     memory = library.memory_bandwidth_gbs
     memory_source = library.memory_bandwidth_source
-    if memory is None:
-        memory = MEMORY_BANDWIDTH_GBS.get(name)
-        memory_source = PeakSource.TABLE if memory is not None else None
+    if memory is None and (table := MEMORY_BANDWIDTH_GBS.get(name)) is not None:
+        memory, memory_source = table.gbs, PeakSource.TABLE
     return PeakRates(
-        memory_bandwidth_gbs=memory, memory_bandwidth_source=memory_source, flops=rates, flops_sources=sources
+        memory_bandwidth_gbs=memory,
+        memory_bandwidth_source=memory_source,
+        flops=rates,
+        flops_sources=sources,
+        clock_mhz=clock_mhz if rates else None,
     )

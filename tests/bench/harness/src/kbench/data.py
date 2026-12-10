@@ -13,7 +13,7 @@ import numpy as np
 
 from ._values import value
 from .capacity import host_memory_budget
-from .common import Common, Input, Tolerance
+from .common import MEMORY_SHARE, Check, Common, Input, Tolerance
 
 
 @value
@@ -31,6 +31,9 @@ CHECK_ELEMENTS = 1 << 24  # elements compared at a time
 CHUNK_ROWS = 1024  # the rows of a loss's reference at a time, past the whole-output budget
 MAX_WHOLE_BYTES = 8 * 2**30  # a whole reference may use an eighth of the available host RAM, up to 8 GiB
 FINGERPRINT_ELEMENTS = 4096  # the evenly spaced elements of an input that `Data.reused` compares
+SETS = 4  # the input sets a run's calls rotate over (`input_sets`), as GPU MODE's eval_better_bench.py draws 50
+LARGE_SETS = 2  # past LARGE_BYTES a set's draw, float64 reference and placement take about a second each
+LARGE_BYTES = 2**28
 # the spacing of each number type at 1 and its smallest step: what a result rounded to the type may be off by
 STEPS = {
     "float32": (2.0**-23, 2.0**-149), "float16": (2.0**-10, 2.0**-24), "bfloat16": (2.0**-7, 2.0**-133),
@@ -39,24 +42,26 @@ STEPS = {
 
 
 class Data:
-    """One example's arrays at one size class: `inputs` from its seed, `expected` from its float64 reference over
-    `rows`, and the tolerance and `work` of the run. Each size class checks the whole output while the float64 copy
-    of the bytes the run moves, its inputs and its output, fits the host budget: the check holds several arrays of the
-    output's size. Past that, an example with a `[check]` table checks sampled rows, and one without (a total, a
-    loss, a product no row sample has an oracle for) has no oracle, so `checked` stays False. Sampling below the
-    budget once checked 8 elements of a million-element vector.
+    """One input set of an example at one size class: `inputs` drawn from its seed and its set `index` (a run draws
+    `sets` of them apart), `expected` from its float64 reference over `rows`, and the tolerance and `work` of the run.
+    Each size class checks the whole output while the float64 copy of the bytes the run moves, its inputs and its
+    output, fits the host budget: the check holds several arrays of the output's size. Past that, an example with a
+    `[check]` table checks sampled rows, drawn with the inputs, and one without (a total, a loss, a product no row
+    sample has an oracle for) has no oracle, so `checked` stays False. Sampling below the budget once checked 8 elements
+    of a million-element vector.
 
     `check` raises AssertionError outside the tolerance and keeps the largest error as `last_error`, in the output's
     units, and as `last_ulp`, in spacings of the dtype the version returned, which is the dtype it computed in. All
     versions are measured against the one reference on the same elements, so two versions inside the example's `ulp`
     bound differ from each other by at most twice it; `loose` says this version is outside the bound."""
 
-    def __init__(self, common: Common, size_class: str, dtype: str | None = None) -> None:
+    def __init__(self, common: Common, size_class: str, dtype: str | None = None, index: int = 0) -> None:
         self.size_class = size_class
+        self.index = index
         self.problem = common.problem
         self.params = common.params
         self.sizes = common.at(size_class)
-        rng = np.random.default_rng(common.seed)
+        rng = np.random.default_rng((common.seed, index))
         drawn = (_draw(rng, spec, self.sizes) for spec in common.inputs.values())
         # at a number type of its own, each float input is rounded to the type before the reference reads it
         self.encoded = ()
@@ -70,19 +75,16 @@ class Data:
         self.expected: np.ndarray | None = None
         self.rows: slice | np.ndarray = slice(None)
         self.extent: int | None = None  # the sampled axis's length, which the output's leading axis must have
-        full_ops = common.check.max_whole_ops if common.check else None
-        if (full_ops is None or common.work.ops(self.sizes) <= full_ops) and 2 * common.work.nbytes(self.sizes) <= min(
-            MAX_WHOLE_BYTES, host_memory_budget() // 8
-        ):
+        if _whole(common, self.sizes):
             self.expected = _reference(common)(*self.inputs)
         elif common.check is not None and common.check.mean:
             self.expected = _chunked_mean(common, self.inputs, self.sizes[common.check.batch])
-        elif common.check is not None:
-            batch = common.check.batch
+        elif (check := common.check) is not None:
+            batch = check.batch
             self.extent = self.sizes[batch]
-            self.rows = _sample_rows(rng, self.extent, _samples(common, self.sizes, self.extent))
+            self.rows = _sample_rows(rng, self.extent, _samples(check, common.work.nbytes(self.sizes) / self.extent))
             reference = _reference(common)
-            if common.check.full_inputs:
+            if check.full_inputs:
                 self.expected = reference(*self.inputs, rows=self.rows)
             else:
                 sampled = (
@@ -177,13 +179,20 @@ class Data:
         return self.checked and bound is not None and self.last_ulp is not None and self.last_ulp > bound
 
     def check(self, actual: np.ndarray) -> None:
-        """Raise AssertionError unless the checked rows of `actual` match `expected` within the tolerance.
+        """Raise AssertionError unless the checked rows of `actual` match `expected` within the tolerance, and
+        ValueError for an output of another shape, either naming the input set.
 
         The largest error is kept. NaN matches NaN only when the `[check]` table sets `equal_nan`. An exact tolerance
         (rtol and atol zero) also requires the sign of every zero, which `allclose` ignores. With no oracle at this size
         class it marks nothing.
 
         actual: the version's output, with the reference's shape and the cell's dtype."""
+        try:
+            self._compare(actual)
+        except (AssertionError, ValueError) as failed:
+            raise type(failed)(f"input set {self.index}: {failed}") from failed
+
+    def _compare(self, actual: np.ndarray) -> None:
         if (expected := self.expected) is None:
             return
         sampled = self._sampled(actual, expected)
@@ -368,12 +377,52 @@ def _draw(rng: np.random.Generator, spec: Input, sizes: dict[str, int]) -> np.nd
     return array
 
 
-def _samples(common: Common, sizes: dict[str, int], extent: int) -> int:
+def input_sets(common: Common, sizes: dict[str, int], memory_bytes: int) -> int:
+    """The input sets a run draws and takes its timed calls over in turn: `SETS`, `LARGE_SETS` for a size class that
+    moves more than `LARGE_BYTES`, fewer where that many sets would pass the share of memory a timed size may move
+    (`MEMORY_SHARE` of the device's, the host's where less), or their float64 references, whole or sampled, the host's
+    budget of one set's, and at least one. So every set keeps the check one set would have, in the memory it had."""
+    moved = common.required_bytes(sizes)
+    host = host_memory_budget()
+    budget = MEMORY_SHARE * min(memory_bytes or host, host)
+    held = _held(common, sizes)
+    limits = (
+        SETS if moved <= LARGE_BYTES else LARGE_SETS,
+        int(budget // moved) if moved else SETS,
+        int(_whole_budget() // held) if held else SETS,
+    )
+    return max(1, min(limits))
+
+
+def _held(common: Common, sizes: dict[str, int]) -> float:
+    """The bytes a set's float64 reference holds: its whole output's and inputs', a sampled check's rows', or none for
+    a mean or no oracle."""
+    whole = 2 * common.work.nbytes(sizes)
+    if _whole(common, sizes):
+        return whole
+    if (check := common.check) is None or check.mean:
+        return 0
+    extent = sizes[check.batch]
+    return whole / extent * min(extent, _samples(check, whole / 2 / extent))
+
+
+def _samples(check: Check, row_bytes: float) -> int:
     """The rows a sampled check reads: the `[check]` table's samples, fewer where the float64 copy of that many rows of
-    the run's bytes passes the budget of a whole check, and at least the first and the last. Eight rows of a batch of
-    ten held 16.8 GB of the M4 Pro's 24 at L1_055 in bfloat16, and macOS killed the session (2026-12-06)."""
-    row = 2 * common.work.nbytes(sizes) / extent
-    return max(2, min(common.check.samples, int(min(MAX_WHOLE_BYTES, host_memory_budget() // 8) // row)))
+    `row_bytes` passes the budget of a whole check, and at least the first and the last. Eight rows of a batch of ten
+    held 16.8 GB of the M4 Pro's 24 at L1_055 in bfloat16, and macOS killed the session (2026-12-06)."""
+    return max(2, min(check.samples, int(_whole_budget() // (2 * row_bytes))))
+
+
+def _whole(common: Common, sizes: dict[str, int]) -> bool:
+    """Whether a set at `sizes` checks its whole output: its operations within the `[check]` table's `max_whole_ops`
+    and the float64 copy of the bytes it moves within the host's budget of a whole reference."""
+    full_ops = common.check.max_whole_ops if common.check else None
+    return (full_ops is None or common.work.ops(sizes) <= full_ops) and 2 * common.work.nbytes(sizes) <= _whole_budget()
+
+
+def _whole_budget() -> int:
+    """The bytes the float64 references of a run may hold: an eighth of the host's budget, up to `MAX_WHOLE_BYTES`."""
+    return min(MAX_WHOLE_BYTES, host_memory_budget() // 8)
 
 
 def _sample_rows(rng: np.random.Generator, extent: int, samples: int) -> slice | np.ndarray:
