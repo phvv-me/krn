@@ -1,7 +1,7 @@
 """NVFP4 GEMV in krn through the instruction itself, `mma.sync ... kind::mxf4nvf4.block_scale.scale_vec::4X`
 (`krn.lang.nv.mma_sync_m16n8k64_mxf4nvf4`): a block multiplies a 16-row tile of one batch entry, the matrix as the A
 operand and the vector as column 0 of B (the other seven columns repeat it and are dropped). Its `WARPS` warps take
-turns along k, `SUMMED` instructions at a time, so together they read each row in runs of 512 bytes. Each lane loads
+turns along k, `SUMMED` instructions at a time, so together they read each row in runs of 1 KiB. Each lane loads
 its registers straight from device memory as 32-bit words of eight codes, and its scales as words of four, with no
 stage. Each partial sum chains `SUMMED` instructions, whose unit adds toward zero, before an f32 total takes it; the
 warps' totals meet in shared memory and the tile is written as float16. The codes and the scales reach the kernel as
@@ -17,9 +17,9 @@ from krn.errors import TargetError
 from krn.lang import nv
 from tests.bench.B1_nvfp4_gemv.common import e4m3
 
-SUMMED = 4  # the instructions of k each partial sum chains: the unit rounds each add into it toward zero
+SUMMED = 2  # the instructions of k each partial sum chains (the unit rounds each add into it toward zero)
 ROWS = 16  # the rows of A one instruction multiplies
-WARPS = 4  # the warps of a block, which share its tile's k
+WARPS = 16  # the warps of a block, which share its tile's k: few rows in flight on an SM, in long runs
 
 
 @kernel
@@ -27,7 +27,7 @@ def gemv(a, b, sa, sb, out) -> None:
     """`out[n, i] = sum over k of a[n, i, k] sa[n, i, k / 16] b[n, k] sb[n, k / 16]`. `a` (l, m, k / 8) and `b`
     (l, k / 8) are u32 words of eight e2m1 codes, `sa` (l, m, k / 64) and `sb` (l, k / 64) u32 words of the four e4m3
     scales of one instruction's 64 of k."""
-    lows, highs = shared_array(T.f32, 128), shared_array(T.f32, 128)  # a lane's totals of rows g and g + 8
+    lows, highs = shared_array(T.f32, 32 * WARPS), shared_array(T.f32, 32 * WARPS)  # a lane's rows g and g + 8
     t = T.u32(thread.index().x)
     w, g, q = t // 32, t % 32 // 4, t % 4
     n, row = T.u32(block.index().y), T.u32(block.index().x) * ROWS
