@@ -578,6 +578,34 @@ checks in the `int` worktree:
   reaches on each card, then the A/B panel on six devices; the GH200's part on a debug queue. Its result closes this
   record.
 
+**The 18:00 train's gate, final at 19:19, and the merge into main at 19:22** (`results/00-t1800-gate.md`). The
+base `9c5dd30` against `990e80d0`, 63 files (the trunk's 36 and the 27 the diff reaches), 873 tests a device:
+
+- Correctness: RTX 5080, RTX 4090, Thor and a GH200 quarter (four `debug-mig` jobs) 852 passed, 0 failed, 21
+  skipped each; the M4 Pro's two places 824 passed, 0 failed, 51 skipped of 875; the RTX 3090 one failure that is
+  the base's too (`test_tensor_core_shapes`, the e4m3 by e5m2 pairing names no instruction on sm_86; it fails the
+  same way on `9c5dd30`, so it is not the train's, and nobody owns it yet). B1's nine krn rows on the RTX 5080
+  read `correct` on the instruction, and the 36 native MX rows of the matmul family read `correct` there.
+- The device code is identical on every device for every probe whose time moved, and the A/B of 24 probes (five
+  recorded rounds, fresh processes, sides alternating) flags no cell in the fit of the five cards. With the Mac in
+  the fit three cells are flagged, a different one at 5 and at 15 rounds (Thor's softmax 1,024 by 1,024 -2.5%,
+  Thor's layer norm 4,096 by 4,096 -2.0%, the Mac's matmul plan 256); each has the same device code on both
+  sides, Thor's same tree against itself reads 0.980 and 1.001 on the two, and the Mac's cell is four slow
+  processes of fifteen on one side (p = 0.10). By the rule of 17:24 they are closed without more rounds.
+- Kept: all of it. Sent back: nothing by the gate. Added after the owner's rule of 18:17: the train's own fix
+  `f0df188a` (above). `main` is `c8fa6051`, a merge after the five checks on the merged tree. Not pushed.
+- Cells: a train closes no board cell, since only a BEST campaign decides one and none ran today. What exists
+  now that did not: NVFP4's instruction called from a kernel and B1's matrix-vector product through it (one
+  session at kb: 30.7, 150.4 and 15.8 us; 748, 760 and 660 GB/s), and the MX rows with byte counts of their own
+  route. Left, by cause: the library's NVFP4 path and the scaled tile (C5, on Lane C's branch, not on this train);
+  the unit's NVFP4 rate at 1.36 to 1.59 of its MXFP4 row (C6); the nine paths that run a float under 8 bits off
+  the instruction, all on main before today (Lane C's branch closes them); the GH200's 193 lost cells, which this
+  train's files do not reach.
+- Not run by this gate: the leaves' files (the tree rule), gold, and a whole GH200 (its part ran on a quarter).
+  On the Mac two of the runner's own sessions overlapped from 18:33 to 18:45 and their rows were set aside; c-unit
+  ran a commit hook and a compile inside the Mac's window at 19:01 and 19:06, which overlapped an unread warm
+  round and three call-time rounds of Lane B's request 1717 (`results/1908-c6-mac-incident.md`).
+
 ### Found on the way {#together-found}
 
 What the lanes found outside their own files, each measured by the lane named and none fixed today unless it says so.

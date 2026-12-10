@@ -1993,6 +1993,18 @@ convention (Apple's float-to-half conversion saturates, krn's fp8 saturates as N
     32 KB; a disk-cached build from an older planner had hidden the refusal until the cache evicted it. Each vendor's
     tile shape now names its longest line (1024 on Apple, 4096 on NVIDIA), past which a line takes the chunked path.
 
+- [x] **Train 18:00, December 10** {#train-1210-1800}: Lane C's C1 to C4 (the MX block-scaled products on the
+  RTX 5080's matrix unit, NVFP4's `mma.sync` called from a kernel, B1's matrix-vector product through it) plus the
+  refusal of codes under 8 bits off the instruction, merged into `main` as `c8fa6051` after its gate
+  ([lanes-1210.md](../lanes-1210.md#together-trains): six devices, 873 tests each, no failure of the train's own,
+  device code identical, no cell slower in the five-card fit). **Cells closed: none**, since a train runs no
+  BEST campaign; rows that now exist and read `correct` in one session on the RTX 5080: B1's nine krn rows on the
+  instruction and the 36 native MX rows of the matmul family. **Cells left, by cause:** the NVFP4 rows of the
+  matmul family wait for the library path and the scaled tile (C5, C6: the unit's NVFP4 row runs 1.36 to 1.59
+  times its MXFP4 row); a sub-8-bit row exists only under a native list, and a kbench session on the RTX 4090
+  refuses all 45 before setup; the GH200's 193 lost cells are unchanged by this train and stay with their owners
+  in the cause table above ("The board as a tree").
+
 ## Results so far {#board-results}
 A DuckDB summary of the recorded rows (`/tmp/krn/il/manager/board_r1.sql`, `board_r2.sql`): per folder, type and arch,
 the median of krn's two rounds against the fastest correct other row, kernel or library; the BEST report follows once
