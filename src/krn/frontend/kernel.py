@@ -475,7 +475,7 @@ def sharing(values: Iterable[Keyword]) -> tuple[int, ...]:
     same launch.
     """
     storages = [
-        id(tensor.allocation)
+        tensor._storage_id
         for value in values
         for tensor in ((*value.args, *value.keywords.values()) if isinstance(value, partial) else (value,))
         if isinstance(tensor, Tensor)

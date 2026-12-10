@@ -32,6 +32,10 @@ class HostTensor[E: T.Scalar, R: Rank = Rank, S: TensorStorage = TensorStorage](
         return self._storage.allocation
 
     @property
+    def _storage_id(self) -> int:
+        return id(self._storage)
+
+    @property
     def layout(self) -> Layout:
         return layout_of(self)
 

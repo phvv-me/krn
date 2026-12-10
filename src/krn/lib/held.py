@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, cast
 
 from .. import receipts
 from .._internals.launch.repeat import matches_kept
-from ..frontend.kernel import Keyword, View, holds_device_values, tensors_partial, view_key
+from ..frontend.kernel import Keyword, View, holds_device_values, sharing, tensors_partial, view_key
 from ..frontend.memory import Tensor
 from ..runtime.held_calls import Recorder, active
 from ..runtime.launcher import Hot, launches, same_view
@@ -193,7 +193,7 @@ class Recording(Recorder):
         """
         if (slot := self._slots.get(id(tensor))) is not None:
             return slot
-        if (found := self._storages.get(id(tensor.allocation))) is None:
+        if (found := self._storages.get(tensor._storage_id)) is None:
             return None
         base, dtype = found
         self.spoiled |= tensor.dtype is not dtype  # `_alias` views a storage in its own type, not reinterpreted
@@ -233,12 +233,12 @@ class Recording(Recorder):
             if id(tensor) not in self._slots:
                 inputs.append(at)
                 self._slot(tensor)
-        self.inputs, self.sharing = tuple(inputs), _sharing([tensor for _, tensor in found])
+        self.inputs, self.sharing = tuple(inputs), sharing(tensor for _, tensor in found)
         return True
 
     def _slot(self, tensor: Tensor) -> int:
         slot = self._slots[id(tensor)] = len(self._slots)
-        self._storages.setdefault(id(tensor.allocation), (slot, tensor.dtype))
+        self._storages.setdefault(tensor._storage_id, (slot, tensor.dtype))
         return slot
 
     def allocated(self, tensor: Tensor, dtype: type[Scalar] | Selector, shape: tuple[int, ...]) -> None:
@@ -368,7 +368,7 @@ class HeldCall:
             if not same_view(value := values[at], held, seen):
                 return None
             placed.append(value)
-        return placed if len(placed) < 2 or _sharing(placed) == self._sharing else None
+        return placed if len(placed) < 2 or sharing(placed) == self._sharing else None
 
     def _rematched(self, values: Sequence[Keyword]) -> bool:
         """Whether the call's values that are not tensors match the recorded call's by comparison.
@@ -457,12 +457,6 @@ class Held[R: Returned]:
 def held[**P, R: Returned](function: Callable[P, R]) -> Callable[P, R]:
     """`function` held for its repeats (`Held`)."""
     return cast("Callable[P, R]", Held(function))  # a ParamSpec decorator's return: Held passes its arguments on
-
-
-def _sharing(tensors: Sequence[Tensor]) -> tuple[int, ...]:
-    """For each tensor, the first of `tensors` on its storage."""
-    storages = [id(tensor.allocation) for tensor in tensors]
-    return tuple(map(storages.index, storages))
 
 
 def _view_of(view: ViewDescriptor) -> Hashable:

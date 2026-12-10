@@ -120,9 +120,9 @@ def layout_key(arguments: Sequence[HostArgument]) -> tuple[Hashable, ...] | None
     key: list[Hashable] = []
     for argument in arguments:
         if isinstance(argument, Tensor):
-            if id(argument.allocation) in storages:
+            if argument._storage_id in storages:
                 return None
-            storages.add(id(argument.allocation))
+            storages.add(argument._storage_id)
             key.append(view_key(argument))
         elif isinstance(argument, Kernel | Form):
             key.append((Kernel, id(argument)))
