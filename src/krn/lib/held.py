@@ -2,12 +2,13 @@
 repeats, allocations, views of what it allocated or was given, and held launches (`HeldLaunch`: a kernel's, or a vendor
 library's call of one problem on one stream), is recorded. Once two calls in a row record the same work, which the log
 says, a later call of the same views, other values and context runs the recording in place of the body: it allocates,
-views and queues the launches held to its own tensors. Anything else a body does on a device spoils its recording
+views and queues the launches held to its own tensors, where a view that only launches reading storages take is the
+tensor it views from the same byte. Anything else a body does on a device spoils its recording
 (`krn.runtime.held_calls`), so such a call always runs its body, and after `MISSES` such calls in a row the next `REST`
 run it unrecorded: a body that calls a vendor library through no held launch pays for its recording rarely."""
 
 import logging
-from collections.abc import Callable, Hashable, Sequence
+from collections.abc import Callable, Hashable, Iterator, Sequence
 from dataclasses import dataclass
 from enum import Enum, auto
 from functools import partial, update_wrapper
@@ -17,6 +18,7 @@ from .. import receipts
 from .._internals.launch.repeat import matches_kept
 from ..frontend.kernel import Keyword, View, holds_device_values, sharing, tensors_partial, view_key
 from ..frontend.memory import Tensor
+from ..profile import launches as profiling
 from ..runtime.held_calls import Recorder, active
 from ..runtime.launcher import HeldLaunch, launches, same_view
 
@@ -78,6 +80,17 @@ class Viewed:
 
 
 type Made = Empty | Viewed
+
+
+@dataclass(frozen=True, slots=True)
+class Alias:
+    """A view a replay does not make: only launches that read storages (`Pinned.addressed`) take it, and it starts
+    where the tensor at slot `base` does, so they take that tensor in its place."""
+
+    base: int
+
+    def made(self, tensors: Sequence[Tensor]) -> Tensor:
+        return tensors[self.base]
 
 
 @dataclass(frozen=True, slots=True)
@@ -307,6 +320,7 @@ class HeldCall:
         "_hots",
         "_inputs",
         "_keys",
+        "_lean",
         "_made",
         "_others",
         "_places",
@@ -328,13 +342,34 @@ class HeldCall:
         self._places, self._others, self._sharing = recording.tensors, recording.others, recording.sharing
         self._made, self._queued, self._result = tuple(recording.made), tuple(recording.queued), recording.result
         self._hots = tuple(dict.fromkeys(queued.hot for queued in recording.queued))  # each once, for the context check
+        self._lean = self._unviewed(recording)
 
     def _allocated(self, placed: Sequence[Tensor]) -> list[Tensor]:
-        """The call's own tensors, then each tensor the recording allocates or views."""
+        """The call's own tensors, then each tensor the recording allocates or views, but a view only launches that read
+        storages take (`_unviewed`), unless a launch profiler's session runs: it queues a kernel's launch through the
+        prepared start, which reads each operand's view."""
         tensors = [placed[at] for at in self._inputs]
-        for made in self._made:
+        for made in self._made if profiling.session is not None else self._lean:
             tensors.append(made.made(tensors))
         return tensors
+
+    def _unviewed(self, recording: Recording) -> tuple[Made | Alias, ...]:
+        """The recording's allocations and views, each view an `Alias` of its base where only launches that read
+        storages take it and it starts at its base's first byte: the call's own tensors start where the recorded ones
+        did, and an allocation at its storage's first byte. A view the result or another view reads is made."""
+        starts = [recording.tensors[at][2].byte_offset for at in self._inputs]
+        starts += [made.view.byte_offset if isinstance(made, Viewed) else 0 for made in self._made]
+        read = {made.base for made in self._made if isinstance(made, Viewed)} | set(_slots(self._result))
+        for queued in self._queued:
+            if not queued.hot.pinned.addressed:
+                read.update(slot for _, slot in queued.fills)
+        first = len(self._inputs)
+        return tuple(
+            Alias(made.base)
+            if isinstance(made, Viewed) and first + at not in read and made.view.byte_offset == starts[made.base]
+            else made
+            for at, made in enumerate(self._made)
+        )
 
     def _current(self) -> bool:
         """Whether every launch's context is the one it was held in (`HeldLaunch.current`)."""
@@ -457,6 +492,16 @@ class Held[R: Returned]:
 def held[**P, R: Returned](function: Callable[P, R]) -> Callable[P, R]:
     """`function` held for its repeats (`Held`)."""
     return cast("Callable[P, R]", Held(function))  # a ParamSpec decorator's return: Held passes its arguments on
+
+
+def _slots(part: Part) -> Iterator[int]:
+    """The slots a result is built from."""
+    match part:
+        case Slot(slot=slot):
+            yield slot
+        case Parts(parts=parts):
+            for each in parts:
+                yield from _slots(each)
 
 
 def _view_of(view: ViewDescriptor) -> Hashable:

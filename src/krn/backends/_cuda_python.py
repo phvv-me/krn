@@ -302,6 +302,13 @@ class PinnedLaunch(Pinned):
         )
 
     @property
+    def addressed(self) -> bool:
+        """True: a launch reads each tensor's buffer address alone, at its slot, and its view from the launch it was
+        pinned from. A launch profiler's session queues it through the prepared start, which reads each view, and a
+        held call passes the views then."""
+        return True
+
+    @property
     def bare(self) -> Callable[[], None]:
         return self._launch
 

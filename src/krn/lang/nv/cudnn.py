@@ -227,6 +227,11 @@ class PinnedConvolution(Pinned):
         self._stream.produced((arguments[2],))
         self._stream.keep_launch(NAME, (*arguments, self._workspace))
 
+    @property
+    def addressed(self) -> bool:
+        """True: a call reads each operand's buffer address and where its view starts (`located`)."""
+        return True
+
     def hold(self, arguments: Sequence[HostArgument]) -> None:
         """Nothing: a call reads its operands' addresses itself."""
 

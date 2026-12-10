@@ -356,7 +356,8 @@ def row_scan[R: T.Scalar](
     keep: Tensor | None = None,
 ) -> Tensor[R]:
     """The scan of each row of a matrix, or of a vector as one row, in `result`: a running sum, or a running product,
-    with the options of `Scan`; `keep` is the mask of the elements a masked sum reads."""
+    with the options of `Scan`; `keep` is the mask of the elements a masked sum reads. A vector and its scan are viewed
+    as one row for the launches alone, which a held call's replay does not make."""
     rows = source if len(source.shape) == 2 else source.reshape(1, source.shape[0])
     outer, n = rows.shape
     acc, (plan, chunks) = (
@@ -371,7 +372,8 @@ def row_scan[R: T.Scalar](
         reverse=reverse,
         masked=keep is not None,
     )
-    out = empty((outer, n), dtype=result, device=source.device)
+    whole = empty(source.shape, dtype=result, device=source.device)
+    out = whole if len(source.shape) == 2 else whole._reshape(rows.shape)
     held = rows if keep is None else keep._reshape(rows.shape)  # an unmasked scan never reads it
     launch = Blocks(outer, chunks, threads=scan.lanes)
     if chunks == 1:
@@ -380,7 +382,7 @@ def row_scan[R: T.Scalar](
         parts = empty((outer, chunks), dtype=acc, device=source.device)
         scan_chunk_folds(rows, held, parts, scan, acc=acc, launch=launch)
         scan_rows(rows, held, parts, out, scan, acc=acc, launch=launch)
-    return out if len(source.shape) == 2 else out.reshape(*source.shape)
+    return whole
 
 
 def along_rows(source: Tensor, axis: int) -> bool:

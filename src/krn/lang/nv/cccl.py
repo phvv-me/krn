@@ -110,6 +110,11 @@ class PinnedScan(Pinned):
         self._stream.produced((out,))
         self._stream.keep_launch(NAME, (x, out, self._scratch))
 
+    @property
+    def addressed(self) -> bool:
+        """True: a call reads each operand's buffer address and where its view starts (`located`)."""
+        return True
+
     def hold(self, arguments: Sequence[HostArgument]) -> None:
         """Nothing: a call reads its operands' addresses itself."""
 

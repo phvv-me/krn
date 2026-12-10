@@ -47,9 +47,9 @@ def _softmax(x: np.ndarray) -> np.ndarray:
     return moved / moved.sum(axis=1, keepdims=True)
 
 
-def _layer_norm(x: np.ndarray) -> np.ndarray:
-    moved = x - x.mean(axis=1, keepdims=True)
-    return moved / np.sqrt((moved * moved).mean(axis=1, keepdims=True) + 1e-5)
+def _layer_norm(x: np.ndarray, axes: tuple[int, ...] = (1,)) -> np.ndarray:
+    moved = x - x.mean(axis=axes, keepdims=True)
+    return moved / np.sqrt((moved * moved).mean(axis=axes, keepdims=True) + 1e-5)
 
 
 def _cumsum(x: Tensor) -> Tensor:
@@ -71,7 +71,8 @@ def _convolution(x: np.ndarray) -> np.ndarray:
 # cumsums reduce a tensor a call made or a transposed view of one it was given, which a replay must view at the very
 # tensor the call made. `mode="vendor"` pins the vendor's body of a host function: CUDA-Python's device scan and cuDNN's
 # convolution on an NVIDIA GPU, whose calls krn holds, and MPSGraph's on an Apple one, whose calls spoil a recording, so
-# that they are held on an NVIDIA GPU alone; `mode="ours"` pins krn's own kernels
+# that they are held on an NVIDIA GPU alone; `mode="ours"` pins krn's own kernels. The cases of three axes, and the
+# cumsum of a vector, view their operands for the launches alone, which a replay passes as the tensors they view
 CASES: dict[str, tuple[Callable[[Tensor], Tensor], Callable[[np.ndarray], np.ndarray], tuple[int, ...], Lib]] = {
     "softmax": (la.softmax, _softmax, (ROWS, 10), Lib()),
     "layer norm": (
@@ -80,7 +81,31 @@ CASES: dict[str, tuple[Callable[[Tensor], Tensor], Callable[[np.ndarray], np.nda
         (ROWS, 11),
         Lib(),
     ),
+    "layer norm over two of three axes": (
+        partial(la.normalize, axes=2, center=math.mean, scale=partial(math.rms, eps=1e-5)),
+        partial(_layer_norm, axes=(1, 2)),
+        (IMAGES, CHANNELS, 16),
+        Lib(),
+    ),
     "sum": (lambda x: x.sum(axis=1), lambda x: x.sum(axis=1), (ROWS, 12), Lib()),
+    "sum keeping its axis": (
+        lambda x: x.sum(axis=1, keepdims=True),
+        lambda x: x.sum(axis=1, keepdims=True),
+        (ROWS, 16),
+        Lib(),
+    ),
+    "sum along the middle of three axes": (
+        lambda x: x.sum(axis=1),
+        lambda x: x.sum(axis=1),
+        (IMAGES, CHANNELS, 17),
+        Lib(),
+    ),
+    "sum along the last of three axes": (
+        lambda x: x.sum(axis=2),
+        lambda x: x.sum(axis=2),
+        (IMAGES, CHANNELS, 18),
+        Lib(),
+    ),
     "cumsum": (_cumsum, partial(np.cumsum, axis=0), (70,), Lib()),
     "cumsum by the vendor's scan": (_cumsum, partial(np.cumsum, axis=0), (71,), Lib(mode="vendor")),
     "sum keeping its axis of a softmax": (
