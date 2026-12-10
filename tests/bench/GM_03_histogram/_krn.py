@@ -29,10 +29,15 @@ def histogram(codes: Vector[T.f32], bins: Vector[T.u32], threads: int) -> None:
 @setup
 def check(data, bench, device):
     (codes,) = data.inputs
-    bins = krn.zeros(BINS, dtype=T.u32, device=device)
     blocks = _blocks(codes.size, device.kind == "gpu")
-    bench(histogram)(krn.tensor(codes, device=device), bins, blocks * BINS, launch=Blocks(blocks, threads=BINS))
-    data.check(bins.numpy())
+
+    def counts(codes):
+        """The bins counted from zero inside each call, as Triton's and Helion's, never added into an earlier call's."""
+        bins = krn.zeros(BINS, dtype=T.u32, device=device)
+        histogram(codes, bins, blocks * BINS, launch=Blocks(blocks, threads=BINS))
+        return bins
+
+    data.check(bench(counts)(krn.tensor(codes, device=device)).numpy())
 
 
 def _blocks(codes: int, gpu: bool) -> int:
