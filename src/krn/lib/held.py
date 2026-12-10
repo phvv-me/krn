@@ -1,10 +1,12 @@
 """Library calls held for their repeats (`held`). A call of a held function that does on its devices only what a replay
 repeats, allocations, views of what it allocated or was given, and kernels' held launches (`Hot`), is recorded. Once two
-calls in a row record the same work, a later call of the same views, other values and context runs the recording in
-place of the body: it allocates, views and queues the launches held to its own tensors. Anything else a body does on a
-device spoils its recording (`krn.runtime.held_calls`), so such a call always runs its body, and after `MISSES` such
-calls in a row the next `REST` run it unrecorded: a body that calls a vendor library pays for its recording rarely."""
+calls in a row record the same work, which the log says, a later call of the same views, other values and context runs
+the recording in place of the body: it allocates, views and queues the launches held to its own tensors. Anything else
+a body does on a device spoils its recording (`krn.runtime.held_calls`), so such a call always runs its body, and after
+`MISSES` such calls in a row the next `REST` run it unrecorded: a body that calls a vendor library pays for its
+recording rarely."""
 
+import logging
 from collections.abc import Callable, Hashable, Sequence
 from dataclasses import dataclass
 from enum import Enum, auto
@@ -27,6 +29,8 @@ if TYPE_CHECKING:
 MISSES = 2  # the calls in a row no replay repeats that rest the recording, as two in a row that agree hold it
 RECENT = 4  # the recordings a held function replays: calls that alternate a few problems each meet their own
 REST = 64  # the calls a rest runs unrecorded: a recording costs a few us, so two in 66 calls cost 0.3% of a 40 us call
+
+log = logging.getLogger(__name__)
 
 type Returned = Tensor | tuple[Returned, ...] | int | float | complex | str | None
 type Told = tuple[Tensor, type[Scalar] | Selector, tuple[int, ...]] | tuple[Hot, tuple[HostArgument, ...]]
@@ -409,7 +413,7 @@ class Held[R: Returned]:
         return self._recorded(values, keys, args, kwargs)
 
     def __init__(self, function: Callable[..., R]) -> None:
-        self._function = function
+        self._function, self._name = function, getattr(function, "__qualname__", function)
         self._calls: tuple[HeldCall, ...] = ()
         self._last: Recording | None = None
         self._misses = self._rest = 0
@@ -424,6 +428,7 @@ class Held[R: Returned]:
             self._misses, self._rest = 0, REST
         if recording is not None and (last := self._last) is not None and recording.same(last):
             self._calls, self._last = (HeldCall(recording), *self._calls)[:RECENT], None
+            log.info("%s holds a call: later calls of its views and context replay its work", self._name)
         else:
             self._last = recording
 
