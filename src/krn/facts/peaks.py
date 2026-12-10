@@ -66,8 +66,9 @@ _GB10 = ArchitectureRates(
     reference="https://www.nvidia.com/en-us/products/workstations/dgx-spark/",
 )
 # Thor's SM is a datacenter Blackwell SM. Its datasheet publishes dense FP4 1,035 and FP8 517 TFLOPS and FP32 7.096
-# at 1.386 GHz on 20 SMs, which is 32,768, 16,384 and 256 a cycle; the other types halve from FP8 as the datacenter
-# part's do.
+# on 20 SMs. At 32,768 and 16,384 a cycle the FP4 and FP8 figures imply 1.579 and 1.578 GHz, and at 256 a cycle
+# the FP32 figure implies 1.386 GHz, so the datasheet quotes them at two clocks; the other types halve from FP8 as
+# the datacenter part's do.
 _THOR = ArchitectureRates(
     operations_per_cycle={
         "f32": 256,
