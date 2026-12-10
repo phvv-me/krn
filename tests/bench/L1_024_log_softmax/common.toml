@@ -68,4 +68,5 @@ strictness = "fast_math off (exact exp and log); _triton_config_enable_fp_fusion
 encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
 by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
 names = ["float16", "bfloat16", "float8_e4m3fn"]
-languages = ["krn", "torch", "torch_compile"]
+languages = ["krn", "torch"]
+by_language.mlx = ["float16", "bfloat16"]

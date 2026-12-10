@@ -19,13 +19,13 @@ LAUNCHES = 3
 def row_sums_kernel(out_ptr, x_ptr, cols, BLOCK: tl.constexpr):
     row = tl.program_id(0).to(tl.int64)
     offsets = tl.arange(0, BLOCK)
-    values = tl.load(x_ptr + row * cols + offsets, mask=offsets < cols, other=0.0)
+    values = tl.load(x_ptr + row * cols + offsets, mask=offsets < cols, other=0.0).to(tl.float32)
     tl.store(out_ptr + row, tl.sum(values, axis=0))
 
 
 def row_sums(x: torch.Tensor) -> torch.Tensor:
     rows, cols = x.shape
-    out = torch.empty((rows, 1), dtype=torch.float32, device=x.device)
+    out = torch.empty((rows, 1), dtype=x.dtype, device=x.device)
     row_sums_kernel[(rows,)](out, x, cols, BLOCK=triton.next_power_of_2(cols), num_warps=1)
     return out
 
@@ -37,5 +37,5 @@ def check(data, bench):
     x = hold(data.inputs[0], "cuda")
     runs = [to_numpy(bench(row_sums)(x))] + [to_numpy(row_sums(x)) for _ in range(LAUNCHES - 1)]
     for run in runs[1:]:
-        np.testing.assert_array_equal(run.view(np.uint32), runs[0].view(np.uint32), err_msg="repeated bits")
+        np.testing.assert_array_equal(run.view(np.uint8), runs[0].view(np.uint8), err_msg="repeated bits")
     data.check(runs[0])

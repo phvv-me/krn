@@ -212,14 +212,7 @@ class ViewDescriptor:
 
     def transpose(self, axes: Sequence[int] | None = None) -> ViewDescriptor:
         """Permute the axes, reversed by default. Only metadata changes, so a transpose never copies."""
-        order = tuple(range(len(self.shape)))[::-1] if axes is None else tuple(axes)
-        if sorted(order) != list(range(len(self.shape))):
-            raise LayoutError(f"axes {order} are not a permutation of the {len(self.shape)} axes of {self.shape}")
-        return replace(
-            self,
-            shape=tuple(self.shape[a] for a in order),
-            byte_strides=tuple(self.byte_strides[a] for a in order),
-        )
+        return _transposed(self, tuple(range(len(self.shape)))[::-1] if axes is None else tuple(axes))
 
     def reshape(self, shape: tuple[int, ...], *, copy_owner: str | None = None) -> ViewDescriptor:
         """The same elements in `shape`. Metadata-only when the strides can express it."""
@@ -289,6 +282,17 @@ class ViewDescriptor:
             byte_strides=tuple(stride * flat_stride for stride in element_strides),
             byte_offset=self.byte_offset + element_offset * flat_stride,
         )
+
+
+@lru_cache(maxsize=VIEWS)
+def _transposed(view: ViewDescriptor, order: tuple[int, ...]) -> ViewDescriptor:
+    """`view` with its axes in `order`, built and validated once for each view and order: a transpose in a loop of
+    library calls (`a.T @ b`) then costs a lookup."""
+    if sorted(order) != list(range(len(view.shape))):
+        raise LayoutError(f"axes {order} are not a permutation of the {len(view.shape)} axes of {view.shape}")
+    return replace(
+        view, shape=tuple(view.shape[a] for a in order), byte_strides=tuple(view.byte_strides[a] for a in order)
+    )
 
 
 @lru_cache(maxsize=VIEWS)

@@ -354,9 +354,9 @@ def _cubin(arch: str, instruction: sparse_mma.Instruction, tile: sparse_mma.Tili
     name = sparse_mma.kernel_name(instruction, tile)
     if (cubin := _CUBINS.get((arch, name))) is None:
         flags = libnvvm_flags(arch, fma=True, ftz=False, prec_div=True, prec_sqrt=True)
-        build = (
-            core_stack().compiler(arch).build(sparse_mma.module(instruction, tile), flags, lineinfo=False, debug=False)
-        )
+        shared = sparse_mma.dynamic_bytes(instruction, tile)
+        module = sparse_mma.module(instruction, tile)
+        build = core_stack().compiler(arch).build(module, flags, lineinfo=False, debug=False, shared=shared)
         cubin = _CUBINS[(arch, name)] = build.cubin
     return cubin
 

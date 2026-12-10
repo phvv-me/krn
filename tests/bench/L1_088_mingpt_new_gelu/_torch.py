@@ -5,7 +5,7 @@ import math
 import pytest
 import torch
 from kbench import setup
-from kbench.tensors import best_device
+from kbench.tensors import best_device, hold, to_numpy
 
 
 def new_gelu(x: torch.Tensor) -> torch.Tensor:
@@ -17,4 +17,4 @@ def check(data, bench):
     if (name := best_device()) is None:
         pytest.skip("unsupported: torch has neither a CUDA nor an MPS device here")
     (x,) = data.inputs
-    data.check(bench(new_gelu)(torch.as_tensor(x, device=name)).cpu().numpy())
+    data.check(to_numpy(bench(new_gelu)(hold(x, name))))

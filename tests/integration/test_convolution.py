@@ -1,12 +1,14 @@
 import itertools
 
+import ml_dtypes
 import numpy as np
 import pytest
 
 import krn
 from krn.errors import PlacementError
+from krn.lib.candidates import Declined
 from krn.lib.convolution import Conv
-from krn.lib.convolution.call import Call
+from krn.lib.convolution.call import Call, convolved
 
 CASES = {
     "1-D": ((2, 4, 19), (6, 4, 3), Conv()),
@@ -103,6 +105,28 @@ def test_a_convolution_matches_its_definition_on_every_device() -> None:
             x, w = rng.uniform(-1, 1, shape).astype(np.float32), rng.uniform(-1, 1, kernel).astype(np.float32)
             got = conv(krn.tensor(x, device=device), krn.tensor(w, device=device)).numpy()
             np.testing.assert_allclose(got, _direct(x, w, conv), atol=2e-5, err_msg=f"{name} on {device}")
+
+
+@pytest.mark.hardware
+@pytest.mark.parametrize("dtype", [np.float32, np.float16, ml_dtypes.bfloat16])
+def test_every_convolution_body_that_takes_a_call_matches_its_definition(dtype) -> None:
+    rng = np.random.default_rng(20261206)
+    tolerance = max(float(ml_dtypes.finfo(dtype).eps), 2e-5)
+    for device in krn.devices():
+        bodies = [body for condition, body in convolved.nodes if condition.matches(device.target)]
+        for name, (shape, kernel, conv) in CASES.items():
+            x, w = rng.uniform(-1, 1, shape).astype(dtype), rng.uniform(-1, 1, kernel).astype(dtype)
+            expected = _direct(x, w, conv)
+            call = Call(conv=conv, x=krn.tensor(x, device=device), w=krn.tensor(w, device=device))
+            for body in (*bodies, convolved.portable):
+                out = krn.empty(expected.shape, dtype=call.x.dtype, device=device)
+                try:
+                    body(call, out)
+                except Declined:
+                    continue
+                label = f"{name} on {device.target.arch} by {convolved.labels.get(body, convolved.own)}"
+                got = out.numpy().astype(np.float64)
+                np.testing.assert_allclose(got, expected, rtol=tolerance, atol=tolerance, err_msg=label)
 
 
 @pytest.mark.hardware

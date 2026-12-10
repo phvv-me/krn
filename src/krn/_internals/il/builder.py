@@ -172,6 +172,11 @@ class Builder:
         """The operations of the region being built, so far."""
         return tuple(self._stack[-1])
 
+    @property
+    def open(self) -> list[Op]:
+        """The list the region being built collects into, whose identity tells one open region from another."""
+        return self._stack[-1]
+
     @contextmanager
     def noted(self, *notes: Attr) -> Generator[None]:
         """Add `notes` (attrs such as `("row", "reduce add i32 NV>=sm_80")`) to every operation emitted inside the
@@ -191,9 +196,11 @@ class Builder:
         self._stack[-1].append(op)
         return op
 
-    def _one(self, cls: Callable[..., Op], type_: Type, *args: OpArg, name: str | None = None) -> Value:
+    def _one(
+        self, cls: Callable[..., Op], type_: Type, *args: OpArg, name: str | None = None, attrs: tuple[Attr, ...] = ()
+    ) -> Value:
         result = self.value(type_, name)
-        self.emit(cls(*args, results=(result,)))
+        self.emit(cls(*args, results=(result,), attrs=attrs))
         return result
 
     def const(
@@ -219,10 +226,12 @@ class Builder:
     def unary(self, op: Arith, x: Value, *, name: str | None = None) -> Value:
         return self._one(ops.Unary, with_dtype(x.type, U1) if op is Arith.NOT else x.type, op, x, name=name)
 
-    def binary(self, op: Arith, lhs: Value, rhs: Value, *, name: str | None = None) -> Value:
+    def binary(
+        self, op: Arith, lhs: Value, rhs: Value, *, name: str | None = None, attrs: tuple[Attr, ...] = ()
+    ) -> Value:
         shape = rhs.type if isinstance(lhs.type, Dtype) else lhs.type
         type_ = with_dtype(shape, U1) if op in PREDICATES else shape
-        return self._one(ops.Binary, type_, op, lhs, rhs, name=name)
+        return self._one(ops.Binary, type_, op, lhs, rhs, name=name, attrs=attrs)
 
     def add(self, lhs: Value, rhs: Value, *, name: str | None = None) -> Value:
         return self.binary(Arith.ADD, lhs, rhs, name=name)

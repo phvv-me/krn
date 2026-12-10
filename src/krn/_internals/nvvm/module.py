@@ -45,7 +45,41 @@ def _air_argument(index: int, parameter: Parameter) -> str:
 
 THREAD = ".thread"
 GRID = ".grid"
+CHUNK = ".chunk"
 EXTENTS = ("krn.nctaid.x", "krn.nctaid.y", "krn.nctaid.z", "krn.ntid.x", "krn.ntid.y", "krn.ntid.z")
+
+
+def _chunk_entry(thread: Function) -> str:
+    """The kernel as a host fan-out calls it, on chunk `krn.i` of the grid's blocks.
+
+    Each argument of the grid entry is read from the launch's frame of 8-byte words, followed by the blocks of a chunk
+    and the blocks of the grid."""
+    name = thread.name.removesuffix(THREAD)
+    kinds = [p.type for p in thread.parameters] + ["i32"] * len(EXTENTS)
+    words = [
+        line
+        for index, kind in enumerate([*kinds, "i64", "i64"])
+        for line in (
+            f"  %krn.w{index}.at = getelementptr i8, ptr %krn.frame, i64 {8 * index}",
+            f"  %krn.w{index} = load {kind}, ptr %krn.w{index}.at, align 8",
+        )
+    ]
+    step, blocks = f"%krn.w{len(kinds)}", f"%krn.w{len(kinds) + 1}"
+    passed = [f"{kind} %krn.w{index}" for index, kind in enumerate(kinds)] + ["i64 %krn.lo", "i64 %krn.hi"]
+    return "\n".join(
+        [
+            f"define void @{llvm_name(name + CHUNK)}(ptr %krn.frame, i64 %krn.i) {{",
+            "entry:",
+            *words,
+            f"  %krn.lo = mul i64 %krn.i, {step}",
+            f"  %krn.end = add i64 %krn.lo, {step}",
+            f"  %krn.past = icmp ugt i64 %krn.end, {blocks}",
+            f"  %krn.hi = select i1 %krn.past, i64 {blocks}, i64 %krn.end",
+            f"  call void @{llvm_name(name + GRID)}({', '.join(passed)})",
+            "  ret void",
+            "}",
+        ]
+    )
 
 
 def _chunk_arrays(chunks: tuple[tuple[int, int], ...]) -> tuple[list[str], list[str]]:
@@ -299,6 +333,7 @@ class Module:
             chunks = self._shared.chunk()
             kernels += [
                 f"\n{_resumable_grid_entry(kernel, chunks) if kernel.resumable else _grid_entry(kernel, chunks)}"
+                f"\n{_chunk_entry(kernel)}"
                 for kernel in self._kernels
             ]
         reporting = [] if self._record is None else [self._record.definition(), self._record.report()]

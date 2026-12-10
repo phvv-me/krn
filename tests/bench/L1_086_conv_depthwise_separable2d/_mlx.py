@@ -5,6 +5,7 @@ channels-last once outside the timed call, and the output is read back channels-
 import mlx.core as mx
 import numpy as np
 from kbench import setup
+from kbench.mlx import hold, to_numpy
 
 PADDING = 1
 
@@ -17,5 +18,5 @@ def depthwise_separable(x: mx.array, depthwise: mx.array, pointwise: mx.array) -
 
 @setup
 def check(data, bench):
-    x, depthwise, pointwise = (mx.array(np.moveaxis(v, 1, -1)) for v in data.inputs)
-    data.check(np.moveaxis(np.array(bench(depthwise_separable)(x, depthwise, pointwise)), -1, 1))
+    x, depthwise, pointwise = (hold(np.moveaxis(v, 1, -1)) for v in data.inputs)
+    data.check(np.moveaxis(to_numpy(bench(depthwise_separable)(x, depthwise, pointwise)), -1, 1))

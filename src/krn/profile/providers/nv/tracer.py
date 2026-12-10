@@ -53,23 +53,15 @@ class NVTXTracer(Tracer):
             _supported_kinds, _refused = found, refused
             return found
 
-    def require(self, kinds: Activity) -> Activity:
-        """Raise the named cause for a requested kind CUPTI refused, otherwise require as the base does."""
-        self.supported()
-        for flag, cause in _refused.items():
-            if flag in kinds:
-                raise cause
-        return super().require(kinds)
+    def __init__(self) -> None:
+        super().__init__()
+        self._streams: dict[int, int] = {}
 
     def _open(self, kinds: Activity) -> TraceCollector:
         return CUPTICollector(kinds)
 
-    def start(self, name: str) -> Marker:
-        """Open an overlap-safe process range and return its exact closer."""
-        if not bindings.has_nvtx:
-            raise TargetError("NVTX ranges", "NVIDIA", "nvtx is unavailable", 'install "krn[perf]"')
-        range_id = bindings.nvtx.start_range(name)
-        return lambda: bindings.nvtx.end_range(range_id)
+    def clock(self) -> str:
+        return "cupti" if bindings.has_cupti else "host"
 
     def correlate(self, span: int) -> Marker:
         """Push `span` as the external correlation id of the CUDA calls until the returned operation pops it."""
@@ -83,7 +75,26 @@ class NVTXTracer(Tracer):
         return pop
 
     def native_stream(self, handle: int) -> int:
-        return CUPTICollector.native_stream(handle)
+        """The CUPTI stream id of a CUDA stream handle, read once a session: a stream keeps its id."""
+        try:
+            return self._streams[handle]
+        except KeyError:
+            return self._streams.setdefault(handle, CUPTICollector.native_stream(handle))
+
+    def require(self, kinds: Activity) -> Activity:
+        """Raise the named cause for a requested kind CUPTI refused, otherwise require as the base does."""
+        self.supported()
+        for flag, cause in _refused.items():
+            if flag in kinds:
+                raise cause
+        return super().require(kinds)
+
+    def start(self, name: str) -> Marker:
+        """Open an overlap-safe process range and return its exact closer."""
+        if not bindings.has_nvtx:
+            raise TargetError("NVTX ranges", "NVIDIA", "nvtx is unavailable", 'install "krn[perf]"')
+        range_id = bindings.nvtx.start_range(name)
+        return lambda: bindings.nvtx.end_range(range_id)
 
     def supported(self) -> Activity:
         if not bindings.has_cupti:
@@ -92,6 +103,3 @@ class NVTXTracer(Tracer):
 
     def timestamp(self) -> int:
         return bindings.cupti.get_timestamp() if bindings.has_cupti else super().timestamp()
-
-    def clock(self) -> str:
-        return "cupti" if bindings.has_cupti else "host"

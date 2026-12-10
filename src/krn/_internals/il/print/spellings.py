@@ -384,7 +384,7 @@ def _matrix_load(function: SsaFunction, attrs: Mapping[str, Attr], operands: tup
     return function.invoke(
         symbol.replace(".p3", f".p{source.space}"),
         vector,
-        (_typed(function, source, element), *_layout(function, stride.text)),
+        (_typed(function, source, element), *_layout(function, stride.text, transposed=bool(attrs["transposed"]))),
     )
 
 
@@ -417,17 +417,25 @@ def _typed(function: SsaFunction, pointer: Operand, element: str) -> tuple[str, 
     return kind, value
 
 
-def _layout(function: SsaFunction, stride: str) -> tuple[tuple[str, str], tuple[str, str], tuple[str, str]]:
-    """The three `<2 x i64>` operands after a block's pointer, as Apple's call sites pass them: the pair of element
-    steps (the stride from row to row, and the block side), the pair of a unit column, and the zero origin."""
+def _layout(
+    function: SsaFunction, stride: str, *, transposed: bool = False
+) -> tuple[tuple[str, str], tuple[str, str], tuple[str, str]]:
+    """The three `<2 x i64>` operands after a block's pointer, as Apple's call sites pass them.
+
+    They are the pair of element steps (the stride from row to row, and the block side), the pair of a unit column,
+    and the zero origin. A `transposed` block exchanges the unit column's pair, so its columns are `stride` apart and
+    its rows one."""
+    unit, far = (1, 0) if transposed else (0, 1)
     if stride.lstrip("-").isdigit():
+        steps = {unit: "1", far: stride}
         return (
             ("<2 x i64>", f"<i64 {stride}, i64 {BLOCK}>"),
-            ("<2 x i64>", f"<i64 1, i64 {stride}>"),
+            ("<2 x i64>", f"<i64 {steps[0]}, i64 {steps[1]}>"),
             ("<2 x i64>", ZERO),
         )
     rows = function.compute(f"insertelement <2 x i64> <i64 undef, i64 {BLOCK}>, i64 {stride}, i32 0")
-    columns = function.compute(f"insertelement <2 x i64> <i64 1, i64 undef>, i64 {stride}, i32 1")
+    held = "<i64 undef, i64 1>" if transposed else "<i64 1, i64 undef>"
+    columns = function.compute(f"insertelement <2 x i64> {held}, i64 {stride}, i32 {far}")
     return ("<2 x i64>", rows), ("<2 x i64>", columns), ("<2 x i64>", ZERO)
 
 

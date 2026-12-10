@@ -4,7 +4,8 @@ One row holds too few programs for L1_089's row scan, so the vector is cut into 
 reduce-then-scan of L1_089's _triton_autotune.py (Merrill and Garland, NVIDIA NVR-2016-002, without the look-back) with
 the blocked loop of the fused softmax tutorial (python/tutorials/02-fused-softmax.py, revision v3.9.0): one program a
 chunk sums it, one program scans the chunk sums in 1024-element blocks with tl.cumsum and a carry, and one program a
-chunk scans it from the inclusive sum of the chunks before it; int64 offsets, float32 throughout."""
+chunk scans it from the inclusive sum of the chunks before it; int64 offsets, float32 arithmetic for every input type,
+stored back in the input's type."""
 
 import pytest
 import torch
@@ -42,7 +43,7 @@ def scan_kernel(y_ptr, x_ptr, prefix_ptr, n, CHUNK: tl.constexpr, BLOCK: tl.cons
     for start in range(0, CHUNK, BLOCK):
         idx = first + start + cols
         mask = idx < n
-        x = tl.load(x_ptr + idx, mask=mask, other=0.0)
+        x = tl.load(x_ptr + idx, mask=mask, other=0.0).to(tl.float32)
         tl.store(y_ptr + idx, tl.cumsum(x, 0) + carry, mask=mask)
         carry += tl.sum(x, 0)
 

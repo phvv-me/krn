@@ -7,6 +7,7 @@ from functools import partial
 import mlx.core as mx
 import numpy as np
 from kbench import setup
+from kbench.mlx import hold, to_numpy
 
 type Axes = int | list[int]
 
@@ -56,5 +57,5 @@ def check(data, bench):
     x, w = data.inputs
     params = data.params
     weight = _weight(w, params.get("groups", 1)) if params.get("transposed") else np.moveaxis(w, 1, -1)
-    out = bench(partial(conv, **params))(mx.array(np.moveaxis(x, 1, -1)), mx.array(weight))
-    data.check(np.moveaxis(np.array(out), -1, 1))
+    out = bench(partial(conv, **params))(hold(np.moveaxis(x, 1, -1)), hold(weight))
+    data.check(np.moveaxis(to_numpy(out), -1, 1))

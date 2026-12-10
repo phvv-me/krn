@@ -3,7 +3,7 @@
 The flat elementwise kernel of the Triton vector-add tutorial (python/tutorials/01-vector-add.py, revision 58c0b9ae):
 1024 outputs per program with int64 offsets and a mask, the taps unrolled with tl.static_range and each weight loaded
 once per program as a scalar. The taps' loads overlap, so a block's 1024 inputs and its halo of k - 1 come from DRAM
-once and the shifted reads hit L1; float32 throughout."""
+once and the shifted reads hit L1; float32 arithmetic for every input type, stored back in the input's type."""
 
 import pytest
 import torch
@@ -21,7 +21,7 @@ def conv1d_kernel(out_ptr, x_ptr, w_ptr, n_out, TAPS: tl.constexpr, BLOCK: tl.co
     mask = offsets < n_out
     acc = tl.zeros([BLOCK], dtype=tl.float32)
     for k in tl.static_range(TAPS):
-        acc += tl.load(x_ptr + offsets + k, mask=mask) * tl.load(w_ptr + k)
+        acc += tl.load(x_ptr + offsets + k, mask=mask).to(tl.float32) * tl.load(w_ptr + k)
     tl.store(out_ptr + offsets, acc, mask=mask)
 
 

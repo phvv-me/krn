@@ -23,6 +23,7 @@ class IlModule(Module):
             self._lines,
             span,
             dialect=self.dialect,
+            metadata=self._metadata,
             block=block,
             asynchronous=self.target.has(Feature.ASYNC_COPY),
         )
@@ -33,6 +34,14 @@ class IlModule(Module):
         self, kernel: SsaFunction, name: str, parameters: tuple[Parameter, ...], returns: str, inline: str
     ) -> SsaFunction:
         """The internal function `name` of `kernel`, which returns `returns` and carries the attribute `inline`."""
-        helper = SsaFunction(name, parameters, dialect=self.dialect, asynchronous=False, returns=returns, inline=inline)
+        helper = SsaFunction(
+            name,
+            parameters,
+            dialect=self.dialect,
+            metadata=self._metadata,
+            asynchronous=False,
+            returns=returns,
+            inline=inline,
+        )
         kernel.helpers[name] = helper
         return helper

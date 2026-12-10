@@ -73,6 +73,8 @@ class Profiler:
     host_kinds: bool
     sampler: DeviceSampler
     spans: SpanRecorder
+    _activity: bool = False
+    _markers: bool = False
 
     @classmethod
     def capture[Answer](
@@ -136,7 +138,8 @@ class Profiler:
             activate(self)
             rollback.callback(deactivate, self)
             self._armed(rollback, wanted)
-            launches.session = self if wanted & (Feature.ACTIVITY | Feature.MARKERS) else None
+            self._activity, self._markers = bool(wanted & Feature.ACTIVITY), bool(wanted & Feature.MARKERS)
+            launches.session = self if self._activity or self._markers else None
             rollback.callback(setattr, launches, "session", None)
             for notice in self._notices:
                 warnings.warn(notice, skip_file_prefixes=(_PACKAGE,))
@@ -435,7 +438,7 @@ class Profiler:
         before the launch, so one that raises refuses the launch with no record to join; the span closes in a finally,
         marked failed when the body raised, so a record that the body's enqueue left still joins.
         """
-        activity = bool(self.collection.features & Feature.ACTIVITY)
+        activity = self._activity
         stream_id = self.spans.tracer.native_stream(native_handle()) if activity else None
         function = facts() if facts is not None and activity else None
         span, started, region = next(_SPAN_IDS), time.perf_counter_ns(), self.spans.path()
@@ -444,7 +447,7 @@ class Profiler:
             with ExitStack() as around:
                 if activity:
                     around.callback(self.spans.tracer.correlate(span))
-                if self.collection.features & Feature.MARKERS:
+                if self._markers:
                     around.callback(self.spans.tracer.start(name))
                 yield
             failed = False
@@ -469,6 +472,7 @@ class Profiler:
                         failed=failed,
                         local_bytes=None if function is None else function.local_bytes,
                         occupancy_pct=None if function is None else function.occupancy_pct,
+                        resident_blocks=None if function is None else function.resident_blocks,
                     ),
                     self.collection.max_spans,
                 )

@@ -24,16 +24,25 @@ class Refusal(Exception):
 
 
 @node
+class Facts:
+    """What the layout class of one launch tensor, which the specialization is keyed by, lets the passes rely on: the
+    axis it steps one element along (`unit`), if any, and whether a 32-bit offset reaches every element (`narrow`)."""
+
+    name: str
+    unit: int | None
+    narrow: bool
+
+
+@node
 class Context:
     """The target, the launch geometry and the threads of a block, which every pass reads, the trees a replay pins
-    reductions to, and the axis along which each launch tensor steps one element at a time (`units`: the tensor's name
-    and its axis; a tensor with no such axis is absent), which the launch's layout classes fix."""
+    reductions to, and the facts of each launch tensor."""
 
     target: Target
     geometry: Geometry
     threads: int
     trees: Pins = ()
-    units: tuple[tuple[str, int], ...] = ()
+    facts: tuple[Facts, ...] = ()
 
 
 class Pass(ABC):

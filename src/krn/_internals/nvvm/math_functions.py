@@ -82,7 +82,7 @@ class MathFunctions:
         if dtype.kind is Kind.FLOAT:
             return self._float(fn, dtype, operands)
         if dtype.kind in (Kind.SINT, Kind.UINT) and fn in ORDERED:
-            return self._ordered(fn, dtype, operands)
+            return self.extremum(fn, dtype, operands)
         raise TargetError(feature, TARGET, NO_INTEGER, "call the function on a float scalar", span=span)
 
     def rounded(self, row: str, operands: tuple[str, ...]) -> str:
@@ -189,7 +189,7 @@ class MathFunctions:
             case Fn.FMA:
                 return self._intrinsic("fma", dtype, operands)
             case Fn.MAXIMUM | Fn.MINIMUM:
-                return self._ordered(fn, dtype, operands)
+                return self.extremum(fn, dtype, operands)
             case Fn.RECIPROCAL:
                 return self._binary("fdiv", llvm_type, one, operands[0])
             case Fn.RSQRT:
@@ -202,9 +202,13 @@ class MathFunctions:
                     "convert the operands with .to(T.f32) first, the type this function is printed on",
                 )
 
-    def _ordered(self, fn: Fn, dtype: Dtype, operands: tuple[str, ...]) -> str:
-        """Maximum and minimum. A NaN in the first operand is the result, and so is a NaN in the second, since the
-        comparison leaves it in place."""
+    def extremum(self, fn: Fn, dtype: Dtype, operands: tuple[str, ...]) -> str:
+        """The maximum or minimum of two operands, where a NaN in either is the result.
+
+        Float32 takes the target's one instruction where it has one, else the compare and select of `pick`, which on a
+        tie takes the second operand."""
+        if dtype == F32 and (symbol := self.function.dialect.nan_extremum(fn)) is not None:
+            return self.function.call(symbol, ScalarType.of(F32), operands)
         a, b = operands
         return self.pick("gt" if fn is Fn.MAXIMUM else "lt", dtype, a, b)
 

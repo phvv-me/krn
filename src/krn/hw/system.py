@@ -5,7 +5,7 @@ from .._internals.dataclass import value
 from ..errors import HardwareError
 from ..facts.targets import Target
 from ..runtime.settings import current_settings
-from .devices.base import Adapter, DeviceMemory, ReadingAdapter, Sensors
+from .devices.base import Adapter, DeviceLimits, DeviceMemory, ReadingAdapter, Sensors
 from .devices.capabilities import Capabilities
 from .devices.discovery import found
 from .enums import DeviceKind, Vendor
@@ -60,7 +60,8 @@ class System:
 
     @cached_property
     def cpu_adapter(self) -> ReadingAdapter:
-        """The host CPU as alias 0 of a device session; its architecture stays None when no compiler row fits it."""
+        """The host CPU as alias 0 of a device session; its architecture stays None when no compiler row fits it. Its
+        compute units are the CPUs this process may use, its affinity within its cgroup's quota."""
         try:
             architecture = self.cpu_target.arch
         except HardwareError:
@@ -75,6 +76,7 @@ class System:
             architecture=architecture,
             memory_facts=DeviceMemory(total=self.memory.total),
             capabilities=self.cpu.features,
+            limit_facts=DeviceLimits(compute_units=max(1, int(self.limits.usable_cpus))),
             telemetry_reader=_host_telemetry,
         )
 

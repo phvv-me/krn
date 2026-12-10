@@ -22,6 +22,7 @@ from .ir import (
     Const,
     Dim,
     Expr,
+    For,
     If,
     Intrinsic,
     Kernel,
@@ -152,6 +153,7 @@ def iteration_space(
     parameters: Collection[str],
     shapes: Mapping[str, tuple[Expr, ...]],
     exact: Collection[str] = (),
+    carried: Collection[str] = (),
 ) -> tuple[Axis, ...]:
     """The axes of a captured body: one strided axis for each `items` loop, as long as its count and the parameter
     tensors its variable indexes whole, one tile axis for each grid axis and tile size that slices a tensor."""
@@ -185,6 +187,7 @@ def iteration_space(
             tuple(dict.fromkeys((closed(count, definitions), *indexed[var.name]))),
             strided=True,
             exact=var.name in exact,
+            carried=var.name in carried,
             counts=tuple(closed(each, definitions) for each in counts),
             run=run,
             component_extents=tuple(
@@ -231,6 +234,20 @@ def joins(body: tuple[Stmt, ...]) -> bool:
 def joins_value(expression: Expr) -> bool:
     """Whether the expression, or one inside it, is a barrier or a collective."""
     return any(isinstance(found, Intrinsic) and collective(found.name) for found in nested(expression))
+
+
+def loops(kernel: Kernel) -> bool:
+    """Whether an item of the kernel runs a loop of its own, so it walks many elements.
+
+    The run of an `items` loop is itself a `while` of the body, so what counts is a `for`, a `while` inside another,
+    or any loop of a function the kernel calls."""
+    own = list(walk(kernel.body))
+    called = (statement for function in kernel.functions for statement in walk(function.body))
+    return (
+        any(isinstance(statement, For) for statement in own)
+        or any(isinstance(inner, While) for outer in own if isinstance(outer, While) for inner in walk(outer.body))
+        or any(isinstance(statement, For | While) for statement in called)
+    )
 
 
 def geometry(kernel: Kernel, values: Sequence[Operand], threads: int) -> Items | Blocks:

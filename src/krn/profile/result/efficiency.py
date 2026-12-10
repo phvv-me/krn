@@ -37,19 +37,16 @@ class KernelEfficiency:
     blocks: int
     block_threads: int
     registers: int
+    resident_blocks: int | None
     waves: float | None
     tail_waste_pct: float | None
 
     @classmethod
-    def aggregate(
-        cls, kernels: Sequence[KernelTrace], sm_count: int | None, *, blocks_per_sm: int = 1
-    ) -> list[KernelEfficiency]:
-        """Rank kernels that ran by total device time, each with its launch shape.
-
-        blocks_per_sm: resident blocks per multiprocessor. One gives the coarsest wave count,
-            the one that matters for a grid far smaller than the machine.
-        """
-        slots = None if sm_count is None else sm_count * blocks_per_sm
+    def aggregate(cls, kernels: Sequence[KernelTrace], sm_count: int | None) -> list[KernelEfficiency]:
+        """Rank kernels that ran by total device time, each with its launch shape. A kernel's waves count its blocks
+        over the blocks the machine holds at once, its multiprocessors times the resident blocks the driver gave for
+        its launch; a kernel krn did not launch (a vendor library's) has no resident count, so its waves are
+        unknown."""
         groups: defaultdict[str, list[KernelTrace]] = defaultdict(list)
         for kernel in kernels:
             if kernel.end_ns > kernel.start_ns:
@@ -58,6 +55,8 @@ class KernelEfficiency:
         rows: list[KernelEfficiency] = []
         for name, traces in groups.items():
             blocks = max(_grid_blocks(t.grid) for t in traces)
+            resident = traces[0].resident_blocks
+            slots = None if sm_count is None or not resident else sm_count * resident
             waves = blocks / slots if slots else None
             whole = 0 if waves is None else int(waves)
             partial = 0 if waves is None else waves - whole
@@ -73,6 +72,7 @@ class KernelEfficiency:
                     blocks=blocks,
                     block_threads=_grid_blocks(traces[0].block),
                     registers=traces[0].registers,
+                    resident_blocks=resident,
                     waves=waves,
                     tail_waste_pct=None
                     if waves is None
@@ -101,10 +101,9 @@ class EfficiencyReport:
         peak_bandwidth_gbs: float | None = None,
         bytes_moved: int | None = None,
         measured_ns: int | None = None,
-        blocks_per_sm: int = 1,
         top: int = 12,
     ) -> EfficiencyReport:
-        rows = KernelEfficiency.aggregate(kernels, sm_count, blocks_per_sm=blocks_per_sm)
+        rows = KernelEfficiency.aggregate(kernels, sm_count)
         return cls(
             rows=tuple(rows[:top]),
             sm_count=sm_count,
@@ -166,6 +165,7 @@ class EfficiencyReport:
             ("blocks", "right"),
             ("thr/blk", "right"),
             ("shared B", "right"),
+            ("blk/SM", "right"),
             ("waves", "right"),
             ("tail %", "right"),
         )
@@ -181,6 +181,7 @@ class EfficiencyReport:
                 f"{row.blocks}",
                 f"{row.block_threads}",
                 f"{row.shared_bytes}",
+                "?" if row.resident_blocks is None else f"{row.resident_blocks}",
                 "?" if row.waves is None else f"{row.waves:.2f}",
                 "?" if row.tail_waste_pct is None else f"{row.tail_waste_pct:.1f}",
             )

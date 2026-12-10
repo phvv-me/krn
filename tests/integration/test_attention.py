@@ -5,7 +5,8 @@ import pytest
 import krn
 from krn import lib
 from krn.facts.targets import MatrixUnit, Target
-from krn.lib.attention import _prefill
+from krn.lib.attention import _prefill, attended
+from krn.lib.candidates import Declined
 
 
 def _dense(q, k, v, *, causal=False):
@@ -30,6 +31,27 @@ def test_upper_left_causal_attention_uses_only_the_visible_prefix(queries, keys,
         np.testing.assert_array_equal(actual[:, :, 0], v[:, :, 0].astype(np.float32))
         if queries == 1:
             assert len(lib.explain_attention(*operands, causal=True)) == 1
+
+
+@pytest.mark.hardware
+@pytest.mark.parametrize("causal", [False, True])
+@pytest.mark.parametrize("dtype", [np.float32, np.float16, ml_dtypes.bfloat16])
+def test_every_attention_body_that_takes_a_call_matches_dense_softmax(dtype, causal: bool) -> None:
+    rng = np.random.default_rng(3)
+    q, k, v = [rng.uniform(-1, 1, (2, 3, n, 7)).astype(dtype) for n in (9, 5, 5)]
+    expected = _dense(q, k, v, causal=causal)
+    for device in krn.devices():
+        queries, keys, values = (krn.tensor(x, device=device) for x in (q, k, v))
+        bodies = [body for condition, body in attended.nodes if condition.matches(device.target)]
+        for body in (*bodies, attended.portable):
+            out = krn.empty(expected.shape, dtype=queries.dtype, device=device)
+            try:
+                body(queries, keys, values, out, causal)
+            except Declined:
+                continue
+            label = f"{device.target.arch} {attended.labels.get(body, attended.own)}"
+            eps = float(ml_dtypes.finfo(dtype).eps)
+            np.testing.assert_allclose(out.numpy().astype(np.float32), expected, rtol=eps, atol=eps, err_msg=label)
 
 
 @pytest.mark.hardware

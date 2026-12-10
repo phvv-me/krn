@@ -43,6 +43,7 @@ RATES: Mapping[str, ArchitectureRates | None] = MappingProxyType(
         "sm_90a": _GH100,
         "sm_100a": None,
         "sm_103a": None,
+        "sm_110a": None,
         "sm_120a": _GB20X,
         "sm_121a": None,
         "gfx942": _CDNA3,

@@ -82,7 +82,9 @@ class ProductShape(StrEnum):
 @value
 class MatrixFacts:
     """The target facts a product reads (the matrix unit, its dtypes, the group width, the threads, the shared bytes and
-    the reduction order). Each is a `target` constant of the planned text where an operation reads it."""
+    the reduction order). Each is a `target` constant of the planned text where an operation reads it. `first_unit`
+    is the one launch fact: the pointer and the two strides of each matrix that steps one element along its first
+    axis."""
 
     unit: MatrixUnit
     dtypes: frozenset[Dtype]
@@ -98,6 +100,7 @@ class MatrixFacts:
     column_pairs: bool
     converting_store: bool
     fragment_converts: bool
+    first_unit: frozenset[tuple[Value, ...]] = frozenset()
 
     @classmethod
     def of(cls, target: Target, *, threads: int, order: ReductionOrder) -> MatrixFacts:
@@ -279,22 +282,25 @@ def stage_layout(rows: int, cols: int, dtype: Dtype) -> tuple[int, int]:
 
 @node
 class _Stage:
-    """A staged operand: its shared pointer and the row stride in elements."""
+    """A staged operand: its shared pointer and the row stride in elements. A `crossed` stage holds the operand's
+    transpose, as memory holds a tensor that steps one element along its first axis."""
 
     ptr: Value
     stride: int
+    crossed: bool = False
 
 
 @node
 class _Source:
     """Where a product reads the blocks of an operand: a pointer, the elements from one row to the next, the element
     the operand's tile starts at, and the dtype those two and the offsets count in (a stage's are `INDEX`, a tensor's
-    are its strides')."""
+    are its strides'). A `crossed` source holds the operand's transpose, which the unit reads transposed."""
 
     ptr: Value
     stride: Value
     base: Value
     dtype: Dtype
+    crossed: bool = False
 
 
 @node
@@ -381,10 +387,17 @@ class MatrixPass(Pass):
     """Lowers every `tile.dot` of a portable kernel; the kernel stays portable, with staging tile operations for
     `tiles` and group-level fragment operations that are already planned."""
 
+    @staticmethod
+    def _first_unit(kernel: Kernel, context: Context) -> frozenset[tuple[Value, ...]]:
+        """The pointer and the two strides of each launch matrix that steps one element along its first axis."""
+        params = {param.name: param for param in kernel.params}
+        found = ([each.name, f"{each.name}_s0", f"{each.name}_s1"] for each in context.facts if each.unit == 0)
+        return frozenset(tuple(params[name] for name in names) for names in found if params.keys() >= set(names))
+
     def run(self, kernel: Kernel, context: Context) -> Kernel:
         order = kernel.contract.reduction_order if kernel.contract is not None else ReductionOrder.ROUTINE
         facts = MatrixFacts.of(context.target, threads=context.threads, order=order)
-        return _Lowering(facts).run(kernel)
+        return _Lowering(replace(facts, first_unit=self._first_unit(kernel, context))).run(kernel)
 
 
 class _Lowering(Rewriter):
@@ -618,14 +631,55 @@ class _Lowering(Rewriter):
             self._stages[key] = pointer
         return pointer
 
-    def _stage(self, product: Product, lhs: Value, rhs: Value) -> tuple[_Stage, _Stage]:
-        """Stores both operand tiles in their stages between two barriers: the first frees the stages from the previous
-        product that read them, the second orders the stores before any read."""
+    def _stage(
+        self, product: Product, lhs: Value, rhs: Value, across: tuple[TileLoad, MakeView] | None = None
+    ) -> tuple[_Stage, _Stage]:
+        """Stores both operand tiles in their stages between two barriers.
+
+        The first barrier frees the stages from the previous product that read them, the second orders the stores
+        before any read. `across` is the right operand's load and view where its stage holds it transposed
+        (`_across`)."""
+        self.builder.barrier(BarrierScope.BLOCK)
+        left = self._stage_one(product, 0, lhs)
+        right = self._stage_one(product, 1, rhs) if across is None else self._stage_across(product, *across)
+        self.builder.barrier(BarrierScope.BLOCK)
+        return left, right
+
+    def _across(self, operand: Value) -> tuple[TileLoad, MakeView] | None:
+        """The load and view of a right operand whose stage holds it transposed, or None.
+
+        It is a whole tile of a launch matrix that steps one element along its first axis, as the transpose of a
+        row-major matrix does (`x @ w.T`). Stored as the product reads it, each lane would move elements a row of
+        memory apart, one a load; stored as memory holds it, lanes move runs of consecutive elements, and the unit
+        reads the stage's blocks transposed. None for any other operand, and on a unit that loads no block
+        transposed."""
+        load = self._defs.get(operand)
+        made = self._defs.get(load.view) if isinstance(load, TileLoad) else None
+        if not (isinstance(load, TileLoad) and isinstance(made, MakeView)) or any(load.squeezed):
+            return None
+        held = self.facts.unit is MatrixUnit.SIMDGROUP_8X8 and (made.ptr, *made.strides) in self.facts.first_unit
+        return (load, made) if held else None
+
+    def _stage_across(self, product: Product, load: TileLoad, made: MakeView) -> _Stage:
+        """Stores the right operand's tile in its stage as n rows of k.
+
+        The tile is read through the tensor's view with its axes exchanged, whose rows are runs of consecutive
+        elements."""
         b = self.builder
-        b.barrier(BarrierScope.BLOCK)
-        stages = self._stage_one(product, 0, lhs), self._stage_one(product, 1, rhs)
-        b.barrier(BarrierScope.BLOCK)
-        return stages
+        view = b.make_view(
+            self.lookup(made.ptr),
+            [self.lookup(extent) for extent in reversed(made.extents)],
+            [self.lookup(stride) for stride in reversed(made.strides)],
+            self.lookup(made.offset),
+        )
+        tile = b.tile_load(
+            view,
+            [self.lookup(start) for start in reversed(load.starts)],
+            tuple(reversed(load.extents)),
+            tuple(reversed(load.squeezed)),
+            [None if bound is None else self.lookup(bound) for bound in reversed(load.bounds)],
+        )
+        return replace(self._stage_tile("rhs", tile, product.rhs, product.n, product.k), crossed=True)
 
     def _stage_one(self, product: Product, side: int, tile: Value) -> _Stage:
         """Stores the operand tile of one side of a product (0 the left) in its stage, converted to the type the
@@ -1118,7 +1172,7 @@ class _Lowering(Rewriter):
         zero = self._c(0)
         return (
             _Source(stages[0].ptr, self._c(stages[0].stride), zero, INDEX),
-            _Source(stages[1].ptr, self._c(stages[1].stride), zero, INDEX),
+            _Source(stages[1].ptr, self._c(stages[1].stride), zero, INDEX, stages[1].crossed),
         )
 
     def _as(self, value: Value, dtype: Dtype) -> Value:
@@ -1143,7 +1197,7 @@ class _Lowering(Rewriter):
             stages = self._stage(product, *operands)
             return self._scalar_products(product, self._sources(stages), held)
         if (parts := self._direct_parts(op, product)) is None:
-            stages = self._stage(product, *operands)
+            stages = self._stage(product, *operands, across=self._across(op.rhs))
             return self._products(product, self._sources(stages), grid, origin, frags)
         sources, conditions = [], []
         for load, made in parts:
@@ -1213,7 +1267,8 @@ class _Lowering(Rewriter):
         self, product: Product, sources: tuple[_Source, _Source], grid: Grid, origin: _Origin, frags: tuple[Value, ...]
     ) -> tuple[Value, ...]:
         """The k loop of one group: each step loads the operand blocks its fragments read, each once, and multiplies
-        them into the fragments, which the loop carries."""
+        them into the fragments, which the loop carries. A crossed right source holds n rows of k, so a column of the
+        tile is a row of the stage and k steps along it."""
         b, (um, un, _) = self.builder, self.facts.shape
         uk = self.facts.depth(product.lhs, product.rhs) or self.facts.shape[2]
         lhs, rhs = sources
@@ -1225,14 +1280,18 @@ class _Lowering(Rewriter):
             origin.col if j == 0 else b.add(origin.col, self._times(unit, "matrix_n", j)) for j in range(grid.tile_cols)
         ]
         a_base = [b.add(lhs.base, b.mul(self._as(row, lhs.dtype), lhs.stride)) for row in rows]
-        b_base = [b.add(rhs.base, self._as(col, rhs.dtype)) for col in cols]
+        if rhs.crossed:
+            b_base = [b.add(rhs.base, b.mul(self._as(col, rhs.dtype), rhs.stride)) for col in cols]
+        else:
+            b_base = [b.add(rhs.base, self._as(col, rhs.dtype)) for col in cols]
         with b.for_(Level.SERIAL, self._c(0), self._c(product.k), self._depth(product), inits=frags, name="k") as loop:
             a_blocks = [
                 b.frag_load(lhs.ptr, b.add(base, self._as(loop.index, lhs.dtype)), lhs.stride, FragRole.A, um, uk)
                 for base in a_base
             ]
-            b_offset = b.mul(self._as(loop.index, rhs.dtype), rhs.stride)
-            b_blocks = [b.frag_load(rhs.ptr, b.add(b_offset, base), rhs.stride, FragRole.B, uk, un) for base in b_base]
+            role, step = (FragRole.BT if rhs.crossed else FragRole.B), self._as(loop.index, rhs.dtype)
+            b_offset = step if rhs.crossed else b.mul(step, rhs.stride)
+            b_blocks = [b.frag_load(rhs.ptr, b.add(b_offset, base), rhs.stride, role, uk, un) for base in b_base]
             updated = [
                 b.mma(a_blocks[i], b_blocks[j], loop.carried[i * grid.tile_cols + j])
                 for i in range(grid.tile_rows)

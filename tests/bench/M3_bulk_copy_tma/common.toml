@@ -56,6 +56,7 @@ adapted = "a tile loop copying the input viewed as rows of 256 (one row a krn bl
 strictness = "bit exact: a copy"
 
 [types]
-names = ["mxfp4", "nvfp4", "mxfp6", "mxfp8", "float16", "bfloat16"]
+names = ["float16", "bfloat16"]
+languages = ["krn", "torch", "triton", "helion", "mlx"]
 encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
-languages = ["krn"]
+by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]

@@ -1,6 +1,7 @@
 import dataclasses
 from collections import Counter
 from collections.abc import Mapping, Sequence
+from functools import partial
 from pathlib import Path
 
 from .._internals import operation
@@ -24,6 +25,7 @@ from .ir import (
     Kernel,
     Local,
     Math,
+    Op,
     Pad,
     Param,
     Raise,
@@ -446,7 +448,7 @@ class _Exits:
         return is_uniform(e, definitions=self.definitions)
 
     def warp_uniform(self, e: Expr) -> bool:
-        return is_uniform(e, WARP_UNIFORM_INTRINSICS, self.definitions)
+        return is_uniform(e, WARP_UNIFORM_INTRINSICS, self.definitions, warp_size=self.warp_size)
 
 
 def is_uniform(
@@ -454,20 +456,28 @@ def is_uniform(
     intrinsics: tuple[str, ...] = UNIFORM_INTRINSICS,
     definitions: Mapping[str, Expr] | None = None,
     seen: frozenset[str] = frozenset(),
+    warp_size: int = 0,
 ) -> bool:
     """Whether every lane of a group computes the same value for `e`: constants, parameters, tensor dimensions, the
-    geometry named by `intrinsics`, and the locals `definitions` assigns once from such values."""
+    geometry named by `intrinsics`, and the locals `definitions` assigns once from such values. Over a warp of
+    `warp_size` lanes, a block's thread rank divided by a multiple of `warp_size` is too, since a warp holds the ranks
+    from a multiple of its size up: the warp's index, as a tiled partition's `meta_group_rank` spells it."""
+    deeper = partial(is_uniform, intrinsics=intrinsics, definitions=definitions, warp_size=warp_size)
     match e:
         case Const() | Param() | Dim():
             return True
         case Intrinsic(name=name):
             return name.startswith(intrinsics)
+        case Binary(op=Op.DIV, lhs=Intrinsic(name="block.thread_rank"), rhs=Const(value=int(divisor))) if (
+            warp_size and divisor > 0 and divisor % warp_size == 0
+        ):
+            return True
         case Var(name=name) if definitions and name in definitions and name not in seen:
-            return is_uniform(definitions[name], intrinsics, definitions, seen | {name})
+            return deeper(definitions[name], seen=seen | {name})
         case Unary(operand=inner) | Cast(operand=inner):
-            return is_uniform(inner, intrinsics, definitions, seen)
+            return deeper(inner, seen=seen)
         case Binary(lhs=lhs, rhs=rhs):
-            return is_uniform(lhs, intrinsics, definitions, seen) and is_uniform(rhs, intrinsics, definitions, seen)
+            return deeper(lhs, seen=seen) and deeper(rhs, seen=seen)
         case Select(cond=cond, then=then, orelse=orelse):
-            return all(is_uniform(part, intrinsics, definitions, seen) for part in (cond, then, orelse))
+            return all(deeper(part, seen=seen) for part in (cond, then, orelse))
     return False

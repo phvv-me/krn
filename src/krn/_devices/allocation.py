@@ -5,12 +5,11 @@ from ..errors import OwnershipError
 
 
 class Provider(StrEnum):
-    """Who allocated the bytes: the host arrays krn owns, a device's default pool, a graph's memory resource, or a
-    DLPack producer whose deleter releases the bytes once krn lets go."""
+    """Who allocated the bytes: the host arrays krn owns, a device's default pool, or a DLPack producer whose deleter
+    releases the bytes once krn lets go."""
 
     HOST = auto()
     POOL = auto()
-    GRAPH = auto()
     IMPORTED = auto()
 
 

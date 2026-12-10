@@ -5,6 +5,7 @@ channels-first for the check."""
 import mlx.core as mx
 import numpy as np
 from kbench import setup
+from kbench.mlx import hold, to_numpy
 
 STRIDE, PADDING, DILATION = 1, 0, 1
 
@@ -17,5 +18,5 @@ def conv2d(x: mx.array, w: mx.array) -> mx.array:
 
 @setup
 def check(data, bench):
-    x, w = (mx.array(np.moveaxis(v, 1, -1)) for v in data.inputs)
-    data.check(np.moveaxis(np.array(bench(conv2d)(x, w)), -1, 1))
+    x, w = (hold(np.moveaxis(v, 1, -1)) for v in data.inputs)
+    data.check(np.moveaxis(to_numpy(bench(conv2d)(x, w)), -1, 1))

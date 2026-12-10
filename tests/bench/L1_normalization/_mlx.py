@@ -4,8 +4,8 @@
 from functools import partial
 
 import mlx.core as mx
-import numpy as np
 from kbench import setup
+from kbench.mlx import hold, to_numpy
 
 
 def normalize(
@@ -37,4 +37,4 @@ def check(data, bench):
         mx.async_eval(out)
         return out
 
-    data.check(np.array(bench(run)(mx.array(x))))
+    data.check(to_numpy(bench(run)(hold(x))))

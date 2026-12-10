@@ -1,3 +1,4 @@
+import os
 from collections.abc import Mapping
 from dataclasses import field, fields
 from enum import Flag, StrEnum, auto
@@ -295,6 +296,8 @@ class Target(metaclass=Vendor):
     tensor_alignment: ClassVar[int] = 0
     # the most blocks a launch takes along x, y and z, None where no axis has a limit below a 32-bit count
     grid_limits: ClassVar[tuple[int, int, int] | None] = None
+    # the banks of 4-byte words block-shared memory is split into, each serving one word a turn; 0 where none is named
+    shared_banks: ClassVar[int] = 0
 
     @property
     def library_workspace_bytes(self) -> int:
@@ -421,6 +424,12 @@ class Target(metaclass=Vendor):
         """The lanes a lane tree folds as one warp in its pinned order: `REDUCTION_WARP`, or the whole warp when the
         target's warp is narrower."""
         return min(self.warp_size, REDUCTION_WARP)
+
+    def block_lanes(self, most: int) -> int:
+        """The threads of a block whose lanes split a run of values, at most `most`: one where threads run singly
+        (`Lanes.SINGLE`, a CPU), since such a target runs a block's threads one after another, each a frame a barrier
+        suspends."""
+        return 1 if self.lanes is Lanes.SINGLE else most
 
     def has(self, feature: Feature) -> bool:
         return feature in self.features
@@ -555,6 +564,8 @@ class NV(Target):
     tensor_alignment: ClassVar[int] = 16
     # every compute capability since 3.0 (CUDA C++ Programming Guide, technical specifications)
     grid_limits: ClassVar[tuple[int, int, int] | None] = (2**31 - 1, 65535, 65535)
+    # every compute capability since 5.0 (CUDA C++ Programming Guide, shared memory of each compute capability)
+    shared_banks: ClassVar[int] = 32
     prints_fast_form: ClassVar[bool] = True
     libraries: ClassVar[frozenset[str]] = frozenset({"cublaslt", "cusparse", "cusolver"})
     printf: ClassVar[bool] = True
@@ -641,7 +652,7 @@ class NV(Target):
         ampere = _CORE | {Feature.TENSOR_CORE, Feature.ASYNC_COPY, Feature.GRID_SYNC, Feature.PACKED_LANES}
         hopper = ampere | {Feature.BULK_COPY, Feature.ASYNC_MMA, Feature.CLUSTERS}
         datacenter = ampere | {Feature.BULK_COPY, Feature.CLUSTERS, Feature.TENSOR_MEMORY, Feature.FLOAT128}
-        consumer = ampere | {Feature.BULK_COPY, Feature.BLOCK_SCALED_MMA, Feature.FLOAT128}
+        consumer = ampere | {Feature.BULK_COPY, Feature.BLOCK_SCALED_MMA, Feature.FLOAT128, Feature.CLUSTERS}
         mx = frozenset({"nvfp4", "mxfp4", "mxfp8"})
         rows = {
             "sm_75": (64, turing, _TURING, frozenset(), frozenset()),
@@ -651,12 +662,13 @@ class NV(Target):
             "sm_90a": (227, hopper, _ADA, frozenset(), _NARROW_FP8),
             "sm_100a": (227, datacenter, _BLACKWELL, mx, _NARROW_FP8 | _NARROW_FP4),
             "sm_103a": (227, datacenter, _BLACKWELL, mx, _NARROW_FP8),
-            "sm_120a": (99, consumer | {Feature.CLUSTERS}, _BLACKWELL, mx, _NARROW_FP8 | _NARROW_FP4),
+            "sm_110a": (227, datacenter, _BLACKWELL, mx, _NARROW_FP8 | _NARROW_FP4),
+            "sm_120a": (99, consumer, _BLACKWELL, mx, _NARROW_FP8 | _NARROW_FP4),
             "sm_121a": (99, consumer, _BLACKWELL, mx, _NARROW_FP8),
             "sm_107a": (327, datacenter, _RUBIN, mx, _NARROW_FP8),
         }
         opaque = frozenset({Opaque.MMA_SYNC, Opaque.CUBLAS_TF32, Opaque.CUBLAS_BF16X9, Opaque.CUBLAS_FP8_FAST})
-        measured_denormals = {"sm_89", "sm_90a", "sm_120a"}
+        measured_denormals = {"sm_89", "sm_90a", "sm_110a", "sm_120a", "sm_121a"}
         return {
             arch: cls(
                 arch,
@@ -801,6 +813,10 @@ class CPU(Target):
     loop_blocks: ClassVar[bool] = True
     contiguous_items: ClassVar[bool] = True
     unroll: ClassVar[int | None] = 4096
+    # the threads of the team a launch runs its blocks on: the cores this process may use
+    workers: ClassVar[int] = os.process_cpu_count() or 1
+    # a chunk of a long row is a block, so a row is cut over the team
+    _resident_blocks: ClassVar[int] = workers
     atomic_native: ClassVar[Mapping[str, frozenset[str]]] = MappingProxyType(
         {op: _ATOMIC_INTS for op in ("add", "sub", "and", "or", "xor", "exch", "cas")}
     )

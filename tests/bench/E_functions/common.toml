@@ -42,7 +42,11 @@ bytes = "8 * n"
 [types]
 encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
 by_language.krn = ["float16", "mxfp4", "nvfp4", "mxfp6", "mxfp8"]
-languages = ["krn", "torch", "torch_compile"]
+by_language.cupy = ["float16", "bfloat16"]
+by_language.jax = ["float16", "bfloat16"]
+by_language.numpy = ["float16", "bfloat16"]
+by_language.mlx = ["float16", "bfloat16"]
+languages = ["krn", "torch"]
 
 [provenance.krn]
 source = "krn.math on device. The four block formats decode packed codes and scales and evaluate the function in the same timed kernel, with FP32 output."
@@ -283,7 +287,8 @@ topics = ["elementwise", "special", "expit"]
 params = { function = "expit" }
 inputs = { x = { low = -30.0, high = 30.0 } }
 tolerance = { rtol = 5e-06, atol = 0.0 }
-types = { names = ["float16", "bfloat16", "float8_e4m3fn"] }
+# mx.sigmoid misses this bound at bfloat16 (M4 Pro, December 5)
+types = { names = ["float16", "bfloat16", "float8_e4m3fn"], by_language = { mlx = ["float16"] } }
 
 # The results grow to 1.2e17 and stay positive, so this folder checks a relative error and no absolute one.
 # Twice the reference library's own error, rounded up to one digit: torch has no gamma, and its composition

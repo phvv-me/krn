@@ -15,4 +15,4 @@ def check(data, bench, device):
     else:
         raise NamedRefusal(f"unsupported on {target.arch}: {target.no_float64}")
     a, b = (krn.tensor(x, device=device) for x in data.inputs)
-    data.check(bench(lib.matmul)(a, b, precision=precision).numpy())
+    data.check(bench(lib.plan_matmul(a, b, precision=precision))().numpy())

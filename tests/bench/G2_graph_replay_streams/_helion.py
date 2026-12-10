@@ -4,7 +4,8 @@ replayed (Helion has no graph API of its own; its launches go on torch's current
 checked bit for bit against a direct launch of the same two kernels, then against the reference of common.py; a
 consumer stream that waits on an event the producer stream recorded then copies what the producer wrote, checked bit
 for bit too. The output is cleared before the timed replays, so a replay that recomputes nothing cannot pass. Fixed
-Configs, FMA contraction off, no autotuning."""
+Configs, FMA contraction off, no autotuning. A half input is read in its own type and the chain runs in float32, as
+krn's version does."""
 
 import helion
 import helion.language as hl
@@ -19,9 +20,9 @@ from kbench.tensors import hold, to_numpy
 @helion.kernel(config=helion.Config(block_sizes=[1024], num_warps=4, _triton_config_enable_fp_fusion=False))
 def affine(x: torch.Tensor) -> torch.Tensor:
     hl.register_tunable("_triton_config_enable_fp_fusion", BooleanFragment())
-    y = torch.empty_like(x)
+    y = torch.empty_like(x, dtype=torch.float32)
     for tile in hl.tile(x.size(0)):
-        y[tile] = x[tile] * 2.0 + 1.0
+        y[tile] = x[tile].to(torch.float32) * 2.0 + 1.0
     return y
 
 

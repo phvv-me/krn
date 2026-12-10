@@ -9,6 +9,7 @@ from typing import Literal as L
 from typing import Protocol, TypedDict, runtime_checkable
 
 from ...frontend.memory import Tensor, Vector
+from ...frontend.tile import Rank
 from ...layout import layout_of
 from ...lib.candidates import Declined
 from ...runtime.api import Device, Stream
@@ -83,6 +84,16 @@ def matrix_address(tensor: Tensor) -> tuple[int, bool]:
 
 def slab[E: Scalar](tensor: Tensor[E, L[3]], index: int) -> Tensor[E, L[2]]:
     """The matrix `index` of a rank-3 device tensor along its first axis: a view of the same memory."""
+    return _entries(tensor, index, ())
+
+
+def span[E: Scalar](tensor: Tensor[E], first: int, count: int) -> Tensor[E]:
+    """`count` entries of a device tensor along its first axis, from `first`: a view of the same memory."""
+    return _entries(tensor, first, (count,))
+
+
+def _entries[E: Scalar, R: Rank](tensor: Tensor[E], first: int, lead: tuple[int, ...]) -> Tensor[E, R]:
+    """A view from entry `first` of a device tensor's first axis, the axis replaced by `lead`."""
     from ...runtime.cuda_backend import CUDATensor
 
     if not isinstance(tensor, CUDATensor):
@@ -90,9 +101,9 @@ def slab[E: Scalar](tensor: Tensor[E, L[3]], index: int) -> Tensor[E, L[2]]:
     view = tensor._view
     part = replace(
         view,
-        shape=view.shape[1:],
-        byte_strides=view.byte_strides[1:],
-        byte_offset=view.byte_offset + index * view.byte_strides[0],
+        shape=(*lead, *view.shape[1:]),
+        byte_strides=view.byte_strides[1 - len(lead) :],
+        byte_offset=view.byte_offset + first * view.byte_strides[0],
     )
     return CUDATensor(tensor._device, tensor.buffer, tensor.dtype, part, tensor._storage)
 

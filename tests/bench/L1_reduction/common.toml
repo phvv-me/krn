@@ -51,6 +51,7 @@ adapted = "sum_kernel of examples/sum.py over the middle axis of a 3D tensor, as
 strictness = "_triton_config_enable_fp_fusion False through hl.register_tunable and the Config; the sum order is the compiler's tile reduction"
 
 [problems.L1_048_mean_reduction]
+types = { by_language = { mlx = [] } }
 title = "Mean reduction over a dimension"
 kernelbench_id = 48
 topics = ["reduction", "mean"]
@@ -139,6 +140,8 @@ names = ["float16", "bfloat16"]
 languages = ["krn"]
 encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
 by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+# MLX computes in the half type: a problem whose MLX result misses its bound keeps that type out (M4 Pro, December 5)
+by_language.mlx = ["float16", "bfloat16"]
 
 [provenance.krn]
 source = "Native floating inputs retain their dtype. The four packed formats decode on device into FP32 inside each timed call."

@@ -88,6 +88,7 @@ from .failure import Failure
 from .function import Function
 from .literal import Literal
 from .llvm_type import TARGET, ScalarType
+from .math_functions import MathFunctions
 from .memory import Memory
 from .mma import MMAProduct
 from .reduce_tree import PARTIAL, PARTIAL_COUNT, LaneTree
@@ -1574,17 +1575,15 @@ class Tiles:
         return self.function.load(acc), self.function.load(seen), self.function.load(number)
 
     def _combine(self, op: Reduction, dtype: Dtype, previous: str, value: str, span: Span | None) -> str:
-        """The fold of two elements in the reduction's order: a sum, a product, or a maximum or minimum that keeps a NaN
-        it already holds."""
+        """The fold of two elements in the reduction's order.
+
+        A sum, a product, or the maximum or minimum function, which keeps a NaN of either."""
         match op:
             case Reduction.PROD:
                 return self.scalars.binary(Op.MUL, dtype, previous, value, span)
             case Reduction.MAX | Reduction.MIN:
-                ordered = Op.GT if op is Reduction.MAX else Op.LT
-                beats = self.scalars.binary(ordered, dtype, previous, value, span)
-                unordered = self.scalars.binary(Op.NE, dtype, previous, previous, span)
-                keep = self.function.compute(f"or i1 {beats}, {unordered}")
-                return self.scalars.select(dtype, keep, previous, value, span)
+                extremum = Fn.MAXIMUM if op is Reduction.MAX else Fn.MINIMUM
+                return MathFunctions(self.function).value(extremum, dtype, (previous, value), span)
             case _:
                 return self.scalars.binary(Op.ADD, dtype, previous, value, span)
 

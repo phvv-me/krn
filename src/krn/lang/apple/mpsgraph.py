@@ -71,6 +71,13 @@ def _code(dtype: type[Scalar]) -> int:
 _products: BoundedMap[Hashable, mpsg.MPSGraphExecutable] = BoundedMap()
 
 
+def _flipped(matrix: Tensor) -> bool:
+    """Whether a product operand is the transposed view of a row-major matrix, which the graph reads stored and then
+    transposes, as MPS reads it by a flag: a one-token product's `classifier.T` took krn's own body at 3.96 ms on the
+    M4 Pro where MPSGraph's took 2.25 (December 7)."""
+    return not layout_of(matrix).row_major
+
+
 def refusal(a: Tensor, b: Tensor, out: Tensor) -> str | None:
     """Why MPSGraph cannot multiply `a` by `b` into `out`, or None where it can."""
     if not isinstance(a.device.target, Apple):
@@ -78,8 +85,8 @@ def refusal(a: Tensor, b: Tensor, out: Tensor) -> str | None:
     if len({a.dtype, b.dtype, out.dtype}) != 1 or a.dtype not in PRODUCT_TYPES:
         names = ", ".join(each.dtype.__name__ for each in (a, b, out))
         return f"MPSGraph takes the product of matrices of one type, float32, float16 or bfloat16, not {names}"
-    if not takes(a, b, out, types=PRODUCT_TYPES):
-        return "MPSGraph reads dense matrices from the start of their buffers"
+    if not takes(*(m.T if _flipped(m) else m for m in (a, b)), out, types=PRODUCT_TYPES):
+        return "MPSGraph reads dense matrices, or their transposed views, from the start of their buffers"
     return None
 
 
@@ -107,17 +114,23 @@ def prepare(a: Tensor, b: Tensor, out: Tensor | None = None, *, stream: Stream |
     left_held, right_held, out_held = (metal_tensor(matrix) for matrix in (a, b, out))
     assert left_held and right_held and out_held, "a product reads and writes Metal tensors"
     (m, k), n, code = a.shape, b.shape[1], _code(a.dtype)
-    key = (a.dtype, m, k, n)
+    flips = (_flipped(a), _flipped(b))
+    stored = [
+        tuple(reversed(x.shape)) if flip else x.shape for x, flip in zip((a, b, out), (*flips, False), strict=True)
+    ]
+    key = (a.dtype, m, k, n, flips)
     with _lock:
         if key not in _products:
             graph = mpsg.MPSGraph.new()
+            held = [graph.placeholderWithShape_dataType_name_(list(shape), code, None) for shape in stored[:2]]
             left, right = (
-                graph.placeholderWithShape_dataType_name_(list(shape), code, None) for shape in ((m, k), (k, n))
+                graph.transposeTensor_permutation_name_(each, [1, 0], None) if flip else each
+                for each, flip in zip(held, flips, strict=True)
             )
             result = graph.matrixMultiplicationWithPrimaryTensor_secondaryTensor_name_(left, right, None)
             shaped = {
-                left: mpsg.MPSGraphShapedType.alloc().initWithShape_dataType_([m, k], code),
-                right: mpsg.MPSGraphShapedType.alloc().initWithShape_dataType_([k, n], code),
+                each: mpsg.MPSGraphShapedType.alloc().initWithShape_dataType_(list(shape), code)
+                for each, shape in zip(held, stored[:2], strict=True)
             }
             device = mpsg.MPSGraphDevice.deviceWithMTLDevice_(left_held.buffer.device())
             _products[key] = graph.compileWithDevice_feeds_targetTensors_targetOperations_compilationDescriptor_(
@@ -125,8 +138,8 @@ def prepare(a: Tensor, b: Tensor, out: Tensor | None = None, *, stream: Stream |
             )
         executable = _products[key]
     data = [
-        mpsg.MPSGraphTensorData.alloc().initWithMTLBuffer_shape_dataType_(each.buffer, list(matrix.shape), code)
-        for each, matrix in zip((left_held, right_held, out_held), (a, b, out), strict=True)
+        mpsg.MPSGraphTensorData.alloc().initWithMTLBuffer_shape_dataType_(each.buffer, list(shape), code)
+        for each, shape in zip((left_held, right_held, out_held), stored, strict=True)
     ]
     result_tensor = out
 

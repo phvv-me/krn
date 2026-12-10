@@ -20,6 +20,10 @@ def _fills_a_byte(dtype: Dtype) -> bool:
     return dtype.is_int and dtype.bits < 8 and not dtype.sub_byte and dtype != U1
 
 
+def _lanes(element: str, count: int) -> str:
+    return element if count == 1 else f"<{count} x {element}>"
+
+
 @node
 class Access:
     """The memory accesses of one function."""
@@ -65,22 +69,21 @@ class Access:
     def load(self, pointer: str, dtype: Dtype, count: int, align: int | None, span: Span | None) -> str:
         """The `count` elements of `dtype` at `pointer`, a vector value when `count` is above one."""
         f, element = self.function, stored(dtype, span)
-        shape = element if count == 1 else f"<{count} x {element}>"
+        shape = _lanes(element, count)
         loaded = f.compute(f"load {shape}, {pointer}, align {align or dtype.storage_bytes}")
         if dtype == U1:
-            return f.compute(f"icmp ne i8 {loaded}, 0")
+            return f.compute(f"icmp ne {shape} {loaded}, {'0' if count == 1 else 'zeroinitializer'}")
         if _fills_a_byte(dtype):
-            return f.compute(f"trunc i8 {loaded} to {ScalarType.of(dtype, span)}")
+            return f.compute(f"trunc {shape} {loaded} to {_lanes(ScalarType.of(dtype, span), count)}")
         return loaded
 
     def store(self, pointer: str, value: str, dtype: Dtype, count: int, align: int | None, span: Span | None) -> None:
         """Stores `value`, one element or a vector of `count`, at `pointer`."""
         f, element = self.function, stored(dtype, span)
+        shape = _lanes(element, count)
         if dtype == U1:
-            value = f.compute(f"zext i1 {value} to i8")
+            value = f.compute(f"zext {_lanes('i1', count)} {value} to {shape}")
         elif _fills_a_byte(dtype):
-            value = f.compute(
-                f"{'sext' if dtype.kind is Kind.SINT else 'zext'} {ScalarType.of(dtype, span)} {value} to i8"
-            )
-        shape = element if count == 1 else f"<{count} x {element}>"
+            extend = "sext" if dtype.kind is Kind.SINT else "zext"
+            value = f.compute(f"{extend} {_lanes(ScalarType.of(dtype, span), count)} {value} to {shape}")
         f.emit(f"store {shape} {value}, {pointer}, align {align or dtype.storage_bytes}")

@@ -4,8 +4,8 @@
 import math
 
 import mlx.core as mx
-import numpy as np
 from kbench import setup
+from kbench.mlx import hold, to_numpy
 
 
 def attention(q: mx.array, k: mx.array, v: mx.array) -> mx.array:
@@ -16,5 +16,5 @@ def attention(q: mx.array, k: mx.array, v: mx.array) -> mx.array:
 
 @setup
 def check(data, bench):
-    q, k, v = (mx.array(x) for x in data.inputs)
-    data.check(np.array(bench(attention)(q, k, v)))
+    q, k, v = (hold(x) for x in data.inputs)
+    data.check(to_numpy(bench(attention)(q, k, v)))

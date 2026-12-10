@@ -1,7 +1,8 @@
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING
 
-from .prepared import Pinned, Prepared
+from .pinned import Pinned
+from .prepared import Prepared
 from .staged import Staged
 
 if TYPE_CHECKING:
@@ -60,7 +61,7 @@ class PreparedPhases(Prepared):
         return PinnedPhases(tuple(zip(filter(None, pinned), held, strict=True)))
 
 
-class PinnedPhases:
+class PinnedPhases(Pinned):
     """The pinned launches of a plan's phases, each with the workspaces it was pinned to, which it keeps."""
 
     __slots__ = ("_phases",)
@@ -71,3 +72,10 @@ class PinnedPhases:
 
     def __init__(self, phases: tuple[tuple[Pinned, tuple[HostArgument, ...]], ...]) -> None:
         self._phases = phases
+
+    def hold(self, arguments: Sequence[HostArgument]) -> None:
+        for pinned, buffers in self._phases:
+            pinned.hold((*arguments, *buffers))
+
+    def takes(self, arguments: Sequence[HostArgument]) -> bool:
+        return all(pinned.takes((*arguments, *buffers)) for pinned, buffers in self._phases)

@@ -50,6 +50,7 @@ adapted = "L1_089's Helion row scan with torch.cumprod (lowered to hl.cumprod) o
 strictness = "_triton_config_enable_fp_fusion False through hl.register_tunable and the Config; float32; the scan order is the compiler's"
 
 [problems.L1_090_cumprod]
+types = { by_language = { mlx = [] } }
 title = "Cumulative product along a row"
 kernelbench_id = 90
 topics = ["scans", "products"]
@@ -71,6 +72,7 @@ scan = "cumprod"
 
 
 [problems.L1_091_cumsum_reverse]
+types = { by_language = { mlx = ["bfloat16"] } }
 title = "Reverse cumulative sum along a row"
 kernelbench_id = 91
 topics = ["scans", "prefix sums", "reverse"]
@@ -113,6 +115,7 @@ scan = "exclusive"
 
 
 [problems.L1_093_masked_cumsum]
+types = { by_language = { mlx = ["bfloat16"] } }
 title = "Masked cumulative sum"
 kernelbench_id = 93
 topics = ["scans", "masks"]
@@ -143,3 +146,5 @@ scan = "masked"
 names = ["mxfp4", "nvfp4", "mxfp6", "mxfp8", "float16", "bfloat16"]
 encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
 languages = ["krn"]
+# MLX computes in the half type: a problem whose MLX result misses its bound keeps that type out (M4 Pro, December 5)
+by_language.mlx = ["float16", "bfloat16"]

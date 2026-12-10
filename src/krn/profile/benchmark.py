@@ -3,9 +3,8 @@ from collections.abc import Callable, Mapping
 from statistics import fmean, median
 
 from .._internals.dataclass import value
+from ._constants import MICROSECONDS_PER_SECOND, STEADY_CALLS
 from ._logging import logger
-
-_MICROSECONDS_PER_SECOND = 1e6
 
 
 @value
@@ -44,7 +43,7 @@ def timed[T, S](fn: Callable[[], T], barrier: Callable[[], S | None], iters: int
         start = time.perf_counter()
         fn()
         barrier()
-        samples.append((time.perf_counter() - start) * _MICROSECONDS_PER_SECOND)
+        samples.append((time.perf_counter() - start) * MICROSECONDS_PER_SECOND)
     return tuple(samples)
 
 
@@ -64,6 +63,33 @@ def benchmark[T, S](
         fn()
     barrier()
     return BenchSample(label=label, samples=timed(fn, barrier, iters, 0.0))
+
+
+def steady[T, S](
+    fn: Callable[[], T],
+    *,
+    label: str = "fn",
+    calls: int = STEADY_CALLS,
+    batches: int = 5,
+    sync: Callable[[], S] | None = None,
+) -> BenchSample:
+    """Time zero-arg `fn` as a warmed machine repeats it, the steady series kbench ranks.
+
+    Each sample is one batch of `calls` back-to-back calls closed by one barrier, over `calls`, and `min_us` is the
+    best batch."""
+    if calls < 1 or batches < 1:
+        raise ValueError("steady requires calls >= 1 and batches >= 1")
+    barrier: Callable[[], S | None] = sync or noop
+    fn()
+    barrier()
+    samples = []
+    for _ in range(batches):
+        start = time.perf_counter()
+        for _ in range(calls):
+            fn()
+        barrier()
+        samples.append((time.perf_counter() - start) * MICROSECONDS_PER_SECOND / calls)
+    return BenchSample(label=label, samples=tuple(samples))
 
 
 def compare[T, S](

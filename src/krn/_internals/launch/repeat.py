@@ -2,6 +2,7 @@ import numbers
 import weakref
 from collections.abc import Callable, Hashable, Sequence
 from dataclasses import fields, is_dataclass
+from functools import partial
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -88,8 +89,10 @@ def _is_same(held: Held, given: HostArgument) -> bool:
 def matches_kept(held: Hashable | HostArgument, given: Hashable | HostArgument) -> bool:
     """Whether a call's value is the kept call's, so its encoded launch serves the call.
 
-    The same object, or one of the same type and value: a float to its sign and bits, so -0.0 is not 0.0, and a struct
-    to its fields' types, so `Norm(ord=2)` is not `Norm(ord=2.0)`. An array is the same only as the very object."""
+    The same object, or one of the same type and value: a float to its sign and bits, so -0.0 is not 0.0, a struct to
+    its fields' types, so `Norm(ord=2)` is not `Norm(ord=2.0)`, and a partial to its function and bound values, so
+    `partial(math.rms, eps=1e-5)` made again at each call still matches. An array is the same only as the very
+    object."""
     if held is given:
         return True
     if type(held) is not type(given) or isinstance(held, np.ndarray | Tensor):
@@ -98,6 +101,14 @@ def matches_kept(held: Hashable | HostArgument, given: Hashable | HostArgument) 
         return np.float64(float(held)).tobytes() == np.float64(float(given)).tobytes()
     if is_dataclass(held) and not isinstance(held, type):
         return all(matches_kept(getattr(held, f.name), getattr(given, f.name)) for f in fields(held))
+    if isinstance(held, partial) and isinstance(given, partial):
+        return (
+            matches_kept(held.func, given.func)
+            and len(held.args) == len(given.args)
+            and all(map(matches_kept, held.args, given.args, strict=True))
+            and held.keywords.keys() == given.keywords.keys()
+            and all(matches_kept(value, given.keywords[name]) for name, value in held.keywords.items())
+        )
     return held == given
 
 

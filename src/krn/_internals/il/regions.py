@@ -98,6 +98,18 @@ class Kernel:
                 return function
         raise KeyError(f"{self.name} has no IL function {name!r}; it has {[f.name for f in self.functions]}")
 
+    def written(self, span: Span | None) -> str:
+        """The key a receipt gives the tree of a reduction written at `span`.
+
+        Its line counts from the kernel's own where both are in one file, so an edit above the kernel keeps every
+        key. Receipts kept on December 1 named file lines, and one line added above `layer_norm` a day later failed
+        all of them."""
+        if span is None:
+            return ""
+        if self.origin is not None and span.file == self.origin.span.file:
+            return f"+{span.line - self.origin.span.line}:{span.col}"
+        return f"{span.line}:{span.col}"
+
 
 def walk(region: Region) -> Iterator[Op]:
     """Every operation of a region in order, each region operation before the operations of its own regions."""

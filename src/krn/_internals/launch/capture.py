@@ -1,7 +1,7 @@
 import inspect
 import os
 import sys
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import is_dataclass, replace
 from functools import cache, partial
 from pathlib import Path
@@ -21,7 +21,16 @@ from ...frontend.kernel import Kernel
 from ...frontend.memory import Tensor
 from ...layout import layout_of
 from ...runtime.api import HostArgument
-from ...runtime.arguments import consts_of, dtypes_of, module_classes, numbers_of, ranks_of, scalars_of, structs_of
+from ...runtime.arguments import (
+    consts_of,
+    dtypes_of,
+    module_classes,
+    numbers_of,
+    ranks_of,
+    scalars_of,
+    struct_fields,
+    structs_of,
+)
 from ...runtime.settings import current_settings
 from .. import operation
 from ..annotations import evaluated, signature
@@ -256,4 +265,22 @@ def _composition[R](
         breakpoints=os.environ.get("PYTHONBREAKPOINT"),
         site=location_of(operation.function_of(function.fn)),
         type_arguments={name: as_dtype(element) for name, element in {**type_arguments, **passed}.items()},
+        filled=frozenset(path for name, arg in zip(names, arguments, strict=True) for path in _filled(name, arg)),
     )
+
+
+def _filled(path: str, argument: HostArgument) -> Iterator[str]:
+    """The entries under `path` that the launch signature keys at 1 or more.
+
+    They are a plain int above 0, an array with no empty axis, and those among a struct's fields."""
+    match argument:
+        case bool() | np.bool_():
+            return
+        case int() if argument > 0:
+            yield path
+        case np.ndarray() | Tensor() if 0 not in argument.shape:
+            yield path
+        case _ if is_dataclass(argument) and not isinstance(argument, type):
+            for name, folded in struct_fields(type(argument)):
+                if not folded:
+                    yield from _filled(f"{path}.{name}", getattr(argument, name))

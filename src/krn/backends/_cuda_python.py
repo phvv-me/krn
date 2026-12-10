@@ -20,7 +20,7 @@ from .._internals.artifacts import ArtifactIdentity
 from .._internals.budget import SPECIALIZATIONS
 from .._internals.cuda.cubins import Cubins
 from .._internals.cuda.disassembler import listing, nvdisasm, tool_version
-from .._internals.cuda.failure import FailureBuffer
+from .._internals.cuda.failure import FailureBuffer, HeldFailures
 from .._internals.cuda.native_compiler import Build
 from .._internals.cuda.toolchain import route
 from .._internals.dataclass import value
@@ -52,6 +52,7 @@ from .backend import refuse_compile_setting, refuse_other_arch
 from .compiling import Compiling
 from .lanes import admit_lanes
 from .lowered import Lowered, launch_digest
+from .pinned import Pinned, pointers
 from .prepared import Prepared
 from .staged import Staged
 
@@ -61,6 +62,7 @@ if TYPE_CHECKING:
     from .._internals.cuda.core_stack import CoreStack
     from .._internals.cuda.native_compiler import Build
     from .._internals.cuda.native_kernel import Argument, NativeKernel
+    from .._internals.cuda.native_stream import NativeStream
     from .._internals.nvvm.module import Module
     from ..compiler.dtypes import Dtype
     from ..compiler.ir import Kernel as IrKernel
@@ -70,6 +72,7 @@ if TYPE_CHECKING:
 
 MIN_SM = 80
 ALIGNMENT = NV.tensor_alignment
+CROWDED = "crowded"  # what marks the key and the cache identity of a kernel's link for a launch whose blocks wait
 NV_EXTRA = ("cuda-core", "cuda-bindings", "cuda-pathfinder", "nvidia-nvjitlink", "nvidia-nvvm")
 _BUILDS: dict[str, Build] = {}
 _CUDA_TYPES: dict[type, bool] = {}
@@ -99,17 +102,22 @@ class CudaStream(Protocol):
 @value
 class Program:
     """A compiled kernel, independent of any device: its cubin and the facts a launch reads beside it. Each device loads
-    the cubin into its own context (`ContextDevice.load`)."""
+    the cubin into its own context (`ContextDevice.load`). `held` is the blocks a multiprocessor holds of a starved
+    link at once, past which a launch takes the kernel's crowded link (`CudaPythonBackend._crowded`), and 0 for a
+    link that is not starved."""
 
     key: str
     cubin: bytes
     kernel: IrKernel
     traps: tuple[Span, ...]
     dynamic_shared: int
+    held: int = 0
 
 
 class ContextDevice(ABC):
     """A device whose CUDA context holds the programs a cuda-python launch runs."""
+
+    multiprocessors: int  # its streaming multiprocessors, which bound the blocks of a launch that run at once
 
     @abstractmethod
     def load(self, program: Program) -> NativeKernel:
@@ -152,7 +160,7 @@ class Encoded(Staged):
                 native, threads, shared = self.native, self.threads, self.shared
 
                 def facts() -> FunctionFacts:
-                    return _function_facts(native, stream, threads, shared)
+                    return _function_facts(native, stream.device, threads, shared)
 
                 with marked(self.name, self.arch, id(stream), lambda: handle, facts=facts):
                     self._enqueue(stream, handle, grid)
@@ -186,10 +194,8 @@ class Encoded(Staged):
         struct it was encoded for. None for a launch of storage that is not `_placed`, whose offsets are its own."""
         if not self.placed:
             return None
-        pointers = _pointers(self.abi)
-        places = (place for place, (_, kind) in enumerate(self.abi) if isinstance(kind, TensorType))
         parameters, slots = list(self.parameters), []
-        for place, at in zip(places, pointers, strict=True):
+        for place, at in pointers(self.abi):
             parameters[at] = slot = ctypes.c_uint64(0)
             slots.append((place, slot))
         if (failure := None if self.errors is None else ctypes.c_uint64(0)) is not None:
@@ -203,14 +209,10 @@ class Encoded(Staged):
         if _holds_tensor(self.abi) or not (self.placed and _placed(arguments)):
             whole = _c_arguments(self.abi, arguments)
             return replace(self, parameters=whole, failure=None, placed=_placed(arguments))
-        pointers, parameters = _pointers(self.abi), list(self.parameters)
-        tensors = (
-            argument
-            for (_, kind), argument in zip(self.abi, arguments, strict=True)
-            if isinstance(kind, TensorType) and isinstance(argument, LaunchTensor)
-        )
-        for at, tensor in zip(pointers, tensors, strict=True):
-            parameters[at] = ctypes.c_uint64(tensor.pointer)
+        parameters = list(self.parameters)
+        for place, at in pointers(self.abi):
+            if isinstance(tensor := arguments[place], LaunchTensor):
+                parameters[at] = ctypes.c_uint64(tensor.pointer)
         return replace(self, parameters=tuple(parameters))
 
 
@@ -223,22 +225,26 @@ class PreparedLaunch(Prepared):
         self._encoded, self._slots, self._lock = encoded, slots, threading.Lock()
 
     def pin(self, stream: Stream, arguments: Sequence[HostArgument]) -> PinnedLaunch | None:
-        """The launch held to `arguments` on `stream`, in C values of its own that hold their pointers."""
+        """The launch held to `arguments` on `stream`, in C values of its own that hold their pointers, and the failure
+        buffers of its launches (`HeldFailures`) when the kernel can fail."""
         encoded = self._encoded
-        if encoded.errors is not None or encoded.cluster is not None or (grid := encoded.grid) is None:
+        if encoded.cluster is not None or (grid := encoded.grid) is None or not _placed(arguments):
             return None
-        if not _placed(arguments):
-            return None
-        values = list(encoded.parameters)
+        values, held = list(encoded.parameters), []
         for place, slot in self._slots:
             if not isinstance(tensor := arguments[place], LaunchTensor):
                 return None
-            values[next(at for at, held in enumerate(values) if held is slot)] = ctypes.c_uint64(tensor.pointer)
+            pinned = ctypes.c_uint64(tensor.pointer)
+            values[_at(values, slot)] = pinned
+            held.append((place, pinned))
+        core = core_stack().stream(_handle(stream))
+        failures = None
+        if encoded.errors is not None and encoded.failure is not None:
+            values[_at(values, encoded.failure)] = address = ctypes.c_uint64(0)
+            failures = HeldFailures(core, encoded.errors, current_settings().errors.capacity, address)
         stream.note_traps(encoded.name, encoded.traps)
-        launch = encoded.native.pinned(
-            core_stack().stream(_handle(stream)), (grid, encoded.threads, encoded.shared), values
-        )
-        return PinnedLaunch(launch, stream, encoded, self)
+        launch = encoded.native.pinned(core, (grid, encoded.threads, encoded.shared), values)
+        return PinnedLaunch(launch, stream, core, encoded, self, tuple(held), failures)
 
     def start(self, stream: Stream, arguments: Sequence[HostArgument]) -> None:
         with self._lock:
@@ -251,33 +257,59 @@ class PreparedLaunch(Prepared):
             self._encoded.start(stream, arguments)
 
 
-class PinnedLaunch:
-    """A prepared launch held to one call's tensors on one stream (`PreparedLaunch.pin`), queued by one driver call."""
+class PinnedLaunch(Pinned):
+    """A prepared launch held to one call's tensors on one stream (`PreparedLaunch.pin`), queued by one driver call,
+    whose C values hold each tensor's address in a slot of its own (`slots`, by the tensor's place among the
+    arguments), which `hold` rewrites."""
 
-    __slots__ = ("_launch", "_name", "_prepared", "_stream", "_written")
+    __slots__ = ("_core", "_failures", "_launch", "_name", "_origin", "_prepared", "_slots", "_stream", "_written")
 
     def __call__(self, arguments: tuple[HostArgument, ...]) -> None:
-        if launches.session is not None:
+        """Queue the launch; a failing kernel's under a capture or a profiling session takes the prepared start, which
+        refuses the capture or spans the launch."""
+        if launches.session is not None or (self._failures is not None and self._core.capturing):
             self._prepared.start(self._stream, arguments)
             return
-        self._launch()
+        if self._failures is None:
+            self._launch()
+        else:
+            pending = self._failures.arm(current_origin() or self._origin)
+            self._launch()
+            self._stream.expect(pending)
         self._stream.produced(map(arguments.__getitem__, self._written))
         self._stream.keep_launch(self._name, arguments)
 
-    def __init__(self, launch: Callable[[], None], stream: Stream, encoded: Encoded, prepared: Prepared) -> None:
-        self._launch, self._stream, self._prepared = launch, stream, prepared
-        self._name, self._written = encoded.name, encoded.written
+    def __init__(
+        self,
+        launch: Callable[[], None],
+        stream: Stream,
+        core: NativeStream,
+        encoded: Encoded,
+        prepared: Prepared,
+        slots: tuple[tuple[int, ctypes.c_uint64], ...],
+        failures: HeldFailures | None,
+    ) -> None:
+        self._launch, self._stream, self._core, self._prepared, self._slots = launch, stream, core, prepared, slots
+        self._name, self._written, self._failures, self._origin = (
+            encoded.name,
+            encoded.written,
+            failures,
+            encoded.origin,
+        )
 
+    @property
+    def bare(self) -> Callable[[], None]:
+        return self._launch
 
-@lru_cache(maxsize=SPECIALIZATIONS)
-def _pointers(abi: tuple[tuple[str, ParamType], ...]) -> tuple[int, ...]:
-    """The place of each tensor parameter's pointer among a launch's C values."""
-    positions, at = [], 0
-    for name, kind in abi:
-        if isinstance(kind, TensorType):
-            positions.append(at)
-        at += len(_slots(name, kind))
-    return tuple(positions)
+    def hold(self, arguments: Sequence[HostArgument]) -> None:
+        for place, slot in self._slots:
+            if isinstance(tensor := arguments[place], LaunchTensor):
+                slot.value = tensor.pointer
+
+    def takes(self, arguments: Sequence[HostArgument]) -> bool:
+        """Whether every tensor starts on ALIGNMENT bytes, as the pinned ones did (`_placed`): those at its slots, since
+        a launch takes a tensor at a tensor parameter alone."""
+        return _placed([arguments[place] for place, _ in self._slots])
 
 
 @lru_cache(maxsize=SPECIALIZATIONS)
@@ -373,12 +405,14 @@ class CudaPythonBackend(Compiling[Program]):
 
     def _built(self, lowered: Lowered) -> Program:
         """The program of a lowered kernel, compiled to a cubin."""
+        build = self._build(lowered)
         return Program(
             key=lowered.key,
-            cubin=self._build(lowered).cubin,
+            cubin=build.cubin,
             kernel=lowered.kernel,
             traps=breakpoint_sites(lowered.kernel),
             dynamic_shared=lowered.dynamic_shared,
+            held=0 if build.starved is None else build.starved.held,
         )
 
     def inspect(self, lowered: Lowered, kinds: frozenset[debug.Artifact]) -> dict[debug.Artifact, str | bytes]:
@@ -417,7 +451,7 @@ class CudaPythonBackend(Compiling[Program]):
                 lowered.target.arch,
                 id(stream),
                 lambda: _handle(stream),
-                facts=lambda: _function_facts(native, stream, threads, shared),
+                facts=lambda: _function_facts(native, stream.device, threads, shared),
             ):
                 self._enqueue(
                     native,
@@ -451,24 +485,27 @@ class CudaPythonBackend(Compiling[Program]):
         geometry: Geometry,
         stream: Stream,
     ) -> Encoded | None:
-        """The launch as the driver takes it, for a kernel that reads nothing back."""
+        """The launch as the driver takes it, for a kernel that reads nothing back.
+
+        A grid of more blocks than the device holds at once of a starved link takes the kernel's crowded one."""
         kernel, shared = program.kernel, program.dynamic_shared
         if kernel.cooperative:
             return None
         device = _context_device(stream)
+        planned = plan(kernel, geometry, lowered.target)
+        x, y, z = planned.grid
+        if 0 < program.held * device.multiprocessors < x * y * z:
+            program = self._crowded(lowered, program)
         native = device.load(program)
         if shared:
             device.opt_in(program, shared)
-        planned = plan(kernel, geometry, lowered.target)
-        x, y, z = planned.grid
-        threads = planned.threads
         written = {path[0] for path in kernel.written} | {handle.name for handle in kernel.outputs}
         return Encoded(
             name=kernel.name,
             arch=lowered.target.arch,
             native=native,
             grid=None if 0 in (x, y, z) else (x, y, z),
-            threads=threads,
+            threads=planned.threads,
             cluster=_cluster_shape(geometry),
             shared=shared,
             parameters=_c_arguments(kernel.abi, arguments),
@@ -479,6 +516,19 @@ class CudaPythonBackend(Compiling[Program]):
             origin=current_origin(),
             placed=_placed(arguments),
         )
+
+    def _crowded(self, lowered: Lowered, program: Program) -> Program:
+        """`program` on its crowded link, made on the first launch that asks, or `program` itself.
+
+        The crowded link is the compiler's relink for a launch whose blocks wait (`NativeCompiler.crowded`), and the
+        program stays as it is where no relink pays."""
+        key = f"{lowered.key}:{CROWDED}"
+        with self._programs_lock:
+            if (crowded := self._programs.get(key)) is None:
+                build = self._build(lowered, crowded=True)
+                relinked = replace(program, key=key, cubin=build.cubin, held=0)
+                crowded = self._programs[key] = program if build.starved is not None else relinked
+            return crowded
 
     def _resident(
         self,
@@ -578,29 +628,25 @@ class CudaPythonBackend(Compiling[Program]):
             )
         return super().launcher(device, kernel, launch, type_arguments)
 
-    def _build(self, lowered: Lowered, *, sass: Path | None = None) -> Build:
+    def _build(self, lowered: Lowered, *, sass: Path | None = None, crowded: bool = False) -> Build:
         """The build of the lowered text, held in process memory by its stack and key, so a launch on any device and an
-        inspection of one kernel share one compile with or without a cache directory."""
+        inspection of one kernel share one compile with or without a cache directory. `crowded` asks for that build
+        linked for a launch whose blocks wait (`NativeCompiler.crowded`), kept beside it under a key of its own."""
+        flags = (*lowered.options, f"threads={lowered.threads}", f"shared={lowered.dynamic_shared}")
         identity = ArtifactIdentity(
             route=route(lowered.target.arch),
-            flags=(*lowered.options, f"threads={lowered.threads}"),
+            flags=(*flags, CROWDED) if crowded else flags,
             semantic="",
             source_digest=ArtifactIdentity.digest_of(lowered.text),
         )
         directory = current_settings().cache.kept
         cubins = None if directory is None else Cubins(directory / "cuda-python", current_settings().cache.disk_bytes)
-        key = lowered.key
+        key = f"{lowered.key}:{CROWDED}" if crowded else lowered.key
         build = _BUILDS.get(key)
         if build is None:
             build = None if cubins is None else cubins.load(identity)
             if build is None:
-                compiler = core_stack().compiler(lowered.target.arch)
-                build = compiler.build(
-                    lowered.text,
-                    lowered.options,
-                    lineinfo=True,
-                    debug=DEBUG_INFO in lowered.options,
-                )
+                build = self._compiled(lowered, crowded=crowded)
                 if cubins is not None:
                     cubins.save(identity, build)
         if sass is not None and (build.sass is None or build.sass.tool != tool_version(sass)):
@@ -609,6 +655,19 @@ class CudaPythonBackend(Compiling[Program]):
                 cubins.save(identity, build)
         _remember(key, build)
         return build
+
+    def _compiled(self, lowered: Lowered, *, crowded: bool) -> Build:
+        """What the compiler builds of the lowered text, or for `crowded` what it relinks that build to."""
+        compiler = core_stack().compiler(lowered.target.arch)
+        if crowded:
+            return compiler.crowded(lowered.text, self._build(lowered), lineinfo=True)
+        return compiler.build(
+            lowered.text,
+            lowered.options,
+            lineinfo=True,
+            debug=DEBUG_INFO in lowered.options,
+            shared=lowered.dynamic_shared,
+        )
 
 
 def breakpoint_sites(kernel: IrKernel) -> tuple[Span, ...]:
@@ -794,12 +853,17 @@ def _speaks_cuda(stream: Stream) -> TypeGuard[CudaStream]:
     return speaks
 
 
-def _function_facts(native: NativeKernel, stream: Stream, block: int, shared: int) -> FunctionFacts:
-    """The launched function's spill bytes and theoretical occupancy on the stream's card, at this launch's geometry."""
-    if (ordinal := stream.device.ordinal) is None:
-        raise TypeError(f"{stream.device.adapter.name} has no CUDA ordinal, so its kernel has no occupancy")
+@lru_cache(maxsize=SPECIALIZATIONS)
+def _function_facts(native: NativeKernel, device: Device, block: int, shared: int) -> FunctionFacts:
+    """The launched function's spill bytes, theoretical occupancy and resident blocks on `device`.
+
+    They depend only on the function, the card and the geometry (`block`, `shared`), so launches share one reading."""
+    if (ordinal := device.ordinal) is None:
+        raise TypeError(f"{device.adapter.name} has no CUDA ordinal, so its kernel has no occupancy")
     return FunctionFacts(
-        local_bytes=native.local_bytes(ordinal), occupancy_pct=native.occupancy(ordinal, block, shared)
+        local_bytes=native.local_bytes(ordinal),
+        occupancy_pct=native.occupancy(ordinal, block, shared),
+        resident_blocks=native.resident_blocks(block, shared),
     )
 
 
@@ -831,6 +895,11 @@ def _placed(arguments: Sequence[HostArgument]) -> bool:
     imported memory may not: a launch then passes each pointer and offset as the tensor holds them, so a tensor of the
     same view takes the launch with its pointer alone replaced."""
     return not any(isinstance(argument, LaunchTensor) and argument.pointer % ALIGNMENT for argument in arguments)
+
+
+def _at(values: Sequence[Argument], slot: ctypes.c_uint64) -> int:
+    """The place of `slot`, the very C value a prepared launch owns, among its values."""
+    return next(at for at, value in enumerate(values) if value is slot)
 
 
 def _value(argument: HostArgument) -> Value:

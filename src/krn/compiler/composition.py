@@ -55,6 +55,7 @@ class Composition:
     breakpoints: str | None
     type_arguments: Mapping[str, Dtype]
     site: Location | None = None
+    filled: frozenset[str] = frozenset()
 
     @cached_property
     def key(self) -> str:
@@ -81,6 +82,7 @@ class Composition:
                     self.breakpoints,
                     _items(self.type_arguments),
                     self.site,
+                    sorted(self.filled),
                 )
             ).encode()
         ).hexdigest()
@@ -103,6 +105,7 @@ class Composition:
                 operations=self.operations,
                 type_arguments=self.type_arguments,
                 site=self.site,
+                filled=self.filled,
             )
 
 

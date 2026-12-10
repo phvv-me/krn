@@ -1,5 +1,5 @@
 from ... import kernel, math, struct
-from .partials import highest, lowest, magnitudes_about, squares_about
+from .partials import magnitudes_about, squares_about
 
 
 @struct
@@ -9,11 +9,12 @@ class Norm:
     ord: float = 2.0
 
     @kernel
-    def chunks(self, parts, row, middle, plan):
+    def chunks(self, parts, row, middle, plan, sums):
+        _, _, _, top, low, _ = sums
         if self.ord == 1:
-            spread = magnitudes_about(parts, row, middle, plan)
+            spread = magnitudes_about(sums, middle, plan)
         elif self.ord == 2:
-            spread = math.sqrt(squares_about(parts, row, middle, plan))
+            spread = math.sqrt(squares_about(sums, middle, plan))
         else:
-            spread = max(highest(parts, row, plan) - middle, middle - lowest(parts, row, plan))
+            spread = max(top - middle, middle - low)
         return spread

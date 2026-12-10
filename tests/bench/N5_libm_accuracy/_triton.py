@@ -1,5 +1,6 @@
 """Correctness folder N5 in Triton: the precise sine by libdevice's `sin` (__nv_sinf, with its full range reduction),
-checked against the float64 reference within the folder's manifest tolerance. One element per lane and 1024 lanes per
+which takes float32 or float64 only, so a half input is computed in float32 and stored back in its own type; checked
+against the float64 reference within the folder's manifest tolerance. One element per lane and 1024 lanes per
 program, the elementwise kernel of the Triton vector-add tutorial (python/tutorials/01-vector-add.py, revision
 v3.9.0)."""
 
@@ -18,7 +19,7 @@ BLOCK = 1024
 def sin_kernel(y_ptr, x_ptr, n_elements, BLOCK: tl.constexpr):
     offsets = tl.program_id(0).to(tl.int64) * BLOCK + tl.arange(0, BLOCK)
     mask = offsets < n_elements
-    tl.store(y_ptr + offsets, libdevice.sin(tl.load(x_ptr + offsets, mask=mask)), mask=mask)
+    tl.store(y_ptr + offsets, libdevice.sin(tl.load(x_ptr + offsets, mask=mask).to(tl.float32)), mask=mask)
 
 
 def sin(x: torch.Tensor) -> torch.Tensor:

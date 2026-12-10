@@ -4,7 +4,7 @@ import pytest
 import torch
 import torch.nn.functional as F
 from kbench import setup
-from kbench.tensors import best_device
+from kbench.tensors import best_device, hold, to_numpy
 
 
 def conv1d(x: torch.Tensor, w: torch.Tensor) -> torch.Tensor:
@@ -18,4 +18,4 @@ def check(data, bench):
     if (name := best_device()) is None:
         pytest.skip("unsupported: torch has neither a CUDA nor an MPS device here")
     x, w = data.inputs
-    data.check(bench(conv1d)(torch.as_tensor(x, device=name), torch.as_tensor(w, device=name)).cpu().numpy())
+    data.check(to_numpy(bench(conv1d)(hold(x, name), hold(w, name))))

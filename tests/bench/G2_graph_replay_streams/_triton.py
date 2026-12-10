@@ -4,7 +4,7 @@ and replayed, as triton.testing.do_bench_cudagraph records Triton launches (Trit
 replay is timed and checked bit for bit against a direct launch of the same two kernels, then against the reference of
 common.py; a consumer stream that waits on an event the producer stream recorded then copies what the producer wrote,
 checked bit for bit too. The output is cleared before the timed replays, so a replay that recomputes nothing cannot
-pass."""
+pass. A half input is read in its own type and the chain runs in float32, as krn's version does."""
 
 import numpy as np
 import pytest
@@ -21,7 +21,7 @@ BLOCK = 1024
 def affine_kernel(y_ptr, x_ptr, n, BLOCK: tl.constexpr):
     offsets = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
     mask = offsets < n
-    tl.store(y_ptr + offsets, 2.0 * tl.load(x_ptr + offsets, mask=mask) + 1.0, mask=mask)
+    tl.store(y_ptr + offsets, 2.0 * tl.load(x_ptr + offsets, mask=mask).to(tl.float32) + 1.0, mask=mask)
 
 
 @triton.jit
@@ -34,7 +34,7 @@ def square_kernel(z_ptr, y_ptr, n, BLOCK: tl.constexpr):
 
 def chain(x: torch.Tensor) -> torch.Tensor:
     n = x.numel()
-    y, z = torch.empty_like(x), torch.empty_like(x)
+    y, z = (torch.empty_like(x, dtype=torch.float32) for _ in range(2))
     affine_kernel[(triton.cdiv(n, BLOCK),)](y, x, n, BLOCK=BLOCK)
     square_kernel[(triton.cdiv(n, BLOCK),)](z, y, n, BLOCK=BLOCK)
     return z

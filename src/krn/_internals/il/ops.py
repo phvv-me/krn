@@ -19,6 +19,8 @@ if TYPE_CHECKING:
 
 type Attr = tuple[str, int | str | bool]
 
+NO_WRAP: Attr = ("no_wrap", True)  # an integer add, subtract or multiply whose signed result never wraps
+
 type OpArg = (
     Value
     | Type

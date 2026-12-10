@@ -3,7 +3,7 @@ import time
 import weakref
 from collections.abc import Callable, Iterable
 from dataclasses import replace
-from functools import partial
+from functools import cached_property, partial
 from typing import TYPE_CHECKING, Self, cast, overload
 from typing import Literal as L
 
@@ -23,12 +23,23 @@ from ..frontend.tile import Rank
 from ..lib.host_tensor import HostTensor
 from ..types.numbers.floating import FloatingPoint, Selector
 from ..types.numbers.scalar import Scalar
+from . import held_calls
 from .api import Device, Event, HostArgument, Stream, current_stream, require_byte_range
-from .arguments import CARD_NUMPY, host_element, host_view, numpy_dtype, packed_image, refuse_sub_byte, require_dims
+from .arguments import (
+    CARD_NUMPY,
+    card_types,
+    host_element,
+    host_view,
+    numpy_dtype,
+    packed_image,
+    refuse_sub_byte,
+    require_dims,
+)
 from .completion import Completion, Joined
 from .cpu_graph import active, refuse_capture
+from .dense_views import DenseViews
 from .interop import ArrayExport, HostMemory, host_export
-from .permission import Permission, instead_of_sharing, share_reason
+from .permission import OWNED, Permission, instead_of_sharing, share_reason
 from .storage import TensorStorage
 
 if TYPE_CHECKING:
@@ -134,6 +145,7 @@ class CPUStream(Stream):
         return self.record()
 
     def wait(self, event: Event) -> None:
+        held_calls.spoil()
         refuse_capture(self.device, "a wait on an event")
         event.wait()
 
@@ -142,11 +154,16 @@ class _Storage(TensorStorage):
     """The bytes of one allocation, and the stream whose queued work last wrote them. Every view of the allocation
     shares it, so a write through any view makes the same stream its producer."""
 
-    def __init__(self, allocation: Allocation, data: np.ndarray, permission: Permission | None = None) -> None:
+    def __init__(self, allocation: Allocation, data: np.ndarray, permission: Permission = OWNED) -> None:
         super().__init__(allocation, permission)
         self.data = data
         self.producer: CPUStream | None = None
         self.held: tuple[SupportsDLPack, np.ndarray] | None = None
+
+    @cached_property
+    def address(self) -> int:
+        """The address of the bytes, read once: the buffer never moves."""
+        return self.data.ctypes.data
 
 
 class CPUTensor[T: Scalar, R: Rank = Rank](HostMemory, HostTensor[T, R, _Storage]):
@@ -159,7 +176,7 @@ class CPUTensor[T: Scalar, R: Rank = Rank](HostMemory, HostTensor[T, R, _Storage
 
     @property
     def pointer(self) -> int:
-        return self._storage.data.ctypes.data
+        return self._storage.address
 
     @property
     def producer(self) -> CPUStream | None:
@@ -178,7 +195,7 @@ class CPUTensor[T: Scalar, R: Rank = Rank](HostMemory, HostTensor[T, R, _Storage
     def __init__[D: Scalar](self, device: CPUDevice, storage: _Storage, dtype: type[D], view: ViewDescriptor) -> None:
         self._device, self._storage, self.shape, self._view = device, storage, view.shape, view
         self.dtype = cast(type[T], dtype)
-        self._element, self._host_dtype = from_sketch(dtype), numpy_dtype(dtype, CARD_NUMPY)
+        self._element, self._host_dtype = card_types(dtype)
 
     def __repr__(self) -> str:
         return f"CPUTensor({self._host_dtype}{list(self.shape)})"
@@ -188,18 +205,17 @@ class CPUTensor[T: Scalar, R: Rank = Rank](HostMemory, HostTensor[T, R, _Storage
 
     def _host_export(self) -> ArrayExport:
         """The span this tensor views, after the launch that wrote it has settled, so a view reads the settled bytes."""
+        held_calls.spoil()
         refuse_capture(self.device, "a host export")
         refuse_sub_byte(self._element, self.device.target.arch, "export")
         if self.producer is not None:
             self.producer.record().wait()
         return host_export(self, self._view, self.pointer, self.dtype, read_only=not self.permission.write)
 
-    def _reshape(self, shape: tuple[int, ...]) -> Self:
-        return self._alias(self._view.reshape(shape))
-
     def numpy(self) -> np.ndarray:
         """A copy as a new numpy array in the view's strides, after the launch that wrote the tensor has settled. A
         failure of that launch raises here."""
+        held_calls.spoil()
         refuse_capture(self.device, "a sync")
         refuse_sub_byte(self._element, self._device.target.arch, "read back")
         if self.producer is not None:
@@ -212,10 +228,6 @@ class CPUTensor[T: Scalar, R: Rank = Rank](HostMemory, HostTensor[T, R, _Storage
             offset=self._view.byte_offset - self._view.start,
             strides=self.strides,
         )
-
-    def transpose(self, *axes: int) -> Self:
-        """The axes permuted, reversed by default, over the same bytes: a view, so no bytes move."""
-        return self._alias(self._view.transpose(axes or None))
 
 
 type Empty[T: Scalar] = (
@@ -232,6 +244,7 @@ class CPUDevice(Device):
         super().__init__(adapter, alias, generation)
         self.name = adapter.name
         self._default_stream = CPUStream(self)
+        self._layouts = DenseViews(self.target.arch, "cpu")
         self._streams: weakref.WeakSet[CPUStream] = weakref.WeakSet()
 
     @property
@@ -277,14 +290,11 @@ class CPUDevice(Device):
         dims = require_dims(shape)
         self.require_current()
         resolved = dtype.resolve(self.target) if isinstance(dtype, Selector) else dtype
-        refuse_sub_byte(from_sketch(resolved), self.target.arch, "allocate")
-        host_dtype = numpy_dtype(resolved, CARD_NUMPY)
-        view = ViewDescriptor.contiguous(
-            dims, itemsize=host_dtype.itemsize, dtype=str(host_dtype), owner="cpu memory", device="cpu"
-        )
-        allocation = Allocation(provider=Provider.HOST, pool=self.token)
-        owned = _Storage(allocation, np.empty(max(view.span_bytes, 1), np.uint8))
-        return CPUTensor(self, owned, resolved, view)
+        view, nbytes = self._layouts(resolved, dims)
+        owned = _Storage(Allocation(provider=Provider.HOST, pool=self.token), np.empty(nbytes, np.uint8))
+        tensor: Empty[T] = CPUTensor(self, owned, resolved, view)
+        held_calls.allocated(tensor, dtype, dims)
+        return tensor
 
     def _numpy_dtype(self, dtype: type[Scalar]) -> np.dtype:
         return numpy_dtype(dtype, CARD_NUMPY)
@@ -294,6 +304,7 @@ class CPUDevice(Device):
     ) -> CPUTensor[E, R]:
         """A copy of the span of `array`, which keeps the array's strides, made at once on the host. A sub-byte integer
         or packed float array is copied packed, in its logical order."""
+        held_calls.spoil()
         refuse_capture(self, "a host upload")
         self.require_current()
         element = host_element(array, self.target.arch, packed)
@@ -316,6 +327,7 @@ class CPUDevice(Device):
     ) -> CPUTensor[E]:
         """A tensor over the host memory the DLPack producer `source` exports, with no copy: the CPU device shares host
         memory, and the producer and its array stay alive as long as the tensor does."""
+        held_calls.spoil()
         self.require_current()
         refuse_sub_byte(from_sketch(dtype), self.target.arch, "import")
         array, arch = np.from_dlpack(source), self.target.arch
@@ -348,6 +360,7 @@ class CPUDevice(Device):
         self, destination: Tensor, source: Tensor, nbytes: int, *, after: Event, destination_offset: int = 0
     ) -> Event:
         """The first `nbytes` bytes of `source` written into `destination` at `destination_offset`, after `after`."""
+        held_calls.spoil()
         if not isinstance(destination, CPUTensor) or not isinstance(source, CPUTensor):
             raise TypeError("a byte copy on the CPU device takes two CPU tensors")
         refuse_capture(self, "a byte copy")
@@ -358,6 +371,7 @@ class CPUDevice(Device):
 
     def copy_out(self, destination: np.ndarray, source: Tensor) -> Event:
         """The span of `source` written back over the array `_upload` copied it from, after its producer settles."""
+        held_calls.spoil()
         refuse_capture(self, "a copy back to host memory")
         self.require_current()
         if not isinstance(source, CPUTensor) or source.device is not self:

@@ -10,6 +10,7 @@ from .ir import (
     Binary,
     Blocked,
     Cast,
+    Const,
     Dim,
     Expr,
     For,
@@ -28,6 +29,7 @@ from .ir import (
     Stmt,
     TileAssign,
     TileLoad,
+    TileType,
     Transpose,
     Try,
     Unary,
@@ -100,6 +102,32 @@ def can_be_invalid(e: Expr, masked: frozenset[str] | set[str]) -> bool:
         case Local():
             return can_be_invalid(inlined(e), masked)
     return any(can_be_invalid(child, masked) for child in children(e))
+
+
+def opens_at_zero(e: Expr, axis: int, opening: Mapping[str, frozenset[int]]) -> bool:
+    """Whether each valid row of the tile `e` along `axis` holds its first element unless a tensor axis under it is
+    empty: every load feeding those lanes reads the axis from index 0 to the tensor's end, and every other tile operand
+    is valid everywhere or one lane along it. A row of `e` is then empty only where `check_empty_means` refuses the
+    launch on the host, so a reduction over it raises nothing on the device. `opening` holds the axes along which each
+    tile variable opens at zero."""
+    match e:
+        case TileLoad(slices=slices):
+            window = [each for each in slices if not each.squeeze][axis]
+            opens = window.stop is None and isinstance(window.start, Const) and window.start.value == 0
+            return window.inside or opens
+        case Var(name=name):
+            return axis in opening.get(name, frozenset())
+        case Reduce(axis=reduced, keepdims=True):
+            return reduced == axis
+        case Blocked(template="mean") | Pad() | FromFragment():
+            return True
+        case Transpose(operand=inner):
+            return opens_at_zero(inner, 1 - axis, opening)
+        case Local():
+            return opens_at_zero(inlined(e), axis, opening)
+        case Unary() | Binary() | Math() | Select() | Cast() | Intrinsic() if is_elementwise(e):
+            return all(opens_at_zero(each, axis, opening) for each in children(e) if isinstance(each.type, TileType))
+    return False
 
 
 @value

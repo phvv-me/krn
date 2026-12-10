@@ -16,16 +16,23 @@ PRODUCT_TILE = 16
 
 @kernel
 def batched_matmul[E: T.fp, D: T.fp](
-    a: Tensor[E, T.L[3]], b: Tensor[E, T.L[3]], out: Tensor[D, T.L[3]], first: T.i64
+    a: Tensor[E, T.L[3]],
+    b: Tensor[E, T.L[3]],
+    out: Tensor[D, T.L[3]],
+    first: T.i64,
+    high=PRODUCT_TILE,
+    wide=PRODUCT_TILE,
+    step=PRODUCT_TILE,
 ) -> None:
-    row_tiles = (a.shape[1] + PRODUCT_TILE - 1) // PRODUCT_TILE
-    col_tiles = (b.shape[2] + PRODUCT_TILE - 1) // PRODUCT_TILE
+    """One `high` by `wide` tile of a product a block, `step` of the depth a product."""
+    row_tiles = (a.shape[1] + high - 1) // high
+    col_tiles = (b.shape[2] + wide - 1) // wide
     tx, ty, batch = coordinates(first, col_tiles, row_tiles)
-    row, col = ty * PRODUCT_TILE, tx * PRODUCT_TILE
-    acc = zeros(PRODUCT_TILE, PRODUCT_TILE)
-    for ks in pipelined(a.shape[2], PRODUCT_TILE):
-        acc += a[batch, row : row + PRODUCT_TILE, ks] @ b[batch, ks, col : col + PRODUCT_TILE]
-    out[batch, row : row + PRODUCT_TILE, col : col + PRODUCT_TILE] = acc.to(out.dtype)
+    row, col = ty * high, tx * wide
+    acc = zeros(high, wide)
+    for ks in pipelined(a.shape[2], step):
+        acc += a[batch, row : row + high, ks] @ b[batch, ks, col : col + wide]
+    out[batch, row : row + high, col : col + wide] = acc.to(out.dtype)
 
 
 @kernel

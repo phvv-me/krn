@@ -2,8 +2,8 @@
 one channel in MLX's channels-last layout."""
 
 import mlx.core as mx
-import numpy as np
 from kbench import setup
+from kbench.mlx import hold, to_numpy
 
 
 def conv1d(x: mx.array, w: mx.array) -> mx.array:
@@ -17,4 +17,4 @@ def conv1d(x: mx.array, w: mx.array) -> mx.array:
 @setup
 def check(data, bench):
     x, w = data.inputs
-    data.check(np.array(bench(conv1d)(mx.array(x), mx.array(w))))
+    data.check(to_numpy(bench(conv1d)(hold(x), hold(w))))

@@ -3,7 +3,7 @@
 import pytest
 import torch
 from kbench import setup
-from kbench.tensors import best_device
+from kbench.tensors import best_device, hold, to_numpy
 
 
 def vector_add(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
@@ -15,4 +15,4 @@ def check(data, bench):
     if (name := best_device()) is None:
         pytest.skip("unsupported: torch has neither a CUDA nor an MPS device here")
     a, b = data.inputs
-    data.check(bench(vector_add)(torch.as_tensor(a, device=name), torch.as_tensor(b, device=name)).cpu().numpy())
+    data.check(to_numpy(bench(vector_add)(hold(a, name), hold(b, name))))

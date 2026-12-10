@@ -61,7 +61,7 @@ bytes = "8 * batch * heads * (queries + keys) * width"
 
 [types]
 names = ["float16", "bfloat16"]
-languages = ["krn", "mlx", "torch", "torch_compile", "flex_attention", "triton", "flash_attn2", "flash_attn3"]
+languages = ["krn", "mlx", "torch", "flex_attention", "triton", "flash_attn2", "flash_attn3"]
 encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
 by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
 

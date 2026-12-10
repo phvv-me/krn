@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import sys
 
@@ -11,13 +12,20 @@ VENDOR_PACKAGES = frozenset({"cuda", "objc", "Metal", "AppKit", "Foundation", "r
 
 
 def observe(statements: str) -> tuple[set[str], bool]:
-    """The top-level modules a fresh interpreter has loaded after `statements`, and whether a device session is open."""
+    """The top-level modules a fresh interpreter has loaded after `statements`, and whether a device session is open.
+
+    The interpreter imports the krn under test: it takes this process's path and skips the user's site."""
     code = (
         "import json, sys, krn; from krn.runtime import api; "
         f"{statements}; print(json.dumps([sorted({{m.split('.')[0] for m in sys.modules}}), api._SESSION is not None]))"
     )
     completed = subprocess.run(
-        [sys.executable, "-I", "-c", code], capture_output=True, text=True, timeout=600, check=True
+        [sys.executable, "-s", "-P", "-c", code],
+        capture_output=True,
+        text=True,
+        timeout=600,
+        check=True,
+        env=os.environ | {"PYTHONPATH": os.pathsep.join(sys.path)},
     )
     loaded, session = json.loads(completed.stdout)
     return set(loaded), session

@@ -10,6 +10,7 @@ from krn.compiler.dtypes import Dtype
 from krn.compiler.ir import Fn
 from krn.compiler.ir import Op as Arith
 
+from ...constants import ROWS_ON_GRID
 from ..builder import Builder
 from ..context import Context, Pass, Refusal
 from ..host import evaluate
@@ -48,7 +49,7 @@ from ..ops import (
     While,
 )
 from ..regions import Decision, Kernel, Launch, Region, Workspace, max_id, walk
-from ..size import PER_THREAD, row_bucket
+from ..size import PER_THREAD, SERIAL_ELEMENTS, row_bucket
 from ..types import INDEX, Level, PtrType, Space, TileType, Type, element, with_dtype
 from ..values import Ids, Value
 from ..verify import divergent_values
@@ -64,6 +65,9 @@ CLONEABLE = (
 EFFECTS = (TileStore, Store)
 PURE = (*(kind for kind in CLONEABLE if kind not in (*EFFECTS, TileRaise)), Load)
 PURE_NAMES = ("libm.", "fast.", "table.", "header.", "grid.", "block.")
+# A block's place in the grid, which a rows loop moved onto the grid would change.
+GRID_PLACES = (IndexKind.BLOCK_ID, IndexKind.GRID_DIM, IndexKind.BLOCK_RANK)
+GRID_NAMES = ("grid.", "cluster.")
 
 
 def pure(op: Op) -> bool:
@@ -99,6 +103,7 @@ def _anchor(op: TileStore | Store | If | TileRaise) -> Value:
 
 ORDERED = frozenset({CombineOp.ADD, CombineOp.MUL})
 FIRST_PART = (("parts", "first"),)  # a device barrier whose next phase runs the first chunk of each row only
+STREAMED = 9  # elements a lane of a row scanned in chunks: odd, so the lanes' runs in shared memory start in new banks
 
 
 def combining(op: Declared) -> CombineOp:
@@ -178,6 +183,8 @@ class _RowsLoop:
         moved = [op.remap(lambda found: row if found in indices else found) for op in body]
         keep = {count, *kernel.launch.block}
         ops = self._live((*kernel.body.ops[:-1], *invariant, *made.ops, *self._once(moved, b)), keep)
+        if any(self._places_block(op) for op in walk(Region((), tuple(ops))) if op not in made.ops):
+            raise Unchunked("it reads its block's place in the grid, which moving its loop onto the grid would change")
         return replace(kernel, body=Region(kernel.body.args, tuple(ops)), launch=Launch((count,), kernel.launch.block))
 
     @staticmethod
@@ -259,6 +266,16 @@ class _RowsLoop:
         return order[::-1]
 
     @staticmethod
+    def _places_block(op: Op) -> bool:
+        """Whether `op` reads where its block stands in the grid.
+
+        That is the block's index, the grid's size or a grid call. An `items` loop's own layout reads them too, for its
+        first row and its step, which the rows loop on the grid drops."""
+        if isinstance(op, Index):
+            return op.kind in GRID_PLACES
+        return isinstance(op, Intrinsic) and op.name.startswith(GRID_NAMES)
+
+    @staticmethod
     def _live(ops: tuple[Op, ...], keep: set[Value]) -> list[Op]:
         """The ops that matter, in order: every one with an effect (a store, an atomic, a barrier), the values in
         `keep` and what they read, inside their regions too. The loop's own step to the next row and an items loop's
@@ -282,8 +299,9 @@ class ChunkPass(Pass):
     def run(self, kernel: Kernel, context: Context) -> Kernel:
         """A rows loop whose rows are a size class each gets the level that class needs: a GRID class row is cut into
         chunks, a BLOCK class row is a block of the grid's x axis with no cut (its block reduce is then reached by every
-        thread of the block, which a per-thread `items` loop would not allow), and a THREAD or GROUP class row stays
-        in its loop, which `tiles` shares out over threads or groups."""
+        thread of the block, which a per-thread `items` loop would not allow) unless it only scans and is long enough
+        to scan in chunks in turn, and a THREAD or GROUP class row stays in its loop, which `tiles` shares out over
+        threads or groups."""
         span = None
         try:
             flat = _RowsLoop(kernel).flatten()
@@ -310,7 +328,11 @@ class ChunkPass(Pass):
                         raise
                     built, how = flat, f"a {size} class row of {n} elements is one block per row, uncut: {declined}"
             elif flat is not kernel and (size is SizeClass.BLOCK or self._few(size, machine)):
-                built, how = flat, f"a {size} class row of {n} elements is one block of the grid's x axis, with no cut"
+                whole = f"a {size} class row of {n} elements is one block of the grid's x axis"
+                try:
+                    built, how = _Serial(flat, self._streamed(flat, row, reds, machine), context).build(), whole
+                except Unchunked:
+                    built, how = flat, f"{whole}, with no cut"
             else:
                 raise Unchunked(
                     f"{machine.rows} rows of {n} elements are a {size} class row on {machine.arch}: the target's "
@@ -323,8 +345,42 @@ class ChunkPass(Pass):
             )
         if flat is kernel:
             return built
-        mapped = Decision("chunks", "rows loop on the grid", how, span)
+        if built is flat:
+            built = self._reaching(flat, reds)
+        mapped = Decision("chunks", ROWS_ON_GRID, how, span)
         return replace(built, decisions=(*built.decisions, mapped))
+
+    def _reaching(self, flat: Kernel, reds: Sequence[Declared]) -> Kernel:
+        """An uncut row on the grid, whose checks of a value one thread holds each test a tile of one element.
+
+        Each thread folds such a tile itself, so the verifier cannot prove the check's test alike in every thread, and
+        a lane that left at once would strand its block at the barriers of the row's longer folds. A tile's check is
+        deferred and its first copy records it, so the row reports its failure once."""
+        held = [
+            result
+            for red in reds
+            if not _is_row_local(red) and prod(self._row(red)) <= SERIAL_ELEMENTS
+            for result in red.results
+        ]
+        divergent = divergent_values(flat.body, held, block=True, workspaces=[w.ptr for w in flat.workspaces])
+        builder = Builder(Ids(max_id(flat) + 1))
+        with builder.region(flat.body.args) as made:
+            for op in flat.body.ops:
+                if guard(op) and op.cond in divergent:
+                    self._tile_check(builder, op)
+                else:
+                    builder.emit(op)
+        return replace(flat, body=made.region)
+
+    @staticmethod
+    def _tile_check(builder: Builder, check: If) -> None:
+        """Emits what the failure of `check` reports, then its test as the check of a tile of one element."""
+        for inner in check.then.ops:
+            if isinstance(inner, Raise):
+                with builder.at(inner.span):
+                    builder.emit(TileRaise(inner.site, builder.fill(check.cond, (1,)), inner.values, deferred=True))
+            else:
+                builder.emit(inner)
 
     @staticmethod
     def _few(size: SizeClass, machine: Machine) -> bool:
@@ -354,8 +410,12 @@ class ChunkPass(Pass):
         )
 
     def _crossing_row(self, reds: Sequence[Declared]) -> tuple[int, ...]:
-        """The one shape the reductions across rows run over; each row-local tile shares its first axis."""
+        """The one shape the reductions across rows run over; each row-local tile shares its first axis.
+
+        A shape of at most `SERIAL_ELEMENTS` is a tile one thread holds wherever its row runs (a row's one target
+        beside its logits), so it is no second shape beside a longer one."""
         lengths = {self._row(red) for red in reds if not _is_row_local(red)}
+        lengths = {shape for shape in lengths if prod(shape) > SERIAL_ELEMENTS} or lengths
         if len(lengths) != 1:
             raise Unchunked(f"its reductions across rows run over {len(lengths)} shapes ({sorted(lengths)}), not one")
         row = lengths.pop()
@@ -428,6 +488,32 @@ class ChunkPass(Pass):
             chunks=_ceil(first, chunk),
             rows=machine.rows,
             threads=threads,
+            resident=machine.resident,
+            shape=row,
+        )
+
+    def _streamed(self, kernel: Kernel, row: tuple[int, ...], reds: Sequence[Declared], machine: Machine) -> Plan:
+        """The plan that scans a BLOCK class row in chunks of `STREAMED` elements a lane, one after another.
+
+        Every reduction of the row is a scan the same way along it, and the row is longer than two chunks, so staging
+        it whole would take the shared memory that keeps other blocks on the multiprocessor.
+        """
+        chunk = machine.threads * STREAMED
+        if len(row) != 1 or row[0] <= 2 * chunk:
+            raise Unchunked(f"its row of {prod(row)} elements is no longer than two chunks of {chunk}")
+        if any(_is_row_local(red) or not isinstance(red, TileScan) for red in reds):
+            raise Unchunked("it reduces its row, which needs the whole row before any element is stored")
+        if len({red.reverse for red in reds if isinstance(red, TileScan)}) != 1:
+            raise Unchunked("its scans run both ways along the row")
+        self._chunkable(kernel)
+        self._reorderable(kernel, machine.order)
+        self._unaliased(kernel)
+        return Plan(
+            n=row[0],
+            chunk=chunk,
+            chunks=_ceil(row[0], chunk),
+            rows=machine.rows,
+            threads=machine.threads,
             resident=machine.resident,
             shape=row,
         )
@@ -598,6 +684,35 @@ class _Phases:
 
     def _clone_value(self, value_: Value) -> Value:
         return _Phase(self, -1, []).value(value_)
+
+
+class _Serial(_Phases):
+    """Builds a block a row that scans its row in chunks in turn: a loop over the chunks loads each, scans it, joins it
+    with the total of the chunks before it, stores it and carries the new total, so the block stages one chunk where the
+    whole row would hold the shared memory that keeps other blocks on the multiprocessor."""
+
+    def build(self) -> Kernel:
+        plan, b = self.plan, self.builder
+        needed = self._needed()
+        reverse = any(isinstance(red.op, TileScan) and red.op.reverse for red in needed)
+        with b.region() as scope:
+            launch = Launch(
+                tuple(self._clone_value(extent) for extent in self.kernel.launch.grid),
+                tuple(self._clone_value(extent) for extent in self.kernel.launch.block),
+            )
+            inits = tuple(identity(b, combining(red.op), red.dtype) for red in needed)
+            stop = b.const(plan.chunks, INDEX)
+            with b.for_(Level.SERIAL, b.const(0, INDEX), stop, inits=inits, name="chunk") as loop:
+                part = b.sub(b.const(plan.chunks - 1, INDEX), loop.index) if reverse else loop.index
+                chunk = _Chunk(self, part, needed, loop.carried)
+                chunk.emit()
+                loop.yield_(*(chunk.total(red) for red in needed))
+        why = (
+            f"{plan.n} elements a row in {plan.chunks} chunks of {plan.chunk} in turn, each joined with the total of "
+            f"the chunks before it ({', '.join(self._names(needed))})"
+        )
+        decisions = (*self.kernel.decisions, Decision("chunks", "scan the row in chunks", why, self.stores[0].span))
+        return replace(self.kernel, body=scope.region, launch=launch, decisions=decisions)
 
 
 class _Phase:
@@ -856,3 +971,30 @@ class _Phase:
             slot = b.add(base, b.add(b.const(edge, INDEX), b.mul(loop.index, b.const(step, INDEX))))
             loop.yield_(combine(b, combining(red.op), loop.carried[0], b.load(parts, slot)))
         return b.select(b.binary(Arith.GT, count, b.const(0, INDEX)), loop.results[0], neutral)
+
+
+class _Chunk(_Phase):
+    """One chunk of a row scanned in chunks in turn, each scan starting from the total the loop carries.
+
+    `part` is the loop's chunk, and `carried` maps each scan's declared value to the total it starts from.
+    """
+
+    def __init__(self, owner: _Serial, part: Value, needed: list[_Reduction], carried: Sequence[Value]) -> None:
+        super().__init__(owner, 0, needed)
+        self._part = part
+        self.carried = {red.op.results[0]: carry for red, carry in zip(needed, carried, strict=True)}
+
+    def _carry(self, red: _Reduction) -> Value:
+        return self.carried[red.op.results[0]]
+
+    def emit(self) -> None:
+        """Every store and check of the row, over this chunk."""
+        for store in self.owner.stores:
+            with self.b.at(store.span):
+                self._rebuild(store)
+
+    def total(self, red: _Reduction) -> Value:
+        """The total of the chunks up to this one, which the next chunk starts from."""
+        chunk = self._convert(self.value(_operand(red.op)), red.dtype)
+        operator = combining(red.op)
+        return combine(self.b, operator, self._carry(red), self.b.tile_reduce(operator, chunk, 0))

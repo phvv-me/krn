@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 import numpy as np
@@ -8,6 +9,8 @@ from krn import Vector, items, kernel
 from krn import types as T
 from krn.debug import Artifact, Debug
 from krn.errors import TargetError
+
+STACK = re.compile(r"\[(sp|x29|rsp|rbp)\b|\(%(rsp|rbp)\)")
 
 
 @kernel
@@ -20,12 +23,12 @@ def cpu_devices() -> list[krn.host.Device]:
     return [device for device in krn.devices() if device.target.vendor == "cpu"]
 
 
-def instructions(assembly: str) -> int:
-    """The instruction lines of an assembly listing: not labels, directives or comments."""
+def stack_references(assembly: str) -> int:
+    """The instruction lines of an assembly listing that address the stack frame.
+
+    That is Arm64's `sp` and `x29` and x86-64's `rsp` and `rbp`, where level 0 keeps every local."""
     return sum(
-        1
-        for line in assembly.splitlines()
-        if (text := line.strip()) and not text.endswith(":") and not text.startswith((".", "#", "//"))
+        1 for line in assembly.splitlines() if STACK.search(line) and not line.strip().startswith((".", "#", "//"))
     )
 
 
@@ -40,7 +43,7 @@ def test_every_level_computes_the_same_values_on_every_cpu_device() -> None:
                 np.testing.assert_array_equal(out.numpy(), x + 1, err_msg=f"level {level} on {device}")
 
 
-def test_level_3_leaves_fewer_instructions_than_level_0_on_every_cpu_device(tmp_path: Path) -> None:
+def test_level_3_keeps_in_registers_the_locals_level_0_keeps_on_the_stack_on_every_cpu_device(tmp_path: Path) -> None:
     for device in cpu_devices():
         counts = {}
         for level in ("0", "3"):
@@ -51,7 +54,7 @@ def test_level_3_leaves_fewer_instructions_than_level_0_on_every_cpu_device(tmp_
                 )
             assembly = inspection.artifacts[Artifact.ASSEMBLY]
             assert isinstance(assembly, str)
-            counts[level] = instructions(assembly)
+            counts[level] = stack_references(assembly)
         assert counts["3"] < counts["0"], (device, counts)
 
 

@@ -68,7 +68,7 @@ source = "KernelBench level1/1_Square_matrix_multiplication_.py, Model.forward: 
 adapted = "torch.matmul on float64 CUDA tensors, one call, timed with its synchronization"
 
 [provenance.krn]
-source = "lib.matmul on float64 device tensors, using the target's fixed-point emulation capability or native FP64. Targets with neither capability report the hardware reason."
+source = "lib.plan_matmul on float64 device tensors, the timed call its plan, using the target's fixed-point emulation capability or native FP64. Targets with neither capability report the hardware reason."
 
 [provenance.nvmath]
 source = "https://github.com/NVIDIA/nvmath-python, tag v1.0.0; docs: https://docs.nvidia.com/cuda/nvmath-python/"

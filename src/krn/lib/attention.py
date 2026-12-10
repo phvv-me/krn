@@ -1,12 +1,20 @@
+from math import prod
 from typing import TYPE_CHECKING
 
 from .. import Blocks, T, arange, full, items, kernel, math, pipelined, zeros
 from .._internals.arithmetic import ceildiv
-from ..facts.targets import MatrixUnit
+from ..facts.targets import CPU, NV, Apple, MatrixUnit
 from ..frontend.memory import Tensor
+from ..layout import layout_of
 from ..math import exp
 from ..runtime.api import place
 from ..types.numbers.floating import bf16, f16, f32
+from . import lib
+from .candidates import Declined
+from .general import General
+from .held import held
+from .tensor_copy import contiguous, copy_into
+from .tensor_scan import softmax_rows
 from .tiles import coordinates, launches
 
 if TYPE_CHECKING:
@@ -111,6 +119,7 @@ def _merge(states, stats, out):
         out[b, h, row, :] = (weighted / total).to(out.dtype)
 
 
+@held
 def attention(q: Tensor, k: Tensor, v: Tensor, *, causal: bool = False) -> Tensor:
     """Forward scaled dot-product attention for BHSD tensors of one floating dtype.
 
@@ -118,28 +127,101 @@ def attention(q: Tensor, k: Tensor, v: Tensor, *, causal: bool = False) -> Tenso
     With `causal=True`, query row i admits keys 0 through i, including when Q and K have different lengths.
     Prefill streams keys through an online softmax. CPUs and small M4 launches use independent query rows.
     A one-token query splits a long KV sequence across independent work items before merging their outputs.
-    Accumulation uses float32. The result has the query's dtype and the value's width.
+    The first call of a size class also times two stacked products around a row softmax (`products`), which store the
+    scores the prefill recomputes for each 16 columns of V and the CPU reads again for each query, and keeps the faster.
+    Accumulation uses float32.
+    The result has the query's dtype and the value's width.
     """
-    return _attention(q, k, v, causal, None)
+    out = _output(q, k, v)
+    if prod(out.shape[:3]):
+        attended(q, k, v, out, causal)
+    return out
 
 
 def explain_attention(q: Tensor, k: Tensor, v: Tensor, *, causal: bool = False) -> tuple[Explanation, ...]:
-    """Plan the same launches as attention and report each kernel's instructions and tile handoffs in execution order.
+    """Plan the launches of the fused route and report each kernel's instructions and tile handoffs in execution order.
 
     Planning allocates the usual output and scratch tensors. It does not execute the kernels.
     """
     plans: list[Explanation] = []
-    _attention(q, k, v, causal, plans)
+    out = _output(q, k, v)
+    if prod(out.shape[:3]):
+        _fused(q, k, v, out, causal, plans)
     return tuple(plans)
 
 
-def _attention(q: Tensor, k: Tensor, v: Tensor, causal: bool, plans: list[Explanation] | None) -> Tensor:
-    def dispatch(fn: Kernel, *args: HostArgument, launch: Blocks | None = None) -> None:
-        if plans is None:
-            fn(*args, launch=launch)
-        else:
-            plans.append(fn.explain(*args, launch=launch))
+@General
+def attended(q: Tensor, k: Tensor, v: Tensor, out: Tensor, causal: bool) -> None:
+    """Attention into `out` by krn's fused kernels."""
+    _fused(q, k, v, out, causal, None)
 
+
+@attended.on(NV | Apple | CPU, label="products")
+def products(q: Tensor, k: Tensor, v: Tensor, out: Tensor, causal: bool) -> None:
+    """Attention as Q K^T by the library's stacked product, a softmax of its rows and their product with V.
+
+    The prefill recomputes Q K^T for every 16 columns of V, so it does the products a sixteenth of V's width times
+    over. This route stores the float32 scores instead, with their scaled softmax or a half type's two halves of it,
+    so it takes dense row-major operands and runs the query rows in as few equal passes as keep those within an eighth
+    of the device's memory, copying the rows of Q and of the output that a pass reads and writes when it runs more
+    than one. A half type's weights enter the second product as the sum of two half values, as in the prefill. It
+    declines a causal call, since a future value would still enter the second product with zero weight, and a NaN
+    there with it.
+    """
+    b, h, rows, width = q.shape
+    keys = k.shape[2]
+    device = out.device
+    if causal:
+        raise Declined("a future NaN value would enter the second product with zero weight")
+    if not all(layout_of(each).contiguous and layout_of(each).row_major for each in (q, k, v, out)):
+        raise Declined("the stacked products take dense row-major Q, K, V and output")
+    if not (fit := (device.adapter.memory.total or 0) // 8 // (8 * b * h * keys)):
+        raise Declined("one query row's scores and their softmax would hold more than an eighth of the memory")
+    chunk = ceildiv(rows, ceildiv(rows, fit))
+    if chunk == rows:
+        _products(q, k, v, out)
+        return
+    for start in range(0, rows, chunk):
+        stop = min(start + chunk, rows)
+        part = contiguous(_rows(q, start, stop)).reshape(b, h, stop - start, width)
+        held = device._empty(out.dtype, b, h, stop - start, out.shape[3])
+        _products(part, k, v, held)
+        copy_into(held.reshape(b * h, stop - start, out.shape[3]), _rows(out, start, stop))
+
+
+def _rows[E: T.Scalar](tensor: Tensor[E], start: int, stop: int) -> Tensor[E]:
+    """Rows `start` to `stop` of every batch and head of a dense (batch, head, row, width) tensor, as a view of shape
+    (batch * head, stop - start, width)."""
+    b, h, rows, width = tensor.shape
+    return tensor._alias(tensor.view.compose((b * h, stop - start, width), (rows * width, width, 1), start * width))
+
+
+def _products(q: Tensor, k: Tensor, v: Tensor, out: Tensor) -> None:
+    """The products route on dense operands whose scores and softmax fit at once."""
+    b, h, rows, width = q.shape
+    keys = k.shape[2]
+    device = out.device
+    scores = device._empty(f32, b * h * rows, keys)
+    lib.matmul(q, k.transpose(0, 1, 3, 2), out=scores.reshape(b, h, rows, keys))
+    if v.dtype == f32:
+        weights = device._empty(f32, *scores.shape)
+        softmax_rows(scores, weights, scale=width**-0.5)
+        lib.matmul(weights.reshape(b, h, rows, keys), v, out=out)
+        return
+    high, low = (device._empty(v.dtype, *scores.shape) for _ in range(2))
+    softmax_rows(scores, high, low, width**-0.5)
+    parts = [lib.matmul(each.reshape(b, h, rows, keys), v, out=device._empty(f32, *out.shape)) for each in (high, low)]
+    _joined(*parts, out)
+
+
+@kernel
+def _joined(high, low, out):
+    for batch, head, row, col in items(out):
+        out[batch, head, row, col] = (high[batch, head, row, col] + low[batch, head, row, col]).to(out.dtype)
+
+
+def _output(q: Tensor, k: Tensor, v: Tensor) -> Tensor:
+    """The checked operands' output, allocated."""
     device = place((q, k, v))
     if len(q.shape) != 4 or len(k.shape) != 4 or len(v.shape) != 4:
         raise ValueError("attention expects batch, head, sequence and width axes on Q, K and V")
@@ -151,16 +233,29 @@ def _attention(q: Tensor, k: Tensor, v: Tensor, causal: bool, plans: list[Explan
         raise TypeError("attention requires one of float16, bfloat16 or float32 shared by Q, K and V")
     if b * h * rows and not keys:
         raise ZeroDivisionError("attention cannot normalize a query that has no keys")
-    out = device._empty(q.dtype, b, h, rows, values)
-    if b * h * rows == 0:
-        return out
+    return device._empty(q.dtype, b, h, rows, values)
+
+
+def _fused(q: Tensor, k: Tensor, v: Tensor, out: Tensor, causal: bool, plans: list[Explanation] | None) -> None:
+    """Attention into `out` by the prefill's tiles where the device has a matrix unit, else by independent query rows
+    with a merge of the key chunks; `plans` collects each launch's explanation instead of running it."""
+
+    def dispatch(fn: Kernel, *args: HostArgument, launch: Blocks | None = None) -> None:
+        if plans is None:
+            fn(*args, launch=launch)
+        else:
+            plans.append(fn.explain(*args, launch=launch))
+
+    device = out.device
+    b, h, rows, width = q.shape
+    keys, values = k.shape[2], v.shape[3]
     small_m4 = device.target.arch == "apple_m4" and b * h * rows <= 128
     if rows > 1 and device.target.matrix_unit is not MatrixUnit.NONE and not small_m4:
         count = b * h * ceildiv(rows, _TILE) * ceildiv(values, _TILE)
         kt = k.transpose(0, 1, 3, 2)
         for first, launch in launches(count, device.adapter.limits.max_grid, device.target.warp_size):
             dispatch(_prefill, q, kt, v, out, width**-0.5, 1, first, causal, launch=launch)
-        return out
+        return
     visible = min(rows, keys) if causal else keys
     chunk = min(64, visible) if rows == 1 else visible
     parts = ceildiv(visible, chunk)
@@ -169,4 +264,3 @@ def _attention(q: Tensor, k: Tensor, v: Tensor, causal: bool, plans: list[Explan
     dispatch(_attend, q, k, v, states, stats, width**-0.5, chunk, causal)
     if parts > 1:
         dispatch(_merge, states, stats, out)
-    return out

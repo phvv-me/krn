@@ -3,7 +3,7 @@ from collections.abc import Callable
 from .. import Blocks, Matrix, Tensor, Tiles, block, cg, kernel, math, pipelined, struct, zeros
 from .. import types as T
 from ..compiler.dtypes import F32, Dtype, from_sketch, to_sketch
-from ..facts.targets import NV, Apple
+from ..facts.targets import NV, Apple, Target
 from ..lang.apple import mpsgraph
 from ..lang.nv import cccl
 from ..runtime.factories import empty
@@ -14,10 +14,13 @@ from .candidates import Declined
 from .general import General
 from .tensor_reduce import axis_index
 
-ROW_LANES = 512
+ROW_LANES = 512  # the threads of a block of a GPU (`Target.block_lanes`)
 SCAN_STEP = 4  # the values a lane keeps in registers a step, which `_four` reads once (8 measured slower)
-SCAN_WIDEST = 1024
+SCAN_WIDEST = 128  # the lanes of a scan's block at most (10,000 rows of 10,000 took 2.3 times as long with 1,024)
+SCAN_CHUNK = 8  # the steps of a block a chunk of a cut row holds at least
+SCAN_FEWEST = 4  # the chunks a row is cut into at least: fewer do not pay for the launch that folds them
 ROW_BLOCKS = 2048
+LOWEST = -3.4028234663852886e38  # an online peak starts here, not at -inf, or a lane of only -inf finds -inf - -inf
 
 
 @kernel
@@ -54,12 +57,12 @@ def softmax_middle[E: T.Scalar, A: fp](
 
 
 @kernel
-def peak_chunks[E: T.Scalar](x: Matrix[E], parts: Matrix[T.f32], chunk: int, lanes: int) -> None:
+def peak_chunks[E: T.Scalar](x: Matrix[E], parts: Matrix[T.f32], scale: T.f32, chunk: int, lanes: int) -> None:
     group = cg.this_thread_block()
     r, part, lane = block.index().y, block.index().x, block.thread_rank()
-    peak, total = -math.inf, 0.0
+    peak, total = LOWEST, 0.0
     for c in range(part * chunk + lane, min((part + 1) * chunk, x.shape[1]), lanes):
-        value = x[r, c].to(T.f32)
+        value = x[r, c].to(T.f32) * scale
         new = max(peak, value)
         total = total * math.exp(peak - new, method="precise") + math.exp(value - new, method="precise")
         peak = new
@@ -71,10 +74,14 @@ def peak_chunks[E: T.Scalar](x: Matrix[E], parts: Matrix[T.f32], chunk: int, lan
 
 
 @kernel
-def softmax_chunks[E: T.Scalar](x: Matrix[E], parts: Matrix[T.f32], y: Matrix[E], chunk: int, lanes: int) -> None:
+def softmax_chunks[E: T.Scalar, D: T.Scalar, R: T.Scalar](
+    x: Matrix[E], parts: Matrix[T.f32], y: Matrix[D], low: Matrix[R], scale: T.f32, chunk: int, lanes: int, split=False
+) -> None:
+    """The softmax of `x * scale` into `y`, and with `split` its remainder after rounding to `y`'s type into `low`,
+    which it leaves untouched otherwise."""
     group = cg.this_thread_block()
     r, part, lane = block.index().y, block.index().x, block.thread_rank()
-    peak, total = -math.inf, 0.0
+    peak, total = LOWEST, 0.0
     for p in range(lane, parts.shape[1] // 2, lanes):
         new = max(peak, parts[r, 2 * p])
         total = total * math.exp(peak - new, method="precise") + parts[r, 2 * p + 1] * math.exp(
@@ -82,9 +89,15 @@ def softmax_chunks[E: T.Scalar](x: Matrix[E], parts: Matrix[T.f32], y: Matrix[E]
         )
         peak = new
     top = group.reduce(peak, cg.greater)
-    scale = 1.0 / group.reduce(total * math.exp(peak - top, method="precise"), cg.plus)
+    inverse = 1.0 / group.reduce(total * math.exp(peak - top, method="precise"), cg.plus)
     for c in range(part * chunk + lane, min((part + 1) * chunk, x.shape[1]), lanes):
-        y[r, c] = math.exp(x[r, c].to(T.f32) - top, method="precise") * scale
+        weight = math.exp(x[r, c].to(T.f32) * scale - top, method="precise") * inverse
+        if split:
+            rounded = weight.to(y.dtype)
+            y[r, c] = rounded
+            low[r, c] = (weight - rounded.to(T.f32)).to(low.dtype)
+        else:
+            y[r, c] = weight
 
 
 @kernel
@@ -202,12 +215,28 @@ def scan_rows[E: T.Scalar, K: T.Scalar, D: T.Scalar, A: Ordered](
 ) -> None:
     """The scan of each chunk, one block a chunk: the fold of the chunks before it, then each lane's step of values
     after the lanes before it."""
-    group = cg.this_thread_block()
     row, part, lane = block.index().x, block.index().y, block.thread_rank()
     carry = _identity(scan, acc)
     for p in range(lane, part, scan.lanes):
         carry = _joined(carry, parts[row, p], scan)
-    carry = _met(carry, scan)
+    _scan_chunk(x, keep, out, _met(carry, scan), scan, acc)
+
+
+@kernel
+def scan_whole_rows[E: T.Scalar, K: T.Scalar, D: T.Scalar, A: Ordered](
+    x: Matrix[E], keep: Matrix[K], out: Matrix[D], scan: Scan, acc: type[A]
+) -> None:
+    """The scan of each row whole, one block a row, with no folds of chunks to read."""
+    _scan_chunk(x, keep, out, _identity(scan, acc), scan, acc)
+
+
+@kernel
+def _scan_chunk[A: Ordered](x, keep, out, carry, scan: Scan, acc: type[A]):
+    """Scan the block's chunk of its row after `carry`, the fold of the values before it.
+
+    Each lane takes its step of values after the lanes before it."""
+    group = cg.this_thread_block()
+    row, part, lane = block.index().x, block.index().y, block.thread_rank()
     for start in range(part * scan.chunk, min((part + 1) * scan.chunk, x.shape[1]), scan.lanes * SCAN_STEP):
         i = start + lane * SCAN_STEP
         four = _four(x, keep, row, i, scan, acc)
@@ -286,7 +315,9 @@ def softmax[E: T.Scalar](source: Tensor[E], axis: int) -> Tensor[E]:
     if not (element := from_sketch(source.dtype)).is_float:
         raise TypeError(f"softmax takes a float tensor, and this tensor is {element}")
     if len(source.shape) == 2 and axis in (1, -1):
-        return _softmax_rows(source)
+        out = empty(source.shape, dtype=source.dtype, device=source.device)
+        softmax_rows(source, out)
+        return out
     x, order, launch = _scanned(source, axis)
     work, line = to_sketch(_working(element)), (x.shape[0], 1, x.shape[2])
     peak, total = (empty(line, dtype=work, device=source.device) for _ in range(2))
@@ -297,17 +328,21 @@ def softmax[E: T.Scalar](source: Tensor[E], axis: int) -> Tensor[E]:
     return _unpermute(out, order)
 
 
-def _softmax_rows(rows: Tensor) -> Tensor:
-    """The softmax of each row of the matrix `rows`, its rows cut into chunks of one block each."""
+def softmax_rows(rows: Tensor, out: Tensor, low: Tensor | None = None, scale: float = 1.0) -> None:
+    """The softmax of each row of the matrix `rows` times `scale` into `out`, cut into chunks of one block each. With
+    `low` each weight is the sum of two values of `out`'s type, the rounded weight in `out` and its remainder in `low`.
+
+    A chunk is at least a GPU block's lanes long whatever the lanes that walk it: cut by one lane, a row of 10 took 10
+    chunks on a CPU."""
     outer, n = rows.shape
+    lanes = rows.device.target.block_lanes(ROW_LANES)
     chunks = max(1, min(ROW_BLOCKS // outer, n // ROW_LANES))
     chunk = -(-n // chunks)
     parts = empty((outer, 2 * chunks), dtype=T.f32, device=rows.device)
-    out = empty(rows.shape, dtype=rows.dtype, device=rows.device)
-    launch = Blocks(chunks, outer, threads=ROW_LANES)
-    peak_chunks(rows, parts, chunk, ROW_LANES, launch=launch)
-    softmax_chunks(rows, parts, out, chunk, ROW_LANES, launch=launch)
-    return out
+    launch = Blocks(chunks, outer, threads=lanes)
+    peak_chunks(rows, parts, scale, chunk, lanes, launch=launch)
+    split, remainder = low is not None, rows if low is None else low  # untouched unsplit: any matrix will do
+    softmax_chunks(rows, parts, out, remainder, scale, chunk, lanes, split=split, launch=launch)
 
 
 def row_scan[R: T.Scalar](
@@ -325,7 +360,7 @@ def row_scan[R: T.Scalar](
     outer, n = rows.shape
     acc, (plan, chunks) = (
         to_sketch(_working(from_sketch(source.dtype))),
-        _scan_plan(outer, n, from_sketch(source.dtype)),
+        _scan_plan(outer, n, source.device.target),
     )
     scan = Scan(
         chunk=plan.chunk,
@@ -335,13 +370,15 @@ def row_scan[R: T.Scalar](
         reverse=reverse,
         masked=keep is not None,
     )
-    parts = empty((outer, chunks), dtype=acc, device=source.device)
     out = empty((outer, n), dtype=result, device=source.device)
     held = rows if keep is None else keep._reshape(rows.shape)  # an unmasked scan never reads it
     launch = Blocks(outer, chunks, threads=scan.lanes)
-    if chunks > 1:
+    if chunks == 1:
+        scan_whole_rows(rows, held, out, scan, acc=acc, launch=launch)
+    else:
+        parts = empty((outer, chunks), dtype=acc, device=source.device)
         scan_chunk_folds(rows, held, parts, scan, acc=acc, launch=launch)
-    scan_rows(rows, held, parts, out, scan, acc=acc, launch=launch)
+        scan_rows(rows, held, parts, out, scan, acc=acc, launch=launch)
     return out if len(source.shape) == 2 else out.reshape(*source.shape)
 
 
@@ -397,14 +434,22 @@ def cccl_scan(source: Tensor, axis: int, product: bool, exclusive: bool, reverse
     return out
 
 
-def _scan_plan(outer: int, n: int, element: Dtype) -> tuple[Scan, int]:
-    """The chunks of `outer` rows of `n` values: their lanes and values, and how many a row is cut into."""
-    widest = SCAN_WIDEST if element.bits >= 32 else SCAN_WIDEST // 2
-    lanes = min(widest, max(32, 1 << (-(-n // SCAN_STEP) - 1).bit_length()))
-    span = lanes * SCAN_STEP
-    chunks = max(1, min(ROW_BLOCKS // outer, n // span))
+def _scan_plan(outer: int, n: int, target: Target) -> tuple[Scan, int]:
+    """The chunks of `outer` rows of `n` values on `target`: their lanes, values and count a row.
+
+    A chunk spans what a GPU block's lanes take a step whatever the lanes that walk it: spans of one lane cut a row of
+    100 into 13 chunks on a CPU, two launches where one did, and took an exclusive cumsum of 100 rows of 100 on Grace
+    from 100 to 150 µs. A row is cut only while the rows leave blocks free and into chunks of `SCAN_CHUNK` steps or
+    more: a block walks its row a step after a step, which a long row pays for when few rows run (one row of 100,000
+    takes 118 µs whole and 5 cut on a Hopper), and rows that fill the device are faster whole, in one launch (1,000
+    rows of 10,000 take 128 µs whole and 177 cut)."""
+    most = min(SCAN_WIDEST, max(32, 1 << (-(-n // SCAN_STEP) - 1).bit_length()))
+    span = most * SCAN_STEP
+    chunks = min(ROW_BLOCKS // outer, n // (SCAN_CHUNK * span))
+    if chunks < SCAN_FEWEST:
+        chunks = 1
     chunk = -(-n // (chunks * span)) * span
-    return Scan(chunk=chunk, lanes=lanes), max(1, -(-n // chunk))
+    return Scan(chunk=chunk, lanes=target.block_lanes(most)), max(1, -(-n // chunk))
 
 
 def running(

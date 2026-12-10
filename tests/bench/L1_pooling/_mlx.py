@@ -6,6 +6,7 @@ import mlx.nn as nn
 import numpy as np
 import pytest
 from kbench import setup
+from kbench.mlx import hold, to_numpy
 
 
 @setup
@@ -23,4 +24,4 @@ def check(data, bench):
         mx.async_eval(out)
         return out
 
-    data.check(np.moveaxis(np.array(bench(pool)(mx.array(np.moveaxis(x, 1, -1)))), -1, 1))
+    data.check(np.moveaxis(to_numpy(bench(pool)(hold(np.moveaxis(x, 1, -1)))), -1, 1))

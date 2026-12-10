@@ -1,6 +1,6 @@
 from . import ops, verify
 from .builder import Branch, Builder, KernelBuilder, Loop, Loop2, Rewriter
-from .context import Context, Pass, Refusal
+from .context import Context, Facts, Pass, Refusal
 from .host import evaluate, launch_extents
 from .ops import (
     ARITH_BY_NAME,
@@ -82,6 +82,7 @@ __all__ = [
     "Decision",
     "Dispatches",
     "FactType",
+    "Facts",
     "FieldKind",
     "FieldSpec",
     "FoldKind",

@@ -4,6 +4,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar
 
 from ...compiler.dtypes import F16, F32, I64, U16, U64, Dtype
+from ...compiler.ir import Fn
 from ...compiler.matrix import MATRIX_DTYPES
 from ...errors import Span, TargetError
 from ...facts.catalog import HOST_LIBM, METAL_LIBM
@@ -185,6 +186,10 @@ class Dialect(ABC):
         """The symbol this target spells the libm function `name` by, at `bits` (32 or 64) of precision. A function the
         target has no precise form of is refused by name."""
 
+    def nan_extremum(self, fn: Fn) -> str | None:
+        """The intrinsic of a NaN-keeping float32 `fn` in one instruction, or None for a compare and select."""
+        return None
+
     @abstractmethod
     def stack_pointer(self, llvm_type: str) -> str:
         """The type text of a pointer to a stack slot of `llvm_type`, which the entry block allocates."""
@@ -338,6 +343,15 @@ class NVVM(Dialect):
 
     def libm(self, name: str, bits: int) -> str:
         return f"__nv_{name}" if bits == 64 else f"__nv_{name}f"
+
+    def nan_extremum(self, fn: Fn) -> str | None:
+        """`max.NaN.f32` and `min.NaN.f32` from sm_80 on, each one `FMNMX` that orders -0 below +0.
+
+        A NaN in either operand gives the canonical NaN."""
+        target = self.target
+        if not isinstance(target, NV) or target.sm < 80:
+            return None
+        return f"llvm.nvvm.f{'max' if fn is Fn.MAXIMUM else 'min'}.nan.f"
 
     def stack_pointer(self, llvm_type: str) -> str:
         return "ptr"

@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -68,7 +69,10 @@ def _sums(values: np.ndarray, width: int) -> np.ndarray:
 
 
 def _run(order: str, script: Path) -> dict[str, Record]:
-    completed = subprocess.run([sys.executable, str(script), order], capture_output=True, text=True, timeout=600)
+    child = os.environ | {"PYTHONPATH": os.pathsep.join(sys.path)}  # the krn under test, not the installed one
+    completed = subprocess.run(
+        [sys.executable, str(script), order], capture_output=True, text=True, timeout=600, env=child
+    )
     assert completed.returncode == 0, f"{order} exited {completed.returncode}:\n{completed.stderr[-4000:]}"
     return json.loads(completed.stdout.strip().splitlines()[-1])
 

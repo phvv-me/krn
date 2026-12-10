@@ -96,7 +96,13 @@ def test_resume_keeps_distinct_cpu_allocations_even_at_the_same_core_count(tmp_p
     ]
     for i, core in enumerate([allowed[0], allowed[1], allowed[0]]):
         result = subprocess.run(
-            [taskset, "-c", str(core), *command], cwd=tmp_path, check=True, capture_output=True, text=True, timeout=70
+            [taskset, "-c", str(core), *command],
+            cwd=tmp_path,
+            env=os.environ | {"MB_CHECKPOINT": str(tmp_path / "checkpoint")},
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=70,
         )
         assert ("Resumed 1 verified" in result.stdout) == (i == 2), result.stdout
     rows = [row for file in receipts.glob("*.json") for row in json.loads(file.read_bytes())]

@@ -28,10 +28,13 @@ _FOLDS: dict[Op, Callable[..., int | bool]] = {
 }
 
 
-def operations(expr: Expr) -> int:
-    """The operations an expression emits: arithmetic, comparisons, selects, conversions and calls."""
+def operations(expr: Expr, leaves: tuple[Expr, ...] = ()) -> int:
+    """The operations an expression emits: arithmetic, comparisons, selects, conversions and calls, without those of
+    the `leaves` it reads (the same objects)."""
+    if any(expr is leaf for leaf in leaves):
+        return 0
     own = isinstance(expr, Binary | Unary | Math | Select | Cast | Intrinsic)
-    return own + sum(operations(child) for child in children(expr))
+    return own + sum(operations(child, leaves) for child in children(expr))
 
 
 def _integral(dtype: ValueType) -> TypeGuard[Dtype]:

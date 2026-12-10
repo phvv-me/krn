@@ -1,5 +1,5 @@
-"""Sum over the middle axis of a float32 (batch, dim1, dim2) tensor, kept as an axis of length one, with Helion and
-its default autotuner at effort quick: each program owns one batch row and a tile of columns, and folds dim1 in
+"""Sum over the middle axis of a (batch, dim1, dim2) tensor, kept as an axis of length one, with Helion and its
+default autotuner at effort quick: each program owns one batch row and a tile of columns, and folds dim1 in
 tiles into a float32 accumulator. The tile sizes are searched on the first call, outside the timed call. The fp
 fusion switch has one choice."""
 
@@ -9,6 +9,7 @@ import pytest
 import torch
 from helion.autotuner.config_fragment import EnumFragment
 from kbench import setup
+from kbench.tensors import hold, to_numpy
 
 
 # In-process candidates, as Triton's autotuner has them: a subprocess per candidate copies the kb input and runs out of
@@ -37,4 +38,4 @@ def check(data, bench):
     if not torch.cuda.is_available():
         pytest.skip("unsupported: helion needs a CUDA device here")
     (x,) = data.inputs
-    data.check(bench(sum_over_dim1)(torch.as_tensor(x, device="cuda")).cpu().numpy())
+    data.check(to_numpy(bench(sum_over_dim1)(hold(x, "cuda"))))

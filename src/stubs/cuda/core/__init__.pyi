@@ -27,6 +27,9 @@ class DeviceProperties:
     l2_cache_size: int
     warp_size: int
     max_threads_per_multiprocessor: int
+    max_blocks_per_multiprocessor: int
+    max_registers_per_multiprocessor: int
+    max_shared_memory_per_multiprocessor: int
     max_threads_per_block: int
     max_grid_dim_x: int
     max_grid_dim_y: int
@@ -121,10 +124,17 @@ class ProgramOptions:
     ) -> None: ...
 
 class LinkerOptions:
-    def __init__(self, arch: str | None = None, lineinfo: bool | None = None, debug: bool | None = None) -> None: ...
+    def __init__(
+        self,
+        arch: str | None = None,
+        lineinfo: bool | None = None,
+        debug: bool | None = None,
+        verbose: bool | None = None,
+    ) -> None: ...
 
 class Linker:
     def __init__(self, *object_codes: ObjectCode, options: LinkerOptions | None = None) -> None: ...
+    def get_info_log(self) -> str: ...
     def link(self, target_type: str) -> ObjectCode: ...
 
 class Program:

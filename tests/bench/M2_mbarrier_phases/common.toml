@@ -55,6 +55,7 @@ adapted = "the 1-D tile loop of add.py over 256-item tiles (8 warps), each value
 strictness = "bit exact: int32 arithmetic"
 
 [types]
-names = ["mxfp4", "nvfp4", "mxfp6", "mxfp8", "float16", "bfloat16"]
+names = ["float16", "bfloat16"]
+languages = ["krn", "torch", "triton", "helion", "mlx"]
 encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
-languages = ["krn"]
+by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]

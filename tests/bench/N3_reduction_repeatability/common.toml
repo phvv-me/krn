@@ -69,6 +69,7 @@ adapted = "the row reduction of sum.py, one hl.tile over the rows and sum(-1, ke
 strictness = "_triton_config_enable_fp_fusion False through hl.register_tunable and the Config; float32 accumulation"
 
 [types]
-names = ["mxfp4", "nvfp4", "mxfp6", "mxfp8", "float16", "bfloat16"]
+names = ["float16", "bfloat16"]
+languages = ["krn", "torch", "triton", "helion", "numpy"]
 encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
-languages = ["krn"]
+by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]

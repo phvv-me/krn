@@ -10,8 +10,9 @@ from dataclasses import dataclass, is_dataclass, replace
 from fractions import Fraction
 from hashlib import sha256
 from math import prod
+from operator import is_
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, TypeGuard, cast
 
 import numpy as np
 
@@ -21,6 +22,7 @@ from .._internals.annotations import signature
 from .._internals.budget import BoundedMap
 from .._internals.floats import float_if_exact
 from .._internals.forms import Form
+from .._internals.il import Facts
 from .._internals.launch import callables, il_path
 from .._internals.launch.bulk_views import bulk_tensors, check_bulk_views
 from .._internals.launch.callables import admit, operand_places, operands
@@ -42,11 +44,22 @@ from ..compiler.returns import plan_output, refuse_unallocated, refuse_unawaited
 from ..compiler.touched import note as note_touched
 from ..compiler.validity import EmptyMean, empty_mean_extents
 from ..debug import Explanation
-from ..errors import INFERRED, LaunchOrigin
+from ..errors import INFERRED, LaunchOrigin, TargetError
 from ..exceptions.group import origin_at
 from ..facts.targets import REDUCTION_WARP
 from ..frontend.geometry import Blocks, Items
-from ..frontend.kernel import Binding, Kernel, Keyword, holds_device_values, numbers_partial, tensors_partial
+from ..frontend.kernel import (
+    Binding,
+    Kernel,
+    Keyword,
+    Match,
+    View,
+    holds_device_values,
+    numbers_partial,
+    sharing,
+    tensors_partial,
+    view_key,
+)
 from ..frontend.memory import Tensor
 from ..frontend.records import holds_numbers_only
 from ..layout import assertions_of, check_layouts, layout_of
@@ -68,14 +81,17 @@ from .api import (
 from .arguments import dtypes_of, number_type, struct_fields, tensor_extents
 from .completion import Joined
 from .cuda_launch import flatten
+from .held_calls import active as held_call
 from .settings import current_settings, snapshot_scope
 from .validate import check_aliases, check_extents, refuse_host_fields, stores_as
 
 if TYPE_CHECKING:
     from .._internals.il import Kernel as IlKernel
+    from .._internals.layout import ViewDescriptor
     from ..backends.backend import Backend
     from ..backends.lowered import Lowered
-    from ..backends.prepared import Pinned, Prepared
+    from ..backends.pinned import Pinned
+    from ..backends.prepared import Prepared
     from ..backends.staged import Staged
     from ..compiler.ir import Kernel as IrKernel
     from ..frontend.geometry import Geometry
@@ -88,14 +104,25 @@ _recorder: ContextVar[Recorder | None] = ContextVar("krn_launch_recorder", defau
 
 class _Launched(threading.local):
     device: Device | None = None
+    count = 0
 
 
 _launched = _Launched()
 
 
 def record_launch_device(device: Device) -> None:
-    """Remember the device of this thread's compiled or native library launch for the placement probe."""
+    """Remember the device of this thread's launch for the placement probe, and count the launch.
+
+    A compiled launch and a native library launch count alike, and a held call's recording compares the count with its
+    held launches (`launches`).
+    """
     _launched.device = device
+    _launched.count += 1
+
+
+def launches() -> int:
+    """The launches the calling thread has queued, compiled or native, held or not."""
+    return _launched.count
 
 
 def take_launch_device() -> Device | None:
@@ -166,10 +193,11 @@ SHAPED = 16
 PACKAGE = f"{Path(__file__).resolve().parents[1]}/"
 
 
-def _caller_origin(kernel: str, target: str, geometry: str) -> Origin:
-    """The origin of the user's call that led here: the first frame outside the krn package. Its line is read only when
-    a failure needs it, so a launch that succeeds pays for the frame walk alone."""
-    frame = sys._getframe(1)
+def _caller_origin(kernel: str, target: str, geometry: str, known: int = 0) -> Origin:
+    """The origin of the user's call that led here: the first frame outside the krn package, past `known` frames above
+    the caller that are krn's by construction, which the walk then never builds. Its line is read only when a failure
+    needs it, so a launch that succeeds pays for the frame walk alone."""
+    frame = sys._getframe(1 + known)
     while frame is not None and frame.f_code.co_filename.startswith(PACKAGE):
         frame = frame.f_back
     if frame is None:
@@ -186,102 +214,252 @@ def current_origin() -> Origin | None:
 @dataclass(frozen=True, slots=True)
 class Replay:
     """A prepared launch of one call, the place of each of its operands among a later call's values (the positional
-    ones, then the keywords in their order; a tensor a partial binds by the partial's place and its own among those
-    the partial binds), and the stamp of the operations its plan consulted."""
+    ones, then the keywords in their order, then the `defaults` of the parameters the call leaves out; a tensor a
+    partial binds by the partial's place and its own among those the partial binds), and the stamp of the operations
+    its plan consulted."""
 
     prepared: Prepared
     order: tuple[Place, ...]
     stamp: operation.Stamp
+    defaults: tuple[HostArgument, ...] = ()
 
     def operands(self, values: Sequence[Keyword]) -> tuple[HostArgument, ...]:
         """The operands of the prepared launch among a call's values; a number type is no operand."""
-        return tuple([value for value in placed(values, self.order) if not isinstance(value, type)])
+        held = (*values, *self.defaults) if self.defaults else values
+        return tuple([value for value in placed(held, self.order) if not isinstance(value, type)])
 
 
 type Call = tuple[tuple[HostArgument, ...], Launch | None, Mapping[str, Keyword]]
+# a held tensor's place among a call's values, its weak reference (`_gone` once a held call replayed it), view and view
+type HeldTensor = tuple[int, Callable[[], Tensor | None], tuple[View, Device], ViewDescriptor]
 
 
 class Hot:
-    """A call that repeats the very arguments of the call it was made from (`Launcher.hot`), in the context that call
-    ran in: the same launch stream, device scope and settings, the same discovery generation and operation tables, and
-    no graph recording."""
+    """A call that repeats the arguments of the call it was made from (`Launcher.hot`), in the context that call ran in:
+    the same launch stream, device scope and settings, the same discovery generation and operation tables, and no graph
+    recording. A tensor may be another of the same view on the same device, storage shared alike, as the result a
+    library call makes for each call is: the pinned launch is then held to the call's tensors (`Pinned.hold`), which
+    the hot launch holds from then on. A failure of a kernel that can fail names the call that queued the launch."""
 
     __slots__ = (
         "_bound",
         "_context",
         "_count",
         "_device",
+        "_failing",
         "_generation",
+        "_kept",
+        "_kept_at",
         "_keys",
         "_launch",
+        "_lock",
         "_name",
+        "_operations",
         "_others",
         "_pinned",
+        "_referred",
+        "_refs",
         "_replay",
-        "_stamp",
+        "_sharing",
+        "_spent",
         "_stream",
+        "_structs",
         "_tensors",
     )
+
+    @property
+    def pinned(self) -> Pinned:
+        """The pinned launch this call queues."""
+        return self._pinned
+
+    @property
+    def replayable(self) -> bool:
+        """Whether a held call may replay the launch from its operands: no struct or partial holds a tensor."""
+        return not self._structs and not self._bound
 
     def __init__(self, pinned: Pinned, stream: Stream, launcher: Launcher, replay: Replay, call: Call) -> None:
         args, launch, kwargs = call
         values = (*args, *kwargs.values())
         self._pinned, self._stream, self._device, self._name = pinned, stream, launcher.device, launcher.kernel.name
-        same = [isinstance(value, Tensor) or holds_device_values(value) for value in values]
-        self._tensors = tuple((at, weakref.ref(value)) for at, value in enumerate(values) if same[at])
-        self._bound = tuple((at, Binding(value)) for at, value in enumerate(values) if tensors_partial(value))
-        self._others = tuple(
-            (at, value) for at, value in enumerate(values) if not same[at] and not tensors_partial(value)
+        self._tensors: tuple[HeldTensor, ...] = tuple(
+            (at, weakref.ref(value), (view_key(value), value.device), value.view)
+            for at, value in enumerate(values)
+            if isinstance(value, Tensor)
         )
-        self._count, self._launch, self._keys = len(values), launch, tuple(kwargs)
+        self._structs = tuple((at, weakref.ref(value)) for at, value in enumerate(values) if holds_device_values(value))
+        self._bound = tuple((at, Binding(value)) for at, value in enumerate(values) if tensors_partial(value))
+        kept = {at for at, *_ in (*self._tensors, *self._structs, *self._bound)}
+        self._others = tuple((at, value) for at, value in enumerate(values) if at not in kept)
+        self._kept_at, self._kept = tuple(at for at, _ in self._others), tuple(value for _, value in self._others)
+        self._refer()
+        self._spent = (
+            tuple((at, _gone, view, seen) for at, _, view, seen in self._tensors),
+            (_gone,) * len(self._refs),
+        )
+        self._count, self._launch, self._keys, self._sharing = len(values), launch, tuple(kwargs), sharing(values)
         self._replay = None if not kwargs and replay.order == tuple(range(len(args))) else replay
         self._context = (current_stream.get(), current_device.get(), current_settings())
-        self._generation, self._stamp = launcher.device.generation, replay.stamp
+        self._generation = launcher.device.generation
+        # every table change counts once, so one number stands for the stamp's versions; a stale stamp never matches
+        self._operations = operation.generation() if operation.current(replay.stamp) else -1
+        self._failing = (self._name, launcher.device.target.arch, launcher.geometry) if replay.prepared.fails else None
+        self._lock = threading.Lock()
 
-    def _current(self) -> bool:
-        """Whether the context is the kept call's and its launch is still current."""
-        stream, scope, settings = self._context
+    def _hold(self, values: Sequence[Keyword]) -> None:
+        """Hold a call's own tensors and other values in place of the held call's, which they match.
+
+        The next call of the same objects is then known by them alone (`_same`). A number kept from the held call is
+        an equal one of another object, and would send every later call through the comparisons of `_match`.
+        """
+        self._tensors = tuple(
+            (at, weakref.ref(value), view, value.view)
+            for at, _, view, _ in self._tensors
+            if isinstance(value := values[at], Tensor)
+        )
+        self._kept = tuple(values[at] for at in self._kept_at)
+        self._others = tuple(zip(self._kept_at, self._kept, strict=True))
+        self._refer()
+
+    def _match(self, values: Sequence[Keyword]) -> Match | None:
+        """How `values` match the held call's (`_tensors_match`), None for a call that does not.
+
+        Each struct of tensors is the same object, each partial that binds tensors one of the same kernel over the same
+        tensors and numbers, and each other value the same (`matches_kept`).
+        """
+        if self._same(values):
+            bound = not self._bound or all(binding.binds(values[at]) for at, binding in self._bound)
+            return Match.EXACT if bound else None
         if (
-            current_stream.get() is not stream
-            or current_device.get() is not scope
-            or current_settings() is not settings
+            any(struct() is not values[at] for at, struct in self._structs)
+            or not all(binding.binds(values[at]) for at, binding in self._bound)
+            or (self._others and not all(matches_kept(held, values[at]) for at, held in self._others))
         ):
-            return False
-        return _recorder.get() is None and current_generation() == self._generation and operation.current(self._stamp)
+            return None
+        return self._tensors_match(values)
 
-    def _holds(self, values: Sequence[Keyword]) -> bool:
-        """Whether `values` are the kept call's: each tensor and each struct of tensors the same object, each partial
-        that binds tensors one of the same kernel over the same tensors and numbers, each other value the same
-        (`matches_kept`)."""
-        for at, tensor in self._tensors:
-            if tensor() is not values[at]:
-                return False
-        for at, binding in self._bound:
-            if not binding.binds(values[at]):
-                return False
-        return not self._others or all(matches_kept(held, values[at]) for at, held in self._others)
+    def _queue(self, operands: tuple[HostArgument, ...], known: int) -> None:
+        """Queue the pinned launch of `operands` on the held stream.
 
-    def _repeats(self, args: tuple[HostArgument, ...], launch: Launch | None, kwargs: Mapping[str, Keyword]) -> bool:
-        """Whether a call passes the very values of the kept one."""
-        values = (*args, *kwargs.values()) if kwargs else args
-        if (
+        `known` frames above the caller are krn's.
+        """
+        self._device.require_open()
+        self._stream.admit(self._name, operands)
+        record_launch_device(self._device)
+        if self._failing is None:
+            self._pinned(operands)
+            return
+        token = _origin.set(_caller_origin(*self._failing, known=known))
+        try:
+            self._pinned(operands)
+        finally:
+            _origin.reset(token)
+
+    def _refer(self) -> None:
+        """The weak references to the held tensors and structs, and the places among a call's values of those and then
+        of the other values, that `_same` compares."""
+        held = (*self._tensors, *self._structs)
+        self._refs = tuple(ref for _, ref, *_ in held)
+        self._referred = (*(at for at, *_ in held), *self._kept_at)
+
+    def _same(self, values: Sequence[Keyword]) -> bool:
+        """Whether every tensor, struct and other value of the held call is the very object of `values`, which matches
+        it exactly: the comparisons run over the kept tuples in C, so a repeat of the same call pays no frame a
+        value."""
+        kept = (*[ref() for ref in self._refs], *self._kept)
+        return all(map(is_, kept, [values[at] for at in self._referred], strict=True))
+
+    def _shaped(self, values: Sequence[Keyword], launch: Launch | None, kwargs: Mapping[str, Keyword]) -> bool:
+        """Whether a call passes as many values as the held one, under the same keywords and geometry."""
+        return not (
             len(values) != self._count
             or ((kwargs or self._keys) and tuple(kwargs) != self._keys)
             or (launch is not self._launch and launch != self._launch)
-        ):
-            return False
-        return self._holds(values)
+        )
 
-    def take(self, args: tuple[HostArgument, ...], launch: Launch | None, kwargs: Mapping[str, Keyword]) -> bool:
-        """Queue the pinned launch when this call repeats the kept one in its context, else return False."""
-        if not self._repeats(args, launch, kwargs) or not self._current():
-            return False
-        self._device.require_open()
-        operands = args if self._replay is None else self._replay.operands((*args, *kwargs.values()))
-        self._stream.admit(self._name, operands)
-        record_launch_device(self._device)
-        self._pinned(operands)
-        return True
+    def _tensors_match(self, values: Sequence[Keyword]) -> Match | None:
+        """EXACT when each tensor of `values` is the held one, SIMILAR or None when some are others.
+
+        SIMILAR is a call whose other tensors are each of the held one's view and device and share storage as the held
+        ones did.
+        """
+        found = Match.EXACT
+        for at, tensor, view, seen in self._tensors:
+            if tensor() is not (value := values[at]):
+                if not same_view(value, view, seen):
+                    return None
+                found = Match.SIMILAR
+        return found if found is Match.EXACT or sharing(values) == self._sharing else None
+
+    def current(self) -> bool:
+        """Whether the context is the kept call's and no operation table changed since."""
+        stream, scope, settings = self._context
+        return (
+            current_stream.get() is stream
+            and current_device.get() is scope
+            and current_settings() is settings
+            and _recorder.get() is None
+            and current_generation() == self._generation
+            and operation.generation() == self._operations
+        )
+
+    def operands(self, args: tuple[HostArgument, ...], kwargs: Mapping[str, Keyword]) -> tuple[HostArgument, ...]:
+        """The operands the pinned launch takes for a call of `args` and `kwargs` (`take` builds them inline)."""
+        return args if self._replay is None else self._replay.operands((*args, *kwargs.values()))
+
+    def replay(self, operands: tuple[HostArgument, ...]) -> None:
+        """Queue the pinned launch held to `operands`, as a held library call does (`krn.lib.held`).
+
+        `operands` are tensors of the views of the launch's own, in the order its operands take them. The launch holds
+        them from then on, while the references `_same` compares keep no tensor, so a later call of the kernel is
+        matched by its views.
+        """
+        with self._lock:
+            self._pinned.hold(operands)
+            self._tensors, self._refs = self._spent
+            self._queue(operands, known=2)  # this method and the held call's
+
+    def take(
+        self, args: tuple[HostArgument, ...], launch: Launch | None, kwargs: Mapping[str, Keyword]
+    ) -> Match | None:
+        """Queue the pinned launch when this call matches the held one in its context, and say how it matched.
+
+        None for a call it does not take. SIMILAR is a call of other tensors, which it holds from then on."""
+        values = (*args, *kwargs.values()) if kwargs else args
+        if not self._shaped(values, launch, kwargs):
+            return None
+        with self._lock:
+            if (match := self._match(values)) is None or not self.current():
+                return None
+            operands = args if self._replay is None else self._replay.operands(values)
+            if match is Match.SIMILAR:
+                if not self._pinned.takes(operands):
+                    return None
+                self._pinned.hold(operands)
+                self._hold(values)
+            self._queue(operands, known=3)  # this method, `take` and the kernel's call
+        if (recording := held_call.get()) is not None:
+            recording.launched(self, operands)
+        return match
+
+    def takes(self, operands: tuple[HostArgument, ...]) -> bool:
+        """Whether the pinned launch takes `operands`, tensors of the views of its own (`Pinned.takes`)."""
+        return self._pinned.takes(operands)
+
+
+def same_view(value: Keyword, held: tuple[View, Device], seen: ViewDescriptor) -> TypeGuard[Tensor]:
+    """Whether `value` is of the held tensor's own type, a tensor's, and has its view and device.
+
+    At once when it holds the very view the held one did, as each tensor a device allocates of one shape and type does,
+    else by comparing.
+    """
+    (kind, *_), device = held
+    if type(value) is not kind or not isinstance(value, Tensor):
+        return False
+    return (value.view is seen and value.device is device) or (view_key(value), value.device) == held
+
+
+def _gone() -> None:
+    """The reference a held launch keeps for a tensor a held call replayed: it names no object."""
 
 
 @contextmanager
@@ -362,7 +540,8 @@ class Launcher[**P]:
         backend, without launching it."""
         arguments = self.arguments(*args, **kwargs)
         ir, lowered = self.plan(arguments)
-        trace = self._traces[self._key(arguments)]
+        key = self._current_key(arguments)
+        trace = self._traces[key]
         explicit = self.launch is not None
         values = operands(ir, arguments)
         geometry = self._geometry(ir, values)
@@ -380,7 +559,7 @@ class Launcher[**P]:
         launch = geometry if lowered.launch is None else _planned_geometry(lowered.launch, _entry_scalars(ir, values))
         return Explanation(
             kernel=ir.name,
-            cache=sha256(repr(self._key(arguments)).encode()).hexdigest()[:16],
+            cache=sha256(repr(key).encode()).hexdigest()[:16],
             target=self.device.target.arch,
             space=tuple(map(space_text, ir.space)),
             geometry={
@@ -478,21 +657,27 @@ class Launcher[**P]:
     def replay_of(
         self, args: tuple[HostArgument, ...], kwargs: Mapping[str, HostArgument], names: tuple[str, ...]
     ) -> Replay | None:
-        """The prepared launch of the call of `args` and `kwargs`, which `replay` queues for later calls."""
+        """The prepared launch of the call of `args` and `kwargs`, which `replay` queues for later calls.
+
+        A parameter the call leaves out takes its default, which the replay holds after the call's values.
+        """
         arguments = self.arguments(*args, **kwargs)
         if (found := self._repeated(arguments) or self._similar(arguments)) is None:
             return None
         repeat = found[0]
         called = {name: place for place, name in enumerate((*self._names[: len(args)], *names))}
+        omitted: dict[str, int] = {}
         order: list[Place] = []
         for place in repeat.places:
             position, bound = (place, None) if isinstance(place, int) else place
-            if (at := called.get(self._names[position])) is None:
-                return None
-            order.append(at if bound is None else (at, bound))
+            name = self._names[position]
+            if (slot := called.get(name)) is None:
+                slot = omitted.setdefault(name, len(called) + len(omitted))
+            order.append(slot if bound is None else (slot, bound))
         if (prepared := repeat.staged.prepare()) is None:
             return None
-        return Replay(prepared=prepared, order=tuple(order), stamp=repeat.stamp)
+        defaults = tuple(arguments[name] for name in omitted)
+        return Replay(prepared=prepared, order=tuple(order), stamp=repeat.stamp, defaults=defaults)
 
     def replay(self, replay: Replay, operands: tuple[HostArgument, ...]) -> bool:
         """Queue `replay` on `operands`, taken by its `order` from a call that matched its own."""
@@ -512,7 +697,7 @@ class Launcher[**P]:
         """The hot launch of a call `replay` serves: its prepared launch pinned to the call's own tensors."""
         args, _, kwargs = call
         operands = replay.operands((*args, *kwargs.values()))
-        if replay.prepared.fails or _recorder.get() is not None:
+        if _recorder.get() is not None:
             return None
         stream = self._stream(operands)
         if (pinned := replay.prepared.pin(stream, operands)) is None:
@@ -581,26 +766,25 @@ class Launcher[**P]:
         return found[0], found[1]
 
     def planned(self, arguments: Mapping[str, HostArgument]) -> Built:
-        """The plan of `plan`, with the stamp of the operations its capture consulted."""
+        """The plan of `plan`, with the stamp of the operations its capture consulted.
+
+        A key's plan lays the grid out as the kernel tiles it, and serves every call of the key whose grid the device
+        launches that way. A call whose grid it does not (ten times the rows, past the blocks an NVIDIA GPU takes along
+        y) takes a plan built for it, where the grid pass folds the grid onto x. A folded plan holds the grid of the
+        call it was built for, so it serves the calls of those exact extents alone."""
         self.check(arguments)
-        base = self._base(arguments)
-        key = self._key(arguments)
         with self._lock:
-            if key not in self._plans or not operation.current(self._plans[key][4]):
-                with operation.recording() as consulted:
-                    ir, lowered, trace, keyed = self._build(arguments, self._keyed_values(base, arguments))
-                stamp = operation.stamp_of(consulted)
-                self._keyed[base] = tuple(name for name, _ in keyed)
-                key = self._key(arguments)
-                self._plans[key] = (ir, lowered, empty_mean_extents(ir), bulk_tensors(ir), stamp)
-                self._traces[key] = trace
+            key = self._plan_key(arguments)
             found = self._plans[key]
         note_touched(found[0])
         if found[2]:
             space.check_empty_means(found[0], found[2], tuple(operands(found[0], arguments).values()))
         check_bulk_views(found[3], arguments)
         _refuse_adopted(found[0], arguments)
-        return found
+        if key != self._key(arguments) or self._launches(found, arguments):
+            return found
+        with self._lock:
+            return self._plans[self._build_under(arguments, exact=True)]
 
     def adopt(self, ir: IrKernel, arguments: Mapping[str, HostArgument]) -> dict[str, HostArgument]:
         """The arguments with each Python number on a scalar parameter converted to that parameter's type by the
@@ -614,6 +798,58 @@ class Launcher[**P]:
         capture of that signature folded, so a plan built for n=1024 serves n=2048 only where n was not folded."""
         base = self._base(arguments)
         return base, tuple(self._keyed_values(base, arguments).items())
+
+    def _exact_key(self, arguments: Mapping[str, HostArgument]) -> Hashable:
+        """The key of a plan that serves these arguments' extents and numbers alone.
+
+        A plan with a folded grid is one."""
+        exact = tuple(
+            tuple(value.shape) if isinstance(value, np.ndarray | Tensor) else value
+            for value in arguments.values()
+            if isinstance(value, np.ndarray | Tensor | int | float)
+        )
+        return self._key(arguments), exact
+
+    def _plan_key(self, arguments: Mapping[str, HostArgument]) -> Hashable:
+        """The key of the plan these arguments take first, built where there is none.
+
+        It is the plan of their exact extents where there is one, else the plan of their specialization key. The caller
+        holds the lock."""
+        current = self._current_key(arguments)
+        return self._build_under(arguments, exact=False) if current is None else current
+
+    def _current_key(self, arguments: Mapping[str, HostArgument]) -> Hashable | None:
+        """The key of the current plan of these arguments' exact extents, else of their key, if any."""
+        for key in (self._exact_key(arguments), self._key(arguments)):
+            if key in self._plans and operation.current(self._plans[key][4]):
+                return key
+        return None
+
+    def _build_under(self, arguments: Mapping[str, HostArgument], *, exact: bool) -> Hashable:
+        """Build the plan of these arguments, keep it and return its key.
+
+        The key is the one of their exact extents where `exact`, or where the grid pass folded the plan's grid, which
+        then holds the grid of this call; else their specialization key. The caller holds the lock."""
+        base = self._base(arguments)
+        with operation.recording() as consulted:
+            ir, lowered, trace, keyed = self._build(arguments, self._keyed_values(base, arguments))
+        stamp = operation.stamp_of(consulted)
+        self._keyed[base] = tuple(name for name, _ in keyed)
+        folded = exact or il_path.holds_grid(lowered.launch)
+        key = self._exact_key(arguments) if folded else self._key(arguments)
+        self._plans[key] = (ir, lowered, empty_mean_extents(ir), bulk_tensors(ir), stamp)
+        self._traces[key] = trace
+        return key
+
+    def _launches(self, built: Built, arguments: Mapping[str, HostArgument]) -> bool:
+        """Whether the device launches the grid of the plan `built` at these arguments' extents."""
+        ir, lowered = built[0], built[1]
+        values = operands(ir, arguments)
+        try:
+            self.device.require_grid(ir.name, self._launched(ir, lowered, self._geometry(ir, values), values)[1])
+        except TargetError:
+            return False
+        return True
 
     def _sizes(self, arguments: Mapping[str, HostArgument]) -> tuple[Hashable, ...]:
         """The size class and chunk count of each extent of each array argument (SPEC ruling 11), never the extent: the
@@ -709,16 +945,24 @@ class Launcher[**P]:
         return event, staged
 
     def _admit(self, ir: IrKernel, lowered: Lowered, geometry: Geometry, values: Mapping[str, HostArgument]) -> None:
-        """Refuse, before the upload, a grid the device cannot launch (the one the plan launches where it sets its own,
-        as a folded grid does) and a whole-tensor reduction it cannot run."""
-        with snapshot_scope(self.snapshot):
-            planned = plan(ir, geometry, self.device.target)
-        launched = planned.grid
-        if lowered.launch is not None:
-            own = _planned_geometry(lowered.launch, _entry_scalars(ir, values))
-            launched = own.x, own.y, own.z
+        """Refuse a grid or a reduction the device cannot run, before anything is uploaded.
+
+        The grid is the one the plan launches where it sets its own, as a folded grid does, and the reduction is a
+        whole-tensor one."""
+        planned, launched = self._launched(ir, lowered, geometry, values)
         self.device.require_grid(ir.name, launched)
         self._refuse_single_block(ir, planned, values)
+
+    def _launched(
+        self, ir: IrKernel, lowered: Lowered, geometry: Geometry, values: Mapping[str, HostArgument]
+    ) -> tuple[Plan, tuple[int, int, int]]:
+        """The plan of a launch at `geometry` and the grid it launches, the lowering's own where it sets one."""
+        with snapshot_scope(self.snapshot):
+            planned = plan(ir, geometry, self.device.target)
+        if lowered.launch is None:
+            return planned, planned.grid
+        own = _planned_geometry(lowered.launch, _entry_scalars(ir, values))
+        return planned, (own.x, own.y, own.z)
 
     def _refuse_single_block(self, ir: IrKernel, planned: Plan, values: Mapping[str, HostArgument]) -> None:
         """Refuse a whole-tensor reduction this launch runs in more than one block, and one with no value."""
@@ -792,8 +1036,8 @@ class Launcher[**P]:
             folded = {**dict(captured.keyed), **numbers}
             named = operands(ir, arguments)
             extents = _entry_scalars(ir, named)
-            units = _unit_axes(ir, named)
-            lowered, trace = il_path.lowered(ir, self.backend, target, geometry, threads, folded, pins, extents, units)
+            facts = _facts(ir, named)
+            lowered, trace = il_path.lowered(ir, self.backend, target, geometry, threads, folded, pins, extents, facts)
             keep_launch(self.backend, lowered)
             return lowered.kernel, self._compiled(lowered), trace, captured.keyed
 
@@ -992,15 +1236,14 @@ def _entry_scalars(ir: IrKernel, operands_: Mapping[str, HostArgument]) -> dict[
     return found
 
 
-def _unit_axes(ir: IrKernel, operands_: Mapping[str, HostArgument]) -> tuple[tuple[str, int], ...]:
-    """The tensors of a call that step one element along some axis, and that axis: the layout class the specialization
-    is keyed by says it, so the IL may rely on it."""
+def _facts(ir: IrKernel, operands_: Mapping[str, HostArgument]) -> tuple[Facts, ...]:
+    """The facts of each tensor of a call: the layout class the specialization is keyed by says them, so the IL may
+    rely on them."""
     return tuple(
-        (name, unit)
+        Facts(name, layout.unit_axis, layout.narrow)
         for name, kind in ir.params
-        if isinstance(kind, TensorType)
-        and isinstance(argument := operands_[name], np.ndarray | Tensor)
-        and (unit := layout_of(argument).unit_axis) is not None
+        if isinstance(kind, TensorType) and isinstance(argument := operands_[name], np.ndarray | Tensor)
+        for layout in (layout_of(argument),)
     )
 
 
@@ -1022,15 +1265,18 @@ def _planned_geometry(launch: IlKernel, scalars: Mapping[str, int | float]) -> B
 
 
 def _signature(argument: HostArgument, constant: bool, declared: type | None = None) -> Hashable:
-    """What compiling depends on in one argument: an array's or a tensor's element type, rank and layout class, a
-    struct's fields by name, a bool by its value, since the capture folds every bool, and a runtime number by its
-    dtype, since the kernel reads it as data at launch."""
+    """What compiling depends on in one argument.
+
+    That is an array's or a tensor's element type, rank, layout class and whether an axis is empty, a struct's fields
+    by name, a bool by its value, since the capture folds every bool, and a runtime number by its dtype, since the
+    kernel reads it as data at launch, with a plain int's sign: a count of 1 or more, as an extent of an array with no
+    empty axis is, needs no check where it divides (`Guarded`)."""
     if isinstance(argument, bool | np.bool_):
         return bool, bool(argument)
     if isinstance(argument, np.ndarray):
-        return argument.dtype, argument.ndim, layout_of(argument).specialization
+        return argument.dtype, argument.ndim, layout_of(argument).specialization, 0 in argument.shape
     if isinstance(argument, Tensor):
-        return argument.dtype, len(argument.shape), layout_of(argument).specialization
+        return argument.dtype, len(argument.shape), layout_of(argument).specialization, 0 in argument.shape
     if isinstance(argument, Form):
         return Form, argument.function.__module__, argument.function.__qualname__
     if is_dataclass(argument) and not isinstance(argument, type):
@@ -1039,6 +1285,8 @@ def _signature(argument: HostArgument, constant: bool, declared: type | None = N
         )
     if constant:
         return _constant(argument, declared)
+    if isinstance(argument, int):
+        return int, argument > 0
     return argument.dtype if isinstance(argument, Scalar) else type(argument)
 
 

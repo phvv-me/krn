@@ -16,7 +16,7 @@ from pathlib import Path
 
 from ._values import value
 from .callee import Callee, Guard, Synchronized
-from .capacity import CPUAllocation
+from .capacity import CPUAllocation, shared_memory_budget
 from .capacity import host_memory_budget as host_memory_budget
 from .foreign import Run
 from .host_julia import JuliaRun
@@ -245,7 +245,7 @@ class GenericHost(Host):
                 gpu=gpu_name("apple", name),
                 index=0,
                 kind="gpu",
-                memory_bytes=host_memory_budget(),
+                memory_bytes=shared_memory_budget(),
                 name=name,
                 vendor="apple",
                 hardware_id=UNKNOWN,
@@ -256,7 +256,7 @@ class GenericHost(Host):
             gpu=None,
             index=None,
             kind="cpu",
-            memory_bytes=host_memory_budget(),
+            memory_bytes=shared_memory_budget(),
             name=platform.processor() or platform.machine(),
             vendor="unknown",
             hardware_id=UNKNOWN,

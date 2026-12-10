@@ -50,9 +50,6 @@ class CoreStream(NativeStream):
     def __init__(self, core: Core, *, owned: bool = False) -> None:
         self.core, self._owned, self._capturing = core, owned, False
         self._handle = int(core.handle)
-        self._sizes: dict[int, int] = {}
-        self._spare: dict[int, list[int]] = {}
-        self._lock = threading.Lock()
         if owned:
             CoreStream._owned_streams[self.handle] = self
 
@@ -117,19 +114,6 @@ class CoreStream(NativeStream):
 
     def zero(self, address: int, nbytes: int) -> None:
         check(cu.cuMemsetD8Async(address, 0, nbytes, self.core.handle)[0], "cuMemsetD8Async")
-
-    def download(self, address: int, nbytes: int) -> int:
-        with self._lock:
-            spare = self._spare.get(nbytes)
-            host = spare.pop() if spare else None
-        if host is None:
-            status, allocated = cu.cuMemHostAlloc(nbytes, 0)
-            check(status, "cuMemHostAlloc")
-            host = int(allocated)
-            with self._lock:
-                self._sizes[host] = nbytes
-        check(cu.cuMemcpyDtoHAsync(host, address, nbytes, self.core.handle)[0], "cuMemcpyDtoHAsync")
-        return host
 
     def lease_mapped(self, nbytes: int) -> tuple[int, int]:
         return MAPPED_POOL.lease(nbytes)

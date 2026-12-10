@@ -3,7 +3,7 @@
 import pytest
 import torch
 from kbench import setup
-from kbench.tensors import best_device
+from kbench.tensors import best_device, hold, to_numpy
 
 
 def transpose(x: torch.Tensor) -> torch.Tensor:
@@ -15,4 +15,4 @@ def check(data, bench):
     if (name := best_device()) is None:
         pytest.skip("unsupported: torch has neither a CUDA nor an MPS device here")
     (x,) = data.inputs
-    data.check(bench(transpose)(torch.as_tensor(x, device=name)).cpu().numpy())
+    data.check(to_numpy(bench(transpose)(hold(x, name))))

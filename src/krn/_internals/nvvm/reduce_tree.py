@@ -2,7 +2,7 @@ from collections.abc import Callable
 
 from ...compiler.dtypes import F32
 from ...compiler.heuristics import valid_lanes
-from ...compiler.ir import Blocked, Expr, Reduce, Reduction
+from ...compiler.ir import Blocked, Expr, Fn, Reduce, Reduction
 from ...compiler.lanes import LayoutKind, lane_map
 from ...errors import TargetError
 from ...frontend.blocks import BLOCK_TEMPLATES, BlockKind
@@ -11,6 +11,7 @@ from .distribute import TREE_DTYPES, Distribution
 from .function import Function
 from .literal import Literal
 from .llvm_type import TARGET
+from .math_functions import MathFunctions
 
 WORD_BYTES = 4
 FULL_MASK = "-1"
@@ -90,19 +91,17 @@ class LaneTree:
             )
 
     def _combine(self, function: Function, op: Reduction, previous: str, value: str) -> str:
-        """`previous` then `value`: a sum, a product, or a maximum or minimum that keeps a NaN it already holds, and on
-        a tie keeps the value. An integer tree only adds."""
+        """`previous` then `value` under `op`, or their sum in an integer tree.
+
+        A float maximum or minimum is the math function, which keeps a NaN of either."""
         if self.integer:
             return function.compute(f"add i32 {previous}, {value}")
         match op:
             case Reduction.PROD:
                 return function.compute(f"fmul float {previous}, {value}")
             case Reduction.MAX | Reduction.MIN:
-                ordered = "ogt" if op is Reduction.MAX else "olt"
-                beats = function.compute(f"fcmp {ordered} float {previous}, {value}")
-                unordered = function.compute(f"fcmp uno float {previous}, {previous}")
-                keep = function.compute(f"or i1 {beats}, {unordered}")
-                return function.compute(f"select i1 {keep}, float {previous}, float {value}")
+                extremum = Fn.MAXIMUM if op is Reduction.MAX else Fn.MINIMUM
+                return MathFunctions(function).extremum(extremum, F32, (previous, value))
             case _:
                 return function.compute(f"fadd float {previous}, {value}")
 

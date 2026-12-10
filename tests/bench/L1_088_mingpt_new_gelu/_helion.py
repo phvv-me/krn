@@ -1,5 +1,5 @@
-"""MinGPT's tanh GELU, 0.5 x (1 + tanh(sqrt(2/pi) (x + 0.044715 x^3))), in float32 with Helion: 16 by 1024 tiles over
-the input, ragged tiles masked by the compiler, FMA contraction off."""
+"""MinGPT's tanh GELU, 0.5 x (1 + tanh(sqrt(2/pi) (x + 0.044715 x^3))), with Helion: 16 by 1024 tiles over the input,
+ragged tiles masked by the compiler, FMA contraction off."""
 
 import helion
 import helion.language as hl
@@ -7,6 +7,7 @@ import pytest
 import torch
 from helion.autotuner.config_fragment import BooleanFragment
 from kbench import setup
+from kbench.tensors import hold, to_numpy
 
 
 @helion.kernel(config=helion.Config(block_sizes=[16, 1024], num_warps=4, _triton_config_enable_fp_fusion=False))
@@ -31,4 +32,4 @@ def check(data, bench):
     if not torch.cuda.is_available():
         pytest.skip("unsupported: helion needs a CUDA device here")
     (x,) = data.inputs
-    data.check(bench(new_gelu)(torch.as_tensor(x, device="cuda")).cpu().numpy())
+    data.check(to_numpy(bench(new_gelu)(hold(x, "cuda"))))

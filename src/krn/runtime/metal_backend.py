@@ -3,6 +3,7 @@ import logging
 import mmap
 import os
 import platform
+import sys
 import threading
 import weakref
 from collections import deque
@@ -45,10 +46,11 @@ from ..lib.host_tensor import HostTensor
 from ..profile.providers.apple.tracer import is_observing, observe
 from ..types.numbers.floating import FloatingPoint, Selector
 from ..types.numbers.scalar import Scalar
+from . import held_calls
 from .api import HostArgument, require_byte_range
 from .arguments import (
     CARD_NUMPY,
-    dtype_name,
+    card_types,
     host_element,
     host_view,
     numpy_dtype,
@@ -57,7 +59,8 @@ from .arguments import (
     require_dims,
 )
 from .completion import Completion, Held, Joined, Keeper, Waiter
-from .constants import TENSORS_BUDGET, TENSORS_IDLE
+from .constants import TENSORS_BUDGET
+from .dense_views import DenseViews
 from .host import Device, Event, Graph, Stream, current_stream
 from .interop import ArrayExport, HostMemory, host_export
 from .metal_graph import USAGE, MetalGraph, MetalReplay
@@ -326,6 +329,8 @@ class AppleStream(Stream, MetalStream):
         self._copies = HostCopies()
         self._prints = HostCopies()
         self._captured: list[Dispatch] | None = None
+        self._due: deque[AppleEvent] = deque()
+        self._due_lock = threading.Lock()
         debug.watch(self)
 
     @property
@@ -430,6 +435,7 @@ class AppleStream(Stream, MetalStream):
     def wait(self, event: Event) -> None:
         """Nothing is encoded: the event's command buffer is committed before any this stream queues from here on,
         as every stream appends to the device's one open buffer and commits in queue order."""
+        held_calls.spoil()
         self._refuse_capture("a wait on an event")
         if isinstance(event, Joined):
             for member in event.members:
@@ -449,11 +455,18 @@ class AppleStream(Stream, MetalStream):
 
     def keep_launch(self, name: str, arguments: tuple[Held, ...], nbytes: int = 0) -> None:
         """Hold a launch's arguments until a marker after it has completed; the device reads them until then. A captured
-        launch holds nothing: its graph keeps the buffers and pipelines it reads."""
-        if self.capturing:
+        launch holds nothing: its graph keeps the buffers and pipelines it reads.
+
+        A marker that comes due first settles the launches of the due markers the device has completed, as a CUDA
+        stream does: nothing waits on those, so a loop that never syncs through krn would keep every launch's error
+        buffer. A failure they hold waits for the next sync, wait or read, and a faulted marker settles nothing."""
+        if self.capturing or not self._keeper.keep(name, arguments, nbytes):
             return
-        if self._keeper.keep(name, arguments, nbytes):
-            self.record()
+        with self._due_lock:
+            while self._due and self._due[0].done():
+                if (event := self._due.popleft()).command.status() == COMPLETED:
+                    self._expected.passed(event.covered)
+            self._due.append(self.record())
 
     def _refuse_capture(self, what: str) -> None:
         """Refuse `what` while a graph captures: a capture records launches for replay, so the host cannot wait for,
@@ -533,7 +546,7 @@ class AppleTensor[T: Scalar, R: Rank = Rank](MetalTensor, HostMemory, HostTensor
     ) -> None:
         self._device, self._buffer, self.shape, self._view = device, buffer, view.shape, view
         self.dtype = cast(type[T], dtype)
-        self._element, self._host_dtype = from_sketch(dtype), numpy_dtype(dtype, CARD_NUMPY)
+        self._element, self._host_dtype = card_types(dtype)
         self._storage = (
             MetalStorage(Allocation(provider=Provider.POOL, pool=device.token)) if storage is None else storage
         )
@@ -541,9 +554,13 @@ class AppleTensor[T: Scalar, R: Rank = Rank](MetalTensor, HostMemory, HostTensor
     def __repr__(self) -> str:
         return f"AppleTensor({self._host_dtype}{list(self.shape)} token {self._storage.token})"
 
+    def _alias(self, view: ViewDescriptor) -> Self:
+        return type(self)(self._device, self._buffer, self.dtype, view, self._storage)
+
     def _host_export(self) -> ArrayExport:
         """The shared bytes this tensor views, after the work that wrote them has settled on the launch stream, as
         `numpy()` waits. Unified memory is host memory, so the host reads the same bytes the GPU does."""
+        held_calls.spoil()
         refuse_sub_byte(self._element, self.device.target.arch, "export")
         stream = self.device.launch_stream()
         if self.producer is not None and self.producer is not stream:
@@ -552,12 +569,10 @@ class AppleTensor[T: Scalar, R: Rank = Rank](MetalTensor, HostMemory, HostTensor
         base = contents(self._buffer, self._view.end).ctypes.data
         return host_export(self, self._view, base, self.dtype, read_only=not self.permission.write)
 
-    def _reshape(self, shape: tuple[int, ...]) -> AppleTensor[T]:
-        return AppleTensor(self._device, self._buffer, self.dtype, self._view.reshape(shape), self._storage)
-
     def numpy(self, stream: AppleStream | None = None) -> np.ndarray:
         """Copy to a new numpy array in the view's strides, after the work that produced this tensor and the work
         queued on `stream` (default: the launch stream) have run. A failure of either raises here."""
+        held_calls.spoil()
         refuse_sub_byte(self._element, self._device.target.arch, "read back")
         stream = stream or self.device.launch_stream()
         require_stream_owner(stream.device, self.device)
@@ -569,15 +584,27 @@ class AppleTensor[T: Scalar, R: Rank = Rank](MetalTensor, HostMemory, HostTensor
             self.shape, self._host_dtype, buffer=span, offset=view.byte_offset - view.start, strides=self.strides
         )
 
-    def transpose(self, *axes: int) -> Self:
-        """The axes permuted, reversed by default, over the same buffer: a view, so no bytes move and a write through
-        either tensor lands in both."""
-        return type(self)(self._device, self._buffer, self.dtype, self._view.transpose(axes or None), self._storage)
-
 
 type Empty[T: Scalar] = (
     AppleTensor[T, L[1]] | AppleTensor[T, L[2]] | AppleTensor[FloatingPoint, L[1]] | AppleTensor[FloatingPoint, L[2]]
 )
+
+
+class _Pooled(MetalStorage):
+    """The storage of a tensor of a pooled buffer, which gives the buffer back to its pool when the last view of it
+    dies: a `__del__`, an eighth of `weakref.finalize`'s cost a tensor. A process that is exiting gives nothing back."""
+
+    _finalizing = staticmethod(sys.is_finalizing)  # a module's globals are gone while the interpreter exits
+
+    def __del__(self) -> None:
+        if not self._finalizing():
+            self._pool.give(self._nbytes, self._buffer)
+
+    def __init__(
+        self, allocation: Allocation, pool: SharedBufferPool[MTLBuffer], buffer: MTLBuffer, nbytes: int
+    ) -> None:
+        super().__init__(allocation)
+        self._pool, self._buffer, self._nbytes = pool, buffer, nbytes
 
 
 class AppleGPUDevice(Device, MetalDevice):
@@ -592,6 +619,8 @@ class AppleGPUDevice(Device, MetalDevice):
         super().__init__(adapter, alias, generation)
         self.name = adapter.name
         self._allocated = 0
+        self._layouts = DenseViews(target.arch, "metal")
+        self._pool_record = Allocation(provider=Provider.POOL, pool=self.token)  # every pool tensor's, one value
         self._mtl = _device_of(adapter.registry_id)
         self.queue: MTLCommandQueue = self._mtl.newCommandQueue()
         self.commands = CommandBatch(self.queue)
@@ -601,7 +630,7 @@ class AppleGPUDevice(Device, MetalDevice):
         self._streams: weakref.WeakSet[AppleStream] = weakref.WeakSet()
         self._streams_lock = threading.Lock()
         self._pipelines: dict[str, MTLComputePipelineState] = {}
-        self.tensor_buffers = SharedBufferPool(self.buffer, idle=TENSORS_IDLE, budget=TENSORS_BUDGET)
+        self.tensor_buffers = SharedBufferPool(self.buffer, budget=TENSORS_BUDGET)
         self._pipelines_lock = threading.Lock()
 
     @property
@@ -642,7 +671,9 @@ class AppleGPUDevice(Device, MetalDevice):
     def _empty(self, dtype: Selector, *shape: int) -> AppleTensor[FloatingPoint, L[2]]: ...
     def _empty[T: Scalar](self, dtype: type[T] | Selector, *shape: int) -> Empty[T]:
         """Uninitialized memory in shared storage. A selector resolves for the target of this device."""
-        return self._allocate(dtype, require_dims(shape))
+        tensor = self._allocate(dtype, dims := require_dims(shape))
+        held_calls.allocated(tensor, dtype, dims)
+        return tensor
 
     def _numpy_dtype[T: Scalar](self, dtype: type[T]) -> np.dtype:
         return numpy_dtype(dtype, CARD_NUMPY)
@@ -652,6 +683,7 @@ class AppleGPUDevice(Device, MetalDevice):
     ) -> AppleTensor[T, R]:
         """A device copy of the span of `array`, which keeps the array's strides. The buffer is new, so no device work
         reads it yet and the copy is made at once, on the host."""
+        held_calls.spoil()
         self.require_current()
         element = host_element(array, self.target.arch, packed)
         if element.sub_byte:
@@ -670,6 +702,7 @@ class AppleGPUDevice(Device, MetalDevice):
         self, source: SupportsDLPack, dtype: type[T], *, write: bool = False, copy: bool = False
     ) -> AppleTensor[T, R]:
         """A device tensor over the memory of the host array `source` exports, with no copy."""
+        held_calls.spoil()
         self.require_current()
         refuse_sub_byte(from_sketch(dtype), self.target.arch, "import")
         array, arch = np.from_dlpack(source), self.target.arch
@@ -723,6 +756,7 @@ class AppleGPUDevice(Device, MetalDevice):
     ) -> Event:
         """The first `nbytes` bytes of `source` written into `destination` at `destination_offset`, once `after` has
         resolved and the work that wrote `source` has run."""
+        held_calls.spoil()
         self.require_current()
         if not isinstance(destination, AppleTensor) or not isinstance(source, AppleTensor):
             raise TypeError("a byte copy on the Apple GPU takes two Apple GPU tensors")
@@ -737,6 +771,7 @@ class AppleGPUDevice(Device, MetalDevice):
     def copy_out(self, destination: np.ndarray, source: Tensor) -> AppleEvent:
         """The copy of `source` back into the array `_upload` copied it from. It runs when the event settles, which
         is after the work queued before it, so the array holds the kernel's writes once the event is done."""
+        held_calls.spoil()
         self.require_current()
         if not isinstance(source, AppleTensor) or source.device is not self:
             raise TypeError(f"a copy back to host memory takes a tensor of {self.name}, not {type(source).__name__}")
@@ -812,16 +847,19 @@ class AppleGPUDevice(Device, MetalDevice):
 
     def _allocate[T: Scalar](self, dtype: type[T] | Selector, shape: tuple[int, ...]) -> AppleTensor[T, L[2]]:
         resolved = dtype.resolve(self.target) if isinstance(dtype, Selector) else dtype
-        refuse_sub_byte(from_sketch(resolved), self.target.arch, "allocate")
-        element = numpy_dtype(resolved, CARD_NUMPY)
-        view = ViewDescriptor.contiguous(
-            shape, itemsize=element.itemsize, dtype=dtype_name(element), owner="metal memory", device="metal"
-        )
-        storage = MetalStorage(Allocation(provider=Provider.POOL, pool=self.token))
-        nbytes = max(view.span_bytes, 1)
+        view, nbytes = self._layouts(resolved, shape)
+        return self._made(resolved, view, nbytes)
+
+    def _made[T: Scalar](self, dtype: type[Scalar], view: ViewDescriptor, nbytes: int) -> AppleTensor[T, L[2]]:
+        """A tensor of a pooled buffer for `view`, whose storage gives the buffer back when the last view of it dies."""
         buffer = self.tensor_buffers.lease(nbytes)
-        weakref.finalize(storage, self.tensor_buffers.give, nbytes, buffer)
-        return AppleTensor(self, buffer, resolved, view, storage)
+        return AppleTensor(self, buffer, dtype, view, _Pooled(self._pool_record, self.tensor_buffers, buffer, nbytes))
+
+    def _maker(self, dtype: type[Scalar] | Selector, *shape: int) -> Callable[[], Tensor]:
+        """`_empty` of `dtype` and `shape`, resolved now: what a held call allocates at each replay, where no call
+        records."""
+        resolved = dtype.resolve(self.target) if isinstance(dtype, Selector) else dtype
+        return partial(self._made, resolved, *self._layouts(resolved, shape))
 
     def _every_stream(self) -> list[AppleStream]:
         """The default stream, then every other stream of the device."""

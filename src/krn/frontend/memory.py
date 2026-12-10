@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from enum import StrEnum, auto
 from operator import index
 from types import CapsuleType
-from typing import TYPE_CHECKING, NoReturn, Protocol, SupportsIndex, overload, runtime_checkable
+from typing import TYPE_CHECKING, NoReturn, Protocol, SupportsIndex, get_origin, overload, runtime_checkable
 from typing import Literal as L
 
 from ..types.numbers.floating import FloatingPoint, Selector
@@ -38,6 +38,12 @@ def shape_dims(shape: Shape) -> tuple[int, ...]:
     if any(extent < 0 for extent in dims):
         raise ValueError("a tensor shape requires nonnegative extents")
     return dims
+
+
+def names_element(value: Shape | Tensor | type[Scalar] | Selector) -> bool:
+    """Whether `value` names an element type rather than a shape: a scalar class, a selector, or a parametrized type
+    such as `T.f32` (`fp[...]`), which is no class, and which a shape's reading would unpack."""
+    return isinstance(value, type | Selector) or isinstance(get_origin(value), type)
 
 
 def kernel_form_on_host(name: str, form: str, host: str) -> TypeError:
@@ -109,7 +115,7 @@ def empty(shape: Shape, dtype: type[Scalar] | None = None, *, device: DeviceArg 
     """A returned array of a kernel body: `out = empty(x.shape, dtype=T.f32)` is planned by the host for each launch and
     filled by the body, which writes each element once. `dtype` is optional: the first typed store gives it otherwise.
     """
-    if isinstance(shape, type | Selector):
+    if names_element(shape):
         raise kernel_form_on_host("empty", "dtype, shape", "krn.empty(shape, dtype=..., device=...)")
     return HOST_FACTORIES["empty"](shape, dtype=dtype, device=device)
 
@@ -125,7 +131,7 @@ def empty_like[E: Scalar, U: Scalar, R: Rank](
 def empty_like(x: Tensor, dtype: type[Scalar] | None = None, *, device: DeviceArg = None) -> Tensor:
     """A returned array of a kernel body with the shape of the array `x`, and `x`'s element type unless `dtype` names
     another; see `empty`. On the host, uninitialized memory with the shape and dtype of `x` on `device`."""
-    if isinstance(x, type | Selector):
+    if names_element(x):
         raise kernel_form_on_host("empty_like", "dtype, x", "krn.empty_like(x, dtype=..., device=...)")
     return HOST_FACTORIES["empty_like"](x, dtype=dtype, device=device)
 
@@ -156,7 +162,7 @@ def zeros(
 ) -> Tile | Tensor:
     """A tile of zeros in a kernel body; the dtype may be a type or a selector such as `acc(f16)` or `fp.mmax(16)`, or
     left out (`zeros(64, 64)`) for an accumulator that its first accumulation types."""
-    if isinstance(shape_or_dtype, type | Selector) or extent or space != Space.REGISTERS:
+    if names_element(shape_or_dtype) or extent or space != Space.REGISTERS:
         raise kernel_form_on_host("zeros", "dtype, *extent", "krn.zeros(shape, dtype=..., device=...)")
     return HOST_FACTORIES["zeros"](shape_or_dtype, dtype=dtype, device=device)
 
@@ -186,7 +192,7 @@ def full(
     device: DeviceArg = None,
 ) -> Tile | Tensor:
     """A tile of `value`, a Python number converted to the dtype with its range check, in registers or shared memory."""
-    if isinstance(shape_or_dtype, type | Selector) or extent or space != Space.REGISTERS:
+    if names_element(shape_or_dtype) or extent or space != Space.REGISTERS:
         raise kernel_form_on_host("full", "dtype, value, *extent", "krn.full(shape, value, dtype=..., device=...)")
     return HOST_FACTORIES["full"](shape_or_dtype, value, dtype=dtype, device=device)
 

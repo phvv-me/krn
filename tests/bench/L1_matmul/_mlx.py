@@ -2,8 +2,8 @@
 or `mx.tril` over the product."""
 
 import mlx.core as mx
-import numpy as np
 from kbench import setup
+from kbench.mlx import hold, to_numpy
 
 from tests.bench.L1_matmul.common import product_call
 
@@ -25,4 +25,4 @@ def product(
 
 @setup
 def check(data, bench):
-    data.check(np.array(bench(product_call(product, data.params))(*map(mx.array, data.inputs))))
+    data.check(to_numpy(bench(product_call(product, data.params))(*map(hold, data.inputs))))

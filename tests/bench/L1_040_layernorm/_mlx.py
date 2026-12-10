@@ -1,8 +1,8 @@
 """KernelBench level 1, problem 40 in MLX: layer normalization of each sample over its flattened trailing axes."""
 
 import mlx.core as mx
-import numpy as np
 from kbench import setup
+from kbench.mlx import hold, to_numpy
 
 
 def layernorm(x: mx.array) -> mx.array:
@@ -14,4 +14,4 @@ def layernorm(x: mx.array) -> mx.array:
 @setup
 def check(data, bench):
     (x,) = data.inputs
-    data.check(np.array(bench(layernorm)(mx.array(x))))
+    data.check(to_numpy(bench(layernorm)(hold(x))))

@@ -34,14 +34,16 @@ sys.path.insert(0, str(Path(__file__).parent / "common" / "py"))  # the modules 
 
 
 @cache
-def _runtime_revision(device: Device) -> str | None:
-    package = Path(krn.__file__).resolve().parent
+def _runtime_revision(device: Device, language: str) -> str | None:
+    """The runtime a cell of `language` runs on `device`. Only krn's own languages pin krn's source, so a change to krn
+    measures krn's cells again and leaves every competitor's standing."""
+    packages = (Path(krn.__file__).resolve().parent,) if languages.is_ours(language) else ()
     try:
         target = device.fingerprint
     except ImportError, OSError, RuntimeError:
         return None  # execution reports unavailable toolchains through the usual pytest case
     return resume.digest(
-        resume.environment(package, Path(__file__).parent), target, device.adapter.driver, current_settings().key
+        resume.environment(Path(__file__).parent, *packages), target, device.adapter.driver, current_settings().key
     )
 
 

@@ -327,9 +327,13 @@ class Common:
         )
 
     def types_for(self, language: str) -> tuple[str, ...]:
-        """Formats the version can actually consume, including its own additional implementations."""
-        common = self.types if language in self.typed else ()
-        return tuple(dict.fromkeys((*common, *self.types_by_language.get(language, ()))))
+        """Formats the version can actually consume, including its own additional implementations. A derived variant
+        (torch.compile) is made from its base's file, so it consumes what that file declares too."""
+        entry = languages.get(language)
+        names = (language, entry.variant_of) if entry.derive and entry.variant_of else (language,)
+        common = self.types if any(name in self.typed for name in names) else ()
+        declared = (kind for name in names for kind in self.types_by_language.get(name, ()))
+        return tuple(dict.fromkeys((*common, *declared)))
 
     def expected(self, language: str, vendor: str) -> RanOn:
         """Where `language` runs on a machine of `vendor`: this example's `[runs_on]` entry, else the registry's."""

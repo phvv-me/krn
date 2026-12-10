@@ -1,8 +1,8 @@
 """GPU MODE problem 5 in MLX: `mx.sum` of the whole vector."""
 
 import mlx.core as mx
-import numpy as np
 from kbench import setup
+from kbench.mlx import hold, to_numpy
 
 
 def total(x: mx.array) -> mx.array:
@@ -14,4 +14,4 @@ def total(x: mx.array) -> mx.array:
 @setup
 def check(data, bench):
     (x,) = data.inputs
-    data.check(np.array(bench(total)(mx.array(x))))
+    data.check(to_numpy(bench(total)(hold(x))))

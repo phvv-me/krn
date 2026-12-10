@@ -81,6 +81,7 @@ def test_layout_of_reads_the_class_of_each_view_on_the_host_and_on_every_device(
         alignment=16,
         extent_divisibility=(1, 4),
         stride_divisibility=(4, 1),
+        narrow=True,
     )
     assert layout_of(row.T) == Layout(
         order=(1, 0),
@@ -90,6 +91,7 @@ def test_layout_of_reads_the_class_of_each_view_on_the_host_and_on_every_device(
         alignment=16,
         extent_divisibility=(4, 1),
         stride_divisibility=(1, 4),
+        narrow=True,
     )
     assert layout_of(classes()["strided column slice"]) == Layout(
         order=(0, 1),
@@ -99,6 +101,7 @@ def test_layout_of_reads_the_class_of_each_view_on_the_host_and_on_every_device(
         alignment=16,
         extent_divisibility=(1, 4),
         stride_divisibility=(4, 1),
+        narrow=True,
     )
     assert layout_of(classes()["broadcast column"]) == Layout(
         order=(0,),
@@ -108,7 +111,10 @@ def test_layout_of_reads_the_class_of_each_view_on_the_host_and_on_every_device(
         alignment=16,
         extent_divisibility=(4, 4),
         stride_divisibility=(1, 16),
+        narrow=True,
     )
+    far = np.lib.stride_tricks.as_strided(np.zeros(2, np.float32), shape=(2, 2), strides=(2**33, 4))
+    assert not layout_of(far).narrow, "a view that reaches 2**31 elements needs 64-bit offsets"
     assert layout_of(misaligned()).alignment == 4
     for device in krn.devices():
         tensor = krn.tensor(row, device=device)

@@ -1,18 +1,19 @@
 """Hashing at scale in MLX: the NumPy version's steps on MLX uint32 and uint64 arrays, which wrap, evaluated before
 the result is returned. The CRC is affine over GF(2): each block's is the XOR of what its bytes add, gathered from a
-table of every position, and the CRC of as many zero bytes."""
+table of every position, and the CRC of as many zero bytes. MD5 and SHA-256 pad every row alike, then run their rounds
+on one column of uint32 words for all rows at once."""
 
 import zlib
-from functools import cache
+from functools import cache, partial
 from operator import rshift
 
 import mlx.core as mx
 import numpy as np
-import pytest
 from kbench import setup
 
 from tests.bench.H2_hash.arrays import XXH64, crc_positions, xor_columns
 from tests.bench.H2_hash.common import PRIME32, PRIME64
+from tests.bench.H2_hash.digests import Digests
 
 CHUNK = 256
 
@@ -84,12 +85,34 @@ def _crc32_blocks(blocks: mx.array, seed: int) -> mx.array:
     return crc ^ u32(zlib.crc32(bytes(length), seed))
 
 
+def _column(like: mx.array, value: int) -> mx.array:
+    return mx.full((len(like),), value, dtype=mx.uint32)
+
+
+def _message(rows: mx.array, tail: bytes) -> mx.array:
+    tail_bytes = mx.broadcast_to(mx.array(np.frombuffer(tail, np.uint8)), (len(rows), len(tail)))
+    return mx.concatenate([rows, tail_bytes], axis=1).astype(mx.uint32)
+
+
+_DIGESTS = Digests(_column, partial(mx.stack, axis=1), _message)
+
+
+def _md5_rows(rows: mx.array, _: int) -> mx.array:
+    return _DIGESTS.md5(rows)
+
+
+def _sha256_rows(rows: mx.array, _: int) -> mx.array:
+    return _DIGESTS.sha256(rows)
+
+
 HASHES = {
     "murmur3_32": _murmur3_32,
     "xxh32": _xxh32,
     "xxh64": _xxh64,
     "xxh64_rows": _xxh64_rows,
     "crc32_blocks": _crc32_blocks,
+    "md5_rows": _md5_rows,
+    "sha256_rows": _sha256_rows,
 }
 
 
@@ -101,8 +124,6 @@ def _hashed(name: str, x: mx.array, seed: int) -> mx.array:
 
 @setup
 def check(data, bench):
-    if data.params["hash"] in ("md5_rows", "sha256_rows"):
-        pytest.skip("unsupported: MD5 and SHA-256 are not written for this language yet")
     (x,) = data.inputs
     hashes = np.array(bench(_hashed)(data.params["hash"], mx.array(x), data.params["seed"]))
     wide = hashes.dtype == np.uint64

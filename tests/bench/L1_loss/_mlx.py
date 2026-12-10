@@ -1,8 +1,8 @@
 """KernelBench level 1, the losses in MLX, each from array arithmetic."""
 
 import mlx.core as mx
-import numpy as np
 from kbench import setup
+from kbench.mlx import hold, to_numpy
 
 
 def mse(predictions: mx.array, targets: mx.array) -> mx.array:
@@ -67,5 +67,5 @@ VERSIONS = {
 @setup
 def check(data, bench):
     scaled = data.params["loss"] == "kl_div"
-    held = (mx.array(x / x.sum(axis=1, keepdims=True) if scaled else x) for x in data.inputs)
-    data.check(np.array(bench(VERSIONS[data.problem])(*held)))
+    held = (hold(x / x.sum(axis=1, keepdims=True) if scaled else x) for x in data.inputs)
+    data.check(to_numpy(bench(VERSIONS[data.problem])(*held)))

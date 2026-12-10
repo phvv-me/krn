@@ -529,13 +529,15 @@ class AppleSimdgroupBarrier(VendorOp):
 
 @node
 class AppleSimdgroupLoad(VendorOp):
-    """An 8x8 block of `elem`s from `src`, a pointer to the block's first element, rows `stride` elements apart."""
+    """An 8x8 block of `elem`s from `src`, a pointer to the block's first element, rows `stride` elements apart, or
+    its columns where `transposed` (Metal's `transpose_matrix`)."""
 
     mnemonic: ClassVar[str] = "apple.simdgroup_load"
 
     elem: MatrixElement
     src: Value
     stride: Value
+    transposed: bool = False
 
 
 @node

@@ -2,7 +2,8 @@
 the replay timed and checked bit for bit against a direct launch of the same chain, then against the reference of
 common.py. A consumer stream that waits on an event the producer stream recorded then copies what the producer wrote,
 checked bit for bit too. The graph and streams of torch.cuda (torch 2.15, docs/source/notes/cuda.rst, CUDA Graphs);
-the output is cleared before the timed replays, so a replay that recomputes nothing cannot pass."""
+the output is cleared before the timed replays, so a replay that recomputes nothing cannot pass. A half input is read
+in its own type and the chain runs in float32, as krn's version does."""
 
 import numpy as np
 import pytest
@@ -12,7 +13,7 @@ from kbench.tensors import hold, to_numpy
 
 
 def chain(x: torch.Tensor) -> torch.Tensor:
-    y = x * 2.0 + 1.0
+    y = x.float() * 2.0 + 1.0
     return y * y
 
 

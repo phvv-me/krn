@@ -144,6 +144,23 @@ def numpy_dtype[S: Scalar](dtype: type[S], table: Mapping[Dtype, np.dtype] = NUM
     return found
 
 
+_CARD_TYPES: dict[int, tuple[type[Scalar], tuple[Dtype, np.dtype]]] = {}
+
+
+def card_types(dtype: type[Scalar]) -> tuple[Dtype, np.dtype]:
+    """A krn type's dtype and the numpy dtype a card's arrays hold it as, found by the type's identity.
+
+    Every tensor a device makes asks, and hashing a type of `krn.T` walks its arguments. An entry keeps its type, so its
+    id holds.
+    """
+    try:
+        return _CARD_TYPES[id(dtype)][1]
+    except KeyError:
+        found = from_sketch(dtype), numpy_dtype(dtype, CARD_NUMPY)
+        _CARD_TYPES[id(dtype)] = (dtype, found)
+        return found
+
+
 def _numpy_dtype[S: Scalar](dtype: type[S], table: Mapping[Dtype, np.dtype]) -> np.dtype:
     try:
         element = from_sketch(dtype)

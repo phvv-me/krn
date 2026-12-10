@@ -1,5 +1,7 @@
+import gc
 import logging
-from collections.abc import Callable, Hashable, Sequence
+from collections.abc import Callable, Generator, Hashable, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field, is_dataclass
 from functools import partial
 from time import perf_counter
@@ -9,9 +11,12 @@ from .._internals.budget import BoundedMap
 from ..errors import CaptureError
 from ..facts.targets import Condition, Level, Vendor
 from ..frontend.tensor import Tensor
-from ..runtime.api import Device, current_stream, place
+from ..runtime.api import Device, current_device, current_stream, place
+from ..runtime.held_calls import active
 from ..runtime.settings import current_settings
 from .candidates import Declined
+from .constants import CONTEST_MILLISECONDS, FAR, MILLISECONDS_PER_SECOND
+from .held import Held, Returned
 
 log = logging.getLogger(__name__)
 REFUSALS = (Declined, CaptureError, NotImplementedError)
@@ -36,34 +41,28 @@ def size_classes[**P](*values: P.args, **named: P.kwargs) -> Hashable:
     )
 
 
-def _fastest[R](run: Callable[[], R], wait: Callable[[], None]) -> float:
-    """The seconds a call of `run` takes in steady state. A first run, which compiles what the body compiles, is not
-    counted; a second one with the device waited for sizes a batch of calls that lasts `BATCH`. A library's first calls
-    are slow (MPSGraph's take 40 calls to settle), so `WARM` calls are made next unless they would take longer than
-    `BUDGET`. Then rounds are timed until two in a row are no faster than the best. A round of a body shorter than a
-    batch times a batch and one four times as long, and takes the difference over the extra calls, which leaves out the
-    wait that ends each (a quarter of a millisecond, as long as a small product); a longer body is timed on one call."""
+def _alone[R: Returned](repeats: Held[R], args: tuple, kwargs: dict) -> R:
+    """`repeats` called outside the recording of the held call that times it, so it records alone."""
+    token = active.set(None)
+    try:
+        return repeats(*args, **kwargs)
+    finally:
+        active.reset(token)
 
-    def timed(calls: int) -> float:
-        start = perf_counter()
-        for _ in range(calls):
-            run()
-        wait()
-        return perf_counter() - start
 
-    run()
-    wait()
-    first = timed(1)
+def _fastest[R](run: Callable[[], R], wait: Callable[[], None], first: float) -> float:
+    """The seconds a call of `run` takes in steady state.
+
+    `first`, the seconds of one call waited for, sizes a batch of calls that lasts `BATCH`. A library's first calls are
+    slow (MPSGraph's take 40 calls to settle), so `WARM` calls are made next unless they would take longer than
+    `BUDGET`. Then rounds (`_round`) are timed until two in a row are no faster than the best."""
+    timed = partial(_timed, run, wait)
     calls = LONG if first < SHORT else max(1, min(LONG, int(BATCH / first)))
     for _ in range(min(-(-WARM // calls), int(BUDGET / (calls * first)))):
         timed(calls)
     best, spent, settled = float("inf"), 0.0, 0
     for _ in range(ROUNDS):
-        if calls == 1:
-            seconds = timed(1)
-        else:
-            short, long = timed(calls), timed(4 * calls)
-            seconds = (long - short) / (3 * calls) if long > short else long / (4 * calls)
+        seconds = _round(timed, calls)
         settled = settled + 1 if seconds >= best * SETTLED else 0
         best, spent = min(best, seconds), spent + seconds * 5 * calls
         if settled >= 2 or spent > BUDGET:
@@ -71,25 +70,92 @@ def _fastest[R](run: Callable[[], R], wait: Callable[[], None]) -> float:
     return best
 
 
+def _raced[B, R](runs: Mapping[B, Callable[[], R]], wait: Callable[[], None]) -> dict[B, float]:
+    """Each run's seconds a call in steady state, timed in the order of the bodies.
+
+    A first run, which compiles what the body compiles, is not counted, and a body whose next run, timed, passes
+    `CONTEST_MILLISECONDS` and is `FAR` times the fastest before it has lost, with that run its time."""
+    seconds: dict[B, float] = {}
+    for body, run in runs.items():
+        run()
+        wait()
+        first = _timed(run, wait, 1)
+        cut = max(FAR * min(seconds.values(), default=float("inf")), CONTEST_MILLISECONDS / MILLISECONDS_PER_SECOND)
+        seconds[body] = first if first > cut else _fastest(run, wait, first)
+    return seconds
+
+
+def _round(timed: Callable[[int], float], calls: int) -> float:
+    """One round's seconds a call, from `timed`, which times so many calls and the wait after them.
+
+    A round of a body shorter than a batch times a batch and one four times as long, and takes the difference over the
+    extra calls, which leaves out the wait that ends each (a quarter of a millisecond, as long as a small product); a
+    longer body is timed on one call."""
+    if calls == 1:
+        return timed(1)
+    short, long = timed(calls), timed(4 * calls)
+    return (long - short) / (3 * calls) if long > short else long / (4 * calls)
+
+
+def _holds[R](run: Callable[[], R], wait: Callable[[], None]) -> bool:
+    """Whether a body holds the device past `CONTEST_MILLISECONDS` in the faster of two timed runs.
+
+    The run that made its plans is not counted, and a library's second call can still be slow."""
+    return min(_timed(run, wait, 1), _timed(run, wait, 1)) * MILLISECONDS_PER_SECOND > CONTEST_MILLISECONDS
+
+
+def _timed[R](run: Callable[[], R], wait: Callable[[], None], calls: int) -> float:
+    """The seconds `calls` runs take, the device waited for after the last and the cyclic collector off."""
+    with _uncollected():
+        start = perf_counter()
+        for _ in range(calls):
+            run()
+        wait()
+        return perf_counter() - start
+
+
+@contextmanager
+def _uncollected() -> Generator[None]:
+    """The cyclic collector off for a timing, as `timeit` keeps it, and back as it was after.
+
+    A full collection walks every object a process tracks, a million after a compile, which takes 0.3 s on a Grace
+    core, and one inside a batch read as the body's time."""
+    collecting = gc.isenabled()
+    gc.disable()
+    try:
+        yield
+    finally:
+        if collecting:
+            gc.enable()
+
+
 @dataclass(slots=True, eq=False)
-class General[**P, R]:
+class General[**P, R: Returned]:
     """A host function of device tensors with one body a class of device, as a kernel's `.on` has for its code. The
     decorated function is the portable body, krn's own kernels. `@name.on(condition)` adds a body for the devices its
     condition holds on, which calls a vendor library (`krn.lang.<vendor>.<library>`) and raises `Declined` for the
     arguments the library does not take. A call runs the fastest body that takes its arguments: the first call of a
     problem runs each body once to make its plans, times one more run of each with the device waited for, and keeps
-    the fastest for the later calls of the problem. The portable body's refusal is the call's when no body takes it.
+    the fastest for the later calls of the problem. A held function's first call (`krn.lib.held`) times each body as
+    the later calls run it, held by itself. A body whose timed run passes `CONTEST_MILLISECONDS` is kept
+    without running the bodies after it, and a later body `FAR` times slower than the fastest before it is timed no
+    further. The portable body's refusal is the call's when no body takes it.
 
     Every body has a label (`on(condition, label=...)`, the function's name by default; `own` for the portable one). A
     `pin` that names a label limits the call to that body, `"vendor"` to the bodies of the devices, and any other name
     leaves the call to the portable body, which refuses what it does not know. A call under graph capture runs the
-    portable body, since nothing is timed or run twice while a graph records."""
+    portable body, since nothing is timed or run twice while a graph records.
+
+    A call runs where the library function that makes it placed its operands (`place` checked them there): on the
+    device scope's device, else on the one its first tensor lives on. `device` names it from the arguments instead,
+    as `matmul` does for its struct of operands."""
 
     portable: Callable[P, R]
     key: Callable[P, Hashable] | None = None
     pin: Callable[[], str | None] | None = None
     own: str = "ours"
     prepare: Callable[P, Callable[[], R]] | None = None
+    device: Callable[P, Device] | None = None
     nodes: list[tuple[Condition, Callable[P, R]]] = field(default_factory=list)
     labels: dict[Callable[P, R], str] = field(default_factory=dict)
     plans: dict[Callable[P, R], Callable[P, Callable[[], R]]] = field(default_factory=dict)
@@ -115,15 +181,24 @@ class General[**P, R]:
         return register
 
     def _site(self, *args: P.args, **kwargs: P.kwargs) -> tuple[Device, tuple[str, Hashable, str | None]]:
-        """The device the call's tensors live on, a struct of tensors counted as for a launch, and the problem the
-        call is there."""
-        device = place(
-            value
-            for value in (*args, *kwargs.values())
-            if isinstance(value, Tensor) or (is_dataclass(value) and not isinstance(value, type))
-        )
+        """The device the call runs on and the problem the call is there."""
+        device = self._placed(args, kwargs)
         pinned = self.pin() if self.pin is not None else None
         return device, (device.target.arch, (self.key or size_classes)(*args, **kwargs), pinned)
+
+    def _placed(self, args: tuple, kwargs: dict) -> Device:
+        """Where the call runs: the `device` hook's device, else the device scope's, else the first tensor's.
+
+        A call with no tensor runs where a launch would place its structs of tensors."""
+        if self.device is not None:
+            return self.device(*args, **kwargs)
+        if (scope := current_device.get()) is not None:
+            return scope
+        values = (*args, *kwargs.values())
+        for value in values:
+            if isinstance(value, Tensor):
+                return value.device
+        return place(value for value in values if is_dataclass(value) and not isinstance(value, type))
 
     def _bodies(self, device: Device, pinned: str | None) -> list[Callable[P, R]]:
         """The bodies that may take a call on `device`, the portable one last, as the pin limits them."""
@@ -147,14 +222,10 @@ class General[**P, R]:
                 others = [body for body in self._bodies(device, problem[2]) if body is not kept]
                 if not others:
                     raise
-                return next(iter(self._taking(others, args, kwargs, first=True).values()))
+                return next(iter(self._taking(others, args, kwargs, device.sync, first=True).values()))
         bodies = self._bodies(device, problem[2])
-        results = self._taking(bodies, args, kwargs)
-
-        def run(body: Callable[P, R]) -> None:
-            results[body] = body(*args, **kwargs)
-
-        seconds = {body: _fastest(partial(run, body), device.sync) for body in results} if len(results) > 1 else {}
+        results = self._taking(bodies, args, kwargs, device.sync)
+        seconds = self._contest(results, args, kwargs, device.sync)
         fastest = self._first_within(seconds) if seconds else next(iter(results))
         preferred = self.chosen.setdefault(problem, fastest)
         selected = preferred if preferred in results else fastest
@@ -165,11 +236,35 @@ class General[**P, R]:
             return selected(*args, **kwargs)
         return results[selected]
 
+    def _contest(
+        self, results: dict[Callable[P, R], R], args: tuple, kwargs: dict, wait: Callable[[], None]
+    ) -> dict[Callable[P, R], float]:
+        """Each body's steady seconds on these arguments, or none for one body; its last result stays.
+
+        In a held function's first call each body is timed held by itself, as the later calls run it: krn's own body
+        replayed, and a body that calls a vendor library, which a replay cannot repeat, whole."""
+        if len(results) < 2:
+            return {}
+        repeats = {body: Held(body) for body in results} if active.get() is not None else {}
+
+        def run(body: Callable[P, R]) -> None:
+            results[body] = _alone(repeats[body], args, kwargs) if repeats else body(*args, **kwargs)
+
+        return _raced({body: partial(run, body) for body in results}, wait)
+
     def _taking(
-        self, bodies: Sequence[Callable[P, R]], args: tuple, kwargs: dict, *, first: bool = False
+        self,
+        bodies: Sequence[Callable[P, R]],
+        args: tuple,
+        kwargs: dict,
+        wait: Callable[[], None],
+        *,
+        first: bool = False,
     ) -> dict[Callable[P, R], R]:
-        """Run each of `bodies` once, only up to the first that takes the call when `first`, and return the result of
-        each that took it. With none, the refusal of the last body, the portable one, is raised."""
+        """Run each of `bodies` once and return the result of each that took the call. The runs stop at the first body
+        that takes it when `first`, else at the first whose next run, timed, holds the device past
+        `CONTEST_MILLISECONDS` (the last body's is not timed, since no body follows it). With none, the refusal of the
+        last body, the portable one, is raised."""
         results: dict[Callable[P, R], R] = {}
         refusal: Exception | None = None
         for body in bodies:
@@ -179,7 +274,7 @@ class General[**P, R]:
                 log.info("%s: %s leaves the call: %s", self.name, _named(body), refused)
                 refusal = refused
                 continue
-            if first:
+            if first or (body is not bodies[-1] and _holds(partial(body, *args, **kwargs), wait)):
                 break
         if not results and refusal is not None:
             raise refusal
@@ -218,13 +313,16 @@ class General[**P, R]:
             try:
                 run = self._prepared(body, args, kwargs)
                 run()
-                runs[body] = run
             except REFUSALS as refused:
                 log.info("%s: %s leaves the plan: %s", self.name, _named(body), refused)
                 refusal = refused
+                continue
+            runs[body] = run
+            if body is not bodies[-1] and _holds(run, device.sync):
+                break
         if not runs and refusal is not None:
             raise refusal
-        seconds = {body: _fastest(run, device.sync) for body, run in runs.items()} if len(runs) > 1 else {}
+        seconds = _raced(runs, device.sync) if len(runs) > 1 else {}
         fastest = self._first_within(seconds) if seconds else next(iter(runs))
         preferred = self.planned.setdefault(problem, fastest)
         selected = preferred if preferred in runs else fastest

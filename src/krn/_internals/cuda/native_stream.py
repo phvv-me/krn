@@ -53,11 +53,6 @@ class NativeStream(ABC):
         """Set the first `nbytes` of device memory at `address` to zero, in stream order."""
 
     @abstractmethod
-    def download(self, address: int, nbytes: int) -> int:
-        """Copy `nbytes` of device memory into page-locked host memory, in stream order, and return the host address.
-        The copy returns at once and lands once the work before it has run; release the memory with `free_host`."""
-
-    @abstractmethod
     def lease_mapped(self, nbytes: int) -> tuple[int, int]:
         """A page-locked buffer of `nbytes` mapped into the device: its host address and its device address."""
 

@@ -1,10 +1,11 @@
+import ctypes
 import itertools
 import struct
 import tempfile
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import replace
-from functools import cached_property
+from functools import cached_property, partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -32,7 +33,7 @@ from ..profile import launches
 from ..profile.launches import marked
 from ..runtime.cuda_launch import FORMATS, LaunchTensor, Number, Value, flatten
 from ..runtime.launcher import current_origin
-from ..runtime.permission import Permission
+from ..runtime.permission import OWNED, Permission
 from ..runtime.settings import current_settings
 from ..runtime.shared_pool import SharedBufferPool
 from ..runtime.storage import TensorStorage
@@ -41,6 +42,7 @@ from .backend import refuse_cluster_launch, refuse_compile_level, refuse_compile
 from .compiling import Compiling
 from .lanes import admit_lanes, value_of
 from .lowered import Lowered, launch_digest
+from .pinned import Pinned
 from .prepared import Prepared
 from .staged import Staged
 
@@ -57,6 +59,8 @@ if TYPE_CHECKING:
     from ..frontend.geometry import Geometry
     from ..runtime.api import Device, Event, Graph, HostArgument, Stream
 
+# the quiet error buffers a pinned launch of a failing kernel keeps: the launches of four of a stream's markers
+HELD_READBACKS = 1 << 10
 INLINE_BYTES = 4096
 _BUILDS = tempfile.TemporaryDirectory(prefix="krn-metal-")
 
@@ -188,7 +192,7 @@ class MetalStorage(TensorStorage):
     the stream whose queued work last wrote it, and for an imported array the producer and its array, which keep the
     memory a no-copy buffer shares alive."""
 
-    def __init__(self, allocation: Allocation, permission: Permission | None = None) -> None:
+    def __init__(self, allocation: Allocation, permission: Permission = OWNED) -> None:
         super().__init__(allocation, permission)
         self.token = next(_TOKENS)
         self.producer: MetalStream | None = None
@@ -232,10 +236,19 @@ class ErrorReadback:
         self.buffer = self.pool.lease(self.layout.nbytes)
         self.memory = contents(self.buffer, self.layout.nbytes)
         self.memory[:] = self.layout.zeros()
+        self.header = ctypes.c_uint64.from_address(self.memory.ctypes.data)
 
-    def pending(self) -> PendingLaunch:
-        """The launch that reads this buffer; it holds the buffer until it has settled."""
-        return PendingLaunch(errors=self.errors, memory=self.memory, origin=current_origin(), release=self.close)
+    def pending(self, release: Callable[[], None] | None = None) -> PendingLaunch:
+        """The launch that reads this buffer.
+
+        It holds the buffer until it has settled, then gives it to the pool unless `release` takes it."""
+        return PendingLaunch(
+            errors=self.errors,
+            memory=self.memory,
+            origin=current_origin(),
+            release=self.close if release is None else release,
+            header=self.header,
+        )
 
     def close(self) -> None:
         """Give the buffer back to the pool once its launch has settled."""
@@ -285,19 +298,25 @@ class Encoded(Staged):
     def prepare(self) -> Prepared:
         return PreparedDispatch(self)
 
-    def rebound(self, arguments: Sequence[HostArgument]) -> Encoded:
-        """The launch encoded for `arguments`, tensors of the views it was encoded for: their records are the same
-        words, so a dispatch whose every buffer is bound directly takes the new tensors' buffers in their place."""
-        if self.dispatch is None or self.device is None:
-            return self
-        dispatch = self.dispatch
+    def bound(self, arguments: Sequence[HostArgument]) -> Dispatch | None:
+        """The dispatch for `arguments`, tensors of the views it was encoded for, or None for no dispatch.
+
+        Their records are the same words, so a dispatch whose every buffer is bound directly takes the new tensors'
+        buffers in their place.
+        """
+        if (dispatch := self.dispatch) is None or self.device is None:
+            return None
         held = [argument.buffer for argument in arguments if isinstance(argument, MetalTensor)]
         kept = dispatch.buffers[len(held) :]
         if not dispatch.reached and len(kept) == (self.errors is not None) + (dispatch.sink is not None):
-            return replace(self, dispatch=replace(dispatch, buffers=(*held, *kept)))
+            return replace(dispatch, buffers=(*held, *kept))
         read = _placeholder(self.device, self.errors)
-        bound, block, reached = Bindings(self.abi, arguments).addressed(self.device, read)
-        return replace(self, dispatch=replace(self.dispatch, buffers=bound, block=block, reached=reached))
+        buffers, block, reached = Bindings(self.abi, arguments).addressed(self.device, read)
+        return replace(dispatch, buffers=buffers, block=block, reached=reached)
+
+    def rebound(self, arguments: Sequence[HostArgument]) -> Encoded:
+        """The launch encoded for `arguments`, tensors of the views it was encoded for (`bound`)."""
+        return self if (dispatch := self.bound(arguments)) is None else replace(self, dispatch=dispatch)
 
     def _reading(self, dispatch: Dispatch, buffer: MTLBuffer, arguments: Sequence[HostArgument]) -> Dispatch:
         """The dispatch with `buffer` as its error buffer: the last buffer it binds, or the last address of its inline
@@ -326,18 +345,22 @@ class PreparedDispatch(Prepared):
     def pin(self, stream: Stream, arguments: Sequence[HostArgument]) -> PinnedDispatch | None:
         """The launch held to `arguments` on `stream`: its dispatch bound to their buffers once."""
         encoded = self._encoded.rebound(arguments)
-        if encoded.errors is not None or (dispatch := encoded.dispatch) is None or dispatch.sink is not None:
+        if (dispatch := encoded.dispatch) is None or dispatch.sink is not None:
             return None
-        return PinnedDispatch(dispatch, stream, encoded, self)
+        if encoded.errors is None:
+            return PinnedDispatch(dispatch, stream, encoded, self)
+        if dispatch.reached or encoded.device is None:
+            return None
+        return PinnedFailing(dispatch, stream, encoded, self)
 
     def start(self, stream: Stream, arguments: Sequence[HostArgument]) -> None:
         self._encoded.rebound(arguments).start(stream, arguments)
 
 
-class PinnedDispatch:
+class PinnedDispatch(Pinned):
     """A prepared Metal launch held to one call's tensors on one stream (`PreparedDispatch.pin`)."""
 
-    __slots__ = ("_dispatch", "_name", "_prepared", "_stream", "_written")
+    __slots__ = ("_dispatch", "_encoded", "_name", "_prepared", "_stream", "_written")
 
     def __call__(self, arguments: tuple[HostArgument, ...]) -> None:
         if launches.session is not None:
@@ -348,8 +371,59 @@ class PinnedDispatch:
         self._stream.keep_launch(self._name, arguments)
 
     def __init__(self, dispatch: Dispatch, stream: Stream, encoded: Encoded, prepared: Prepared) -> None:
-        self._dispatch, self._stream, self._prepared = dispatch, stream, prepared
+        self._dispatch, self._stream, self._prepared, self._encoded = dispatch, stream, prepared, encoded
         self._name, self._written = encoded.name, encoded.written
+
+    def hold(self, arguments: Sequence[HostArgument]) -> None:
+        """Bind the dispatch to the buffers of `arguments` in place of the held ones (`Encoded.bound`)."""
+        if (dispatch := self._encoded.bound(arguments)) is not None:
+            self._dispatch = dispatch
+
+    def takes(self, arguments: Sequence[HostArgument]) -> bool:
+        """Always: a dispatch binds any buffer, at any address."""
+        return True
+
+
+class PinnedFailing(PinnedDispatch):
+    """A pinned Metal launch of a kernel that can fail, whose dispatch binds the error buffer as its last buffer.
+
+    Each launch binds an error buffer of its own, and the marker that settles the launch gives it back: to this launch
+    while no record was written in it, so its header is still zero and the next launch binds it as it is, with the
+    dispatch that binds it, else to the pool. A launch then leases no buffer, zeroes none and encodes nothing anew, as
+    `HeldFailures` does on CUDA; before, such a kernel was never pinned and each launch bound and zeroed a buffer of the
+    pool, which the markers refilled later than a loop of launches drained it."""
+
+    __slots__ = ("_quiet",)
+
+    def __call__(self, arguments: tuple[HostArgument, ...]) -> None:
+        if launches.session is not None:
+            self._prepared.start(self._stream, arguments)
+            return
+        held = self._dispatch
+        try:
+            readback, base, dispatch = self._quiet.pop()
+        except IndexError:
+            assert self._encoded.device is not None and self._encoded.errors is not None
+            readback, base, dispatch = ErrorReadback(self._encoded.device, self._encoded.errors), None, held
+        if base is not held:
+            dispatch = replace(held, buffers=(*held.buffers[:-1], readback.buffer))
+        _metal_stream(self._stream).submit(dispatch)
+        self._stream.expect(readback.pending(partial(self._back, readback, held, dispatch)))
+        self._stream.produced(map(arguments.__getitem__, self._written))
+        self._stream.keep_launch(self._name, arguments)
+
+    def __init__(self, dispatch: Dispatch, stream: Stream, encoded: Encoded, prepared: Prepared) -> None:
+        super().__init__(dispatch, stream, encoded, prepared)
+        self._quiet: list[tuple[ErrorReadback, Dispatch, Dispatch]] = []
+
+    def _back(self, readback: ErrorReadback, held: Dispatch, dispatch: Dispatch) -> None:
+        """Take back a settled launch's buffer.
+
+        A quiet one is kept while this launch holds few, and any other goes to the pool."""
+        if readback.header.value or len(self._quiet) >= HELD_READBACKS:
+            readback.close()
+        else:
+            self._quiet.append((readback, held, dispatch))
 
 
 def _placeholder(device: MetalDevice, errors: ProgramErrors | None) -> list[MTLBuffer]:

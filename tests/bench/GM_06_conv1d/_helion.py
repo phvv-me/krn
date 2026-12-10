@@ -3,7 +3,7 @@
 The flat elementwise form of Helion's examples/add.py (revision bfa02d4f): one hl.tile over the outputs in 1024-element
 tiles with 4 warps, the taps unrolled with hl.static_range, each an hl.load of the input shifted by the tap and scaled
 by its weight; the overlapping taps of a tile hit L1, so its span and halo come from DRAM once. FMA contraction off;
-float32 throughout."""
+float32 arithmetic for every input type, stored back in the input's type."""
 
 import helion
 import helion.language as hl
@@ -22,7 +22,7 @@ def conv1d_kernel(x: torch.Tensor, w: torch.Tensor, taps: hl.constexpr) -> torch
     for tile in hl.tile(out.size(0)):
         acc = hl.zeros([tile], dtype=torch.float32)
         for k in hl.static_range(taps):
-            acc = acc + hl.load(x, [tile.index + k], extra_mask=tile.index + k < n) * w[k]
+            acc = acc + hl.load(x, [tile.index + k], extra_mask=tile.index + k < n).to(torch.float32) * w[k]
         out[tile] = acc
     return out
 

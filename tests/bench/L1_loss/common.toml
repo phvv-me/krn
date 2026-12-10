@@ -24,6 +24,8 @@ names = ["float16", "bfloat16"]
 languages = ["krn"]
 encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
 by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+# MLX computes in the half type: a problem whose MLX result misses its bound keeps that type out (M4 Pro, December 5)
+by_language.mlx = ["float16", "bfloat16"]
 
 [problems.L1_094_mse_loss]
 title = "Mean squared error loss"
@@ -64,7 +66,7 @@ bytes = "8 * batch * dim"
 
 [problems.L1_094_mse_loss.types]
 names = ["float16", "bfloat16", "float8_e4m3fn", "float4_e2m1fn"]
-languages = ["krn", "torch", "torch_compile"]
+languages = ["krn", "torch"]
 
 [problems.L1_094_mse_loss.params]
 loss = "mse"
@@ -109,7 +111,7 @@ bytes = "4 * batch * classes"
 
 [problems.L1_095_cross_entropy_loss.types]
 names = ["float16", "bfloat16", "float8_e4m3fn", "float4_e2m1fn"]
-languages = ["krn", "torch", "torch_compile"]
+languages = ["krn", "torch"]
 
 [problems.L1_095_cross_entropy_loss.params]
 loss = "cross_entropy"
@@ -154,13 +156,14 @@ bytes = "8 * batch * dim"
 
 [problems.L1_096_huber_loss.types]
 names = ["float16", "bfloat16", "float8_e4m3fn", "float4_e2m1fn"]
-languages = ["krn", "torch", "torch_compile"]
+languages = ["krn", "torch"]
 
 [problems.L1_096_huber_loss.params]
 loss = "huber"
 
 
 [problems.L1_098_kl_div_loss]
+types = { by_language = { mlx = [] } }
 title = "Kullback-Leibler divergence"
 input_revision = 2
 kernelbench_id = 98
@@ -248,7 +251,7 @@ bytes = "12 * batch * dim"
 
 [problems.L1_099_triplet_margin_loss.types]
 names = ["float16", "bfloat16", "float8_e4m3fn", "float4_e2m1fn"]
-languages = ["krn", "torch", "torch_compile"]
+languages = ["krn", "torch"]
 
 [problems.L1_099_triplet_margin_loss.params]
 loss = "triplet_margin"
@@ -293,7 +296,7 @@ bytes = "8 * batch * dim"
 
 [problems.L1_100_hinge_loss.types]
 names = ["float16", "bfloat16", "float8_e4m3fn", "float4_e2m1fn"]
-languages = ["krn", "torch", "torch_compile"]
+languages = ["krn", "torch"]
 
 [problems.L1_100_hinge_loss.params]
 loss = "hinge"

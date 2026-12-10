@@ -78,16 +78,19 @@ class PendingLaunch:
 
 def settle_all(pending: Sequence[PendingLaunch]) -> Exception | None:
     """The one failure of these launches in launch order, None when none failed, or an ExceptionGroup of several."""
-    return failure_of([failure for launch in pending if (failure := launch.settle()) is not None], "launches")
+    return _failure_of([failure for launch in pending if (failure := launch.settle()) is not None], "launches")
 
 
 class ExpectedLaunches:
     """The launches of one stream whose error buffers no marker has settled yet, oldest first. A marker covers every
     launch expected before it, so settling through a marker settles each launch once, in launch order, and forgets it.
+    A marker the device passed with nothing waiting on it settles its launches too, so their buffers return, and keeps
+    what they raised for the next settle that covers them.
     """
 
     def __init__(self) -> None:
         self._launches: deque[tuple[int, PendingLaunch]] = deque()
+        self._failed: deque[tuple[int, Exception]] = deque()
         self._expected = 0
         self._lock = threading.Lock()
 
@@ -101,17 +104,33 @@ class ExpectedLaunches:
         with self._lock:
             return self._expected
 
+    def passed(self, covered: int) -> None:
+        """Settle the launches up to `covered`, which the device has finished, with no observer to raise to.
+
+        Each gives its buffer back, and a failure is kept for the `settle` that next covers its launch."""
+        with self._lock:
+            due: list[tuple[int, PendingLaunch]] = []
+            while self._launches and self._launches[0][0] <= covered:
+                due.append(self._launches.popleft())
+        settled = ((number, launch.settle()) for number, launch in due)
+        failed = [(number, failure) for number, failure in settled if failure is not None]
+        with self._lock:
+            self._failed.extend(failed)
+
     def settle(self, covered: int) -> Exception | None:
         """The failure of the unsettled launches up to `covered`, in launch order, settled and forgotten."""
+        self.passed(covered)
         with self._lock:
-            due: list[PendingLaunch] = []
-            while self._launches and self._launches[0][0] <= covered:
-                due.append(self._launches.popleft()[1])
-        return settle_all(due)
+            failures: list[Exception] = []
+            while self._failed and self._failed[0][0] <= covered:
+                failures.append(self._failed.popleft()[1])
+        return _failure_of(failures, "launches")
 
 
-def failure_of(failures: Sequence[Exception], unit: str) -> Exception | None:
-    """The one of these failures bare, None when there are none, or an ExceptionGroup of several `unit`s that failed."""
+def _failure_of(failures: Sequence[Exception], unit: str) -> Exception | None:
+    """What these failures raise together.
+
+    The one failure bare, None when there are none, or an ExceptionGroup of the several `unit` that failed."""
     if len(failures) == 1:
         return failures[0]
     if not failures:

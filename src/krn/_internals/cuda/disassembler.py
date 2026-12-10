@@ -65,15 +65,18 @@ def listing(cubin: bytes, tool: Path, arch: str) -> Sass:
 @cache
 def tool_version(tool: Path) -> str:
     """The version lines `tool --version` prints, in one line: the tool's own words, not parsed. A tool that does not
-    answer says so in its place, so a listing names the tool that wrote it."""
+    answer says so in its place, with its exit status and what it wrote to stderr, so a listing names the tool that
+    wrote it and a skipped tool names why."""
     try:
         result = subprocess.run([str(tool), "--version"], capture_output=True, text=True, timeout=TIMEOUT, check=False)
     except subprocess.TimeoutExpired:
         return f"{UNKNOWN}: no answer"
-    except OSError:
-        return f"{UNKNOWN}: it could not start"
-    lines = [line.strip() for line in result.stdout.splitlines() if line.strip()]
-    return "; ".join(lines) if lines else UNKNOWN
+    except OSError as cannot_start:
+        return f"{UNKNOWN}: it could not start: {cannot_start}"
+    if lines := [line.strip() for line in result.stdout.splitlines() if line.strip()]:
+        return "; ".join(lines)
+    said = " ".join(result.stderr.split()) or "nothing"
+    return f"{UNKNOWN}: exit {result.returncode}, stderr {said}"
 
 
 def _refused(tool: Path, arch: str, why: str) -> TargetError:

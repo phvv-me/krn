@@ -2,10 +2,10 @@ import numpy as np
 import pytest
 
 import krn
-from krn import Vector, items, kernel
+from krn import Vector, items, kernel, la
 from krn import types as T
 from krn.errors import TargetError
-from krn.facts.targets import CPU, Apple
+from krn.facts.targets import CPU, NV, Apple
 
 N = 1 << 21
 
@@ -73,6 +73,10 @@ def chain(x, y, z) -> None:
     square(y, z)
 
 
+def softmax_into(rows: krn.Tensor, outputs: list[krn.Tensor]) -> None:
+    outputs.append(la.softmax(rows))
+
+
 def reads_back(x, y) -> None:
     affine(x, y)
     y.numpy()
@@ -95,6 +99,20 @@ def test_a_replay_of_a_multi_megabyte_graph_reads_each_tensor_as_it_holds_it_on_
         np.testing.assert_allclose(z.numpy(), (2 * second + 1) ** 2, rtol=1e-5)
         with pytest.raises(TargetError, match="rebinding the arguments"):
             graph(krn.tensor(first, device=device), y, z)
+
+
+def test_a_cuda_graph_of_a_call_that_allocates_its_output_replays_it_as_the_held_call_computes_it() -> None:
+    rng = np.random.default_rng(3)
+    for device in krn.devices():
+        if not isinstance(device.target, NV):
+            continue
+        host = rng.uniform(-1, 1, (4, 8)).astype(np.float32)
+        rows, outputs = krn.tensor(host, device=device), []
+        graph = device.graph(softmax_into, rows, outputs)
+        for scale in (1, 2, 3):
+            assign(krn.tensor((host * scale).ravel(), device=device), rows.reshape(32))
+            graph(rows, outputs)
+            np.testing.assert_array_equal(outputs[0].numpy(), la.softmax(rows).numpy(), err_msg=str(device))
 
 
 def test_graphs_with_kernel_error_buffers() -> None:

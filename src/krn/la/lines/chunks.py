@@ -3,28 +3,45 @@ from ... import types as T
 from .constants import AFFINE, AT_HIGHEST, AT_LOWEST, AT_MEAN, EXP, LOG, Center, Write
 from .kinds import MeanAbs, Norm, Range, Rms, Scale
 from .log_softmax import LogSoftmax
-from .partials import PARTS, Plan, allocate, center_parts, chunk_peaks, chunk_sums
+from .partials import PARTS, Plan, allocate, center_parts, chunk_peaks, chunk_sums, totals
 from .softmax import Softmax
 
-LANES = 512
+LANES = 512  # the threads of a block of a GPU (`Target.block_lanes`)
 BLOCKS = 2048
 STEP = 8192
+LEAST_DIVISOR = 1.1754943508222875e-38  # 2**-126: a divisor from here to 2**126 has a normal reciprocal
+MOST_DIVISOR = 8.507059173023462e37  # 2**126
 
 
 @kernel
 def write_chunk(x, parts, y, scale, plan):
-    """Finish the line's center and divisor from its partials and write this block's chunk."""
+    """Finish the line's center and divisor from its partials and write this block's chunk.
+
+    An exponential is divided as `math.softmax` divides: times the reciprocal, corrected by two fused multiply-adds.
+    An affine write does the same where its divisor's reciprocal is normal. The quotient is then IEEE's wherever
+    |x - center| is at least 2**-102 and the quotient lies between 2**-125 and the largest float; nearer zero it can
+    miss by an ulp or give +0 for -0, and past the largest float it is NaN for an infinity. A log softmax anchors at
+    the maximum and offsets by the log of the sum, so the exact `x - max` comes first."""
     chunks = parts.shape[1] // PARTS
     line = block.index().x if chunks == 1 else parts.shape[0] - 1 - block.index().x
-    part = chunks - 1 - block.index().y
-    row, piece = line + part // plan.pieces * parts.shape[0], part % plan.pieces
-    anchor, offset = center_parts(parts, line, plan)
-    divisor = scale.chunks(parts, line, anchor + offset, plan)
+    piece, run = plan.pieces - 1 - block.index().y, plan.across - 1 - block.index().z
+    row = line + run * parts.shape[0]
+    sums = totals(parts, line, plan)
+    anchor, offset = center_parts(sums, plan)
+    divisor = scale.chunks(parts, line, anchor + offset, plan, sums)
     if plan.write == LOG:
-        offset, divisor = offset + math.log(divisor), 1.0
+        anchor, offset, divisor = anchor + offset, math.log(divisor), 1.0
+    inverse = 1.0 / divisor
+    invertible = abs(divisor) >= LEAST_DIVISOR and abs(divisor) <= MOST_DIVISOR
     for start in range(piece * plan.chunk, (piece + 1) * plan.chunk, STEP):
         if plan.write == EXP:
-            y[row, start : start + STEP] = math.exp(x[row, start : start + STEP].to(T.f32) - anchor - offset) / divisor
+            weights = math.exp(x[row, start : start + STEP].to(T.f32) - anchor - offset)
+            first = weights * inverse
+            y[row, start : start + STEP] = math.fma(math.fma(first, -divisor, weights), inverse, first)
+        elif plan.write == AFFINE and invertible:
+            moved = x[row, start : start + STEP].to(T.f32) - anchor - offset
+            first = moved * inverse
+            y[row, start : start + STEP] = math.fma(math.fma(first, -divisor, moved), inverse, first)
         else:
             y[row, start : start + STEP] = (x[row, start : start + STEP].to(T.f32) - anchor - offset) / divisor
 
@@ -80,10 +97,11 @@ def _run(
 ) -> None:
     """One launch when each line is one chunk, else two: the chunks' partials, then each chunk's write."""
     count, span = rows.shape
-    plan = _plan(count, span, across, write, center, needs)
+    lanes = rows.device.target.block_lanes(LANES)
+    plan = _plan(count, span, across, lanes, write, center, needs)
     chunks = across * plan.pieces
     parts = allocate(rows, count // across, chunks)
-    launch = Blocks(count // across, chunks, threads=LANES)
+    launch = Blocks(count // across, plan.pieces, across, threads=lanes)
     if chunks == 1:
         line_block(rows, parts, out, scale, plan, launch=launch)
         return
@@ -91,15 +109,19 @@ def _run(
     chunk_write(rows, parts, out, scale, plan, launch=launch)
 
 
-def _plan(count: int, span: int, across: int, write: Write, center: Center, needs: tuple[bool, bool, bool]) -> Plan:
-    """The plan of `count` matrix rows of `span` values, `across` of them a line, with the partials it `needs`."""
-    pieces = max(1, min(BLOCKS // count, span // LANES))
+def _plan(
+    count: int, span: int, across: int, lanes: int, write: Write, center: Center, needs: tuple[bool, bool, bool]
+) -> Plan:
+    """The plan of `count` matrix rows of `span` values, `across` of them a line, in blocks of `lanes` threads, with
+    the partials it `needs`."""
+    pieces = max(1, min(BLOCKS // count, span // lanes))
     chunk = -(-span // (pieces * STEP)) * STEP
     moments, peaks, magnitudes = needs
     return Plan(
         chunk=chunk,
         pieces=-(-span // chunk),
-        lanes=LANES,
+        across=across,
+        lanes=lanes,
         length=T.f32(across * span),
         write=write,
         center=center,

@@ -5,12 +5,12 @@
    "kernel": "row_sums",
    "source": "4a53d08e570a32b1073ac5d1c427063f2c1a7d4bc6d9b9bcf80fb97c5ee201ab",
    "target": "neon",
-   "key": "af5ff2ef197d01aa",
+   "key": "16716535bd12d1bf",
    "geometry": "Blocks(x=2, y=1, z=1, threads=None, cluster=None)",
    "trees": [
     [
      "add along axis 1 of [4, 4096]",
-     "16:36",
+     "+2:36",
      "blocks(64, halving(64), chain(64))"
     ]
    ],

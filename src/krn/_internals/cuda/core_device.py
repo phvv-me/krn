@@ -1,17 +1,22 @@
-import threading
-
 import numpy as np
 from cuda.bindings import driver as cu
-from cuda.core import Buffer, DeviceMemoryResource, GraphMemoryResource
+from cuda.core import Buffer, DeviceMemoryResource
 from cuda.core import Device as Core
 from cuda.core._utils.cuda_utils import CUDAError as CoreError
 
 from .core_stream import CoreStream
 from .dlpack import Lease
+from .multiprocessor import Multiprocessor
 from .native_buffer import NativeBuffer
 from .native_device import NativeDevice
 from .native_stream import NativeStream
 from .status import check
+
+# The share of a shared-memory device's RAM its default pool keeps reserved past a synchronization. A pool that keeps
+# nothing maps every result after a sync anew: on Thor a 4 MiB result then took 400 to 600 us to map, and a loop of
+# library calls, whose keep window frees up to 256 MiB of results at once, ran 2 to 4 times slower in the processes
+# that synchronized before reusing them (softmax 1024x1024: 31 against 110 us).
+POOL_SHARE = 16
 
 
 class CoreBuffer(NativeBuffer):
@@ -50,8 +55,6 @@ class CoreDevice(NativeDevice):
 
     def __init__(self, ordinal: int) -> None:
         self.core = Core(ordinal)
-        self._graph_memory: GraphMemoryResource | None = None
-        self._graph_memory_lock = threading.Lock()
 
     @property
     def name(self) -> str:
@@ -66,6 +69,17 @@ class CoreDevice(NativeDevice):
         return self.core.properties.cooperative_launch
 
     @property
+    def multiprocessor(self) -> Multiprocessor:
+        props = self.core.properties
+        return Multiprocessor(
+            threads=props.max_threads_per_multiprocessor,
+            blocks=props.max_blocks_per_multiprocessor,
+            registers=props.max_registers_per_multiprocessor,
+            shared=props.max_shared_memory_per_multiprocessor,
+            warp=props.warp_size,
+        )
+
+    @property
     def multiprocessors(self) -> int:
         return self.core.properties.multiprocessor_count
 
@@ -74,14 +88,6 @@ class CoreDevice(NativeDevice):
 
     def create_stream(self) -> NativeStream:
         return CoreStream(self.core.create_stream(), owned=True)
-
-    @property
-    def graph_memory(self) -> GraphMemoryResource:
-        """The resource a graph captured on this device allocates from: the default pool refuses a capturing stream."""
-        with self._graph_memory_lock:
-            if self._graph_memory is None:
-                self._graph_memory = GraphMemoryResource(self.core)
-            return self._graph_memory
 
     def allocate(self, nbytes: int, stream: NativeStream) -> NativeBuffer:
         if not isinstance(stream, CoreStream):
@@ -101,12 +107,9 @@ class CoreDevice(NativeDevice):
 
     def return_freed(self) -> None:
         if isinstance(resource := self.core.memory_resource, DeviceMemoryResource):
-            resource.attributes.release_threshold = 0
-
-    def allocate_graph(self, nbytes: int, stream: NativeStream) -> NativeBuffer:
-        if not isinstance(stream, CoreStream):
-            raise TypeError(f"a graph allocates on a cuda.core stream, not {type(stream).__name__}")
-        return CoreBuffer(self.graph_memory.allocate(nbytes, stream=stream.core))
+            status, total = cu.cuDeviceTotalMem(self.core.device_id)
+            check(status, "cuDeviceTotalMem")
+            resource.attributes.release_threshold = total // POOL_SHARE
 
     def adopt(self, address: int, nbytes: int, owner: Lease | np.ndarray) -> NativeBuffer:
         return ForeignBuffer(address, nbytes, owner)
@@ -118,6 +121,14 @@ class CoreDevice(NativeDevice):
 
     def free_pinned(self, address: int) -> None:
         check(cu.cuMemFreeHost(address)[0], "cuMemFreeHost")
+
+    def page_locked(self, address: int) -> bool:
+        """Asked through the query of several attributes, which gives memory the driver does not know the type 0, where
+        the query of one fails and compute-sanitizer reports an API error on every copy from pageable memory."""
+        memory_type = cu.CUpointer_attribute.CU_POINTER_ATTRIBUTE_MEMORY_TYPE
+        status, (kind,) = cu.cuPointerGetAttributes(1, [memory_type], address)
+        check(status, "cuPointerGetAttributes")
+        return kind != 0
 
     def sync(self) -> None:
         check(cu.cuCtxSynchronize()[0], "cuCtxSynchronize")

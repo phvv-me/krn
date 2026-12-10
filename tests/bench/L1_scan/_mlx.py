@@ -1,8 +1,8 @@
 """KernelBench level 1, the scans along rows in MLX."""
 
 import mlx.core as mx
-import numpy as np
 from kbench import setup
+from kbench.mlx import hold, to_numpy
 
 
 def cumprod_rows(x: mx.array) -> mx.array:
@@ -39,4 +39,4 @@ VERSIONS = {
 
 @setup
 def check(data, bench):
-    data.check(np.array(bench(VERSIONS[data.problem])(*map(mx.array, data.inputs))))
+    data.check(to_numpy(bench(VERSIONS[data.problem])(*map(hold, data.inputs))))

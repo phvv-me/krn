@@ -24,10 +24,10 @@ def digest(*fields: object) -> str:
 
 
 @cache
-def environment(package: Path, suite: Path) -> str:
-    """Pin the compiler, harness, suite settings and installed versions once per process."""
+def environment(suite: Path, *packages: Path) -> str:
+    """Pin the harness, suite settings, installed versions and the source of `packages` once per process."""
     hasher = hashlib.sha256()
-    for root in (package, Path(__file__).parent):
+    for root in (*packages, Path(__file__).parent):
         for path in sorted(root.rglob("*")):
             if path.suffix in {".py", ".toml", ".json", ".lark", ".jl", ".mojo"} and path.is_file():
                 hasher.update(

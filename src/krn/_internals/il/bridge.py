@@ -80,6 +80,8 @@ EFFECTFUL_PREFIXES = (
     "dsmem.",
     "tcgen05.",
 )
+# The expressions a statement and the checks before it build once where they repeat one (`Bridge._run`).
+REPEATED = ir.Load | ir.TileLoad | ir.Unary | ir.Binary | ir.Math | ir.Cast | ir.Bitcast | ir.Select | ir.Local
 # The calls of NVIDIA's asynchronous instructions that the legal stage builds by name: for each, the operands that name
 # an element, which the instruction takes by address, and whether it defines a value.
 NV_ELEMENTS: dict[str, tuple[tuple[int, ...], bool]] = {
@@ -146,6 +148,8 @@ class Bridge:
         self.bound: dict[str, Value] = {}
         self.items: list[ir.Var] = []
         self.hoisted: dict[ir.Expr, Value] = {}
+        self.once: dict[tuple[ir.Expr, frozenset[tuple[str, int]], tuple[str, ...]], Value] = {}
+        self.once_in: list[ops.Op] | None = None
         self.deferred = (exits.deferred_checks(kernel) | self._stranded(kernel)) if kernel.can_fail else frozenset()
         self.functions = {function.name: function for function in kernel.functions}
         self.impure = _impure_functions(kernel.functions)
@@ -295,10 +299,41 @@ class Bridge:
         """The statements in order; an immediate `raise` ends its region, so what follows it is never emitted. A
         deferred one (exits Rule 5) lets its lane go on to the barriers after it."""
         for statement in body:
+            self._run(statement)
             with self.b.at(statement.span):
                 self._statement(statement)
+            if not (isinstance(statement, ir.Raise) and statement.cond is not None):
+                self.once_in = None
             if isinstance(statement, ir.Raise) and statement.cond is None and statement.site.id not in self.deferred:
                 return
+
+    def _run(self, statement: ir.Stmt) -> None:
+        """Start a run of checks and the statement they guard, or go on with it.
+
+        Each builds a repeated part once. A check writes nothing, so a part it built holds the same value in the
+        statement after it: a checked conversion's operand is read by two checks and the conversion. A statement whose
+        expression updates memory builds every part where it stands."""
+        if self.once_in is not self.b.open:
+            self.once, self.once_in = {}, self.b.open
+        if any(self._updates(e) for e in expressions(statement)):
+            self.once_in = None
+
+    def _updates(self, e: ir.Expr) -> bool:
+        """Whether `e` holds an atomic, a collective or a call of a function that writes.
+
+        Building such a part twice is not building it once; a load alone reads the same value again."""
+        return any(
+            isinstance(part, ir.Atomic)
+            or (isinstance(part, ir.Intrinsic) and bool(part.args) and part.name.startswith(EFFECTFUL_PREFIXES))
+            or (isinstance(part, ir.Call) and part.function in self.impure)
+            for part in nested(e)
+        )
+
+    @staticmethod
+    def _zeros(e: ir.Expr) -> tuple[str, ...]:
+        """The float zeros of `e` as written: 0.0 and -0.0 compare equal and are different constants."""
+        values = (part.value for part in nested(e) if isinstance(part, ir.Const))
+        return tuple(repr(value) for value in values if isinstance(value, float) and value == 0)
 
     def _region(self, body: Iterable[ir.Stmt], args: tuple[Value, ...] = ()) -> Region:
         with self.b.region(args) as scope:
@@ -463,8 +498,19 @@ class Bridge:
         )
         if found is not None:
             return found
-        with self.b.at(e.span):
-            return self._build(e)
+        if self.once_in is not self.b.open or not isinstance(e, REPEATED):
+            with self.b.at(e.span):
+                return self._build(e)
+        key = (e, frozenset((name, id(value)) for name, value in self.bound.items()), self._zeros(e))
+        if key not in self.once:
+            with self.b.at(e.span):
+                self.once[key] = self._value_of(e)
+        return self.once[key]
+
+    def _value_of(self, e: ir.Expr) -> Value:
+        if (value := self._build(e)) is None:
+            raise Refusal("a value from an operation with none", f"`{type(e).__name__}` defines no value", e.span)
+        return value
 
     def _build(self, e: ir.Expr) -> Value | None:
         match e:

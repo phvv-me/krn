@@ -1,3 +1,5 @@
+from typing import Self
+
 from .. import types as T
 from .._devices.allocation import Allocation
 from ..frontend.ein import Op
@@ -8,11 +10,14 @@ from ..runtime.cuda_launch import LaunchTensor
 from ..runtime.permission import Permission
 from ..runtime.storage import TensorStorage
 from ..types.numbers.integer import u1
+from .held import held
 from .tensor_copy import dense_copy
 from .tensor_ein import ein
 from .tensor_elementwise import elementwise_methods
 from .tensor_reduce import axis_index, reduce
 from .tensor_scan import along_rows, masked_cumsum_middle, own_scan, row_scan, running, scanned, softmax
+
+_held_scan = held(scanned)  # `scanned` stays a General for its `.on` bodies, and the methods call it held
 
 
 class HostTensor[E: T.Scalar, R: Rank = Rank, S: TensorStorage = TensorStorage](LaunchTensor, Tensor[E, R]):
@@ -47,12 +52,15 @@ class HostTensor[E: T.Scalar, R: Rank = Rank, S: TensorStorage = TensorStorage](
     def _reduce(self, op: Reduction, axis: int | None, keepdims: bool) -> Tensor:
         return reduce(self, op, axis, keepdims)
 
+    def _reshape(self, shape: tuple[int, ...]) -> Self:
+        return self._alias(self._view.reshape(shape))
+
     def copy(self) -> Tensor[E]:
         """A dense copy in new memory of the device, made by the copy kernel, so the copy owns its bytes."""
         return dense_copy(self)
 
     def cumprod(self, axis: int = -1) -> Tensor[E]:
-        return scanned(self, axis_index(axis, len(self.shape)), product=True, exclusive=False, reverse=False)
+        return _held_scan(self, axis_index(axis, len(self.shape)), product=True, exclusive=False, reverse=False)
 
     def cumsum[D: T.Scalar](
         self,
@@ -72,7 +80,7 @@ class HostTensor[E: T.Scalar, R: Rank = Rank, S: TensorStorage = TensorStorage](
             raise TypeError(f"cumsum needs a boolean mask, got {where.dtype}")
         result = self.dtype if dtype is None else dtype
         if where is None and result == self.dtype:
-            return scanned(self, axis, product=False, exclusive=exclusive, reverse=reverse)
+            return _held_scan(self, axis, product=False, exclusive=exclusive, reverse=reverse)
         if where is None:
             return own_scan(self, axis, result, exclusive=exclusive, reverse=reverse)
         if along_rows(self, axis):
@@ -89,6 +97,9 @@ class HostTensor[E: T.Scalar, R: Rank = Rank, S: TensorStorage = TensorStorage](
 
     def softmax(self, axis: int = -1) -> Tensor[E]:
         return softmax(self, axis)
+
+    def transpose(self, *axes: int) -> Self:
+        return self._alias(self._view.transpose(axes or None))
 
 
 for _name, _method in elementwise_methods().items():

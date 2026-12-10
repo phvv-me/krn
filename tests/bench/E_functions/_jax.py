@@ -1,4 +1,6 @@
-"""The function folders E1 and E2 in JAX: each function under jax.jit, ready before it returns."""
+"""The function folders E1 and E2 in JAX: each function under jax.jit, ready before it returns. A half input is computed
+in float32 and rounded back to its own type, as torch's version does: jax.scipy.special evaluates expit, i0 and i1 in
+the input's type, beyond the folder's bounds, and refuses ndtr in it."""
 
 import jax
 import jax.numpy as jnp
@@ -43,5 +45,6 @@ def check(data, bench):
     (x,) = data.inputs
     if (function := data.params["function"]) not in FUNCTIONS:
         pytest.skip(f"unsupported: jax has no {function}")
-    compiled = jax.jit(FUNCTIONS[function])
+    evaluate = FUNCTIONS[function]
+    compiled = jax.jit(lambda v: evaluate(v.astype(jnp.promote_types(v.dtype, jnp.float32))).astype(v.dtype))
     data.check(np.asarray(bench(lambda v: compiled(v).block_until_ready())(jnp.asarray(x))))

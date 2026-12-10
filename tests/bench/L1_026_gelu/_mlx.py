@@ -2,8 +2,8 @@
 
 import mlx.core as mx
 import mlx.nn as nn
-import numpy as np
 from kbench import setup
+from kbench.mlx import hold, to_numpy
 
 
 def gelu(x: mx.array) -> mx.array:
@@ -15,4 +15,4 @@ def gelu(x: mx.array) -> mx.array:
 @setup
 def check(data, bench):
     (x,) = data.inputs
-    data.check(np.array(bench(gelu)(mx.array(x))))
+    data.check(to_numpy(bench(gelu)(hold(x))))

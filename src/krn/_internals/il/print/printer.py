@@ -21,6 +21,7 @@ from ...nvvm.scalars import NODE_OPEN, SHIFTS
 from ...nvvm.statements import COUNTER_TYPE, LOOP_COMPARE
 from ..context import Refusal
 from ..ops import (
+    NO_WRAP,
     AllocLocal,
     AllocShared,
     Atomic,
@@ -83,6 +84,8 @@ RANKS = {
     IndexKind.BLOCK_RANK: "grid.block_rank",
 }
 INLINE = {Inline.AUTO: "alwaysinline", Inline.ALWAYS: "alwaysinline", Inline.NEVER: "noinline"}
+UNROLLED_TRIPS = 64  # a tile's elements a thread up to which their loop is unrolled whole (`_unrolled`)
+UNROLLED_OPERATIONS = 4096  # the operations a loop unrolled whole may write, 64 trips of 64 (`_copies`)
 NO_SPELLING = (COORDINATE_REFUSED, MATH_REFUSED, COLLECTIVE_REFUSED, NODE_OPEN)
 DIRECT = frozenset(
     {Const, Unary, Binary, Math, Select, Cast, Pack, Extract, Insert, Index, Load, Store, PtrAdd}
@@ -295,11 +298,12 @@ class Printer:
         count = rhs.dtype
         dtype = I64 if lhs.dtype == PY_INT else lhs.dtype
         constant = self.constants.get(op.rhs)
+        no_wrap = NO_WRAP in op.attrs
 
         def emit(left: str, right: str) -> str:
             if op.op in SHIFTS and isinstance(constant, int) and 0 <= constant < dtype.bits:
                 return self.scalars.constant_shift(op.op, dtype, left, constant, op.span)
-            return self.scalars.binary(op.op, dtype, left, right, op.span, count)
+            return self.scalars.binary(op.op, dtype, left, right, op.span, count, no_wrap=no_wrap)
 
         self._each(op.results[0], (lhs, rhs), emit)
 
@@ -597,6 +601,31 @@ class Printer:
             return positive
         raise Refusal("for", "the sign of the nonzero loop step must be known", op.span)
 
+    def _unrolled(self, op: For) -> bool:
+        """Whether `op`, a loop of constant trips over a thread's elements of a tile, is unrolled whole.
+
+        Its registers are then named by constants and its addresses differ by constants, where ptxas would otherwise
+        decide alone, differently for each small change, which of a kernel's loops to unroll. A host, which runs the
+        grid as loops, keeps a thread's elements in a local array instead, and the vectorizer needs the loop kept."""
+        return self._copies(op) > 1
+
+    def _copies(self, op: For) -> int:
+        """The copies of its body the module holds for `op`: its trips where it is unrolled whole, else 1.
+
+        A loop and the loops inside it write at most `UNROLLED_OPERATIONS` between them: a nest of 4 by 8 trips over
+        a block of 64 elements written out gave libNVVM 150,000 lines, and a first call of 85 s on a GH200."""
+        trips = trip_count(op, self.constants)
+        if self.dialect.grid_loops or op.level is not Level.ELEMENTS or trips is None or trips > UNROLLED_TRIPS:
+            return 1
+        return max(trips, 1) if trips * self._written(op.body) <= UNROLLED_OPERATIONS else 1
+
+    def _written(self, region: Region) -> int:
+        """The operations the module holds for `region`: each of its own, and those inside a loop once a copy."""
+        return sum(
+            1 + (self._copies(op) if isinstance(op, For) else 1) * sum(map(self._written, op.regions()))
+            for op in region.ops
+        )
+
     def _for(self, op: For) -> None:
         if op.level.distributed:
             raise Refusal(
@@ -635,7 +664,7 @@ class Printer:
             f.store(slot, f.compute(f"add {COUNTER_TYPE} {f.load(slot)}, {step}"))
         else:
             f.close(counter, f.compute(f"add {COUNTER_TYPE} {counter.name}, {step}"))
-        f.emit(f"br label %{head}")
+        f.emit(f"br label %{head}{f.unrolled() if self._unrolled(op) else ''}")
         for phi, value in zip(phis, yielded, strict=True):
             f.close(phi, value)
         f.open(end)

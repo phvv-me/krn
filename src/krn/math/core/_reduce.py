@@ -1,4 +1,4 @@
-from ._base import f32, fp, i32, kernel, u32, u64
+from ._base import f32, i32, kernel, math, u32, u64
 from ._pow2 import _pow2
 from ._two_prod import _two_prod
 from .where import where
@@ -51,7 +51,7 @@ def _clz32(x):
 
 
 @kernel
-def _reduce[F: fp](ax: F) -> tuple[u32, F, F]:
+def _reduce[F: f32](ax: F) -> tuple[u32, F, F]:
     """The quadrant n mod 4 and the remainder r = rhi + rlo of ax >= 2**13, with ax = n*pi/2 + r and |r| <= pi/4."""
     y = ax
     big = y >= f32(1.8446744073709552e19)
@@ -75,8 +75,8 @@ def _reduce[F: fp](ax: F) -> tuple[u32, F, F]:
     big = y >= f32(2.0)
     big_e = big_e + (i32(1) if big else i32(0))
     y = y * 0.5 if big else y
-    m = (y * 8388608.0).to(u32)
-    mq = m.to(u64)
+    mantissa = (math.bitcast(y, u32) & 0x7FFFFF) | 0x800000
+    mq = mantissa.to(u64)
     p5 = mq * 0x3C439041
     p4 = mq * 0xDB629599
     p3 = mq * 0xF534DDC0

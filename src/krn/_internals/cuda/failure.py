@@ -1,6 +1,6 @@
 import ctypes
 from collections.abc import Callable
-from functools import cache
+from functools import cache, partial
 
 import numpy as np
 
@@ -40,12 +40,48 @@ class FailureBuffer:
         ctypes.memset(self.host, 0, HEADER_BYTES)
         _capacity(self.host).value = self.layout.capacity
 
-    def read(self, origin: Callable[[], LaunchOrigin] | None) -> PendingLaunch:
+    def read(
+        self, origin: Callable[[], LaunchOrigin] | None, release: Callable[[], None] | None = None
+    ) -> PendingLaunch:
         """The launch that settles this buffer: it reads the records in place once the kernel has run, names `origin`
-        for a failure, and gives the buffer back."""
+        for a failure, and gives the buffer back, to the pool unless `release` takes it."""
         return PendingLaunch(
-            errors=self.errors, memory=self.memory, origin=origin, release=self._release, header=_header(self.host)
+            errors=self.errors,
+            memory=self.memory,
+            origin=origin,
+            release=self.release if release is None else release,
+            header=_header(self.host),
         )
 
-    def _release(self) -> None:
+    def release(self) -> None:
         self.stream.give_mapped(self.layout.nbytes, (self.host, self.address))
+
+
+class HeldFailures:
+    """The failure buffers of one pinned launch of a failing kernel. Each launch writes into a buffer of its own, which
+    `slot` names when the launch is queued, and the marker that settles the launch gives the buffer back: to this launch
+    while no record was written in it, so its header is still zero and the next launch takes it as it is, else to the
+    pool. A launch then leases no buffer and writes no header."""
+
+    def __init__(self, stream: NativeStream, errors: ProgramErrors, capacity: int, slot: ctypes.c_uint64) -> None:
+        self.stream, self.errors, self.capacity, self.slot = stream, errors, capacity, slot
+        self._quiet: list[FailureBuffer] = []
+
+    def __del__(self) -> None:
+        for failures in self._quiet:
+            failures.release()
+
+    def arm(self, origin: Callable[[], LaunchOrigin] | None) -> PendingLaunch:
+        """The settlement of the next launch, whose buffer `slot` names from now on and whose failure names `origin`."""
+        try:
+            failures = self._quiet.pop()
+        except IndexError:
+            failures = FailureBuffer(self.stream, self.errors, self.capacity)
+        self.slot.value = failures.address
+        return failures.read(origin, partial(self._back, failures))
+
+    def _back(self, failures: FailureBuffer) -> None:
+        if _header(failures.host).value:
+            failures.release()
+        else:
+            self._quiet.append(failures)

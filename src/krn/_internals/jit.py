@@ -23,6 +23,7 @@ else:
 REMEDY = "install the cpu extra, krn[cpu], which adds llvmlite"
 COMPILER_RUNTIME = {"Linux": "libgcc_s.so.1"}
 OPTIMIZATION = 3
+ADDRESS_SPACE = re.compile(r" addrspace\(\d+\)")
 
 
 @value
@@ -58,7 +59,13 @@ def exports(symbol: str) -> bool:
 
 @cache
 def host() -> Host:
-    """The host target, read once. LLVM's native target and assembly printer are registered before it is read."""
+    """The host target, read once, after LLVM's process-wide setup.
+
+    The native target and assembly printer are registered, and the SLP vectorizer is kept to packing values side by
+    side, without its horizontal reductions: on a loop-carried chain, a bitwise CRC's eight steps a byte, it reduced
+    four of them across a vector, moving the state into a vector register and back each byte, and H2's crc32 took twice
+    as long on Grace and gold (roadmap/upstream, T8). The option is LLVM's for the whole process, so any other llvmlite
+    user in it compiles without them too."""
     if llvm is None:
         raise TargetError(
             "the CPU target",
@@ -68,6 +75,7 @@ def host() -> Host:
         )
     llvm.initialize_native_target()
     llvm.initialize_native_asmprinter()
+    llvm.set_option("krn", "-slp-vectorize-hor=false")
     triple, cpu = llvm.get_default_triple(), llvm.get_host_cpu_name()
     features = llvm.get_host_cpu_features().flatten()
     machine = llvm.Target.from_triple(triple).create_target_machine(cpu=cpu, features=features, jit=True)
@@ -85,11 +93,20 @@ def host() -> Host:
 
 
 def _without_debug(text: str) -> str:
-    """The module text with its debug metadata removed: LLVM aborts the process, rather than returning, when a module
-    that carries debug information is broken, so the verifier checks the same instructions without it and a refusal
-    stays a named error."""
+    """The module text with its metadata removed: LLVM aborts the process, rather than returning, when a module that
+    carries debug information is broken, so the verifier checks the same instructions without it and a refusal stays a
+    named error. Every node goes, so every attachment that names one goes too (`!dbg`, a loop's `!llvm.loop`)."""
     kept = [line for line in text.splitlines() if not line.startswith("!")]
-    return re.sub(r",? !dbg !\d+", "", "\n".join(kept))
+    return re.sub(r",? ![A-Za-z][\w.]* !\d+", "", "\n".join(kept))
+
+
+def _flat(text: str) -> str:
+    """The module text in the one address space a CPU has.
+
+    The kernel printers name NVVM's spaces (global 1, shared 3), and LLVM 22 aborts the process generating code for
+    AArch64 SVE from an interleaved load in any space but 0 (llvm/llvm-project#183265, fixed for LLVM 23): a cast
+    between spaces becomes the no-op bitcast it is here, and the parser renames an intrinsic named for a space."""
+    return ADDRESS_SPACE.sub("", text).replace("addrspacecast", "bitcast")
 
 
 @cache
@@ -105,7 +122,7 @@ def compile(text: str, entry: str, arguments: int, level: int | None = None) -> 
     """The engine that holds the native code of the module `text`, finalized. Its functions are found by name with
     `get_function_address`, and the engine must outlive every call to them."""
     _runtime()
-    layout = host()
+    layout, text = host(), _flat(text)
     try:
         llvm.parse_assembly(_without_debug(text)).verify()
     except RuntimeError as error:
@@ -148,7 +165,7 @@ def assembly(text: str, level: int | None) -> str:
     """The native assembly that `compile` generates for the module `text` at `level`: the same pipeline and target
     machine, so the text is what the JIT runs."""
     layout = host()
-    module = llvm.parse_assembly(text)
+    module = llvm.parse_assembly(_flat(text))
     machine = _machine(layout, level)
     _optimize(module, machine, level)
     return machine.emit_assembly(module)
@@ -164,8 +181,14 @@ def _machine(layout: Host, level: int | None) -> llvm.TargetMachine:
 
 def _optimize(module: llvm.ModuleRef, machine: llvm.TargetMachine, level: int | None) -> None:
     """Run the IR optimization pipeline of speed `level` over `module`, built by LLVM's new pass manager. With no level
-    no pipeline runs, which is the default and is unchanged."""
+    no pipeline runs, which is the default and is unchanged.
+
+    The SLP vectorizer runs from level 2, as clang runs it, where llvmlite's options leave it off. A tile's unrolled
+    columns are straight-line code the loop vectorizer never sees: a stacked product's 16 by 16 tile on the M4 Pro
+    CPU ran scalar `fmadd` at 100 GFLOP/s and vector `fmla` at 200 with it, in every float type."""
     if level is None:
         return
-    builder = llvm.create_pass_builder(machine, llvm.create_pipeline_tuning_options(speed_level=level))
+    tuning = llvm.create_pipeline_tuning_options(speed_level=level)
+    tuning.slp_vectorization = level >= 2
+    builder = llvm.create_pass_builder(machine, tuning)
     builder.getModulePassManager().run(module, builder)

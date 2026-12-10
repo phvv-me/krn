@@ -9,17 +9,16 @@ from collections.abc import Mapping
 from dataclasses import replace
 from math import prod
 
-from krn.frontend.geometry import Blocks
-
+from ....frontend.geometry import Blocks
+from ...constants import GRID_FOLDED
 from ..builder import Builder, Rewriter
 from ..context import Context, Pass
 from ..host import launch_extents
 from ..ops import Axis, Index, IndexKind
-from ..regions import Decision, Kernel, Launch, Region, Workspace, max_id, walk
+from ..regions import Decision, Kernel, Launch, Workspace, max_id, walk
 from ..types import INDEX
 from ..values import Ids, Value
 
-FOLDED = "grid folded onto x"
 READS = (IndexKind.BLOCK_ID, IndexKind.GRID_DIM)
 
 
@@ -40,7 +39,10 @@ class GridPass(Pass):
         except ValueError:
             return kernel
         fits = all(blocks <= limit for blocks, limit in zip(grid, limits, strict=True))
-        if fits or prod(grid) > limits[0] or any(_reads(f.body) for f in kernel.functions):
+        reads = any(
+            isinstance(op, Index) and op.kind in READS for function in kernel.functions for op in walk(function.body)
+        )
+        if fits or prod(grid) > limits[0] or reads:
             return kernel
         folded = _Folder().run(kernel)
         why = (
@@ -48,19 +50,40 @@ class GridPass(Pass):
             f"launches along y and z, so the launch is {prod(grid)} blocks along x and each block reads its "
             "coordinates from its rank"
         )
-        return replace(folded, decisions=(*folded.decisions, Decision("grid", FOLDED, why)))
+        return replace(folded, decisions=(*folded.decisions, Decision("grid", GRID_FOLDED, why)))
 
 
 class _Folder(Rewriter):
     """The rewrite: each read of a block's coordinate or of the grid's extent becomes the logical one, and the launch
     the logical grid's blocks along x, defined once the logical extents are."""
 
+    def _blocks(self) -> Value:
+        x, y, z = map(self._extent, Axis)
+        return self.builder.mul(self.builder.mul(x, y), z, name="grid_folded")
+
+    def _coordinate(self, axis: Axis) -> Value:
+        """A block's logical coordinate along `axis`, from its rank along x: x fastest, then y, then z."""
+        builder = self.builder
+        rank, width = builder.index(IndexKind.BLOCK_ID, Axis.X), self._extent(Axis.X)
+        match axis:
+            case Axis.X:
+                return builder.mod(rank, width)
+            case Axis.Y:
+                return builder.mod(builder.div(rank, width), self._extent(Axis.Y))
+            case Axis.Z:
+                return builder.div(rank, builder.mul(width, self._extent(Axis.Y)))
+
+    def _extent(self, axis: Axis) -> Value:
+        """The logical grid's extent along `axis`, as an index."""
+        value = self.lookup(self.logical[list(Axis).index(axis)])
+        return value if value.type == INDEX else self.builder.cast(value, INDEX)
+
     def run(self, kernel: Kernel) -> Kernel:
         self.kernel, self.env = kernel, {}
-        self.builder = b = Builder(Ids(max_id(kernel) + 1))
+        self.builder = builder = Builder(Ids(max_id(kernel) + 1))
         grid = kernel.launch.grid
-        with b.region(kernel.body.args) as scope:
-            self.logical = (*grid, *(b.const(1, INDEX) for _ in range(3 - len(grid))))
+        with builder.region(kernel.body.args) as scope:
+            self.logical = (*grid, *(builder.const(1, INDEX) for _ in range(3 - len(grid))))
             pending = set(grid) & {result for op in kernel.body.ops for result in op.results}
             physical = None if pending else self._blocks()
             for op in kernel.body.ops:
@@ -77,36 +100,12 @@ class _Folder(Rewriter):
             workspaces=tuple(Workspace(w.ptr, self.lookup(w.count)) for w in kernel.workspaces),
         )
 
-    def _blocks(self) -> Value:
-        x, y, z = map(self._extent, Axis)
-        return self.builder.mul(self.builder.mul(x, y), z, name="grid_folded")
-
-    def _extent(self, axis: Axis) -> Value:
-        """The logical grid's extent along `axis`, as an index."""
-        value = self.lookup(self.logical[list(Axis).index(axis)])
-        return value if value.type == INDEX else self.builder.cast(value, INDEX)
-
     def visit_Index(self, op: Index) -> None:
         if op.kind not in READS:
             self.copy(op)
             return
-        b = self.builder
-        with b.at(op.span):
-            if op.kind is IndexKind.GRID_DIM:
-                value = self._extent(op.axis)
-            else:
-                rank, width = b.index(IndexKind.BLOCK_ID, Axis.X), self._extent(Axis.X)
-                match op.axis:
-                    case Axis.X:
-                        value = b.mod(rank, width)
-                    case Axis.Y:
-                        value = b.mod(b.div(rank, width), self._extent(Axis.Y))
-                    case Axis.Z:
-                        value = b.div(rank, b.mul(width, self._extent(Axis.Y)))
+        builder = self.builder
+        with builder.at(op.span):
+            value = self._extent(op.axis) if op.kind is IndexKind.GRID_DIM else self._coordinate(op.axis)
             result = op.results[0]
-            self.bind(result, value if value.type == result.type else b.cast(value, result.type))
-
-
-def _reads(region: Region) -> bool:
-    """Whether `region` reads a block's coordinate or the grid's extent."""
-    return any(isinstance(op, Index) and op.kind in READS for op in walk(region))
+            self.bind(result, value if value.type == result.type else builder.cast(value, result.type))

@@ -183,7 +183,6 @@ class Profile:
         sm_count: int | None = None,
         peak_bandwidth_gbs: float | None = None,
         bytes_moved: int | None = None,
-        blocks_per_sm: int = 1,
         top: int = 12,
     ) -> EfficiencyReport:
         """Per-kernel launch shape, wave quantisation and achieved bandwidth."""
@@ -194,7 +193,6 @@ class Profile:
             if peak_bandwidth_gbs is not None
             else (self.peak.memory_bandwidth_gbs if self.peak is not None else None),
             bytes_moved=bytes_moved,
-            blocks_per_sm=blocks_per_sm,
             top=top,
         )
 

@@ -60,10 +60,15 @@ _EMPTY_BIAS: WeakKeyDictionary[Device, dict[type[FloatingPoint], Tensor]] = Weak
 APPLE_LARGE = (64, 64, 16, 128)
 APPLE_SMALL = (32, 32, 32, 128)
 APPLE_SMALL_ELEMENTS = 256 * 256
+# At most 8 rows: the 64 by 64 block did 64 times a one-row product's work, 9.7 ms in bfloat16 against 4.0 (2026-12-07).
+APPLE_SKINNY = (8, 64, 32, 64)
 # A launch that passes a tensor of one element costs 15 us more on the M4 Pro than one of 4,096 (2026-11-30).
 BIAS_ELEMENTS = 4096
 # A float of 8 bits takes the leaderboard's written schedule (L1_001_square_matmul/_krn.py): its instruction is 32 deep.
 BYTES = (64, 64, 32, 128)
+# The K step of the kernel's own tile, kept by a tile narrowed to its output: 1,000 squared by a vector took 31.1 us
+# on 18 Grace cores at a step of 8 against 37.8 at 32 (2026-12-08).
+STEP = 8
 
 
 class _KernelVersion:
@@ -74,6 +79,13 @@ class _KernelVersion:
 class Ours(_KernelVersion, MatmulCandidate):
     name, op, origin = "ours", Op.MATMUL, Origin.OURS
     guarantees = frozenset({Reproducibility.NATIVE, Reproducibility.REPEATABLE})
+
+    @staticmethod
+    def _apple(m: int, n: int) -> tuple[int, int, int, int]:
+        """The block of a product of `m` rows by `n` columns on an Apple GPU."""
+        if m <= APPLE_SKINNY[0]:
+            return APPLE_SKINNY
+        return APPLE_SMALL if m * n <= APPLE_SMALL_ELEMENTS else APPLE_LARGE
 
     @staticmethod
     def _no_bias(device: Device, dtype: type[FloatingPoint]) -> Tensor:
@@ -87,7 +99,13 @@ class Ours(_KernelVersion, MatmulCandidate):
 
     @staticmethod
     def _schedule(target: Target, problem: Problem) -> tuple[int, int, int, int] | None:
-        """The block of the product, or None where the kernel's own 16 by 16 by 8 tile stands."""
+        """The block of the product, or None where the kernel's own 16 by 16 by 8 tile stands.
+
+        A CPU block computes its whole tile, so there the tile is no larger than the output: one row by one column
+        over 524,288 computed 256 dot products in 7,741 us on 18 Grace cores against 331 for a tile of its own, and
+        10,000 squared by a vector took 6,187 us against 1,865 (2026-12-08). An empty output keeps the kernel's
+        tile, since no tile has an extent of 0. Its threads are 0, which leaves the launch of such a tile to the
+        kernel. A product of one element reads 6.2 us with its fitted tile against 5.9 with the kernel's own."""
         if problem.dtypes[0] in EIGHT:
             return BYTES
         if (
@@ -96,10 +114,10 @@ class Ours(_KernelVersion, MatmulCandidate):
             and (depth := target.matrix_depth(Dtype.BF16, Dtype.BF16))
         ):
             return PRODUCT_TILE, PRODUCT_TILE, depth, target.warp_size
-        if not isinstance(target, Apple):
-            return None
         m, n, _ = problem.shape
-        return APPLE_SMALL if m * n <= APPLE_SMALL_ELEMENTS else APPLE_LARGE
+        if isinstance(target, CPU) and 0 < min(m, n) < PRODUCT_TILE:
+            return min(m, PRODUCT_TILE), min(n, PRODUCT_TILE), STEP, 0
+        return Ours._apple(m, n) if isinstance(target, Apple) else None
 
     def prepare(self, problem: Problem, operands: Operands, stream: Stream) -> Callable[[], None]:
         """The launch of this product, with its empty bias, tile sizes and geometry made once.
@@ -112,7 +130,7 @@ class Ours(_KernelVersion, MatmulCandidate):
         if (schedule := self._schedule(stream.device.target, problem)) is not None:
             rows, cols, step, threads = schedule
             flags |= {"bm": rows, "bn": cols, "bk": step}
-            launch = replace(Tiles(out.shape, (rows, cols)).blocks, threads=threads)
+            launch = replace(Tiles(out.shape, (rows, cols)).blocks, threads=threads) if threads else None
 
         def enqueue() -> None:
             matmul_epilogue(a, b, bias, out, launch=launch, **flags)

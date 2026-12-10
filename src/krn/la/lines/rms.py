@@ -9,5 +9,5 @@ class Rms:
     eps: float = 0.0
 
     @kernel
-    def chunks(self, parts, row, middle, plan):
-        return math.sqrt(squares_about(parts, row, middle, plan) / plan.length + self.eps)
+    def chunks(self, parts, row, middle, plan, sums):
+        return math.sqrt(squares_about(sums, middle, plan) / plan.length + self.eps)

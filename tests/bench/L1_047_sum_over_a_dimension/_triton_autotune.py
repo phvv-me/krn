@@ -9,6 +9,7 @@ import torch
 import triton
 import triton.language as tl
 from kbench import setup
+from kbench.tensors import hold, to_numpy
 
 CONFIGS = [
     triton.Config({"BLOCK_R": r, "BLOCK_C": c}, num_warps=w) for r in (32, 64, 128) for c in (64, 128) for w in (4, 8)
@@ -41,4 +42,4 @@ def check(data, bench):
     if not torch.cuda.is_available():
         pytest.skip("unsupported: triton needs a CUDA device here")
     (x,) = data.inputs
-    data.check(bench(sum_dim1)(torch.as_tensor(x, device="cuda")).cpu().numpy())
+    data.check(to_numpy(bench(sum_dim1)(hold(x, "cuda"))))

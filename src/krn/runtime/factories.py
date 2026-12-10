@@ -134,7 +134,8 @@ def _from_host(
     *,
     view: SupportsDLPack | None = None,
 ) -> Tensor:
-    """A tensor over a host array: a view of its memory when the device can share it, else a dense copy of it."""
+    """A tensor over a host array: a view of its memory when the device can share it, else a dense copy of it. The
+    upload is that copy, so the host converts the array first only where its type or layout differs."""
     require_aligned(array)
     if copy is not True and view is not None and array.dtype.kind in _DLPACK_KINDS:
         element = dtype or to_sketch(card_dtype(array.dtype, target.target.arch))
@@ -152,8 +153,7 @@ def _from_host(
         )
     wanted = array.dtype if dtype is None else target._numpy_dtype(dtype)
     normalized = not array.flags.c_contiguous
-    copied = np.array(array, dtype=wanted, order="C")
-    return target._upload(copied, route=route, normalized=normalized)
+    return target._upload(np.asarray(array, dtype=wanted, order="C"), route=route, normalized=normalized)
 
 
 def _make(obj: Source, dtype: type[Scalar] | None, device: DeviceArg, copy: bool | None) -> Tensor:

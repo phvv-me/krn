@@ -3,6 +3,7 @@ from abc import abstractmethod
 from typing import ClassVar
 
 from ..errors import TargetError
+from . import held_calls
 from .api import Event, Graph, Stream
 
 
@@ -16,6 +17,7 @@ class RecordedGraph[**P](Graph[P]):
         """Queue one replay on the device's launch stream and return that stream."""
 
     def __call__(self, *args: P.args, **kwargs: P.kwargs) -> None:
+        held_calls.spoil()
         self._replay(*args, **kwargs)
 
     def __init__(self, arch: str, *args: P.args, **kwargs: P.kwargs) -> None:

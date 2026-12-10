@@ -20,6 +20,7 @@ if TYPE_CHECKING:
 ALIGNMENT = 16
 ALIGNMENTS = (1, 2, 4, 8, 16)
 DIVISIBILITY = (16, 4)
+NARROW_ELEMENTS = 2**31
 
 
 def _divisibility(count: int) -> int:
@@ -37,9 +38,17 @@ def _is_contiguous(order: Sequence[int], shape: Sequence[int], byte_strides: Seq
     return True
 
 
+def _is_narrow(shape: Sequence[int], byte_strides: Sequence[int], itemsize: int, byte_offset: int) -> bool:
+    """Whether every element lies fewer than 2**31 elements past the pointer a launch passes, which may move down by up
+    to `ALIGNMENT` bytes, so a 32-bit element offset reaches each one. torch.compile keys the same bound."""
+    reach = byte_offset + ALIGNMENT + sum(max(n - 1, 0) * abs(s) for n, s in zip(shape, byte_strides, strict=True))
+    return reach // itemsize < NARROW_ELEMENTS
+
+
 @value
 class Layout:
-    """The class of one array's storage, keyed into the specialization of every launch that takes the array."""
+    """The class of one array's storage, keyed into the specialization of every launch that takes the array. A
+    `narrow` array is one every element of which a 32-bit offset reaches."""
 
     order: tuple[int, ...]
     unit_axis: int | None
@@ -48,11 +57,13 @@ class Layout:
     alignment: int
     extent_divisibility: tuple[int, ...]
     stride_divisibility: tuple[int, ...]
+    narrow: bool
 
     @property
-    def specialization(self) -> tuple[tuple[int, ...], int | None, bool, tuple[int, ...]]:
-        """The layout's part of the specialization key: axis order, unit axis, contiguity and broadcast axes."""
-        return self.order, self.unit_axis, self.contiguous, self.broadcast
+    def specialization(self) -> tuple[tuple[int, ...], int | None, bool, tuple[int, ...], bool]:
+        """The layout's part of the specialization key: axis order, unit axis, contiguity, broadcast axes and
+        narrowness."""
+        return self.order, self.unit_axis, self.contiguous, self.broadcast, self.narrow
 
     def __post_init__(self) -> None:
         if self.alignment not in ALIGNMENTS:
@@ -78,6 +89,8 @@ class Layout:
         if self.broadcast:
             words.append(f"broadcast axes {self.broadcast}")
         words.append(f"{self.alignment}-byte aligned")
+        if not self.narrow:
+            words.append(f"reaching past {NARROW_ELEMENTS} elements")
         return ", ".join(words)
 
     @property
@@ -91,14 +104,18 @@ class Layout:
         kind = "dense" if self.contiguous else "strided"
         return (
             f"Layout(order={self.order}, unit={self.unit_axis}, {kind}, broadcast={self.broadcast}, "
-            f"align={self.alignment}, extents={self.extent_divisibility}, strides={self.stride_divisibility})"
+            f"align={self.alignment}, extents={self.extent_divisibility}, strides={self.stride_divisibility}, "
+            f"narrow={self.narrow})"
         )
 
 
 @lru_cache(maxsize=SPECIALIZATIONS)
-def _classify(shape: tuple[int, ...], byte_strides: tuple[int, ...], itemsize: int, alignment: int) -> Layout:
-    """The layout of storage holding `shape`, whose elements of `itemsize` bytes lie `byte_strides` apart, with its base
-    aligned to `alignment` bytes. Memoized on these values, which every call of a loop repeats."""
+def _classify(
+    shape: tuple[int, ...], byte_strides: tuple[int, ...], itemsize: int, alignment: int, byte_offset: int
+) -> Layout:
+    """The layout of storage holding `shape`, whose elements of `itemsize` bytes lie `byte_strides` apart from the
+    first, `byte_offset` bytes past a base aligned to `alignment` bytes. Memoized on these values, which every call of
+    a loop repeats."""
     spanning = [axis for axis, extent in enumerate(shape) if extent > 1]
     broadcast = tuple(axis for axis in spanning if byte_strides[axis] == 0)
     addressed = [axis for axis in spanning if byte_strides[axis] != 0]
@@ -114,6 +131,7 @@ def _classify(shape: tuple[int, ...], byte_strides: tuple[int, ...], itemsize: i
             ALIGNMENT if extent == 1 else _divisibility(stride // itemsize) if stride % itemsize == 0 else 1
             for extent, stride in zip(shape, byte_strides, strict=True)
         ),
+        narrow=_is_narrow(shape, byte_strides, itemsize, byte_offset),
     )
 
 
@@ -134,9 +152,12 @@ def layout_of(argument: np.ndarray | Tensor) -> Layout:
     """The layout of an array of any dtype and shape: a host array's, read from its strides and data address, or a
     device tensor's, read from its view."""
     if isinstance(argument, np.ndarray):
-        return _classify(argument.shape, argument.strides, argument.itemsize, math.gcd(argument.ctypes.data, ALIGNMENT))
+        address = argument.ctypes.data
+        return _classify(argument.shape, argument.strides, argument.itemsize, math.gcd(address, ALIGNMENT), 0)
     view = argument.view
-    return _classify(view.shape, view.byte_strides, view.itemsize, math.gcd(view.byte_offset, ALIGNMENT))
+    return _classify(
+        view.shape, view.byte_strides, view.itemsize, math.gcd(view.byte_offset, ALIGNMENT), view.byte_offset
+    )
 
 
 class Assertion(Record, ABC):

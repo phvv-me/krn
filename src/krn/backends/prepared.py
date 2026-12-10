@@ -1,12 +1,11 @@
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from ..exceptions.program import ProgramErrors
     from ..runtime.api import HostArgument, Stream
-
-type Pinned = Callable[[tuple[HostArgument, ...]], None]
+    from .pinned import Pinned
 
 
 class Prepared(ABC):

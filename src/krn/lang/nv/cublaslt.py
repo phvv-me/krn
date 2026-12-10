@@ -1,7 +1,7 @@
 import ctypes
 import threading
 import weakref
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from contextlib import ExitStack
 from enum import IntEnum, IntFlag, auto
 from functools import cache, cached_property
@@ -108,6 +108,27 @@ class Scheme(IntFlag):
     COMPUTE_TYPE = auto()
     OUTPUT_TYPE = auto()
     ALL = INPLACE | COMPUTE_TYPE | OUTPUT_TYPE
+
+
+class Units(IntFlag):
+    """cublasLtNumericalImplFlags_t, the bits of the IMPL_MASK preference: the unit an algorithm multiplies with is
+    bits 0 to 7, its accumulator and input types the bits above."""
+
+    FMA = auto()
+    TENSOR = 0xFE  # every matrix unit, HMMA, IMMA and DMMA among them
+    ALL = 2**64 - 1
+
+    @classmethod
+    def allowed(cls, problem: Problem) -> Units:
+        """The units the heuristic may pick for `problem`.
+
+        A half product with a vector side keeps to FMA: the tensor cores round their float32 accumulator toward zero,
+        which over k / 16 steps costs a matrix-vector product on sm_90 two orders of magnitude of accuracy
+        (roadmap/upstream/nv-cublaslt-half-matvec-hopper)."""
+        m, n, _ = problem.shape
+        if 1 in (m, n) and all(dtype in _NARROW for dtype in problem.dtypes[:2]):
+            return cls.ALL & ~cls.TENSOR
+        return cls.ALL
 
 
 _OUTPUT_TYPED = Scheme.INPLACE | Scheme.OUTPUT_TYPE
@@ -425,6 +446,7 @@ class Plan:
                     bindings().MatmulPreferenceAttribute.REDUCTION_SCHEME_MASK,
                     ctypes.c_uint32(reduction_schemes(problem)),
                 )
+                self._prefer(bindings().MatmulPreferenceAttribute.IMPL_MASK, ctypes.c_uint64(Units.allowed(problem)))
                 results, found = api.MatmulHeuristicResult(), ctypes.c_int()
                 left, right, out = self.layouts
                 bindings().matmul_algo_get_heuristic(
@@ -648,6 +670,28 @@ class CublasLt(MatmulCandidate):
             return str(version())
         except ImportError, OSError, RuntimeError, AttributeError:
             return "unavailable"
+
+    def prepare(self, problem: Problem, operands: Operands, stream: Stream) -> Callable[[], None]:
+        """The launch of this product with its plan, pointers, workspace and stream handle found once.
+
+        The call it returns only enqueues the plan and keeps what the plan reads until it completes.
+        """
+        session = _sessions()
+        pointers, stored = _placed(operands)
+        plan = session.plan(problem, pointers, stored)
+        nbytes = plan.result.workspace_size
+        workspace = session.workspace(stream, nbytes) if nbytes else None
+        address = (0, 0) if workspace is None else (libraries.address(workspace), nbytes)
+        handle, queue = session.handle, libraries.handle(stream)
+        held = tuple(
+            each for each in (operands.a, operands.b, operands.out, operands.bias, workspace) if each is not None
+        )
+
+        def run() -> None:
+            plan.enqueue(handle, pointers, address, queue)
+            stream.keep(*held)
+
+        return run
 
     def run(self, problem: Problem, operands: Operands, stream: Stream) -> None:
         session = _sessions()

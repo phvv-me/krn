@@ -1,8 +1,8 @@
 """GPU MODE problem 1 in MLX: the elementwise sum, one library call."""
 
 import mlx.core as mx
-import numpy as np
 from kbench import setup
+from kbench.mlx import hold, to_numpy
 
 
 def vector_add(a: mx.array, b: mx.array) -> mx.array:
@@ -14,4 +14,4 @@ def vector_add(a: mx.array, b: mx.array) -> mx.array:
 @setup
 def check(data, bench):
     a, b = data.inputs
-    data.check(np.array(bench(vector_add)(mx.array(a), mx.array(b))))
+    data.check(to_numpy(bench(vector_add)(hold(a), hold(b))))

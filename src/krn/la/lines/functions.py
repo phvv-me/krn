@@ -4,6 +4,7 @@ from math import prod
 
 from ... import Tensor, items, kernel, math
 from ... import types as T
+from ...lib.held import held
 from ...lib.tensor_reduce import axis_index
 from ...runtime.factories import empty
 from . import chunks
@@ -14,13 +15,17 @@ from .tile import per_line, tile_lines, tile_softmax, tile_weights
 
 @kernel
 def middle_lines[E: T.fp](x: Tensor[E, T.L[3]], y: Tensor[E, T.L[3]], center, scale) -> None:
-    """Each line along the middle axis of `x` in `y`, moved by its `center` and divided by its `scale`."""
+    """Each line along the middle axis of `x`, moved by its `center` twice and divided by its `scale`.
+
+    The second center is `tile_lines`'s: it takes back the offset a float32 mean rounds away."""
     for o, i in items(x.shape[0], x.shape[2]):
         moved = x[o, :, i].to(T.f32)
+        moved = moved - center(moved, axis=0, keepdims=False)
         moved = moved - center(moved, axis=0, keepdims=False)
         y[o, :, i] = moved / scale(moved, axis=0, keepdims=False)
 
 
+@held
 def normalize[E: T.Scalar](
     source: Tensor[E], axes: int | Sequence[int] = 1, *, center: Statistic = origin, scale: Statistic = unit
 ) -> Tensor[E]:
@@ -70,6 +75,7 @@ def normalize[E: T.Scalar](
     return out.reshape(*source.shape)
 
 
+@held
 def softmax[E: T.Scalar](source: Tensor[E], axes: int = 1) -> Tensor[E]:
     """`math.softmax` of each line of the `axes` trailing axes of a device float tensor, in a new tensor."""
     return per_line(
@@ -80,6 +86,7 @@ def softmax[E: T.Scalar](source: Tensor[E], axes: int = 1) -> Tensor[E]:
     )
 
 
+@held
 def log_softmax[E: T.Scalar](source: Tensor[E], axes: int = 1) -> Tensor[E]:
     """`math.log_softmax` of each line of the trailing `axes` of a device float tensor, in a new tensor."""
     return per_line(

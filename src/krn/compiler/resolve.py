@@ -1,6 +1,6 @@
 import json
 from dataclasses import asdict, field, replace
-from functools import lru_cache
+from functools import cached_property, lru_cache
 
 from .._internals.dataclass import value
 from ..errors import SettingError
@@ -31,9 +31,10 @@ class Realized:
     envelope: Envelope | None = None
     effective: ArithmeticSpec | None = None
 
-    @property
+    @cached_property
     def contract(self) -> NumericContract:
-        """The contract the guarantee and invariance name, with the reduction order that keeps them."""
+        """The contract the guarantee and invariance name, with the reduction order that keeps them; `resolve` keeps
+        its realized values, so a dispatch reads each contract built once."""
         return NumericContract.of(Numerics(reproducibility=self.guarantee, invariance=self.invariance))
 
     def to_json(self) -> str:

@@ -2,7 +2,7 @@ import re
 from functools import cache
 
 from cuda.bindings import nvjitlink
-from cuda.core import Linker, LinkerOptions, ObjectCode, Program, ProgramOptions
+from cuda.core import ObjectCode, Program, ProgramOptions
 from cuda.pathfinder import find_nvidia_header_directory
 
 from ...errors import CompileFailure, first_message
@@ -58,13 +58,6 @@ def pointed_ptx(arch: str, symbols: tuple[str, ...]) -> ObjectCode:
         include_path=[include], std="c++17", arch=arch, device_float128=True, relocatable_device_code=True
     )
     return Program(pointed_source(symbols), "c++", options).compile("ptx")
-
-
-def joined(arch: str, ptx: str, symbols: tuple[str, ...], *, lineinfo: bool, debug: bool) -> bytes:
-    """The cubin of a kernel's PTX linked with the wrappers of the functions of more than 64 bits it calls."""
-    options = LinkerOptions(arch=arch, lineinfo=lineinfo, debug=debug)
-    linker = Linker(ObjectCode.from_ptx(ptx.encode()), pointed_ptx(arch, symbols), options=options)
-    return bytes(linker.link("cubin").code)
 
 
 def marked(text: str) -> str:

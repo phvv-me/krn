@@ -16,6 +16,7 @@ from .. import receipts
 from .._devices import DeviceLookupError, PlacementError
 from .._internals import operation
 from .._internals.annotations import annotated, parts, signature
+from .._internals.forms import Form
 from ..compiler.dtypes import Dtype, as_dtype, is_sketch_type
 from ..debug import Explanation
 from ..facts.targets import Condition, Feature, Level, Target, Vendor
@@ -150,11 +151,13 @@ class Kernel[**P, R = None]:
         **kwargs: Keyword,
     ) -> Return | None:
         """Launch on the device these arguments place it on, evaluating the body's iteration space on them."""
-        if receipts.session() is None:
-            for hot in self._placed.hots:
-                if hot.take(args, launch, kwargs):
-                    return None
-        return self._launch(self._placed, args, launch, kwargs)
+        placed = self._placed
+        for hot in placed.hots if receipts.session() is None else ():
+            if took := hot.take(args, launch, kwargs):
+                if took is Match.SIMILAR:
+                    placed.lead(hot)
+                return None
+        return self._launch(placed, args, launch, kwargs)
 
     def __get__(self, instance: DataclassInstance | None, owner: type | None = None) -> Kernel[..., R]:
         """A kernel defined in a struct binds the receiver as its first argument, as a method does.
@@ -213,14 +216,16 @@ class Kernel[**P, R = None]:
         }
 
     def extents(self) -> dict[str, tuple[int | None, ...]]:
-        """The dimensions each array annotation declares, by parameter: a literal dimension is its extent, and `int` or
-        a missing dimension is None, which takes any extent. Read on the first use, as `sized` is."""
+        """The dimensions each `Vector`, `Matrix` or `Tensor3` annotation declares, by parameter.
+
+        A literal dimension is its extent, and `int` or a missing dimension is None, which takes any extent. `Tensor`
+        declares none: its argument after the element type is the rank. Read on the first use, as `sized` is."""
         if self._extents is None:
             module = sys.modules[self.fn.__module__]
             found: dict[str, tuple[int | None, ...]] = {}
             for name, parameter in signature(self.fn).parameters.items():
                 annotation, _ = parts(annotated(parameter.annotation, module))
-                if get_origin(annotation) in (Vector, Matrix, Tensor3, Tensor):
+                if get_origin(annotation) in (Vector, Matrix, Tensor3):
                     found[name] = tuple(_literal_extent(dim) for dim in get_args(annotation)[1:])
             self._extents = found
         return self._extents
@@ -300,7 +305,7 @@ def _literal_extent(dim: int | type | GenericAlias) -> int | None:
 
 def _comparable(value: Keyword) -> Comparable:
     """What a call's value is held by, which a later call's value is compared with."""
-    if isinstance(value, Kernel | bool | int) or is_sketch_type(value) or _integers_struct(value):
+    if isinstance(value, Kernel | Form | bool | int) or is_sketch_type(value) or _integers_struct(value):
         return value
     if isinstance(value, partial) and isinstance(value.func, Kernel):
         return value.func, tuple(map(repr, value.args)), tuple((name, repr(v)) for name, v in value.keywords.items())
@@ -421,7 +426,7 @@ class Recent:
             elif tensors_partial(value):
                 held.append((Binding(value), None))
             elif (
-                isinstance(value, bool | int | float | Kernel)
+                isinstance(value, bool | int | float | Kernel | Form)
                 or is_sketch_type(value)
                 or (is_dataclass(value) and not isinstance(value, type) and holds_numbers_only(value))
                 or numbers_partial(value)
@@ -433,7 +438,7 @@ class Recent:
 
     def __init__(self, held: tuple[Held, ...], rest: Rest, launcher: Launcher, values: Iterable[Keyword]) -> None:
         self.held, self.rest, self.launcher = held, rest, launcher
-        self.sharing = _sharing(values)
+        self.sharing = sharing(values)
         self.replay: Replay | None = None
         self.generation = operation.generation()
 
@@ -454,7 +459,7 @@ class Recent:
             return None
         if Match.SIMILAR not in found:
             return Match.EXACT
-        return Match.SIMILAR if self.sharing == _sharing(values) else None
+        return Match.SIMILAR if self.sharing == sharing(values) else None
 
 
 def _is_held(held: Held, value: Keyword) -> bool:
@@ -463,10 +468,12 @@ def _is_held(held: Held, value: Keyword) -> bool:
     return key is value or (type(holder) is weakref.ref and holder() is value)
 
 
-def _sharing(values: Iterable[Keyword]) -> tuple[int, ...]:
-    """For each tensor among `values`, those a partial binds included, the position of the first one on its storage:
-    which arguments share bytes. Two calls whose tensors have the same views and share storage alike are the same
-    launch."""
+def sharing(values: Iterable[Keyword]) -> tuple[int, ...]:
+    """Which arguments share bytes: for each tensor among `values`, the first one on its storage.
+
+    The tensors a partial binds count too. Two calls whose tensors have the same views and share storage alike are the
+    same launch.
+    """
     storages = [
         id(tensor.allocation)
         for value in values
@@ -497,17 +504,22 @@ class Placed[**P, R]:
             self.kernel.recents = (Recent(held, rest, launcher, values), *self.kernel.recents[: RECENTS - 1])
         return launcher
 
+    def lead(self, hot: Hot) -> None:
+        """Put first a hot launch that took a call of other tensors, as one made for the call would be.
+
+        A call asks the hot launches in order, and each that refuses costs it microseconds: a bench cell whose
+        tensors the fourth one took paid three refusals a call (L1_089 on the Hopper, 21.6 us against 11.8).
+        """
+        if self.hots[0] is not hot:
+            self.hots = (hot, *(other for other in self.hots if other is not hot))
+
     def _warm(self, recent: Recent, call: Call) -> None:
-        """Make the hot launch of a call the kept prepared launch just served, once it is worth making."""
+        """Make the hot launch of a call the kept prepared launch just served.
+
+        The hot launch takes the later calls of the same tensors or of others of their views (`Hot`).
+        """
         if (replay := recent.replay) is None or any(replay is cold for cold in self._cold):
             return
-        args, launch, kwargs = call
-        values = (*args, *kwargs.values())
-        if recent.match(values, self._rest(launch, kwargs)) is not Match.EXACT:
-            ids = tuple(map(id, values))
-            seen, self._seen = ids in self._seen, (ids, *self._seen[: RECENTS - 1])
-            if not seen:
-                return
         made = recent.launcher.hot(replay, call)
         if made is not None:
             self.hots = (made, *self.hots[: RECENTS - 1])
@@ -574,7 +586,9 @@ class Placed[**P, R]:
             return cast("Return", active.launched(self, args, launch, kwargs))
         kwargs = self._sized(kwargs)
         for hot in self.hots:
-            if hot.take(args, launch, kwargs):
+            if took := hot.take(args, launch, kwargs):
+                if took is Match.SIMILAR:
+                    self.lead(hot)
                 return cast("Return", None)
         return cast("Return", self.run(args, launch, kwargs))
 
@@ -637,7 +651,6 @@ class Placed[**P, R]:
         self.kernel, self.launch, self.device, self.sizes = kernel, launch, device, sizes
         self.hots: tuple[Hot, ...] = ()
         self._cold: tuple[Replay, ...] = ()
-        self._seen: tuple[tuple[int, ...], ...] = ()
 
     def _once(self, kind: str, named: Launch | tuple[int, ...] | None, selector: Bracketed) -> None:
         """Refuse a second bracket of one kind, naming both the one already held and the one given."""

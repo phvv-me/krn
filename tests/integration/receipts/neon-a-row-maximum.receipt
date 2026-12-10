@@ -5,17 +5,12 @@
    "kernel": "row_maxima",
    "source": "d41bb596b9769a5a95c94f1ffc2707a686822fb69331a4c74e800467913d174f",
    "target": "neon",
-   "key": "af5ff2ef197d01aa",
+   "key": "16716535bd12d1bf",
    "geometry": "Blocks(x=2, y=1, z=1, threads=None, cluster=None)",
    "trees": [
     [
-     "count along axis 1 of [4, 4096]",
-     "22:36",
-     "chain(4096)"
-    ],
-    [
      "max along axis 1 of [4, 4096]",
-     "22:36",
+     "+2:36",
      "chain(4096)"
     ]
    ],

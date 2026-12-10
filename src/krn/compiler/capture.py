@@ -250,7 +250,7 @@ from .source import (
 )
 from .space import ITEM_GRID, expressions, iteration_space, joins, joins_value, nested, synchronizes
 from .touched import note as note_touched
-from .validity import children, lane_exchange, walk
+from .validity import children, lane_exchange, opens_at_zero, walk
 from .wellformed import runs_a_pass
 from .whole_array import WHOLE_ARRAY_INDEX, lower_whole_array_return
 
@@ -1094,10 +1094,12 @@ def capture(
     type_arguments: Mapping[str, Dtype | Sketch] | None = None,
     operations: Mapping[str, FunctionType] | None = None,
     site: Location | None = None,
+    filled: frozenset[str] = frozenset(),
 ) -> Kernel:
     """The IR of the `@kernel` function `name` in the file at `path`, for `target`.
 
     site: the file and the line a specialization body starts at, since the bodies of one kernel are all named `_`.
+    filled: the entries the call keyed at 1 or more (`Guarded`), whose divisions need no check of their divisor.
     """
     module = Module.read(Path(path))
     builder, kernel = _captured(
@@ -1117,6 +1119,7 @@ def capture(
             type_arguments=type_arguments or {},
             operations=operations or {},
             numbers=numbers or {},
+            filled=filled,
         ),
         site,
     )
@@ -1294,6 +1297,14 @@ def _product(factors: Sequence[Expr], span: Span) -> Expr:
     return product
 
 
+def _sum(*terms: Expr, span: Span) -> Expr:
+    """The sum of integer terms, left to right, wrapping as `+` does on i64."""
+    total = terms[0]
+    for term in terms[1:]:
+        total = Binary(I64, Op.WADD, total, term, span=span)
+    return total
+
+
 def _parts(flat: Expr, counts: Sequence[Expr], span: Span) -> list[Expr]:
     """The index along each count of a row-major flat index: the last count varies fastest."""
     parts: list[Expr] = []
@@ -1356,8 +1367,10 @@ class Builder:
         type_arguments: Mapping[str, Dtype | Sketch],
         operations: Mapping[str, FunctionType] | None = None,
         numbers: Mapping[str, Dtype] | None = None,
+        filled: frozenset[str] = frozenset(),
     ) -> None:
         self.module, self.target, self.arith, self.consts = module, target, arithmetic, consts
+        self.filled = filled
         self.dtypes = {path: as_dtype(element) for path, element in dtypes.items()}
         self.type_arguments = {name: as_dtype(element) for name, element in type_arguments.items()}
         self.ranks = ranks
@@ -1400,6 +1413,7 @@ class Builder:
         self.locals: dict[str, Var] = {}
         self.tiles: dict[str, Var] = {}
         self.whole_tiles: frozenset[str] = frozenset()
+        self.opening: dict[str, frozenset[int]] = {}
         self.shared: list[TensorRef] = []
         self.shared_names: dict[str, str] = {}
         self.shared_first: dict[tuple[str, ...], str] = {}
@@ -1431,7 +1445,9 @@ class Builder:
         self.item_loops: list[tuple[Expr, Var, tuple[tuple[Var, Expr], ...]]] = []
         self.item_grids: list[tuple[tuple[Expr, ...], int]] = []
         self.exact_items: set[str] = set()
+        self.carried_items: set[str] = set()
         self.owned: frozenset[str] = frozenset()
+        self.entry_names: frozenset[str] = frozenset()
         self.captures: dict[tuple[str, ...], Capture] = {}
         self.returned_dtypes: dict[str, Dtype] = {}
         self.local_types: dict[Span, Dtype] = {}
@@ -1447,6 +1463,7 @@ class Builder:
         self.require(fn)
         params = tuple((arg.arg, kind) for arg in parameters(fn) if (kind := self.bind(fn, arg)) is not None)
         params += tuple(self.operands)
+        self.entry_names = frozenset(name for name, _ in params)
         tensors = {n: t for n, t in params if isinstance(t, TensorType)}
         if (lowered := lower_whole_array_return(fn, self.module, tensors)) is not fn:
             fn = lowered
@@ -1471,6 +1488,7 @@ class Builder:
                 {name for name, _ in params},
                 {h.name: h.shape for h in outputs},
                 frozenset(self.exact_items),
+                frozenset(self.carried_items),
             ),
             synchronizes(body),
             contract=NumericContract.of(current_settings().numerics), outputs=outputs,
@@ -3009,11 +3027,11 @@ class Builder:
         on the operands the guards read, so a failing lane raises before it computes or stores anything. A scalar
         check the kernel's own statements rule out (`Guarded`) is not emitted."""
         held = result
-        checks = Checks(result, explicit=explicit, whole=self.whole_tiles).conditions()
+        checks = Checks(result, explicit=explicit, whole=self.whole_tiles, opening=self.opening).conditions()
         if checks:
             held = self.held(result)
-            guarded = Guarded(self.dominating())
-            for check in Checks(held, explicit=explicit, whole=self.whole_tiles).conditions():
+            guarded = Guarded(self.dominating(), self.filled)
+            for check in Checks(held, explicit=explicit, whole=self.whole_tiles, opening=self.opening).conditions():
                 if check.cond.shape or not guarded.impossible(check.cond):
                     self.out.append(self.failure(check, held.span))
         if isinstance(held, Cast) and held.dtype.is_int and (held.operand.dtype.is_int or held.operand.dtype == PY_INT):
@@ -3045,7 +3063,11 @@ class Builder:
         checked = []
         for axis, index in enumerate(items):
             extent = self.axis_extent(ref, axis, span)
-            if (isinstance(index, Const) and ref.space is Space.SHARED) or self.owned_in_range(index, extent):
+            if (
+                (isinstance(index, Const) and ref.space is Space.SHARED)
+                or self.owned_in_range(index, extent)
+                or self.host_checked(ref, index)
+            ):
                 checked.append(index)
                 continue
             held = self.temporary(index) if any(impure(part) for part in nested(index)) else index
@@ -3060,6 +3082,18 @@ class Builder:
             self.out.append(self.failure(Check(cond, IndexError, (message, (held, extent))), span))
             checked.append(held)
         return checked
+
+    def host_checked(self, ref: TensorRef, index: Expr) -> bool:
+        """Whether the host proves `index` in range for an element of `ref` before every launch.
+
+        It does for the item of an open `items` loop indexing a parameter tensor: the launch reads each such axis
+        (`space.item_indexes`) and refuses one shorter than the loop's count (`space.item_extent`)."""
+        return (
+            isinstance(index, Var)
+            and index.name in self.owned
+            and ref.space is Space.GLOBAL
+            and ref.path[0] in self.entry_names
+        )
 
     def owned_in_range(self, index: Expr, extent: Expr) -> bool:
         """Whether `index` is the item of a `for i in items(n)` loop whose `n` is the extent: such an item is in
@@ -4097,7 +4131,7 @@ class Builder:
         made of rules that out (a constant, a product with one)."""
         remainder = Binary(PY_INT, Op.MOD, value, Const(PY_INT, BULK_ALIGNMENT, span=span), span=span)
         cond = Binary(U1, Op.NE, remainder, Const(PY_INT, 0, span=span), span=span)
-        if Guarded(self.dominating()).impossible(cond):
+        if Guarded(self.dominating(), self.filled).impossible(cond):
             return
         message = Message.of(
             f"`{name}` {label} must be a multiple of {BULK_ALIGNMENT} bytes, got {{}}", [self.scalar_tag(value, span)]
@@ -5579,9 +5613,11 @@ class Builder:
         self.check_block(module, fn, list(zip(params, args, spans, strict=True)), site, enclosing)
         caller_unbound = self.maybe_unbound
         saved = (self.env, self.module, self.returned, self.consumer, self.types, self.assigned, caller_unbound)
+        caller_weak = self.weak
         inherited = {name: value for name, value in (enclosing or {}).items() if name not in assigned}
         scope: dict[str, Binding] = {**inherited, **({"self": owner} if owner else {})}
         self.env, self.module, self.returned = scope, module, None
+        self.weak = {name: weak for name, weak in caller_weak.items() if name in inherited}
         parameter_names = {param.arg for param in params}
         self.maybe_unbound = {
             name: kind for name, kind in caller_unbound.items() if name in inherited and name not in parameter_names
@@ -5650,6 +5686,7 @@ class Builder:
             self.frames.pop()
             self.expanding.pop()
             self.env, self.module, self.returned, self.consumer, self.types, self.assigned, self.maybe_unbound = saved
+            self.weak = caller_weak
         return result
 
     def record_captures(
@@ -5933,17 +5970,29 @@ class Builder:
             self.env[param.arg] = arg
         elif _single_return(fn):
             name = self.fresh(param.arg)
-            self.env[param.arg] = Var(arg.type, name, span=span)
+            self.env[param.arg] = var = Var(arg.type, name, span=span)
+            self.note_opening(var, arg)
             return name, arg
         else:
             self.assign_name(param.arg, arg, param, span)
-            self.note_whole(param.arg, arg)
+            if isinstance(var := self.env[param.arg], Var):
+                self.note_whole(var, arg)
+                if not self.assigned[param.arg]:
+                    self.note_opening(var, arg)
         return None
 
-    def note_whole(self, name: str, value: Expr) -> None:
-        """Record the tile variable just bound to the parameter `name` as whole, when `value` is."""
-        if isinstance(var := self.env[name], Var) and not has_invalid_lane(value, self.whole_tiles):
+    def note_whole(self, var: Var, value: Expr) -> None:
+        """Record the tile variable `var` just bound to `value` as whole, when `value` is."""
+        if not has_invalid_lane(value, self.whole_tiles):
             self.whole_tiles |= {var.name}
+
+    def note_opening(self, var: Var, value: Expr) -> None:
+        """Record the axes along which each valid row of the tile variable `var`, which holds `value` alone, holds its
+        first element (`opens_at_zero`)."""
+        if isinstance(var.type, TileType):
+            self.opening[var.name] = frozenset(
+                axis for axis in range(len(var.type.shape)) if opens_at_zero(value, axis, self.opening)
+            )
 
     def may_write(self, module: Module, fn: ast.FunctionDef, seen: frozenset[ast.FunctionDef] = frozenset()) -> bool:
         """Whether a helper's body can write memory: a store, an atomic, a barrier, a raise that records an error, a
@@ -7689,14 +7738,14 @@ class Builder:
         if isinstance(result, tuple):
             return Packed(result)
         expr = fold_expr(result)
-        self.software_fallback(key, expr, node)
+        self.software_fallback(key, expr, operations(result, operands), node)
         return expr
 
-    def software_fallback(self, key: OperationKey, expr: Expr, node: ast.AST) -> None:
-        """Warn once when a GPU runs a general function as a software sequence at least as long as the setting names. A
-        printed intrinsic is one native instruction, and the CPU backend never warns."""
+    def software_fallback(self, key: OperationKey, expr: Expr, size: int, node: ast.AST) -> None:
+        """Warn once when a GPU runs a general function as a software sequence of at least as many operations as the
+        setting names. `size` counts the lowering's own operations and not its operands', a printed intrinsic is one
+        native instruction, and the CPU backend never warns."""
         settings = current_settings().warn
-        size = operations(expr)
         warns = self.target.software_fallback_warns and settings.warn_software_fallback
         if isinstance(expr, Intrinsic) or not warns or self.operations:
             return
@@ -7772,7 +7821,10 @@ class Builder:
 
     def normalizing(self, name: str, base: Expr, node: ast.Call) -> Expr:
         """`x.softmax(axis=1)` and `x.log_softmax(axis=1)`: the row maximum is subtracted before the exponentials, and
-        the result keeps the operand's shape."""
+        the result keeps the operand's shape.
+
+        The log softmax subtracts the maximum, which is exact, before the log of the sum: `x - (max + log sum)` rounds
+        a row's offset into one float32, 0.004 at 100,000."""
         args = self.arguments(node, (), ("axis",))
         axis = int(self.const_value(args["axis"], "axis")) if "axis" in args else -1
         if not isinstance(base.type, TileType):
@@ -7783,20 +7835,22 @@ class Builder:
         axis %= rank
         element = element_dtype(base.type)
         operand = self.convert(self.normalizing_accumulator(element, name, node), base, node)
+        if not isinstance(operand, Var):
+            operand = self.held_tile(operand, "line")
+            self.note_whole(operand, base)
+            self.note_opening(operand, base)
 
         def total(x: Expr, keep: bool) -> Expr:
             return self.reduce(Reduction.SUM, x, axis, keep, node)
 
-        def shifted(top: Expr) -> Expr:
-            """e^(x - max), the stable exponent shared by softmax and log_softmax."""
-            return self.math(Fn.EXP, [self.binary(Op.SUB, operand, top, node)], node)
-
         top = self.row_maximum(operand, axis, node, name)
+        shifted = self.math(Fn.EXP, [self.binary(Op.SUB, operand, top, node)], node)
         if name == "softmax":
-            value = self.binary(Op.DIV, shifted(top), total(shifted(top), True), node)
+            weights = self.held_tile(shifted, "weights")
+            value = self.binary(Op.DIV, weights, total(weights, True), node)
         else:
-            logsum = self.math(Fn.LOG, [total(shifted(top), True)], node)
-            value = self.binary(Op.SUB, operand, self.binary(Op.ADD, logsum, top, node), node)
+            logsum = self.math(Fn.LOG, [total(shifted, True)], node)
+            value = self.binary(Op.SUB, self.binary(Op.SUB, operand, top, node), logsum, node)
         return self.convert(element, value, node)
 
     def normalizing_accumulator(self, element: Dtype, name: str, node: ast.AST) -> Dtype:
@@ -7811,11 +7865,17 @@ class Builder:
     def held_maximum(self, top: Expr, name: str) -> Expr:
         """The maximum `top` of a normalizing reduction, held in a variable. Its failures are masked raises over the
         logical rows (see `Checks.normalizing`), emitted before the exponentials read the maximum."""
-        held = Var(top.type, self.fresh("maximum"), span=top.span)
-        self.tiles[held.name] = held
-        self.out.append(TileAssign(held, top, span=top.span))
+        held = self.held_tile(top, "maximum")
         for check in Checks(held).normalizing(name):
             self.out.append(self.failure(check, top.span))
+        return held
+
+    def held_tile(self, value: Expr, name: str) -> Var:
+        """`value` in a tile variable of its own, so a step that reads it several times computes it once, as Python
+        evaluates a receiver once: a slice passed on unnamed was read again at each of a log softmax's three reads."""
+        held = Var(value.type, self.fresh(name), span=value.span)
+        self.tiles[held.name] = held
+        self.out.append(TileAssign(held, value, span=value.span))
         return held
 
     def reduce(
@@ -8532,8 +8592,9 @@ class Builder:
                 self.out.append(TileAssign(var, value, span=span))
                 if tile.dtype.is_py and isinstance(value, Fill):
                     self.weak[name] = Weak([(self.out, len(self.out) - 1)])
-                if self.assigned[name] == 1 and not has_invalid_lane(value, self.whole_tiles):
-                    self.whole_tiles |= {var.name}
+                if self.assigned[name] == 1:
+                    self.note_whole(var, value)
+                    self.note_opening(var, value)
             case Expr():
                 if isinstance(existing, Var) and isinstance(existing.type, Dtype):
                     existing = self.retype(name, existing, element_dtype(value.type), node) or existing
@@ -9715,34 +9776,83 @@ class Builder:
         if names == [WHOLE_ARRAY_INDEX]:
             self.exact_items.add(index.name)
         self.out.append(Assign(index, geometry("grid.thread_rank"), span=span))
-        advance: Stmt = Assign(index, Binary(dtype, Op.WADD, index, stride, span=span), span=span)
-        step: Stmt = Assign(index, Binary(dtype, Op.WADD, index, Const(dtype, 1, span=span), span=span), span=span)
-        bind = tuple(Assign(var, part, span=span) for var, part in bindings)
+        one = Const(dtype, 1, span=span)
         grid = self.grid_pair(index, total, sized, bindings, call) if gridded else None
         runs = grid is None and self.target.contiguous_items
         count = self.coerce(total, dtype, node)
         stop = self.item_stop(index, count, stride, node) if runs else count if grid is None else grid[2]
         condition = Binary(U1, Op.LT, index, stop, span=span)
-        leaving, source = self.leaving(node, None), node.body
+        leaving, source, keep = self.leaving(node, None), node.body, None
         if leaving is not None:
             source = leaving.body(node.body, node)
             if leaving.breaks:
                 keep = Unary(U1, Op.NOT, self.expr(ast.Name(leaving.stop, ast.Load())), span=span)
                 condition = Binary(U1, Op.LAND, keep, condition, span=span)
-                advance, step = If(keep, (advance,), (), span=span), If(keep, (step,), (), span=span)
         outer, self.owned = self.owned, self.owned | {index.name, *(var.name for var, _ in bindings)}
+        tiled, self.tiled = self.tiled, False
         with self.under(condition), self.loop_body():
             body = self.block(source)
-        self.owned = outer
+        self.owned, holds_tiles, self.tiled = outer, self.tiled, tiled or self.tiled
+        # `chunks` and `tiles` give a tile's item to lanes, and a loop holds the item's time, so neither carries names:
+        # carrying made decode 10 times slower and argmax 1.41 on a GH200 slice.
+        loops = holds_tiles or any(isinstance(statement, For | While) for statement in walk(tuple(body)))
+        carried_names = [] if loops else [var for var, _ in bindings]
+        if carried_names:
+            self.carried_items.add(index.name)
+        start, carried = self.item_digits(index, sized, carried_names, one if runs else stride, node)
+        bind = tuple(Assign(var, part, span=span) for var, part in bindings)
+        step: Stmt = Assign(index, Binary(dtype, Op.WADD, index, one, span=span), span=span)
+        advance: Stmt = Assign(index, Binary(dtype, Op.WADD, index, one if runs else stride, span=span), span=span)
+        moves = (advance, *carried)
+        if keep is not None:
+            step, advance, moves = (
+                If(keep, (step,), (), span=span),
+                If(keep, (advance,), (), span=span),
+                (If(keep, moves, (), span=span),),
+            )
         cut = self.cut_run(index, stop, body, node) if runs and isinstance(stop, Var) and leaving is None else None
         body = body if cut is None else cut[0]
-        divided = While(condition, (*bind, *body, step if runs else advance), span=span, items=index)
+        divided: tuple[Stmt, ...] = (While(condition, (*bind, *body, advance), span=span, items=index),)
+        if carried_names:
+            # the carry repays its division of the stride from a thread's third item
+            carrying = (*start, While(condition, (*body, *moves), span=span, items=index))
+            reach = Binary(dtype, Op.WMUL, stride, Const(dtype, 2, span=span), span=span)
+            third = Binary(U1, Op.LT, reach, count, span=span)
+            divided = carrying if runs else (If(third, carrying, divided, span=span),)
         if grid is None:
-            self.out.extend((divided, *(() if cut is None else cut[1])))
+            self.out.extend((*divided, *(() if cut is None else cut[1])))
             return
         on_grid, pair, _ = grid
         read = While(condition, (*pair, *body, step), span=span, items=index)
-        self.out.append(If(on_grid, (read,), (divided,), span=span))
+        self.out.append(If(on_grid, (read,), divided, span=span))
+
+    def item_digits(
+        self, index: Var, counts: Sequence[Expr], names: Sequence[Var], increment: Expr, node: ast.For
+    ) -> tuple[tuple[Stmt, ...], tuple[Stmt, ...]]:
+        """Statements that set an items loop's names at its first index and move them after each item.
+
+        Both are empty for one count. The increment's digits in the counts' mixed radix are found once, then added from
+        the last count with a carry: an add, a compare and a select a count in place of a 64-bit division and
+        remainder, which a GPU runs in software."""
+        if not names:
+            return (), ()
+        span = self.module.span(node)
+        digits = [self.declare(f"{index.name}.{name.name}.step", I64, node) for name in names]
+        start = (
+            *(Assign(name, part, span=span) for name, part in zip(names, _parts(index, counts, span), strict=True)),
+            *(Assign(d, part, span=span) for d, part in zip(digits, _parts(increment, counts, span), strict=True)),
+        )
+        moves: list[Stmt] = []
+        carry: Expr = Const(I64, 0, span=span)
+        for name, digit, count in reversed(tuple(zip(names, digits, counts, strict=True))[1:]):
+            moved = self.declare(f"{index.name}.{name.name}.moved", I64, node)
+            moves.append(Assign(moved, _sum(name, digit, carry, span=span), span=span))
+            over = Binary(U1, Op.GE, moved, count, span=span)
+            back = Binary(I64, Op.WSUB, moved, count, span=span)
+            moves.append(Assign(name, Select(I64, over, back, moved, span=span), span=span))
+            carry = Select(I64, over, Const(I64, 1, span=span), Const(I64, 0, span=span), span=span)
+        moves.append(Assign(names[0], _sum(names[0], digits[0], carry, span=span), span=span))
+        return start, tuple(moves)
 
     def cut_run(
         self, index: Var, limit: Var, body: Sequence[Stmt], node: ast.For

@@ -56,8 +56,8 @@ def test_graph_capture_on_one_thread_and_a_launch_on_another_each_match_numpy_on
             graph, held = capturing.result(timeout=120)
             launching.result(timeout=120)
         np.testing.assert_allclose(other_out.numpy(), 2.0 * host_other + 1.0, rtol=1e-5, err_msg=str(device))
-        assert other_out.allocation.provider is not Provider.GRAPH, device
-        graph(x, z)
-        np.testing.assert_allclose(z.numpy(), (2.0 * host_x + 1.0) ** 2, rtol=1e-5, err_msg=str(device))
+        for _ in range(2):
+            graph(x, z)
+            np.testing.assert_allclose(z.numpy(), (2.0 * host_x + 1.0) ** 2, rtol=1e-5, err_msg=str(device))
         if str(device.target.arch).startswith("sm_"):
-            assert held[0].allocation.provider is Provider.GRAPH, device
+            assert held[0].allocation.provider is Provider.POOL, device

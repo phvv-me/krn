@@ -14,6 +14,9 @@ class Permission:
     borrowed: bool = False
 
 
+OWNED = Permission()  # the record of memory krn allocated, one for all since a Permission never changes
+
+
 def share_reason(array: np.ndarray, write: bool, page: int | None) -> str | None:
     """Why a device cannot share the host array's memory as a tensor, or None when it can: the layout, the writable
     memory a write needs, and, where the device shares whole pages (`page` bytes), the alignment and size those need."""

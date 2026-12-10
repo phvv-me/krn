@@ -1,10 +1,11 @@
+import inspect
 from functools import partial
 
 import numpy as np
 import pytest
 
 import krn
-from krn import Items, T, Vector, items, kernel, struct
+from krn import Items, T, Vector, items, kernel, math, struct
 
 from ..helpers.example_kernels import saxpy
 
@@ -121,3 +122,38 @@ def test_a_kept_launch_does_not_serve_a_zero_of_the_other_sign_on_every_device()
             for factor in (0.0, 0.0, 0.0, -0.0):
                 scaled_by(x, out, factor)
             assert np.signbit(out.numpy()).all(), (device, out.numpy())
+
+
+@kernel
+def floor_ints(x: Vector[T.f32], out: Vector[T.i32]) -> None:
+    for i in items(x):
+        out[i] = math.floor(x[i]).to(T.i32)
+
+
+def test_a_repeated_launch_of_a_failing_kernel_raises_each_failure_at_the_next_marker_on_every_device() -> None:
+    """Quiet launches of a kernel that can fail raise nothing; each failing launch raises at the next marker, naming its
+    own line; launches after the failure are quiet again."""
+    for device in krn.devices():
+        with device:
+            good = krn.tensor(np.arange(8, dtype=np.float32), device=device)
+            bad = krn.tensor(np.array([0, 1, np.nan, 3, 4, 5, 6, 7], np.float32), device=device)
+            out = krn.empty(8, dtype=T.i32, device=device)
+            for _ in range(LAUNCHES):
+                floor_ints(good, out)
+            device.sync()
+            lines = []
+            for _ in range(2):
+                frame = inspect.currentframe()
+                assert frame is not None
+                lines.append(frame.f_lineno + 1)
+                floor_ints(bad, out)
+            with pytest.raises(ExceptionGroup, match="2 launches failed") as failed:
+                device.sync()
+            notes = [" ".join(member.__notes__) for member in failed.value.exceptions]
+            assert all(f"{__file__}:{line} " in note for line, note in zip(lines, notes, strict=True)), (device, notes)
+            for _ in range(LAUNCHES):
+                floor_ints(good, out)
+            device.sync()
+            np.testing.assert_array_equal(
+                out.numpy(), np.arange(8), err_msg=f"the launches after a failure on {device}"
+            )

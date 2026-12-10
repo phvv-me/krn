@@ -3,6 +3,7 @@ from abc import ABC, abstractmethod
 import numpy as np
 
 from .dlpack import Lease
+from .multiprocessor import Multiprocessor
 from .native_buffer import NativeBuffer
 from .native_stream import NativeStream
 
@@ -24,6 +25,11 @@ class NativeDevice(ABC):
     @abstractmethod
     def cooperative_launch(self) -> bool:
         """Whether the device launches cooperative kernels, which a grid-wide barrier needs."""
+
+    @property
+    @abstractmethod
+    def multiprocessor(self) -> Multiprocessor:
+        """What one of its streaming multiprocessors holds at once, as the driver reports it."""
 
     @property
     @abstractmethod
@@ -50,13 +56,9 @@ class NativeDevice(ABC):
 
     @abstractmethod
     def return_freed(self) -> None:
-        """Make the default pool give the memory of freed buffers back to the system at each synchronization, as a
-        device whose memory is the host's RAM needs: a byte the pool keeps is a byte the host cannot use."""
-
-    @abstractmethod
-    def allocate_graph(self, nbytes: int, stream: NativeStream) -> NativeBuffer:
-        """Device memory of `nbytes` for a graph captured on `stream`, freed when the buffer is released. The graph's
-        own resource, the one a capturing stream allocates from."""
+        """Make the default pool give the memory of freed buffers past a bounded reserve back to the system at each
+        synchronization, as a device whose memory is the host's RAM needs: a byte the pool keeps is a byte the host
+        cannot use, and a byte it gives back is mapped anew by the next allocation that needs it."""
 
     @abstractmethod
     def adopt(self, address: int, nbytes: int, owner: Lease | np.ndarray) -> NativeBuffer:
@@ -72,6 +74,12 @@ class NativeDevice(ABC):
     @abstractmethod
     def free_pinned(self, address: int) -> None:
         """Release page-locked host memory from `pinned`."""
+
+    @abstractmethod
+    def page_locked(self, address: int) -> bool:
+        """Whether the driver knows the host memory at `address`: page-locked, registered or managed.
+
+        A copy from it to the device reads it after the call returns; a copy from pageable memory stages it first."""
 
     @abstractmethod
     def sync(self) -> None:

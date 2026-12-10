@@ -36,6 +36,7 @@ from ..hw.enums import DeviceKind, Vendor
 from ..hw.system import System
 from ..types.numbers.floating import FloatingPoint, Selector
 from ..types.numbers.scalar import Scalar
+from . import held_calls
 from .settings import Settings, current_settings, retained
 
 COUNT_MAX = 2**31 - 1
@@ -158,6 +159,7 @@ class Stream(Described, ABC):
         """Hold these objects until the work enqueued before this call completes. A library calls it right after it
         enqueues, with its operands and its workspace, so they outlive the device's reads of them. Their bytes count
         toward the next marker, since a call that allocates its result holds a new one each time."""
+        held_calls.spoil()
         nbytes = sum(each.nbytes if isinstance(each, np.ndarray) else each.view.span_bytes for each in held)
         self.keep_launch("library", held, nbytes)
 
@@ -538,6 +540,11 @@ class Device(ABC):
     def _empty[T: Scalar](self, dtype: type[T] | Selector, *shape: int) -> Tensor[T] | Tensor[FloatingPoint]:
         """Uninitialized memory of `shape`, dense. One length gives a vector, two a matrix; a selector such as
         `T.fp.mmax(16)` resolves for the target."""
+
+    def _maker(self, dtype: type[Scalar] | Selector, *shape: int) -> Callable[[], Tensor]:
+        """`_empty` of `dtype` and `shape`, as a held call allocates it at each replay; a device may resolve the work
+        that does not change between replays once, here."""
+        return partial(self._empty, dtype, *shape)
 
     @overload
     def _full[T: Scalar](self, dtype: type[T], shape: int, value: bool | int | float) -> Tensor[T, L[1]]: ...

@@ -3,7 +3,7 @@ from dataclasses import replace
 from functools import cached_property
 from math import gcd
 
-from .dtypes import U1
+from .dtypes import I64, PY_INT, U1
 from .ir import (
     Assign,
     Binary,
@@ -46,29 +46,65 @@ class Guarded:
 
     Time `t` is the state before statement `t`. A variable is its last assignment among the statements, read where
     that assignment stands, and two readings of one expression are one value when no statement between them assigns a
-    variable it reads or, where it reads memory, does anything but assign scalars."""
+    variable it reads or, where it reads memory, does anything but assign scalars.
 
-    def __init__(self, statements: Sequence[Stmt]) -> None:
+    `filled` names the entries the call keyed at 1 or more: an int argument or field by its path, and an array with no
+    empty axis by its own, whose every extent is then 1 or more."""
+
+    def __init__(self, statements: Sequence[Stmt], filled: frozenset[str]) -> None:
         self.statements = statements
+        self.filled = filled
 
     def impossible(self, condition: Expr) -> bool:
         equal, false = self._known([(condition, len(self.statements), True)])
         clash = any(a != b and self._same((x, at), (y, to)) for x, at, a in equal for y, to, b in equal)
-        counted = any(number == 0 and self._positive((x, at)) for x, at, number in equal)
-        return clash or counted or any(self._holds(reading, equal) for reading in false)
+        below = any(type(n) is int and (least := self._least((x, at))) is not None and n < least for x, at, n in equal)
+        return clash or below or any(self._holds(reading, equal) for reading in false)
 
-    def _positive(self, reading: Reading) -> bool:
-        """Whether a reading is a count a launch keeps at 1 or more: the threads of a block, the blocks of a cluster,
-        an extent of the grid, or one of them widened."""
+    def _least(self, reading: Reading) -> int | None:
+        """The least value an integer reading takes, or None when nothing bounds it.
+
+        It is 1 for a count a launch keeps at 1 or more (the threads of a block, the blocks of a cluster, an extent of
+        the grid) and for an entry or an array extent the call keyed so, a constant's own value, and what sums,
+        products, differences by a constant and quotients by a positive constant of them give, with a count rounded up
+        to a multiple of another (`(n + 16 - 1) // 16`, `(n + high - 1) // high`) at least 1. Counts, and their
+        products, stay far from their type's end, as the extents of a tensor in memory do, so arithmetic on them does
+        not wrap."""
         expr, at = reading
         match expr:
+            case Binary(
+                op=Op.DIV,
+                lhs=Binary(
+                    op=Op.SUB | Op.WSUB, lhs=Binary(op=Op.ADD | Op.WADD, lhs=count, rhs=step), rhs=Const(value=1)
+                ),
+                rhs=by,
+            ) if step == by and min(self._least((count, at)) or 0, self._least((by, at)) or 0) >= 1:
+                return 1  # (count + by - 1) // by, a count rounded up to whole steps
             case Var(name=name) if (found := self._assigned(name, at)) is not None:
-                return self._positive(found)
-            case Intrinsic(name=name, args=()):
-                return name in POSITIVE or name.startswith(POSITIVE_AXES)
+                return self._least(found)
+            case Intrinsic(name=name, args=()) if name in POSITIVE or name.startswith(POSITIVE_AXES):
+                return 1
+            case Param(path=path) if ".".join(path) in self.filled:
+                return 1
+            case Dim(tensor=tensor) if ".".join(tensor.path) in self.filled:
+                return 1
+            case Const(value=int() as number) if not isinstance(number, bool):
+                return number
+            case Binary(op=Op.ADD | Op.WADD, lhs=lhs, rhs=rhs):
+                left, right = self._least((lhs, at)), self._least((rhs, at))
+                return None if left is None or right is None else left + right
+            case Binary(op=Op.MUL | Op.WMUL, lhs=lhs, rhs=rhs):
+                left, right = self._least((lhs, at)), self._least((rhs, at))
+                return None if left is None or right is None or min(left, right) < 0 else left * right
+            case Binary(op=Op.SUB | Op.WSUB, lhs=lhs, rhs=Const(value=int() as number)):
+                return None if (least := self._least((lhs, at))) is None else least - number
+            case Binary(op=Op.DIV, lhs=lhs, rhs=Const(value=int() as by)) if by > 0:
+                return None if (least := self._least((lhs, at))) is None or least < 0 else least // by
+            case Truncate(operand=operand) if operand.dtype == PY_INT and expr.dtype == I64:
+                return self._least((operand, at))  # a launch passes a Python int as the i64 it is
             case Cast(operand=operand) if not isinstance(expr, Truncate):
-                return self._positive((operand, at))
-        return False
+                return self._least((operand, at))
+        return None
 
     def _divisor(self, reading: Reading) -> int:
         """A constant every value of an integer reading is a multiple of, 0 for the constant 0: the constant itself,

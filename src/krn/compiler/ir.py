@@ -708,6 +708,7 @@ class Axis:
     exact: bool = False
     counts: tuple[Expr, ...] = ()
     run: int = 1
+    carried: bool = False
     component_extents: tuple[tuple[Expr, ...], ...] = ()
 
 

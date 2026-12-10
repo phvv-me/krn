@@ -30,6 +30,22 @@ def _barrier(b: Builder, op: ops.Barrier, site: Site) -> tuple[Value, ...]:
     return ()
 
 
+def _one_thread(op: ops.Barrier, site: Site) -> bool:
+    return site.threads == 1
+
+
+@row(
+    ops.Barrier,
+    "host.lone_barrier",
+    CPU,
+    variants={"block"},
+    guard=_one_thread,
+    note="a block of one thread is always at its barrier, so the thread needs no frame to resume from",
+)
+def _lone_barrier(b: Builder, op: ops.Barrier, site: Site) -> tuple[Value, ...]:
+    return ()
+
+
 @row(ops.Math, "host.libm", CPU, variants={"exp", "log"}, guard=precise, note="the precise version only")
 def _math(b: Builder, op: ops.Math, site: Site) -> tuple[Value, ...]:
     return (emit(b, HostLibm, op.results[0].type, op.fn.value, op.args),)

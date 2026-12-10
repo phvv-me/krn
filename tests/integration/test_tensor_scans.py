@@ -28,6 +28,15 @@ def test_softmax_matches_numpy_on_every_axis_and_device(
             np.testing.assert_allclose(result.numpy(), _softmax_reference(a, axis), rtol=rtol, atol=atol)
 
 
+@pytest.mark.parametrize("keys", [5, 300, 4100])
+def test_softmax_of_rows_masked_with_negative_infinity_matches_numpy_on_every_device(keys: int) -> None:
+    a = np.random.default_rng(1).uniform(-4, 4, (64, keys)).astype(np.float32)
+    a[np.arange(keys) > np.arange(64)[:, None]] = -np.inf
+    for device in krn.devices():
+        result = krn.tensor(a, device=device).softmax(axis=-1).numpy()
+        np.testing.assert_allclose(result, _softmax_reference(a, -1), rtol=1e-4, atol=1e-6, err_msg=device.target.arch)
+
+
 @pytest.mark.parametrize("shape", SHAPES)
 @pytest.mark.parametrize("dtype", [np.float32, np.int32])
 def test_cumsum_matches_numpy_on_every_axis_and_device(shape: tuple[int, ...], dtype: type[np.generic]) -> None:

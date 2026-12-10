@@ -1,4 +1,5 @@
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import reduce
 
@@ -19,7 +20,7 @@ from .ir import (
     Unary,
     Var,
 )
-from .validity import can_be_invalid, children
+from .validity import can_be_invalid, children, opens_at_zero
 
 INTEGER = (Kind.SINT, Kind.UINT)
 DIVISION_BY_ZERO = "integer division or modulo by zero"
@@ -69,11 +70,24 @@ class Checks:
     """The checks of one scalar or tile operation or conversion, whose operands are variables or constants, so each may
     be read more than once. The operation's type is `expr`'s: a tile of its shape gives tile conditions."""
 
-    def __init__(self, expr: Expr, *, explicit: bool = False, whole: frozenset[str] = frozenset()) -> None:
+    def __init__(
+        self,
+        expr: Expr,
+        *,
+        explicit: bool = False,
+        whole: frozenset[str] = frozenset(),
+        opening: Mapping[str, frozenset[int]] | None = None,
+    ) -> None:
         self.expr = expr
         self.span = expr.span
         self.explicit = explicit
         self.whole = whole
+        self.opening = opening or {}
+
+    def empty_row(self, fold: Reduce) -> bool:
+        """Whether a row of the reduction can be empty on the device: an invalid lane is possible, and a row need not
+        hold its first element, which a row that opens at zero does unless the host refused the launch first."""
+        return has_invalid_lane(fold.operand, self.whole) and not opens_at_zero(fold.operand, fold.axis, self.opening)
 
     def conditions(self) -> tuple[Check, ...]:
         match self.expr:
@@ -85,9 +99,9 @@ class Checks:
                 return (Check(self.equal(a, self.low), OverflowError, f"{self.dtype} negation overflows"),)
             case Cast(operand=x):
                 return self.convert(x)
-            case Reduce(op=Reduction.COUNT, serves=Serves.MEAN) as count if has_invalid_lane(count.operand, self.whole):
+            case Reduce(op=Reduction.COUNT, serves=Serves.MEAN) as count if self.empty_row(count):
                 return (Check(self.equal(count, 0), ZeroDivisionError, EMPTY_MEAN),)
-            case Reduce(op=Reduction.MAX | Reduction.MIN) as extreme if has_invalid_lane(extreme.operand, self.whole):
+            case Reduce(op=Reduction.MAX | Reduction.MIN) as extreme if self.empty_row(extreme):
                 count = Reduce(
                     self.typed(I32),
                     Reduction.COUNT,

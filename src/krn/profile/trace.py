@@ -127,6 +127,7 @@ class KernelTrace(DeviceTrace):
     registers: int = 0
     local_bytes: int | None = None
     occupancy_pct: float | None = None
+    resident_blocks: int | None = None
     submitted_ns: int = 0
 
     @classmethod
@@ -260,14 +261,17 @@ class LaunchSpan(TimedRecord):
     failed: bool = False
     local_bytes: int | None = None
     occupancy_pct: float | None = None
+    resident_blocks: int | None = None
 
 
 @value
 class FunctionFacts:
-    """What the driver reports for a launched function at one launch geometry; see `LaunchSpan`."""
+    """What the driver reports for a launched function at one launch geometry, the blocks of it one multiprocessor
+    holds at once among them; see `LaunchSpan`."""
 
     local_bytes: int
     occupancy_pct: float
+    resident_blocks: int
 
 
 @value
@@ -323,7 +327,12 @@ def join_launches(records: Iterable[DeviceTrace], spans: Iterable[LaunchSpan], *
             launch=span.launch,
         )
         if isinstance(placed, KernelTrace):
-            placed = replace(placed, local_bytes=span.local_bytes, occupancy_pct=span.occupancy_pct)
+            placed = replace(
+                placed,
+                local_bytes=span.local_bytes,
+                occupancy_pct=span.occupancy_pct,
+                resident_blocks=span.resident_blocks,
+            )
         joined.append(placed)
     spanless = tuple(span for external_id, span in by_id.items() if external_id not in named)
     return Joined(records=tuple(joined), unjoined=unjoined, spanless=spanless, foreign=foreign)

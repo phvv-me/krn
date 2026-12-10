@@ -283,9 +283,20 @@ class Scalars:
                 return self.convert(operand.dtype, I64, self.value(operand), expr.span)
         return self.value(expr)
 
-    def binary(self, op: Op, dtype: Dtype, lhs: str, rhs: str, span: Span | None, count: Dtype | None = None) -> str:
+    def binary(
+        self,
+        op: Op,
+        dtype: Dtype,
+        lhs: str,
+        rhs: str,
+        span: Span | None,
+        count: Dtype | None = None,
+        *,
+        no_wrap: bool = False,
+    ) -> str:
         """`lhs op rhs` on operands of `dtype`: a comparison yields an i1, an arithmetic operator the operand type. A
-        shift's count has its own type, `count`, which defaults to the operand's."""
+        shift's count has its own type, `count`, which defaults to the operand's. `no_wrap` marks an integer sum,
+        difference or product whose signed result never wraps (`nsw`)."""
         if dtype == BF16:
             return self._bfloat(op, lhs, rhs, span)
         if dtype.kind is Kind.COMPLEX:
@@ -303,20 +314,21 @@ class Scalars:
             if op in compare:
                 return self._emit(f"icmp {compare[op]} {operand} {lhs}, {rhs}")
             if op in WRAPPING or op in LOGICAL:
-                return self._wrapping(op, dtype, operand, lhs, rhs)
+                return self._wrapping(op, dtype, operand, lhs, rhs, no_wrap)
             if op in DIVISION:
                 return self._division(op, dtype, lhs, rhs, span)
             if op in SHIFTS:
                 return self._shift(op, dtype, count or dtype, lhs, rhs, span)
         raise self._unlowered(op, dtype.kind, span)
 
-    def _wrapping(self, op: Op, dtype: Dtype, operand: str, lhs: str, rhs: str) -> str:
+    def _wrapping(self, op: Op, dtype: Dtype, operand: str, lhs: str, rhs: str, no_wrap: bool) -> str:
         """`lhs op rhs` of a wrapping or a logical operator on integers."""
         word = rhs if lhs in SIGN_ALONE else lhs
         sign_alone = op is Op.AND and dtype.bits == 16 and not {lhs, rhs}.isdisjoint(SIGN_ALONE)
         if sign_alone and self.function.dialect.sign_bit_by_difference:
             return self._emit(f"xor {operand} {self._emit(f'and {operand} {word}, 32767')}, {word}")
-        return self._emit(f"{WRAPPING[op] if op in WRAPPING else LOGICAL[op]} {operand} {lhs}, {rhs}")
+        flag = " nsw" if no_wrap and op in (Op.ADD, Op.SUB, Op.MUL) else ""
+        return self._emit(f"{WRAPPING[op] if op in WRAPPING else LOGICAL[op]}{flag} {operand} {lhs}, {rhs}")
 
     def _product_overflows(self, dtype: Dtype, lhs: str, rhs: str, span: Span | None) -> str:
         """Whether `lhs * rhs` leaves `dtype`: the overflow flag of LLVM's multiply, which a 64-bit check reads in place

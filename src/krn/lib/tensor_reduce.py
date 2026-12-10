@@ -11,6 +11,7 @@ from ..lang.apple import mpsgraph
 from ..types.numbers.scalar import Ordered
 from .candidates import Declined
 from .general import General
+from .held import held
 
 ARGUMENTS = ("argmax", "argmin")
 
@@ -87,6 +88,7 @@ def axis_index(axis: int, rank: int) -> int:
     return axis % rank
 
 
+@held
 def reduce(source: Tensor, op: Reduction, axis: int | None, keepdims: bool) -> Tensor:
     """The `op` of a device tensor over `axis`, or over every axis when it is None, in a new device tensor of the
     operand's type. Each reduced axis stays at extent one with `keepdims` and is dropped without it."""

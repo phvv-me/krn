@@ -5,10 +5,10 @@ import sys
 import warnings
 import weakref
 from collections.abc import Callable, Hashable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from functools import cache, partial
 from math import prod
-from threading import Thread
 from typing import TYPE_CHECKING, TypeGuard, overload
 
 from .._devices.access import require_stream_owner
@@ -73,17 +73,16 @@ from .candidates import (
 from .candidates import (
     NoCandidate as NoCandidate,
 )
+from .constants import CONTEST_MILLISECONDS, FAR
 from .general import General
+from .held import held
 from .tiles import launches
 
 log = logging.getLogger(__name__)
 TUNE_MILLISECONDS = 20.0
-FAR = 2.0  # a candidate this many times slower than the fastest is timed no further
 WARM_MILLISECONDS = 50.0  # what a candidate's first call is always given to finish
-# A problem whose static choice takes longer than this a call is not contested: a contender's first call holds the
-# device for as long as it runs, which no wait cuts short, and the static order is the target's answer for large work.
-CONTEST_MILLISECONDS = 5.0
 TUNE_WINDOWS = 4
+LAZY_CONTEST_CALL = 8  # the call of a problem that holds its contest under lazy tuning
 
 
 VENDOR_LIBRARIES = frozenset({"cublaslt", "cusparse", "hipblaslt", "mps", "mpsgraph", "npu", "mkl", "onednn"})
@@ -127,21 +126,17 @@ class Dispatcher:
     fingerprint: str
     tune: str = "lazy"
     seen: dict[str, int] = field(default_factory=dict)
-    measuring: list[Thread] = field(default_factory=list)
     measurements: list[Measurement] = field(default_factory=list)
-    failed: BaseException | None = None
     choices: dict[tuple[type[Candidate], Problem], Choice] = field(default_factory=dict)
     declined: dict[tuple[type[Candidate], Problem], dict[str, str]] = field(default_factory=dict)
     scope: NumericContract = field(default_factory=NumericContract)
     streams: weakref.WeakSet[Stream] = field(default_factory=weakref.WeakSet)
+    resolutions: dict[Problem, Problem] = field(default_factory=dict)
 
     def launch[O: OperationOperands](
         self, kind: type[Candidate[O]], problem: Problem, operands: O, stream: Stream
     ) -> None:
         """Choose, then enqueue on `stream`; a candidate that declines while planning is skipped from then on."""
-        if (failure := self.failed) is not None:
-            self.failed = None
-            raise failure
         problem = self.resolved(problem)
         layout: list[str] = []
         try:
@@ -155,10 +150,7 @@ class Dispatcher:
     ) -> None:
         while True:
             candidate = self.choose(kind, problem, capturing=stream.capturing, operands=operands)
-            streams = len(self.streams) + (stream not in self.streams)
-            self._refuse_streams(candidate, problem, streams)
-            if problem.arithmetic is not None:
-                self._effective(candidate, problem)
+            self.admit(candidate, problem, stream)
             try:
                 candidate.run(problem, operands, stream)
             except Declined as reason:
@@ -171,15 +163,35 @@ class Dispatcher:
                 self.streams.add(stream)
                 return
 
+    def admit(self, candidate: Candidate, problem: Problem, stream: Stream) -> None:
+        """Refuse a launch of `candidate` on `stream` that fails a check `launch` makes before each call.
+
+        The checks are the contract of the streams in use (`_refuse_streams`) and the arithmetic the call asks for
+        (`_effective`).
+        """
+        self._refuse_streams(candidate, problem, len(self.streams) + (stream not in self.streams))
+        if problem.arithmetic is not None:
+            self._effective(candidate, problem)
+
     def resolved(self, problem: Problem) -> Problem:
         """The problem whose requirement is what the scope and that requirement realize together, so every candidate,
-        cache key and adapter reads one contract."""
+        cache key and adapter reads one contract. The scope is the dispatcher's for good, so each problem is resolved
+        once and read back on a repeated call; a problem resolved already, as `launch` gets one from a library call,
+        resolves to itself."""
+        if (kept := self.resolutions.get(problem)) is not None:
+            return kept
         realized = resolve(self.scope, problem.requirement)
         request = problem.requirement or OperationRequirement()
-        return replace(
-            problem,
-            requirement=replace(request, reproducibility=realized.guarantee, invariance=realized.invariance),
+        same = (request.reproducibility, request.invariance) == (realized.guarantee, realized.invariance)
+        resolved = (
+            problem
+            if same
+            else replace(
+                problem,
+                requirement=replace(request, reproducibility=realized.guarantee, invariance=realized.invariance),
+            )
         )
+        return self.resolutions.setdefault(problem, resolved)
 
     def realized(self, kind: type[Candidate], problem: Problem) -> Realized:
         """What `choose` would run for the problem and what it guarantees, planned without enqueuing anything. A launch
@@ -263,11 +275,17 @@ class Dispatcher:
         *,
         capturing: bool,
         operands: O | None = None,
+        calls: int = 1,
     ) -> Candidate[O]:
-        """Capability check, the user's filter, the measured winner, then the static preference of the target.
+        """Capability check, the user's filter, the measured winner, then the target's static preference.
+
+        The contest that finds the winner is held by the call that reaches `LAZY_CONTEST_CALL` under `lazy` tuning and
+        by the first under `eager`, and the call waits for it.
 
         kind: the class of candidates that run the operation (`MatmulCandidate`, `SpmvCandidate`, `SpmmCandidate`).
-        problem: as `resolved` gives it, which both callers have done.
+        problem: as `resolved` gives it, which every caller has done.
+        calls: how many calls the choice stands for; a plan stands for `LAZY_CONTEST_CALL`, as it is made to be called
+        many times.
         """
         order = self.target.library_preference.get(problem.op, ())
         choice = self.choices.get((kind, problem))
@@ -282,18 +300,17 @@ class Dispatcher:
                 raise NoCandidate(f"{problem.op}: {names} cannot enqueue while a graph is captured; run once before")
         if (stored := self._stored(choice, eligible, problem)) is not None:
             return stored
-        self.seen[choice.key] = seen = self.seen.get(choice.key, 0) + 1
+        before = self.seen.get(choice.key, 0)
+        self.seen[choice.key] = seen = before + calls
         if (
             operands is not None
             and len(eligible) > 1
             and not capturing
             and not _bit_exact(problem.contract.reproducibility)
-            and (self.tune == "eager" or (self.tune == "lazy" and seen == 8))
+            and (self.tune == "eager" or (self.tune == "lazy" and before < LAZY_CONTEST_CALL <= seen))
         ):
-            contest = [*pool, *(c for c in eligible if c.contender)]
-            thread = Thread(target=self._measured, args=(choice.key, problem, contest, operands), daemon=True)
-            self.measuring.append(thread)
-            thread.start()
+            self._contest(choice.key, problem, [*pool, *(c for c in eligible if c.contender)], operands)
+            return self._stored(choice, eligible, problem) or pool[0]
         return pool[0]
 
     def _stored(self, choice: Choice, eligible: Sequence[Candidate], problem: Problem) -> Candidate | None:
@@ -385,16 +402,17 @@ class Dispatcher:
         )
         return Choice(self.candidates, order, tuple(eligible), tuple(pool), key)
 
-    def _measured[O: OperationOperands](
+    def _contest[O: OperationOperands](
         self, key: str, problem: Problem, contest: Sequence[Candidate[O]], operands: O
     ) -> None:
-        """`_measure` on the thread `choose` starts. A failure would die with that thread, so it is kept instead, and
-        the caller's thread raises it, with the traceback the measuring thread recorded, at its next launch."""
-        try:
-            self._measure(key, problem, contest, operands)
-        except BaseException as error:
-            log.exception("lib: a measurement of %s failed on its thread", problem.op)
-            self.failed = error
+        """`_measure` on a thread of its own that the caller waits for.
+
+        The contest's event loop then never meets one the caller runs. A contest the caller's calls go on beside shares
+        the interpreter with them: it slowed each call of a 64 by 64 product from 16 to 50 microseconds on a GB10 and
+        was still unsettled after 7000 calls.
+        """
+        with ThreadPoolExecutor(max_workers=1, thread_name_prefix="krn-lib-contest") as pool:
+            pool.submit(self._measure, key, problem, contest, operands).result()
 
     def _measure[O: OperationOperands](
         self, key: str, problem: Problem, contest: Sequence[Candidate[O]], operands: O
@@ -447,8 +465,11 @@ class Dispatcher:
         self, candidate: Candidate[O], problem: Problem, operands: O, stream: Stream, fastest: float | None
     ) -> float | None:
         """Milliseconds per call of the best timed window of a candidate, or None if it declines the problem. A
-        candidate whose first timed call is `FAR` times the `fastest` so far has lost, and its time is that call's: the
-        windows of a slow candidate on a large problem would hold the device for seconds. One whose warm call has not
+        candidate whose first timed call is `FAR` times the `fastest` so far and past `CONTEST_MILLISECONDS` has lost,
+        and its time is that call's: the windows of a slow candidate on a large problem would hold the device for
+        seconds. A shorter call is mostly its launch's latency, which calls in a row hide, so it is no time a call: a
+        64 by 64 product's first call cut its kernel at 0.2 ms beside cuBLASLt's 0.021 a call in a row, while in a row
+        the kernel takes 0.0064 on a GB10. One whose warm call has not
         finished `FAR` times the `fastest` after it was queued (`WARM_MILLISECONDS` at least, which a first call may
         take beyond its work) has lost too, and its time is that wait: the device runs that one call of it and no
         other, and the contest goes on without waiting for it."""
@@ -468,7 +489,7 @@ class Dispatcher:
         probe = stream.record()
         await probe
         first = probe.elapsed_since(begin)
-        if fastest is not None and first > FAR * fastest:
+        if fastest is not None and first > max(FAR * fastest, CONTEST_MILLISECONDS):
             return first
         repeats = min(max(int(TUNE_MILLISECONDS / max(first, 1e-3)), 2), 2000)
         windows = []
@@ -620,22 +641,39 @@ def _pinned() -> str | None:
 
 
 def _prepared_portable(operands: Operands, problem: Problem, stream: Stream | None) -> Callable[[], None]:
-    """The launch of what the dispatcher chooses for the problem, with what that candidate builds on every call made
-    once (the kernel, its tiling and launch geometry), or the dispatcher's own launch for one that holds none."""
+    """The launch of the dispatcher's choice for the problem, its contest held and checks made at once.
+
+    What that candidate builds on every call is made once (the kernel, its tiling and launch geometry, or the vendor's
+    plan and workspace), or the launch is the dispatcher's own for a candidate that holds none or declines to.
+    """
     device = operands.out.device
     stream = stream or device.launch_stream()
     dispatch = dispatcher(device.target)
-    candidate = dispatch.choose(MatmulCandidate, problem, capturing=False, operands=operands)
-    if (prepare := getattr(candidate, "prepare", None)) is None:
-        return partial(dispatch.launch, MatmulCandidate, problem, operands, stream)
-    return prepare(problem, operands, stream)
+    problem = dispatch.resolved(problem)
+    candidate = dispatch.choose(MatmulCandidate, problem, capturing=False, operands=operands, calls=LAZY_CONTEST_CALL)
+    if (prepare := getattr(candidate, "prepare", None)) is not None:
+        dispatch.admit(candidate, problem, stream)
+        try:
+            run = prepare(problem, operands, stream)
+        except Declined as reason:
+            log.info("lib: %s cannot prepare %s: %s", candidate.name, problem.op, reason)
+        else:
+            dispatch.streams.add(stream)
+            return run
+    return partial(dispatch.launch, MatmulCandidate, problem, operands, stream)
 
 
-@partial(General, key=_class_of, pin=_pinned, prepare=_prepared_portable)
+def _placed(operands: Operands, problem: Problem, stream: Stream | None) -> Device:
+    """The device `matmul` placed the product on, where it made or took the result."""
+    return operands.out.device
+
+
+@partial(General, key=_class_of, pin=_pinned, prepare=_prepared_portable, device=_placed)
 def multiplied(operands: Operands, problem: Problem, stream: Stream | None) -> None:
-    """The product of `operands`, queued on `stream`: the library's candidates for the target, krn's own kernel and
-    the vendor's (`dispatcher`), or on a device with a matrix engine of its own the body that is fastest for the
-    problem, measured once on its first call."""
+    """The product of `operands`, queued on `stream`.
+
+    It runs the library's candidates for the target, krn's own kernel and the vendor's (`dispatcher`), or on a device
+    with a matrix engine of its own the body that is fastest for the problem, measured once on its first call."""
     stream = stream or operands.out.device.launch_stream()
     try:
         dispatcher(operands.out.device.target).launch(MatmulCandidate, problem, operands, stream)
@@ -750,6 +788,7 @@ def matmul[A: fp, B: fp, Y: fp](
 def matmul[S: fp](a: Tensor[S], b: Tensor[S], *, out: None = None) -> Tensor[S]: ...
 @overload
 def matmul[S: fp, Y: fp](a: Tensor[S], b: Tensor[S], *, out: Tensor[Y]) -> Tensor[Y]: ...
+@held
 @retained
 def matmul(
     a: Tensor,
@@ -780,7 +819,7 @@ def matmul(
     result = out if out is not None else device._empty(held, shape[0], shape[1])
     _refuse_bias(bias, result)
     if precision.reduced:
-        caller = sys._getframe(2)
+        caller = sys._getframe(3)  # the body, `retained`, `held`, then the caller
         _warn_reduced_accumulation(precision, device.target.arch, Span(caller.f_code.co_filename, caller.f_lineno, 1))
     dtypes = (left.dtype, right.dtype, result.dtype)
     problem = _matmul_problem(left, right, dtypes, device.target, precision, epilogue, options, requirement)
@@ -881,12 +920,24 @@ def stacked(a: Tensor, b: Tensor, out: Tensor) -> None:
     batches = prod(a.shape[:-2])
     rows, inner = a.shape[-2:]
     cols = b.shape[-1]
-    tile = lib_kernels.PRODUCT_TILE
+    high, wide, step = _fitted(rows, cols, inner)
     left, right = a.reshape(batches, rows, inner), b.reshape(batches, inner, cols)
     result = out.reshape(batches, rows, cols)
-    count = batches * ceildiv(rows, tile) * ceildiv(cols, tile)
+    count = batches * ceildiv(rows, high) * ceildiv(cols, wide)
     for first, grid in launches(count, a.device.adapter.limits.max_grid):
-        lib_kernels.batched_matmul(left, right, result, first, launch=grid)
+        lib_kernels.batched_matmul[grid, high, wide, step](left, right, result, first)
+
+
+def _fitted(rows: int, cols: int, inner: int) -> tuple[int, int, int]:
+    """The rows, columns and depth of a stacked product's tile.
+
+    It is 16 by 16 by 16 cut to the matrices, its columns widened while it holds 256 values. A block of one lane works
+    its whole tile, so the fixed tile made a CPU's 1,024 products of 1 by 1,024 and 1,024 by 1 256 times their work,
+    3.4 ms on the M4 Pro against 0.20 fitted, and those of 1 by 1 and 1 by 1,024 65,536 blocks of one step, 3.4 ms
+    against 0.18. The Apple GPU's took 2.0 to 2.8 ms against 0.72 to 1.0, and shapes the fixed tile fits keep it."""
+    side = lib_kernels.PRODUCT_TILE
+    high = min(side, 1 << (rows - 1).bit_length())
+    return high, min(side * side // high, 1 << (cols - 1).bit_length()), min(side, 1 << (inner - 1).bit_length())
 
 
 @stacked.on(NV)

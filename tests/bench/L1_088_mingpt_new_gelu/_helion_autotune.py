@@ -1,5 +1,5 @@
-"""MinGPT's tanh GELU, 0.5 x (1 + tanh(sqrt(2/pi) (x + 0.044715 x^3))), in float32 with Helion and its default
-autotuner at effort quick: the tiles over the input are searched on the first call, outside the timed call, and
+"""MinGPT's tanh GELU, 0.5 x (1 + tanh(sqrt(2/pi) (x + 0.044715 x^3))), with Helion and its default autotuner at
+effort quick: the tiles over the input are searched on the first call, outside the timed call, and
 ragged tiles are masked by the compiler. FMA contraction is off: the fp fusion switch has one choice."""
 
 import helion
@@ -8,6 +8,7 @@ import pytest
 import torch
 from helion.autotuner.config_fragment import EnumFragment
 from kbench import setup
+from kbench.tensors import hold, to_numpy
 
 
 # In-process candidates, as Triton's autotuner has them: a subprocess per candidate copies the kb input and runs out of
@@ -34,4 +35,4 @@ def check(data, bench):
     if not torch.cuda.is_available():
         pytest.skip("unsupported: helion needs a CUDA device here")
     (x,) = data.inputs
-    data.check(bench(new_gelu)(torch.as_tensor(x, device="cuda")).cpu().numpy())
+    data.check(to_numpy(bench(new_gelu)(hold(x, "cuda"))))

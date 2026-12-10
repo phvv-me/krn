@@ -1,8 +1,8 @@
 """GPU MODE problem 2 in MLX: `mx.cumsum`."""
 
 import mlx.core as mx
-import numpy as np
 from kbench import setup
+from kbench.mlx import hold, to_numpy
 
 
 def prefix_sum(x: mx.array) -> mx.array:
@@ -14,4 +14,4 @@ def prefix_sum(x: mx.array) -> mx.array:
 @setup
 def check(data, bench):
     (x,) = data.inputs
-    data.check(np.array(bench(prefix_sum)(mx.array(x))))
+    data.check(to_numpy(bench(prefix_sum)(hold(x))))

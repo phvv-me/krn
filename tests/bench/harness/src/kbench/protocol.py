@@ -34,10 +34,7 @@ if TYPE_CHECKING:
 _NS = 1e9
 _MAD_TO_SIGMA = 1.4826  # the consistency constant of the median absolute deviation for a normal spread
 _RHO_CAP = 0.95  # the largest lag-1 autocorrelation a series is credited with, so one never counts as a single sample
-# How far past `run_seconds` one warm call times the series' least calls must reach before the series ends at once: the
-# rest of its calls would have to run this many times faster than the first warm one to fit. On the GH200 a Grace
-# matmul of 10000 cubed takes 24 s a call, so its series met the 180 s bound after three minutes, 15 times in one shard
-_PROJECTED = 2.0
+_PROJECTED = 2.0  # how many run bounds one warm call times the series' least calls may reach before the series ends
 
 
 class Unfinishable(Exception):
@@ -261,12 +258,15 @@ class Protocol:
 
     @property
     def least_calls(self) -> int:
-        """The calls a series makes at the least: the warmup's, one a steady batch, the settling and isolated ones."""
+        """The fewest calls a series makes.
+
+        They are the warmup's, one steady batch, and the settling and isolated ones."""
         return self.warm_calls + self.batches + self.settle_calls + self.singles
 
     def _warm[Out](self, callee: Callee[Out]) -> Warmup:
-        """Call back to back `warm_calls` times, and on until `warm_seconds` have passed. Raise `Unfinishable` when the
-        first call shows the series cannot fit `run_seconds`."""
+        """Call back to back `warm_calls` times, and on until `warm_seconds` have passed.
+
+        Raise `Unfinishable` when the first call shows the series cannot fit `run_seconds`."""
         began = time.perf_counter_ns()
         first = callee.call(device=False).host_ns
         if first * self.least_calls > _PROJECTED * self.run_seconds * _NS:

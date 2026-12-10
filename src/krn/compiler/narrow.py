@@ -71,7 +71,7 @@ def warn_composed(dtype: Dtype, target: Target, span: Span | None) -> None:
     elif dtype.bits == 8:
         where = "the native target is NVIDIA sm_89 or later (cvt.rn.satfinite)"
     else:
-        where = "the native target is NVIDIA sm_100a, sm_101a or sm_120a (cvt.rn.satfinite)"
+        where = "the native target is NVIDIA sm_100a, sm_110a or sm_120a (cvt.rn.satfinite)"
     warn_once(
         str(dtype),
         target.arch,

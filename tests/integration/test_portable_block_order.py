@@ -159,6 +159,11 @@ def maximum_oracle(values: np.ndarray) -> np.float32:
     return max(values, key=lambda v: (float(v), 0 if np.signbit(v) else 1))
 
 
+def payload_free(bits: int) -> int:
+    """The float32 `bits`, any NaN as 0x7fc00000: NVIDIA's `max.NaN` gives its canonical 0x7fffffff."""
+    return 0x7FC00000 if (bits & 0x7FFFFFFF) > 0x7F800000 else bits
+
+
 def test_a_maximum_block_scan_is_admitted_where_its_row_holds_and_gives_one_answer_in_any_order() -> None:
     rng = np.random.default_rng(463)
     values = np.concatenate([rng.standard_normal(58) * 10, [0.0, -0.0, -0.0, 0.0, 3.0, -3.0]]).astype(np.float32)
@@ -178,7 +183,8 @@ def test_a_maximum_block_scan_is_admitted_where_its_row_holds_and_gives_one_answ
                     with portable(device):
                         max_scan_each(x, out, launch=Blocks(1, threads=64))
                     lasts.add(int(out.view(np.uint32)[-1]))
-                assert lasts == {int(np.float32(maximum_oracle(data)).view(np.uint32))}, str(device)
+                assert len(lasts) == 1, f"{device}: {sorted(map(hex, lasts))}"
+                assert payload_free(lasts.pop()) == int(np.float32(maximum_oracle(data)).view(np.uint32)), str(device)
 
 
 def test_a_user_operator_block_scan_is_refused_by_name_under_portable_on_every_device() -> None:

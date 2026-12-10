@@ -206,4 +206,6 @@ tuning = "Helion 1.5.2 (bench environment), default autotuner LFBOTreeSearch at 
 encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
 by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
 names = ["float16", "bfloat16"]
-languages = ["krn"]
+languages = ["krn", "torch", "triton", "triton_autotune", "helion", "helion_autotune", "cupy", "jax", "mlx"]
+by_language.cuda = ["float16"]
+by_language.cutile = ["float16"]

@@ -89,7 +89,7 @@ search-path = ["src", ".", "../../../src/stubs"]
 # The optional stacks are absent from the gate's environment, so their imports are missing there rather than wrong.
 ignore-missing-imports = [
   "torch", "cuda", "cuda.bindings", "cuda.core", "Metal", "Foundation", "huggingface_hub", "tiktoken", "tokenizers",
-  "juliapkg", "jax", "jax.extend.backend", "mainboard", "mainboard.profile",
+  "juliapkg", "jax", "jax.extend.backend", "mainboard", "mainboard.profile", "mlx", "mlx.core",
 ]
 python-version = "3.14"
 # PyMC ships no py.typed marker, so its inline annotations promise nothing: its Model's __exit__ is annotated to take
@@ -105,7 +105,7 @@ extra-paths = ["../../../src/stubs"]
 include = ["src"]
 
 [[tool.ty.overrides]]
-include = ["src/kbench/timers/cuda.py", "src/kbench/timers/metal.py", "src/kbench/memory.py", "src/kbench/host.py", "src/kbench/tokens.py", "src/kbench/host_julia.py", "src/kbench/languages.py", "src/kbench/profile.py"]
+include = ["src/kbench/timers/cuda.py", "src/kbench/timers/metal.py", "src/kbench/memory.py", "src/kbench/host.py", "src/kbench/tokens.py", "src/kbench/host_julia.py", "src/kbench/languages.py", "src/kbench/profile.py", "src/kbench/mlx.py"]
 
 [tool.ty.overrides.rules]
 import-not-found = "ignore"

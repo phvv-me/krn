@@ -11,18 +11,22 @@ from ...errors import CaptureError, FormNotImplemented
 from ...facts.targets import Target
 from ...trees import pinned
 from .. import il
+from ..constants import GRID_FOLDED, ROWS_ON_GRID
 from ..dataclass import value
+from ..il.banks import Banks
 from ..il.bridge import bridge
 from ..il.legal import legalize, spells_directly
 from ..il.passes.chunks import ChunkPass
 from ..il.passes.collectives import CollectivesPass
 from ..il.passes.constants import ConstantsPass
-from ..il.passes.grid import FOLDED, GridPass
+from ..il.passes.grid import GridPass
 from ..il.passes.matrix import MatrixPass
 from ..il.passes.pairs import PairPass
 from ..il.passes.rows import RowsPass
+from ..il.passes.runs import RunsPass
 from ..il.passes.tiles import TilesPass
 from ..il.print import print_module
+from ..il.raises import Raises
 from ..il.size import SizeClass, chunk_count, row_bucket, size_class
 from ..il.steps import Steps
 
@@ -77,7 +81,7 @@ class Trace:
         if self.planned is None:
             return ()
         return tuple(
-            (each.what, "" if each.span is None else f"{each.span.line}:{each.span.col}", str(each.tree))
+            (each.what, self.planned.written(each.span), str(each.tree))
             for each in self.planned.decisions
             if each.tree is not None
         )
@@ -104,11 +108,11 @@ def lowered(
     values: Mapping[str, int | float] | None = None,
     pins: frozenset[str] = frozenset(),
     scalars: Mapping[str, int | float] | None = None,
-    units: tuple[tuple[str, int], ...] = (),
+    facts: tuple[il.Facts, ...] = (),
 ) -> tuple[Lowered, Trace]:
     """The lowering of the checked kernel `ir` that a launch runs and `krn.debug.emit` shows: the IL path where every
     piece takes the kernel, else `backend.lower`. `threads` is the threads per block of `geometry`."""
-    trace = _run(ir, backend, target, geometry, threads, values or {}, pins, scalars, units)
+    trace = _run(ir, backend, target, geometry, threads, values or {}, pins, scalars, facts)
     if trace.lowered is not None:
         return trace.lowered, trace
     if not backend.own_source:
@@ -130,11 +134,11 @@ def _run(
     values: Mapping[str, int | float],
     pins: frozenset[str],
     scalars: Mapping[str, int | float] | None,
-    units: tuple[tuple[str, int], ...],
+    facts: tuple[il.Facts, ...],
 ) -> Trace:
     """Run the IL path on `ir`. The trace holds the lowered kernel when every piece took it, and the refusal that sends
     the build to `backend.lower` otherwise."""
-    context = il.Context(target=target, geometry=geometry, threads=threads, trees=pinned(), units=units)
+    context = il.Context(target=target, geometry=geometry, threads=threads, trees=pinned(), facts=facts)
     planned, steps = None, Steps.of(ir.name)
     try:
         kernel = steps("bridge", bridge(ir, context))
@@ -147,6 +151,7 @@ def _run(
             TilesPass(),
             CollectivesPass(spells_directly(target)),
             GridPass(scalars),
+            RunsPass(),
         ):
             kernel = steps(each.name, each.run(kernel, context))
         planned = steps("planned", _planned(kernel, target))
@@ -163,10 +168,13 @@ def _run(
 
 def _planned(kernel: il.Kernel, target: Target) -> il.Kernel:
     """The kernel the passes left, as the planned stage: the verifier of that stage decides whether it is one, and names
-    the first node that does not belong, and the block-shared bytes of the whole kernel against `target`."""
+    the first node that does not belong, and the block-shared bytes of the whole kernel against `target`. Each
+    block-shared access whose lanes meet one bank more than once, and each raise site, kept or removed, adds a decision
+    `explain()` shows."""
     candidate = replace(kernel, stage=il.Stage.PLANNED)
     il.verify.planned(candidate, target)
-    return candidate
+    found = (*Banks(candidate, target).decisions(), *Raises(candidate).decisions())
+    return replace(candidate, decisions=(*candidate.decisions, *found))
 
 
 def _printed_launches(
@@ -178,7 +186,7 @@ def _printed_launches(
     if len(launches) == 1 and not launches[0].workspaces:
         lowered = backend.lower_legal(replace(launches[0], origin=declared), declared, target, geometry)
         own_grid = any(
-            (each.pass_name, each.what) in (("chunks", "rows loop on the grid"), ("grid", FOLDED))
+            (each.pass_name, each.what) in (("chunks", ROWS_ON_GRID), ("grid", GRID_FOLDED))
             for each in launches[0].decisions
         )
         return replace(lowered, launch=launches[0] if own_grid else None)
@@ -222,10 +230,17 @@ def size_classes(
     return tuple(
         (
             size_class(extent, target.group_width, threads, bucket, target.resident_blocks),
-            chunk_count(extent, threads, bucket, target.resident_blocks),
+            chunk_count(extent, target.group_width, threads, bucket, target.resident_blocks),
         )
         for extent in extents
     )
+
+
+def holds_grid(launch: il.Kernel | None) -> bool:
+    """Whether the grid pass folded the grid of a lowering's own `launch` onto x.
+
+    Such a launch holds the grid of the call it was built for."""
+    return launch is not None and any((each.pass_name, each.what) == ("grid", GRID_FOLDED) for each in launch.decisions)
 
 
 def extents(launch: il.Kernel, scalars: Mapping[str, int | float]) -> tuple[tuple[int, ...], tuple[int, ...]]:

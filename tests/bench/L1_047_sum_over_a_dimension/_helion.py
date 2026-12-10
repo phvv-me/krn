@@ -1,5 +1,5 @@
-"""Sum over the middle axis of a float32 (batch, dim1, dim2) tensor, kept as an axis of length one, with Helion: each
-program owns one batch row and a tile of 128 columns, and folds dim1 in 64-element tiles into a float32 accumulator."""
+"""Sum over the middle axis of a (batch, dim1, dim2) tensor, kept as an axis of length one, with Helion: each program
+owns one batch row and a tile of 128 columns, and folds dim1 in 64-element tiles into a float32 accumulator."""
 
 import helion
 import helion.language as hl
@@ -7,6 +7,7 @@ import pytest
 import torch
 from helion.autotuner.config_fragment import BooleanFragment
 from kbench import setup
+from kbench.tensors import hold, to_numpy
 
 
 @helion.kernel(config=helion.Config(block_sizes=[1, 128, 64], num_warps=4, _triton_config_enable_fp_fusion=False))
@@ -33,4 +34,4 @@ def check(data, bench):
     if not torch.cuda.is_available():
         pytest.skip("unsupported: helion needs a CUDA device here")
     (x,) = data.inputs
-    data.check(bench(sum_over_dim1)(torch.as_tensor(x, device="cuda")).cpu().numpy())
+    data.check(to_numpy(bench(sum_over_dim1)(hold(x, "cuda"))))

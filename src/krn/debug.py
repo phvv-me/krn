@@ -101,6 +101,18 @@ class Explanation:
             placement=placement,
         )
 
+    @property
+    def raises(self) -> tuple[str, ...]:
+        """The raise sites the planned kernel keeps, by class and place.
+
+        Each makes every launch bind a fresh error buffer and read it back, a cost on every call even when no lane
+        fails."""
+        return tuple(
+            name.removesuffix(" kept")
+            for kind, name, _ in self.decisions
+            if kind == "il raises" and name.endswith(" kept")
+        )
+
     def to_json(self) -> dict[str, Json]:
         return {
             "kernel": self.kernel,

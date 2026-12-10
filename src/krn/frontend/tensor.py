@@ -2,7 +2,7 @@ import operator
 from collections.abc import Callable
 from math import prod
 from types import CapsuleType
-from typing import TYPE_CHECKING, overload
+from typing import TYPE_CHECKING, Self, overload
 from typing import Literal as L
 
 from ..errors import LayoutError
@@ -237,6 +237,10 @@ class Tensor[E: Scalar, R: Rank = Rank]:
         return self._reshape(shape)
 
     def _reshape(self, shape: tuple[int, ...]) -> Tensor[E]:
+        raise TypeError(f"{type(self).__name__} names no device, so it has no storage to view")
+
+    def _alias(self, view: ViewDescriptor) -> Self:
+        """The same storage seen through `view`."""
         raise TypeError(f"{type(self).__name__} names no device, so it has no storage to view")
 
     if TYPE_CHECKING:

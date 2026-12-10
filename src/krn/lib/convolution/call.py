@@ -1,3 +1,4 @@
+from dataclasses import replace
 from functools import cached_property, partial
 from math import prod
 from typing import TYPE_CHECKING
@@ -7,7 +8,7 @@ from ... import types as T
 from ..._internals.arithmetic import ceildiv
 from ..._internals.cuda import libraries
 from ..._internals.dataclass import value
-from ...facts.targets import NV, Apple
+from ...facts.targets import NV, Apple, Dtype
 from ...lang.apple import mpsgraph
 from ...lang.nv import cudnn
 from ...layout import layout_of
@@ -17,7 +18,7 @@ from ..general import General
 from ..lib import matmul
 from ..tiles import launches
 from .constants import ROWS, TILE
-from .kernels import depthwise, pointwise, products
+from .kernels import converted, depthwise, pointwise, products
 from .problem import Problem
 from .strided import forward_index, strided, transposed_index
 from .window import Window
@@ -26,9 +27,11 @@ if TYPE_CHECKING:
     from .conv import Axes, Conv
 
 # The general kernel's tile, as (filters, columns of one output row, channels a product step), and the threads of its
-# block (None: the planner's). A matrix unit takes its own blocks of 64 by 64. Float32 on an NVIDIA device runs in
-# registers: 512 threads keep 8 by 8 accumulators each of a tile of 128 filters by 256 columns, 64 channels a step, the
-# fastest of the tiles measured on the RTX 5080 (2026-11-29).
+# block (None: the planner's). A matrix unit takes its own blocks of 64 by 64; where none takes the type (a CPU),
+# the fma fold computes every element of the tile, so it shrinks to the problem's filters, row and channels, which
+# keeps 3 channels from padding a step of 16 (2026-12-06). Float32 on an NVIDIA device runs in registers: 512 threads
+# keep 8 by 8 accumulators each of a tile of 128 filters by 256 columns, 64 channels a step, the fastest of the tiles
+# measured on the RTX 5080 (2026-11-29).
 UNIT: tuple[tuple[int, int, int], int | None] = ((64, 64, 16), None)
 REGISTERS: tuple[tuple[int, int, int], int | None] = ((128, 256, 64), 512)
 
@@ -125,6 +128,7 @@ class Call[E: T.fp]:
         lead = (1,) * (kept - self.rank)
         return Problem(
             dtype=self.x.dtype,
+            values=self.x.dtype,
             x=(*self.x.shape[:2], *lead, *self.x.shape[2:]),
             w=(*self.w.shape[:2], *lead, *self.w.shape[2:]),
             out=(self.x.shape[0], self.filters, *self.sizes[3 - kept :]),
@@ -171,11 +175,15 @@ class Call[E: T.fp]:
         else:
             weights = tapped.reshape(*self.taps, groups, outer, inner).transpose(3, 0, 1, 2, 4, 5)
             offsets = tuple(-p for p in self.padding)
-        registers = isinstance(self.x.device.target, NV) and self.x.dtype == T.f32
+        target = self.x.device.target
+        element = Dtype(T.name_of(self.x.dtype))
+        registers = isinstance(target, NV) and self.x.dtype == T.f32
         (high, wide, step), threads = REGISTERS if registers else UNIT
+        depth, height, width = self.sizes
         if registers:
             step = min(step, inner)
-        depth, height, width = self.sizes
+        elif target.matrix_depth(element, element) is None:
+            high, wide, step = min(high, outer), min(wide, width), min(step, inner)
         count = images * depth * height * groups * ceildiv(outer, high) * ceildiv(width, wide)
         x = self.x.reshape(images, groups, inner, *self.spatial)
         result = out.reshape(images, groups, outer, *self.sizes)
@@ -246,13 +254,37 @@ def convolved[E: T.fp](call: Call[E], out: Tensor[E]) -> None:
 @convolved.on(NV)
 def cudnn_plan[E: T.fp](call: Call[E], out: Tensor[E]) -> None:
     """cuDNN's convolution, forward or as its backward data pass."""
+    _decline_unless_cudnn_reads(call)
+    cudnn.convolve(call.x, call.w, out, call.problem, call.x.device.launch_stream())
+
+
+@convolved.on(NV, label="widened")
+def widened_plan[E: T.fp](call: Call[E], out: Tensor[E]) -> None:
+    """cuDNN's float32 convolution of a half type's operands, each widened once and the result rounded once, with FMA
+    math: every product and partial sum is float32, where TF32's matrix units summed below it (2.8e-4 against 8.9e-6 on
+    gold, L1_058), so a shape whose half-type algorithms are slow, or round their partial sums, runs at float32's speed.
+    It declines when the copies would hold more than an eighth of the device's memory."""
+    if call.x.dtype not in (T.f16, T.bf16):
+        raise Declined("only a half type widens to float32")
+    _decline_unless_cudnn_reads(call)
+    device = call.x.device
+    if 4 * sum(prod(tensor.shape) for tensor in (call.x, call.w, out)) > (device.adapter.memory.total or 0) // 8:
+        raise Declined("the float32 copies would hold more than an eighth of the device's memory")
+    x, w, wide = (device._empty(T.f32, *tensor.shape) for tensor in (call.x, call.w, out))
+    with device:
+        for source, target in ((call.x, x), (call.w, w)):
+            converted(source.reshape(-1), target.reshape(-1))
+        cudnn.convolve(x, w, wide, replace(call.problem, dtype=T.f32, values=T.f32), device.launch_stream())
+        converted(wide.reshape(-1), out.reshape(-1))
+
+
+def _decline_unless_cudnn_reads[E: T.fp](call: Call[E]) -> None:
     if not cudnn.takes(call.x):
         raise Declined(f"cuDNN has no convolution of {call.x.dtype.__name__} in this environment")
     if not call.dense:
         raise Declined("the cuDNN convolution descriptors require dense row-major inputs and filters")
-    if any(prod(tensor.shape) >= 1 << 31 for tensor in (call.x, call.w, out)):
-        raise Declined("cuDNN convolution descriptors require fewer than 2**31 elements per tensor")
-    cudnn.convolve(call.x, call.w, out, call.problem, call.x.device.launch_stream())
+    if not cudnn.images_a_run(call.problem):
+        raise Declined("cuDNN convolution descriptors require fewer than 2**31 elements per image and per filter")
 
 
 @convolved.on(NV)

@@ -69,7 +69,7 @@ bytes = "4 * (k * m + k * n + m * n)"
 source = "KernelBench level1/16_Matmul_with_transposed_A.py, Model.forward: torch.matmul(A.T, B)"
 
 [provenance.krn]
-source = "lib.matmul(a.T, b): the transposed view of A is a view over its storage, with no copy"
+source = "lib.plan_matmul(a.T, b), the timed call its plan: the transposed view of A is a view over its storage, with no copy"
 
 [provenance.triton]
 source = "https://github.com/triton-lang/triton"
@@ -230,6 +230,6 @@ strictness = "MatmulOptions compute_type COMPUTE_32F set explicitly: exact float
 
 [types]
 names = ["float16", "bfloat16"]
-languages = ["krn", "nvmath"]
+languages = ["krn", "nvmath", "mlx"]
 encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
 by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]

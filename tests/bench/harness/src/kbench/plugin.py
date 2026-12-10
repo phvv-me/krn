@@ -34,7 +34,7 @@ from _pytest.outcomes import Failed
 from . import languages, resume, scaling
 from ._values import value
 from .callee import Callee
-from .capacity import host_memory_budget
+from .capacity import bound_host_memory, host_memory_budget
 from .common import MEMORY_SHARE, SET, Common, is_version
 from .constants import CACHE
 from .data import Data
@@ -60,7 +60,9 @@ LOCK_PATH = Path("/tmp/kbench.lock")
 # alarm (an MPS command buffer that never completed, torch cumsum on the M4 Pro, 2026-11-23)
 STUCK_SECONDS = 30.0
 UNSUPPORTED = "unsupported"  # the name of the item of a version this environment cannot run
-STUCK_EXIT = 75  # the exit status of a session ended by a stuck phase, EX_TEMPFAIL
+STUCK_EXIT = 75  # the exit status of a session ended by a stuck phase or a cut call, EX_TEMPFAIL
+# the bounds whose overrun cuts a call short, which may leave its device work running and its memory held
+CUT_BOUNDS = frozenset({"first call", "body"})
 
 
 class MachineLock:
@@ -99,12 +101,16 @@ def _bounded(item: pytest.Item, seconds: float, bound: str) -> Generator[None]:
     phase returns. The alarm is armed only while a phase runs, so pytest's bookkeeping between phases is never cut.
 
     A phase blocked in native code never sees the alarm, so a watchdog thread ends the process `STUCK_SECONDS` after
-    it (`_abandon`), keeping the rows of the items before and a `timeout` row for this one. A bound nested in another
-    (the first call's compile bound inside the body's) suspends the outer one, alarm and watchdog, while it runs, and
-    the outer one resumes with the time it had left, so a compile never counts against the body."""
+    it (`_Armed.abandon`), keeping the rows of the items before and a `timeout` row for this one. A bound nested in
+    another (the first call's compile bound inside the body's) suspends the outer one, alarm and watchdog, while it
+    runs, and the outer one resumes with the time it had left, so a compile never counts against the body. An overrun
+    of a bound in `CUT_BOUNDS` marks the item `CUT`, so its session ends once its row is kept (`_end_if_cut`)."""
 
     def expire(signum: int, frame: FrameType | None) -> None:
-        raise Overrun(seconds, bound)
+        overrun = Overrun(seconds, bound)
+        if bound in CUT_BOUNDS:
+            item.stash[CUT] = overrun.reason
+        raise overrun
 
     left, _ = signal.setitimer(signal.ITIMER_REAL, 0)
     if _ARMED:
@@ -121,12 +127,38 @@ def _bounded(item: pytest.Item, seconds: float, bound: str) -> Generator[None]:
 class _Armed:
     """A bound in force: its item, the overrun it records, and the watchdog over its time."""
 
+    @staticmethod
+    def end_session(item: pytest.Item, message: str) -> None:
+        """End the process with `STUCK_EXIT`, its rows kept, once the terminal has `message`.
+
+        It goes out with pytest's capture suspended, as pytest-timeout does, since a log record or a captured line
+        dies with the process."""
+        log.error("%s", message)
+        plugins = item.config.pluginmanager
+        if (capture := plugins.get_plugin("capturemanager")) is not None:
+            capture.suspend_global_capture(in_=True)
+        if (terminal := plugins.get_plugin("terminalreporter")) is not None:
+            terminal.write_line(message)
+            terminal.flush()
+        os._exit(STUCK_EXIT)
+
     def __init__(self, item: pytest.Item, overrun: Overrun, seconds: float) -> None:
         self.item = item
         self.overrun = overrun
-        self.watchdog = threading.Timer(seconds + STUCK_SECONDS, _abandon, args=(item, overrun))
+        self.watchdog = threading.Timer(seconds + STUCK_SECONDS, self.abandon)
         self.watchdog.daemon = True
         self.watchdog.start()
+
+    def abandon(self) -> None:
+        """End the process whose phase of the item outlived its alarm in native code.
+
+        The item is recorded as `timeout` and the rows are kept; the interpreter cannot unwind a thread waiting in
+        native code, so the process exits at once."""
+        failure = _row(self.item, "timeout", f"{self.overrun.reason}, stuck in native code")
+        self.item.config.stash[RECORDER].add(_cleanup_failure(self.item, failure))
+        _keep(self.item.config)
+        message = f"{self.item.nodeid} stuck {STUCK_SECONDS:.0f} s past its timeout in native code; the session ends"
+        self.end_session(self.item, message)
 
 
 def _disarm(previous: signal.Handlers | Callable[[int, FrameType | None], object] | int | None, left: float) -> None:
@@ -148,16 +180,15 @@ def _disarm(previous: signal.Handlers | Callable[[int, FrameType | None], object
     signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGALRM})
 
 
-def _abandon(item: pytest.Item, overrun: Overrun) -> None:
-    """End the process whose phase of `item` outlived its alarm in native code.
+def _end_if_cut(item: pytest.Item) -> None:
+    """End the session after the row of an item whose call an overrun cut short (`CUT_BOUNDS`).
 
-    The item is recorded as `timeout` and the rows are kept; the interpreter cannot unwind a thread waiting in native
-    code, so the process exits at once."""
-    failure = _row(item, "timeout", f"{overrun.reason}, stuck in native code")
-    item.config.stash[RECORDER].add(_cleanup_failure(item, failure))
-    _keep(item.config)
-    log.error("%s stuck %.0f s past its timeout in native code; the session ends", item.nodeid, STUCK_SECONDS)
-    os._exit(STUCK_EXIT)
+    The cut call may still run on the device and hold its memory, and every row after it would fail for that (L1_058
+    and L1_097 on GH200, December 6). A resumed session runs the rest and retries the cut row last."""
+    if (cut := item.stash.get(CUT, None)) is not None:
+        _Armed.end_session(
+            item, f"{item.nodeid}: {cut}, and the call it cut may still hold the device; the session ends"
+        )
 
 
 class Bench:
@@ -215,6 +246,23 @@ class Case:
     times and probes, and for a version in another language, the run its host opened. `cold` says no earlier test of
     the session ran this version file in this language, so its first call compiles."""
 
+    @staticmethod
+    def _drawn(item: pytest.Item, cell: Cell) -> Data:
+        """The data of `cell`, drawn by the first item of its group and reused by the others.
+
+        The group is the one `pytest_collection_modifyitems` formed. The others reuse it, findings cleared, while no
+        version wrote into its inputs. The last group's arrays go before a new draw, so a session holds one group's at
+        a time, as it held one item's."""
+        common = _common(item)
+        key = (common.folder, common.problem, common.seed, cell.size, cell.kind)
+        held = item.config.stash.get(DRAWN, None)
+        if held is not None and held[0] == key and (data := held[1].reused()) is not None:
+            return data
+        item.config.stash[DRAWN] = None
+        data = Data(common, cell.size, cell.kind)
+        item.config.stash[DRAWN] = key, data
+        return data
+
     def __init__(self, *, item: pytest.Item, cell: Cell, host: Host, cold: bool) -> None:
         self.version = item.path
         self.cold = cold
@@ -228,7 +276,7 @@ class Case:
             None if derive is None else pkgutil.resolve_name(derive),
             self.compiling,
         )
-        self.data = _drawn(item, cell)
+        self.data = self._drawn(item, cell)
         self.host = host
         self.run: Run | None = None
 
@@ -248,7 +296,7 @@ class Place[D]:
     label: str
     device: D
     host: Host | None = None
-    revision: Callable[[], str | None] | None = None
+    revision: Callable[[str], str | None] | None = None
 
 
 @value
@@ -285,6 +333,7 @@ ORACLE_STATUS = pytest.StashKey[str]()
 LOCK = pytest.StashKey[MachineLock]()
 MACHINE = pytest.StashKey[Machine]()
 TIMEOUT = pytest.StashKey[float]()
+CUT = pytest.StashKey[str]()  # the reason of an overrun that cut the item's call short (`CUT_BOUNDS`)
 _ARMED: list[_Armed] = []  # the bounds in force, innermost last
 PROTOCOL = pytest.StashKey[Protocol]()
 ROW = pytest.StashKey[Row]()
@@ -520,7 +569,7 @@ def pytest_configure(config: pytest.Config) -> None:
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     """Keep the items of the languages `--bench-languages` names, deselecting the rest by name, then run the items of
     one problem, size class and type together, every language and device of it in a row, so they share its data
-    (`_drawn`); the groups keep the order they first appear in."""
+    (`Case._drawn`); the groups keep the order they first appear in."""
     if (chosen := config.getoption("bench_languages")) is not None:
         wanted = set(chosen.split(","))
         kept = [item for item in items if (cell := cell_of(item)) is None or cell.language in wanted]
@@ -533,21 +582,6 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
             item
         )
     items[:] = [item for group in groups.values() for item in group]
-
-
-def _drawn(item: pytest.Item, cell: Cell) -> Data:
-    """The data of `cell`, drawn by the first item of its group (`pytest_collection_modifyitems`) and reused, findings
-    cleared, by the others while no version wrote into its inputs. The last group's arrays go before a new draw, so a
-    session holds one group's at a time, as it held one item's."""
-    common = _common(item)
-    key = (common.folder, common.problem, common.seed, cell.size, cell.kind)
-    held = item.config.stash.get(DRAWN, None)
-    if held is not None and held[0] == key and (data := held[1].reused()) is not None:
-        return data
-    item.config.stash[DRAWN] = None
-    data = Data(common, cell.size, cell.kind)
-    item.config.stash[DRAWN] = key, data
-    return data
 
 
 def pytest_collection_finish(session: pytest.Session) -> None:
@@ -605,7 +639,7 @@ def _pin_resume_keys(session: pytest.Session) -> dict[Path, tuple[str, str]]:
         if cell is None or cell.place is None or PRECISION_ERROR in item.stash:
             continue
         place = cell.place
-        if place.host is None or place.revision is None or (revision := place.revision()) is None:
+        if place.host is None or place.revision is None or (revision := place.revision(cell.language)) is None:
             continue
         if item.path not in sources:
             sources[item.path] = version_source(item.path)
@@ -853,6 +887,7 @@ def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[None]) ->
         if row is not None:
             item.config.stash[RECORDER].add(row)
             _keep(item.config)
+        _end_if_cut(item)
 
 
 @pytest.hookimpl(optionalhook=True)
@@ -868,10 +903,12 @@ def pytest_timeout_set_timer(item: pytest.Item, settings: Settings) -> bool | No
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_setup(item: pytest.Item) -> Generator[None]:
     """Bound a benchmark item's setup by the timeout, and start the watch of its device memory before any fixture runs,
-    so the baseline is the memory the process held when the case began."""
+    so the baseline is the memory the process held when the case began. The first benchmark item also bounds the
+    session's own memory at the host budget (`bound_host_memory`); a session of other tests takes no bound."""
     cell = cell_of(item)
     if cell is not None and MACHINE not in item.config.stash:
         item.config.stash[MACHINE] = _host(cell.place).machine
+        bound_host_memory()
     if reason := item.stash.get(PRECISION_ERROR, None):
         raise NamedRefusal(f"unsupported: {reason}, and sub-byte emulation is disabled for benchmarks")
     if cell is not None and (watch := _watch(item)) is not None:

@@ -53,9 +53,10 @@ ops = "n"
 bytes = "12 * n"
 
 [types]
-names = ["mxfp4", "nvfp4", "mxfp6", "mxfp8", "float16", "bfloat16"]
+names = ["float16", "bfloat16"]
+languages = ["krn", "torch", "triton", "helion", "numpy", "mlx"]
 encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
-languages = ["krn"]
+by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
 
 [provenance.krn]
 source = "The elementwise vector_add and scaled_add kernels in _krn.py"

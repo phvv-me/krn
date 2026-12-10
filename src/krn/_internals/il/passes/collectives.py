@@ -81,16 +81,17 @@ def accumulator(dtype: Dtype, op: CombineOp) -> Dtype:
 
 
 def combine(b: Builder, op: CombineOp, previous: Value, value: Value) -> Value:
-    """`previous` then `value` under `op`, as the lane tree combines them. A maximum or minimum keeps a NaN it already
-    holds and, on a tie, takes `value`, so the operands do not commute: a lane's own value is `previous`."""
+    """`previous` then `value` under `op`, as the lane tree combines them.
+
+    A float maximum or minimum is the `math` function, which keeps a NaN of either operand and which each target
+    spells once. An integer one takes `value` on a tie, so its operands do not commute: a lane's own value is
+    `previous`."""
     dtype = element(previous.type)
     match op:
+        case CombineOp.MAX | CombineOp.MIN if dtype.is_float:
+            return b.math(Fn.MAXIMUM if op is CombineOp.MAX else Fn.MINIMUM, previous, value)
         case CombineOp.MAX | CombineOp.MIN:
-            beats = b.binary(Arith.GT if op is CombineOp.MAX else Arith.LT, previous, value)
-            if dtype.is_float:
-                held = b.binary(Arith.NE, previous, previous)
-                beats = b.binary(Arith.LOR, beats, held)
-            return b.select(beats, previous, value)
+            return b.select(b.binary(Arith.GT if op is CombineOp.MAX else Arith.LT, previous, value), previous, value)
         case _ if dtype == U1 and op in ON_BOOLEANS:
             return b.binary(ON_BOOLEANS[op], previous, value)
         case _ if dtype.is_float and op in BITWISE:
@@ -281,7 +282,7 @@ class Machine:
 
     def chunks(self, elements: int) -> int:
         """The chunks a row of `elements` is cut into (`size.chunk_count`): 1 means the row stays one block."""
-        return chunk_count(elements, self.threads, self.rows, self.resident)
+        return chunk_count(elements, self.group_width, self.threads, self.rows, self.resident)
 
     def size_class(self, elements: int) -> SizeClass:
         """The class of a region over `elements` of one row (`size.size_class`)."""

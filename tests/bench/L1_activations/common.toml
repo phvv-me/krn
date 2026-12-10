@@ -50,8 +50,10 @@ bytes = "8 * batch * dim"
 [types]
 encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
 by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+# MLX computes in the half type: a problem whose MLX result misses its bound keeps that type out (M4 Pro, December 5)
+by_language.mlx = ["float16", "bfloat16"]
 names = ["float16", "bfloat16", "float8_e4m3fn", "float4_e2m1fn"]
-languages = ["krn", "torch", "torch_compile"]
+languages = ["krn", "torch"]
 
 [provenance.torch]
 source = "https://github.com/ScalingIntelligence/KernelBench"
@@ -91,6 +93,7 @@ work = { ops = "2 * batch * dim" }
 tolerance = { ulp = 8 }
 
 [problems.L1_021_sigmoid]
+types = { by_language = { mlx = ["float16"] } }
 title = "Sigmoid"
 kernelbench_id = 21
 params = { function = "sigmoid" }
@@ -103,12 +106,14 @@ params = { function = "tanh" }
 work = { ops = "4 * batch * dim" }
 
 [problems.L1_025_swish]
+types = { by_language = { mlx = ["float16"] } }
 title = "Swish"
 kernelbench_id = 25
 params = { function = "swish" }
 work = { ops = "5 * batch * dim" }
 
 [problems.L1_027_selu]
+types = { by_language = { mlx = [] } }
 title = "SELU"
 kernelbench_id = 27
 params = { function = "selu" }
@@ -133,6 +138,7 @@ params = { function = "softsign" }
 work = { ops = "3 * batch * dim" }
 
 [problems.L1_031_elu]
+types = { by_language = { mlx = [] } }
 title = "ELU"
 kernelbench_id = 31
 params = { function = "elu" }

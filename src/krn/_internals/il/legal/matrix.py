@@ -226,15 +226,19 @@ def _store_c(b: Builder, op: ops.FragStore, site: Site) -> tuple[Value, ...]:
     return ()
 
 
-@row(ops.FragLoad, "apple.simdgroup_load", Apple, requires=UNIT, variants={"a", "b"}, dtypes=BLOCKS)
+@row(ops.FragLoad, "apple.simdgroup_load", Apple, requires=UNIT, variants={"a", "b", "bt"}, dtypes=BLOCKS)
 def _simdgroup_load(b: Builder, op: ops.FragLoad, site: Site) -> tuple[Value, ...]:
-    """An 8x8 block read where the pointer points, shared or global: Apple loads fragments straight from device memory
-    with no shared tile, which the matrix pass chooses by the space of the pointer it gives."""
-    block = fragment_type(op.results[0].type, site.target)
+    """An 8x8 block read where the pointer points, shared or global.
+
+    Apple loads fragments straight from device memory with no shared tile, which the matrix pass chooses by the space
+    of the pointer it gives. A `BT` block is read transposed, from a stage that holds the right operand as n rows of
+    k."""
+    kind = op.results[0].type
+    assert isinstance(kind, FragType), "a fragment load yields a fragment"
+    block = fragment_type(kind, site.target)
     source = b.ptr_add(op.ptr, op.offset)
-    return (
-        emit(b, AppleSimdgroupLoad, block, MatrixElement(str(_pointee(op.ptr))), source, convert(b, op.stride, I64)),
-    )
+    elem, stride = MatrixElement(str(_pointee(op.ptr))), convert(b, op.stride, I64)
+    return (emit(b, AppleSimdgroupLoad, block, elem, source, stride, kind.role is FragRole.BT),)
 
 
 def _pointee(pointer: Value) -> Dtype:

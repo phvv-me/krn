@@ -56,6 +56,20 @@ class Probe(ABC):
         """Where the work of `call` ran."""
 
 
+class OutputProbe(Probe):
+    """Reads where a call ran from what it returned. A call that returns several outputs (a tuple or a list) ran where
+    all of them say."""
+
+    def ran_on[**P, R](self, call: Call[P, R]) -> RanOn:
+        parts = call.output if isinstance(call.output, tuple | list) else (call.output,)
+        places = {self.read_output(part) for part in parts}
+        return places.pop() if len(places) == 1 else RanOn.UNKNOWN
+
+    @abstractmethod
+    def read_output[R](self, output: R) -> RanOn:
+        """Where one output of a call says its work ran."""
+
+
 class NoProbe(Probe):
     """A language no framework reads here, so its placement stays unknown until a driver reports one."""
 
@@ -63,16 +77,16 @@ class NoProbe(Probe):
         return RanOn.UNKNOWN
 
 
-class FrameworkProbe(Probe):
+class FrameworkProbe(OutputProbe):
     """A probe that reads the framework its version imported. The framework is in `sys.modules` once the call ran, so
     the probe never imports a framework that kbench does not otherwise need."""
 
     module: ClassVar[str]
 
-    def ran_on[**P, R](self, call: Call[P, R]) -> RanOn:
+    def read_output[R](self, output: R) -> RanOn:
         if (framework := sys.modules.get(self.module)) is None:
             return RanOn.UNKNOWN
-        return self.read(framework, call.output)
+        return self.read(framework, output)
 
     @abstractmethod
     def read[R](self, framework: ModuleType, output: R) -> RanOn:
@@ -143,19 +157,18 @@ class WarpProbe(FrameworkProbe):
         return RanOn.CPU if output.device.is_cpu else RanOn.UNKNOWN
 
 
-class CudaArrayProbe(Probe):
+class CudaArrayProbe(OutputProbe):
     """An array in NVIDIA card memory, as Numba-CUDA-MLIR and CuPy return it: it exposes `__cuda_array_interface__`."""
 
-    def ran_on[**P, R](self, call: Call[P, R]) -> RanOn:
-        return RanOn.GPU if hasattr(call.output, "__cuda_array_interface__") else RanOn.UNKNOWN
+    def read_output[R](self, output: R) -> RanOn:
+        return RanOn.GPU if hasattr(output, "__cuda_array_interface__") else RanOn.UNKNOWN
 
 
-class NumpyProbe(Probe):
-    """A NumPy array is host memory, so the call that returned one ran on the CPU."""
+class NumpyProbe(OutputProbe):
+    """A NumPy array or scalar is host memory, so the call that returned one ran on the CPU."""
 
-    def ran_on[**P, R](self, call: Call[P, R]) -> RanOn:
-        outputs = call.output if isinstance(call.output, tuple | list) else (call.output,)
-        return RanOn.CPU if outputs and all(isinstance(value, np.ndarray) for value in outputs) else RanOn.UNKNOWN
+    def read_output[R](self, output: R) -> RanOn:
+        return RanOn.CPU if isinstance(output, np.ndarray | np.generic) else RanOn.UNKNOWN
 
 
 CUDA_ARRAY = CudaArrayProbe()

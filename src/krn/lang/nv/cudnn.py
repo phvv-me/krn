@@ -2,6 +2,7 @@ import ctypes
 import threading
 import weakref
 from contextlib import ExitStack
+from dataclasses import replace
 from functools import cache
 from importlib.util import find_spec
 from math import prod
@@ -28,10 +29,15 @@ CROSS_CORRELATION = 1
 TENSOR_OP_MATH = 1
 FMA_MATH = 3
 BWD_DATA_FFT = (2, 3)  # CUDNN_CONVOLUTION_BWD_DATA_ALGO_FFT and FFT_TILING
+BWD_DATA_PRODUCTS = (0, 1)  # CUDNN_CONVOLUTION_BWD_DATA_ALGO_0 and ALGO_1, which multiply the operands' own values
 BWD_DATA_WINOGRAD_NONFUSED = 5
+FWD_PRODUCTS = (0, 1, 2, 3)  # CUDNN_CONVOLUTION_FWD_ALGO_IMPLICIT_GEMM, IMPLICIT_PRECOMP_GEMM, GEMM and DIRECT
 LISTED = 8
+MOST_ELEMENTS = (1 << 31) - 1  # a descriptor counts a tensor's elements in a C int
 # cuDNN 9 geometry refusals: generic, graph pattern, shape, dtype, layout, shared memory and padding.
 UNSUPPORTED_PLAN = frozenset((3000, 3001, 3002, 3003, 3004, 3010, 3011))
+# cuDNN 9 allocation failures, of host and of device memory: the device is full, which kbench counts as its capacity.
+ALLOCATION_FAILED = frozenset((4003, 4004))
 
 
 class Perf(ctypes.Structure):
@@ -72,6 +78,8 @@ def _check(status: int, what: str, *, planning: bool = False) -> None:
         assert api is not None
         api.cudnnGetErrorString.restype = ctypes.c_char_p
         message = f"cuDNN: {what} failed with {api.cudnnGetErrorString(status).decode()}"
+        if status in ALLOCATION_FAILED:
+            raise MemoryError(message)
         if planning and status in UNSUPPORTED_PLAN:
             raise Declined(message)
         raise RuntimeError(message)
@@ -115,7 +123,8 @@ class Plan:
             planning=True,
         )
         _check(api.cudnnSetConvolutionGroupCount(self.conv, problem.groups), "the group count", planning=True)
-        math = FMA_MATH if problem.dtype is f32 else TENSOR_OP_MATH
+        # A matrix unit rounds float32 inputs to TF32's 10 bits, which keeps only values drawn from a half type exact.
+        math = FMA_MATH if problem.values is f32 else TENSOR_OP_MATH
         _check(api.cudnnSetConvolutionMathType(self.conv, math), "the math type", planning=True)
         found, listed = ctypes.c_int(), (Perf * LISTED)()
         if problem.transposed:
@@ -132,18 +141,22 @@ class Plan:
         if problem.transposed and problem.dtype is f32:
             # The nonfused Winograd transform exceeded the FP32 error bound on Hopper.
             usable = [entry for entry in usable if entry.algo != BWD_DATA_WINOGRAD_NONFUSED]
+        if problem.values is not problem.dtype:
+            # An FFT or Winograd transform's values are no half type's, so TF32 rounds them: 0.03 off on GH200.
+            products = BWD_DATA_PRODUCTS if problem.transposed else FWD_PRODUCTS
+            usable = [entry for entry in usable if entry.algo in products]
         if not usable:
             for entry in listed[: found.value]:
                 if entry.status not in UNSUPPORTED_PLAN:
                     _check(entry.status, "the algorithm search")
             raise Declined(f"cuDNN: no algorithm takes {problem}")
         chosen = usable[0]
-        if problem.dtype is not f32:
-            if problem.transposed:
-                chosen = next((entry for entry in usable if entry.determinism), chosen)
-                if problem.dtype is f16:
-                    # The zero-workspace backward-data variants can round partial sums to FP16.
-                    chosen = next((entry for entry in usable if entry.algo in BWD_DATA_FFT), chosen)
+        if problem.dtype is not f32 and problem.transposed:
+            chosen = next((entry for entry in usable if entry.determinism), chosen)
+            if problem.dtype is f16:
+                # The zero-workspace backward-data variants can round partial sums to FP16.
+                chosen = next((entry for entry in usable if entry.algo in BWD_DATA_FFT), chosen)
+        if math == TENSOR_OP_MATH:
             _check(
                 api.cudnnSetConvolutionMathType(self.conv, chosen.math_type),
                 "the selected algorithm's math type",
@@ -212,6 +225,16 @@ class Session:
         except KeyError:
             return self.plans.setdefault(problem, Plan(self.handle, problem))
 
+    def queue(self, problem: Problem, x: Tensor, w: Tensor, out: Tensor, stream: Stream) -> None:
+        """Queue the convolution of one run of images on `stream`, keeping its operands until it completes."""
+        api = library()
+        assert api is not None
+        plan = self.plan(problem)
+        workspace = self.workspace(stream, plan.workspace)
+        _check(api.cudnnSetStream(self.handle, ctypes.c_void_p(libraries.handle(stream))), "the stream")
+        plan.enqueue(self.handle, *(libraries.address(tensor) for tensor in (x, w, out, workspace)))
+        stream.keep(x, w, out, workspace)
+
     def workspace(self, stream: Stream, nbytes: int) -> Vector[u8]:
         try:
             scratch = self.scratch[stream]
@@ -224,13 +247,23 @@ class Session:
 _sessions = libraries.PerThread(Session)
 
 
+def images_a_run(problem: Problem) -> int:
+    """The images of a run whose tensors each fit a descriptor's count, 0 where one image does not."""
+    if prod(problem.w) > MOST_ELEMENTS:
+        return 0
+    return MOST_ELEMENTS // max(prod(problem.x[1:]), prod(problem.out[1:]))
+
+
 def convolve(x: Tensor, w: Tensor, out: Tensor, problem: Problem, stream: Stream) -> None:
-    """Queue `out = conv(x, w)` on `stream` through cuDNN, keeping the operands until it completes."""
-    api = library()
-    assert api is not None
-    session = _sessions()
-    plan = session.plan(problem)
-    workspace = session.workspace(stream, plan.workspace)
-    _check(api.cudnnSetStream(session.handle, ctypes.c_void_p(libraries.handle(stream))), "the stream")
-    plan.enqueue(session.handle, *(libraries.address(tensor) for tensor in (x, w, out, workspace)))
-    stream.keep(x, w, out, workspace)
+    """Queue `out = conv(x, w)` on `stream` through cuDNN, keeping the operands until it completes.
+
+    A descriptor counts its elements in a C int, so a batch past it is queued as runs of whole images, each planned
+    by its own shape, as an image's result depends on no other."""
+    session, images, step = _sessions(), problem.x[0], images_a_run(problem)
+    if step >= images:
+        session.queue(problem, x, w, out, stream)
+        return
+    for first in range(0, images, step):
+        count = min(step, images - first)
+        part = replace(problem, x=(count, *problem.x[1:]), out=(count, *problem.out[1:]))
+        session.queue(part, libraries.span(x, first, count), w, libraries.span(out, first, count), stream)

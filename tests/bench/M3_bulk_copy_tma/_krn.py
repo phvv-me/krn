@@ -1,6 +1,7 @@
 """Correctness folder M3 (bulk copy, cp.async.bulk) in krn: each block's 256 values come into shared memory through
 one bulk copy on an mbarrier, then every thread reads its own element. The result must equal a direct copy, against
-common.py.
+common.py. The host passes the integer parts, as it does to every other language; a packed input is decoded and its
+integer parts taken on the device, in the timed call.
 
 A bulk copy is cp.async.bulk, a descriptor-free bulk transfer on sm_90a and the consumer Blackwell targets. Descriptor-
 driven TMA (tensor maps) is not printed and stays open (manager ruling 2026-11-13). The benchmark consults the
@@ -9,6 +10,7 @@ compiler's bulk.copy entry before staging inputs. The integration tests exercise
 
 from functools import partial
 
+import numpy as np
 from kbench import setup
 from kbench.plugin import NamedRefusal
 
@@ -54,10 +56,15 @@ def check(data, bench, device):
     if not entry.available_on(device.target):
         raise NamedRefusal(f"{entry.name} is unavailable on {device.target.arch}. {entry.note}")
     with device:
-        (values,), unpack = place_inputs(data, device)
-        blocks = (values.shape[0] + 255) // 256
-        words = krn.empty(blocks * 256, dtype=T.i32, device=device)
-        out = krn.empty(values.shape, dtype=T.i32, device=device)
-        stages = (*unpack, partial(stage_words, values, words))
+        (values,) = data.inputs
+        blocks = (values.size + 255) // 256
+        out = krn.empty(values.size, dtype=T.i32, device=device)
+        if data.encoded:
+            (decoded,), unpack = place_inputs(data, device)
+            words = krn.empty(blocks * 256, dtype=T.i32, device=device)
+            stages = (*unpack, partial(stage_words, decoded, words))
+        else:
+            host = np.floor(np.asarray(values, np.float32)).astype(np.int32).reshape(-1)
+            words, stages = krn.tensor(np.pad(host, (0, -host.size % 256)), device=device), ()
         measure(bench, stages, bulk_copy_tile, words, out, launch=Blocks(blocks, threads=256))
         data.check(out.numpy())

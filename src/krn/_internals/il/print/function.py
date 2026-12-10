@@ -4,7 +4,7 @@ from ....errors import Span
 from ...dataclass import node
 from ...nvvm.argument_block import ArgumentBlock
 from ...nvvm.dialect import Dialect
-from ...nvvm.function import Function, Lines
+from ...nvvm.function import Function, Lines, Metadata
 from ...nvvm.names import llvm_name
 from ...nvvm.parameter import Parameter
 
@@ -30,6 +30,7 @@ class SsaFunction(Function):
         span: Span | None = None,
         *,
         dialect: Dialect,
+        metadata: Metadata,
         block: ArgumentBlock | None = None,
         asynchronous: bool,
         returns: str | None = None,
@@ -39,8 +40,17 @@ class SsaFunction(Function):
         self.returns = returns
         self.inline = inline
         self.helpers: dict[str, SsaFunction] = {}
+        self._metadata = metadata
         self._back: dict[int, tuple[str, str]] = {}
         self._phis = 0
+
+    def unrolled(self) -> str:
+        """The attachment of a loop's back edge that has LLVM unroll the loop whole: a distinct node, since a loop's
+        metadata names that loop alone, holding `llvm.loop.unroll.full` (LLVM merges the equal property nodes)."""
+        full = self._metadata.node('!{!"llvm.loop.unroll.full"}')
+        loop = f"!{self._metadata.next_number}"
+        self._metadata.node(f"distinct !{{{loop}, {full}}}")
+        return f", !llvm.loop {loop}"
 
     def phi(self, llvm_type: str, entry: str, entry_label: str) -> Phi:
         """A phi at the head of the open block, taking `entry` from block `entry_label`; `close` fills its back edge."""

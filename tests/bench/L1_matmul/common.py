@@ -5,6 +5,8 @@ from math import prod
 
 import numpy as np
 
+PANEL_BYTES = 2**30  # the float64 panel of b the reference widens at a time
+
 
 def product_call(fn, params):
     """Bind the operation's arguments after the input generator has applied symmetry."""
@@ -30,10 +32,23 @@ def reference(
         return wide * scalar
     if diagonal:
         return wide[:, None] * b.astype(np.float64)
-    out = np.matmul(wide, b.astype(np.float64))
+    out = _widened_product(wide, b)
     if b.ndim == 1:
         return out[:, None]
     return {"upper": np.triu, "lower": np.tril}[triangle](out) if triangle else out
+
+
+def _widened_product(wide: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """`wide @ b` with b widened to float64 a panel of the summed axis at a time.
+
+    A float64 copy of a whole 40 GB b exceeds any job's memory. An empty b is one panel, so the result keeps its shape.
+    """
+    axis = max(b.ndim - 2, 0)
+    depth = b.shape[axis]
+    step = max(1, PANEL_BYTES * depth // max(8 * b.size, 1))
+    panels = [slice(start, start + step) for start in range(0, depth, step)] or [slice(0, 0)]
+    products = (wide[..., panel] @ b[(slice(None),) * axis + (panel,)].astype(np.float64) for panel in panels)
+    return sum(products, start=next(products))
 
 
 def prepare(dtype, inputs, *, triangle="", diagonal=False, scalar=0.0, symmetric=False):

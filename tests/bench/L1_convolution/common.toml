@@ -991,7 +991,7 @@ depthwise = true
 
 [types]
 names = ["float16", "bfloat16"]
-languages = ["krn"]
+languages = ["krn", "mlx"]
 encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
 by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
 

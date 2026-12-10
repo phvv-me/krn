@@ -3,8 +3,8 @@
 from functools import partial
 
 import mlx.core as mx
-import numpy as np
 from kbench import setup
+from kbench.mlx import hold, to_numpy
 
 
 def reduce(x: mx.array, op: str) -> mx.array:
@@ -16,4 +16,4 @@ def reduce(x: mx.array, op: str) -> mx.array:
 @setup
 def check(data, bench):
     (x,) = data.inputs
-    data.check(np.array(bench(partial(reduce, **data.params))(mx.array(x))))
+    data.check(to_numpy(bench(partial(reduce, **data.params))(hold(x))))

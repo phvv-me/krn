@@ -1,5 +1,6 @@
 from collections.abc import Mapping
 from dataclasses import replace
+from math import prod
 
 from krn._internals.dataclass import node
 from krn.compiler.contract import ReductionOrder
@@ -22,11 +23,13 @@ from ..ops import (
     Op,
     Select,
     TileFold,
+    TileLoad,
     TileOnline,
     TileReduce,
     Unary,
 )
 from ..regions import Decision, Kernel, Region, uses
+from ..size import MAX_REGISTERS
 from ..types import TileType, Type
 from ..values import Value
 
@@ -58,7 +61,7 @@ class PairPass(Pass):
 
     def run(self, kernel: Kernel, context: Context) -> Kernel:
         order = kernel.contract.reduction_order if kernel.contract is not None else ReductionOrder.ROUTINE
-        rewrite = _Rewrite(uses(kernel), order)
+        rewrite = _Rewrite(uses(kernel), order, context.threads)
         body = rewrite.region(kernel.body)
         if not rewrite.decisions:
             return kernel
@@ -69,17 +72,24 @@ class _Rewrite:
     """One walk over the regions of a kernel: each region's pairs are replaced (under a routine order), and the
     decisions say what was done or kept."""
 
-    def __init__(self, uses_of: dict[Value, list[Op]], order: ReductionOrder) -> None:
+    def __init__(self, uses_of: dict[Value, list[Op]], order: ReductionOrder, threads: int) -> None:
         self.uses = uses_of
         self.order = order
+        self.threads = threads
         self.decisions: list[Decision] = []
 
     def region(self, region: Region) -> Region:
         region = self._chained(self._counted(region))
-        found = _Matcher(region, self.uses).pairs()
+        matcher = _Matcher(region, self.uses)
+        found = matcher.pairs()
         if self.order is not ReductionOrder.ROUTINE:
-            self.decisions.extend(self._kept(pair) for pair in found)
+            fixed = f"the {self.order} order of the contract fixes how each reduction folds, and one pass reorders them"
+            self.decisions.extend(self._kept(pair, fixed) for pair in found)
             found = []
+        held = [pair for pair in found if matcher.held(pair.first, self.threads)]
+        why = "its operand is a loaded line a thread's registers hold, which the second pass reads again for free"
+        self.decisions.extend(self._kept(pair, why) for pair in held)
+        found = [pair for pair in found if pair not in held]
         self.decisions.extend(self._made(pair) for pair in found)
         online: dict[Op, _Pair] = {pair.first: pair for pair in found}
         gone: set[Op] = {pair.second for pair in found} | {drop for pair in found for drop in pair.drops}
@@ -155,13 +165,9 @@ class _Rewrite:
         kind = FoldKind(outer.op.value)
         return TileFold((kind,), (inner.x,), tuple(sorted((inner.axis, moved))), results=outer.results, span=outer.span)
 
-    def _kept(self, pair: _Pair) -> Decision:
-        return Decision(
-            "pairs",
-            f"kept two passes: {pair.kind}",
-            f"the {self.order} order of the contract fixes how each reduction folds, and one pass reorders them",
-            pair.second.span,
-        )
+    @staticmethod
+    def _kept(pair: _Pair, why: str) -> Decision:
+        return Decision("pairs", f"kept two passes: {pair.kind}", why, pair.second.span)
 
     @staticmethod
     def _made(pair: _Pair) -> Decision:
@@ -245,6 +251,21 @@ class _Matcher:
             return None
         alone = self.uses.get(first.results[0], []) == [mean]
         return _Pair(OnlineKind.MOMENTS, first, second, mean.results[0], (mean,), keeps=not alone)
+
+    def held(self, first: TileReduce, threads: int) -> bool:
+        """Whether the operand of the pair that starts with `first` is a loaded line a thread's registers hold.
+
+        The tiles pass keeps such a load where it is read, so a second pass reads it for free, where one pass takes an
+        exponential (or a division) more an element and rounds as two passes do not."""
+        tile, made = first.x.type, self.defs.get(first.x)
+        if isinstance(made, Cast):
+            made = self.defs.get(made.x)
+        return (
+            isinstance(made, TileLoad)
+            and isinstance(tile, TileType)
+            and first.axis == len(tile.shape) - 1
+            and -(-prod(tile.shape) // threads) <= MAX_REGISTERS
+        )
 
     def _through(self, value: Value) -> Value:
         """The value a broadcast stretches, or the value itself."""

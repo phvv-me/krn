@@ -24,11 +24,9 @@ class Cost:
     flop: float
 
 
-# the 8- and 4-bit floats, whose one step is too coarse a tolerance: they are checked against the reference rounded
-# into their type, within NARROW_UNITS units of the type, which a version that rounds its float32 result correctly
-# meets, a double rounding included
+# the 8- and 4-bit floats, checked against the reference rounded into their type, within NARROW_UNITS of its steps
 NARROW = frozenset({"float8_e4m3fn", "float8_e5m2", "float4_e2m1fn"})
-NARROW_UNITS = 1.0
+NARROW_UNITS = 1.0  # a float32 result rounded correctly meets it, a double rounding included
 CHECK_ELEMENTS = 1 << 24  # elements compared at a time
 CHUNK_ROWS = 1024  # the rows of a loss's reference at a time, past the whole-output budget
 MAX_WHOLE_BYTES = 8 * 2**30  # a whole reference may use an eighth of the available host RAM, up to 8 GiB
@@ -82,7 +80,7 @@ class Data:
         elif common.check is not None:
             batch = common.check.batch
             self.extent = self.sizes[batch]
-            self.rows = _sample_rows(rng, self.extent, common.check.samples)
+            self.rows = _sample_rows(rng, self.extent, _samples(common, self.sizes, self.extent))
             reference = _reference(common)
             if common.check.full_inputs:
                 self.expected = reference(*self.inputs, rows=self.rows)
@@ -105,9 +103,11 @@ class Data:
         self._drawn = _fingerprint(self.inputs)
 
     def reused(self) -> Data | None:
-        """This data for the next row of the same problem, size class and type, in another language or on another
-        device: the inputs, encoded operands and reference are shared and the check's findings start clear. None when a
-        version wrote into the inputs it was handed (an in-place op on an array it shares), so they are drawn again.
+        """This data for the next row of the same cell, or None when the last version wrote into its inputs.
+
+        The next row is another language or another device at the same problem, size class and type: it shares the
+        inputs, encoded operands and reference, and the check's findings start clear. A version that wrote into the
+        inputs it was handed (an in-place op on an array it shares) has them drawn again.
 
         A session drew and checked them once a row, so a family of 20 languages and two devices computed each float64
         reference 40 times; for the GH200's depthwise convolution that was 20 of a row's 25 seconds."""
@@ -169,16 +169,21 @@ class Data:
 
     @property
     def loose(self) -> bool:
-        """Whether the checked output is outside the example's agreement bound: right within the tolerance, and
-        further from the reference than the versions of the example may differ."""
+        """Whether the checked output is outside the example's agreement bound.
+
+        Such an output is right within the tolerance, and further from the reference than the example's versions may
+        differ."""
         bound = self.tolerance.ulp
         return self.checked and bound is not None and self.last_ulp is not None and self.last_ulp > bound
 
     def check(self, actual: np.ndarray) -> None:
-        """Raise AssertionError unless the checked rows of `actual` match `expected` within the tolerance, and keep the
-        largest error. NaN matches NaN only when the `[check]` table sets `equal_nan`. An exact tolerance (rtol and
-        atol zero) also requires the sign of every zero, which `allclose` ignores. With no oracle at this size class it
-        marks nothing."""
+        """Raise AssertionError unless the checked rows of `actual` match `expected` within the tolerance.
+
+        The largest error is kept. NaN matches NaN only when the `[check]` table sets `equal_nan`. An exact tolerance
+        (rtol and atol zero) also requires the sign of every zero, which `allclose` ignores. With no oracle at this size
+        class it marks nothing.
+
+        actual: the version's output, with the reference's shape and the cell's dtype."""
         if (expected := self.expected) is None:
             return
         sampled = self._sampled(actual, expected)
@@ -265,12 +270,13 @@ def _units(error: np.ndarray, magnitude: np.ndarray, dtype: np.dtype) -> np.ndar
 
 
 def _ulps(sampled: np.ndarray, expected: np.ndarray, dtype: np.dtype) -> float:
-    """The largest error of `sampled` in spacings of `dtype` at the reference's magnitude, over the finite elements.
+    """The largest error of `sampled` in spacings of `dtype` at the reference's magnitude.
 
-    A value smaller than the root mean square of the reference counts at that magnitude: a difference of two close
-    numbers (a centered value, a logit near its row's maximum) is as exact as its operands, not as its own size. The
-    spacing is read from the binary exponent, so the largest finite value has one too. The spacing of an integer or
-    boolean output is 1, and an ml_dtypes float (bfloat16, the fp8 and fp4 types) has its own spacing."""
+    Only the finite elements count. A value smaller than the root mean square of the reference counts at that
+    magnitude: a difference of two close numbers (a centered value, a logit near its row's maximum) is as exact as its
+    operands, not as its own size. The spacing is read from the binary exponent, so the largest finite value has one
+    too. The spacing of an integer or boolean output is 1, and an ml_dtypes float (bfloat16, the fp8 and fp4 types)
+    has its own spacing."""
     if not (count := sum(e.size for _, e in _finite(sampled, expected))):
         return 0.0
     if dtype.kind not in "fV":
@@ -306,17 +312,20 @@ def _chunks(sampled: np.ndarray, expected: np.ndarray) -> list[tuple[np.ndarray,
 
 
 def _rounded(tolerance: Tolerance, dtype: str) -> Tolerance:
-    """`tolerance` for an output rounded to the number type `dtype`: no tighter than one spacing of the type."""
+    """The tolerance an output rounded to the number type `dtype` meets.
+
+    It is `tolerance`, no tighter than one spacing of the type."""
     spacing, step = STEPS[dtype]
     return Tolerance(atol=max(tolerance.atol, step), rtol=max(tolerance.rtol, spacing), ulp=tolerance.ulp)
 
 
 def _draw(rng: np.random.Generator, spec: Input, sizes: dict[str, int]) -> np.ndarray:
-    """One input drawn at the shape of the size class, from its distribution and range, with its edge values first. The
-    `bits` distribution draws every bit pattern of an integer dtype alike, as hash keys and bytes are. The
-    `codes` distribution is not drawn: it holds the bit patterns of its dtype in order, every pattern of a dtype of 16
-    bits or fewer, or the inclusive `code_range` of the input, so its shape must have as many elements as there are
-    patterns."""
+    """One input drawn at the shape of the size class, with its edge values first.
+
+    It follows its distribution and range. The `bits` distribution draws every bit pattern of an integer dtype alike,
+    as hash keys and bytes are. The `codes` distribution is not drawn: it holds the bit patterns of its dtype in order,
+    every pattern of a dtype of 16 bits or fewer, or the inclusive `code_range` of the input, so its shape must have as
+    many elements as there are patterns."""
     shape = tuple(sizes[name] for name in spec.shape)
     dtype = np.dtype(spec.dtype)
     match spec.distribution:
@@ -359,6 +368,14 @@ def _draw(rng: np.random.Generator, spec: Input, sizes: dict[str, int]) -> np.nd
     return array
 
 
+def _samples(common: Common, sizes: dict[str, int], extent: int) -> int:
+    """The rows a sampled check reads: the `[check]` table's samples, fewer where the float64 copy of that many rows of
+    the run's bytes passes the budget of a whole check, and at least the first and the last. Eight rows of a batch of
+    ten held 16.8 GB of the M4 Pro's 24 at L1_055 in bfloat16, and macOS killed the session (2026-12-06)."""
+    row = 2 * common.work.nbytes(sizes) / extent
+    return max(2, min(common.check.samples, int(min(MAX_WHOLE_BYTES, host_memory_budget() // 8) // row)))
+
+
 def _sample_rows(rng: np.random.Generator, extent: int, samples: int) -> slice | np.ndarray:
     """The rows of a leading axis of `extent` that a sampled check reads.
 
@@ -371,8 +388,9 @@ def _sample_rows(rng: np.random.Generator, extent: int, samples: int) -> slice |
 
 
 def _fingerprint(inputs: tuple[np.ndarray, ...]) -> tuple[bytes, ...]:
-    """The bytes of `FINGERPRINT_ELEMENTS` evenly spaced elements of each input, which any write across an array
-    (an in-place op) changes, NaN payloads and signed zeros included."""
+    """The bytes of `FINGERPRINT_ELEMENTS` evenly spaced elements of each input.
+
+    Any write across an array (an in-place op) changes them, NaN payloads and signed zeros included."""
     return tuple(
         np.ascontiguousarray(np.ravel(x)[:: max(1, np.size(x) // FINGERPRINT_ELEMENTS)]).tobytes() for x in inputs
     )
@@ -385,7 +403,9 @@ def _reference(common: Common) -> Callable[..., np.ndarray]:
 
 @cache
 def _loaded(folder: Path) -> ModuleType:
-    """The `reference` function of a folder's common.py, imported from its own path, so examples share no module."""
+    """The module of a folder's common.py, which holds its `reference` function.
+
+    It is imported from its own path, so examples share no module."""
     path = folder / "common.py"
     spec = importlib.util.spec_from_file_location(f"kernelbench_reference_{folder.name}", path)
     if spec is None or spec.loader is None:
@@ -396,9 +416,10 @@ def _loaded(folder: Path) -> ModuleType:
 
 
 def _chunked_mean(common: Common, inputs: tuple[np.ndarray, ...], rows: int) -> np.ndarray:
-    """The reference of a mean over the rows of the batch axis, run on CHUNK_ROWS rows at a time and joined by rows.
+    """The reference of a mean over the rows of the batch axis, run on CHUNK_ROWS rows at a time.
 
-    Each chunk's result is the mean of its own rows, so the rows weight it; the inputs with no batch axis go whole."""
+    The chunks are joined by rows: each chunk's result is the mean of its own rows, so the rows weight it. The inputs
+    with no batch axis go whole."""
     reference, batch = _reference(common), (common.check.batch,) if common.check else ()
     leading = [spec.shape[:1] == batch for spec in common.inputs.values()]
     total = 0.0

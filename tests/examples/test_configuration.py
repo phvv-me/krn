@@ -27,4 +27,5 @@ with krn.configure(target="neon", **{"debug.keep": frozenset({"steps"}), "debug.
 assert current_settings().run.target is None and not current_settings().debug.keep
 assert current_settings().cache.path == root
 """
-    subprocess.run([sys.executable, "-I", "-c", script, str(tmp_path)], env=os.environ | old, check=True, timeout=60)
+    child = os.environ | old | {"PYTHONPATH": os.pathsep.join(sys.path)}  # the krn under test, not the installed one
+    subprocess.run([sys.executable, "-s", "-P", "-c", script, str(tmp_path)], env=child, check=True, timeout=60)
