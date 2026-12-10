@@ -290,6 +290,24 @@ held to here, so that "done" is read from a card and not from a hand-in:
   device (the decoded route elsewhere, named), and the leaderboard's rows call that library function. Packed
   codes with vector loads (the codes cross memory three times today) are a speed step after it, taken only on an
   Nsight reading. That is C5c, Lane C's one piece to the 05:00 train.
+  **As it stood at 18:05, from the card.** C5c's steps 1 to 3 are committed on `lane-c/1210` (`fb072d08`,
+  `f031fa5e`, `e0e61122`): `Tensor.scaled`, the host product of two scaled operands as one `General` (the decoded
+  body on every card, the unit body `.on(NV)` on `kind::mxf4nvf4`), the tensor's `@` as `lib.matmul`, and the matmul
+  rows calling `lib.matmul`; 24 tests pass on the RTX 5080, the RTX 4090 (decoded) and the Mac. Unreviewed, on no
+  train. What the card then showed is that **the native kernel is correct and slow**: in the General's contest on
+  the RTX 5080 the unit takes 3.69 ms at 4,096 cubed in NVFP4 (about 37 TFLOPS) against 1.62 ms for the decoded
+  body through cuBLAS in bfloat16, 0.58 against 0.32 ms at mid, and wins only at small (0.012 against 0.10 ms); so
+  the General keeps the decoded route at mid and kb. kbench agrees (`results/1637-c-c5-nvfp4.partial.md`, two
+  replicates a side): rows that call the instruction directly are 11.2 times the decoded rows on the matrix-vector
+  problem at mid, 9.4 times on large k, and the unit's NVFP4 row is 1.36 to 1.59 times its MXFP4 row at one shape.
+  Decided: the contest stays and nothing is pinned (the fastest correct route, named by `explain_matmul`), so the
+  rows ride a train only through the library; and the unit's throughput is piece **C6**, staffed at 18:06 at xhigh
+  (worktree `c6`, `lane-c6/1210`): Nsight's counters and two stand-ins first, then the dense product's constructs
+  (staged operands, a tile by shape class) on scaled operands, and packed codes read straight into the
+  instruction's registers as B1's kernel does. Lane C adds packed codes and stacks to the operand, and moves B1
+  onto the library only if both are committed by 23:30. **This half is not done while the General decodes at the
+  board's mid and kb sizes on the card that has the instruction**, or until each such class carries its measured
+  cause.
 - **The GH200 is fully optimized** when the GPU line of `tests/hardware/board_share.py` holds every cell, or each cell
   left carries its measured cause and the construct it waits for, and no cell of the gate's panel is slower on the
   GH200 at any train. Read again from the lake at 16:20 (G0), the line holds 1,433 of 1,626 cells within the 1.43
@@ -721,8 +739,20 @@ What the lanes found outside their own files, each measured by the lane named an
   the 21 cells Mojo and Julia lead and M1's nine small cells. Worktree `g6` on `lane-g6/1210`, branched from
   `lane-g1/1210` since it extends that lane's one-warp-a-block commit. Lane B keeps the host path and takes, in
   order: the similar-call path of a kernel's held launch, the held prefix sum whose recording does not settle, the
-  result's allocation, and the path outside the driver. Fourteen agents ran from here.
+  result's allocation, and the path outside the driver. Thirteen agents ran from here.
 - **Not decided by a lane, put to the owner:** krn's softmax and layer-norm versions call the tensor method, which
   allocates its result each call as torch's does, while the versions that lead those cells (Mojo) write into a
   buffer kept before the series, as krn's own gelu version does. Whether a board version may pass an output it kept
   wherever its language has that form is a rule of the board, and no version changed today.
+- **C6, staffed at 18:06 at xhigh, from Lane C's finding on the RTX 5080** ([#lanes-goal](#lanes-goal), "as it
+  stood at 18:05"): the throughput of krn's own block-scaled kernel on sm_120a, so that the General keeps the
+  instruction at the board's mid and kb sizes. It owns the body of `scaled_tiles` and its launch, and the scaled
+  paths of `il/passes/matrix.py`; Lane C keeps the routes, the operand and the rows. Fourteen agents ran from here.
+- **The scaled product is never pinned to the instruction** (manager, 18:05, by the house rule for `@`): the
+  General's contest keeps the faster correct body a class, `explain_matmul` names it, and a board row calls the
+  library. A row that calls the instruction directly where the decoded route is faster is a slowed cell and is sent
+  back.
+- **Step 4 of C5c** (B1's folder on the library) needs packed codes, stacks and a matrix-vector body in the
+  operand's product. Order decided at 18:07: the evidence for the 23:00 candidate, packed codes, stacks, and the
+  matrix-vector body only if the first two are committed by 23:30; otherwise B1 keeps its own kernel on the
+  instruction and the step is named as left.
