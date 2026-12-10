@@ -11,6 +11,8 @@ import pytest
 
 import krn
 from krn import Lib, Matrix, T, Tensor, Vector, configure, items, kernel, la, math
+from krn.lang.nv import cccl, cudnn
+from krn.lib.candidates import Declined
 from krn.lib.convolution import Conv
 
 # the calls within which a held function holds a call and replays it: its first calls time its bodies, which spoils
@@ -129,6 +131,12 @@ CASES: dict[str, tuple[Callable[[Tensor], Tensor], Callable[[np.ndarray], np.nda
     "convolution by krn's kernels": (_convolve, _convolution, (IMAGES, CHANNELS, 64), Lib(mode="ours")),
     "convolution by the vendor's": (_convolve, _convolution, (IMAGES, CHANNELS, 65), Lib(mode="vendor")),
 }
+# whether the vendor library a case pins on an NVIDIA GPU takes its tensor there: where the environment lacks the
+# library's wheel, every body the pin leaves declines, and so does the call
+VENDOR_TAKES: dict[str, Callable[[Tensor], bool]] = {
+    "cumsum by the vendor's scan": cccl.takes,
+    "convolution by the vendor's": cudnn.takes,
+}
 
 
 @pytest.mark.parametrize("case", list(CASES))
@@ -142,6 +150,10 @@ def test_a_held_call_answers_from_its_inputs_as_they_are_at_each_call_on_every_d
         for device in krn.devices():
             first, other = (rng.uniform(-1, 1, shape).astype(np.float32) for _ in range(2))
             x, y = krn.tensor(first, device=device), krn.tensor(other, device=device)
+            if device.target.vendor == "nv" and case in VENDOR_TAKES and not VENDOR_TAKES[case](x):
+                with pytest.raises(Declined):
+                    call(x)
+                continue
             caplog.clear()
             with caplog.at_level(logging.INFO, logger="krn.lib.held"):
                 got = [call(x) for _ in range(CALLS)][-1]
