@@ -6,10 +6,10 @@ import sys
 from time import perf_counter
 
 import numpy as np
-from krn.lib.held import Held
 
 import krn
 from krn.lib import tensor_scan
+from krn.lib.held import Held
 
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 device = next(each for each in krn.devices() if each.kind == sys.argv[1])

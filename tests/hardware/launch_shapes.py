@@ -12,7 +12,6 @@ import sys
 from collections.abc import Callable
 
 import numpy as np
-from krn.runtime.fan_out import FanOut, fan_out
 
 import krn
 from krn.backends import _cpu
@@ -20,6 +19,7 @@ from krn.compiler import plan as planning
 from krn.compiler.ir import Kernel
 from krn.facts.targets import Target
 from krn.frontend.geometry import Geometry
+from krn.runtime.fan_out import FanOut, fan_out
 from tests.bench.L1_089_cumsum._krn import cumsum_rows
 from tests.hardware.run_rounding import timed
 
