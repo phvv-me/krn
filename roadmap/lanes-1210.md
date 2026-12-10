@@ -715,3 +715,14 @@ What the lanes found outside their own files, each measured by the lane named an
   which are g-win's after pooling.
 - **The count of agents** stood at 13 after these two, against the brief's eight; the two reviewers end by 19:45
   and Lanes A (fixes) and F by 21:30.
+- **G6, staffed at 17:58 at xhigh, from the profile of the call on Grace**
+  ([board-campaigns.md#board-tree](05-profiling/board-campaigns.md#board-tree), "read again at 18:00"): the device
+  time of a kernel on an input far smaller than its tile, as a mechanism of the tile and size-class planning, for
+  the 21 cells Mojo and Julia lead and M1's nine small cells. Worktree `g6` on `lane-g6/1210`, branched from
+  `lane-g1/1210` since it extends that lane's one-warp-a-block commit. Lane B keeps the host path and takes, in
+  order: the similar-call path of a kernel's held launch, the held prefix sum whose recording does not settle, the
+  result's allocation, and the path outside the driver. Fourteen agents ran from here.
+- **Not decided by a lane, put to the owner:** krn's softmax and layer-norm versions call the tensor method, which
+  allocates its result each call as torch's does, while the versions that lead those cells (Mojo) write into a
+  buffer kept before the series, as krn's own gelu version does. Whether a board version may pass an output it kept
+  wherever its language has that form is a rule of the board, and no version changed today.

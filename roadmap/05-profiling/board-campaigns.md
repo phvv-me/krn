@@ -307,6 +307,40 @@ How the tree is worked:
    | 1.5 and 2, no correct row | 6 | not read yet (`L1_070`, `L1_072`, `L1_073`, `L1_077`, `L1_076` at batch 100, one projected prefill in float16) | no | the stored rows' errors, before any tuning |
    | 2, `L1_097` | 1 | not diagnosed | no | the prefill and decode kernels first |
    | 1.2, 1.2.1, 1.3, 1.4, 1.7 | 36 | not diagnosed; (2) above moves every items loop over two counts, so norms over rows and scans by row may move with it | no | today's re-time (`requests/1703-mgr-g-lost-today.md`), then an owner |
+
+   **The call's 79 cells, read again at 18:00 from a profile on Grace.** Six floor-bound cells were profiled in one
+   job on a quarter slice (PBS 4456113; kbench's steady series in two sessions a side, `cProfile` of 200,000 calls,
+   `nsys` for the driver's calls and each kernel's device time; `results/1723-b-gh200-floor.md`), the base `9c5dd30`
+   against Lane B's head `f7a8be60`. It splits the 79 three ways, and the first split was not in the table above:
+
+   - **The device, not the host, bounds the cells a native launch leads.** krn's `gelu` kernel takes 2.95 µs on the
+     card for 100 values, against a bar of 2.43 (Mojo's whole call is 1.70); `tile_softmax` 2.73 against a bar of
+     3.43; `tile_weights` (log softmax) 8.81; `row_sums_staged` 42.28 at one row, in a call of 43.4. A steady series
+     cannot run faster than the device finishes its kernel: `cuLaunchKernel` averaged 28 µs in the M1 cell, waiting
+     for the queue. So the 21 cells Mojo and Julia lead and M1's nine small cells (30) wait for a launch sized to
+     the extent, not for a shorter host path. Why the kernels take this long is read, not measured: krn's gelu
+     version launches a 4 by 1,024 tile over a 10 by 10 input where Mojo's launches one block of 256 threads. Piece
+     G6 measures it and builds the mapping by size class. Softmax and the layer norm also allocate their result each
+     call (1.52 µs on Grace) where Mojo's version writes into a buffer it kept.
+   - **The host bounds the calls that take a kernel's held launch with a new tensor.** Masked cumsum's call is 39.5
+     µs for 2.0 µs of device time and about 5 of driver calls: `Hot.take`'s path for a similar call (`_near`,
+     `sharing`, `matches_kept`, `_hold`) is 19.4 of 33.2 profiled seconds. Every library call that allocates its
+     result and is not held takes that path. Lane B cuts it first.
+   - **The cells torch leads were under their bars in this job on both sides** (log softmax 13.7 to 15.2 on the base
+     and 10.8 to 11.5 on Lane B's head against 16.15; prefix sum 13.1 and 7.9 to 8.2 against 15.27), while the
+     board's rows of December 6 to 8 read 18.3 and 18.9. Whether the 58 are still lost is decided only by krn's row
+     and the leader's in one job, which the day's re-time does.
+
+   Lane B's head against the base in the same job: faster in five of the six cells by 14 to 37% (gelu 6.15 to 4.74,
+   softmax 10.25 to 7.34, log softmax 14.5 to 11.2, prefix sum 13.1 to 8.0, masked cumsum 51.1 to 41.3), M1 within
+   its spread. One defect it shows: a held prefix sum still took the CUB body 0.26 times a call, so that recording
+   does not settle.
+
+   Also since 17:30: the five convolution cells with no krn row passed 2³¹ elements, which cuDNN's descriptors
+   decline, and fell to krn's own kernel (1.8 to 19.7 s a call: `timeout` or `capacity` rows); `cudnn-runs`, on main
+   since `9c5dd30`, was measured on the held whole card ("`cudnn-runs` on the held whole card" on this page) and
+   waits only for a board row. Pieces G4 (25 cells of nodes 1.2 to 1.3) and G5 (nine product and hash cells) took the
+   36 undiagnosed cells at 17:40.
 4. **A gate follows the tree.** A train's device run is the trunk, one or a few integration files a node of levels 0
    to 2 (36 of the 332 files), plus the files of the nodes its diff reaches. The leaves' files, the 49 `test_math_*`
    function tables among them, run only for a diff in their own sources (`src/krn/math`, a function's legal row). A
