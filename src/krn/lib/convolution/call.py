@@ -237,45 +237,50 @@ class Call[E: T.fp]:
                 return empty(shape, dtype=self.x.dtype, device=device)
             return zeros(shape, dtype=self.x.dtype, device=device)
         out = empty(shape, dtype=self.x.dtype, device=self.x.device)
-        convolved(self, out)
+        convolved(self.x, self.w, out, self)
         return out
 
 
-def _problem[E: T.fp](call: Call[E], out: Tensor[E]) -> Problem:
+def _problem[E: T.fp](x: Tensor[E], w: Tensor[E], out: Tensor[E], call: Call[E]) -> Problem:
     return call.problem
 
 
 @partial(General, key=_problem, pin=mode_pin)
-def convolved[E: T.fp](call: Call[E], out: Tensor[E]) -> None:
-    """A convolution into `out`: krn's own kernel, and on a device with a vendor library its plan where it is faster,
-    or always where `lib.mode` pins the vendor's."""
+def convolved[E: T.fp](x: Tensor[E], w: Tensor[E], out: Tensor[E], call: Call[E]) -> None:
+    """A convolution of `x` by `w` into `out` as `call` sets it: krn's own kernel, and on a device with a vendor library
+    its plan where it is faster, or always where `lib.mode` pins the vendor's.
+
+    The tensors come apart from `call`, which holds them, so that a held call's contest places the views a body takes of
+    them and times krn's own body replayed, as later calls run it (`General._contest`). Views of the tensors of a value
+    that is not a tensor are new objects at each call, so each recording differed from the one before, and krn's own
+    body, timed recorded at every run, lost the contest to MPSGraph's on the M4 Pro."""
     call.own(out)
 
 
 @convolved.on(NV)
-def cudnn_plan[E: T.fp](call: Call[E], out: Tensor[E]) -> None:
+def cudnn_plan[E: T.fp](x: Tensor[E], w: Tensor[E], out: Tensor[E], call: Call[E]) -> None:
     """cuDNN's convolution, forward or as its backward data pass."""
     _decline_unless_cudnn_reads(call)
-    cudnn.convolve(call.x, call.w, out, call.problem, call.x.device.launch_stream())
+    cudnn.convolve(x, w, out, call.problem, x.device.launch_stream())
 
 
 @convolved.on(NV, label="widened")
-def widened_plan[E: T.fp](call: Call[E], out: Tensor[E]) -> None:
+def widened_plan[E: T.fp](x: Tensor[E], w: Tensor[E], out: Tensor[E], call: Call[E]) -> None:
     """cuDNN's float32 convolution of a half type's operands, each widened once and the result rounded once, with FMA
     math: every product and partial sum is float32, where TF32's matrix units summed below it (2.8e-4 against 8.9e-6 on
     gold, L1_058), so a shape whose half-type algorithms are slow, or round their partial sums, runs at float32's speed.
     It declines when the copies would hold more than an eighth of the device's memory."""
-    if call.x.dtype not in (T.f16, T.bf16):
+    if x.dtype not in (T.f16, T.bf16):
         raise Declined("only a half type widens to float32")
     _decline_unless_cudnn_reads(call)
-    device = call.x.device
-    if 4 * sum(prod(tensor.shape) for tensor in (call.x, call.w, out)) > (device.adapter.memory.total or 0) // 8:
+    device = x.device
+    if 4 * sum(prod(tensor.shape) for tensor in (x, w, out)) > (device.adapter.memory.total or 0) // 8:
         raise Declined("the float32 copies would hold more than an eighth of the device's memory")
-    x, w, wide = (device._empty(T.f32, *tensor.shape) for tensor in (call.x, call.w, out))
+    wide_x, wide_w, wide = (device._empty(T.f32, *tensor.shape) for tensor in (x, w, out))
     with device:
-        for source, target in ((call.x, x), (call.w, w)):
+        for source, target in ((x, wide_x), (w, wide_w)):
             converted(source.reshape(-1), target.reshape(-1))
-        cudnn.convolve(x, w, wide, replace(call.problem, dtype=T.f32, values=T.f32), device.launch_stream())
+        cudnn.convolve(wide_x, wide_w, wide, replace(call.problem, dtype=T.f32, values=T.f32), device.launch_stream())
         converted(wide.reshape(-1), out.reshape(-1))
 
 
@@ -289,24 +294,24 @@ def _decline_unless_cudnn_reads[E: T.fp](call: Call[E]) -> None:
 
 
 @convolved.on(NV)
-def library_product[E: T.fp](call: Call[E], out: Tensor[E]) -> None:
+def library_product[E: T.fp](x: Tensor[E], w: Tensor[E], out: Tensor[E], call: Call[E]) -> None:
     """A 1 x 1 convolution as the library product of the weights and each image."""
-    if not (call.product and cudnn.takes(call.x)):
+    if not (call.product and cudnn.takes(x)):
         raise Declined("only a float32 1 x 1 convolution of one group, stride 1 and no padding is one product an image")
-    images, channels = call.x.shape[:2]
+    images, channels = x.shape[:2]
     positions = prod(call.sizes)
-    weights = call.w.reshape(call.filters, channels)
-    x, held = call.x.reshape(images, channels, positions), out.reshape(images, call.filters, positions)
+    weights = w.reshape(call.filters, channels)
+    lines, held = x.reshape(images, channels, positions), out.reshape(images, call.filters, positions)
     for image in range(images):
-        matmul(weights, libraries.slab(x, image), out=libraries.slab(held, image))
+        matmul(weights, libraries.slab(lines, image), out=libraries.slab(held, image))
 
 
 @convolved.on(Apple)
-def mpsgraph_plan[E: T.fp](call: Call[E], out: Tensor[E]) -> None:
+def mpsgraph_plan[E: T.fp](x: Tensor[E], w: Tensor[E], out: Tensor[E], call: Call[E]) -> None:
     """MPSGraph's convolution over the buffers of the tensors."""
-    if not mpsgraph.takes(call.x, call.w):
+    if not mpsgraph.takes(x, w):
         raise Declined("MPSGraph reads dense float32 or float16 tensors at the start of their buffers")
-    mpsgraph.convolve(call.x, call.w, out, call.problem, call.x.device.launch_stream())
+    mpsgraph.convolve(x, w, out, call.problem, x.device.launch_stream())
 
 
 def _per_axis(value: Axes, rank: int, fill: int) -> tuple[int, ...]:
