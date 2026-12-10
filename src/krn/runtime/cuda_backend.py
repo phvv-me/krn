@@ -32,7 +32,7 @@ from .._internals.driver import CUDAError
 from .._internals.layout import ViewDescriptor
 from ..backends import cuda_python
 from ..backends._cuda_python import ContextDevice, Program, core_stack
-from ..compiler.dtypes import from_sketch, to_sketch
+from ..compiler.dtypes import Dtype, from_sketch, to_sketch
 from ..errors import Span, TargetError
 from ..exceptions import ExpectedLaunches, PendingLaunch
 from ..exceptions.device_trap import breakpoint_fault
@@ -280,7 +280,9 @@ class _Pooled(_Storage):
     def __init__(
         self, allocation: Allocation, device: CUDADevice, memory: NativeBuffer, nbytes: int, stream: NativeStream
     ) -> None:
-        super().__init__(allocation)
+        """The fields of `_Storage` are set here and not through its `__init__`: a held call allocates at every call,
+        and the two frames of the chain cost more than the fields."""
+        self.allocation, self.permission, self.producer = allocation, OWNED, None
         self._device, self._memory, self._nbytes, self._stream = device, memory, nbytes, stream
 
 
@@ -309,7 +311,8 @@ class CUDATensor[T: Scalar, R: Rank = Rank](HostTensor[T, R, _Storage]):
 
     @property
     def pointer(self) -> int:
-        return self.buffer.handle
+        """The buffer's address, read once when the tensor is made: a held launch reads it at every call."""
+        return self._pointer
 
     @property
     def producer(self) -> CUDAStream | None:
@@ -359,17 +362,21 @@ class CUDATensor[T: Scalar, R: Rank = Rank](HostTensor[T, R, _Storage]):
         dtype: type[D],
         view: ViewDescriptor,
         storage: _Storage | None = None,
+        types: tuple[Dtype, np.dtype] | None = None,
     ) -> None:
+        """`types` are the card types of `dtype` (`card_types`) where the caller knows them: a held call makes the same
+        views and allocations at every call."""
         self._device, self.buffer, self.shape, self._view = device, buffer, view.shape, view
-        self.dtype = cast(type[T], dtype)
-        self._element, self._host_dtype = card_types(dtype)
+        self._pointer, self.dtype = buffer.handle, cast(type[T], dtype)
+        self._element, self._host_dtype = card_types(dtype) if types is None else types
         self._storage = _Storage(Allocation(provider=Provider.POOL, pool=device.token)) if storage is None else storage
 
     def __repr__(self) -> str:
         return f"CUDATensor({self._host_dtype}{list(self.shape)} at {self.pointer:#x})"
 
     def _alias(self, view: ViewDescriptor) -> Self:
-        return type(self)(self._device, self.buffer, self.dtype, view, self._storage)
+        types = self._element, self._host_dtype
+        return type(self)(self._device, self.buffer, self.dtype, view, self._storage, types)
 
     def _host_refusal(self, protocol: str) -> TargetError:
         """The named refusal of a host protocol on card memory, which the host cannot map."""
@@ -673,22 +680,24 @@ class CUDADevice(Device, ContextDevice):
     ) -> CUDATensor[T, L[2]]:
         resolved = dtype.resolve(self.target) if isinstance(dtype, Selector) else dtype
         view, nbytes = self._layouts(resolved, shape)
-        return self._made(resolved, view, nbytes, self._ordering(stream))
+        return self._made(resolved, card_types(resolved), view, nbytes, self._ordering(stream))
 
     def _made[T: Scalar](
-        self, dtype: type[Scalar], view: ViewDescriptor, nbytes: int, stream: CUDAStream
+        self, dtype: type[Scalar], types: tuple[Dtype, np.dtype], view: ViewDescriptor, nbytes: int, stream: CUDAStream
     ) -> CUDATensor[T, L[2]]:
         """A tensor of pool memory for `view`, whose storage gives the memory back when the last view of it dies."""
         memory = self._spare(nbytes, stream)
         self._allocated += nbytes
-        return CUDATensor(self, memory, dtype, view, _Pooled(self._pool_record, self, memory, nbytes, stream.core))
+        storage = _Pooled(self._pool_record, self, memory, nbytes, stream.core)
+        return CUDATensor(self, memory, dtype, view, storage, types)
 
     def _maker(self, dtype: type[Scalar] | Selector, *shape: int) -> Callable[[], Tensor]:
         """`_empty` of `dtype` and `shape` on the launch stream, resolved now: what a held call allocates at each
         replay, in a context the replay checked is this one. A stream captures for its whole life or never (`graph`
         captures on a stream of its own), so the stream's state now is its state at every replay."""
         resolved = dtype.resolve(self.target) if isinstance(dtype, Selector) else dtype
-        return partial(self._made, resolved, *self._layouts(resolved, shape), self._ordering(self.launch_stream()))
+        view, nbytes = self._layouts(resolved, shape)
+        return partial(self._made, resolved, card_types(resolved), view, nbytes, self._ordering(self.launch_stream()))
 
     def _ordering(self, stream: CUDAStream) -> CUDAStream:
         """The stream that orders the memory of a tensor for work on `stream`: the default stream for one that captures

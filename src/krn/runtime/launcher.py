@@ -387,7 +387,9 @@ class Hot:
         """
         self._device.require_open()
         self._stream.admit(self._name, operands)
-        record_launch_device(self._device)
+        mine = _launched.mine  # `record_launch_device`, without its frame
+        mine.device = self._device
+        mine.count += 1
         if self._failing is None:
             self._pinned(operands)
             return
@@ -484,10 +486,9 @@ def same_view(value: Keyword, held: tuple[View, Device], seen: ViewDescriptor) -
     At once when it holds the very view the held one did, as each tensor a device allocates of one shape and type does,
     else by comparing.
     """
-    (kind, *_), device = held
-    if type(value) is not kind or not isinstance(value, Tensor):
+    if type(value) is not held[0][0] or not isinstance(value, Tensor):
         return False
-    return (value.view is seen and value.device is device) or (view_key(value), value.device) == held
+    return (value.view is seen and value.device is held[1]) or (view_key(value), value.device) == held
 
 
 def _gone() -> None:

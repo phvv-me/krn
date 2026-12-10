@@ -481,12 +481,16 @@ def _scanned(source: Tensor, axis: int) -> tuple[Tensor, tuple[int, ...], Tiles]
     axis = axis_index(axis, rank)
     kept = [a for a in range(rank) if a != axis]
     order = (*kept[:1], axis, *kept[1:])
-    view = source.transpose(*order)
+    view = source if order == tuple(range(rank)) else source.transpose(*order)
     lifted = {1: (1, *view.shape, 1), 2: (*view.shape, 1), 3: view.shape}[rank]
     outer, _, inner = lifted
     return view._reshape(lifted), order, Tiles((outer, inner), (1, 64))
 
 
 def _unpermute(result: Tensor, order: tuple[int, ...]) -> Tensor:
-    """`result` with its axes back in the source's order: a transpose view, so no bytes move."""
+    """`result` with its axes back in the source's order: a transpose view, so no bytes move, or `result` itself for
+    axes in order. A held call makes each view again at every call (half a microsecond on loki's Zen 2), so no view
+    that changes nothing is made."""
+    if order == tuple(range(len(order))):
+        return result
     return result.transpose(*(order.index(a) for a in range(len(order))))

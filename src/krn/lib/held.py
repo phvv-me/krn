@@ -303,7 +303,6 @@ class HeldCall:
         "_hots",
         "_inputs",
         "_keys",
-        "_launches",
         "_made",
         "_others",
         "_places",
@@ -324,8 +323,7 @@ class HeldCall:
         self._count, self._keys, self._inputs = recording.count, recording.keys, recording.inputs
         self._places, self._others, self._sharing = recording.tensors, recording.others, recording.sharing
         self._made, self._queued, self._result = tuple(recording.made), tuple(recording.queued), recording.result
-        self._launches = tuple(queued.hot for queued in recording.queued)  # each launch's own, in order
-        self._hots = tuple(dict.fromkeys(self._launches))  # each once, for the context check
+        self._hots = tuple(dict.fromkeys(queued.hot for queued in recording.queued))  # each once, for the context check
 
     def _allocated(self, placed: Sequence[Tensor]) -> list[Tensor]:
         """The call's own tensors, then each tensor the recording allocates or views."""
@@ -339,34 +337,44 @@ class HeldCall:
         return all(map(Hot.current, self._hots))
 
     def _queue(self, tensors: Sequence[Tensor]) -> bool:
-        """Queue each launch held to its operands among `tensors`, False when a launch does not take them."""
-        operands = [queued.operands(tensors) for queued in self._queued]
-        if not all(map(Hot.takes, self._launches, operands, strict=True)):
-            return False
-        for hot, each in zip(self._launches, operands, strict=True):
-            hot.replay(each)
+        """Queue each launch held to its operands among `tensors`, False when a launch does not take them, before any
+        is held to them. Plain loops, as a held launch's own match (`Hot`)."""
+        held = [(queued.hot, queued.operands(tensors)) for queued in self._queued]
+        for hot, operands in held:
+            if not hot.takes(operands):
+                return False
+        for hot, operands in held:
+            hot.replay(operands)
         return True
 
     def _known(self, values: Sequence[Keyword]) -> bool:
-        """Whether the call's values that are not tensors match the recorded call's.
-
-        Those that matched by comparison, a `partial` made again, then take the recorded ones' places: the next call
-        of the same objects matches by identity, as a hot launch holds the values of the call it took."""
-        fresh = [(held, values[at]) for at, held in self._others if values[at] is not held]
-        if not fresh:
-            return True
-        if not all(matches_kept(held, given) for held, given in fresh):
-            return False
-        self._others = tuple((at, values[at]) for at, _ in self._others)
+        """Whether the call's values that are not tensors match the recorded call's: at once when each is the very
+        object, else by comparing (`_rematched`)."""
+        for at, held in self._others:
+            if values[at] is not held:
+                return self._rematched(values)
         return True
 
     def _placed(self, values: Sequence[Keyword], keys: tuple[str, ...]) -> list[Tensor] | None:
         """The tensors of `values` when all values match the recorded call's, storage shared alike."""
         if len(values) != self._count or keys != self._keys or not self._known(values):
             return None
-        placed = [value for at, held, seen in self._places if same_view(value := values[at], held, seen)]
-        shared = len(placed) < 2 or _sharing(placed) == self._sharing
-        return placed if len(placed) == len(self._places) and shared else None
+        placed: list[Tensor] = []
+        for at, held, seen in self._places:
+            if not same_view(value := values[at], held, seen):
+                return None
+            placed.append(value)
+        return placed if len(placed) < 2 or _sharing(placed) == self._sharing else None
+
+    def _rematched(self, values: Sequence[Keyword]) -> bool:
+        """Whether the call's values that are not tensors match the recorded call's by comparison.
+
+        Those that match, a `partial` made again, then take the recorded ones' places: the next call of the same
+        objects matches by identity, as a hot launch holds the values of the call it took."""
+        if not all(matches_kept(held, values[at]) for at, held in self._others):
+            return False
+        self._others = tuple((at, values[at]) for at, _ in self._others)
+        return True
 
     def split(self, values: Sequence[Keyword], keys: tuple[str, ...]) -> Split | None:
         """The replay of a call of `values` in its parts, which `krn.profile.ladder` times apart; None for a call it
@@ -392,7 +400,8 @@ class Held[R: Returned]:
         values, keys = (*args, *kwargs.values()) if kwargs else args, tuple(kwargs)
         for call in self._calls:
             if (result := call(values, keys)) is not Absent.ABSENT:
-                self._lead(call)
+                if call is not self._calls[0]:
+                    self._lead(call)
                 return cast("R", result)  # a replay builds anew what the recorded call returned, an R
         if self._rest:  # the calls before did work no replay repeats
             self._rest -= 1
@@ -424,8 +433,7 @@ class Held[R: Returned]:
         A call asks the recordings in order, and each that refuses compared the call's values first: a cell whose
         tensors an older recording takes paid the newer ones' refusals at every call (layer norm of one float32
         value after the cells of three other types, 24.2 us against 12.5 on Grace)."""
-        if self._calls[0] is not call:
-            self._calls = (call, *(other for other in self._calls if other is not call))
+        self._calls = (call, *(other for other in self._calls if other is not call))
 
     def _recorded(
         self, values: tuple[Keyword, ...], keys: tuple[str, ...], args: tuple[Keyword, ...], kwargs: dict[str, Keyword]

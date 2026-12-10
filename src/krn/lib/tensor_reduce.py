@@ -156,7 +156,8 @@ def _along(source: Tensor, op: Reduction, axis: int, keepdims: bool, out: Dtype)
     if op not in ARGUMENTS and axis == rank - 1 and _dense(source):
         rows = prod(source.shape[:-1])
         folded = source.device._empty(source.dtype, rows, 1)
-        fold_rows(source._reshape((rows, source.shape[-1])), folded, op=_WHOLE[op])
+        lines = source if rank == 2 else source._reshape((rows, source.shape[-1]))  # a held call remakes each view
+        fold_rows(lines, folded, op=_WHOLE[op])
         shape = (*source.shape[:-1], 1) if keepdims else source.shape[:-1]
         return folded._reshape(tuple(shape))
     order = [*kept[:1], axis, *kept[1:]]
