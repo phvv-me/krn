@@ -303,13 +303,15 @@ def _container(function: SsaFunction, word: str, shift: int) -> str:
 def _mma_instruction(
     function: SsaFunction, instruction: str, operands: tuple[Operand, ...], scales: tuple[Operand, ...] = ()
 ) -> str:
-    """The product of 8-bit containers of the PTX `instruction`: the A words, the B words and the f32 accumulators in,
-    the four f32 accumulators out. A block-scaled form takes the two scale registers of the lane after them, read from
-    their first byte; one given none (a product of unscaled codes, which the card multiplies at twice the rate in this
-    form) takes the scale 1 for both."""
+    """The product of the PTX `instruction`: the A words, the B words and the f32 accumulators in, the four f32
+    accumulators out. A block-scaled form takes the two scale registers of the lane after them, read from their first
+    byte on (`{0, 0}`: one, two or four scales, as its `scale_vec` says, from the lower thread pair of each quad for A
+    and its first thread for B); one given none (a product of unscaled codes, which the card multiplies at twice the
+    rate in this form) takes the scale 1 for both."""
     a, b, c = operands
-    left, right = (part for part in instruction.split(".") if part in NARROW_TYPES)
-    shifts = (2 if left == "e2m1" else 0, 2 if right == "e2m1" else 0)
+    contained = "m16n8k64" not in instruction  # 64 of k reads 4-bit codes packed eight a word, with no container
+    types = (part for part in instruction.split(".") if part in NARROW_TYPES)
+    shifts = tuple(2 if contained and side == "e2m1" else 0 for side in types)
     words = tuple(
         _container(function, word, shift)
         for shift, side in zip(shifts, (a, b), strict=True)
