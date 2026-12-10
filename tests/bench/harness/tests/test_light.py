@@ -43,8 +43,11 @@ def judged(
     warm: float | None = None,
     dtype: str = "float32",
     clock: float | None = None,
+    direct: bool = False,
 ) -> Light:
-    found = light(peak, bytes_moved=moved, flop=flop, cold_ns=ns, warm_ns=warm, dtype=dtype, clock_mhz=clock)
+    found = light(
+        peak, bytes_moved=moved, flop=flop, cold_ns=ns, warm_ns=warm, dtype=dtype, clock_mhz=clock, direct=direct
+    )
     assert found is not None
     return found
 
@@ -66,9 +69,12 @@ def test_a_row_at_a_fraction_of_the_rate_of_its_dtype_has_that_share(peak, dtype
 
 @given(peaks, dtypes, fractions, times, fractions)
 def test_the_share_is_the_larger_of_the_two_and_doubles_when_the_time_halves(peak, dtype, traffic, ns, arithmetic):
-    work = {"moved": bytes_at(peak, traffic, ns), "flop": flop_at(peak, dtype, arithmetic, ns), "dtype": dtype}
-    assert judged(peak, ns, **work).share == pytest.approx(max(traffic, arithmetic), rel=1e-9)
-    assert judged(peak, ns / 2, **work).share == pytest.approx(2 * max(traffic, arithmetic), rel=1e-9)
+    moved, flop = bytes_at(peak, traffic, ns), flop_at(peak, dtype, arithmetic, ns)
+    assert judged(peak, ns, moved=moved, flop=flop, dtype=dtype).share == pytest.approx(
+        max(traffic, arithmetic), rel=1e-9
+    )
+    halved = judged(peak, ns / 2, moved=moved, flop=flop, dtype=dtype)
+    assert halved.share == pytest.approx(2 * max(traffic, arithmetic), rel=1e-9)
 
 
 @given(peaks, dtypes, fractions, times, clocks)
@@ -99,10 +105,33 @@ def test_a_row_is_impossible_past_the_limit_and_only_if_it_ran(peak, ns):
     assert verdict("correct", None) == "correct"
 
 
+@given(peaks, dtypes, times, st.floats(min_value=LIMIT + 0.001, max_value=100), st.sampled_from(STATUSES))
+def test_a_direct_row_is_impossible_by_its_memory_share_alone(peak, dtype, ns, fraction, status):
+    arithmetic = judged(peak, ns, flop=flop_at(peak, dtype, fraction, ns), dtype=dtype, direct=True)
+    assert arithmetic.share == pytest.approx(fraction, rel=1e-9)
+    assert (arithmetic.bound, arithmetic.impossible, verdict(status, arithmetic)) == ("compute", False, status)
+    moved, flop = bytes_at(peak, fraction, ns), flop_at(peak, dtype, 1.0, ns)
+    traffic = judged(peak, ns, moved=moved, flop=flop, dtype=dtype, direct=True)
+    assert (traffic.bound, traffic.impossible, verdict(status, traffic)) == ("memory", True, IMPOSSIBLE)
+    strict = judged(peak, ns, flop=flop_at(peak, dtype, fraction, ns), dtype=dtype)
+    assert (strict.share, strict.impossible) == (arithmetic.share, True)
+
+
 def test_a_row_with_no_work_or_no_peak_has_no_share():
     peak = Peak(gb_s=100.0, tflop_s={"float32": 10.0})
-    assert light(peak, bytes_moved=0, flop=0, cold_ns=5.0, warm_ns=None, dtype="float32", clock_mhz=None) is None
-    assert light(Peak(), bytes_moved=1e9, flop=1e9, cold_ns=5.0, warm_ns=None, dtype="float32", clock_mhz=None) is None
-    assert light(peak, bytes_moved=1e9, flop=1e9, cold_ns=0.0, warm_ns=None, dtype="float32", clock_mhz=None) is None
+    assert (
+        light(peak, bytes_moved=0, flop=0, cold_ns=5.0, warm_ns=None, dtype="float32", clock_mhz=None, direct=False)
+        is None
+    )
+    assert (
+        light(
+            Peak(), bytes_moved=1e9, flop=1e9, cold_ns=5.0, warm_ns=None, dtype="float32", clock_mhz=None, direct=False
+        )
+        is None
+    )
+    assert (
+        light(peak, bytes_moved=1e9, flop=1e9, cold_ns=0.0, warm_ns=None, dtype="float32", clock_mhz=None, direct=False)
+        is None
+    )
     unrated = judged(peak, 5.0, moved=1e9, flop=1e9, dtype="uint8")
     assert (unrated.bound, unrated.tflop_s) == ("memory", None)

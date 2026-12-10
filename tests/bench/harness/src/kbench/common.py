@@ -124,12 +124,15 @@ class Tolerance:
 
 @value
 class Work:
-    """The operations of one run, counted in `unit`, and the bytes it moves, as formulas over the sizes."""
+    """The operations of one run, counted in `unit`, and the bytes it moves, as formulas over the sizes. `direct` says
+    `ops` counts the direct algorithm, which a faster one (a convolution's Winograd or FFT route) may beat, so the
+    operation rate of a row cannot show it impossible."""
 
     nbytes: Formula
     ops: Formula
     unit: str
     fixed_bytes: Formula | None = None
+    direct: bool = False
 
     def moved(self, sizes: dict[str, int], dtype: str | None) -> float:
         """Scale the float32 traffic to the input width. Fixed-width operands keep their declared bytes."""
@@ -242,6 +245,7 @@ class Common:
                 ops=Formula(data["work"]["ops"]),
                 unit=data["work"]["unit"],
                 fixed_bytes=Formula(data["work"]["fixed_bytes"]) if "fixed_bytes" in data["work"] else None,
+                direct=data["work"].get("direct", False),
             ),
         )
 
