@@ -247,9 +247,17 @@ held to here, so that "done" is read from a card and not from a hand-in:
   at 16:05: 79.95, 167.42 and 42.70 us against 86.0, 172.1 and 43.1); the matmul family's NVFP4 cells run through
   `kind::mxf4nvf4` and are correct at every size (C5a: on the base `native.krn.sm_120a` lists the three MX types and
   not NVFP4, so those cells decode); encoding to and decoding from the block-scaled types pass on the card (C5b: the
-  base's e8m0 encode test fails on sm_120a); and all of it is on `main` after review and the gate. The general `@`
-  of NVFP4 tensors (C5c: a packed device tensor, vector loads of packed codes, a ring) is the part that may outlast
-  the day.
+  base's e8m0 encode test fails on sm_120a); and all of it is on `main` after review and the gate.
+  **Corrected at 17:20, after Lane C's probe and the owner's "be critical".** The first writing of this line left the
+  tensor level as the part that "may outlast the day". That was wrong: it is what the sentence means. Lane C's probe
+  on sm_120a (`handins/c-c5.md`): `a @ b` of two device tensors raises `TypeError` for every type on every device;
+  `krn.lib.matmul` of two tensors of e2m1 codes widens them to f16 and multiplies them unscaled through cuBLASLt;
+  no host product takes block scales. So the half is done when, from an f32 tensor, `quantize_nvfp4`, a host
+  product of the scaled operands (`krn.lib.matmul`, and `@` as the same call) and `dequantize_nvfp4` run end to end
+  on the RTX 5080 through `kind::mxf4nvf4` with `explain_matmul` naming it, are correct against float64 on every
+  device (the decoded route elsewhere, named), and the leaderboard's rows call that library function. Packed
+  codes with vector loads (the codes cross memory three times today) are a speed step after it, taken only on an
+  Nsight reading. That is C5c, Lane C's one piece to the 05:00 train.
 - **The GH200 is fully optimized** when the GPU line of `tests/hardware/board_share.py` holds every cell, or each cell
   left carries its measured cause and the construct it waits for, and no cell of the gate's panel is slower on the
   GH200 at any train. Read again from the lake at 16:20 (G0), the line holds 1,433 of 1,626 cells within the 1.43
@@ -269,7 +277,7 @@ measured before it is stated; Miyabi is reached through `debug-g` and `debug-mig
   the projected prefill 19). M1's measured cause is the scalar guarded loads of a cyclically distributed tile, so
   G1a is a tile's distribution as data (item 2 of #il-generality), G1b the asynchronous copy and its ring (item 1),
   G1c attention, where sm_90a's warpgroup product has no printer yet.
-- **G2.** Windows (node 1.5; 36 cells, 22 of them device work), staffed at 16:45 once G0 showed where the work is:
+- **G2.** Windows (node 1.5; 36 cells, 22 of them device work), staffed at 16:30 once G0 showed where the work is:
   pooling loses by a constant 3.5 to 4.9 times at every size, so G2a is pooling's cause, measured first; G2b the
   six cells with no correct krn row and the convolutions.
 - **G3 to G5.** The device work of the normalized rows (15 cells: the L1 and L2 norms at 10⁴ alone, softmax, N3),
@@ -420,11 +428,11 @@ Eight agents and the manager (owner, 2026-12-10), started between 13:20 and 13:3
 | intel | Opus | F1, F2, F3 (from 16:10) | `f` on `lane-f/1210`, from the same commit: the `Intel` class, the `spirv` dialect, a new backend and its `krn.lang.intel` and `krn.hw` readers |
 | g-runner | Sonnet | G0, G6 and every Lane G run on Miyabi (from 16:15) | no source; `debug-g` and `debug-mig` only, at most four jobs |
 | g-pipe | Opus | G1 (from 16:20) | `g1` on `lane-g1/1210`, from the same commit: `_internals/il/passes/tiles.py` and what reads a tile's distribution, then the asynchronous copy |
-| g-win | Opus | G2 (from 16:45) | `g2` on `lane-g2/1210`, from the same commit: the window kernels of pooling and convolution |
+| g-win | Opus | G2 (from 16:30) | `g2` on `lane-g2/1210`, from the same commit: the window kernels of pooling and convolution |
 
 The two agents of Lanes E and F are beyond the eight of the brief: the owner asked for one each at 15:50, and with
 the reviews running the count is ten for a while. Lane G's three, started for the goal of 16:00, make it twelve at
-16:45 with one review running; the count falls as Lane A and Lane D hand in, and no agent is added past that.
+16:30 with one review running; the count falls as Lane A and Lane D hand in, and no agent is added past that.
 
 The Miyabi record of the day: the first runner opened a held line on `ai-interact-g` at 14:30 (PBS 4454248, ending
 18:26) as this page's device table planned, although the owner's brief for the day reads "Use debug-g or debug-mig
@@ -457,6 +465,21 @@ products and GEMV folder (C1, C2 and the follow-ups of their reviews), the manag
 B's held calls at `57ea063` if its review and its A/B on the M4 Pro pass. D2 moved to 23:00 with D3 and D1 (its
 review passed with fixes: the `@held` on `krn.la.cholesky` never replays, and a launch of more than 2^32 matrices
 wraps its index), beside Lane A after its A/A, Lane B's CCCL and cuDNN launches, and C4 if its rows reach the bar.
+
+**The 18:00 train, as merged at 16:40.** `int/1210` at `990e80d0`, two merges on `44dcb20c`, each after the five
+checks in the `int` worktree:
+
+- `a97488d1`: Lane C's C1, C2 and C3 (lane-c at `20cb7fa9`, lane-c3 at `f0524413`, `ecf09ac5`'s paragraph). Reviews
+  `c-c1`, `c-c2`, `c3` (pass with fixes) and `c-fixes` (the three fixes pass, none required).
+- `990e80d0`: C4 (lane-c at `d4760fa8`), the physical NVFP4 instruction call and B1's GEMV through it. Review `c-c4`:
+  pass with fixes, none blocking; its F1 rode as the manager's line, F2 to F5 follow on the lane's branch.
+- Not on it: Lane B. Its review (`b-b1`, pass with fixes) found a regression of the lane on free-threaded Python
+  (`current_settings()` raising `IndexError` under a concurrent `configure`), the replay bug of the base named under
+  "Found on the way", which the lane's paths hit, and a test that never reaches a replay. It rides the 23:00 train
+  with the fixes.
+- The gate (`requests/00-t1800-gate.md`): by the tree, the trunk of 36 integration files plus the 27 the diff
+  reaches on each card, then the A/B panel on six devices; the GH200's part on a debug queue. Its result closes this
+  record.
 
 ### Found on the way {#together-found}
 
@@ -534,6 +557,39 @@ What the lanes found outside their own files, each measured by the lane named an
   `test_shuffle_sources.py`.
 - **The Mac was never quiet.** Nine agents testing on it kept its load at 20 to 30 and the runner's Mac timings
   waited an hour. A day of lanes needs the Mac's timing windows in the plan from the start (below).
+- **A held call's replay views the wrong tensor on the GPUs.** Lane B's review (`reviews/b-b1.md`): a replay keys
+  storages and sharing by `id(tensor.allocation)`, and on CUDA and Metal the allocation is one interned value for
+  every pool tensor of a device, so after about 68 calls `x.T.mean()`, `x.copy().sum()` and a reduction of another
+  call's result return wrong values: 119 of 1,440 checks on the base on the RTX 3090, 4090, 5080 and M4 Pro GPU, none
+  on a CPU place. Lane A's harness saw it from the other side: with every input set checked after the timed series,
+  15 GPU rows of `L1_095`, `L1_098` and `L1_099` fail on the Mac. On the base, so every board so far timed those
+  calls; the fix (a key by storage) is Lane B's for the 23:00 train, with both probes as its evidence.
+- **MXFP8 on the M4 Pro GPU: a scan after a decode returns its input.** Lane A's harness, 8 rows (GM_02, L1_033,
+  L1_040, L1_097, the flash prefill and four vector problems); GM_02 was probed (the output equals the decoded input,
+  unscanned, where the neon place is exact), the other seven classified by kind. Not fixed today: one type on one
+  device is a leaf of the tree, and it is named here so a board does not read those rows as times.
+- **Two krn versions added into an output they never reset** (`GM_03_histogram`, `A1_atomic_histogram`): call k
+  returned k times the counts. Fixed in Lane A (zeroed bins inside the timed call, as the Triton and Helion rows do).
+- **Two of krn's tools do not work on a Miyabi node as they stand** (g-runner, `results/1615-g1-m1-base.md`).
+  Nsight Compute refuses a MIG slice unless it is given `--clock-control none`, so `krn.profile`'s `counters()`
+  raises "Nsight Compute profiled no kernel" there: the helper should pass the flag when the device is a slice and
+  say the clocks were not fixed. And the `nvdisasm` of the `nvidia/cu13` wheel in the krn environment crashes on
+  the aarch64 node (`--version` exits with signal 11), so `debug.keep={"sass"}` raises "SASS is not available on
+  sm_90a" until the module's `nvdisasm` (CUDA 13.4) is first on `PATH`. The second is a vendor tool's bug and gets
+  its row in [upstream-bugs.md](upstream-bugs.md) once the wheel's version and a two-line reproduction are in hand.
+- **A launcher is compiled once a grid, not once a size class.** Lane D's kernel agent, counted on apple_m4:
+  `Device.launcher` keys a launcher by the launch, a `Blocks` grid compares by its block count, and
+  `Launcher._base` keys by `repr(self.launch)`, so a kernel launched with eleven grid sizes compiled eleven times
+  (a first `krn.la.cholesky` call at n = 513: 11 launchers, 4.3 s). The lane worked around it in its own files
+  (one grid a call, the surplus blocks idle); the general fix, a plan keyed only by what compiling reads of the
+  launch, is in `runtime/` and is not built today. It costs first calls and the suites' time, not a board cell.
+- **A base test fails on sm_86**: `test_tensor_core_shapes`' e4m3 by e5m2 pairing finds no instruction named
+  (`('sm_86', 'e4m3', 'e5m2', [])`) on loki's RTX 3090, on the base and on the train alike (the 18:00 gate). The
+  3090 was not a suite device before today.
+- **The floor on the GH200 is krn's host path.** Of the 79 floor-bound lost cells there, Mojo leads 18 and Julia 3
+  at 1.7 to 2.4 us a call, and both launch the whole kernel every call and wait (Lane A read the drivers and rows);
+  krn's call reads 5.8 to 6.5 us on the Grace host. One torch cell is not work (a 1 by 1 transpose returned as a
+  view of its input, 0.82 us).
 
 ### Decided on the day {#together-decisions}
 
@@ -560,3 +616,29 @@ What the lanes found outside their own files, each measured by the lane named an
   and 23:15 to 00:15, and whenever its marker file exists; nobody else starts anything on the Mac then.
 - **A physical instruction does what the instruction does.** `krn.lang.nv.mma_sync_m16n8k64_mxf4nvf4` passes the
   registers it is given and states PTX's rule for a scale byte's top bit; the logical `Tile.scaled` masks it.
+- **Focus, after the owner's "be critical" (17:15).** The owner: "be critical, consider now what is that we should
+  be focusing our efforts and subagents on." Read against the goal, about a third of the fourteen agents were on
+  it. What changed:
+  - **Lane D freezes.** Cholesky is not in the goal and its sweeps held Thor and the GH200's queue. Both agents hand
+    in what is correct by 19:00 and end; the branch rides the 23:00 train only if its review passes.
+  - **Lanes E and F end with their 21:30 hand-ins**, each the smallest whole thing: the card listed, a kernel
+    compiled and run, the trunk's nodes 0.1, 0.2 and 1.1 passing or refused by name. No overnight piece. The owner
+    asked for these lanes on the day, so this is said to the owner as a decision to overrule.
+  - **Lane C's one piece is the tensor level of NVFP4** ([#lanes-goal](#lanes-goal), corrected above).
+  - **Lane B adds no further held vendor call.** Its one job is the cost of a krn call on the GH200's host: 79 of
+    the 193 lost cells. 58 are led by torch, Triton, torch_compile and nvmath at 10 to 18 us (krn 18.5 and 44.2 at
+    the medians; the band's bars are 15.1 and 25.7), which held calls may reach and nobody has measured there; 21
+    are led by Mojo and Julia at 1.7 to 2.4 us against krn's 5.8 to 6.5, which only a shorter launch path reaches
+    (bars 3.35 and 2.66). First a profile of the call on Grace, then cuts by its table.
+  - **A gate proves before it times.** For each train, every kernel of the tests and of krn's library is printed
+    on six targets (sm_86, sm_89, sm_90a, sm_110a, sm_120a, apple_m4) on the base and on the head, and the texts are
+    compared; the A/B panel then times only the cells whose device code or host path changed. On the 18:00 train
+    the 2,299 test kernels differ in nothing but the line numbers of one edited test file and three refusal
+    messages. Five rounds a device left 14 to 22 of 24 cells undecided, which more rounds of identical code would
+    only have measured again.
+  - **The GH200's list is read again before anyone is put on a cell**: krn's row alone on the 193 cells, on today's
+    tree, on a whole card (`requests/1703-mgr-g-lost-today.md`). Its rows were of December 6 to 8. The manager
+    asked for this at 17:03; it should have been the first job at 16:20.
+  - **The manager's clock labels.** Messages labelled 16:41 to 16:50 and again 17:22 to 17:35 were written 8 to 25
+    minutes ahead of the Mac's clock. Deadlines in them stand as written; from here a message carries a deadline
+    and no "now".
