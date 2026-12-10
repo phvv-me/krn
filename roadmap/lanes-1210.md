@@ -791,14 +791,16 @@ X2 on the five timing devices (its own runs, nothing inherited from an earlier c
     trunk's side, 1,695 on X's in that session). So the candidate the manager dropped at 04:52 reads clean on
     Thor and the RTX 3090. **It is not clean on the RTX 4090**: `cumsum 1048576`, trunk against X, 12 rounds at
     06:20: 8.06 to 8.54 us by medians (+5.9%), X slower in 11 of the 12 rounds by 0.3 to 1.0 us (one clock on
-    both sides in 8 of them), BEST +4.1% [-1.3%, +9.5%] (undecided, one trunk round at 10.78 widens it); X's own gate had it
-    at +7.5% [+3.9%, +11.1%]. The call row of the same size is not slower there (8.25 to 7.91) and the small
-    layer norm, softmax and sum rows are 5% to 6% faster. Cause not looked for: Lane B's cell to bring back.
+    both sides in 8 of them), BEST +4.1% [-1.3%, +9.5%] (undecided, one trunk round at 10.78 widens it); X's
+    own gate had it at +7.5% [+3.9%, +11.1%]. The call row of the same size is not slower there (8.25 to 7.91)
+    and the small layer norm, softmax and sum rows are 5% to 6% faster. Cause not looked for: Lane B's cell to
+    bring back.
     X's own correctness, 72 files without `test_math_zeros.py`, stopped at 06:32: 0 failed on Thor (893 tests),
     the RTX 5080 and the RTX 4090 (893 each, and the two-card files in both orders, 0 failed, no Xid) and the M4
     Pro (895); the RTX 3090 reached 35 of the 72 files, 468 tests, with the one failure the trunk has too
-    (`test_tensor_core_shapes[e4m3-e5m2]`). The clean reading was found at 05:52, after the last train's time; a full gate of X did not fit
-    before the manager's hour ended, and with this cell it would not have passed, so nothing was merged.
+    (`test_tensor_core_shapes[e4m3-e5m2]`). The clean reading was found at 05:52, after the last train's time;
+    a full gate of X did not fit before the manager's hour ended, and with this cell it would not have passed, so
+    nothing was merged.
 - **For the next train, in this order**: (1) gate X (`train/0500` at `0449ba11`: the carrier, Lane B at
   `9f1cdd69`, AMD, Intel) on every device from an empty tuning store and with the call rows at a fixed batch,
   after Lane B has read the RTX 4090's `cumsum 1048576` cell; X is ahead of X2 on Thor's floor row and call rows
