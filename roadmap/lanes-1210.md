@@ -933,6 +933,12 @@ X2 on the five timing devices (its own runs, nothing inherited from an earlier c
   04:41 and 04:50 after a correctness run started behind a timing session; two counts were corrected in the log
   (the B70's causes, the first corpus classification); the unit reviewer ran one Mac pytest in the background of
   a command and its card windows under the runner's marker without the runner's answer.
+- Where the papers are: the desk the three train records cite (`requests/`, `results/`, `reviews/`, `handins/`
+  and the manager's notes of the night, `manager-notes.md`) is in the lake under
+  `krn/krn.py/evidence/lanes-1210/desk/` since 06:40 Friday, and this gate's rows under
+  `krn/krn.py/evidence/bench/lanes-1210/trains/g0500/` (`mb data lake materialize <dir>` writes them back). A
+  `mb data lake check` the runner started ran 23 minutes without finishing and was stopped, so the lake's
+  integrity is confirmed only by the ingest and evict runs, which reported no error.
 
 ### Found on the way {#together-found}
 
