@@ -16,6 +16,13 @@ class Pinned(ABC):
     __slots__ = ()
 
     @property
+    def addressed(self) -> bool:
+        """Whether a call reads of each operand only its storage and where its view starts there, so a held call may
+        pass, for a view it made for launches alone, the tensor whose storage that view reads from the same byte
+        (`krn.lib.held`)."""
+        return False
+
+    @property
     def bare(self) -> Callable[[], None] | None:
         """The driver call alone that queues the launch on the arguments it holds, without the stream's records of
         it: the floor `krn.profile.ladder` times a launch against. None where no one call queues it."""

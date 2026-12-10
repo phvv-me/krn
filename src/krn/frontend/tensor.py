@@ -110,6 +110,12 @@ class Tensor[E: Scalar, R: Rank = Rank]:
         """Who allocated this tensor's bytes and which pool may take them back: the record the allocator keeps."""
         raise TypeError(f"{type(self).__name__} names no device, so it has no allocation record")
 
+    @property
+    def _storage_id(self) -> int:
+        """The identity of the storage record this tensor and every view of it share, which tells live tensors of one
+        storage from others: a device's pool tensors share one `allocation` record, so it cannot."""
+        raise TypeError(f"{type(self).__name__} names no device, so it has no storage")
+
     @overload
     def argmax(self, axis: None = None, keepdims: L[False] = False) -> Tensor[i32, L[0]]: ...
 

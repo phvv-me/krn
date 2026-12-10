@@ -14,7 +14,7 @@ from ...lang.nv import cudnn
 from ...layout import layout_of
 from ...runtime.api import place
 from ..candidates import Declined
-from ..general import General
+from ..general import General, mode_pin
 from ..lib import matmul
 from ..tiles import launches
 from .constants import ROWS, TILE
@@ -245,9 +245,10 @@ def _problem[E: T.fp](call: Call[E], out: Tensor[E]) -> Problem:
     return call.problem
 
 
-@partial(General, key=_problem)
+@partial(General, key=_problem, pin=mode_pin)
 def convolved[E: T.fp](call: Call[E], out: Tensor[E]) -> None:
-    """A convolution into `out`: krn's own kernel, and on a device with a vendor library its plan where it is faster."""
+    """A convolution into `out`: krn's own kernel, and on a device with a vendor library its plan where it is faster,
+    or always where `lib.mode` pins the vendor's."""
     call.own(out)
 
 

@@ -1,6 +1,7 @@
 from ... import Tensor
 from ... import types as T
 from ..._internals.dataclass import value
+from ..held import held
 from .call import Call
 
 type Axes = int | tuple[int, ...]
@@ -19,4 +20,11 @@ class Conv:
 
     def __call__[E: T.fp](self, x: Tensor[E], w: Tensor[E]) -> Tensor[E]:
         """The convolution of `x` (images, channels, *spatial) by `w` (filters, channels / groups, *kernel)."""
-        return Call(conv=self, x=x, w=w).run()
+        return _convolved(self, x, w)
+
+
+@held
+def _convolved[E: T.fp](conv: Conv, x: Tensor[E], w: Tensor[E]) -> Tensor[E]:
+    """The convolution `conv` of `x` by `w`, held for its repeats: a later call of the same views replays the
+    allocation of the output and the held launch of the body that took the call (`krn.lib.held`)."""
+    return Call(conv=conv, x=x, w=w).run()

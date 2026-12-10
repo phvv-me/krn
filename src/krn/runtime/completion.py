@@ -177,9 +177,11 @@ class Keeper:
 
     def admit(self, name: str, arguments: tuple[Held, ...]) -> None:
         """Refuse a launch before it is enqueued once quarantined. A refused launch's arguments are held for good, since
-        work enqueued before the refusal (an upload's copy) may still read them."""
-        with self._lock:
-            self._refuse_if_quarantined(name, arguments)
+        work enqueued before the refusal (an upload's copy) may still read them. The lock is taken only once a fault is
+        seen: a launch that reads no fault was admitted before any, as it would have been a moment earlier."""
+        if self._fault is not None:
+            with self._lock:
+                self._refuse_if_quarantined(name, arguments)
 
     def keep(self, name: str, arguments: tuple[Held, ...], nbytes: int = 0) -> bool:
         """Hold a launch's arguments until a marker after it completes, and say whether a marker is due: after
@@ -188,11 +190,15 @@ class Keeper:
         tensor each time: its held outputs are what the device allocated (600 launches into new 16 MiB tensors peaked
         at 8.6 GiB on the M4 Pro before it, 2026-11-29)."""
         with self._lock:
-            self._refuse_if_quarantined(name, arguments)
+            if self._fault is not None:
+                self._refuse_if_quarantined(name, arguments)
             self._open.append((name, arguments))
             self._bytes += nbytes
-            fresh = self._allocated() - self._marked
-            return len(self._open) >= KEEP_LIMIT or max(self._bytes, fresh) >= KEEP_BYTES
+            return (
+                len(self._open) >= KEEP_LIMIT
+                or self._bytes >= KEEP_BYTES
+                or self._allocated() - self._marked >= KEEP_BYTES
+            )
 
     def release(self) -> None:
         """Release the holds of every marker the device has passed, oldest first. A sync or a drain calls it after its

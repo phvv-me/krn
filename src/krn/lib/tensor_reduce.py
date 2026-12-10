@@ -58,10 +58,10 @@ def fold_all[E: T.Scalar](x: Vector[E], out: Vector[E], *, op) -> None:
 
 
 @kernel
-def fold_rows[E: T.Scalar](x: Matrix[E], out: Matrix[E], *, op) -> None:
+def fold_rows[E: T.Scalar](x: Matrix[E], out: Vector[E], *, op) -> None:
     """`op` of each row. A row is contiguous, so the compiler gives a long one a block, or cuts it into chunks."""
-    for r in items(out.shape[0]):
-        out[r, 0] = op(x[r, :])
+    for r in items(out):
+        out[r] = op(x[r, :])
 
 
 @kernel
@@ -149,27 +149,35 @@ def _arg(source: Tensor, op: Reduction, axis: int | None, keepdims: bool) -> Ten
 @General
 def _along(source: Tensor, op: Reduction, axis: int, keepdims: bool, out: Dtype) -> Tensor:
     """`source` reduced over one axis into `out`, with the axis moved to the middle of a rank-3 view for the kernel.
-    The fold writes its working type, and `_cast` converts it once.
+    The fold writes its working type, and `_cast` converts it once. Where no cast follows, the result is made in its
+    own shape and the kernel's views of it and of the source are its launch's alone, which a held call's replay does
+    not make (`krn.lib.held`).
     """
     rank = len(source.shape)
     kept = [a for a in range(rank) if a != axis]
+    shape = tuple(1 if a == axis else extent for a, extent in enumerate(source.shape) if keepdims or a != axis)
     if op not in ARGUMENTS and axis == rank - 1 and _dense(source):
         rows = prod(source.shape[:-1])
-        folded = source.device._empty(source.dtype, rows, 1)
-        fold_rows(source._reshape((rows, source.shape[-1])), folded, op=_WHOLE[op])
-        shape = (*source.shape[:-1], 1) if keepdims else source.shape[:-1]
-        return folded._reshape(tuple(shape))
+        folded = source.device._empty(source.dtype, *shape)
+        lines = source if rank == 2 else source._reshape((rows, source.shape[-1]))
+        fold_rows(lines, folded if shape == (rows,) else folded._reshape((rows,)), op=_WHOLE[op])
+        return folded
     order = [*kept[:1], axis, *kept[1:]]
-    view = source.transpose(*order)
+    view = source if order == list(range(rank)) else source.transpose(*order)
     lifted = {1: (1, *view.shape, 1), 2: (*view.shape, 1), 3: view.shape}[rank]
     outer, _, inner = lifted
+    lines = view if lifted == view.shape else view._reshape(lifted)
+    if op not in ARGUMENTS and not keepdims and from_sketch(source.dtype) == out:
+        folded = source.device._empty(source.dtype, *shape)  # (outer, inner) in a row
+        fold_lines(lines, folded._reshape((outer, 1, inner)), op=_WHOLE[op])
+        return folded
     launch = Tiles((outer, inner), (1, 64))
     if op in ARGUMENTS:
         partial = source.device._empty(to_sketch(I32), *(outer, 1, inner))
-        _POSITIONS[op](view._reshape(lifted), partial)
+        _POSITIONS[op](lines, partial)
     else:
         partial = source.device._empty(source.dtype, *(outer, 1, inner))
-        fold_lines(view._reshape(lifted), partial, op=_WHOLE[op])
+        fold_lines(lines, partial, op=_WHOLE[op])
     result = _cast(partial, out, launch)
     if not keepdims:
         return result._reshape(tuple(source.shape[a] for a in kept))

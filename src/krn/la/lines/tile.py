@@ -50,18 +50,20 @@ def per_line[E: T.Scalar](
     short: Callable[[Tensor, Tensor, Lines, Blocks], None],
     long: Callable[[Tensor, Tensor], None],
 ) -> Tensor[E]:
-    """The lines of `source` in a new tensor, written by `short` when a tile holds a line, else by `long`."""
+    """The lines of `source` in a new tensor of its shape, written by `short` when a tile holds a line, else by `long`,
+    each into the result viewed as lines: a view only launches take, which a held call's replay does not make."""
     if 0 in source.shape:
         return empty(source.shape, dtype=source.dtype, device=source.device)
     flat = len(source.shape) == 2 and axes == 1
     lines = source if flat else source.reshape(-1, host_math.prod(source.shape[len(source.shape) - axes :]))
-    out = lines.device._empty(lines.dtype, *lines.shape)
+    result = source.device._empty(source.dtype, *source.shape)
+    out = result if flat else result._reshape(lines.shape)
     if _extent(lines.shape[1], shape := TILE_SHAPES.get(lines.device.target.vendor, TILE_DEFAULT)) <= shape.widest:
         limits = lines.device.adapter.limits.max_grid
         short(lines, out, *_tile(*lines.shape, lines.device.target.vendor, None if limits is None else limits[0]))
     else:
         long(lines, out)
-    return out if flat else out.reshape(*source.shape)
+    return result
 
 
 @lru_cache(maxsize=SHAPES_KEPT)
