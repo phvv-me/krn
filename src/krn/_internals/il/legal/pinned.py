@@ -1,9 +1,10 @@
 from collections.abc import Callable, Mapping
 
 from ....compiler.dtypes import F32, I32, I64, U1, U16, U32, U64, fp
-from ....compiler.narrow import native
+from ....compiler.narrow import FORMATS, native
 from ....errors import TargetError
 from ....facts.targets import NV, Apple, Feature, Target
+from ....facts.targets import Dtype as Token
 from .. import ops
 from ..builder import Builder
 from ..context import Refusal
@@ -20,8 +21,6 @@ from .nodes import (
     AppleSimdPrefixExclusiveSum,
     AppleSimdSum,
     MatrixElement,
-    MmaOperand,
-    MmaShape,
     NarrowFormat,
     NVBulkLoad,
     NVClusterRank,
@@ -39,7 +38,7 @@ from .nodes import (
     NVMbarrierArriveExpectTx,
     NVMbarrierInit,
     NVMbarrierWait,
-    NVMmaSync,
+    NVMmaScaled,
     NVRedux,
     NVReduxSync,
     NVShflSync,
@@ -210,15 +209,33 @@ def _ldmatrix(count: int) -> Build:
     return build
 
 
-def _mma(shape: MmaShape, operand: MmaOperand) -> Build:
-    def build(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
-        _need(
-            op, site, SM80.matches(site.target), "mma.sync of this shape is an sm_80 instruction", "use `@` on a tile"
-        )
-        a, b_regs, c = op.args
-        return (emit(b, NVMmaSync, c.type, shape, operand, a, b_regs, c),)
+def _unbuilt(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
+    """A declared `mma.sync` whose lowering from a lane's registers is not built, refused by name."""
+    raise TargetError(
+        f"krn.lang.nv.{_function(op)}",
+        site.target.arch,
+        "the lowering of this instruction from a lane's registers is not built",
+        "multiply tiles with `@`, which the target lowers to its matrix instructions",
+        span=op.span,
+    )
 
-    return build
+
+def _mma_nvfp4(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
+    """NVFP4's block-scaled `mma.sync`, the instruction the target names for e2m1 by e2m1 with an e4m3 scale for each
+    16 of k: the call's operands are the lane's registers one by one, packed here into its A, B and C vectors."""
+    arch = site.target.arch
+    if (form := site.target.matrix_scaled(Token.F4E2M1, Token.F4E2M1, FORMATS[fp(4, 3)], 16)) is None:
+        raise TargetError(
+            f"krn.lang.nv.{_function(op)}",
+            arch,
+            f"the matrix unit of {arch} has no block-scaled instruction for e2m1 by e2m1 with an e4m3 scale for each "
+            "16 of k",
+            "run it on a card with `kind::mxf4nvf4` (sm_120a), or multiply `a.scaled(sa) @ w.scaled(sw).transpose()`",
+            span=op.span,
+        )
+    a, w, c, scales = op.args[:4], op.args[4:6], op.args[6:10], op.args[10:]
+    vectors = (b.pack(registers) for registers in (a, w, c))
+    return (emit(b, NVMmaScaled, op.results[0].type, form.text, *vectors, *scales),)
 
 
 def _cp_async(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
@@ -425,10 +442,11 @@ NV_BUILDS: Mapping[str, Build] = {
     **{f"redux_sync_{instruction}": _redux(instruction) for instruction in NVRedux},
     "ldmatrix_x2": _ldmatrix(2),
     "ldmatrix_x4": _ldmatrix(4),
-    "mma_sync_m16n8k16_f16": _mma(MmaShape.M16N8K16, MmaOperand.F16),
-    "mma_sync_m16n8k16_bf16": _mma(MmaShape.M16N8K16, MmaOperand.BF16),
-    "mma_sync_m16n8k32_s8": _mma(MmaShape.M16N8K32, MmaOperand.S8),
-    "mma_sync_m8n8k4_f64": _mma(MmaShape.M8N8K4, MmaOperand.F64),
+    "mma_sync_m16n8k16_f16": _unbuilt,
+    "mma_sync_m16n8k16_bf16": _unbuilt,
+    "mma_sync_m16n8k32_s8": _unbuilt,
+    "mma_sync_m16n8k64_mxf4nvf4": _mma_nvfp4,
+    "mma_sync_m8n8k4_f64": _unbuilt,
     "cp_async": _cp_async,
     "cp_async_commit_group": _commit,
     "cp_async_wait_group": _wait,

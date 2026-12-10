@@ -126,6 +126,9 @@ from .instructions import (
     mma_sync_m16n8k32_s8 as mma_sync_m16n8k32_s8,
 )
 from .instructions import (
+    mma_sync_m16n8k64_mxf4nvf4 as mma_sync_m16n8k64_mxf4nvf4,
+)
+from .instructions import (
     redux_sync_add as redux_sync_add,
 )
 from .instructions import (

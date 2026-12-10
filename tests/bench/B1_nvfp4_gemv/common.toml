@@ -55,8 +55,8 @@ ops = "2 * l * m * k"
 bytes = "l * (m + 1) * (half + runs) + 2 * l * m"
 
 [provenance.krn]
-source = "written for krn: the decoded product, an output a thread, each byte decoded through the table of the 16 E2M1 values; a stand-in until krn's NVFP4 product (`mma.sync ... kind::mxf4nvf4.block_scale.scale_vec::4X`, lane C) lands, so its time is not that product's"
-strictness = "float32 arithmetic in k order, one rounding to float16"
+source = "written for krn: NVFP4's instruction itself (`krn.lang.nv.mma_sync_m16n8k64_mxf4nvf4`, `mma.sync ... kind::mxf4nvf4.block_scale.scale_vec::4X`), a warp a 16-row tile with the vector as column 0 of B, each lane's codes and scales loaded straight from device memory as u32 words, k split across the warps of a block where the tiles alone are few"
+strictness = "the unit's sums of 64 of k, four runs each scaled by both E4M3 scales, chained four instructions at a time (the unit adds into its accumulator toward zero), then float32 totals in k order, the splits of k summed in float32, one rounding to float16"
 
 [provenance.torch]
 source = "https://github.com/gpu-mode/reference-kernels"
