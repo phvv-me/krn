@@ -129,6 +129,22 @@ def mma_sync_m16n8k32_s8(a: Registers4, b: tuple[u32, u32], c: tuple[i32, i32, i
     native_only("krn.lang.nv.mma_sync_m16n8k32_s8")
 
 
+def mma_sync_m16n8k64_mxf4nvf4(
+    a: Registers4, b: tuple[u32, u32], c: tuple[f32, f32, f32, f32], sa: u32, sb: u32
+) -> tuple[f32, f32, f32, f32]:
+    """`mma.sync.aligned.m16n8k64.row.col.kind::mxf4nvf4.block_scale.scale_vec::4X.f32.e2m1.e2m1.f32.ue4m3`: `(a * sa)
+    @ (b * sb) + c` of e2m1 blocks (16x64 by 64x8) into f32 accumulators, each run of 16 of k multiplied by one e4m3
+    scale of its row of `a` and one of its column of `b`. A register holds eight codes, k ascending from its low bits.
+    Lane `l` holds the rows `l / 4` of `a` (registers 0 and 2) and `l / 4 + 8` (1 and 3) at the k `8 * (l % 4)` (0 and
+    1) and 32 more (2 and 3), the column `l / 4` of `b` at the same k, and of `c` the rows `l / 4` and `l / 4 + 8`
+    (registers 0, 1 and 2, 3) at the columns `2 * (l % 4)` and one more. `sa` holds the four scales of the row
+    `l / 4 + 8 * (l % 2)` of `a`, read from the lanes with `l % 4` below 2, and `sb` those of the column `l / 4` of
+    `b`, read from the lanes with `l % 4` of 0, run `r` of k in byte `r`. PTX reads each scale byte as an unsigned
+    e4m3, whose top bit must be zero, and the registers reach it as given. sm_120a; the portable form is `Tile.scaled`.
+    """
+    native_only("krn.lang.nv.mma_sync_m16n8k64_mxf4nvf4")
+
+
 def mma_sync_m8n8k4_f64(a: f64, b: f64, c: tuple[f64, f64]) -> tuple[f64, f64]:
     """`mma.sync.aligned.m8n8k4.row.col.f64`: `a @ b + c` of f64 blocks (8x4 by 4x8), one element of each operand a
     lane. sm_80 and later; the portable form is `@`."""

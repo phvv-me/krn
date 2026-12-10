@@ -14,7 +14,7 @@ from .lanes import Layout, LayoutKind
 if TYPE_CHECKING:
     from ..exceptions import ProgramErrors, RaiseSite
 
-IR_GRAMMAR_VERSION = 28
+IR_GRAMMAR_VERSION = 29
 
 
 class Op(StrEnum):
@@ -210,6 +210,16 @@ class Load(Expr):
 class Intrinsic(Expr):
     name: str
     args: tuple[Expr, ...] = ()
+
+
+@node
+class Part(Expr):
+    """Result `index` of the `count` that the instruction `call` returns at once (a lane's accumulator registers): part
+    0 runs the instruction, and the parts after it, read next in the same block, take its other results."""
+
+    call: Intrinsic
+    index: int
+    count: int
 
 
 @node

@@ -18,7 +18,7 @@ from .builder import KernelBuilder
 from .context import Context, Refusal
 from .ops import Axis, BarrierScope, CastKind, CollectiveScope, CombineOp, IndexKind, MatchKind, ShuffleMode, VoteKind
 from .regions import Kernel, Region
-from .types import INDEX, Level, PtrType, Space, Stage, TileLayout, TileType, Type
+from .types import INDEX, Level, PtrType, Space, Stage, TileLayout, TileType, Type, VecType
 from .values import Provenance, Value
 
 REDUCTIONS = {
@@ -150,6 +150,7 @@ class Bridge:
         self.hoisted: dict[ir.Expr, Value] = {}
         self.once: dict[tuple[ir.Expr, frozenset[tuple[str, int]], tuple[str, ...]], Value] = {}
         self.once_in: list[ops.Op] | None = None
+        self.parts: dict[tuple[ir.Intrinsic, int], Value] = {}
         self.deferred = (exits.deferred_checks(kernel) | self._stranded(kernel)) if kernel.can_fail else frozenset()
         self.functions = {function.name: function for function in kernel.functions}
         self.impure = _impure_functions(kernel.functions)
@@ -530,6 +531,8 @@ class Bridge:
                 return self._define(ops.Load(ptr, offset), e.type, e.span)
             case ir.Intrinsic():
                 return self._intrinsic(e)
+            case ir.Part():
+                return self._part(e)
             case ir.Call():
                 return self._call(e)
             case ir.Atomic():
@@ -826,6 +829,15 @@ class Bridge:
             if name.startswith(prefix):
                 raise Refusal(f"the intrinsic `{name}`", why, e.span)
         return self.b.intrinsic(name, self._stretched(args, e), self._type(e.type, e.span))
+
+    def _part(self, e: ir.Part) -> Value:
+        """One result of an instruction that returns several: part 0 builds the instruction, whose value is the vector
+        of its results, and the parts after it in the same block take theirs from that vector."""
+        key = (e.call, id(self.b.open))
+        if e.index == 0 or key not in self.parts:
+            results = VecType(e.count, self._scalar(e.dtype))
+            self.parts[key] = self.b.intrinsic(e.call.name, self._stretched(e.call.args, e.call), results)
+        return self.b.extract(self.parts[key], e.index)
 
     def _by_address(self, e: ir.Intrinsic) -> Value | None:
         """A call of `NV_ELEMENTS` as the pinned call `nv.<name>`, which the legal stage builds: an operand that names
