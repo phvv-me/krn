@@ -861,3 +861,37 @@ What the lanes found outside their own files, each measured by the lane named an
   +12%. All sent back to g-pipe ahead of the prefill. The rule added for every lane: a kernel that printed on the
   base and refuses on the head is a regression even when pytest shows a skip; hand-ins compare the corpus and
   report skipped and xfailed counts base against head.
+- **Lane C's review of C5, final at 19:30** (`reviews/c-c5.md`, at `78f24a9c`): PASS WITH FIXES. On the RTX 5080
+  every product of the matmul family it tried matches its own float64 reference (160 shape cases with zero
+  extents and transposed A, 135 scale cases at the ends of e4m3 and e8m0, 16 tensor-scale cases; under 3 units of
+  2^-23 of the sum of absolute terms), every NVFP4 native row names `kind::mxf4nvf4`, and the partial sums of four
+  instructions are what hold a product at k = 2^20 within a unit (0.05 against 2.31 with one accumulator). Not
+  measured by it: the largest size class of the long-k rows (its run was stopped by another lane's marker).
+  Found on the base too, on the RTX 4090's decoded route: non-finite values for MXFP8 with extreme e8m0 scale
+  pairs where the exact product is finite (14 cases), and SIGFPE at m = 0. Both stay relevant because 8-bit codes
+  still decode; Lane C fixes them after the root. Also: `unpack_panel` reads the padded width, not k.
+- **Lane C's root fix, `92acbf8e` (its note of 19:35 by its own clock), under review as `c-c5c`.** `narrow.require_converted` raises at capture,
+  with the span, for e2m1, e2m3, e3m2 and the packed type where the target has no instruction, and the printer's
+  cast keeps it as a backstop; 44 test functions in 11 files and examples 218 and 646 now assert the error off the
+  instruction and the values on it; in the corpus 7 kernels, all f4e2m1, go from a text to a refusal on sm_89,
+  sm_90a, apple_m4 and neon and none on sm_110a or sm_120a. **Put to the owner at 19:34, not applied:** krn's own
+  byte-held formats of 11-20 (`f3e1m1` to `f7e5m1`) have under 8 bits and no native target anywhere, so the rule
+  read literally refuses them on every device; they keep their composed route and warning until the owner says.
+  `lib.matmul`'s widening keeps only its Apple arm for 8-bit codes.
+- **The Neural Engine refuses on the Mac since about 19:00** (`Code=54` from its daemon): 3 tests of
+  `test_matmul_float16_routes.py` fail on the base and on a head alike in Lane C's review, 7 in Lane C's trunk run
+  (6 there, 1 in `test_matrix_engines.py`). The 18:00 gate's Mac run at 18:26 had none. Not a lane's change; cause
+  not measured (the day's load of compiled models on the daemon is a guess). A gate reads these on both sides.
+- **The stop of 19:40 to 20:42.** Every agent, 14 at that moment, ended at about 19:40 on an account error of the
+  subscription (HTTP 403), and the manager's session did nothing until the owner's message at 20:42. At 20:42 the
+  Mac and the three hosts were idle with no timing marker and no leftover process; every lane's commits were intact,
+  and two worktrees held uncommitted edits (c6, g1). Lost: about an hour of fifteen lanes, the Mac's 20:15 window
+  (Lane A's A/A and Lane B's A/B on the Mac did not run), and whatever each agent's tool call was in the middle of.
+  Restarted at 20:45 with eight agents, the count of the brief: the runner, Lane C, its reviewer, c-unit, Lane B,
+  G6, g-pipe and G1a's reviewer. G3, G4, G5, g-win, Lane B's reviewer and the reviewer of Lanes E and F wait for a
+  slot. Times moved: hand-ins 02:30, reviews final 03:45, the last gate starts by 04:45.
+- **The 23:00 train, as merged on `int/1210` at 20:48**: Lane B through `f7a8be60` (`35b677ab`) and Lane A
+  (`7fdfa845`); the five checks pass on each merge and the harness's own tests pass on the second (44 passed, 1
+  skipped). Lane B's `b9266381` and `412bf351` (unreviewed), G1a (re-review open) and Lane C (`92acbf8e`, review
+  open) ride 05:00. Gate request: `requests/2050-mgr-gate-2300.md`; kbench rows of the two sides are not compared
+  with each other, since side b's harness rotates input sets.
