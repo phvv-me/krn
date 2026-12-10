@@ -3,6 +3,7 @@ from functools import partial
 import krn
 from krn import T, block, items, kernel, lib, zeros
 from krn.facts.targets import Dtype
+from krn.quantization import E8M0
 from tests.bench.common.py.block_operands import measure, read_code, scaled_value
 
 RUN = 32  # the k an e8m0 scale covers in `kind::mxf8f6f4.block_scale.scale_vec::1X`
@@ -62,7 +63,7 @@ def _native(operands, device, transpose_a: bool, symmetric: bool) -> bool:
     if transpose_a or symmetric or a.block != RUN or a.bits != b.bits or a.bits not in CODES:
         return False
     code = CODES[a.bits][1]
-    return a.tensor_scale == 1 and device.target.matrix_scaled_instruction(code, code) is not None
+    return a.tensor_scale == 1 and device.target.matrix_scaled(code, code, E8M0, RUN) is not None
 
 
 def native_plan(operands, left_shape, right_shape, device):

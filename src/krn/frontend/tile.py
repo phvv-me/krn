@@ -812,12 +812,14 @@ class Tile[E: Scalar, R: Rank = Rank]:
         and `a.ein("a [b] -> a", op="sum")` reduces the bracketed axis with sum, mean, max or min."""
         intercepted_by_capture("Tile.ein")
 
-    def scaled(self: Tile[E, L[2]], scales: Tile[e8m0, L[2]]) -> Tile[E, L[2]]:
-        """The tile of fp8, fp6 or fp4 codes with a scale of e8m0 for each run of its columns, one row of scales for
-        each row of codes: element (i, j) is `self[i, j] * scales[i, j // run]`, where `run` is the columns of `self`
-        over the columns of `scales`. It is the operand of a block-scaled product,
-        `acc += a.scaled(sa) @ w.scaled(sw).transpose()`, which a matrix unit with block scaling multiplies as it
-        stands; a target without one refuses it by name. A kernel construct, read by capture."""
+    def scaled(self: Tile[E, L[2]], scales: Tile[e8m0, L[2]] | Tile[f8e4m3fn, L[2]]) -> Tile[E, L[2]]:
+        """The tile of fp8, fp6 or fp4 codes with a scale for each run of its columns, one row of scales for each row
+        of codes: element (i, j) is `self[i, j] * scales[i, j // run]`, where `run` is the columns of `self` over the
+        columns of `scales`. A scale is an e8m0, a power of two (the MX formats, a run of 32), or the magnitude of an
+        e4m3, whose sign the unit does not read (NVFP4, e2m1 codes and a run of 16). It is the operand of a block-scaled
+        product, `acc += a.scaled(sa) @ w.scaled(sw).transpose()`, which a matrix unit with block scaling multiplies
+        as it stands; a target without one, or with none for that scale type and run, refuses it by name. A kernel
+        construct, read by capture."""
         intercepted_by_capture("Tile.scaled")
 
     def transpose(self: Tile[E, L[2]]) -> Tile[E, L[2]]:

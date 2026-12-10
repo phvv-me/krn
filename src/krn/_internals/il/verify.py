@@ -706,10 +706,12 @@ class _Checker:
         if not self.one_result(op):
             return
         source, target = element_of(op.x.type), element_of(op.results[0].type)
-        if op.kind is ops.CastKind.BITCAST and source is not None and target is not None and source.bits != target.bits:
+        if op.kind is not ops.CastKind.BITCAST or source is None or target is None:
+            return
+        if source.held_bits != target.held_bits:
             self.problem(
                 op.head,
-                f"a bitcast keeps the width: {source} is {source.bits} bits, {target} is {target.bits}",
+                f"a bitcast keeps the width: {source} is {source.held_bits} bits, {target} is {target.held_bits}",
                 op.span,
             )
 

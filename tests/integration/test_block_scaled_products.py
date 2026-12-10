@@ -8,6 +8,7 @@ from krn import types as T
 from krn.errors import TargetError
 from krn.facts.targets import Dtype
 from krn.frontend.block_scaling import dequantize, dequantize_nvfp4
+from krn.quantization import E8M0
 
 M, K, N = 32, 64, 32
 MX_BLOCK = 32
@@ -184,7 +185,7 @@ def test_the_native_mx_product_matches_the_decoded_product_where_the_unit_scales
             operands = (a, as_e8m0(a_exponents), w, as_e8m0(w_exponents))
             args = [krn.tensor(x, device=device) for x in operands]
             out = krn.empty((rows, cols), dtype=T.f32, device=device)
-            if device.target.matrix_scaled_instruction(dtype, dtype) is None:
+            if device.target.matrix_scaled(dtype, dtype, E8M0, MX_BLOCK) is None:
                 with pytest.raises(TargetError, match="a block-scaled product"):
                     scaled_product(*args, out)
                 continue
