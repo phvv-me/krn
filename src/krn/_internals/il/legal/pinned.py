@@ -224,18 +224,19 @@ def _mma_nvfp4(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
     """NVFP4's block-scaled `mma.sync`, the instruction the target names for e2m1 by e2m1 with an e4m3 scale for each
     16 of k: the call's operands are the lane's registers one by one, packed here into its A, B and C vectors."""
     arch = site.target.arch
-    if (form := site.target.matrix_scaled(Token.F4E2M1, Token.F4E2M1, FORMATS[fp(4, 3)], 16)) is None:
+    form = site.target.matrix_scaled(Token.F4E2M1, Token.F4E2M1, FORMATS[fp(4, 3)], 16)
+    if form is None or form.depth != 64:
         raise TargetError(
             f"krn.lang.nv.{_function(op)}",
             arch,
-            f"the matrix unit of {arch} has no block-scaled instruction for e2m1 by e2m1 with an e4m3 scale for each "
-            "16 of k",
+            f"the matrix unit of {arch} has no block-scaled instruction of 64 of k for e2m1 by e2m1 with an e4m3 scale "
+            "for each 16 of k",
             "run it on a card with `kind::mxf4nvf4` (sm_120a), or multiply `a.scaled(sa) @ w.scaled(sw).transpose()`",
             span=op.span,
         )
     a, w, c, scales = op.args[:4], op.args[4:6], op.args[6:10], op.args[10:]
     vectors = (b.pack(registers) for registers in (a, w, c))
-    return (emit(b, NVMmaScaled, op.results[0].type, form.text, *vectors, *scales),)
+    return (emit(b, NVMmaScaled, op.results[0].type, form.text, form.code_bits, *vectors, *scales),)
 
 
 def _cp_async(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:

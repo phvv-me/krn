@@ -139,7 +139,8 @@ def mma_sync_m16n8k64_mxf4nvf4(
     1) and 32 more (2 and 3), the column `l / 4` of `b` at the same k, and of `c` the rows `l / 4` and `l / 4 + 8`
     (registers 0, 1 and 2, 3) at the columns `2 * (l % 4)` and one more. `sa` holds the four scales of the row
     `l / 4 + 8 * (l % 2)` of `a`, read from the lanes with `l % 4` below 2, and `sb` those of the column `l / 4` of
-    `b`, read from the lanes with `l % 4` of 0, run `r` of k in byte `r`. sm_120a; the portable form is `Tile.scaled`.
+    `b`, read from the lanes with `l % 4` of 0, run `r` of k in byte `r`. PTX reads each scale byte as an unsigned
+    e4m3, whose top bit must be zero, and the registers reach it as given. sm_120a; the portable form is `Tile.scaled`.
     """
     native_only("krn.lang.nv.mma_sync_m16n8k64_mxf4nvf4")
 

@@ -51,7 +51,8 @@ def test_the_nvfp4_instruction_is_the_exact_scaled_product_where_the_unit_has_it
     for device in krn.devices():
         with device:
             out = np.zeros((16, 8), np.float32)
-            if device.target.matrix_scaled(Dtype.F4E2M1, Dtype.F4E2M1, E4M3FN, 16) is None:
+            form = device.target.matrix_scaled(Dtype.F4E2M1, Dtype.F4E2M1, E4M3FN, 16)
+            if form is None or form.depth != 64:
                 with pytest.raises(TargetError, match=f"{INSTRUCTION} is not available on {device.target.arch}"):
                     one_block(a, b, c, sa, sb, out, launch=Blocks(1, threads=32))
                 continue
